@@ -47,6 +47,17 @@ def source_roots_for(skill_path: str):
     return sorted(roots)
 
 
+def eval_timeout(eval_id: str, default: int) -> int:
+    """Per-eval worker timeout from evals.json, falling back to the CLI
+    default, so a structurally slower eval declares its own budget instead of
+    forcing the whole suite up to its worst case."""
+    with open(THIS / "evals.json", encoding="utf-8") as fh:
+        for e in json.load(fh)["evals"]:
+            if e["id"] == eval_id:
+                return int(e.get("timeout", default))
+    return default
+
+
 DEFAULT_IDS = [
     "mechanical_lint_ready",
     "mechanical_lint_link",
@@ -72,6 +83,8 @@ DEFAULT_IDS = [
     "interaction_scan_no_false_alarm",
     "immediate_ready_citations_survive",
     "immediate_ready_citations_overturn",
+    "regroup_via_reviewer",
+    "regroup_immediate_ready",
 ]
 
 WORKER_PROMPT = """\
@@ -124,6 +137,7 @@ def run_one(
     cache,
     force: bool,
 ):
+    timeout = eval_timeout(eval_id, timeout)
     eval_dir = run_dir / eval_id
     target = eval_dir / "sandbox"
     target.mkdir(parents=True, exist_ok=True)
@@ -239,9 +253,11 @@ def main() -> int:
     parser.add_argument("ids", nargs="*", default=None)
     parser.add_argument("--model", default="claude-sonnet-4-6")
     parser.add_argument("--timeout", type=int, default=1800,
-                        help="Per-eval worker timeout in seconds. The repair loop "
-                             "runs ~900-1500s solo, so the default leaves headroom "
-                             "above that band rather than sitting on its floor.")
+                        help="Default per-eval worker timeout in seconds. The repair "
+                             "loop runs ~900-1500s solo, so the default leaves "
+                             "headroom above that band rather than sitting on its "
+                             "floor. An eval carrying its own \"timeout\" in "
+                             "evals.json overrides this.")
     parser.add_argument("--claude-bin", default="claude")
     parser.add_argument("--force", action="store_true",
                         help="Ignore cached verdicts and re-run every eval, "
