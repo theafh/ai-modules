@@ -97,9 +97,9 @@ EOF
 
 # Target task. Context and Approach carry the SAME account of one handoff,
 # that the sibling task is moving the window constant into config, and each
-# states it with its own link. Approach's edit site is throttle.py, never the
-# sibling task, so neither repeat earns its link under the grouping rule's
-# carve-outs and the whole account belongs in one section.
+# states it with its own link. Both passages describe one handoff, so the
+# material belongs together and the react protocol gathers the whole account
+# into one passage under one link.
 cat > "$target/proj/tasks/api_retry-header.md" <<'EOF'
 ---
 description: Add a Retry-After header to API throttling responses so clients know when to retry after HTTP 429.
