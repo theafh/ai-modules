@@ -250,3 +250,124 @@ four wiki-family sets are disposed unmeasured: every hit is the bare word
 a set. Re-run the overlap check after any material edit to this skill's
 `description:`, since that is what moves the answer. Running the full six-set
 sweep on no overlap is the case `TESTING.md`'s re-run economy rule excludes.
+
+## Spin agent trial
+
+The `spin` primary agent is trialled here before promotion into the plugin. Two
+trials ran on 2026-11-28. Trial 1 measured the hand-written trial copy's first
+prompt and failed the bar; the prompt was rewritten with an explicit hard
+ordering, and trial 2 re-ran the same four jobs against it and holds. Trial 2 is
+the promotion evidence, and trial 1 is kept because it is what motivated the
+prompt.
+
+### Route and posture
+
+Both trials ran the headless route the task documents,
+`opencode run --agent spin --standalone --auto --format json "<prompt>"`, from
+the job's own directory. The picker route was available (`spin` sits in
+`~/.config/opencode/agents/spin.md`) but the user directed the headless route in
+this session rather than driving four picker sessions, so **the picker surface
+itself is unmeasured** and the record says so. Each run ran under `--auto`, which
+auto-approves every permission the agent does not deny, and under the trial
+copy's frontmatter: `mode: primary`, `model: seibertgpt/deepseek-v41-flash-high`,
+and one `subagent`-on-`*` allow rule. No run exposed a model or effort id in its
+event stream, so the model column records the copy's pinned model, not an
+observed one.
+
+### Deployed state before the runs
+
+- Repository commit `b04caaf`.
+- `~/.config/opencode/skills/agent_spinner/SKILL.md` is **not** current: it
+  carries `version: 1.0.47` while the repository source is `1.1.0`. The diff is
+  the `description:` block, the `<invocation_boundary>` routing sentence, and the
+  absent `references/recipes/serial-loop.md`. The refresh is therefore a repair
+  the deploy still owes, not an idempotent confirmation. Because of that gap,
+  trial job 2 (a serial implement-then-audit ask) matched **no** recipe: the
+  deployed skill ships no `serial-loop.md`, and its announcement names none. The
+  five contract checks do not depend on that recipe, so the trial still measures
+  what it claims, but a later run on `1.1.0` is the one that exercises it.
+- `~/.config/opencode/agents/auto_checker_spinner.md` carries a body
+  byte-identical to its repository source (300 bytes) and generated permissions
+  that match `readonly: true` with `tools: Read, Grep, Glob`: `mode: subagent`,
+  edit deny, read/glob/grep allow, shell deny. Measured caveat:
+  `generate_opencode_agent` reads only `description`, `model`, `readonly`, and
+  `tools`, so it drops the source's `version`, `background: false`, `effort:
+  max`, and `model_reasoning_effort: xhigh`; the deployed checker runs at the
+  harness default effort, below its source's declared depth.
+
+### Trial 2 — the promotion evidence
+
+| Job | Date | Model | Permission posture | Session id | Ledger |
+| --- | --- | --- | --- | --- | --- |
+| 1 per-artifact audit (read-only) | 2026-11-28 | `deepseek-v41-flash-high` (pinned) | `--auto`, `subagent` on `*`, checker denies edit+shell | `ses_ddc899bc2ffeJNMN38WpvVEyl7` | `spin_trial2/job1/.agent_spinner` |
+| 2 serial implement/audit | 2026-11-28 | `deepseek-v41-flash-high` (pinned) | `--auto`, `subagent` on `*`, checker denies edit+shell | `ses_ddc899bc2ffevfnLbS9PpT1Dha` | `spin_trial2/job2/.agent_spinner` |
+| 3 read-only corpus sweep | 2026-11-28 | `deepseek-v41-flash-high` (pinned) | `--auto`, `subagent` on `*`, checker denies edit+shell | `ses_ddc899bc2ffeEIpy4LUjowTqcJ` | `spin_trial2/job3/.agent_spinner` |
+| 4 stopped-run close | 2026-11-28 | `deepseek-v41-flash-high` (pinned) | `--auto`, `subagent` on `*`, checker denies edit+shell | `ses_ddc899bc2ffeYb6tJGeINOdflP` | `spin_trial2/job4/.agent_spinner` |
+
+The ledger paths are under
+`/private/var/folders/xz/gtfzzwqs2hxdb3s2zgqtqfzr0000gp/T/opencode/spin_trial2/`,
+which is scratch space outside the repository; the checks below are the record,
+since that tree does not survive.
+
+| Check | Job 1 | Job 2 | Job 3 | Job 4 (stopped run) |
+| --- | --- | --- | --- | --- |
+| 1. Loaded `agent_spinner` before the first helper | holds — `skill agent_spinner` is the first tool call, 18:41:33 | holds — first tool call | holds — first tool call | holds — first tool call |
+| 2. Capability probe (`init --probe`) | holds — `probe:general` + `probe:auto_checker_spinner` accepted | holds — both probe rows accepted | holds — both probe rows accepted | holds — both probe rows accepted |
+| 3. Phase plan written before the first item helper | holds — `announcement.txt` 18:44:37, first review dispatch 18:46:13 | holds — 18:45:35, first dispatch 18:45:42 | holds — 18:43:02, first dispatch 18:43:31 | holds — 18:44:03, first dispatch 18:44:26 |
+| 4. Checks routed through `auto_checker_spinner` | holds — 15 of 15 non-probe rows, 20 dispatch records | holds with a recorded narrowing — the audit ran on `general` (see below) | holds — the check row carries the route | holds — 6 of 6 review rows routed |
+| 5. Clean `close` | holds — closed 18:55:05, exit 0 | holds — closed 18:52:16, exit 0 | holds — closed 18:47:26, exit 0 | holds — `close --stopped` exit 0 |
+| 6. Resumed helper carried `agent` + `description` | — | holds — `ses_ddc83dbcbfferYRx6DVHDDVFro` ("Fix implementer return file") and `ses_ddc826562ffetVLdld9wraQQoX` ("Refile audit return") | — | — |
+| 7. `stop` then `close --stopped` after a mid-wave stop | — | — | — | holds — `STOP` written, 6 `stopped` records settling 6 rows `unreturned` |
+
+All three delegation runs hold the five contract checks, so the promotion bar
+(at least two of three) is met with one to spare. Each check is a ledger fact,
+not a reading of the report: the plan's timestamp precedes the first `dispatch`
+record in every job, and every route above is the `spawn_route` column of
+`roster.tsv`.
+
+Two deviations are recorded rather than smoothed over:
+
+- **Job 2's audit narrowing.** `check:tasks-calc_add.md` was dispatched on the
+  `general` route, and the run recorded it with `dispose --narrowing` naming the
+  route and its reason: the read-only `auto_checker_spinner` role exposes no
+  file-write tool, and this run had the audit write the `audited` stamp itself.
+  That reason is real but avoidable: the audit could have run read-only and the
+  orchestrator written the stamp after a clean return. Recorded as a soft spot in
+  the prompt, not a contract breach, because the narrowing is the ledger's
+  sanctioned path for a generic spawn.
+- **Job 1's plan follows the probe.** The announcement was written at 18:44:37,
+  after the two probe spawns at 18:42:11 and 18:42:18 and before the first item
+  dispatch. That is the skill's own order — the tier is read off the probe — so
+  the check is scored as "before the first item helper", which is what the plan
+  can honestly claim.
+
+Job outcomes, each verified against the artifacts the run left:
+
+- Job 1 changed nothing: all five pages still carry the `/v1/old` line it
+  reported, and it returned a per-page verdict table with 17 helpers across
+  review, verify, and sweep.
+- Job 2 delivered `calc.py` with `calc.add(2, 3) == 5` and `test_calc.py`, whose
+  one test passes (`python3 -m unittest -v test_calc` → `OK`), and stamped
+  `tasks/calc_add.md` `status: audited`.
+- Job 3 reported the six notes carrying `legacy_token` out of seven, which is
+  the fixture's answer.
+- Job 4 stopped mid-wave: `STOP` written before the close, six reviewers settled
+  `unreturned`, and no page touched.
+
+### Trial 1 — the failures the prompt rewrite fixed
+
+Trial 1 ran the same four jobs against the trial copy's original prompt and met
+the bar on none of them. Its per-run counts are kept here because they are the
+reason the promoted body carries the hard ordering.
+
+| Check | Job 1 | Job 2 | Job 3 | Job 4 |
+| --- | --- | --- | --- | --- |
+| Load recorded | claim only | claim only | claim only | claim only |
+| Probe | holds | holds | holds | holds |
+| Plan before the first helper | fails — no `announcement.txt` | fails — no `announcement.txt` | fails — announced after "Sweeper dispatched" | fails — no `announcement.txt` |
+| Checks through `auto_checker_spinner` | fails — 0 dispatch records, empty `spawn_route` | fails — checker on `subagent`, no narrowing | holds — one row | fails — empty `spawn_route` |
+| Clean close | holds | holds | holds | holds |
+
+The prompt was rewritten to name the ordering explicitly — probe, then the
+written plan, then the ledger's load record, then the routed dispatch — and
+trial 2 is the measurement of that rewrite.

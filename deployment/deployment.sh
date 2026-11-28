@@ -2340,7 +2340,7 @@ generate_opencode_agent() {
 
   local in_frontmatter=false frontmatter_done=false in_body=false
   local skip_block=false body="" line key value action
-  local model="" readonly="" tools=""
+  local model="" mode="" readonly="" tools=""
   local -a description_lines=()
   local capture_description=false
 
@@ -2378,6 +2378,7 @@ generate_opencode_agent() {
             fi
             ;;
           model) [[ -z "$model" ]] && model="$value" ;;
+          mode) [[ -z "$mode" ]] && mode="$value" ;;
           readonly) [[ -z "$readonly" ]] && readonly="$value" ;;
           tools) [[ -z "$tools" ]] && tools="$value" ;;
         esac
@@ -2406,7 +2407,7 @@ generate_opencode_agent() {
 
   {
     printf '%s\n' '---'
-    printf '%s\n' 'mode: subagent'
+    printf 'mode: %s\n' "${mode:-subagent}"
     if [[ ${#description_lines[@]} -gt 0 ]]; then
       emit_yaml_description "${description_lines[@]}"
     fi

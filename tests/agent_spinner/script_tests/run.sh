@@ -144,6 +144,27 @@ PY
 # returning nothing across the skill and its references alike.
 tree_lacks() { ! grep -REiq "$2" "$1"; }
 
+# cites_skill_alone <dir> <pattern> <file> — the only file under <dir> whose
+# text matches <pattern> is <file>. Used for the one-way advisory pin, where the
+# orchestrator is the single intended exception.
+cites_skill_alone() {
+  local dir="$1" pattern="$2" allowed="$3" hits
+  hits="$(grep -REil "$pattern" "$dir" 2>/dev/null | xargs -n1 basename | sort | tr '\n' ' ')"
+  [[ "$hits" == "$allowed " ]]
+}
+
+# cites_skill_except <dir> <pattern> <file> — no file under <dir> other than
+# <file> matches <pattern>. Paired with cites_skill_alone so the exception is
+# named once and every other file is still proven clean.
+cites_skill_except() {
+  local dir="$1" pattern="$2" except="$3" f
+  while IFS= read -r f; do
+    [[ "$(basename "$f")" == "$except" ]] && continue
+    grep -Eiq "$pattern" "$f" && return 1
+  done < <(find "$dir" -type f -name '*.md')
+  return 0
+}
+
 # product_hits_cite_portability <dir> — every line naming a target product
 # also names harness_portability. Zero product hits satisfies it vacuously,
 # which is the shape the skill actually ships in.
@@ -769,8 +790,14 @@ check "no instruction to write a global rules or agent-config file" \
   tree_lacks "$SKILL_DIR" 'AGENTS\.md|CLAUDE\.md|GEMINI\.md|cursorrules|settings\.json|global (rules|instructions)|standing-instructions file'
 
 # --- the advisory direction stays one-way -----------------------------------
-check "no agent definition cites agent_spinner" \
-  tree_lacks "$REPO_ROOT/plugins/ai_dev/agents" 'agent_spinner'
+# The pin guards the one-way advisory from the skill to the helper roles: a
+# helper role must not depend on the orchestrating skill. The primary
+# orchestrator is the caller, not a helper, so `spin.md` is the intended
+# exception and the only agent file allowed to cite the skill.
+check "spin.md is the only agent definition citing agent_spinner" \
+  cites_skill_alone "$REPO_ROOT/plugins/ai_dev/agents" 'agent_spinner' 'spin.md'
+check "every other agent definition cites no agent_spinner" \
+  cites_skill_except "$REPO_ROOT/plugins/ai_dev/agents" 'agent_spinner' 'spin.md'
 check "task_auto_check does not cite agent_spinner" \
   tree_lacks "$REPO_ROOT/plugins/ai_dev/skills/task_auto_check" 'agent_spinner'
 check "task_fix does not cite agent_spinner" \

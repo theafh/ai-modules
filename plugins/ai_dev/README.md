@@ -76,6 +76,7 @@ Three tools sit beside the spine rather than on it:
 - **auto_verifier_git**: the `git_auto_review` loop's read-only refute-by-default verifier. It triages each gate finding as approved or not-approved with a reason, then verifies each post-fix round's delta by mapping every hunk of the round diff to an approved finding, a reproduction, or `unmapped`.
 - **auto_checker_spinner**: read-only checker role for an orchestrating agent. The orchestrator spawns it through a rendered brief, and its `readonly: true` lever and read/search-only tool list keep it read-only where the host enforces them.
 - **auto_writer_spinner**: writer role for an orchestrating agent. The orchestrator spawns it through a rendered brief, and it carries out that brief's one item at the depth the spawning session or run plan sets.
+- **spin**: the primary orchestrating agent that runs a whole delegation job through `agent_spinner`. It loads the skill before any helper, runs the capability probe, writes the phase plan and the ledger's load record before the first item dispatch, routes every check through `auto_checker_spinner`, and closes the run with its tally. It is a `mode: primary` agent on OpenCode, where it appears beside Build and Plan; every other target deploys it as a non-primary agent.
 
 ## Hooks
 

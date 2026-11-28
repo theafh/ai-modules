@@ -55,7 +55,8 @@ ai-modules/
 │   │   │   ├── auto_fixer_git.md
 │   │   │   ├── auto_verifier_git.md
 │   │   │   ├── auto_checker_spinner.md
-│   │   │   └── auto_writer_spinner.md
+│   │   │   ├── auto_writer_spinner.md
+│   │   │   └── spin.md
 │   │   ├── hooks/           # shared hook scripts plus Claude/Codex/Antigravity hook configs
 │   │   └── skills/
 │   │       ├── git_commit/
