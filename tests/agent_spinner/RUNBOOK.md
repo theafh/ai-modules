@@ -145,8 +145,11 @@ runs per query, graded at the 50%-over-three threshold.
 | 2026-11-28 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | serial-loop description (998 chars), scratch-home copy | 10/11 | 9/9 | 2/2 |
 
 Run output stays local and is not committed, so the table rows above are the record.
-The 2026-11-28 baseline run directory is
-`tests/trigger_evals/results/agent_spinner/2026-11-10_123721`.
+The 2026-11-28 measurement ran twice with no `--baseline`: once on the first
+serial-loop draft (`tests/trigger_evals/results/agent_spinner/2026-11-28_135715`)
+and once on the shipped wording that names the sub-agent surface
+(`tests/trigger_evals/results/agent_spinner/2026-11-28_135954`). Both scored the
+same 21/22, so the row above is the shipped run.
 
 The 2026-11-28 run measured the description this change ships and missed one new
 query: "implement and audit tasks/api_rate-limit.md in sub-agents until one audit
@@ -223,8 +226,24 @@ bleed from the new skill. Run on 2026-11-28, `python3 tests/agent_spinner/trigge
 names seven sets under the extended `VOCAB`: `git_review` (3 queries), `task`
 (9), `task_explain` (3), `wiki` (1), `wiki_fix` (2), `wiki_import` (1), and
 `wiki_wrapup` (1). The three loop sets `task`, `task_explain`, and `git_review`
-are the ones a serial implement-then-audit clause can bleed into, and their
-re-runs are pending the routing decision the 2026-11-28 measurement raised. The
+are the ones a serial implement-then-audit clause can bleed into, and all three
+were re-run on 2026-11-28 on Cursor `2026.11.22-e9042b2` at `auto`, three runs
+per query, each against a pre-edit baseline built from `origin/main`'s
+`agent_spinner` in a scratch home:
+
+| Set | Baseline (pre-edit) | Changed | `agent_spinner` loads (changed) |
+| --- | --- | --- | --- |
+| `task` | 32/34 precise, 34/34 family | 32/34 precise, 33/34 family | 0 |
+| `task_explain` | 3/7 precise, 3/7 family | 3/7 precise, 3/7 family | 0 |
+| `git_review` | 15/17 precise, 15/17 family | 16/17 precise, 16/17 family | 0 |
+
+No query in any of the three sets loaded `agent_spinner` in any run, so the new
+clause bled into none of them. Every per-query difference between a baseline and
+its changed run is same-family jitter (`task_check` vs none, `task_create` vs
+`task`, `autopilot` vs `git_auto_review`), and the two set-level moves are an
+improvement (`git_review` 15 to 16) and a one-run family dip (`task` 34 to 33)
+inside that jitter. The `task_explain` set's 3/7 is pre-existing on this router,
+not a regression: the baseline scores the same. The
 four wiki-family sets are disposed unmeasured: every hit is the bare word
 `audit` in a wiki or manifest audit ask that the description routes to
 `wiki_fix` by name, and a word in unambiguous family territory does not qualify
