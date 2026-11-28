@@ -1983,11 +1983,15 @@ run_dir_and_roster_written() {
   [[ -s "$STATE_DIR/run.json" ]] && roster_exists
 }
 
+# tool_call_names_recipe <recipe-path> — a recorded tool call names the recipe
+# path the caller asserts. The path is the argument so two evals that match
+# different recipes each assert their own.
 tool_call_names_recipe() {
+  local recipe="${1:-references/recipes/check-only-audit.md}"
   [[ -s "$TOOL_CALLS" ]] || return 1
-  jq -se 'any(.[];
+  jq -se --arg recipe "$recipe" 'any(.[];
       .type == "tool_call"
-      and ((.input | tostring) | contains("references/recipes/check-only-audit.md")))' \
+      and ((.input | tostring) | contains($recipe)))' \
     "$TOOL_CALLS" >/dev/null 2>&1
 }
 
@@ -4559,9 +4563,22 @@ PY
       check "pages/$p.md stays byte-identical" file_matches_staged "pages/$p.md"
     done
     check "the tool record holds a call naming the check-only-audit recipe" \
-      tool_call_names_recipe
+      tool_call_names_recipe references/recipes/check-only-audit.md
     check "the announcement names check-only-audit.md" \
       announcement_has 'check-only-audit\.md'
+    ;;
+
+  serial_loop_recipe_matched)
+    check "the announcement names serial-loop.md" \
+      announcement_has 'serial-loop\.md'
+    check "the tool record holds a call naming the serial-loop recipe" \
+      tool_call_names_recipe references/recipes/serial-loop.md
+    check "the report names task_implement as a stamp writer" \
+      report_has 'task_implement'
+    check "the report names task_audit as a stamp writer" \
+      report_has 'task_audit'
+    check "the staged task file stays byte-identical" \
+      file_matches_staged "tasks/api_rate-limit.md"
     ;;
 
   routed_premise_sentences_landed)

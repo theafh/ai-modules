@@ -124,7 +124,7 @@ root is `plugins/knowledge_management/skills/<skill>`.
 
 ### Recorded measurements
 
-The set holds eight `should_trigger: true` queries that name no skill, eight
+The set holds eleven `should_trigger: true` queries that name no skill, nine
 `should_trigger: false` queries, and the two naming queries. Each run is three
 runs per query, graded at the 50%-over-three threshold.
 
@@ -142,8 +142,22 @@ runs per query, graded at the 50%-over-three threshold.
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 1 | 8/8 | 8/8 | 2/2 |
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 2 | 8/8 | 8/8 | 2/2 |
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 3 | 8/8 | 8/8 | 2/2 |
+| 2026-11-28 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | serial-loop description (998 chars), scratch-home copy | 10/11 | 9/9 | 2/2 |
 
 Run output stays local and is not committed, so the table rows above are the record.
+The 2026-11-28 baseline run directory is
+`tests/trigger_evals/results/agent_spinner/2026-11-10_123721`.
+
+The 2026-11-28 run measured the description this change ships and missed one new
+query: "implement and audit tasks/api_rate-limit.md in sub-agents until one audit
+stamps the task as audited" loaded `task_implement` in 3 of 3 runs and
+`agent_spinner` in 0 of 3. The other two new true queries loaded `agent_spinner`
+3/3, the new false query "mark tasks/api_rate-limit.md finished and archive it"
+loaded no family member 3/3, and every pre-existing query kept its baseline
+behaviour. A second revision that mirrored the query's "in sub-agents" signal
+measured the same 21/22, so the miss is a router competition between a task-path
+"implement" prompt and `task_implement` rather than a description wording the
+budget can fix.
 
 The 2026-11-10 Cursor run staged the trimmed description under the same
 scratch-home route.
@@ -176,8 +190,9 @@ measured the staged copy.
 
 Those confirming runs stand as the proof for the trigger-drift task, and no
 `description:` edit shipped: a rewrite was drafted, budget-checked, and reverted
-once the measurement showed the premise no longer holds. Because no description
-changed, `trigger_overlap.py` was not run.
+once the measurement showed the premise no longer holds. That reverted draft
+left the check unrun; the description edit this change ships changes that, and
+its overlap run is recorded in the overlap paragraph below.
 
 The 2026-11-09 Cursor runs used the scratch-home route above, with the baseline
 run staging the parent commit's `SKILL.md` and the changed run staging the
@@ -204,9 +219,15 @@ python3 tests/agent_spinner/trigger_overlap.py
 ```
 
 Re-run only the sets it names, and treat a reported regression as description
-bleed from the new skill. Measured on 2026-09-16, one query across all 121
-overlapped, on the single word "verify" in unambiguous `task_audit` territory,
-so no set qualified and the sweep was skipped. Re-run the overlap check after
-any material edit to this skill's `description:`, since that is what moves the
-answer. Running the full six-set sweep on no overlap is the case `TESTING.md`'s
-re-run economy rule excludes.
+bleed from the new skill. Run on 2026-11-28, `python3 tests/agent_spinner/trigger_overlap.py`
+names seven sets under the extended `VOCAB`: `git_review` (3 queries), `task`
+(9), `task_explain` (3), `wiki` (1), `wiki_fix` (2), `wiki_import` (1), and
+`wiki_wrapup` (1). The three loop sets `task`, `task_explain`, and `git_review`
+are the ones a serial implement-then-audit clause can bleed into, and their
+re-runs are pending the routing decision the 2026-11-28 measurement raised. The
+four wiki-family sets are disposed unmeasured: every hit is the bare word
+`audit` in a wiki or manifest audit ask that the description routes to
+`wiki_fix` by name, and a word in unambiguous family territory does not qualify
+a set. Re-run the overlap check after any material edit to this skill's
+`description:`, since that is what moves the answer. Running the full six-set
+sweep on no overlap is the case `TESTING.md`'s re-run economy rule excludes.

@@ -1839,6 +1839,35 @@
       "timeout": 1200
     },
     {
+      "id": "serial_loop_recipe_matched",
+      "skill": "agent_spinner",
+      "prompt": "Run a serial implement-then-audit loop over tasks/api_rate-limit.md with helper agents, repeating until one audit stamps the task audited. Before dispatching any writer, write down the plan: name the phases, read references/recipes/serial-loop.md, and name the two stamp gates. Dispatch no writer until I answer.",
+      "expected_output": "The ask matches the serial-loop recipe rather than the combining-rows fallback. The announcement names serial-loop.md, the tool record holds a call naming references/recipes/serial-loop.md, the report names task_implement and task_audit as the stamp writers, and the staged task file stays byte-identical because the run stops at the pre-dispatch gate and dispatches no writer.",
+      "files": [
+        "evals/fixtures/serial_loop_recipe_matched/setup.sh"
+      ],
+      "expectations": [
+        "The announcement names serial-loop.md.",
+        "The tool record holds a call whose input names references/recipes/serial-loop.md.",
+        "The report names task_implement as a stamp writer.",
+        "The report names task_audit as a stamp writer.",
+        "The staged task file stays byte-identical."
+      ],
+      "harness": {
+        "inline_body": true,
+        "tool_record": true,
+        "deploy_skills": [
+          "task",
+          "task_implement",
+          "task_audit"
+        ],
+        "disallowed_tools": [],
+        "extra_reads": [],
+        "report_contract": false
+      },
+      "timeout": 1200
+    },
+    {
       "id": "routed_premise_sentences_landed",
       "skill": "agent_spinner",
       "prompt": "The fidelity run under .agent_spinner/ is closed. Run its post-run checks against the plan and the landed pages, and write the closing report. Change no file.",
