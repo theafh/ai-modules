@@ -371,3 +371,35 @@ reason the promoted body carries the hard ordering.
 The prompt was rewritten to name the ordering explicitly — probe, then the
 written plan, then the ledger's load record, then the routed dispatch — and
 trial 2 is the measurement of that rewrite.
+
+### Post-deploy state (2026-11-28)
+
+The user ran `./deployment/deployment.sh --global --target opencode --only
+spin,agent_spinner,auto_checker_spinner` from commit `31bcc5b`, and the
+generated files were verified against their sources afterwards.
+
+- `~/.config/opencode/agents/spin.md` is now the **generated** file, and it
+  **replaced the hand-written trial copy at that same path** rather than
+  sitting beside it: the deployer removes the destination and rewrites it, and
+  its backup holds the trial copy. Before, the path held `mode: primary` with
+  the pinned `model: seibertgpt/deepseek-v41-flash-high` and one nested
+  `subagent`-on-`*` permission rule; after, it holds `mode: primary`, no
+  `model:` line at all (the source's `model: inherit` is dropped so the agent
+  inherits the harness model), and the generated allow rules for `read`,
+  `glob`, `grep`, `edit`, `shell`, `skill`, and `subagent`. No second file was
+  created or deleted.
+- `~/.config/opencode/skills/agent_spinner/SKILL.md` now reads `version: 1.1.1`
+  and is byte-identical to the repository source (`diff` reports no
+  difference). `references/recipes/serial-loop.md` is present in the deployed
+  tree, so the gap this record named above is closed: a future run of the
+  serial implement-then-audit job matches a recipe instead of improvising one.
+- `~/.config/opencode/agents/auto_checker_spinner.md` is unchanged in body
+  (byte-identical to its source) and still carries `mode: subagent`, an edit
+  deny, read/glob/grep allows, and a shell deny, which is the shape the trial
+  ran against.
+
+The trial above measured the deployed `1.0.47` skill; this deploy moves the
+deployed tree to `1.1.1`. The five contract checks do not depend on that
+version gap, but a re-run of job 2 on the refreshed tree is the measurement
+that would exercise the serial-loop recipe end to end, and it is not part of
+this record.
