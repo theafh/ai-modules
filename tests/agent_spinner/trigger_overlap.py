@@ -20,7 +20,7 @@ import sys
 VOCAB = re.compile(
     r"\b(helpers?|agents?|sub-?agents?|fan[- ]out|parallel|orchestrat\w*"
     r"|dispatch\w*|verif\w*|cross-check\w*|aggregat\w*|lens|judge|roster"
-    r"|spawn\w*)\b",
+    r"|spawn\w*|serial|implement\w*|audit\w*|loop\w*)\b",
     re.I,
 )
 

@@ -17,5 +17,9 @@
   {"query": "do the guardrail docs in this repo still match the code?", "should_trigger": false},
   {"query": "will this agent definition's frontmatter load on Codex as well as Claude Code?", "should_trigger": false},
   {"query": "which tool names do I need for a read-only subagent on each harness we target?", "should_trigger": false},
-  {"query": "implement the task tasks/calc_add-function.md", "should_trigger": false}
+  {"query": "implement the task tasks/calc_add-function.md", "should_trigger": false},
+  {"query": "implement and audit tasks/api_rate-limit.md in sub-agents until one audit stamps the task as audited", "should_trigger": true},
+  {"query": "run a serial implement-then-audit loop with helper agents, repeating until the audit is clean", "should_trigger": true},
+  {"query": "use helper agents on tasks/api_rate-limit.md: implement it, then have a second agent audit it", "should_trigger": true},
+  {"query": "mark tasks/api_rate-limit.md finished and archive it", "should_trigger": false}
 ]

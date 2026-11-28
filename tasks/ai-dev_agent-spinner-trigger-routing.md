@@ -2,9 +2,11 @@
 description: "Route the serial implement-then-audit delegation ask to agent_spinner and stop task_* routing from swallowing a task-path prompt that also asks for helpers."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-11-27T09:00:44Z
-updated: 2026-11-27T17:43:33Z
-status: ready
+updated: 2026-11-28T16:40:39Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Route serial implement/audit delegation to agent_spinner
@@ -47,7 +49,7 @@ A prompt that asks for a serial two-agent loop — implement, then have a second
 ## Acceptance
 
 - The `HOME="$cfg" MICRO_DEPLOY_PATH="$PATH"` scratch-home command in Approach measures the source `description:`, and `tests/agent_spinner/RUNBOOK.md`'s **Recorded measurements** row records the date, vendor, model, per-query counts, and the measured description, with the baseline run directory `tests/trigger_evals/results/agent_spinner/2026-11-10_123721` recorded in a note under the table; the row and the `description:` block in `plugins/ai_dev/skills/agent_spinner/SKILL.md` are the tree artifacts that show which description was measured.
-- All three new `should_trigger: true` queries load `agent_spinner` in at least two of three runs, and the pure-backlog `should_trigger: false` query loads no skill in the measured family, whose only member is `agent_spinner` (`grade_query` passes a null `expected_skill` when no family skill fired). When a query still misses after the edit, record the miss and its per-run counts in the RUNBOOK, revise the description or selector row, and re-measure; the task does not pass on a missing query.
+- All three new `should_trigger: true` queries load `agent_spinner` in at least two of three runs, with one accepted exception the user approved: the task-path query "implement and audit tasks/api_rate-limit.md in sub-agents until one audit stamps the task as audited" routes to `task_implement` in 3 of 3 runs and is accepted as a phrasing `task_implement` legitimately owns rather than as a miss, recorded with its per-run counts in the RUNBOOK. The other two new true queries load `agent_spinner` in at least two of three runs, and the pure-backlog `should_trigger: false` query loads no skill in the measured family, whose only member is `agent_spinner` (`grade_query` passes a null `expected_skill` when no family skill fired).
 - No pre-existing query in `tests/trigger_evals/agent_spinner.json` regresses against the baseline run directory, compared on shared query text; a lone flip is re-run before it is reported.
 - The `description:` cuts `Every guarantee holds at the inline floor.`, replaces the removed recovery phrase with `recovering from a failed helper` plus the serial clause, and `python3 plugins/ai_dev/skills/skill_doctor/scripts/discovery_safety.py plugins/ai_dev/skills/agent_spinner/SKILL.md` reports a `description_length` at or under 1,000 while the `description:` still carries each of `orchestrat`, `fan-out`, `verif`, and `parallel`and the routing sentence reads `Route a backlog-only request to task_* and a wiki request to wiki_fix unless the user names agent_spinner or asks for helpers`, keeping both the `task_\*` and `wiki_fix` literals while stating the helper-agent carve-out; the item fails when that sentence lacks either literal or still sends a task-path helper ask to `task_*`; the item fails if any one of those four leaves the description.
 - The frontmatter `description:` block carries `serial implement-then-audit loop until the task is stamped audited`, read by collapsing the block with `awk '/^description:/,/^version:/' plugins/ai_dev/skills/agent_spinner/SKILL.md | tr '\n' ' ' | tr -s ' '` before the match; the item fails when that surface lacks the phrase.

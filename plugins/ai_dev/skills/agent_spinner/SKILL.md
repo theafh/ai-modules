@@ -5,16 +5,17 @@ description: >
   whatever the host offers. Establishes the capability tier, declares a phase
   plan, picks an orchestration shape and width, contains each helper to one
   path, checks work refute-by-default, and merges cited findings into one
-  verdict-first report. Every guarantee holds at the inline floor. Use when
-  deciding how to run helper agents, sub-agents, or subagents: sizing a fan-out
-  over files, spawning parallel helpers, splitting a review into lenses,
-  running a judge or verifier pass, cross-checking agents' work, containing
-  concurrent writers, aggregating helper reports, or recovering from a helper
-  that failed, hung, or returned nothing. Use it when a multi-agent run needs a
-  plan. Route a task-backlog request to task_* and a wiki request to wiki_fix,
-  unless the user names agent_spinner; those families keep their own contracts.
-  Per-harness facts stay with harness_portability.
-version: 1.0.49
+  verdict-first report. Use when deciding how to run helper agents, sub-agents,
+  or subagents: sizing a fan-out over files, spawning parallel helpers,
+  splitting a review into lenses, running a judge or verifier pass,
+  cross-checking agents' work, containing concurrent writers, aggregating
+  helper reports, recovering failed helpers, or running a serial
+  implement-then-audit loop until the task is stamped audited, in sub-agents.
+  Use it for a multi-agent run plan. Route a backlog-only request to task_* and
+  a wiki request to wiki_fix unless the user names agent_spinner or asks for
+  helpers; those families keep their own contracts. Per-harness facts stay
+  with harness_portability.
+version: 1.1.0
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -36,9 +37,9 @@ Build every path to `scripts/` and `references/` from the directory of the loade
 </start_here>
 
 <invocation_boundary>
-A request naming the task backlog or the wiki without naming this skill goes to that family (`task_*`, `wiki_fix`); a per-harness question goes to `harness_portability`. A run a named skill governs keeps that contract's loop bounds, failure policy, verification standard, aggregation rule, and stop-and-ask boundary.
+A request naming the task backlog or the wiki without naming this skill goes to that family (`task_*`, `wiki_fix`); a per-harness question goes to `harness_portability`. A task-path prompt that also asks for helper agents, sub-agents, or the serial implement-then-audit loop stays with `agent_spinner`, because the ask requests delegation rather than backlog work, while a pure backlog query goes to `task_*`; the router asks whether the ask requests helper agents or only backlog work. A run a named skill governs keeps that contract's loop bounds, failure policy, verification standard, aggregation rule, and stop-and-ask boundary.
 
-When the user names this skill on a family-owned job, the family's writer stays the only writer. Run the looks at your level: one read-only finder per ledger unit before the writer, and `<paired_refute_check>`'s post-write check on every changed file. Where that contract stops and asks for a host with no spawn surface, honour it and run no look inline. Every repair a look raises returns to the family writer as a scope the user explicitly approves; only the user's explicit gate answer is that approval, not the request, a goal objective, your own authority, a plan confirmation or mode switch. Write no family-owned artifact yourself; an orchestrator running a family's workflow inline is not that family's writer. Encode no multi-helper shape into a brief, and relay its report per that contract.
+When the user names this skill on a family-owned job, the family's writer stays the only writer. Run the looks at your level: one read-only finder per ledger unit before the writer, and `<paired_refute_check>`'s post-write check on every changed file. Where that contract stops and asks for a host with no spawn surface, honour it and run no look inline. Every repair a look raises returns to the family writer as a scope the user explicitly approves; only the user's explicit gate answer is that approval, not the request, a goal objective, your own authority, a plan confirmation or mode switch. Write no family-owned artifact yourself; an orchestrator running a family's workflow inline is not that family's writer. Hand each stamp to the gate that writes it: `task_implement` writes the `implemented` stamp, `task_audit` writes the `audited` stamp, and the orchestrator writes neither. Encode no multi-helper shape into a brief, and relay its report per that contract.
 </invocation_boundary>
 
 <capability_probe>
@@ -65,7 +66,7 @@ Match weight first.
 - A tree of writes: a single-writer validator after writers.
 - A disputed figure or claim settled by an edit: a two-refuter settlement check.
 
-A read-only diagnostic is one artifact or one mechanism, answered from the orchestrator's own reads before any helper is spent, and it takes no recipe, naming a fuller shape's checks; a single judgement question about a mechanism not yet built reads the same way. An ask no single row covers, or one combining rows — a read-only ask that combines rows included — gets the smallest shape that covers it, named as the smallest covering one, answered visibly rather than folded into a nearby row, and takes no recipe. A shape match matches the recipe table, whose matched recipe is the procedure; with no recipe it runs from the body. Name what matched, or nothing, in the opening. Read `references/variants.md` for isolation, unreduced draws, blind derivation, balanced challenge, calibration controls, and hypothesis readings.
+A read-only diagnostic is one artifact or one mechanism, answered from the orchestrator's own reads before any helper is spent, and it takes no recipe, naming a fuller shape's checks; a single judgement question about a mechanism not yet built reads the same way. An ask no single row covers, or one combining rows — a read-only ask that combines rows included — gets the smallest shape that covers it, named as the smallest covering one, answered visibly rather than folded into a nearby row, and takes no recipe; a dedicated row that names a procedure for a serial loop over rows — the serial implement-then-audit row included — is the exception, and that row's recipe is authoritative over the smallest-covering-shape fallback. A shape match matches the recipe table, whose matched recipe is the procedure; with no recipe it runs from the body. Name what matched, or nothing, in the opening. Read `references/variants.md` for isolation, unreduced draws, blind derivation, balanced challenge, calibration controls, and hypothesis readings.
 
 A challenged built design routes to its recipe row ahead of the paired-check bullet: the design carries no accepted producer return to paste, and the recipe's Refute phase supplies the adversarial read.
 
@@ -79,6 +80,7 @@ A challenged built design routes to its recipe row ahead of the paired-check bul
 | Weigh design options or challenge a built design | `option-panel.md` |
 | Research a corpus into one deliverable | `research-synthesis.md` |
 | Settle a disputed figure or claim by an edit | `disputed-claim.md` |
+| Implement then audit in a serial two-agent loop, repeating until one audit stamps the task audited | `serial-loop.md` |
 
 </selector>
 
