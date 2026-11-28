@@ -15,7 +15,7 @@ description: >
   a wiki request to wiki_fix unless the user names agent_spinner or asks for
   helpers; those families keep their own contracts. Per-harness facts stay
   with harness_portability.
-version: 1.1.0
+version: 1.1.1
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -37,7 +37,7 @@ Build every path to `scripts/` and `references/` from the directory of the loade
 </start_here>
 
 <invocation_boundary>
-A request naming the task backlog or the wiki without naming this skill goes to that family (`task_*`, `wiki_fix`); a per-harness question goes to `harness_portability`. A task-path prompt that also asks for helper agents, sub-agents, or the serial implement-then-audit loop stays with `agent_spinner`, because the ask requests delegation rather than backlog work, while a pure backlog query goes to `task_*`; the router asks whether the ask requests helper agents or only backlog work. A run a named skill governs keeps that contract's loop bounds, failure policy, verification standard, aggregation rule, and stop-and-ask boundary.
+A request naming the task backlog or the wiki without naming this skill goes to that family (`task_*`, `wiki_fix`); a per-harness question goes to `harness_portability`. A pure backlog query goes to `task_*`. A task-path prompt that asks for helper agents or the serial implement-then-audit loop is `agent_spinner`'s by intent, but the router currently sends a bare task-path implement phrasing, such as `implement and audit tasks/<x>.md in sub-agents`, to `task_implement`, which owns it; record `task_implement` as that phrasing's owner and keep the serial-loop row for an ask that names the loop or the helpers. A run a named skill governs keeps that contract's loop bounds, failure policy, verification standard, aggregation rule, and stop-and-ask boundary.
 
 When the user names this skill on a family-owned job, the family's writer stays the only writer. Run the looks at your level: one read-only finder per ledger unit before the writer, and `<paired_refute_check>`'s post-write check on every changed file. Where that contract stops and asks for a host with no spawn surface, honour it and run no look inline. Every repair a look raises returns to the family writer as a scope the user explicitly approves; only the user's explicit gate answer is that approval, not the request, a goal objective, your own authority, a plan confirmation or mode switch. Write no family-owned artifact yourself; an orchestrator running a family's workflow inline is not that family's writer. Hand each stamp to the gate that writes it: `task_implement` writes the `implemented` stamp, `task_audit` writes the `audited` stamp, and the orchestrator writes neither. Encode no multi-helper shape into a brief, and relay its report per that contract.
 </invocation_boundary>
