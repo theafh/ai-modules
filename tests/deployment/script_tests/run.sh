@@ -156,6 +156,18 @@ done
 assert_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^    effect: allow$'
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^    effect: deny$'
 
+# The source mode passes through: a source stating OPENCODE_mode: primary
+# deploys as `mode: primary`, while the sources above state no mode and keep
+# the `mode: subagent` default their assertions cover.
+assert_file "$PROJECT_DIR/.opencode/agents/spin.md"
+assert_contains "$PROJECT_DIR/.opencode/agents/spin.md" '^mode: primary$'
+assert_not_contains "$PROJECT_DIR/.opencode/agents/spin.md" '^mode: subagent$'
+assert_not_contains "$PROJECT_DIR/.opencode/agents/spin.md" '^model:'
+assert_contains "$PROJECT_DIR/.opencode/agents/spin.md" '^permissions:$'
+for action in read glob grep edit shell skill subagent; do
+  assert_contains "$PROJECT_DIR/.opencode/agents/spin.md" "^  - action: ${action}\$"
+done
+
 "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --project-dir "$PROJECT_DIR" --target opencode --uninstall >/dev/null
 
 [[ ! -e "$PROJECT_DIR/.opencode/skills/task" ]] || fail "uninstall left skill directory"
