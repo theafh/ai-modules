@@ -1,0 +1,360 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
+import { readLog, readState, statePath, writeState, type RunState } from "../src/state.js"
+import { startRun } from "../src/run.js"
+import { tick } from "../src/tick.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+
+async function boot(source: string, repo = tempRepo()) {
+  const clock = new FakeClock()
+  const child = new FakeChild()
+  const deps = makeDeps(clock, child)
+  const specPath = writeSpec(repo, source)
+  const started = await startRun({
+    specPath,
+    repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+  })
+  return { repo, clock, child, deps, ...started }
+}
+
+const SINGLE = `macro one
+step implement tasks/alpha.md
+`
+
+describe("step state machine", () => {
+  test("advances pending -> dispatched -> returned -> verified -> done on evidence", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.run.status).toBe("running")
+    expect(child.dispatches).toHaveLength(1)
+
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("done")
+
+    const events = readLog(runDir, 0).map((line) => JSON.parse(line).event)
+    expect(events).toContain("dispatch")
+    expect(events).toContain("return")
+    expect(events).toContain("verified")
+    expect(events).toContain("done")
+  })
+
+  test("does not advance on a dispatch call alone", async () => {
+    const { runDir, deps } = await boot(SINGLE)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).not.toBe("done")
+    expect(state.steps.s1.status).not.toBe("verified")
+  })
+
+  test("ignores a mailbox return from another session", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s1",
+      session: "someone-else",
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("keeps the pre-transition state.json when the write path fails", async () => {
+    const { runDir } = await boot(SINGLE)
+    const before = readFileSync(statePath(runDir))
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(() => writeState(runDir, circular as unknown as RunState)).toThrow()
+    expect(readFileSync(statePath(runDir))).toEqual(before)
+  })
+
+  test("re-dispatches a lost child once, then fails, honouring the spec bound", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+
+    clock.advance(500)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(1)
+
+    clock.advance(1_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(child.dispatches).toHaveLength(2)
+
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.run.status).toBe("stopped")
+    expect(child.dispatches).toHaveLength(2)
+  })
+
+  test("a failed return follows the policy and never reaches done", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+  })
+
+  test("dispatches a fresh session per step with a complete brief", async () => {
+    const { runDir, deps, child } = await boot(`macro two
+step select
+step commit
+`)
+    child.reply = () => ({ status: "ok", summary: "ok" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    expect(child.dispatches).toHaveLength(2)
+    const [first, second] = child.dispatches
+    expect(first.sessionID).not.toBe(second.sessionID)
+    expect(first.text).toContain("Step id: s1")
+    expect(first.text).toContain("Verb: select")
+    expect(first.text).toContain("skill: task_select")
+    expect(first.text).toContain("needs_operator_decision")
+    expect(first.text).toContain(join(runDir, "mailbox", "s1.json"))
+    expect(first.text).toContain("Return contract")
+    expect(second.text).toContain("nothing to commit")
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.sessionID).toBe(first.sessionID)
+    expect(state.steps.s2.sessionID).toBe(second.sessionID)
+  })
+
+  test("an ask step parks without a child; a checkpoint writes and advances", async () => {
+    const { runDir, deps, child } = await boot(`macro asker
+ask "Which task first?"
+checkpoint
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(child.dispatches).toHaveLength(0)
+
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(0)
+  })
+
+  test("a checkpoint step writes its file and advances without a child", async () => {
+    const { runDir, deps, child } = await boot(`macro check
+checkpoint
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(child.dispatches).toHaveLength(1)
+    expect(child.dispatches[0].stepId).toBe("s2")
+  })
+
+  test("advances from the mailbox after a compaction, not from a transcript", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    // A compaction happened; the child writes its mailbox after it.
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+  })
+
+  test("two ticks over unchanged state dispatch no second child", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a finished run records run.result and a per-item outcome", async () => {
+    const { runDir, deps } = await boot(SINGLE)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.result).toBe("done")
+    const outcomes = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "outcome")
+    expect(outcomes.length).toBeGreaterThan(0)
+    expect(outcomes[0].status).toBe("done")
+  })
+
+  test("an operator stop abandons the in-flight step and never advances", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    writeJsonAtomic(join(runDir, "control"), { verb: "stop", at: new Date().toISOString() })
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.status).toBe("abandoned")
+
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("abandoned")
+    expect(state.run.status).toBe("stopped")
+  })
+})
+
+describe("startRun", () => {
+  test("writes spec.json and state.json with the run's identity and budget", async () => {
+    const { runDir, spec, runId } = await boot(`macro identified
+budget iterations=7 reminder_minutes=12
+step implement tasks/alpha.md
+`)
+    const stored = JSON.parse(readFileSync(join(runDir, "spec.json"), "utf8"))
+    expect(stored.sourceHash).toBe(spec.sourceHash)
+    expect(stored.name).toBe("identified")
+
+    const state = readState(runDir) as RunState
+    expect(state.run.id).toBe(runId)
+    expect(state.run.childAgent).toBe("build")
+    expect(state.origin.sessionID).toBe("origin-1")
+    expect(state.budget.reminder_minutes).toBe(12)
+    expect(state.budgetOrigin).toBe(Date.parse(state.run.startedAt))
+  })
+
+  test("writes .macro-loop/.gitignore so run state never enters a commit", async () => {
+    const repo = tempRepo()
+    execFileSync("git", ["init", "-q"], { cwd: repo })
+    const { runDir } = await boot(SINGLE, repo)
+    expect(readFileSync(join(repo, ".macro-loop", ".gitignore"), "utf8")).toBe("*\n")
+    const ignored = execFileSync("git", ["check-ignore", "-q", statePath(runDir)], {
+      cwd: repo,
+      stdio: "pipe",
+    })
+    expect(ignored.length).toBe(0)
+  })
+
+  test("materializes the work set and the instance sequence once", async () => {
+    const repo = tempRepo({
+      "one_task.md": "---\nstatus: open\nscope: demo\ndescription: one\n---\n\n# One\n",
+      "two_task.md": "---\nstatus: open\nscope: demo\ndescription: two\n---\n\n# Two\n",
+    })
+    const { runDir } = await boot(`macro walk
+foreach files(glob=tasks/*.md) as task
+  step implement $task
+end
+`, repo)
+    const state = readState(runDir) as RunState
+    expect(state.run.workSet.map((item) => item.id)).toEqual([
+      "tasks/one_task.md",
+      "tasks/two_task.md",
+    ])
+    expect(state.instances.map((instance) => instance.id)).toEqual(["s2@t1", "s2@t2"])
+  })
+})
+
+describe("foreach and repeat walks", () => {
+  test("a foreach walk dispatches one child per work item under its own id", async () => {
+    const repo = tempRepo({
+      "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b_task.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child } = await boot(`macro walk
+foreach files(glob=tasks/*.md) as task
+  step implement $task
+end
+`, repo)
+    for (let i = 0; i < 6; i++) await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@t1", "s2@t2"])
+    expect(child.dispatches[0].text).toContain("tasks/a_task.md")
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+  })
+
+  test("a repeat's second round dispatches under a new id and round one never blocks", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=3 on_unmet stop
+  step audit
+until audit_stamped
+`)
+    const summaries = ["pending review", "audited"]
+    child.reply = (context) => ({
+      status: "ok",
+      summary: summaries[context.index] ?? "pending review",
+    })
+    for (let i = 0; i < 6; i++) await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s2@r2"])
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+  })
+
+  test("max_rounds applies on_unmet when until never holds", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=2 on_unmet stop
+  step audit
+until audit_stamped
+`)
+    child.reply = () => ({ status: "ok", summary: "pending review" })
+    for (let i = 0; i < 8; i++) await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(2)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+  })
+
+  test("select exclusion skips an item with an unresolved operator decision", async () => {
+    const { runDir, deps, child } = await boot(`macro pick
+step select on_error skip
+step implement tasks/alpha.md
+`)
+    child.reply = (context) =>
+      context.index === 0
+        ? { status: "failed", summary: "needs_operator_decision" }
+        : { status: "ok", summary: "ok" }
+    for (let i = 0; i < 4; i++) await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s1", "s2"])
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.run.status).toBe("done")
+  })
+})

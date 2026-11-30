@@ -1,0 +1,699 @@
+/**
+ * The tick engine. One tick reconciles the run directory from disk, applies a
+ * control verb, consumes answers and reminders, and advances the step machine by
+ * at most one child dispatch. Every transition is a deterministic function of the
+ * run directory and `now`, so a repeated tick, a process restart, or a plugin
+ * restart produces the same next transition for equal inputs.
+ */
+
+import { existsSync, readdirSync, renameSync, unlinkSync } from "node:fs"
+import { join } from "node:path"
+import { readJson, readText, writeJsonAtomic } from "./atomic.js"
+import {
+  countDispatch,
+  countFailure,
+  countTokens,
+  countVerified,
+  emptyCounters,
+  exceedsBudget,
+} from "./budget.js"
+import { writeCheckpoint } from "./checkpoint.js"
+import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
+import type { RuntimeDeps } from "./deps.js"
+import {
+  answerMatches,
+  makeQuestionRecord,
+  readAnswer,
+  readQuestion,
+  reminderDue,
+  routeText,
+  writeQuestion,
+  type QuestionPayload,
+} from "./inbox.js"
+import { promptHash, renderPrompt } from "./prompt.js"
+import {
+  appendLog,
+  mailboxAsidePath,
+  mailboxPath,
+  newStepRecord,
+  readState,
+  writeState,
+  type RunState,
+  type StepInstance,
+  type StepRecord,
+} from "./state.js"
+import { controlPath } from "./state.js"
+
+/** The mailbox return a child writes as its last act. */
+interface MailboxReturn {
+  readonly step: string
+  readonly session: string
+  readonly status: "ok" | "failed"
+  readonly summary: string
+  readonly artifacts?: readonly string[]
+  readonly question?: QuestionPayload
+  readonly tokens?: number
+}
+
+function instanceMap(state: RunState): Map<string, StepInstance> {
+  return new Map(state.instances.map((instance) => [instance.id, instance]))
+}
+
+function readReturn(runDir: string, record: StepRecord): MailboxReturn | null {
+  const value = readJson<MailboxReturn>(mailboxPath(runDir, record.id))
+  if (!value) return null
+  if (record.sessionID === undefined || value.session !== record.sessionID) return null
+  return value
+}
+
+function currentRecord(state: RunState): StepRecord | null {
+  const instance = state.instances[state.cursor]
+  if (!instance) return null
+  return state.steps[instance.id] ?? null
+}
+
+/** Apply the single verb a control file holds, then delete it. */
+async function applyControl(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const raw = readText(controlPath(runDir))
+  if (raw === null) return
+  let verb: string | null = null
+  try {
+    verb = (JSON.parse(raw) as { verb?: string }).verb ?? null
+  } catch {
+    verb = null
+  }
+  try {
+    unlinkSync(controlPath(runDir))
+  } catch {
+    // The file was already consumed; the verb below still applies once.
+  }
+
+  if (verb === "pause" && state.run.status === "running") {
+    state.run.status = "paused"
+    appendLog(runDir, { event: "pause", at: new Date(now).toISOString() })
+    return
+  }
+  if (verb === "stop") {
+    const record = currentRecord(state)
+    if (record && record.status !== "done" && record.status !== "abandoned") {
+      record.status = "abandoned"
+      if (record.sessionID) {
+        try {
+          await deps.spawner.interrupt({ sessionID: record.sessionID })
+        } catch {
+          // The child is already gone; the abandoned status still stands.
+        }
+      }
+      writeCheckpoint(runDir, record.id, state.run.repo, now)
+    }
+    state.run.status = "stopped"
+    state.run.stopReason = "operator"
+    appendLog(runDir, { event: "stop", reason: "operator", at: new Date(now).toISOString() })
+    return
+  }
+  if (verb === "resume" && state.run.status === "paused") {
+    if (state.run.stopReason === "budget") {
+      state.consumed = emptyCounters()
+      state.budgetOrigin = now
+    }
+    delete state.run.stopReason
+    state.run.status = "running"
+    appendLog(runDir, { event: "resume", at: new Date(now).toISOString() })
+  }
+}
+
+/** Promote a dispatched step to returned when its current child's mailbox exists. */
+async function reconcile(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const instances = instanceMap(state)
+  for (const record of Object.values(state.steps)) {
+    if (record.status !== "dispatched") continue
+    if (record.backoffUntil !== undefined && now < record.backoffUntil) continue
+    const returned = readReturn(runDir, record)
+    if (returned) {
+      record.status = "returned"
+      record.returnStatus = returned.status
+      record.summary = returned.summary
+      record.tokens = returned.tokens
+      if (returned.question) record.question = returned.question
+      state.consumed = countTokens(state.consumed, returned.tokens)
+      appendLog(runDir, {
+        event: "return",
+        step: record.id,
+        status: returned.status,
+        tokens: returned.tokens ?? 0,
+      })
+      continue
+    }
+    const instance = instances.get(record.id)
+    if (!instance) continue
+    const dispatchedAt = record.dispatchedAt ?? now
+    if (now <= dispatchedAt + instance.boundMs) continue
+
+    if (record.retries < 1) {
+      if (record.sessionID) {
+        try {
+          await deps.spawner.interrupt({ sessionID: record.sessionID })
+        } catch {
+          // The lost child is already gone.
+        }
+      }
+      record.retries += 1
+      record.status = "pending"
+      record.backoffUntil = undefined
+      appendLog(runDir, { event: "lost_child", step: record.id, retries: record.retries })
+      continue
+    }
+    record.status = "failed"
+    record.returnStatus = "failed"
+    record.summary = "child produced no return past its bound"
+    appendLog(runDir, { event: "lost_child", step: record.id, status: "failed" })
+  }
+}
+
+/** Route one question to the session that started the run, with a durable fallback. */
+async function routeQuestion(
+  state: RunState,
+  runDir: string,
+  record: { id: string; question: string; options?: readonly string[]; default?: string },
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const text = routeText({
+    id: record.id,
+    step: record.id,
+    question: record.question,
+    context: "",
+    created: new Date(now).toISOString(),
+    ...(record.options !== undefined ? { options: record.options } : {}),
+    ...(record.default !== undefined ? { default: record.default } : {}),
+  })
+  const origin = state.origin.sessionID
+  if (origin === null) {
+    appendLog(runDir, { event: "route_failed", step: record.id, reason: "no_origin" })
+    return
+  }
+  try {
+    await deps.spawner.prompt({ sessionID: origin, text })
+    appendLog(runDir, { event: "routed", step: record.id })
+  } catch {
+    appendLog(runDir, { event: "route_failed", step: record.id, reason: "origin_gone" })
+  }
+}
+
+/** Park a step on a question: write the durable record and hold the run. */
+async function park(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  instance: StepInstance | null,
+  question: QuestionPayload,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const context = question.context ?? instance?.workItem?.id ?? ""
+  const saved = makeQuestionRecord({
+    stepId: record.id,
+    question: question.text,
+    context,
+    now: new Date(now),
+    ...(question.options !== undefined ? { options: question.options } : {}),
+    ...(question.default !== undefined ? { default: question.default } : {}),
+  })
+  writeQuestion(runDir, saved)
+  record.status = "parked"
+  state.run.status = "awaiting_operator"
+  appendLog(runDir, { event: "park", step: record.id, question: saved.id })
+  await routeQuestion(state, runDir, saved, now, deps)
+  writeState(runDir, state)
+}
+
+/** Consume a matching answer and turn the parked step back into a pending one. */
+function consumeAnswers(state: RunState, runDir: string): void {
+  const parked = Object.values(state.steps).filter((record) => record.status === "parked")
+  if (parked.length === 0) return
+
+  let files: string[]
+  try {
+    files = readdirSync(join(runDir, "inbox")).filter((name) => name.endsWith(".answer.json"))
+  } catch {
+    return
+  }
+
+  for (const name of files) {
+    const answer = readJson<{ id: string; answer: string }>(join(runDir, "inbox", name))
+    if (!answer) continue
+    const match = parked.find((record) => record.id === answer.id)
+    if (!match) {
+      state.rejectedAnswers ??= []
+      if (!state.rejectedAnswers.includes(answer.id)) {
+        state.rejectedAnswers.push(answer.id)
+        appendLog(runDir, { event: "answer_rejected", answer: answer.id })
+      }
+      continue
+    }
+    if (match.answered) continue
+
+    match.answered = true
+    const instance = state.instances.find((candidate) => candidate.id === match.id)
+    if (instance?.verb === "ask") {
+      // An `ask` node has no child to re-dispatch; the answer advances past it.
+      match.status = "done"
+    } else {
+      match.pendingAnswer = answer.answer
+      match.status = "pending"
+    }
+    state.run.status = "running"
+    appendLog(runDir, { event: "answer", step: match.id, answer: answer.id })
+  }
+}
+
+/** Re-route an unanswered question every reminder interval. */
+async function routeReminders(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const interval = state.budget.reminder_minutes * 60_000
+  for (const record of Object.values(state.steps)) {
+    if (record.status !== "parked") continue
+    const saved = readQuestion(runDir, record.id)
+    if (!saved) continue
+    if (!reminderDue(saved, now, state.budget.reminder_minutes)) continue
+    if (record.lastReminderAt !== undefined && now - record.lastReminderAt < interval) continue
+    record.lastReminderAt = now
+    await routeQuestion(state, runDir, saved, now, deps)
+    appendLog(runDir, { event: "reminder", step: record.id })
+  }
+}
+
+function moveMailboxAside(runDir: string, stepId: string, n: number): void {
+  const path = mailboxPath(runDir, stepId)
+  if (!existsSync(path)) return
+  renameSync(path, mailboxAsidePath(runDir, stepId, n))
+}
+
+/** Handle a failure raised while creating or prompting a child. */
+function handleDispatchError(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  message: string,
+  now: number,
+): void {
+  const classification = classify(message)
+  record.summary = message
+  if (classification.response === "run_backoff") {
+    state.providerBackoffCount += 1
+    record.status = "pending"
+    record.backoffUntil = now + jitteredBackoff(state.providerBackoffCount)
+    appendLog(runDir, {
+      event: "run_backoff",
+      step: record.id,
+      count: state.providerBackoffCount,
+    })
+    return
+  }
+  if (classification.response === "recover_fresh") {
+    record.status = "pending"
+    record.recoverFresh = true
+    appendLog(runDir, { event: "recover_fresh", step: record.id })
+    return
+  }
+  record.status = "failed"
+  record.returnStatus = "failed"
+  appendLog(runDir, { event: "dispatch_failed", step: record.id, class: classification.response })
+}
+
+/** Dispatch a fresh child for one pending step. */
+async function dispatch(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<"dispatched" | "wait" | "failed"> {
+  let sessionID: string
+  try {
+    if (deps.agentExists && !(await deps.agentExists(state.run.childAgent))) {
+      throw new Error(`agent: Missing key '${state.run.childAgent}'`)
+    }
+    sessionID = await deps.spawner.create({
+      agent: state.run.childAgent,
+      directory: state.run.repo,
+    })
+  } catch (error) {
+    handleDispatchError(state, runDir, record, String(error), now)
+    return record.status === "failed" ? "failed" : "wait"
+  }
+
+  record.attempts += 1
+  state.consumed = countDispatch(state.consumed)
+  moveMailboxAside(runDir, instance.id, record.attempts)
+  const text = renderPrompt({
+    instance,
+    state,
+    runDir,
+    childSessionID: sessionID,
+    ...(record.pendingAnswer !== undefined ? { answer: record.pendingAnswer } : {}),
+    ...(record.recoverFresh ? { compacted: true } : {}),
+  })
+
+  try {
+    await deps.spawner.prompt({ sessionID, text })
+  } catch (error) {
+    handleDispatchError(state, runDir, record, String(error), now)
+    return record.status === "failed" ? "failed" : "wait"
+  }
+
+  record.sessionID = sessionID
+  record.dispatchedAt = now
+  record.status = "dispatched"
+  record.promptHash = promptHash(instance)
+  record.recoverFresh = false
+  record.pendingAnswer = undefined
+  appendLog(runDir, { event: "dispatch", step: instance.id, session: sessionID, attempt: record.attempts })
+  writeState(runDir, state)
+  return "dispatched"
+}
+
+/** The `on_error`/`on_unmet` base policy of a policy token. */
+function basePolicy(policy: string): string {
+  return policy.startsWith("retry(") ? "stop" : policy
+}
+
+/** Apply a failed step's policy, or a classified response, and report the outcome. */
+async function applyFailure(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<"wait" | "advance" | "stop"> {
+  const message = record.summary ?? ""
+  const classification = classify(message)
+  state.consumed = countFailure(state.consumed)
+
+  if (classification.response === "fail_fast") {
+    state.run.status = "stopped"
+    state.run.stopReason = "fail_fast"
+    appendLog(runDir, { event: "fail_fast", step: record.id, message })
+    return "stop"
+  }
+  if (classification.response === "escalate") {
+    await park(
+      state,
+      runDir,
+      record,
+      instance,
+      { text: `Operator decision needed: ${message}`, context: message },
+      now,
+      deps,
+    )
+    return "stop"
+  }
+  if (classification.response === "recover_fresh") {
+    record.status = "pending"
+    record.recoverFresh = true
+    return "wait"
+  }
+  if (classification.response === "run_backoff") {
+    state.providerBackoffCount += 1
+    record.status = "pending"
+    record.backoffUntil = now + jitteredBackoff(state.providerBackoffCount)
+    return "wait"
+  }
+
+  const capMatch = /^retry\((\d+)\)$/.exec(instance.onError)
+  if (isRetryable(classification, instance.onError) && capMatch) {
+    const cap = Number(capMatch[1])
+    if (record.retries < cap) {
+      record.retries += 1
+      record.status = "pending"
+      record.backoffUntil = now + jitteredBackoff(record.retries)
+      appendLog(runDir, { event: "retry", step: record.id, retries: record.retries })
+      return "wait"
+    }
+  }
+
+  switch (basePolicy(instance.onError)) {
+    case "skip":
+      record.status = "skipped"
+      appendLog(runDir, { event: "skip", step: record.id })
+      return "advance"
+    case "escalate":
+      await park(
+        state,
+        runDir,
+        record,
+        instance,
+        { text: `Operator decision needed: ${message}`, context: message },
+        now,
+        deps,
+      )
+      return "stop"
+    default:
+      state.run.status = "stopped"
+      state.run.stopReason = "on_error"
+      appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" })
+      return "stop"
+  }
+}
+
+/** Evaluate a repeat's `until` predicate against its round's returns. */
+function evaluatePredicate(state: RunState, instance: StepInstance, roundEnd: number): boolean {
+  const repeat = instance.repeat
+  if (!repeat) return false
+  const round = state.instances.slice(instance.roundStartIndex, roundEnd + 1)
+  const wanted =
+    repeat.until === "audit_stamped" || repeat.until === "findings_zero"
+      ? "audit"
+      : repeat.until === "review_clean" || repeat.until === "no_bugs"
+        ? "review"
+        : null
+  const candidates = wanted
+    ? round.filter((candidate) => candidate.verb === wanted)
+    : [...round].reverse()
+  const chosen = candidates[candidates.length - 1]
+  if (!chosen) return false
+  const record = state.steps[chosen.id]
+  if (!record) return false
+  const summary = record.summary ?? ""
+  switch (repeat.until) {
+    case "audit_stamped":
+      return record.returnStatus === "ok" && /audited|full task compliance/i.test(summary)
+    case "findings_zero":
+      return record.returnStatus === "ok" && /(no findings|0 findings|findings: 0|zero findings)/i.test(summary)
+    case "review_clean":
+    case "no_bugs":
+      return record.returnStatus === "ok" && /(clean|no bugs|no issues|no findings)/i.test(summary)
+    default:
+      if (repeat.until.startsWith("status_is(")) {
+        const wantedStatus = repeat.until.slice("status_is(".length, -1)
+        return record.returnStatus === wantedStatus || summary === wantedStatus
+      }
+      return false
+  }
+}
+
+/** Apply a repeat round's exit rule once its last instance is done. */
+async function finishRound(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  doneIndex: number,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<boolean> {
+  const repeat = instance.repeat
+  if (!repeat || doneIndex !== instance.roundEndIndex) return false
+  if (evaluatePredicate(state, instance, doneIndex)) {
+    state.cursor = instance.repeatEndIndex + 1
+    return true
+  }
+  if (repeat.round >= repeat.maxRounds) {
+    if (repeat.onUnmet === "skip") {
+      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
+      state.cursor = instance.repeatEndIndex + 1
+      return true
+    }
+    if (repeat.onUnmet === "escalate") {
+      const record = state.steps[instance.id]
+      if (record) {
+        await park(
+          state,
+          runDir,
+          record,
+          instance,
+          { text: `Repeat ${repeat.id} never met ${repeat.until}`, context: repeat.until },
+          now,
+          deps,
+        )
+      }
+      return true
+    }
+    state.run.status = "stopped"
+    state.run.stopReason = "on_unmet"
+    appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
+    return true
+  }
+  state.cursor = doneIndex + 1
+  return true
+}
+
+/** Write the terminal outcome and one per-item record. */
+function completeRun(state: RunState, runDir: string, now: number): void {
+  state.run.status = "done"
+  state.run.result = "done"
+  const outcomes = new Map<string, string>()
+  for (const instance of state.instances) {
+    const record = state.steps[instance.id]
+    if (!record) continue
+    outcomes.set(instance.workItem?.id ?? instance.nodeId, record.status)
+  }
+  for (const [item, status] of outcomes) {
+    appendLog(runDir, { event: "outcome", item, status })
+  }
+  appendLog(runDir, { event: "done", result: "done", at: new Date(now).toISOString() })
+  writeState(runDir, state)
+}
+
+/** Advance the step machine by at most one child dispatch. */
+async function advance(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  let guard = 0
+  while (guard++ < 10_000) {
+    if (state.cursor >= state.instances.length) {
+      completeRun(state, runDir, now)
+      return
+    }
+    const instance = state.instances[state.cursor]
+    const record = state.steps[instance.id] ?? newStepRecord(runDir, instance.id)
+    state.steps[instance.id] = record
+
+    switch (record.status) {
+      case "pending": {
+        if (record.backoffUntil !== undefined) {
+          if (now < record.backoffUntil) return
+          record.backoffUntil = undefined
+        }
+        const exceeded = exceedsBudget(
+          { budget: state.budget, wallclockOrigin: state.budgetOrigin, consumed: state.consumed },
+          now,
+        )
+        if (exceeded !== null) {
+          state.run.status = "paused"
+          state.run.stopReason = "budget"
+          appendLog(runDir, { event: "budget_stop", dimension: exceeded })
+          return
+        }
+        if (instance.verb === "ask") {
+          await park(
+            state,
+            runDir,
+            record,
+            instance,
+            { text: instance.askText ?? "Operator decision requested by the macro" },
+            now,
+            deps,
+          )
+          return
+        }
+        if (instance.verb === "checkpoint") {
+          writeCheckpoint(runDir, instance.id, state.run.repo, now)
+          record.status = "done"
+          appendLog(runDir, { event: "checkpoint", step: instance.id })
+          state.cursor += 1
+          continue
+        }
+        const outcome = await dispatch(state, runDir, instance, record, now, deps)
+        if (outcome === "failed") continue
+        return
+      }
+      case "dispatched":
+      case "parked":
+        return
+      case "returned": {
+        if (record.question) {
+          await park(state, runDir, record, instance, record.question, now, deps)
+          return
+        }
+        if (record.returnStatus === "ok") {
+          record.status = "verified"
+          state.consumed = countVerified(state.consumed)
+          state.providerBackoffCount = 0
+          appendLog(runDir, { event: "verified", step: instance.id })
+          continue
+        }
+        record.status = "failed"
+        const outcome = await applyFailure(state, runDir, instance, record, now, deps)
+        if (outcome === "wait") return
+        if (outcome === "stop") return
+        state.cursor += 1
+        continue
+      }
+      case "verified": {
+        record.status = "done"
+        appendLog(runDir, { event: "done", step: instance.id })
+        const doneIndex = state.cursor
+        const advanced = await finishRound(state, runDir, instance, doneIndex, now, deps)
+        if (!advanced) state.cursor = doneIndex + 1
+        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
+        continue
+      }
+      case "done":
+        state.cursor += 1
+        continue
+      case "skipped":
+      case "abandoned":
+        state.cursor += 1
+        continue
+      case "failed": {
+        const outcome = await applyFailure(state, runDir, instance, record, now, deps)
+        if (outcome === "wait") return
+        if (outcome === "stop") return
+        state.cursor += 1
+        continue
+      }
+    }
+  }
+}
+
+/** Run one tick over a run directory. */
+export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
+  const state = readState(runDir)
+  if (!state) return
+  const now = deps.clock.now()
+
+  await applyControl(state, runDir, now, deps)
+  await reconcile(state, runDir, now, deps)
+  consumeAnswers(state, runDir)
+  await routeReminders(state, runDir, now, deps)
+
+  if (state.run.status === "running") {
+    await advance(state, runDir, now, deps)
+  }
+
+  writeState(runDir, state)
+}
+
+/** Write state atomically; exported so the atomicity test can drive the path. */
+export function writeStateAtomic(runDir: string, state: RunState): void {
+  writeJsonAtomic(`${runDir}/state.json`, state)
+}

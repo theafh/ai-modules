@@ -14,6 +14,10 @@ import {
   writeAnswer,
   writeQuestion,
 } from "../src/inbox.js"
+import { readLog, readState, type RunState } from "../src/state.js"
+import { startRun } from "../src/run.js"
+import { tick } from "../src/tick.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const now = new Date("2026-11-30T12:00:00.000Z")
 
@@ -94,5 +98,201 @@ describe("inbox records", () => {
     } finally {
       rmSync(runDir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("runtime inbox", () => {
+  async function boot(source: string) {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, source)
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    return { repo, clock, child, deps, ...started }
+  }
+
+  test("an ask step parks, routes the question, and dispatches no child", async () => {
+    const { runDir, deps, child } = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(child.dispatches).toHaveLength(0)
+
+    const question = readQuestion(runDir, "s1")
+    expect(question?.id).toBe("s1")
+    expect(question?.step).toBe("s1")
+    expect(question?.question).toBe("Which task first?")
+    expect(question?.options).toBeUndefined()
+    expect(question?.default).toBeUndefined()
+    expect(child.originPrompts).toHaveLength(1)
+    expect(child.originPrompts[0].sessionID).toBe("origin-1")
+    expect(child.originPrompts[0].text).toContain("Which task first?")
+  })
+
+  test("an unanswered question survives a restart with no new child", async () => {
+    const { runDir, deps, child } = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    const before = readQuestion(runDir, "s1")
+
+    const restarted = makeDeps(new FakeClock(deps.clock.now()), child)
+    await tick(runDir, restarted)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(readQuestion(runDir, "s1")).toEqual(before)
+    expect(child.dispatches).toHaveLength(0)
+  })
+
+  test("a reminder re-routes past the interval and the run stays parked", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro asker
+budget reminder_minutes=1
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    expect(child.originPrompts).toHaveLength(1)
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(child.originPrompts).toHaveLength(2)
+    expect(child.dispatches).toHaveLength(0)
+  })
+
+  test("a matching answer advances an ask step and logs the answer once", async () => {
+    const { runDir, deps, child } = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "alpha",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.answered).toBe(true)
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("running")
+    expect(child.dispatches).toHaveLength(1)
+    expect(child.dispatches[0].stepId).toBe("s2")
+
+    const answerEvents = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "answer")
+    expect(answerEvents).toHaveLength(1)
+    expect(answerEvents[0].answer).toBe("s1")
+
+    // A repeated tick over the consumed answer dispatches no second child.
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(1)
+    expect(
+      readLog(runDir, 0)
+        .map((line) => JSON.parse(line))
+        .filter((record) => record.event === "answer"),
+    ).toHaveLength(1)
+    expect(readAnswer(runDir, "s1")?.answer).toBe("alpha")
+  })
+
+  test("a child question re-dispatches the same step with the answer in its brief", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = (context) =>
+      context.index === 0
+        ? { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+        : { status: "ok", summary: "ok" }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.answered).toBe(true)
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].stepId).toBe("s1")
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("an answer with another id is rejected and the run stays parked", async () => {
+    const { runDir, deps, child } = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    writeAnswer(runDir, {
+      id: "s9",
+      answer: "wrong",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(0)
+    expect(
+      readLog(runDir, 0)
+        .map((line) => JSON.parse(line))
+        .some((record) => record.event === "answer_rejected"),
+    ).toBe(true)
+  })
+
+  test("a child question parks before verification and keeps its options and default", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one", options: ["a", "b"], default: "a", context: "two paths" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+
+    const question = readQuestion(runDir, "s1")
+    expect(question?.question).toBe("Pick one")
+    expect(question?.options).toEqual(["a", "b"])
+    expect(question?.default).toBe("a")
+    expect(child.originPrompts[0].text).toContain("Default: a")
+    expect(child.originPrompts[0].text).toContain("suggestion only")
+  })
+
+  test("an escalate outcome writes an inbox record and parks the run", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error escalate
+`)
+    child.reply = () => ({ status: "failed", summary: "CHARTER.md is protected" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(readQuestion(runDir, "s1")).not.toBeNull()
   })
 })

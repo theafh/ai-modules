@@ -1,0 +1,147 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
+import type { ChildSpawner, Clock, RuntimeDeps } from "../src/deps.js"
+import { runRootOf } from "../src/state.js"
+
+/** A clock the test advances by hand. */
+export class FakeClock implements Clock {
+  value: number
+
+  constructor(start = 1_700_000_000_000) {
+    this.value = start
+  }
+
+  now(): number {
+    return this.value
+  }
+
+  advance(ms: number): void {
+    this.value += ms
+  }
+}
+
+/** One dispatch the fake child recorded. */
+export interface FakeDispatch {
+  readonly sessionID: string
+  readonly text: string
+  readonly agent: string
+  readonly directory: string
+  readonly stepId: string
+  readonly mailboxPath: string
+}
+
+export interface ReplyContext extends FakeDispatch {
+  readonly index: number
+}
+
+/** A mailbox return the fake child writes. */
+export interface FakeReply {
+  status: "ok" | "failed"
+  summary: string
+  question?: { text: string; options?: string[]; default?: string; context?: string }
+  tokens?: number
+}
+
+/** A spawner that records every dispatch and writes a mailbox return on cue. */
+export class FakeChild implements ChildSpawner {
+  readonly dispatches: FakeDispatch[] = []
+  readonly originPrompts: Array<{ sessionID: string; text: string }> = []
+  readonly interrupted: string[] = []
+  /** Return a reply to write it; return null to withhold (a lost child). */
+  reply: (context: ReplyContext) => FakeReply | null = () => ({ status: "ok", summary: "ok" })
+  /** Throw on the next create with this message. */
+  failCreate: string | null = null
+  private count = 0
+
+  async create(input: { agent: string; directory: string }): Promise<string> {
+    if (this.failCreate !== null) {
+      const message = this.failCreate
+      this.failCreate = null
+      throw new Error(message)
+    }
+    this.count += 1
+    const sessionID = `child-${this.count}`
+    this.dispatches.push({
+      sessionID,
+      text: "",
+      agent: input.agent,
+      directory: input.directory,
+      stepId: "",
+      mailboxPath: "",
+    })
+    return sessionID
+  }
+
+  async prompt(input: { sessionID: string; text: string }): Promise<void> {
+    const record = this.dispatches.find((dispatch) => dispatch.sessionID === input.sessionID)
+    if (!record) {
+      this.originPrompts.push({ sessionID: input.sessionID, text: input.text })
+      return
+    }
+    const stepId = (/Step id: (\S+)/.exec(input.text)?.[1] ?? "").replace(/\.$/, "")
+    const mailboxPath = /write the file (\S+)/.exec(input.text)?.[1] ?? ""
+    const updated: FakeDispatch = {
+      ...record,
+      text: input.text,
+      stepId,
+      mailboxPath,
+    }
+    this.dispatches[this.dispatches.indexOf(record)] = updated
+    const context: ReplyContext = {
+      sessionID: input.sessionID,
+      text: input.text,
+      agent: record.agent,
+      directory: record.directory,
+      stepId,
+      mailboxPath,
+      index: this.dispatches.length - 1,
+    }
+    const reply = this.reply(context)
+    if (reply === null) return
+    writeJsonAtomic(mailboxPath, {
+      step: stepId,
+      session: input.sessionID,
+      status: reply.status,
+      summary: reply.summary,
+      artifacts: [],
+      ...(reply.question ? { question: reply.question } : {}),
+      ...(reply.tokens !== undefined ? { tokens: reply.tokens } : {}),
+    })
+  }
+
+  async interrupt(input: { sessionID: string }): Promise<void> {
+    this.interrupted.push(input.sessionID)
+  }
+
+  last(): FakeDispatch | undefined {
+    return this.dispatches[this.dispatches.length - 1]
+  }
+}
+
+/** Build a temporary repository with optional task files. */
+export function tempRepo(tasks: Record<string, string> = {}): string {
+  const repo = mkdtempSync(join(tmpdir(), "macro-loop-test-"))
+  mkdirSync(join(repo, "tasks"), { recursive: true })
+  for (const [name, body] of Object.entries(tasks)) {
+    writeFileSync(join(repo, "tasks", name), body)
+  }
+  return repo
+}
+
+/** Write a spec file into the repo and return its path. */
+export function writeSpec(repo: string, source: string, name = "run.macro"): string {
+  const path = join(repo, name)
+  writeFileSync(path, source)
+  return path
+}
+
+/** Build runtime deps over a fake clock and child. */
+export function makeDeps(clock: FakeClock, child: FakeChild): RuntimeDeps {
+  return {
+    clock,
+    spawner: child,
+    runRoot: (repo) => runRootOf(repo),
+  }
+}

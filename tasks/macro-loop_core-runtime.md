@@ -2,9 +2,11 @@
 description: "macro-loop core: a durable, session-independent runtime that drives one fresh agent session per macro step, checkpoints to disk, and resumes after a crash, restart, or compaction."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T14:30:33Z
-status: ready
+updated: 2026-11-30T15:40:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop core runtime: durable fresh-session state machine

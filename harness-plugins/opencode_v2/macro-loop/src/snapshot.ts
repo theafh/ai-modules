@@ -1,0 +1,113 @@
+/**
+ * The structured snapshot both the RPC surface and the CLI render, so a client
+ * and the terminal cannot drift.
+ */
+
+import { readdirSync, statSync } from "node:fs"
+import { join } from "node:path"
+import { readState, runRootOf, type RunState } from "./state.js"
+import { readQuestion } from "./inbox.js"
+
+export interface BudgetView {
+  readonly used: number
+  readonly total: number | null
+}
+
+export interface RunSnapshot {
+  readonly id: string
+  readonly status: string
+  readonly stopReason?: string
+  readonly startedAt: string
+  readonly cursor: number
+  readonly totalSteps: number
+  readonly iterations: BudgetView
+  readonly wallclock: BudgetView
+  readonly tokens: BudgetView
+  readonly consecutiveErrors: BudgetView
+  readonly currentStep: { id: string; verb: string; attempts: number } | null
+  readonly openQuestions: string[]
+}
+
+/** Build the snapshot for one loaded run state. */
+export function snapshotOf(state: RunState, runDir: string): RunSnapshot {
+  const instance = state.instances[state.cursor] ?? null
+  const record = instance ? state.steps[instance.id] : undefined
+  const openQuestions: string[] = []
+  for (const step of Object.values(state.steps)) {
+    if (step.status !== "parked") continue
+    const question = readQuestion(runDir, step.id)
+    if (question) openQuestions.push(question.id)
+  }
+  return {
+    id: state.run.id,
+    status: state.run.status,
+    ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
+    startedAt: state.run.startedAt,
+    cursor: state.cursor,
+    totalSteps: state.instances.length,
+    iterations: { used: state.consumed.iterations, total: state.budget.iterations },
+    wallclock: { used: state.budgetOrigin, total: state.budget.wallclock },
+    tokens: { used: state.consumed.tokens, total: state.budget.tokens },
+    consecutiveErrors: {
+      used: state.consumed.consecutive_errors,
+      total: state.budget.consecutive_errors,
+    },
+    currentStep: instance
+      ? { id: instance.id, verb: instance.verb, attempts: record?.attempts ?? 0 }
+      : null,
+    openQuestions,
+  }
+}
+
+/** Every run directory under `root`, sorted by `run.startedAt` ascending. */
+export function listRuns(root: string): RunSnapshot[] {
+  const base = runRootOf(root)
+  let entries: string[]
+  try {
+    entries = readdirSync(base)
+  } catch {
+    return []
+  }
+  const runs: RunSnapshot[] = []
+  for (const entry of entries) {
+    const runDir = join(base, entry)
+    try {
+      if (!statSync(runDir).isDirectory()) continue
+    } catch {
+      continue
+    }
+    const state = readState(runDir)
+    if (!state) continue
+    runs.push(snapshotOf(state, runDir))
+  }
+  runs.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+  return runs
+}
+
+/** The run whose `run.startedAt` is latest, or null when there is none. */
+export function latestRun(root: string): RunSnapshot | null {
+  const runs = listRuns(root)
+  return runs.length > 0 ? runs[runs.length - 1] : null
+}
+
+export type RunResolution =
+  | { readonly ok: true; readonly runId: string; readonly runDir: string }
+  | { readonly ok: false; readonly error: string; readonly candidates?: string[] }
+
+/** Resolve an exact run id or an unambiguous prefix inside `root`. */
+export function resolveRun(root: string, query: string): RunResolution {
+  const runs = listRuns(root)
+  const exact = runs.find((run) => run.id === query)
+  if (exact) return { ok: true, runId: exact.id, runDir: join(runRootOf(root), exact.id) }
+  const matches = runs.filter((run) => run.id.startsWith(query))
+  if (matches.length === 1) {
+    const match = matches[0]
+    return { ok: true, runId: match.id, runDir: join(runRootOf(root), match.id) }
+  }
+  if (matches.length === 0) return { ok: false, error: `no run matches '${query}'` }
+  return {
+    ok: false,
+    error: `'${query}' is ambiguous`,
+    candidates: matches.map((run) => run.id),
+  }
+}

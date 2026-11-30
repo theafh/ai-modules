@@ -1,0 +1,91 @@
+/**
+ * Render a step's child brief: the verb, its skill and arguments, the work item,
+ * the absolute mailbox return contract, and the verb-specific instructions the
+ * runtime relies on. Every child is a fresh session, so the brief is complete on
+ * its own.
+ */
+
+import { createHash } from "node:crypto"
+import { mailboxPath, type RunState, type StepInstance } from "./state.js"
+
+/** Resolve `$<var>` in a step's arguments against its work item. */
+export function resolveArgs(instance: StepInstance): string[] {
+  return instance.args.map((arg) => {
+    if (!arg.startsWith("$") || instance.workItem === null) return arg
+    return instance.workItem.id
+  })
+}
+
+/** The hash the step record carries, over the verb, skill, and resolved args. */
+export function promptHash(instance: StepInstance): string {
+  const basis = JSON.stringify({
+    verb: instance.verb,
+    skill: instance.skill,
+    args: resolveArgs(instance),
+    workItem: instance.workItem?.id ?? null,
+  })
+  return createHash("sha256").update(basis).digest("hex").slice(0, 16)
+}
+
+const RETURN_CONTRACT = (path: string, sessionID: string) => `Return contract:
+As your last act, write the file ${path} with this JSON object and then stop:
+{"step": "<step id>", "session": "${sessionID}", "status": "ok" | "failed",
+ "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>}
+Include "question" instead of advancing when you need an operator decision:
+{"question": {"text": "...", "options": ["..."], "default": "...", "context": "..."}}
+A return whose "session" is not your own session id is ignored.`
+
+/** Render the brief for one step instance. */
+export function renderPrompt(input: {
+  instance: StepInstance
+  state: RunState
+  runDir: string
+  childSessionID: string
+  answer?: string
+  compacted?: boolean
+}): string {
+  const { instance, state, runDir, childSessionID } = input
+  const path = mailboxPath(runDir, instance.id)
+  const args = resolveArgs(instance)
+  const lines: string[] = []
+
+  lines.push(`You are one step of a macro run. Step id: ${instance.id}.`)
+  lines.push(`Verb: ${instance.verb}${instance.skill ? ` (skill: ${instance.skill})` : ""}`)
+  if (args.length > 0) lines.push(`Arguments: ${args.join(" ")}`)
+  if (instance.workItem) {
+    const item = instance.workItem
+    lines.push(
+      `Work item: ${item.id}${item.path ? ` (${item.path})` : ""}${
+        item.meta?.description ? ` — ${item.meta.description}` : ""
+      }`,
+    )
+  }
+  lines.push(`Repository: ${state.run.repo}`)
+  lines.push(`Run directory: ${runDir}`)
+
+  if (!input.compacted) {
+    if (instance.verb === "select") {
+      lines.push(
+        "Selection rule: rank the work item the foreach yielded. When the item carries an operator decision that is still unresolved, return status \"failed\" with summary \"needs_operator_decision\" instead of selecting it.",
+      )
+    }
+    if (instance.verb === "commit") {
+      lines.push(
+        'Commit rule: when the working tree is clean, return status "ok" with summary "nothing to commit" instead of failing.',
+      )
+    }
+    if (instance.verb === "push") {
+      lines.push("Push rule: run `git push` directly; no skill is involved.")
+    }
+    lines.push(`Budget: ${JSON.stringify(state.budget)}`)
+  } else {
+    lines.push("This is a compacted brief after a context-limit rejection; carry out the step and return.")
+  }
+
+  if (input.answer !== undefined) {
+    lines.push(`Operator answer to your earlier question: ${input.answer}`)
+  }
+
+  lines.push(RETURN_CONTRACT(path, childSessionID))
+  return lines.join("\n")
+}

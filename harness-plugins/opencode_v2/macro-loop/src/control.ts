@@ -1,0 +1,27 @@
+/**
+ * Control-file and answer writers shared by the RPC surface and the CLI, so both
+ * surfaces leave the same bytes behind.
+ */
+
+import { writeJsonAtomic } from "./atomic.js"
+import { controlPath, type RunState } from "./state.js"
+import { answerPath, type AnswerRecord } from "./inbox.js"
+
+export type ControlVerb = "pause" | "stop" | "resume"
+
+/** Write the single control file the next tick consumes. */
+export function writeControl(runDir: string, verb: ControlVerb, now: number): void {
+  writeJsonAtomic(controlPath(runDir), { verb, at: new Date(now).toISOString() })
+}
+
+/** Write an answer record for a parked step. */
+export function writeAnswerFile(runDir: string, answer: AnswerRecord): void {
+  writeJsonAtomic(answerPath(runDir, answer.id), answer)
+}
+
+/** The next instance's verb, for a status or list line. */
+export function nextStepOf(state: RunState): { id: string; verb: string } | null {
+  const instance = state.instances[state.cursor]
+  if (!instance) return null
+  return { id: instance.id, verb: instance.verb }
+}
