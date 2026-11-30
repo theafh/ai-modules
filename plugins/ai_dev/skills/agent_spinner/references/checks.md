@@ -273,7 +273,10 @@ unverified counts and the confirmation split come from the roster.
 ## C8. Sweep residuals and classes, and check receipts.
 
 These rules find what a diff-scoped check missed, and they test whether helpers
-read what they claim to have read.
+read what they claim to have read. Every atomic finding carries a claim type from
+this closed set: `defect` for an ordinary claim about the artifact, `residual`
+for a swept leftover, `class` for a class instance, and `receipt` for a
+read-receipt mismatch.
 
 1. After a diff-scoped check, which looks only at the changed hunks, sweep the
    target class across every in-scope item on the final tree, edited or not,

@@ -15,7 +15,7 @@ description: >
   a wiki request to wiki_fix unless the user names agent_spinner or asks for
   helpers; those families keep their own contracts. Per-harness facts stay
   with harness_portability.
-version: 1.1.7
+version: 1.1.8
 author: Andreas F. Hoffmann
 license: MIT
 ---

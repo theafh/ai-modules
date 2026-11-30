@@ -83,17 +83,28 @@ RETURN_STATUS_VALUES = ("done", "inability")
 RETURN_VERDICT_VALUES = ("pass", "fail")
 EXAMINED_HOW_VALUES = ("full", "searched", "unreachable")
 CHECKLIST_VERDICT_VALUES = ("pass", "fail")
+FINDING_REQUIRED_FIELDS = ("claim", "severity", "quote", "anchor")
+FINDING_DEFAULT_FIELDS = (
+    ("verdict", "confirmed"),
+    ("confidence", "low"),
+    ("claim_type", "defect"),
+)
+VERDICT_VALUES = ("confirmed", "narrowed", "refuted", "right diagnosis with a different fix")
+CONFIDENCE_VALUES = ("high", "medium", "low")
+CLAIM_TYPE_VALUES = ("defect", "residual", "class", "receipt")
 FORK_OPTION_MIN = 2
 FORK_OPTION_MAX = 4
 # The five list keys validate_return inspects, each with the fields it requires
 # of an entry. `cmd_brief` renders these same lists into the closing block, and
 # `validate_return` reads its field names from them, so the template a helper
 # reads and the checks `accept` runs cannot drift. `checklist` carries no `n`
-# here because `accept` never requires one.
+# here because `accept` never requires one. The findings list carries every
+# field the brief renders; `validate_return` requires the four in
+# FINDING_REQUIRED_FIELDS and records a default for each optional one.
 RETURN_LIST_FIELDS = (
     ("examined", ("path", "how", "receipt")),
     ("checklist", ("verdict", "span")),
-    ("findings", ("claim", "severity", "quote", "anchor")),
+    ("findings", FINDING_REQUIRED_FIELDS + tuple(field for field, _ in FINDING_DEFAULT_FIELDS)),
     ("forks", ("issue", "options", "preferred", "passages")),
     ("objections", ("text", "fork", "option")),
 )
@@ -1889,9 +1900,29 @@ def validate_return(led, row, text, source):
         if not isinstance(finding, dict):
             errors.append("finding is not an object")
             continue
-        for key in finding_fields:
+        for key in FINDING_REQUIRED_FIELDS:
             if is_placeholder(finding.get(key)):
                 errors.append("finding %s is a placeholder or missing" % key)
+        recorded_defaults = finding.setdefault("defaults", [])
+        for key, default in FINDING_DEFAULT_FIELDS:
+            if is_placeholder(finding.get(key)):
+                finding[key] = default
+                if key not in recorded_defaults:
+                    recorded_defaults.append(key)
+        if finding.get("verdict") not in VERDICT_VALUES:
+            errors.append(
+                "finding verdict %r is outside the C2 set" % finding.get("verdict")
+            )
+        if finding.get("confidence") not in CONFIDENCE_VALUES:
+            errors.append(
+                "finding confidence %r is outside the C2 set"
+                % finding.get("confidence")
+            )
+        if finding.get("claim_type") not in CLAIM_TYPE_VALUES:
+            errors.append(
+                "finding claim_type %r is outside the C8 set"
+                % finding.get("claim_type")
+            )
         ladder = led.run.get("severity_ladder", [])
         if ladder and finding.get("severity") not in ladder:
             errors.append("finding severity %r is outside the ladder" % finding.get("severity"))

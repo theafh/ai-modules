@@ -444,7 +444,7 @@ scenario_brief_contract() {
     check "the closing block states the checklist fields" \
         grep -Fq -- '- checklist: objects with `verdict`, `span`;' "$text"
     check "the closing block states the findings fields" \
-        grep -Fq -- '- findings: objects with `claim`, `severity`, `quote`, `anchor`;' "$text"
+        grep -Fq -- '- findings: objects with `claim`, `severity`, `quote`, `anchor`, `verdict`, `confidence`, `claim_type`;' "$text"
     check "the closing block states the forks fields" \
         grep -Fq -- '- forks: objects with `issue`, `options`, `preferred`, `passages`;' "$text"
     check "the closing block states the fork option fields" \
@@ -476,6 +476,49 @@ scenario_brief_contract() {
     emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"a.txt:1"}],"findings":[{"claim":"one defect","severity":"minor","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"two ways","options":[{"id":"a","cost":"small"},{"id":"b","text":"the second way","cost":"large"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"a"}]}'
     check "an option with no rendered text is refused" \
         ledger_has "$dir" "fork option 'a' has no text" accept check:r
+}
+
+scenario_findings_schema() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt","verdict":"narrowed","confidence":"medium","claim_type":"residual"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        ok "a finding with all seven fields is accepted"
+    else
+        bad "a finding with all seven fields is accepted"
+    fi
+    if grep -q '"verdict": "narrowed"' "$dir/.agent_spinner/ledger.jsonl" && grep -q '"confidence": "medium"' "$dir/.agent_spinner/ledger.jsonl" && grep -q '"claim_type": "residual"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "all seven finding fields are recorded"
+    else
+        bad "all seven finding fields are recorded"
+    fi
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt","verdict":"maybe"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        bad "a verdict outside the C2 set is rejected"
+    else
+        ok "a verdict outside the C2 set is rejected"
+    fi
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt","claim_type":"guess"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        bad "a claim_type outside the C8 set is rejected"
+    else
+        ok "a claim_type outside the C8 set is rejected"
+    fi
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        ok "a legacy four-field finding is accepted"
+    else
+        bad "a legacy four-field finding is accepted"
+    fi
+    if grep -q '"defaults": \["verdict", "confidence", "claim_type"\]' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "the legacy default is recorded"
+    else
+        bad "the legacy default is recorded"
+    fi
 }
 
 scenario_brief_writer_channel() {
@@ -5013,6 +5056,7 @@ run_all_scenarios() {
     scenario_snapshot "$root/snapshot"
     scenario_brief_contract "$root/brief-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
+    scenario_findings_schema "$root/findings-schema"
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_rebrief "$root/rebrief"
