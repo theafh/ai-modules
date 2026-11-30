@@ -18,6 +18,28 @@ import {
   rearmBudget,
 } from "../src/budget.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
+import { readState, type RunState } from "../src/state.js"
+import { startRun } from "../src/run.js"
+import { tick } from "../src/tick.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { writeJsonAtomic } from "../src/atomic.js"
+import { join } from "node:path"
+
+async function boot(source: string) {
+  const repo = tempRepo()
+  const clock = new FakeClock()
+  const child = new FakeChild()
+  const deps = makeDeps(clock, child)
+  const specPath = writeSpec(repo, source)
+  const started = await startRun({
+    specPath,
+    repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+  })
+  return { repo, clock, child, deps, ...started }
+}
 
 describe("classifier", () => {
   const cases: Array<[string, ResponseClass, boolean]> = [
@@ -132,5 +154,149 @@ describe("budget", () => {
     expect(rearmed.consumed).toEqual(emptyCounters())
     expect(rearmed.wallclockOrigin).toBe(5_000)
     expect(exceedsBudget(rearmed, 5_000)).toBeNull()
+  })
+})
+
+describe("runtime failure handling", () => {
+  test("circuit-open is a run-level wait that consumes no attempt", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.failCreate = "CircuitOpenError: request-concurrency-queue: provider circuit open after repeated stalls"
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.run.status).toBe("running")
+    expect(state.providerBackoffCount).toBe(1)
+    expect(state.steps.s1.attempts).toBe(0)
+    const wait = (state.steps.s1.backoffUntil ?? 0) - clock.now()
+    expect(wait).toBeGreaterThanOrEqual(30_000)
+    expect(wait).toBeLessThanOrEqual(30_000 * 1.25)
+
+    clock.advance(1_000)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(0)
+
+    const until = state.steps.s1.backoffUntil ?? 0
+    ;(deps.clock as FakeClock).value = until + 1
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(1)
+    expect(state.steps.s1.attempts).toBe(1)
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("the provider backoff counter resets after a verified step", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.failCreate = "request-concurrency-queue: no slot within 5000ms"
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.providerBackoffCount).toBe(1)
+    // Clear the wait and let the step verify.
+    child.failCreate = null
+    const until = state.steps.s1.backoffUntil ?? 0
+    ;(deps.clock as FakeClock).value = until + 1
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.providerBackoffCount).toBe(0)
+  })
+
+  test("a budget stop pauses at a clean boundary and a resume re-arms it", async () => {
+    const { runDir, deps, child } = await boot(`macro budgeted
+budget iterations=1
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(state.consumed.iterations).toBe(1)
+    expect(child.dispatches).toHaveLength(1)
+
+    writeJsonAtomic(join(runDir, "control"), { verb: "resume", at: new Date().toISOString() })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.consumed.iterations).toBe(1)
+    expect(child.dispatches).toHaveLength(2)
+  })
+
+  test("a return's tokens accumulate into the run state", async () => {
+    const { runDir, deps, child } = await boot(`macro tokens
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({ status: "ok", summary: "ok", tokens: 5 })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.consumed.tokens).toBe(5)
+  })
+
+  test("a context-limit rejection recovers with a fresh, compacted brief", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.failCreate = "session context limit exceeded"
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.recoverFresh).toBe(true)
+
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(1)
+    expect(child.dispatches[0].text).toContain("compacted brief")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.recoverFresh).toBe(false)
+  })
+
+  test("a spawn rejection is a driver error, not a retried child failure", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(3)
+`)
+    child.failCreate = "agent: Missing key 'build'"
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.steps.s1.attempts).toBe(0)
+    expect(child.dispatches).toHaveLength(0)
+    expect(state.run.status).toBe("stopped")
+  })
+
+  test("a job left running with no mailbox file is not marked done", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.run.status).toBe("running")
+  })
+
+  test("on_error stop halts at the failing step", async () => {
+    const { runDir, deps, child } = await boot(`macro two
+step implement tasks/alpha.md on_error stop
+step implement tasks/beta.md
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(child.dispatches).toHaveLength(1)
   })
 })

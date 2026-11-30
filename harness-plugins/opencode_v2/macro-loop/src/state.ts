@@ -1,0 +1,197 @@
+/**
+ * The run state model and its on-disk paths. `state.json` is the single source
+ * of truth; the ticker keeps no cursor of its own.
+ */
+
+import { appendFileSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import type { BudgetCounters } from "./budget.js"
+import { readJson, writeJsonAtomic } from "./atomic.js"
+import type { Budget, Verb } from "./language/ast.js"
+import type { QuestionPayload } from "./inbox.js"
+import type { WorkItem } from "./language/selector.js"
+
+export const STATE_VERSION = 1
+
+export type RunStatus = "running" | "paused" | "awaiting_operator" | "stopped" | "failed" | "done"
+
+export type StepStatus =
+  | "pending"
+  | "dispatched"
+  | "returned"
+  | "verified"
+  | "done"
+  | "failed"
+  | "skipped"
+  | "abandoned"
+  | "parked"
+
+/** The repeat frame an instance runs inside, with its round bounds. */
+export interface RepeatFrameInfo {
+  readonly id: string
+  readonly key: string
+  readonly round: number
+  readonly maxRounds: number
+  readonly until: string
+  readonly onUnmet: string
+}
+
+/** One expanded step instance: the unit the cursor advances over. */
+export interface StepInstance {
+  readonly id: string
+  readonly nodeId: string
+  readonly verb: Verb | "ask" | "checkpoint"
+  readonly skill: string | null
+  readonly args: readonly string[]
+  readonly onError: string
+  readonly boundMs: number
+  readonly frames: readonly string[]
+  readonly workItem: WorkItem | null
+  readonly foreachVar: string | null
+  /** The question text an `ask` node carries. */
+  readonly askText?: string
+  readonly repeat: RepeatFrameInfo | null
+  readonly roundStartIndex: number
+  readonly roundEndIndex: number
+  readonly repeatEndIndex: number
+}
+
+/** One step instance's persisted record. */
+export interface StepRecord {
+  id: string
+  status: StepStatus
+  attempts: number
+  retries: number
+  sessionID?: string
+  dispatchedAt?: number
+  /** The earliest time a pending backoff lets the step retry. */
+  backoffUntil?: number
+  returnPath: string
+  /** Set once a parked step's answer has been consumed. */
+  answered?: boolean
+  summary?: string
+  /** The status the child's mailbox return carried. */
+  returnStatus?: "ok" | "failed"
+  /** The hash of the brief the current child was dispatched with. */
+  promptHash?: string
+  tokens?: number
+  question?: QuestionPayload
+  /** An answer to append to the next dispatch's brief. */
+  pendingAnswer?: string
+  /** The next dispatch uses the compacted brief after a context-limit rejection. */
+  recoverFresh?: boolean
+  /** The last reminder time for a parked step. */
+  lastReminderAt?: number
+}
+
+/** The whole `state.json` document. */
+export interface RunState {
+  version: number
+  run: {
+    id: string
+    status: RunStatus
+    stopReason?: string
+    startedAt: string
+    childAgent: string
+    repo: string
+    specPath: string
+    workSet: WorkItem[]
+    workSets: Record<string, WorkItem[]>
+    result?: string
+  }
+  origin: { sessionID: string | null }
+  budget: Budget
+  budgetOrigin: number
+  consumed: BudgetCounters
+  providerBackoffCount: number
+  cursor: number
+  instances: StepInstance[]
+  steps: Record<string, StepRecord>
+  /** Answer ids already rejected, so a repeated tick logs each rejection once. */
+  rejectedAnswers?: string[]
+}
+
+/** The parsed spec stored beside the state. */
+export interface SpecDocument {
+  name: string
+  budget: Budget
+  body: unknown
+  sourceHash: string
+}
+
+export function runRootOf(repo: string): string {
+  return join(repo, ".macro-loop")
+}
+
+export function runDirOf(repo: string, runId: string): string {
+  return join(runRootOf(repo), runId)
+}
+
+export function statePath(runDir: string): string {
+  return join(runDir, "state.json")
+}
+
+export function specPath(runDir: string): string {
+  return join(runDir, "spec.json")
+}
+
+export function logPath(runDir: string): string {
+  return join(runDir, "log.jsonl")
+}
+
+export function controlPath(runDir: string): string {
+  return join(runDir, "control")
+}
+
+export function mailboxPath(runDir: string, stepId: string): string {
+  return join(runDir, "mailbox", `${stepId}.json`)
+}
+
+export function mailboxAsidePath(runDir: string, stepId: string, n: number): string {
+  return join(runDir, "mailbox", `${stepId}.${n}.json`)
+}
+
+export function checkpointPath(runDir: string, stepId: string): string {
+  return join(runDir, "checkpoint", `${stepId}.json`)
+}
+
+/** Read the run state, or null when there is none. */
+export function readState(runDir: string): RunState | null {
+  return readJson<RunState>(statePath(runDir))
+}
+
+/** Write the run state atomically. */
+export function writeState(runDir: string, state: RunState): void {
+  writeJsonAtomic(statePath(runDir), state)
+}
+
+/** Read the spec document, or null when there is none. */
+export function readSpec(runDir: string): SpecDocument | null {
+  return readJson<SpecDocument>(specPath(runDir))
+}
+
+/** Append one event record to `log.jsonl`. */
+export function appendLog(runDir: string, record: Record<string, unknown>): void {
+  appendFileSync(logPath(runDir), `${JSON.stringify(record)}\n`)
+}
+
+/** Read `log.jsonl` lines, or an empty list when there is no log yet. */
+export function readLog(runDir: string, tail = 50): string[] {
+  try {
+    const lines = readFileSync(logPath(runDir), "utf8").split("\n").filter((line) => line.length > 0)
+    return tail > 0 ? lines.slice(-tail) : lines
+  } catch {
+    return []
+  }
+}
+
+/** A fresh step record. */
+export function newStepRecord(runDir: string, id: string): StepRecord {
+  return {
+    id,
+    status: "pending",
+    attempts: 0,
+    retries: 0,
+    returnPath: mailboxPath(runDir, id),
+  }
+}
