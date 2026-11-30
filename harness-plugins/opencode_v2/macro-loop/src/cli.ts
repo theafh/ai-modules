@@ -72,8 +72,10 @@ export function resolveSpecPath(spec: string): string {
   return resolvePath(spec)
 }
 
-function resolveRepo(explicit?: string): string {
-  if (explicit) return explicit
+export function resolveRepoPath(explicit?: string): string {
+  // The server resolves paths against its own working directory, so an
+  // explicit `--repo` must arrive absolute, as the spec path does.
+  if (explicit) return resolvePath(explicit)
   try {
     return execFileSync("git", ["rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -132,7 +134,7 @@ export async function runCli(argv: string[]): Promise<number> {
     console.log(USAGE)
     return 0
   }
-  const repo = resolveRepo(flagString(parsed, "repo"))
+  const repo = resolveRepoPath(flagString(parsed, "repo"))
   const server = flagString(parsed, "server")
 
   switch (command) {

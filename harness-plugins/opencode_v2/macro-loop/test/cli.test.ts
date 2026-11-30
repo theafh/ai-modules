@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
-import { resolveSpecPath } from "../src/cli.js"
+import { resolveRepoPath, resolveSpecPath } from "../src/cli.js"
 import { readState, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
@@ -310,5 +310,13 @@ describe("spec path resolution", () => {
     expect(resolved.endsWith("specs/loop.macro")).toBe(true)
     expect(resolved).toBe(`${process.cwd()}/specs/loop.macro`)
     expect(resolveSpecPath(`${repo}/abs.macro`)).toBe(`${repo}/abs.macro`)
+  })
+
+  test("finding 8: an explicit --repo resolves to an absolute path", () => {
+    const resolved = resolveRepoPath(".")
+    expect(resolved.startsWith("/")).toBe(true)
+    expect(resolved).toBe(process.cwd())
+    const repo = tempRepo()
+    expect(resolveRepoPath(repo)).toBe(repo)
   })
 })
