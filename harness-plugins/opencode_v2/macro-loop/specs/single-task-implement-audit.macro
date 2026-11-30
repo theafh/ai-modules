@@ -1,0 +1,14 @@
+# Single-task implement/audit loop (template).
+#
+# Edit the glob below to the one task this run targets before starting it, for
+# example `files(glob=tasks/macro-loop_core-runtime.md)`. The shipped placeholder
+# names no real file, so an unedited template matches nothing.
+macro single-task-implement-audit
+budget iterations=40 wallclock=4h consecutive_errors=3
+foreach files(glob=tasks/<name>.md) as task
+  repeat max_rounds=3 on_unmet stop
+    step implement on_error retry(2)
+    step audit on_error retry(2)
+  until audit_stamped
+  step finish on_error skip
+end

@@ -45,9 +45,14 @@ so run state never enters a commit.
 
 ## Specs
 
-The `specs/` directory ships the operator's canonical loops: the stacked backlog
-loop, the single-task implement/audit loop, the git-review loop, and the AFK
-skip-and-continue variant.
+The `specs/` directory ships the operator's canonical loops:
+
+| Specs | Loop |
+| --- | --- |
+| `stacked-task-loop.macro` | The stacked backlog loop: select, auto-check, implement/commit/audit repeat, finish, review, push. |
+| `afk-backlog.macro` | The stacked loop with skip-and-continue on implement, audit, and the implement/audit repeat. |
+| `single-task-implement-audit.macro` | A single-task template: edit its `files(glob=…)` target, then implement/audit until audited. |
+| `git-review-loop.macro` | The git review-and-fix loop: review, commit, push, repeat until clean. |
 
 ## Development
 
