@@ -50,9 +50,9 @@ after a crash or a restart. The package follows the sibling plugin
 layout under `harness-plugins/opencode_v2/` and the repo's Harness plugin packages rules
 (`make plugin-test`, `bun test`, `tsc --noEmit`).
 
-Read with the language and interface tasks: [the macro language and parser](../macro-loop_language-and-parser.md), [the error and retry policy](../macro-loop_error-policy-and-backoff.md), [the operator inbox](../macro-loop_operator-inbox.md), and [the control surface](../macro-loop_control-cli.md); the loop contracts are [the autonomous implement loop](../task-family_autonomous-implement-loop.md) and [smart compaction](../plugin_smart-compacting.md).
+Read with the language and interface tasks: [the macro language and parser](macro-loop_language-and-parser.md), [the error and retry policy](macro-loop_error-policy-and-backoff.md), [the operator inbox](macro-loop_operator-inbox.md), and [the control surface](macro-loop_control-cli.md); the loop contracts are [the autonomous implement loop](../task-family_autonomous-implement-loop.md) and [smart compaction](../plugin_smart-compacting.md).
 
-The deterministic tests these behaviours need are owned by [the test harness](../macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task writes no test file, and each `## Acceptance` item below names a behaviour that harness suite proves.
+The deterministic tests these behaviours need are owned by [the test harness](macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task writes no test file, and each `## Acceptance` item below names a behaviour that harness suite proves.
 
 ## Approach
 
@@ -76,7 +76,7 @@ One directory per run at `.macro-loop/<run-id>/` in the project root, git-ignore
 - `spec.json` — the parsed macro AST (from the language task) plus the source hash.
 - `state.json` — the run state machine: `run.status`, optional `run.stop_reason`, `run.startedAt`,
   `cursor`, `run.workSet` and the step-instance sequence, per-step records, counters, the run budget
-  (`reminder_minutes`, `budget.wallclockOrigin`, `budget.providerBackoffCount`), the budget consumed
+  (`reminder_minutes`, `budgetOrigin`, `providerBackoffCount`), the budget consumed
   so far, `run.result`, and `origin.sessionID`. Written atomically (temp file then rename).
 - `mailbox/<step-id>.json` — the return a child session writes as its last act; a re-dispatched
   step's prior return is moved aside to `<step-id>.<n>.json`.
@@ -131,7 +131,7 @@ exists, applies the single verb it holds, deletes the file, and writes the resul
 `pause` moves a `running` run to `paused` at the next dispatch boundary, `stop` moves it to
 `stopped` with `run.stop_reason: operator` and abandons the in-flight step, and `resume` moves a `paused` run back to `running`. A
 `resume` on a run whose `stop_reason` is `budget` also invokes the error policy's budget re-arm
-before the run returns to `running`: it resets the counters, re-bases `budget.wallclockOrigin` to the
+before the run returns to `running`: it resets the counters, re-bases `budgetOrigin` to the
 resume time, and clears `stop_reason`, so the first tick after the resume does not immediately
 re-stop on a spent budget. A verb is therefore consumed once and never re-read on a later tick. The
 tick also drives the operator
@@ -270,7 +270,7 @@ partial work; `stop` is terminal for that step, so the runtime never re-dispatch
   without a child.
 - A start-run test asserts `startRun` writes `spec.json` with the AST and source hash and
   `state.json` with the run id, the child agent, `run.startedAt`, `origin.sessionID`, and the budget
-  copy (`reminder_minutes` from the spec and `budget.wallclockOrigin` equal to `run.startedAt`).
+  copy (`reminder_minutes` from the spec and `budgetOrigin` equal to `run.startedAt`).
 - A work-set test asserts `startRun` resolves a `foreach` selector once and records `run.workSet` and
   the expanded step-instance sequence in `state.json`; a `foreach` walk test over a fixture task tree
   dispatches one child per work item and records each under its own `@t<n>` step id.

@@ -33,18 +33,22 @@ export interface MacroService {
   resume(input: { run: string; repo?: string }): Promise<ServiceResult>
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
   logs(input: { run: string; repo?: string; tail?: number }): string[]
+  /** Every run directory this service has started or resumed, for the ticker. */
+  runDirs(): string[]
 }
 
 function resolve(
   repo: string,
   query: string,
+  now: number,
 ): { ok: true; runDir: string; runId: string } | { ok: false; error: string; candidates?: string[] } {
-  return resolveRun(repo, query)
+  return resolveRun(repo, query, now)
 }
 
 /** Build the service over a default repository and the runtime dependencies. */
 export function createService(deps: RuntimeDeps, defaultRepo: string): MacroService {
   const repoOf = (repo?: string) => repo ?? defaultRepo
+  const trackedRunDirs = new Set<string>()
 
   return {
     async run(input) {
@@ -56,42 +60,44 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
         originSessionID: input.originSessionID ?? null,
         deps,
       })
+      trackedRunDirs.add(started.runDir)
       await tick(started.runDir, deps)
       return { runId: started.runId }
     },
 
     status(input) {
       const repo = repoOf(input.repo)
+      const now = deps.clock.now()
       if (input.run === undefined) {
-        const latest = latestRun(repo)
+        const latest = latestRun(repo, now)
         return latest ?? { error: "no runs found" }
       }
-      const found = resolve(repo, input.run)
+      const found = resolve(repo, input.run, now)
       if (!found.ok) return { error: found.error }
       const state = readState(found.runDir)
-      return state ? snapshotOf(state, found.runDir) : { error: "run state is unreadable" }
+      return state ? snapshotOf(state, found.runDir, now) : { error: "run state is unreadable" }
     },
 
     list(input) {
-      return listRuns(repoOf(input?.repo))
+      return listRuns(repoOf(input?.repo), deps.clock.now())
     },
 
     pause(input) {
-      const found = resolve(repoOf(input.repo), input.run)
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
       writeControl(found.runDir, "pause", deps.clock.now())
       return { ok: true }
     },
 
     stop(input) {
-      const found = resolve(repoOf(input.repo), input.run)
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
       writeControl(found.runDir, "stop", deps.clock.now())
       return { ok: true }
     },
 
     async resume(input) {
-      const found = resolve(repoOf(input.repo), input.run)
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
       const state = readState(found.runDir)
       if (!state) return { ok: false, error: "run state is unreadable" }
@@ -108,12 +114,13 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
         return { ok: false, error: `run is ${state.run.status}, not paused` }
       }
       writeControl(found.runDir, "resume", deps.clock.now())
+      trackedRunDirs.add(found.runDir)
       await tick(found.runDir, deps)
       return { ok: true }
     },
 
     answer(input) {
-      const found = resolve(repoOf(input.repo), input.run)
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
       const state = readState(found.runDir)
       if (!state) return { ok: false, error: "run state is unreadable" }
@@ -131,9 +138,13 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
     },
 
     logs(input) {
-      const found = resolve(repoOf(input.repo), input.run)
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return []
       return readLog(found.runDir, input.tail ?? 50)
+    },
+
+    runDirs() {
+      return [...trackedRunDirs]
     },
   }
 }

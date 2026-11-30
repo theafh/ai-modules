@@ -6,6 +6,7 @@ import { readState, statePath, writeState, type RunState } from "../src/state.js
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { createService } from "../src/service.js"
+import type { RunSnapshot } from "../src/snapshot.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
@@ -224,11 +225,18 @@ step implement tasks/alpha.md
     const repo = tempRepo()
     const { runDir } = await makeRun(repo, TWO)
     const runId = runDir.split("/").pop() as string
-    const service = createService(makeDeps(new FakeClock(), new FakeChild()), repo)
-    const snapshot = service.status({ run: runId, repo })
+    const service = createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo)
+    const snapshot = service.status({ run: runId, repo }) as RunSnapshot
     const result = cli(["status", runId, "--repo", repo, "--json"], repo)
     expect(result.code).toBe(0)
-    expect(JSON.parse(result.stdout)).toEqual(snapshot)
+    const parsed = JSON.parse(result.stdout) as RunSnapshot
+    // The CLI subprocess and the in-test service read different clocks, so the
+    // wallclock used is compared with a tolerance; every other field matches exactly.
+    const { wallclock: cliWallclock, ...cliRest } = parsed
+    const { wallclock: serviceWallclock, ...serviceRest } = snapshot
+    expect(cliRest).toEqual(serviceRest)
+    expect(cliWallclock.total).toBe(serviceWallclock.total)
+    expect(Math.abs(cliWallclock.used - serviceWallclock.used)).toBeLessThan(5_000)
   })
 
   test("an ambiguous run prefix exits non-zero naming the candidates", async () => {

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
-import plugin from "../src/index.js"
+import plugin, { activeRuns, tickableRuns } from "../src/index.js"
 import { startRun } from "../src/run.js"
-import { readState, type RunState } from "../src/state.js"
+import { createService } from "../src/service.js"
+import { readState, runRootOf, type RunState } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -61,6 +63,27 @@ describe("single-flight ticker", () => {
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("done")
     expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a run created with a repo other than the service default is still listed for ticking", async () => {
+    const serverRepo = tempRepo()
+    const otherRepo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const service = createService(deps, serverRepo)
+    const specPath = writeSpec(otherRepo, SINGLE)
+    const { runId } = await service.run({ spec: specPath, agent: "build", repo: otherRepo })
+    const runDir = join(runRootOf(otherRepo), runId)
+
+    expect(activeRuns(serverRepo)).toEqual([])
+    expect(tickableRuns(serverRepo, service)).toContain(runDir)
+
+    const before = readState(runDir) as RunState
+    expect(before.steps.s1.status).toBe("dispatched")
+    await createTicker(() => tickableRuns(serverRepo, service), deps)()
+    const after = readState(runDir) as RunState
+    expect(after.steps.s1.status).toBe("done")
   })
 })
 

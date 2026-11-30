@@ -43,6 +43,17 @@ export function activeRuns(repo: string): string[] {
   return runs
 }
 
+/**
+ * Every run directory the ticker should visit: the default repo's active runs
+ * plus each run root the service has started or resumed, so a run created with
+ * `--repo` outside the plugin's own directory keeps ticking.
+ */
+export function tickableRuns(repo: string, service: { runDirs(): string[] }): string[] {
+  const dirs = new Set(activeRuns(repo))
+  for (const runDir of service.runDirs()) dirs.add(runDir)
+  return [...dirs]
+}
+
 export default Plugin.define({
   id: "macro-loop",
   async setup(ctx) {
@@ -75,7 +86,7 @@ export default Plugin.define({
     const service = createService(deps, repo)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
 
-    const runTick = createTicker(() => activeRuns(repo), deps)
+    const runTick = createTicker(() => tickableRuns(repo, service), deps)
 
     const timer = setInterval(() => {
       void runTick()

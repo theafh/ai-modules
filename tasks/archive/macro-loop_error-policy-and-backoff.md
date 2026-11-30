@@ -34,11 +34,11 @@ named "search"` and similar. Permission denial is a repeated `CHARTER.md is prot
 named escape. Tools abort (interrupted shells, dismissed questions, shutdown). A job can sit at
 `status running` with an empty error and recovery column, so a status poll cannot tell "working"
 from "died silently". The runtime that consumes this policy is the core runtime; the `escalate`
-outcome is the [operator inbox](../macro-loop_operator-inbox.md); the `ask` and budget tokens are
+outcome is the [operator inbox](macro-loop_operator-inbox.md); the `ask` and budget tokens are
 declared by [the macro language](macro-loop_language-and-parser.md).
 
 The deterministic tests these behaviours need are owned by [the test
-harness](../macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task
+harness](macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task
 writes no test file, and each `## Acceptance` item below names a behaviour the harness's suites
 prove. The harness must prove, per this policy: one classifier row per
 message-bearing table entry with its match message, the event- and state-driven rows through the
@@ -126,7 +126,7 @@ persists it and reads it on resume.
 **Circuit-open is a run-level wait, not a pause.** When the classifier returns the circuit-open row,
 the tick writes `backoffUntil` on the failing step's record and leaves `run.status` at `running`; it
 dispatches no child and consumes no retry attempt. The wait uses the same exponential schedule keyed
-on a run-level consecutive provider/queue backoff counter, `budget.providerBackoffCount`, rather than
+on a run-level consecutive provider/queue backoff counter, `providerBackoffCount`, rather than
 the step's attempt count: the tick increments `providerBackoffCount`, then computes
 `nextBackoff(providerBackoffCount, 30m)` — `min(30s × 2^(count−1), 30m)` plus the same uniform jitter
 in `[0, 25%]`. The counter increments on a circuit-open and on a queue-deadline outcome, and
@@ -147,8 +147,8 @@ has one defined source:
 - `iterations` counts dispatches. The tick increments it on every `ctx.session.prompt`, so a
   re-dispatch counts as another iteration.
 - `wallclock` is elapsed time from the current budget origin: `now` from the injected `Clock` minus
-  `budget.wallclockOrigin`, which `startRun` initializes to `run.startedAt` in `state.json`. A resume
-  re-bases only `budget.wallclockOrigin`, so `run.startedAt` stays the run's true start for `status`
+  `budgetOrigin`, which `startRun` initializes to `run.startedAt` in `state.json`. A resume
+  re-bases only `budgetOrigin`, so `run.startedAt` stays the run's true start for `status`
   latest-run selection.
 - `tokens` is the sum of the `tokens` count in each `mailbox/<step-id>.json` return; the mailbox
   return contract gains an optional `tokens` field, and a return without it contributes 0.
@@ -190,7 +190,7 @@ language's `repeat max_rounds` bound; this task neither restates nor tests them.
   classifies; the test fails against a classifier keyed on log level. The table's non-message rows —
   a compaction event, the `stop` control file, the lost-child/orphaned state, and the no-return bound
   — are not fed to `classify`; their responses are proven by the state-machine suite's compaction,
-  operator-stop, lost-child, and no-return tests named in [the test harness](../macro-loop_test-harness.md).
+  operator-stop, lost-child, and no-return tests named in [the test harness](macro-loop_test-harness.md).
 - A backoff test with a fake clock asserts a retryable failure (compaction and aborted tool) waits
   `min(30s × 2^(retries−1), 30m)` plus jitter within the 25% bound and stops when `retries` reaches
   its `retry(n)` cap, while a non-retryable failure (permission denial and spawn rejection) dispatches
@@ -202,7 +202,7 @@ language's `repeat max_rounds` bound; this task neither restates nor tests them.
   `running` (not `paused`), no child is dispatched before the deadline, the wait transition consumes
   no attempt, and the first tick after the deadline re-evaluates the run; the same test asserts the
   post-deadline re-dispatch increments the step's attempt count without counting against `retry(n)`.
-  It also asserts `budget.providerBackoffCount` starts at 1 for the first wait, that `nextBackoff`
+  It also asserts `providerBackoffCount` starts at 1 for the first wait, that `nextBackoff`
   yields 30s then 60s for two consecutive waits with the persisted `backoffUntil` inside the 25%
   jitter bound, that the counter resets to 0 after a step reaches `verified`, and that it survives a
   restart with its persisted value.

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { writeAnswer } from "../src/inbox.js"
 import { readLog, readState, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
@@ -120,6 +121,36 @@ step implement tasks/alpha.md bound=1s
     expect(state.steps.s1.status).toBe("failed")
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_error")
+  })
+
+  test("a fail_fast log record carries the class and no child message text", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    const raw = 'No tool named "secret_tool" with args {"path":"/home/x"}'
+    child.failCreate = raw
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.stopReason).toBe("fail_fast")
+    const record = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .find((entry) => entry.event === "fail_fast")
+    expect(record).toBeDefined()
+    expect(record.class).toBe("fail_fast")
+    expect(record.message).toBeUndefined()
+    expect(JSON.stringify(record)).not.toContain("secret_tool")
+  })
+
+  test("a routed question prompt carries the child-supplied context", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => ({
+      status: "ok",
+      summary: "needs a decision",
+      question: { text: "Which one?", context: "TASK_CONTEXT_MARKER" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect(child.originPrompts).toHaveLength(1)
+    expect(child.originPrompts[0].text).toContain("TASK_CONTEXT_MARKER")
   })
 
   test("dispatches a fresh session per step with a complete brief", async () => {
@@ -338,6 +369,79 @@ until audit_stamped
     for (let i = 0; i < 8; i++) await tick(runDir, deps)
     const state = readState(runDir) as RunState
     expect(child.dispatches).toHaveLength(2)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+  })
+
+  test("a skipped final round evaluates on_unmet and stops before the step after the repeat", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=2 on_unmet stop
+  step audit on_error skip
+until audit_stamped
+step push
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    for (let i = 0; i < 8; i++) await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s2@r2"])
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+  })
+
+  test("a checkpoint final round evaluates on_unmet and stops before the step after the repeat", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=2 on_unmet stop
+  step audit on_error skip
+  checkpoint note
+until audit_stamped
+step push
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    for (let i = 0; i < 10; i++) await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s2@r2"])
+    const checkpoints = state.instances.filter((instance) => instance.verb === "checkpoint")
+    expect(checkpoints).toHaveLength(2)
+    for (const instance of checkpoints) {
+      expect(state.steps[instance.id]?.status).toBe("done")
+    }
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+  })
+
+  test("an answered ask final round evaluates on_unmet and stops before the step after the repeat", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=2 on_unmet stop
+  step audit on_error skip
+  ask "ok?"
+until audit_stamped
+step push
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    let answers = 0
+    for (let i = 0; i < 20; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "stopped" || current.run.status === "done") break
+      if (current.run.status === "awaiting_operator") {
+        const parked = Object.values(current.steps).find((record) => record.status === "parked")
+        if (!parked) throw new Error("awaiting_operator with no parked step")
+        writeAnswer(runDir, {
+          id: parked.id,
+          answer: "ok",
+          by: "operator",
+          at: new Date().toISOString(),
+        })
+        answers += 1
+      }
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(answers).toBe(2)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s2@r2"])
+    const asks = state.instances.filter((instance) => instance.verb === "ask")
+    for (const instance of asks) {
+      expect(state.steps[instance.id]?.status).toBe("done")
+    }
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_unmet")
   })
