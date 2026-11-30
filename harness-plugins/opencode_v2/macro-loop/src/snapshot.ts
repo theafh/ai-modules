@@ -28,8 +28,8 @@ export interface RunSnapshot {
   readonly openQuestions: string[]
 }
 
-/** Build the snapshot for one loaded run state. */
-export function snapshotOf(state: RunState, runDir: string): RunSnapshot {
+/** Build the snapshot for one loaded run state at the given clock time. */
+export function snapshotOf(state: RunState, runDir: string, now: number): RunSnapshot {
   const instance = state.instances[state.cursor] ?? null
   const record = instance ? state.steps[instance.id] : undefined
   const openQuestions: string[] = []
@@ -46,7 +46,7 @@ export function snapshotOf(state: RunState, runDir: string): RunSnapshot {
     cursor: state.cursor,
     totalSteps: state.instances.length,
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
-    wallclock: { used: state.budgetOrigin, total: state.budget.wallclock },
+    wallclock: { used: Math.max(0, now - state.budgetOrigin), total: state.budget.wallclock },
     tokens: { used: state.consumed.tokens, total: state.budget.tokens },
     consecutiveErrors: {
       used: state.consumed.consecutive_errors,
@@ -60,7 +60,7 @@ export function snapshotOf(state: RunState, runDir: string): RunSnapshot {
 }
 
 /** Every run directory under `root`, sorted by `run.startedAt` ascending. */
-export function listRuns(root: string): RunSnapshot[] {
+export function listRuns(root: string, now: number): RunSnapshot[] {
   const base = runRootOf(root)
   let entries: string[]
   try {
@@ -78,15 +78,15 @@ export function listRuns(root: string): RunSnapshot[] {
     }
     const state = readState(runDir)
     if (!state) continue
-    runs.push(snapshotOf(state, runDir))
+    runs.push(snapshotOf(state, runDir, now))
   }
   runs.sort((a, b) => a.startedAt.localeCompare(b.startedAt))
   return runs
 }
 
 /** The run whose `run.startedAt` is latest, or null when there is none. */
-export function latestRun(root: string): RunSnapshot | null {
-  const runs = listRuns(root)
+export function latestRun(root: string, now: number): RunSnapshot | null {
+  const runs = listRuns(root, now)
   return runs.length > 0 ? runs[runs.length - 1] : null
 }
 
@@ -95,8 +95,8 @@ export type RunResolution =
   | { readonly ok: false; readonly error: string; readonly candidates?: string[] }
 
 /** Resolve an exact run id or an unambiguous prefix inside `root`. */
-export function resolveRun(root: string, query: string): RunResolution {
-  const runs = listRuns(root)
+export function resolveRun(root: string, query: string, now: number): RunResolution {
+  const runs = listRuns(root, now)
   const exact = runs.find((run) => run.id === query)
   if (exact) return { ok: true, runId: exact.id, runDir: join(runRootOf(root), exact.id) }
   const matches = runs.filter((run) => run.id.startsWith(query))

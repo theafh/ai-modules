@@ -35,9 +35,9 @@ single-task form ("Implement and audit tasks/<x>.md in sub-agents until one audi
 audited"), and git forms ("run a git auto review loop ... until no bugs and issues remain").
 
 The runtime that executes the AST is [the core runtime](macro-loop_core-runtime.md); the error
-policy tokens this language names are defined by [the error and retry policy](../macro-loop_error-policy-and-backoff.md);
-the `ask` verb is defined by [the operator inbox](../macro-loop_operator-inbox.md); the shipped specs are
-owned by [the canonical specs task](../macro-loop_canonical-specs.md). The verbs map onto shipped
+policy tokens this language names are defined by [the error and retry policy](macro-loop_error-policy-and-backoff.md);
+the `ask` verb is defined by [the operator inbox](macro-loop_operator-inbox.md); the shipped specs are
+owned by [the canonical specs task](macro-loop_canonical-specs.md). The verbs map onto shipped
 skills: `select` → `task_select`, `check` → `task_check`, `implement` → `task_implement`, `audit` →
 `task_audit`, `fix` → `task_fix`, `finish` → `task_finish`, `review` → `git_auto_review`, and
 `commit` → `git_commit`; `push` runs `git push` directly. [The autonomous implement loop](../task-family_autonomous-implement-loop.md)
@@ -45,7 +45,7 @@ is the open task that describes the implement/audit cycle these verbs drive.
 
 ## Approach
 
-The deterministic tests these behaviours need are owned by [the test harness](../macro-loop_test-harness.md),
+The deterministic tests these behaviours need are owned by [the test harness](macro-loop_test-harness.md),
 the single owner of every `test/*.test.ts` file: this task writes no test file, and each
 `## Acceptance` item below names a behaviour the harness's `parser.test.ts` or `specs.test.ts`
 proves.
@@ -58,7 +58,7 @@ validation errors), and `selector.ts` (the selector parser, its `{kind, args}` f
 that maps a selector to its ordered work set). [The core
 runtime](macro-loop_core-runtime.md) creates the package scaffold, its `package.json`, the workspace
 registration, and the `bun.lock` refresh; this task lands after that scaffold and edits no
-`package.json` or workspace file. [The test harness](../macro-loop_test-harness.md) owns
+`package.json` or workspace file. [The test harness](macro-loop_test-harness.md) owns
 `test/parser.test.ts` and `test/specs.test.ts`.
 
 ### Grammar
@@ -164,13 +164,13 @@ Reject, with a line-numbered `{line, message}` error object and no exit code, be
 an unknown verb, an unknown predicate or policy, an unbalanced `foreach`/`repeat`/`until`, a missing
 selector on a `foreach`, a `$<var>` reference outside the `foreach` that declares `<var>`, a `budget`
 with a non-positive value, and a spec with no `step`. The validator returns its errors; the control
-CLI's `macro run` turns them into a non-zero exit (see [the control surface](../macro-loop_control-cli.md)).
+CLI's `macro run` turns them into a non-zero exit (see [the control surface](macro-loop_control-cli.md)).
 A valid spec produces a deterministic AST so the same source always yields the same AST JSON and
 source hash.
 
 ### Example
 
-A simplified stacked loop — the canonical file in [the specs task](../macro-loop_canonical-specs.md)
+A simplified stacked loop — the canonical file in [the specs task](macro-loop_canonical-specs.md)
 carries the full `task_auto_check` step, the in-repeat `commit`, and the post-finish and post-review
 commits — compiles to:
 

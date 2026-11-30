@@ -31,7 +31,7 @@ state, mailbox, inbox, and log files directly and never assumes a live session; 
 runtime's `startRun` and `resume` reaches the runtime's re-registration through the plugin RPC, so
 both require a running OpenCode server and neither depends on the run's original session either.
 
-[The test harness](../macro-loop_test-harness.md) is the single owner of every `test/*.test.ts` file:
+[The test harness](macro-loop_test-harness.md) is the single owner of every `test/*.test.ts` file:
 this task writes no test file, and each Acceptance item below names a behaviour that the harness's
 `test/cli.test.ts` proves.
 

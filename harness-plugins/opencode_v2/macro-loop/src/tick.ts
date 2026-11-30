@@ -184,7 +184,7 @@ async function reconcile(
 async function routeQuestion(
   state: RunState,
   runDir: string,
-  record: { id: string; question: string; options?: readonly string[]; default?: string },
+  record: { id: string; question: string; context: string; options?: readonly string[]; default?: string },
   now: number,
   deps: RuntimeDeps,
 ): Promise<void> {
@@ -192,7 +192,7 @@ async function routeQuestion(
     id: record.id,
     step: record.id,
     question: record.question,
-    context: "",
+    context: record.context,
     created: new Date(now).toISOString(),
     ...(record.options !== undefined ? { options: record.options } : {}),
     ...(record.default !== undefined ? { default: record.default } : {}),
@@ -412,7 +412,7 @@ async function applyFailure(
   if (classification.response === "fail_fast") {
     state.run.status = "stopped"
     state.run.stopReason = "fail_fast"
-    appendLog(runDir, { event: "fail_fast", step: record.id, message })
+    appendLog(runDir, { event: "fail_fast", step: record.id, class: classification.response })
     return "stop"
   }
   if (classification.response === "escalate") {
@@ -581,6 +581,10 @@ async function advance(
   deps: RuntimeDeps,
 ): Promise<void> {
   let guard = 0
+  const advanceTerminal = async (instance: StepInstance, doneIndex: number): Promise<void> => {
+    const advanced = await finishRound(state, runDir, instance, doneIndex, now, deps)
+    if (!advanced) state.cursor = doneIndex + 1
+  }
   while (guard++ < 10_000) {
     if (state.cursor >= state.instances.length) {
       completeRun(state, runDir, now)
@@ -622,7 +626,9 @@ async function advance(
           writeCheckpoint(runDir, instance.id, state.run.repo, now)
           record.status = "done"
           appendLog(runDir, { event: "checkpoint", step: instance.id })
-          state.cursor += 1
+          const doneIndex = state.cursor
+          await advanceTerminal(instance, doneIndex)
+          if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
           continue
         }
         const outcome = await dispatch(state, runDir, instance, record, now, deps)
@@ -648,7 +654,9 @@ async function advance(
         const outcome = await applyFailure(state, runDir, instance, record, now, deps)
         if (outcome === "wait") return
         if (outcome === "stop") return
-        state.cursor += 1
+        const doneIndex = state.cursor
+        await advanceTerminal(instance, doneIndex)
+        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
         continue
       }
       case "verified": {
@@ -660,18 +668,26 @@ async function advance(
         if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
         continue
       }
-      case "done":
-        state.cursor += 1
+      case "done": {
+        const doneIndex = state.cursor
+        await advanceTerminal(instance, doneIndex)
+        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
         continue
+      }
       case "skipped":
-      case "abandoned":
-        state.cursor += 1
+      case "abandoned": {
+        const doneIndex = state.cursor
+        await advanceTerminal(instance, doneIndex)
+        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
         continue
+      }
       case "failed": {
         const outcome = await applyFailure(state, runDir, instance, record, now, deps)
         if (outcome === "wait") return
         if (outcome === "stop") return
-        state.cursor += 1
+        const doneIndex = state.cursor
+        await advanceTerminal(instance, doneIndex)
+        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
         continue
       }
     }

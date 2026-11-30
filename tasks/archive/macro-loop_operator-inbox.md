@@ -30,7 +30,7 @@ survive the session that asked it. The runtime that owns the run directory and t
 [the core runtime](macro-loop_core-runtime.md); the `ask` verb and its budget are declared by
 [the macro language](macro-loop_language-and-parser.md); the `escalate` outcome of
 [the error policy](macro-loop_error-policy-and-backoff.md) lands here; the `answer` and `resume`
-verbs are [the control surface](../macro-loop_control-cli.md).
+verbs are [the control surface](macro-loop_control-cli.md).
 
 ## Approach
 
@@ -150,7 +150,7 @@ answer.
 
 ### Test ownership
 
-This task writes no `test/*.test.ts` file; [the test harness](../macro-loop_test-harness.md) is the single
+This task writes no `test/*.test.ts` file; [the test harness](macro-loop_test-harness.md) is the single
 owner of every `test/*.test.ts` file and proves the inbox behaviours in `inbox.test.ts` (the control
 `resume`-refusal behaviour is proven in `cli.test.ts`). That suite
 covers the park, an unanswered restart, and a scoped answer; the harness is extended to
