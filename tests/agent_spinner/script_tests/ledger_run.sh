@@ -3734,6 +3734,51 @@ PY
     fi
 }
 
+scenario_stopped_unrowed_change() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    printf 'alpha\nbeta\nchanged\n' > "$dir/a.txt"
+    printf 'gamma\nchanged\n' > "$dir/b.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    ledger "$dir" stop >/dev/null 2>&1
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1; then
+        ok "close --stopped exits 0 with a recorded unrowed change"
+    else
+        bad "close --stopped exits 0 with a recorded unrowed change"
+    fi
+    if "$PY" - "$dir" <<'PY'
+import json
+import os
+import sys
+
+root = sys.argv[1]
+run = json.load(open(os.path.join(root, ".agent_spinner", "run.json")))
+paths = [change.get("path") for change in run.get("changes", [])]
+if "b.txt" not in paths:
+    raise SystemExit("b.txt is not in changes: %r" % paths)
+records = [
+    json.loads(line)
+    for line in open(os.path.join(root, ".agent_spinner", "ledger.jsonl"))
+    if line.strip()
+]
+disposed = [
+    rec
+    for rec in records
+    if rec.get("type") == "stopped"
+    and rec.get("path") == "b.txt"
+    and not rec.get("label")
+]
+if not disposed:
+    raise SystemExit("b.txt has no label-less stopped record")
+PY
+    then
+        ok "the unrowed change stays recorded and disposed"
+    else
+        bad "the unrowed change stays recorded and disposed"
+    fi
+}
+
 scenario_stopped_report_tally() {
     base="$1"
 
@@ -4864,6 +4909,7 @@ run_all_scenarios() {
     scenario_unreturned_redispatch "$root/unreturned-redispatch"
     scenario_stopped_row_lists "$root/stopped-rows"
     scenario_stopped_settlement "$root/stopped-settlement"
+    scenario_stopped_unrowed_change "$root/stopped-unrowed"
     scenario_stopped_report_tally "$root/stopped-report"
     scenario_stopped_landed_write "$root/stopped-landed"
     scenario_audit "$root/audit"

@@ -3895,7 +3895,7 @@ def settle_stopped(led):
         if path.startswith("<"):
             kept.append(change)
             continue
-        if path not in row_paths:
+        if path not in row_paths and path not in prior:
             continue
         previous = prior.get(path)
         if previous:
