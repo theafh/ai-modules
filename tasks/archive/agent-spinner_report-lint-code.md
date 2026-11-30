@@ -30,7 +30,7 @@ Reproduced end to end: a report carrying a fenced block whose body is a log line
 defect made an unrelated stale run under this repository's `.agent_spinner/` unclosable.
 
 This is the likely root cause of the second item in
-[the existing ledger-defects task](../agent-spinner_init-probe-after-close.md), which reported
+[the existing ledger-defects task](agent-spinner_init-probe-after-close.md), which reported
 `close --stopped` leaving the run open: a stopped close that is refused by condition 11 never reaches
 the point of setting `closed`, so the symptom presents as "left open". Fixing the lint here should
 retest that symptom before the other task's own fix is written.

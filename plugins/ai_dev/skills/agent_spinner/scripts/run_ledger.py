@@ -965,6 +965,23 @@ def record_baseline(led, request_text, intent_text):
     return head, status, stash, ignored, hashes
 
 
+def archive_closed_run(led):
+    """Move a closed run's files into history/ and clear the live run."""
+    history = os.path.join(led.run_dir, "history", led.run.get("run_id") or "closed")
+    os.makedirs(history, exist_ok=True)
+    for name in os.listdir(led.run_dir):
+        if name in ("history", ".gitignore", ".lock"):
+            continue
+        src = os.path.join(led.run_dir, name)
+        dest = os.path.join(history, name)
+        if os.path.isdir(src):
+            shutil.move(src, dest)
+        else:
+            shutil.move(src, dest)
+    led.run = {}
+    led.rows = []
+
+
 def cmd_init(args):
     led = Ledger(require_run=False)
     os.makedirs(led.run_dir, exist_ok=True)
@@ -974,19 +991,7 @@ def cmd_init(args):
 
     if led.run:
         if led.run.get("closed"):
-            history = os.path.join(led.run_dir, "history", led.run.get("run_id") or "closed")
-            os.makedirs(history, exist_ok=True)
-            for name in os.listdir(led.run_dir):
-                if name in ("history", ".gitignore", ".lock"):
-                    continue
-                src = os.path.join(led.run_dir, name)
-                dest = os.path.join(history, name)
-                if os.path.isdir(src):
-                    shutil.move(src, dest)
-                else:
-                    shutil.move(src, dest)
-            led.run = {}
-            led.rows = []
+            archive_closed_run(led)
         else:
             die("a run is already open; re-enter it with attach")
 
@@ -1243,6 +1248,8 @@ def init_probe(led, args):
     atomic_write(os.path.join(led.run_dir, ".gitignore"), "*\n")
     for sub in ("briefs", "returns", "controls", "history"):
         os.makedirs(led.path(sub), exist_ok=True)
+    if led.run.get("closed"):
+        archive_closed_run(led)
     if os.path.exists(led.roster_path) and led.run:
         die("a run is already open; re-enter it with attach")
     existing = read_rows(led.roster_path)
@@ -1765,7 +1772,8 @@ def is_placeholder(value):
     if re.match(r"^<[^>]+>$", text):
         return True
     lowered = text.lower()
-    return any(marker in lowered for marker in PLACEHOLDER_MARKERS)
+    tokens = [token for token in re.split(r"[^a-z0-9]+", lowered) if token]
+    return any(marker in tokens for marker in PLACEHOLDER_MARKERS)
 
 
 def recorded_input_path(led, label, rel):
