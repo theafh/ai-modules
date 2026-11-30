@@ -595,8 +595,10 @@ any close condition holds:
 11. The report carries an assertion word from the table at
     `references/report-shapes.md` `## Provenance tags` in a sentence with no
     provenance tag, outside the tally block. The lint matches each word as a
-    whole word, case-insensitively, ignores hyphenated compounds, and exempts
-    every line from `TALLY-BEGIN` through `TALLY-END`.
+    whole word, case-insensitively, ignores hyphenated compounds, judges prose
+    only, and exempts every line from `TALLY-BEGIN` through `TALLY-END`. The
+    code and path shapes it skips are stated once in
+    `references/report-shapes.md` `## Provenance tags`.
 
 `close --stopped` settles the non-terminal rows before it evaluates these
 conditions: `pending` becomes `dropped` under `close --stopped`, `dispatched`

@@ -4498,6 +4498,38 @@ scenario_report_lint() {
     dir="$base/words"
     build_clean "$dir"
     ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/tally.txt"
+    fenced=$(printf '```\nlog line: all 4 checks passed\n```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a triple-backtick fence body"
+    else
+        bad "condition 11 skips a triple-backtick fence body"
+    fi
+    fenced=$(printf '~~~\nlog line: all 4 checks passed\n~~~')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a tilde fence body"
+    else
+        bad "condition 11 skips a tilde fence body"
+    fi
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'The token `all` passed.'
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a single-backtick span"
+    else
+        bad "condition 11 skips a single-backtick span"
+    fi
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'The token ``all`` passed.'
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a double-backtick span"
+    else
+        bad "condition 11 skips a double-backtick span"
+    fi
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'See plugins/verified/report.py for the change.'
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a slash-bearing path token"
+    else
+        bad "condition 11 skips a slash-bearing path token"
+    fi
     for word in verified complete confirmed all; do
         write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "The item is $word."
         close_assert "$dir" "condition 11 refuses an uncited $word" 'condition 11'

@@ -3482,6 +3482,44 @@ def stray_entries(led, known=None):
     ]
 
 
+def strip_inline_code(line):
+    """Return `line` with each matched backtick code span removed.
+
+    A span opens at a run of one or more backticks and closes at the next run
+    of the same length, so single- and double-backtick spans both drop. An
+    unmatched backtick run stays as literal text, as CommonMark reads it.
+    """
+    out = []
+    index = 0
+    length = len(line)
+    while index < length:
+        if line[index] != "`":
+            out.append(line[index])
+            index += 1
+            continue
+        end = index
+        while end < length and line[end] == "`":
+            end += 1
+        run = line[index:end]
+        close = line.find(run, end)
+        if close == -1:
+            out.append(run)
+            index = end
+            continue
+        index = close + len(run)
+    return "".join(out)
+
+
+def strip_path_tokens(line):
+    """Return `line` with each whitespace-delimited token containing `/` dropped."""
+    return " ".join(token for token in line.split(" ") if "/" not in token)
+
+
+def prose_for_lint(line):
+    """Return the prose part of one report line the report lint should judge."""
+    return strip_path_tokens(strip_inline_code(line))
+
+
 def report_lint_findings(text):
     """Return (word, sentence) pairs that assert with no provenance tag.
 
@@ -3492,13 +3530,19 @@ def report_lint_findings(text):
     is one sentence: a newline becomes whitespace unless the previous line ends
     a sentence, and a trailing hyphen joins the next line without a space so a
     wrapped hyphenated compound stays one word. A line that opens a markdown
-    block (list item, table row, heading, fence) starts a new paragraph, so a
-    tag in one item never clears an assertion in its sibling. Consecutive
-    blockquote lines form one paragraph with the `>` marker stripped.
+    block (list item, table row, heading) starts a new paragraph, so a tag in
+    one item never clears an assertion in its sibling. Consecutive blockquote
+    lines form one paragraph with the `>` marker stripped. Code is not prose:
+    a fenced block's body, for either the triple-backtick or the tilde fence,
+    is skipped until the same marker closes it, and an inline code span or a
+    whitespace-delimited token containing `/` is removed before the sentence
+    scan.
     """
     findings = []
     in_tally = False
     in_blockquote = False
+    in_fence = False
+    fence_char = ""
     paragraph = []
 
     def flush_paragraph():
@@ -3533,6 +3577,16 @@ def report_lint_findings(text):
             continue
         if in_tally:
             continue
+        if in_fence:
+            if stripped and stripped[0] == fence_char and set(stripped) == {fence_char}:
+                in_fence = False
+            continue
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            flush_paragraph()
+            in_blockquote = False
+            fence_char = stripped[0]
+            in_fence = True
+            continue
         if stripped.startswith(">"):
             # Consecutive blockquote lines form one paragraph, with the marker
             # stripped. Flush only at the first line of the quote.
@@ -3540,7 +3594,9 @@ def report_lint_findings(text):
                 flush_paragraph()
             content = stripped[1:].lstrip()
             if content:
-                paragraph.append(content)
+                cleaned = prose_for_lint(content)
+                if cleaned:
+                    paragraph.append(cleaned)
             else:
                 flush_paragraph()
             in_blockquote = True
@@ -3551,9 +3607,13 @@ def report_lint_findings(text):
         if not stripped:
             flush_paragraph()
             continue
+        cleaned = prose_for_lint(stripped)
+        if not cleaned:
+            flush_paragraph()
+            continue
         if BLOCK_OPEN_RE.match(stripped):
             flush_paragraph()
-        paragraph.append(stripped)
+        paragraph.append(cleaned)
     flush_paragraph()
     return findings
 

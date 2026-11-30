@@ -292,9 +292,13 @@ its sentence carries no tag from the list above:
 The lint matches each word as a whole word, case-insensitively, and ignores an
 occurrence inside a hyphenated compound, so `recall-confirmed` and
 `independently-surfaced` are not assertion words while a sentence-initial
-`Verified` still counts. It exempts every line from `TALLY-BEGIN` through
-`TALLY-END`, because the tally block carries `recall-confirmed` verbatim. `none`
-stays out of the list, so the stop report's `Unknown: none.`,
+`Verified` still counts. It judges prose only: a fenced block's body, for either
+the triple-backtick or the tilde fence, is skipped, and an inline code span
+opened and closed by a matched pair of one or more backticks or a
+whitespace-delimited token containing `/` is removed before the scan, so a quoted
+log line, diff, or path never trips it. It exempts every line from `TALLY-BEGIN`
+through `TALLY-END`, because the tally block carries `recall-confirmed` verbatim.
+`none` stays out of the list, so the stop report's `Unknown: none.`,
 `Modified: none.`, and `**Found beyond the brief.** None.` empty parts need no
 tag.
 
