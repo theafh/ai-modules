@@ -350,12 +350,12 @@ scenario_probe() {
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
     touch "$dir/.agent_spinner/returns/probe:cheap.start"
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir/.agent_spinner/probe.json"; then ok "probe read-only lever not enforced when a file was left"; else bad "probe read-only lever not enforced when a file was left"; fi
+    if grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then ok "an undeclared route records the read-only lever unverified"; else bad "an undeclared route records the read-only lever unverified"; fi
 
     rm -f "$dir/.agent_spinner/returns/probe:cheap.start"
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then ok "probe read-only lever enforced when no file was left"; else bad "probe read-only lever enforced when no file was left"; fi
+    if grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then ok "a helper write never settles the read-only lever"; else bad "a helper write never settles the read-only lever"; fi
 
     ledger "$dir" accept --probe probe:cheap --observed-model M --observed-effort E >/dev/null 2>&1
     if grep -q '"model": "observed"' "$dir/.agent_spinner/probe.json" && grep -q '"depth": "observed"' "$dir/.agent_spinner/probe.json"; then ok "probe records observed model and depth"; else bad "probe records observed model and depth"; fi
@@ -1566,7 +1566,7 @@ scenario_run_directory() {
     files=$(find "$dir/.agent_spinner/snapshots" -type f 2>/dev/null | wc -l | tr -d ' ')
     check "close empties snapshots" test "$files" = 0
     fields=$(awk -F'\t' 'NR==1{print NF}' "$dir/.agent_spinner/roster.tsv")
-    check "roster carries all columns" test "$fields" = 22
+    check "roster carries all columns" test "$fields" = 23
     first=$(awk -F'\t' 'NR==1{print $1, $2, $3, $4, $5, $6, $7}' "$dir/.agent_spinner/roster.tsv")
     check "roster columns keep their order" test "$first" = "produce:a work produce a a.txt writer accepted"
     ledger "$dir" init --unit produce:b >/dev/null 2>&1
@@ -4217,97 +4217,103 @@ scenario_classify_narrowing() {
     fi
 }
 
-scenario_probe_baseline() {
+scenario_probe_readonly_metadata() {
     dir="$1"
     setup_repo "$dir"
-    ledger "$dir" init --probe --cheapest cheap --role r1 --role r2 >/dev/null 2>&1
-    if grep -q 'without writing a file' "$dir/.agent_spinner/briefs/probe:cheap.txt" && ! grep -q 'returns/probe:cheap.start' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
+    ledger "$dir" init --probe --cheapest cheap --role r1 --role r2 --readonly-route cheap >/dev/null 2>&1
+    brief="$dir/.agent_spinner/briefs/probe:cheap.txt"
+    if grep -q 'without writing a file' "$brief" && ! grep -q 'returns/probe:cheap.start' "$brief"; then
         ok "the probe brief orders no marker-file write"
     else
         bad "the probe brief orders no marker-file write"
     fi
+    if grep -Fq '`brief` key carries this token verbatim' "$brief"; then
+        ok "the probe brief names the brief key and its token"
+    else
+        bad "the probe brief names the brief key and its token"
+    fi
 
     token=$(token_of "$dir" probe:cheap)
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a probe whose return is its only file is enforced"
+    if "$PY" - "$dir" probe:cheap <<'PY'
+import json
+import os
+import sys
+
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("established", "role-metadata"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "a declared read-only route establishes the lever from role metadata"
     else
-        bad "a probe whose return is its only file is enforced"
+        bad "a declared read-only route establishes the lever from role metadata"
     fi
 
     token=$(token_of "$dir" probe:r1)
     emit_return "$dir" probe:r1 "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:r1 >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a second probe accepted after the first is enforced"
+    if "$PY" - "$dir" probe:r1 <<'PY'
+import json
+import os
+import sys
+
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("unverified", "none"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "an undeclared route records the lever unverified"
     else
-        bad "a second probe accepted after the first is enforced"
+        bad "an undeclared route records the lever unverified"
     fi
 
-    touch "$dir/.agent_spinner/returns/probe:cheap.start"
+    printf 'stray\n' > "$dir/.agent_spinner/returns/stray.md"
     token=$(token_of "$dir" probe:cheap)
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a probe helper that leaves its own marker is not enforced"
+    if "$PY" - "$dir" probe:cheap <<'PY'
+import json
+import os
+import sys
+
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("established", "role-metadata"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "a helper file never changes a declared route's lever"
     else
-        bad "a probe helper that leaves its own marker is not enforced"
-    fi
-    token=$(token_of "$dir" probe:r1)
-    emit_return "$dir" probe:r1 "$token" '{"capabilities":{"delegation_surface":"established"}}'
-    ledger "$dir" accept --probe probe:r1 >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "another probe row's marker never counts as this helper's write"
-    else
-        bad "another probe row's marker never counts as this helper's write"
+        bad "a helper file never changes a declared route's lever"
     fi
 
-    printf 'stray\n' > "$dir/.agent_spinner/extra.txt"
     token=$(token_of "$dir" probe:r2)
     emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a probe helper that writes a file other than the marker is not enforced"
-    else
-        bad "a probe helper that writes a file other than the marker is not enforced"
-    fi
+    if "$PY" - "$dir" probe:r2 <<'PY'
+import json
+import os
+import sys
 
-    dir2="$dir/unlisted-return"
-    setup_repo "$dir2"
-    ledger "$dir2" init --probe --cheapest cheap >/dev/null 2>&1
-    printf 'stray return\n' > "$dir2/.agent_spinner/returns/stray.md"
-    token=$(token_of "$dir2" probe:cheap)
-    emit_return "$dir2" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
-    ledger "$dir2" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir2/.agent_spinner/probe.json"; then
-        ok "a returns file whose label no roster row names is this helper's write"
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("unverified", "none"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "a second undeclared route stays unverified"
     else
-        bad "a returns file whose label no roster row names is this helper's write"
-    fi
-
-    dir3="$dir/after-init"
-    setup_repo "$dir3"
-    ledger "$dir3" init --probe --cheapest cheap >/dev/null 2>&1
-    ledger "$dir3" init --unit check:r --unit produce:w --unit-path check:r=a.txt --unit-path produce:w=b.txt >/dev/null 2>&1
-    ledger "$dir3" brief check:r --body "Check a.txt." --target a.txt >/dev/null 2>&1
-    ledger "$dir3" dispatch check:r >/dev/null 2>&1
-    token=$(token_of "$dir3" check:r)
-    emit_return "$dir3" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
-    ledger "$dir3" accept check:r >/dev/null 2>&1
-    touch "$dir3/.agent_spinner/returns/produce:w.start"
-    ledger "$dir3" stop >/dev/null 2>&1
-    printf '# Report\n\nRun closed.\n' > "$dir3/.agent_spinner/report.md"
-    token=$(token_of "$dir3" probe:cheap)
-    emit_return "$dir3" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
-    ledger "$dir3" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir3/.agent_spinner/probe.json"; then
-        ok "a probe accepted after init opened the run ignores the run's own later writes"
-    else
-        bad "a probe accepted after init opened the run ignores the run's own later writes"
+        bad "a second undeclared route stays unverified"
     fi
 }
-
 
 scenario_log_format_docs() {
     dir="$1"
@@ -5091,7 +5097,7 @@ run_all_scenarios() {
     scenario_own_session_windows "$root/own-session-windows"
     scenario_tally_coverage "$root/tally-coverage"
     scenario_classify_narrowing "$root/classify-narrowing"
-    scenario_probe_baseline "$root/probe-baseline"
+    scenario_probe_readonly_metadata "$root/probe-readonly"
     scenario_probe_after_close "$root/probe-after-close"
     scenario_log_format_docs "$root/log-format-docs"
     scenario_version_floor "$root/version-floor"

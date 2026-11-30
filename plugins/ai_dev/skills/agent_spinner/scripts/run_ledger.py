@@ -58,6 +58,7 @@ COLUMNS = [
     "source",
     "stamp_owner",
     "verdict",
+    "read_only_declared",
 ]
 
 TERMINAL = ("accepted", "inability", "failed", "unreturned", "dropped")
@@ -985,10 +986,7 @@ def archive_closed_run(led):
             continue
         src = os.path.join(led.run_dir, name)
         dest = os.path.join(history, name)
-        if os.path.isdir(src):
-            shutil.move(src, dest)
-        else:
-            shutil.move(src, dest)
+        shutil.move(src, dest)
     led.run = {}
     led.rows = []
 
@@ -1176,77 +1174,12 @@ def probe_brief(route, token, bound):
         "# Probe brief\n\n"
         "Route: %s\n\n"
         "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
-        "State each capability as established, assumed_absent, or unverified.\n"
+        "State each capability as established, assumed_absent, or unverified. Leave the read-only lever out: it is read from the route's declared role metadata.\n"
         "Return a fenced json block ending with END probe:%s\n"
+        "The return's `brief` key carries this token verbatim: %s\n"
         "Bound: %d seconds\n%s\n"
-        % (route, slugify(route), bound, token)
+        % (route, slugify(route), token, bound, token)
     )
-
-
-# Run-directory files every run writes for itself, so a probe's stray-file
-# check never counts one as the helper's work.
-PROBE_RUN_FILES = (
-    "run.json",
-    "ledger.jsonl",
-    "request.txt",
-    "intent.md",
-    "preamble.md",
-    "facts.tsv",
-    "exclusions.tsv",
-    "probe.json",
-    "roster.tsv",
-    "report.md",
-    "STOP",
-    ".gitignore",
-    ".lock",
-    "probe-baseline.json",
-)
-PROBE_RUN_DIRS = (
-    "briefs",
-    "attempts",
-    "history",
-    "access",
-    "kinds",
-    "items",
-    "baseline",
-    "snapshots",
-    "diffs",
-    "gates",
-    "outbound",
-    "controls",
-    "scratch",
-)
-
-
-def run_dir_listing(led):
-    """Every file under the run directory, as run-relative slash paths."""
-    listing = set()
-    for dirpath, _dirnames, filenames in os.walk(led.run_dir):
-        for name in filenames:
-            full = os.path.join(dirpath, name)
-            listing.add(os.path.relpath(full, led.run_dir).replace(os.sep, "/"))
-    return listing
-
-
-def probe_ignored_path(led, rel, current_label):
-    """Whether the run itself writes ``rel``, so a probe's write check skips it."""
-    top = rel.split("/", 1)[0]
-    if top in PROBE_RUN_DIRS:
-        return True
-    if "/" not in rel and rel in PROBE_RUN_FILES:
-        return True
-    if top == "returns" and "/" in rel:
-        name = rel[len("returns/"):]
-        if name.endswith(".start"):
-            label = name[: -len(".start")]
-            if label == current_label:
-                return False
-        elif name.endswith(".md"):
-            label = name[: -len(".md")]
-        else:
-            return False
-        return led.row_or_none(label) is not None
-    return False
 
 
 def init_probe(led, args):
@@ -1257,14 +1190,15 @@ def init_probe(led, args):
     if not routes:
         die("init --probe needs --cheapest ROUTE or --role ROUTE")
     atomic_write(os.path.join(led.run_dir, ".gitignore"), "*\n")
-    for sub in ("briefs", "returns", "controls", "history"):
-        os.makedirs(led.path(sub), exist_ok=True)
     if led.run.get("closed"):
         archive_closed_run(led)
+    for sub in ("briefs", "returns", "controls", "history"):
+        os.makedirs(led.path(sub), exist_ok=True)
     if os.path.exists(led.roster_path) and led.run:
         die("a run is already open; re-enter it with attach")
     existing = read_rows(led.roster_path)
     labels = set(row.get("label") for row in existing)
+    readonly_routes = set(args.readonly_route or [])
     bound = int(args.bound)
     for route in routes:
         slug = slugify(route)
@@ -1285,21 +1219,10 @@ def init_probe(led, args):
                 "brief_hash": sha256_text(probe_brief(route, token, bound)),
                 "input_versions": json.dumps({"token": token}),
                 "spawn_route": route,
+                "read_only_declared": "readonly" if route in readonly_routes else "",
             }
         )
     write_rows(led.roster_path, led.rows)
-    baseline_path = led.path("probe-baseline.json")
-    baseline = {}
-    if os.path.exists(baseline_path):
-        try:
-            baseline = json.loads(read_text(baseline_path))
-        except ValueError:
-            baseline = {}
-    snapshot = sorted(run_dir_listing(led))
-    for row in led.rows:
-        if row.get("phase") == "probe" or row.get("kind") == "probe":
-            baseline[row.get("label")] = snapshot
-    atomic_write(baseline_path, json.dumps(baseline, indent=2, sort_keys=True) + "\n")
     print("probe rows: %d" % len(routes))
     print("run: none (init opens it)")
     return 0
@@ -1380,6 +1303,15 @@ def render_return_block(led, label, token):
     lines.append(
         "Accepted values `accept` enforces: status %s; verdict %s."
         % (" | ".join(RETURN_STATUS_VALUES), " | ".join(RETURN_VERDICT_VALUES))
+    )
+    lines.append(
+        "A finding's own `verdict` takes %s, its `confidence` takes %s, and its "
+        "`claim_type` takes %s; these differ from the return-level `verdict` above."
+        % (
+            " | ".join(VERDICT_VALUES),
+            " | ".join(CONFIDENCE_VALUES),
+            " | ".join(CLAIM_TYPE_VALUES),
+        )
     )
     lines.append("Each list key holds objects with these fields:")
     for key, fields in RETURN_LIST_FIELDS:
@@ -2041,20 +1973,13 @@ def accept_probe(led, args):
     for key, value in list(caps.items()):
         if isinstance(value, str):
             caps[key] = value.strip().lower().replace(" ", "_")
-    marker = led.path("returns", "%s.start" % label)
-    enforced = False
-    if not os.path.exists(marker):
-        try:
-            stored = json.loads(read_text(led.path("probe-baseline.json")))
-            baseline = set(stored.get(label) or [])
-        except (TypeError, ValueError, AttributeError):
-            baseline = set()
-        added = run_dir_listing(led) - baseline
-        stray = [
-            path for path in added if not probe_ignored_path(led, path, label)
-        ]
-        enforced = not stray
-    caps["read_only"] = "enforced" if enforced else "not-enforced"
+    declared = (row.get("read_only_declared") or "").strip()
+    if declared == "readonly":
+        caps["read_only"] = "established"
+        caps["read_only_source"] = "role-metadata"
+    else:
+        caps["read_only"] = "unverified"
+        caps["read_only_source"] = "none"
     if args.observed_model:
         caps["model"] = "observed"
     else:
@@ -2064,7 +1989,15 @@ def accept_probe(led, args):
     else:
         caps["depth"] = "unobserved"
     for key, value in list(caps.items()):
-        if value not in ("established", "assumed_absent", "unverified", "enforced", "not-enforced", "observed", "unobserved"):
+        if value not in (
+            "established",
+            "assumed_absent",
+            "unverified",
+            "observed",
+            "unobserved",
+            "role-metadata",
+            "none",
+        ):
             die("probe capability %s has value %r outside the allowed set" % (key, value))
     probe_path = led.path("probe.json")
     store = {}
@@ -4141,6 +4074,12 @@ def build_parser():
     p.add_argument("--intent")
     p.add_argument("--severity", action="append", default=[])
     p.add_argument("--role", action="append", default=[], help="registered role for init --probe")
+    p.add_argument(
+        "--readonly-route",
+        action="append",
+        default=[],
+        help="route the host's spawn surface declares read-only",
+    )
     p.add_argument("--cheapest", help="cheapest route for init --probe")
     p.add_argument("--probe", action="store_true", help="prepare probe briefs without opening a run")
     p.set_defaults(func=cmd_init)
