@@ -45,6 +45,11 @@ function resolve(
   return resolveRun(repo, query, now)
 }
 
+/** A run status that no longer advances, so the ticker can forget its directory. */
+function isTerminal(status: string): boolean {
+  return status === "done" || status === "stopped" || status === "failed"
+}
+
 /** Build the service over a default repository and the runtime dependencies. */
 export function createService(deps: RuntimeDeps, defaultRepo: string): MacroService {
   const repoOf = (repo?: string) => repo ?? defaultRepo
@@ -144,7 +149,16 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
     },
 
     runDirs() {
-      return [...trackedRunDirs]
+      const live: string[] = []
+      for (const runDir of trackedRunDirs) {
+        const state = readState(runDir)
+        if (!state || isTerminal(state.run.status)) {
+          trackedRunDirs.delete(runDir)
+          continue
+        }
+        live.push(runDir)
+      }
+      return live
     },
   }
 }

@@ -17,7 +17,8 @@ export interface CheckpointRecord {
 
 function git(repo: string, args: string[]): string | null {
   try {
-    return execFileSync("git", args, { cwd: repo, encoding: "utf8" })
+    // Capture stderr: a repo with no git history is an expected, silent miss.
+    return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
   } catch {
     return null
   }
