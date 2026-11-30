@@ -31,7 +31,7 @@ are recorded, then `stop` and `close --stopped`; the close refuses with
 changed path, so the only escape is to delete the run directory by hand.
 
 This is distinct from the second item of
-[the existing ledger-defects task](../agent-spinner_init-probe-after-close.md): that item is about the
+[the existing ledger-defects task](agent-spinner_init-probe-after-close.md): that item is about the
 closed flag never being set, while this one is about a stopped close that is refused by the tree guard
 before it can close. Check both against the same reproduction.
 

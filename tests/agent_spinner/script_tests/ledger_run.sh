@@ -797,6 +797,26 @@ PY
     emit_return "$d" produce:a "$token" '{"findings":[{"claim":"TODO","severity":"major","quote":"q","anchor":"a"}]}'
     rejection_expect "$d" "placeholder value"
 
+    d="$dir/placeholder-substring"
+    rejection_setup "$d"
+    token=$(token_of "$d" produce:a)
+    emit_return "$d" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"the source comment says mastodon","severity":"major","quote":"a mastodon sighting","anchor":"a.txt"}]}'
+    if ledger "$d" accept produce:a >/dev/null 2>&1; then
+        ok "a placeholder marker inside a word is not a placeholder"
+    else
+        bad "a placeholder marker inside a word is not a placeholder"
+    fi
+
+    d="$dir/placeholder-session"
+    rejection_setup "$d"
+    token=$(token_of "$d" produce:a)
+    emit_return "$d" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"the run id is abcTbD123","severity":"major","quote":"q","anchor":"session abcTbD123"}]}'
+    if ledger "$d" accept produce:a >/dev/null 2>&1; then
+        ok "a session id containing a marker is not a placeholder"
+    else
+        bad "a session id containing a marker is not a placeholder"
+    fi
+
     d="$dir/receipt"
     rejection_setup "$d"
     token=$(token_of "$d" produce:a)
@@ -4240,6 +4260,29 @@ PY
     fi
 }
 
+scenario_probe_after_close() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" stop >/dev/null 2>&1
+    ledger "$dir" close --stopped >/dev/null 2>&1
+    if ledger "$dir" init --probe --cheapest auto_checker_spinner > "$dir/.agent_spinner/probe.out" 2>&1; then
+        ok "init --probe runs after a clean close"
+    else
+        bad "init --probe runs after a clean close"
+    fi
+    if grep -q '^probe:auto_checker_spinner' "$dir/.agent_spinner/roster.tsv"; then
+        ok "init --probe opens fresh probe rows after a close"
+    else
+        bad "init --probe opens fresh probe rows after a close"
+    fi
+    if [ -d "$dir/.agent_spinner/history" ]; then
+        ok "init --probe archives the closed run into history"
+    else
+        bad "init --probe archives the closed run into history"
+    fi
+}
+
 # --- record completeness ----------------------------------------------------
 
 # The closing-report template `references/report-shapes.md` ships, so the
@@ -4918,6 +4961,7 @@ run_all_scenarios() {
     scenario_tally_coverage "$root/tally-coverage"
     scenario_classify_narrowing "$root/classify-narrowing"
     scenario_probe_baseline "$root/probe-baseline"
+    scenario_probe_after_close "$root/probe-after-close"
     scenario_log_format_docs "$root/log-format-docs"
     scenario_version_floor "$root/version-floor"
     scenario_phase_count "$root/phase-count"
