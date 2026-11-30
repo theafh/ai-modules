@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { resolveSpecPath } from "../src/cli.js"
 import { readState, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
@@ -298,5 +299,16 @@ describe("canonical spec dry runs", () => {
       expect(result.stdout).toContain("macro ")
       expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
     }
+  })
+})
+
+describe("spec path resolution", () => {
+  test("finding 5: a relative spec resolves against the CLI cwd before the RPC call", () => {
+    const repo = tempRepo()
+    const resolved = resolveSpecPath("specs/loop.macro")
+    expect(resolved.startsWith("/")).toBe(true)
+    expect(resolved.endsWith("specs/loop.macro")).toBe(true)
+    expect(resolved).toBe(`${process.cwd()}/specs/loop.macro`)
+    expect(resolveSpecPath(`${repo}/abs.macro`)).toBe(`${repo}/abs.macro`)
   })
 })

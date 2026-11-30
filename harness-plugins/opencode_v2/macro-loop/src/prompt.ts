@@ -8,11 +8,16 @@
 import { createHash } from "node:crypto"
 import { mailboxPath, type RunState, type StepInstance } from "./state.js"
 
-/** Resolve `$<var>` in a step's arguments against its work item. */
+/** Resolve `$<var>` in a step's arguments against the foreach frame that declares it. */
 export function resolveArgs(instance: StepInstance): string[] {
   return instance.args.map((arg) => {
-    if (!arg.startsWith("$") || instance.workItem === null) return arg
-    return instance.workItem.id
+    if (!arg.startsWith("$")) return arg
+    const name = arg.slice(1)
+    const frames = instance.foreachs ?? []
+    for (let i = frames.length - 1; i >= 0; i--) {
+      if (frames[i].varName === name) return frames[i].item.id
+    }
+    return instance.workItem === null ? arg : instance.workItem.id
   })
 }
 

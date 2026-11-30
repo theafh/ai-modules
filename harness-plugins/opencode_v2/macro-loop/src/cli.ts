@@ -9,6 +9,7 @@
  */
 
 import { execFileSync } from "node:child_process"
+import { resolve as resolvePath } from "node:path"
 import { createService } from "./service.js"
 import type { MacroService } from "./service.js"
 import { dryRun } from "./run.js"
@@ -64,6 +65,11 @@ function parse(argv: string[]): Parsed {
 function flagString(parsed: Parsed, name: string): string | undefined {
   const value = parsed.flags.get(name)
   return typeof value === "string" ? value : undefined
+}
+
+/** Resolve a spec path against the CLI's working directory, never the server's. */
+export function resolveSpecPath(spec: string): string {
+  return resolvePath(spec)
 }
 
 function resolveRepo(explicit?: string): string {
@@ -163,7 +169,14 @@ export async function runCli(argv: string[]): Promise<number> {
       try {
         const { connect } = await import("./transport.js")
         const rpc = await connect(server)
-        const result = (await rpc.run({ spec, agent, repo, originSessionID })) as { runId: string }
+        // The server process resolves paths against its own working directory,
+        // so the spec must arrive absolute, as `--repo` already does.
+        const result = (await rpc.run({
+          spec: resolveSpecPath(spec),
+          agent,
+          repo,
+          originSessionID,
+        })) as { runId: string }
         console.log(result.runId)
         return 0
       } catch (error) {
