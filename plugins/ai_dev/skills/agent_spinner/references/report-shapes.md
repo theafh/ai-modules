@@ -293,14 +293,15 @@ The lint matches each word as a whole word, case-insensitively, and ignores an
 occurrence inside a hyphenated compound, so `recall-confirmed` and
 `independently-surfaced` are not assertion words while a sentence-initial
 `Verified` still counts. It judges prose only: a fenced block's body, for either
-the triple-backtick or the tilde fence, is skipped, and an inline code span
-opened and closed by a matched pair of one or more backticks or a
-whitespace-delimited token containing `/` is removed before the scan, so a quoted
-log line, diff, or path never trips it. It exempts every line from `TALLY-BEGIN`
-through `TALLY-END`, because the tally block carries `recall-confirmed` verbatim.
-`none` stays out of the list, so the stop report's `Unknown: none.`,
-`Modified: none.`, and `**Found beyond the brief.** None.` empty parts need no
-tag.
+the triple-backtick or the tilde fence, is skipped, including a fence nested in a
+blockquote or a list item; an inline code span opened and closed by a matched
+pair of one or more backticks is removed; and a whitespace-delimited slash-bearing
+token is removed while its trailing punctuation and any provenance tag stay, so a
+quoted log line, diff, or path never trips it. It exempts every line from
+`TALLY-BEGIN` through `TALLY-END`, because the tally block carries
+`recall-confirmed` verbatim. `none` stays out of the list, so the stop report's
+`Unknown: none.`, `Modified: none.`, and `**Found beyond the brief.** None.`
+empty parts need no tag.
 
 A pass kept blind whose `accept --log` audit with `--log-format` finds no read
 outside its admitted inputs and no ledger or spawn call carries the

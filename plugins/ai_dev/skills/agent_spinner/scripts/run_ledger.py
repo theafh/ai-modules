@@ -3510,14 +3510,85 @@ def strip_inline_code(line):
     return "".join(out)
 
 
+TAG_SPLIT_RE = re.compile(r"(%s)" % PROVENANCE_TAG_RE.pattern)
+PATH_TRAILING_PUNCTUATION = ".,;:!?)]}\"'"
+
+
+def strip_path_tokens_plain(text):
+    """Drop each slash-bearing token, keeping its trailing punctuation.
+
+    The punctuation keeps the sentence boundary the path token ended, so a
+    tagged sentence before a path token does not merge with the sentence after
+    it.
+    """
+    out = []
+    for token in text.split():
+        if "/" not in token:
+            out.append(token)
+            continue
+        trailing = ""
+        while token and token[-1] in PATH_TRAILING_PUNCTUATION:
+            trailing = token[-1] + trailing
+            token = token[:-1]
+        if trailing:
+            out.append(trailing)
+    return " ".join(out)
+
+
 def strip_path_tokens(line):
-    """Return `line` with each whitespace-delimited token containing `/` dropped."""
-    return " ".join(token for token in line.split(" ") if "/" not in token)
+    """Return `line` with each whitespace-delimited slash-bearing token dropped.
+
+    A provenance tag keeps its content, so a tag whose cited evidence names a
+    path still clears its sentence.
+    """
+    parts = TAG_SPLIT_RE.split(line)
+    return "".join(
+        part if index % 2 else strip_path_tokens_plain(part)
+        for index, part in enumerate(parts)
+    )
 
 
 def prose_for_lint(line):
     """Return the prose part of one report line the report lint should judge."""
     return strip_path_tokens(strip_inline_code(line))
+
+
+CONTAINER_MARKER_RE = re.compile(r"^(?:>\s*|[-*+]\s+|\d+\.\s+)")
+
+
+def strip_container_markers(line):
+    """Return `line` with its leading blockquote and list markers removed.
+
+    A fence nested in a blockquote or a list item carries that container's
+    marker before the fence run, so the fence scan needs the content line with
+    the marker gone. Repeated markers strip in turn, so a fence inside a list
+    item inside a blockquote still reaches its fence run.
+    """
+    while True:
+        match = CONTAINER_MARKER_RE.match(line)
+        if not match:
+            return line
+        line = line[match.end():]
+
+
+def fence_open_run(content):
+    """Return the fence run length when `content` opens a fence, else 0.
+
+    A valid opener is a run of three or more backticks or tildes followed only
+    by an info string. A backtick info string may not contain a backtick, so a
+    list item whose text starts with an inline triple-backtick span opens no
+    fence.
+    """
+    if not content or content[0] not in "`~":
+        return 0
+    char = content[0]
+    run = len(content) - len(content.lstrip(char))
+    if run < 3:
+        return 0
+    info = content[run:]
+    if char == "`" and "`" in info:
+        return 0
+    return run
 
 
 def report_lint_findings(text):
@@ -3534,15 +3605,18 @@ def report_lint_findings(text):
     one item never clears an assertion in its sibling. Consecutive blockquote
     lines form one paragraph with the `>` marker stripped. Code is not prose:
     a fenced block's body, for either the triple-backtick or the tilde fence,
-    is skipped until the same marker closes it, and an inline code span or a
-    whitespace-delimited token containing `/` is removed before the sentence
-    scan.
+    is skipped until the same marker closes it, with a fence nested in a
+    blockquote or a list item read through its container marker, and an inline
+    code span or a whitespace-delimited token containing `/` is removed before
+    the sentence scan.
     """
     findings = []
     in_tally = False
     in_blockquote = False
     in_fence = False
     fence_char = ""
+    fence_len = 0
+    fence_prefix = ""
     paragraph = []
 
     def flush_paragraph():
@@ -3565,6 +3639,7 @@ def report_lint_findings(text):
 
     for line in text.splitlines():
         stripped = line.strip()
+        content = strip_container_markers(stripped)
         if stripped == "TALLY-BEGIN":
             flush_paragraph()
             in_blockquote = False
@@ -3578,13 +3653,36 @@ def report_lint_findings(text):
         if in_tally:
             continue
         if in_fence:
-            if stripped and stripped[0] == fence_char and set(stripped) == {fence_char}:
+            # A fence closes on a bare run of its own marker, or on that run
+            # behind the same blockquote prefix the opener carried. A list
+            # item's closer is an indented bare run, so the bare test covers
+            # it, while a body line that merely starts with a list marker
+            # stays part of the body.
+            bare_close = (
+                stripped
+                and stripped[0] == fence_char
+                and set(stripped) == {fence_char}
+                and len(stripped) >= fence_len
+            )
+            prefixed_close = False
+            if fence_prefix.startswith(">") and stripped.startswith(">"):
+                rest = strip_container_markers(stripped).strip()
+                prefixed_close = (
+                    bool(rest)
+                    and rest[0] == fence_char
+                    and set(rest) == {fence_char}
+                    and len(rest) >= fence_len
+                )
+            if bare_close or prefixed_close:
                 in_fence = False
             continue
-        if stripped.startswith("```") or stripped.startswith("~~~"):
+        run = fence_open_run(content)
+        if run:
             flush_paragraph()
             in_blockquote = False
-            fence_char = stripped[0]
+            fence_char = content[0]
+            fence_len = run
+            fence_prefix = stripped[: len(stripped) - len(content)]
             in_fence = True
             continue
         if stripped.startswith(">"):
@@ -3592,9 +3690,9 @@ def report_lint_findings(text):
             # stripped. Flush only at the first line of the quote.
             if not in_blockquote:
                 flush_paragraph()
-            content = stripped[1:].lstrip()
-            if content:
-                cleaned = prose_for_lint(content)
+            quote = stripped[1:].lstrip()
+            if quote:
+                cleaned = prose_for_lint(quote)
                 if cleaned:
                     paragraph.append(cleaned)
             else:
@@ -3609,7 +3707,9 @@ def report_lint_findings(text):
             continue
         cleaned = prose_for_lint(stripped)
         if not cleaned:
-            flush_paragraph()
+            # A line that is only code or a path carries no prose to judge, so
+            # leave the paragraph open, as the blockquote branch does: an
+            # intervening path-only line must not split a wrapped sentence.
             continue
         if BLOCK_OPEN_RE.match(stripped):
             flush_paragraph()
