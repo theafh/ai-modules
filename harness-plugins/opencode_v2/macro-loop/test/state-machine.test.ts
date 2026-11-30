@@ -462,3 +462,106 @@ step implement tasks/alpha.md
     expect(state.run.status).toBe("done")
   })
 })
+
+describe("finding regressions", () => {
+  test("finding 1: a re-park waits for a fresh answer while the consumed answer stays durable", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Continue?" },
+    })
+
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+
+    clock.advance(1000)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "first",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+
+    clock.advance(1000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+
+    // The durable first answer predates this question; it must not settle it.
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+
+    clock.advance(1000)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "second",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(3)
+    expect(child.dispatches[2].text).toContain("second")
+  })
+
+  test("finding 2: an outer repeat exiting in round 1 skips the nested repeat's round-2 body", async () => {
+    const { runDir, deps, child } = await boot(`macro nested
+repeat max_rounds=2 on_unmet stop
+  step audit on_error skip
+  repeat max_rounds=2 on_unmet skip
+    step review on_error skip
+  until review_clean
+until audit_stamped
+step push
+`)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "audited" }
+      if (context.text.includes("Verb: review")) {
+        return {
+          status: "ok",
+          summary: context.stepId.endsWith(".r1") ? "needs work" : "clean",
+        }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 20; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s5"])
+  })
+
+  test("finding 3: the brief of an audit inside a repeat names the summary token the predicate reads", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=2 on_unmet stop
+  step audit on_error skip
+until audit_stamped
+`)
+    await tick(runDir, deps)
+    expect(child.dispatches[0].text).toContain('summary must say "audited"')
+  })
+
+  test("finding 7: the return contract's question example carries the complete return fields", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    await tick(runDir, deps)
+    const example = child.dispatches[0].text
+      .split("\n")
+      .find((line) => line.includes('"question":'))
+    expect(example).toBeDefined()
+    for (const field of ['"step":', '"session":', '"status":', '"summary":']) {
+      expect(example).toContain(field)
+    }
+  })
+})

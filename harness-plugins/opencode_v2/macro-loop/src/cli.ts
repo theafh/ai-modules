@@ -34,6 +34,8 @@ interface Parsed {
   readonly flags: Map<string, string | boolean>
 }
 
+const VALUELESS_FLAGS = new Set(["json", "dry-run", "help"])
+
 function parse(argv: string[]): Parsed {
   const positionals: string[] = []
   const flags = new Map<string, string | boolean>()
@@ -41,6 +43,10 @@ function parse(argv: string[]): Parsed {
     const token = argv[i]
     if (token.startsWith("--")) {
       const name = token.slice(2)
+      if (VALUELESS_FLAGS.has(name)) {
+        flags.set(name, true)
+        continue
+      }
       const next = argv[i + 1]
       if (next !== undefined && !next.startsWith("--")) {
         flags.set(name, next)

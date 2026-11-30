@@ -122,6 +122,37 @@ describe("single-flight ticker", () => {
     await ticker()
     expect((readState(pausedDir) as RunState).run.status).toBe("stopped")
   })
+
+  test("finding 6: a budget-paused run is in activeRuns so a stop written to it is consumed", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, `macro budgeted
+budget iterations=1
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`)
+    const { runId } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const runDir = join(runRootOf(repo), runId)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(activeRuns(repo)).toContain(runDir)
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+  })
 })
 
 describe("plugin setup and cleanup", () => {

@@ -247,6 +247,40 @@ step implement tasks/alpha.md
     const result = cli(["status", "run-", "--repo", repo], repo)
     expect(result.code).not.toBe(0)
   })
+
+  test("finding 4: run --dry-run and status --json treat their flags as valueless", async () => {
+    const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+    const spec = writeSpec(repo, TWO)
+    const early = new FakeClock(1_700_000_000_000)
+    const late = new FakeClock(1_700_000_100_000)
+    const first = await startRun({
+      specPath: spec,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps: makeDeps(early, new FakeChild()),
+    })
+    const second = await startRun({
+      specPath: spec,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps: makeDeps(late, new FakeChild()),
+    })
+
+    // `--dry-run` precedes the spec, so it must not consume the spec path.
+    const dry = cli(["run", "--dry-run", spec, "--agent", "build", "--repo", repo], repo)
+    expect(dry.code).toBe(0)
+    expect(dry.stdout).toContain("macro two")
+    expect(dry.stdout).toContain("steps 2")
+
+    // `--json` precedes the run id, so it must not consume the run id.
+    const status = cli(["status", "--json", first.runId, "--repo", repo], repo)
+    expect(status.code).toBe(0)
+    const snapshot = JSON.parse(status.stdout) as RunSnapshot
+    expect(snapshot.id).toBe(first.runId)
+    expect(snapshot.id).not.toBe(second.runId)
+  })
 })
 
 describe("canonical spec dry runs", () => {

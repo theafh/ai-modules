@@ -230,6 +230,10 @@ async function park(
     ...(question.default !== undefined ? { default: question.default } : {}),
   })
   writeQuestion(runDir, saved)
+  // A re-park starts a new question, so a previously consumed answer no longer
+  // settles it; the freshness check in `consumeAnswers` keeps the old answer
+  // from being read again.
+  record.answered = false
   record.status = "parked"
   state.run.status = "awaiting_operator"
   appendLog(runDir, { event: "park", step: record.id, question: saved.id })
@@ -250,7 +254,7 @@ function consumeAnswers(state: RunState, runDir: string): void {
   }
 
   for (const name of files) {
-    const answer = readJson<{ id: string; answer: string }>(join(runDir, "inbox", name))
+    const answer = readJson<{ id: string; answer: string; at?: string }>(join(runDir, "inbox", name))
     if (!answer) continue
     const match = parked.find((record) => record.id === answer.id)
     if (!match) {
@@ -262,6 +266,15 @@ function consumeAnswers(state: RunState, runDir: string): void {
       continue
     }
     if (match.answered) continue
+
+    // A durable answer is kept after it is consumed. On a re-park, an answer
+    // written before the current question's creation must not settle it.
+    const question = readQuestion(runDir, match.id)
+    if (question && answer.at !== undefined) {
+      const answeredAt = Date.parse(answer.at)
+      const createdAt = Date.parse(question.created)
+      if (!Number.isNaN(answeredAt) && !Number.isNaN(createdAt) && answeredAt < createdAt) continue
+    }
 
     match.answered = true
     const instance = state.instances.find((candidate) => candidate.id === match.id)
