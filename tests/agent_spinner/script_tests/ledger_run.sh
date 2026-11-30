@@ -4512,6 +4512,74 @@ scenario_report_lint() {
     else
         bad "condition 11 skips a tilde fence body"
     fi
+    fenced=$(printf '````\n```\nlog line: all 4 checks passed\n```\n````')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a three-backtick line inside a four-backtick fence body"
+    else
+        bad "condition 11 keeps a three-backtick line inside a four-backtick fence body"
+    fi
+    fenced=$(printf '~~~~\n~~~\nlog line: all 4 checks passed\n~~~\n~~~~')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a three-tilde line inside a four-tilde fence body"
+    else
+        bad "condition 11 keeps a three-tilde line inside a four-tilde fence body"
+    fi
+    fenced=$(printf '```\n- ```\nlog line: all 4 checks passed\n```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a list-marked fence line inside a fence body"
+    else
+        bad "condition 11 keeps a list-marked fence line inside a fence body"
+    fi
+    listy=$(printf -- '- ```all``` is the token\nThe build is complete.')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$listy"
+    close_assert "$dir" "condition 11 does not open a fence on a list item's inline code span" 'condition 11'
+    listfence=$(printf -- '- ```\n  log line: all 4 checks passed\n  ```\nAfter the fence, the item is all done.')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$listfence"
+    close_assert "$dir" "condition 11 closes a list-item fence on its indented continuation" 'condition 11'
+    pathperiod='Results came [measured: x] from plugins/a.py. The build is complete.'
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$pathperiod"
+    close_assert "$dir" "condition 11 keeps the sentence boundary after a path token" 'condition 11'
+    tagpath='The build is verified [measured: tests/agent_spinner/run_all.sh].'
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$tagpath"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a provenance tag that cites a path"
+    else
+        bad "condition 11 keeps a provenance tag that cites a path"
+    fi
+    bqfence=$(printf '> ```\n> log line: all 4 checks passed\n> ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqfence"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a fence nested in a blockquote"
+    else
+        bad "condition 11 skips a fence nested in a blockquote"
+    fi
+    bqwide=$(printf '>  ```\n>  log line: all 4 checks passed\n>  ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqwide"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a blockquote fence with a wide marker gap"
+    else
+        bad "condition 11 skips a blockquote fence with a wide marker gap"
+    fi
+    listwide=$(printf -- '-  ```\n   log line: all 4 checks passed\n   ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$listwide"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a list fence with a wide marker gap"
+    else
+        bad "condition 11 skips a list fence with a wide marker gap"
+    fi
+    bqlistfence=$(printf '> - ```\n>   log line: all 4 checks passed\n>   ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqlistfence"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a fence nested in a list item inside a blockquote"
+    else
+        bad "condition 11 skips a fence nested in a list item inside a blockquote"
+    fi
+    bqlistprose=$(printf '> - ```\n>   log line: all 4 checks passed\n>   ```\n> The build is complete.')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqlistprose"
+    close_assert "$dir" "condition 11 closes a blockquote-list fence before later prose" 'condition 11'
     write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'The token `all` passed.'
     if ledger "$dir" close --stopped >/dev/null 2>&1; then
         ok "condition 11 skips a single-backtick span"
@@ -4530,6 +4598,16 @@ scenario_report_lint() {
     else
         bad "condition 11 skips a slash-bearing path token"
     fi
+    path_between="$(printf '%s\n%s\n%s' 'The docs are verified against the file [measured: check:build]' 'plugins/verified/report.py' 'and all checks pass.')"
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$path_between"
+    if ledger "$dir" close >/dev/null 2>&1; then
+        ok "condition 11 keeps a paragraph open across a path-only line"
+    else
+        bad "condition 11 keeps a paragraph open across a path-only line"
+    fi
+    tabbed="$(printf 'The build is complete\tplugins/verified/report.py.')"
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$tabbed"
+    close_assert "$dir" "condition 11 judges an assertion beside a tab-joined path token" 'condition 11'
     for word in verified complete confirmed all; do
         write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "The item is $word."
         close_assert "$dir" "condition 11 refuses an uncited $word" 'condition 11'
