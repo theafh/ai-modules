@@ -12,7 +12,7 @@ import type { RuntimeDeps } from "./deps.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { createService } from "./service.js"
 import { readState, runRootOf } from "./state.js"
-import { tick } from "./tick.js"
+import { createTicker } from "./ticker.js"
 
 /** The tick interval; the run's own budgets bound its work. */
 export const TICK_INTERVAL_MS = 30_000
@@ -75,22 +75,7 @@ export default Plugin.define({
     const service = createService(deps, repo)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
 
-    let inFlight = false
-    const runTick = async (): Promise<void> => {
-      if (inFlight) return
-      inFlight = true
-      try {
-        for (const runDir of activeRuns(repo)) {
-          try {
-            await tick(runDir, deps)
-          } catch {
-            // One failing run must not wedge the ticker or the other runs.
-          }
-        }
-      } finally {
-        inFlight = false
-      }
-    }
+    const runTick = createTicker(() => activeRuns(repo), deps)
 
     const timer = setInterval(() => {
       void runTick()
