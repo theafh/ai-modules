@@ -27,7 +27,7 @@ session's transcript, so when the session ends, compacts, or is replaced, the qu
 are gone. The operator runs long AFK loops ("im AFK for the next hours try to finish as much tasks as
 possible in the meantime ... if a task could not made ready try the next one"), so the question must
 survive the session that asked it. The runtime that owns the run directory and the tick is
-[the core runtime](macro-loop_core-runtime.md); the `ask` verb and its budget are declared by
+[the core runtime](archive/macro-loop_core-runtime.md); the `ask` verb and its budget are declared by
 [the macro language](macro-loop_language-and-parser.md); the `escalate` outcome of
 [the error policy](macro-loop_error-policy-and-backoff.md) lands here; the `answer` and `resume`
 verbs are [the control surface](macro-loop_control-cli.md).

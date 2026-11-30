@@ -383,6 +383,9 @@ async function dispatch(
   record.promptHash = promptHash(instance)
   record.recoverFresh = false
   record.pendingAnswer = undefined
+  record.question = undefined
+  record.returnStatus = undefined
+  record.summary = undefined
   appendLog(runDir, { event: "dispatch", step: instance.id, session: sessionID, attempt: record.attempts })
   writeState(runDir, state)
   return "dispatched"

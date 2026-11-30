@@ -2,8 +2,8 @@
 description: "macro-loop core: a durable, session-independent runtime that drives one fresh agent session per macro step, checkpoints to disk, and resumes after a crash, restart, or compaction."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T15:40:00Z
-status: implemented
+updated: 2026-11-30T15:15:15Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -50,9 +50,9 @@ after a crash or a restart. The package follows the sibling plugin
 layout under `harness-plugins/opencode_v2/` and the repo's Harness plugin packages rules
 (`make plugin-test`, `bun test`, `tsc --noEmit`).
 
-Read with the language and interface tasks: [the macro language and parser](macro-loop_language-and-parser.md), [the error and retry policy](macro-loop_error-policy-and-backoff.md), [the operator inbox](macro-loop_operator-inbox.md), and [the control surface](macro-loop_control-cli.md); the loop contracts are [the autonomous implement loop](task-family_autonomous-implement-loop.md) and [smart compaction](plugin_smart-compacting.md).
+Read with the language and interface tasks: [the macro language and parser](../macro-loop_language-and-parser.md), [the error and retry policy](../macro-loop_error-policy-and-backoff.md), [the operator inbox](../macro-loop_operator-inbox.md), and [the control surface](../macro-loop_control-cli.md); the loop contracts are [the autonomous implement loop](../task-family_autonomous-implement-loop.md) and [smart compaction](../plugin_smart-compacting.md).
 
-The deterministic tests these behaviours need are owned by [the test harness](macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task writes no test file, and each `## Acceptance` item below names a behaviour that harness suite proves.
+The deterministic tests these behaviours need are owned by [the test harness](../macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task writes no test file, and each `## Acceptance` item below names a behaviour that harness suite proves.
 
 ## Approach
 

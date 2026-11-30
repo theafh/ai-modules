@@ -27,7 +27,7 @@ built package. This task is the single owner of every `test/*.test.ts` file: the
 describe behaviours and this task writes the tests that prove them, so a sibling's acceptance names a
 behaviour this suite covers rather than a test file the sibling writes.
 
-The behaviour under test is specified by the sibling `macro-loop_*` behaviour tasks: [the core runtime](macro-loop_core-runtime.md),
+The behaviour under test is specified by the sibling `macro-loop_*` behaviour tasks: [the core runtime](archive/macro-loop_core-runtime.md),
 [the macro language and parser](macro-loop_language-and-parser.md), [the error policy and backoff](macro-loop_error-policy-and-backoff.md),
 [the operator inbox](macro-loop_operator-inbox.md), [the control surface](macro-loop_control-cli.md),
 and [the canonical specs](macro-loop_canonical-specs.md). Build order follows what each one creates:

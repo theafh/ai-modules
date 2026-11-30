@@ -49,7 +49,7 @@ recovery, the spawn-rejection path, the "no return is not done" rule, and the `o
 ## Approach
 
 Build the policy in the `macro-loop` package at `harness-plugins/opencode_v2/macro-loop/` (created by
-[the core runtime](macro-loop_core-runtime.md)) as two domain modules beside the runtime:
+[the core runtime](archive/macro-loop_core-runtime.md)) as two domain modules beside the runtime:
 `src/error-policy.ts` exports `classify(message)` returning one response class from the table and
 `nextBackoff(count, ceiling)` returning the delay, where `ceiling` is the 30-minute delay ceiling;
 the separate `retry(n)` attempt cap is checked by the caller, not passed here;

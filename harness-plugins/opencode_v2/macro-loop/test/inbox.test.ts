@@ -18,6 +18,7 @@ import { readLog, readState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { writeJsonAtomic } from "../src/atomic.js"
 
 const now = new Date("2026-11-30T12:00:00.000Z")
 
@@ -235,6 +236,29 @@ step implement tasks/alpha.md
     expect(child.dispatches).toHaveLength(2)
     expect(child.dispatches[1].stepId).toBe("s1")
     expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+
+    // A late return from the prior child's session is ignored.
+    const mailbox = join(runDir, "mailbox", "s1.json")
+    writeJsonAtomic(mailbox, {
+      step: "s1",
+      session: "child-1",
+      status: "ok",
+      summary: "late",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+
+    // The new child's return advances the run.
+    writeJsonAtomic(mailbox, {
+      step: "s1",
+      session: "child-2",
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
   })
 
   test("an answer with another id is rejected and the run stays parked", async () => {

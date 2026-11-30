@@ -34,7 +34,7 @@ tasks as possible in the meantime ... if a task could not made ready try the nex
 single-task form ("Implement and audit tasks/<x>.md in sub-agents until one audit stamps the task
 audited"), and git forms ("run a git auto review loop ... until no bugs and issues remain").
 
-The runtime that executes the AST is [the core runtime](macro-loop_core-runtime.md); the error
+The runtime that executes the AST is [the core runtime](archive/macro-loop_core-runtime.md); the error
 policy tokens this language names are defined by [the error and retry policy](macro-loop_error-policy-and-backoff.md);
 the `ask` verb is defined by [the operator inbox](macro-loop_operator-inbox.md); the shipped specs are
 owned by [the canonical specs task](macro-loop_canonical-specs.md). The verbs map onto shipped
@@ -56,7 +56,7 @@ This task's code lives in `harness-plugins/opencode_v2/macro-loop/src/language/`
 types), `parser.ts` (source to AST), `render.ts` (AST to canonical source), `validate.ts` (the
 validation errors), and `selector.ts` (the selector parser, its `{kind, args}` form, and the resolver
 that maps a selector to its ordered work set). [The core
-runtime](macro-loop_core-runtime.md) creates the package scaffold, its `package.json`, the workspace
+runtime](archive/macro-loop_core-runtime.md) creates the package scaffold, its `package.json`, the workspace
 registration, and the `bun.lock` refresh; this task lands after that scaffold and edits no
 `package.json` or workspace file. [The test harness](macro-loop_test-harness.md) owns
 `test/parser.test.ts` and `test/specs.test.ts`.
@@ -138,7 +138,7 @@ end
 
 The parser is a pure function from source text to `{ast, sourceHash}`: `ast` is
 `{name, budget, body:[...]}`, and `sourceHash` is the hash of the source text. The parser writes no
-file; [the runtime](macro-loop_core-runtime.md)'s `startRun` writes `spec.json` as
+file; [the runtime](archive/macro-loop_core-runtime.md)'s `startRun` writes `spec.json` as
 `{...ast, sourceHash}`. Every node carries an `id` assigned in document order (`s1`, `s2`, …). Node
 shapes:
 
@@ -212,7 +212,7 @@ end
   top-level `repeat` (as in the git-review spec) parses at the top level; it also asserts that a
   multi-step repeat records its predicate name (`until: "review_clean"` on
   `repeat { review; commit; push }`). Which step's return the predicate reads, and the runtime
-  execution of the repeat, are behaviours owned by [the core runtime](macro-loop_core-runtime.md)
+  execution of the repeat, are behaviours owned by [the core runtime](archive/macro-loop_core-runtime.md)
   and proven by the harness suite.
 - `parser.test.ts`'s validation suite rejects each of: an unknown verb, an unknown predicate, an
   unknown policy, an unbalanced `foreach`/`repeat`, a stray `until` with no open `repeat`, a missing

@@ -36,7 +36,7 @@ Those quotes illustrate the loops; `## Approach` is the single statement of each
 policies, and exit predicate.
 
 The language is [the macro language](macro-loop_language-and-parser.md); the runtime is
-[the core runtime](macro-loop_core-runtime.md); `macro run --dry-run` is
+[the core runtime](archive/macro-loop_core-runtime.md); `macro run --dry-run` is
 [the control surface](macro-loop_control-cli.md); the specs' proofs are
 [the test harness](macro-loop_test-harness.md); `on_error` is defined by
 [the error and retry policy](macro-loop_error-policy-and-backoff.md) and `on_unmet` by

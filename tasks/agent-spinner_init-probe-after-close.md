@@ -34,7 +34,7 @@ All three were reproduced against the current skill, and the repo source at
    session id containing `TbD`, the word `mastodon` (contains `todo`), or a receipt quoting a source
    comment is refused. This blocked three returns in a prior run and recurred in this one.
 
-The durability rationale is recorded by [the macro-loop core runtime](macro-loop_core-runtime.md) and
+The durability rationale is recorded by [the macro-loop core runtime](archive/macro-loop_core-runtime.md) and
 the run-protocol reference under the skill's `references/run-protocol.md`.
 
 ## Approach

@@ -19,7 +19,7 @@ not a conversation that must stay open.
 
 ## Context
 
-The runtime owns the run directory and the tick ([the core runtime](macro-loop_core-runtime.md)); the
+The runtime owns the run directory and the tick ([the core runtime](archive/macro-loop_core-runtime.md)); the
 question flow is [the operator inbox](macro-loop_operator-inbox.md); the language and the selector
 resolver are [the macro language](macro-loop_language-and-parser.md). The sibling plugin
 `request-concurrency-queue` is the precedent for a plugin RPC surface: it registers `statusRpc` with
