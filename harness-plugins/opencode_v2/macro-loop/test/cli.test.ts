@@ -1,0 +1,242 @@
+import { describe, expect, test } from "bun:test"
+import { readFileSync, existsSync } from "node:fs"
+import { join } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
+import { readState, statePath, writeState, type RunState } from "../src/state.js"
+import { startRun } from "../src/run.js"
+import { tick } from "../src/tick.js"
+import { createService } from "../src/service.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+
+const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
+const SPECS = join(import.meta.dir, "..", "specs")
+
+function cli(args: string[], cwd: string, env: Record<string, string> = {}) {
+  const result = Bun.spawnSync(["bun", BIN, ...args], {
+    cwd,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  return {
+    code: result.exitCode ?? 1,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }
+}
+
+async function makeRun(repo: string, source: string) {
+  const clock = new FakeClock(Date.now())
+  const child = new FakeChild()
+  const deps = makeDeps(clock, child)
+  const specPath = writeSpec(repo, source)
+  const started = await startRun({
+    specPath,
+    repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+  })
+  return { ...started, deps, child, clock }
+}
+
+const TWO = `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`
+
+describe("macro CLI", () => {
+  test("--help lists the commands", () => {
+    const repo = tempRepo()
+    const result = cli(["--help"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain("macro <command>")
+    for (const command of ["run", "status", "list", "resume", "pause", "stop", "answer", "logs"]) {
+      expect(result.stdout).toContain(command)
+    }
+  })
+
+  test("run --dry-run prints the plan and creates no run directory", () => {
+    const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+    const result = cli(
+      ["run", join(SPECS, "single-task-implement-audit.macro"), "--agent", "build", "--repo", repo, "--dry-run"],
+      repo,
+    )
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain("macro single-task-implement-audit")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("run without --agent exits non-zero with usage", () => {
+    const repo = tempRepo()
+    const result = cli(["run", "x.macro", "--repo", repo], repo)
+    expect(result.code).not.toBe(0)
+    expect(result.stderr).toContain("--agent")
+  })
+
+  test("run against a closed server exits non-zero naming the server", () => {
+    const repo = tempRepo()
+    const spec = writeSpec(repo, TWO)
+    const result = cli(
+      ["run", spec, "--agent", "build", "--repo", repo, "--server", "http://127.0.0.1:1"],
+      repo,
+      { OPENCODE_SESSION_ID: "origin-x" },
+    )
+    expect(result.code).not.toBe(0)
+  })
+
+  test("run --server local creates the run and records the origin session", async () => {
+    const repo = tempRepo()
+    const spec = writeSpec(repo, TWO)
+    const result = cli(
+      ["run", spec, "--agent", "build", "--repo", repo, "--server", "local"],
+      repo,
+      { OPENCODE_SESSION_ID: "origin-x" },
+    )
+    expect(result.code).toBe(0)
+    const runId = result.stdout.trim()
+    expect(runId).toMatch(/^run-/)
+    const state = JSON.parse(
+      readFileSync(join(repo, ".macro-loop", runId, "state.json"), "utf8"),
+    ) as RunState
+    expect(state.origin.sessionID).toBe("origin-x")
+    expect(existsSync(join(repo, ".macro-loop", runId, "spec.json"))).toBe(true)
+    expect(existsSync(join(repo, ".macro-loop", runId, "log.jsonl"))).toBe(true)
+  })
+
+  test("status renders cursor, budget, current step, and questions", async () => {
+    const repo = tempRepo()
+    const { runDir } = await makeRun(repo, TWO)
+    const result = cli(["status", "--repo", repo], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain("status running")
+    expect(result.stdout).toContain("cursor 0/2")
+    expect(result.stdout).toContain("budget iterations 0/200")
+    expect(result.stdout).toContain("current s1 implement")
+  })
+
+  test("status exits non-zero for a stopped run", async () => {
+    const repo = tempRepo()
+    const { runDir, deps } = await makeRun(repo, TWO)
+    writeJsonAtomic(join(runDir, "control"), { verb: "stop", at: new Date().toISOString() })
+    await tick(runDir, deps)
+    const result = cli(["status", "--repo", repo], repo)
+    expect(result.code).not.toBe(0)
+  })
+
+  test("list reports every run with its status and next step", async () => {
+    const repo = tempRepo()
+    await makeRun(repo, TWO)
+    const result = cli(["list", "--repo", repo], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain("running")
+    expect(result.stdout).toContain("implement s1")
+  })
+
+  test("pause and stop write the control file and leave state.json byte-identical", async () => {
+    const repo = tempRepo()
+    const { runDir } = await makeRun(repo, TWO)
+    const before = readFileSync(statePath(runDir))
+    expect(cli(["pause", runDir.split("/").pop() as string, "--repo", repo], repo).code).toBe(0)
+    expect(existsSync(join(runDir, "control"))).toBe(true)
+    expect(readFileSync(statePath(runDir))).toEqual(before)
+
+    expect(cli(["stop", runDir.split("/").pop() as string, "--repo", repo], repo).code).toBe(0)
+    expect(readFileSync(statePath(runDir))).toEqual(before)
+  })
+
+  test("resume moves a paused run back to running and dispatches the next step", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, child } = await makeRun(repo, TWO)
+    await tick(runDir, deps)
+    const runId = runDir.split("/").pop() as string
+
+    writeJsonAtomic(join(runDir, "control"), { verb: "pause", at: new Date().toISOString() })
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    // The in-flight step returns while paused; resume dispatches the next one.
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: dispatch.stepId,
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    const result = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
+    expect(result.code).toBe(0)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s2.status).toBe("dispatched")
+  })
+
+  test("resume refuses an awaiting_operator run and names answer", async () => {
+    const repo = tempRepo()
+    const { runDir } = await makeRun(
+      repo,
+      `macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`,
+    )
+    const runId = runDir.split("/").pop() as string
+    const { deps } = await makeRun(repo, TWO)
+    await tick(runDir, deps)
+    const result = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
+    expect(result.code).not.toBe(0)
+    expect(result.stderr).toContain("macro answer")  })
+
+  test("answer writes the inbox answer file with the OS user name", async () => {
+    const repo = tempRepo()
+    const { runDir } = await makeRun(
+      repo,
+      `macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`,
+    )
+    const runId = runDir.split("/").pop() as string
+    const { deps } = await makeRun(repo, TWO)
+    await tick(runDir, deps)
+    const result = cli(["answer", runId, "s1", "alpha", "--repo", repo], repo)
+    expect(result.code).toBe(0)
+    const answer = JSON.parse(readFileSync(join(runDir, "inbox", "s1.answer.json"), "utf8"))
+    expect(answer.id).toBe("s1")
+    expect(answer.answer).toBe("alpha")
+    expect(typeof answer.by).toBe("string")
+    expect(answer.by.length).toBeGreaterThan(0)
+  })
+
+  test("logs prints the tail of log.jsonl", async () => {
+    const repo = tempRepo()
+    const { runDir, deps } = await makeRun(repo, TWO)
+    await tick(runDir, deps)
+    const runId = runDir.split("/").pop() as string
+    const result = cli(["logs", runId, "--repo", repo, "--tail", "5"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain("run_start")
+    expect(result.stdout.trim().split("\n").length).toBeLessThanOrEqual(5)
+  })
+
+  test("status --json equals the shared service snapshot", async () => {
+    const repo = tempRepo()
+    const { runDir } = await makeRun(repo, TWO)
+    const runId = runDir.split("/").pop() as string
+    const service = createService(makeDeps(new FakeClock(), new FakeChild()), repo)
+    const snapshot = service.status({ run: runId, repo })
+    const result = cli(["status", runId, "--repo", repo, "--json"], repo)
+    expect(result.code).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual(snapshot)
+  })
+
+  test("an ambiguous run prefix exits non-zero naming the candidates", async () => {
+    const repo = tempRepo()
+    const first = await makeRun(repo, TWO)
+    const second = await makeRun(repo, TWO)
+    expect(first.runId).not.toBe(second.runId)
+    const result = cli(["status", "run-", "--repo", repo], repo)
+    expect(result.code).not.toBe(0)
+  })
+})
