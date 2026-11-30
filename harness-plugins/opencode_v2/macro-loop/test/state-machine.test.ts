@@ -669,4 +669,69 @@ end
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("failed")
   })
+
+  test("finding 6: a skip jump stays inside its own foreach instance", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child } = await boot(
+      `macro two-loops
+foreach tasks(status=open) as task
+  step select on_error skip
+  step implement on_error stop
+end
+step push on_error stop
+foreach tasks(status=open) as task
+  step select on_error skip
+  step implement on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) =>
+      context.text.includes("Verb: select") && context.text.includes("a.md")
+        ? { status: "failed", summary: "needs_operator_decision" }
+        : { status: "ok", summary: "ok" }
+    for (let i = 0; i < 40; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    // Item a is skipped in each loop only: the other item, the top-level push,
+    // and the second loop's item a all still run.
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual([
+      "s2@t1",
+      "s2@t2",
+      "s3@t2",
+      "s4",
+      "s6@t1",
+      "s6@t2",
+      "s7@t2",
+    ])
+  })
+
+  test("finding 7: an inner repeat exiting early lets the outer until decide", async () => {
+    const { runDir, deps, child } = await boot(`macro nested-only
+repeat max_rounds=2 on_unmet stop
+  repeat max_rounds=2 on_unmet stop
+    step review on_error stop
+  until review_clean
+until review_clean
+step push
+`)
+    child.reply = () => ({ status: "ok", summary: "clean" })
+    for (let i = 0; i < 20; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    // The inner repeat's clean review satisfies the outer until, so the outer
+    // repeat does not run a second round.
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@r1.r1", "s4"])
+  })
 })

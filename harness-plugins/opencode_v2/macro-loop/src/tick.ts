@@ -422,13 +422,24 @@ function basePolicy(policy: string): string {
   return policy.startsWith("retry(") ? "stop" : policy
 }
 
-/** The index just past the last instance of an instance's work item, or -1. */
+/** The index just past the last instance of an instance's foreach item, or -1. */
 function afterWorkItem(state: RunState, instance: StepInstance): number {
-  const itemId = instance.workItem?.id
-  if (itemId === undefined) return -1
+  if (instance.workItem === null) return -1
+  // The jump is bounded to the innermost foreach instance, so a second foreach
+  // over the same selector, or a top-level step between loops, still runs.
+  let lastForeach = -1
+  instance.frames.forEach((frame, index) => {
+    if (frame.startsWith("t")) lastForeach = index
+  })
+  if (lastForeach < 0) return -1
+  const prefix = instance.frames.slice(0, lastForeach + 1)
   let last = -1
   state.instances.forEach((candidate, index) => {
-    if (candidate.workItem?.id === itemId) last = index
+    if (candidate.workItem?.id !== instance.workItem?.id) return
+    if (candidate.foreachNodeId !== instance.foreachNodeId) return
+    if (candidate.frames.length < prefix.length) return
+    if (!prefix.every((frame, i) => candidate.frames[i] === frame)) return
+    last = index
   })
   return last >= 0 ? last + 1 : -1
 }
@@ -537,7 +548,12 @@ function evaluatePredicate(
   const candidates = wanted
     ? round.filter((candidate) => candidate.verb === wanted)
     : [...round].reverse()
-  const chosen = candidates[candidates.length - 1]
+  // Only a return that actually happened can decide the predicate: an instance
+  // an inner repeat's early exit skipped never ran.
+  const returned = candidates.filter(
+    (candidate) => state.steps[candidate.id]?.returnStatus !== undefined,
+  )
+  const chosen = returned[returned.length - 1]
   if (!chosen) return false
   const record = state.steps[chosen.id]
   if (!record) return false
@@ -582,18 +598,18 @@ async function finishRound(
   now: number,
   deps: RuntimeDeps,
   frame: EnclosingRepeat,
-): Promise<void> {
+): Promise<boolean> {
   const repeat = frame.repeat
-  if (doneIndex !== frame.roundEndIndex) return
+  if (doneIndex !== frame.roundEndIndex) return false
   if (evaluatePredicate(state, repeat, frame.roundStartIndex, frame.roundEndIndex)) {
     state.cursor = frame.repeatEndIndex + 1
-    return
+    return true
   }
   if (repeat.round >= repeat.maxRounds) {
     if (repeat.onUnmet === "skip") {
       appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
       state.cursor = frame.repeatEndIndex + 1
-      return
+      return true
     }
     if (repeat.onUnmet === "escalate") {
       const record = state.steps[instance.id]
@@ -611,14 +627,15 @@ async function finishRound(
         // return can never satisfy the predicate.
         record.nextCursor = frame.repeatEndIndex + 1
       }
-      return
+      return true
     }
     state.run.status = "stopped"
     state.run.stopReason = "on_unmet"
     appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
-    return
+    return true
   }
   state.cursor = doneIndex + 1
+  return false
 }
 
 /** Write the terminal outcome and one per-item record. */
@@ -651,13 +668,19 @@ async function advance(
   // still applies its own `until` and `on_unmet`.
   const advanceTerminal = async (instance: StepInstance, doneIndex: number): Promise<void> => {
     let handled = false
+    let exitedEnd: number | null = null
     const frames = framesOf(instance)
     for (let i = frames.length - 1; i >= 0; i--) {
       const frame = frames[i]
-      if (frame.roundEndIndex !== doneIndex) continue
+      const endsHere = frame.roundEndIndex === doneIndex
+      // An inner repeat that exited early skipped the rest of its rounds, so an
+      // outer round that ends exactly where that repeat ends is complete too.
+      const endsAtExit = exitedEnd !== null && frame.roundEndIndex === exitedEnd
+      if (!endsHere && !endsAtExit) continue
       handled = true
-      await finishRound(state, runDir, instance, doneIndex, now, deps, frame)
+      const ended = await finishRound(state, runDir, instance, frame.roundEndIndex, now, deps, frame)
       if (state.run.status !== "running") return
+      if (ended) exitedEnd = frame.repeatEndIndex
     }
     if (!handled) state.cursor = doneIndex + 1
   }

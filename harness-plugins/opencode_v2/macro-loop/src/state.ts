@@ -62,6 +62,8 @@ export interface StepInstance {
   readonly frames: readonly string[]
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
+  /** The AST node id of the innermost foreach the instance runs inside. */
+  readonly foreachNodeId?: string | null
   /** Every enclosing foreach frame, outermost first. */
   readonly foreachs?: readonly ForeachFrame[]
   /** The question text an `ask` node carries. */

@@ -36,6 +36,7 @@ interface Draft {
   readonly frames: readonly string[]
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
+  readonly foreachNodeId: string | null
   /** Every enclosing foreach frame, outermost first. */
   readonly foreachFrames: readonly { readonly varName: string; readonly item: WorkItem }[]
   readonly askText?: string
@@ -122,6 +123,7 @@ export function expand(ast: MacroAst, repo: string): Expansion {
         frames: ctx.frames,
         workItem: innermostForeach ? innermostForeach.item : null,
         foreachVar: innermostForeach ? innermostForeach.varName : null,
+        foreachNodeId: innermostForeach ? innermostForeach.id : null,
         foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
         ...(node.kind === "ask" ? { askText: node.text } : {}),
         repeat: innermostRepeat,
@@ -166,6 +168,7 @@ export function expand(ast: MacroAst, repo: string): Expansion {
       frames: draft.frames,
       workItem: draft.workItem,
       foreachVar: draft.foreachVar,
+      foreachNodeId: draft.foreachNodeId,
       foreachs: draft.foreachFrames,
       ...(draft.askText !== undefined ? { askText: draft.askText } : {}),
       repeat: draft.repeat,
