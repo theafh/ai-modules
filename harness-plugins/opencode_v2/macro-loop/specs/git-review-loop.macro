@@ -1,0 +1,12 @@
+# The git review-and-fix loop.
+#
+# Run git_auto_review, commit its fixes, and push, repeating until the review
+# reports clean. The review cap is the repeat's max_rounds; when the review is
+# still not clean at the cap, the loop stops for the operator.
+macro git-review-loop
+budget iterations=50 wallclock=4h consecutive_errors=3
+repeat max_rounds=5 on_unmet stop
+  step review on_error retry(1)
+  step commit on_error stop
+  step push on_error stop
+until review_clean

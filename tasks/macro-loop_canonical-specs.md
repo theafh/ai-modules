@@ -2,9 +2,11 @@
 description: "macro-loop canonical specs: ship the operator's real loops (stacked backlog, single-task implement/audit, git review, AFK skip-and-continue) as validated .macro files mapping onto the existing skills."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T13:13:35Z
-status: ready
+updated: 2026-11-30T15:00:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # macro-loop canonical specs for the operator's loops
