@@ -4295,6 +4295,20 @@ PY
     fi
 
     token=$(token_of "$dir" probe:r2)
+    emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"none"}}'
+    if ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1; then
+        bad "a fixed key's value outside its own set is rejected"
+    else
+        ok "a fixed key's value outside its own set is rejected"
+    fi
+
+    if ledger_has "$dir" 'init --probe only' init --unit produce:a --readonly-route cheap; then
+        ok "--readonly-route without --probe names the probe restriction"
+    else
+        bad "--readonly-route without --probe names the probe restriction"
+    fi
+
+    token=$(token_of "$dir" probe:r2)
     emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1
     if "$PY" - "$dir" probe:r2 <<'PY'
