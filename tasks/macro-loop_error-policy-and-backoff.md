@@ -2,9 +2,11 @@
 description: "macro-loop error policy: classify every observed loop failure and retry, recover, stop, skip, or escalate under a budget."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T13:57:28Z
-status: ready
+updated: 2026-11-30T15:05:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop error policy, retry, and budget
