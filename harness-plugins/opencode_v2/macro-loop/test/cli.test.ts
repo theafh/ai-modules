@@ -240,3 +240,21 @@ step implement tasks/alpha.md
     expect(result.code).not.toBe(0)
   })
 })
+
+describe("canonical spec dry runs", () => {
+  test("run --dry-run validates every shipped spec and creates no run directory", () => {
+    const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+    const { readdirSync } = require("node:fs") as typeof import("node:fs")
+    const specs = readdirSync(SPECS).filter((name: string) => name.endsWith(".macro"))
+    expect(specs.length).toBeGreaterThan(0)
+    for (const name of specs) {
+      const result = cli(
+        ["run", join(SPECS, name), "--agent", "build", "--repo", repo, "--dry-run"],
+        repo,
+      )
+      expect(result.code).toBe(0)
+      expect(result.stdout).toContain("macro ")
+      expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+    }
+  })
+})

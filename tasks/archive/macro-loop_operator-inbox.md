@@ -2,8 +2,8 @@
 description: "macro-loop operator inbox: a question parks the run, writes a durable record, routes it to the operator's session, and resumes only on a recorded answer, so an AFK run waits instead of guessing."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T15:10:00Z
-status: implemented
+updated: 2026-11-30T15:24:12Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -27,10 +27,10 @@ session's transcript, so when the session ends, compacts, or is replaced, the qu
 are gone. The operator runs long AFK loops ("im AFK for the next hours try to finish as much tasks as
 possible in the meantime ... if a task could not made ready try the next one"), so the question must
 survive the session that asked it. The runtime that owns the run directory and the tick is
-[the core runtime](archive/macro-loop_core-runtime.md); the `ask` verb and its budget are declared by
+[the core runtime](macro-loop_core-runtime.md); the `ask` verb and its budget are declared by
 [the macro language](macro-loop_language-and-parser.md); the `escalate` outcome of
 [the error policy](macro-loop_error-policy-and-backoff.md) lands here; the `answer` and `resume`
-verbs are [the control surface](macro-loop_control-cli.md).
+verbs are [the control surface](../macro-loop_control-cli.md).
 
 ## Approach
 
@@ -150,7 +150,7 @@ answer.
 
 ### Test ownership
 
-This task writes no `test/*.test.ts` file; [the test harness](macro-loop_test-harness.md) is the single
+This task writes no `test/*.test.ts` file; [the test harness](../macro-loop_test-harness.md) is the single
 owner of every `test/*.test.ts` file and proves the inbox behaviours in `inbox.test.ts` (the control
 `resume`-refusal behaviour is proven in `cli.test.ts`). That suite
 covers the park, an unanswered restart, and a scoped answer; the harness is extended to

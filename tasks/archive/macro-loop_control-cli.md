@@ -2,8 +2,8 @@
 description: "macro-loop control surface: a `macro` CLI and plugin RPC (run, status, resume, pause, stop, answer, list, logs) that reads and controls a run directory without being inside the run's session."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T16:00:00Z
-status: implemented
+updated: 2026-11-30T15:24:12Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -21,7 +21,7 @@ not a conversation that must stay open.
 
 ## Context
 
-The runtime owns the run directory and the tick ([the core runtime](archive/macro-loop_core-runtime.md)); the
+The runtime owns the run directory and the tick ([the core runtime](macro-loop_core-runtime.md)); the
 question flow is [the operator inbox](macro-loop_operator-inbox.md); the language and the selector
 resolver are [the macro language](macro-loop_language-and-parser.md). The sibling plugin
 `request-concurrency-queue` is the precedent for a plugin RPC surface: it registers `statusRpc` with
@@ -31,7 +31,7 @@ state, mailbox, inbox, and log files directly and never assumes a live session; 
 runtime's `startRun` and `resume` reaches the runtime's re-registration through the plugin RPC, so
 both require a running OpenCode server and neither depends on the run's original session either.
 
-[The test harness](macro-loop_test-harness.md) is the single owner of every `test/*.test.ts` file:
+[The test harness](../macro-loop_test-harness.md) is the single owner of every `test/*.test.ts` file:
 this task writes no test file, and each Acceptance item below names a behaviour that the harness's
 `test/cli.test.ts` proves.
 

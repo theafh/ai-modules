@@ -300,3 +300,33 @@ step implement tasks/beta.md
     expect(child.dispatches).toHaveLength(1)
   })
 })
+
+describe("backoff restart", () => {
+  test("a restart keeps the persisted backoff deadline and retry count", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2)
+`)
+    child.reply = () => ({ status: "failed", summary: "tool aborted" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    const until = state.steps.s1.backoffUntil ?? 0
+    expect(until).toBeGreaterThan(clock.now())
+
+    // A restart before the deadline must not retry early.
+    const restarted = makeDeps(new FakeClock(clock.now()), child)
+    await tick(runDir, restarted)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(child.dispatches).toHaveLength(1)
+
+    // Past the deadline it re-dispatches, and the cap still holds.
+    ;(restarted.clock as FakeClock).value = until + 1
+    await tick(runDir, restarted)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(2)
+    expect(state.steps.s1.retries).toBe(1)
+  })
+})

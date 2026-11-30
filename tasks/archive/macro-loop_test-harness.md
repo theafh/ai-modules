@@ -2,8 +2,8 @@
 description: "macro-loop test harness: deterministic bun tests for parser, state machine, resume, error policy, inbox, CLI, and specs, over fixtures with a fake clock and fake child, plus a gated live eval."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T16:05:00Z
-status: implemented
+updated: 2026-11-30T15:24:12Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -29,7 +29,7 @@ built package. This task is the single owner of every `test/*.test.ts` file: the
 describe behaviours and this task writes the tests that prove them, so a sibling's acceptance names a
 behaviour this suite covers rather than a test file the sibling writes.
 
-The behaviour under test is specified by the sibling `macro-loop_*` behaviour tasks: [the core runtime](archive/macro-loop_core-runtime.md),
+The behaviour under test is specified by the sibling `macro-loop_*` behaviour tasks: [the core runtime](macro-loop_core-runtime.md),
 [the macro language and parser](macro-loop_language-and-parser.md), [the error policy and backoff](macro-loop_error-policy-and-backoff.md),
 [the operator inbox](macro-loop_operator-inbox.md), [the control surface](macro-loop_control-cli.md),
 and [the canonical specs](macro-loop_canonical-specs.md). Build order follows what each one creates:

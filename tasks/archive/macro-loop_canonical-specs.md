@@ -2,8 +2,8 @@
 description: "macro-loop canonical specs: ship the operator's real loops (stacked backlog, single-task implement/audit, git review, AFK skip-and-continue) as validated .macro files mapping onto the existing skills."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T15:00:00Z
-status: implemented
+updated: 2026-11-30T15:24:12Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -36,12 +36,12 @@ Those quotes illustrate the loops; `## Approach` is the single statement of each
 policies, and exit predicate.
 
 The language is [the macro language](macro-loop_language-and-parser.md); the runtime is
-[the core runtime](archive/macro-loop_core-runtime.md); `macro run --dry-run` is
-[the control surface](macro-loop_control-cli.md); the specs' proofs are
-[the test harness](macro-loop_test-harness.md); `on_error` is defined by
+[the core runtime](macro-loop_core-runtime.md); `macro run --dry-run` is
+[the control surface](../macro-loop_control-cli.md); the specs' proofs are
+[the test harness](../macro-loop_test-harness.md); `on_error` is defined by
 [the error and retry policy](macro-loop_error-policy-and-backoff.md) and `on_unmet` by
 [the macro language](macro-loop_language-and-parser.md)'s repeat bullet. The loop contracts the specs
-drive are [the autonomous implement loop](task-family_autonomous-implement-loop.md),
+drive are [the autonomous implement loop](../task-family_autonomous-implement-loop.md),
 `git_auto_review`, `task_auto_check`, and `task_select`.
 
 ## Approach

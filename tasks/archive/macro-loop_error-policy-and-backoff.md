@@ -2,8 +2,8 @@
 description: "macro-loop error policy: classify every observed loop failure and retry, recover, stop, skip, or escalate under a budget."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T15:05:00Z
-status: implemented
+updated: 2026-11-30T15:24:12Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -27,18 +27,18 @@ run-stopper is provider/queue circuit-open: `CircuitOpenError: request-concurren
 circuit open after repeated stalls` aborts a whole batch of children. Context limits arrive in three
 shapes: a cold resume of an oversized inactive session, a refusal to start a new session above
 350,000 tokens, and a refusal of an at-once token add; the gateway's cold-resume limit is 350,000
-tokens after 4 hours idle, as [smart compaction](plugin_smart-compacting.md) records. Compaction
+tokens after 4 hours idle, as [smart compaction](../plugin_smart-compacting.md) records. Compaction
 usually completes and occasionally fails. The child-spawn path is itself a failure mode: `subagent`
 calls rejected with `agent: Missing key` before a child existed. Tool-name drift surfaces as `No tool
 named "search"` and similar. Permission denial is a repeated `CHARTER.md is protected` guard with a
 named escape. Tools abort (interrupted shells, dismissed questions, shutdown). A job can sit at
 `status running` with an empty error and recovery column, so a status poll cannot tell "working"
 from "died silently". The runtime that consumes this policy is the core runtime; the `escalate`
-outcome is the [operator inbox](macro-loop_operator-inbox.md); the `ask` and budget tokens are
+outcome is the [operator inbox](../macro-loop_operator-inbox.md); the `ask` and budget tokens are
 declared by [the macro language](macro-loop_language-and-parser.md).
 
 The deterministic tests these behaviours need are owned by [the test
-harness](macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task
+harness](../macro-loop_test-harness.md), the single owner of every `test/*.test.ts` file: this task
 writes no test file, and each `## Acceptance` item below names a behaviour the harness's suites
 prove. The harness must prove, per this policy: one classifier row per
 message-bearing table entry with its match message, the event- and state-driven rows through the
@@ -49,7 +49,7 @@ recovery, the spawn-rejection path, the "no return is not done" rule, and the `o
 ## Approach
 
 Build the policy in the `macro-loop` package at `harness-plugins/opencode_v2/macro-loop/` (created by
-[the core runtime](archive/macro-loop_core-runtime.md)) as two domain modules beside the runtime:
+[the core runtime](macro-loop_core-runtime.md)) as two domain modules beside the runtime:
 `src/error-policy.ts` exports `classify(message)` returning one response class from the table and
 `nextBackoff(count, ceiling)` returning the delay, where `ceiling` is the 30-minute delay ceiling;
 the separate `retry(n)` attempt cap is checked by the caller, not passed here;
@@ -190,7 +190,7 @@ language's `repeat max_rounds` bound; this task neither restates nor tests them.
   classifies; the test fails against a classifier keyed on log level. The table's non-message rows —
   a compaction event, the `stop` control file, the lost-child/orphaned state, and the no-return bound
   — are not fed to `classify`; their responses are proven by the state-machine suite's compaction,
-  operator-stop, lost-child, and no-return tests named in [the test harness](macro-loop_test-harness.md).
+  operator-stop, lost-child, and no-return tests named in [the test harness](../macro-loop_test-harness.md).
 - A backoff test with a fake clock asserts a retryable failure (compaction and aborted tool) waits
   `min(30s × 2^(retries−1), 30m)` plus jitter within the 25% bound and stops when `retries` reaches
   its `retry(n)` cap, while a non-retryable failure (permission denial and spawn rejection) dispatches
