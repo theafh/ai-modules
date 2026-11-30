@@ -431,6 +431,10 @@ scenario_brief_contract() {
         not grep -Fq 'confirmations' "$text"
     check "the closing block leaves gaps out of the template" \
         not grep -Fq '`gaps`' "$text"
+    check "a read-only checker brief carries no file-write channel" \
+        not grep -Fq 'Return channel: write returns/' "$text"
+    check "a read-only checker brief carries the inline channel" \
+        grep -Fq 'Return channel: put the return block and the END line in your final message.' "$text"
 
     ledger "$dir" dispatch check:r >/dev/null 2>&1
     emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"a.txt:1"}],"findings":[{"claim":"one defect","severity":"minor","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"two ways","options":[{"id":"a","text":"the first way","cost":"small"},{"id":"b","text":"the second way","cost":"large"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"a"}]}'
@@ -442,6 +446,16 @@ scenario_brief_contract() {
     emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"a.txt:1"}],"findings":[{"claim":"one defect","severity":"minor","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"two ways","options":[{"id":"a","cost":"small"},{"id":"b","text":"the second way","cost":"large"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"a"}]}'
     check "an option with no rendered text is refused" \
         ledger_has "$dir" "fork option 'a' has no text" accept check:r
+}
+
+scenario_brief_writer_channel() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:w --unit-path produce:w=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:w --body "W" --target a.txt >/dev/null 2>&1
+    text="$dir/.agent_spinner/briefs/produce:w.txt"
+    check "a writer brief keeps the file-write return channel" \
+        grep -Fq 'Return channel: write returns/produce:w.md' "$text"
 }
 
 scenario_reader_two_inputs() {
@@ -4968,6 +4982,7 @@ run_all_scenarios() {
     scenario_show_search "$root/show-search"
     scenario_snapshot "$root/snapshot"
     scenario_brief_contract "$root/brief-contract"
+    scenario_brief_writer_channel "$root/brief-writer-channel"
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_rebrief "$root/rebrief"

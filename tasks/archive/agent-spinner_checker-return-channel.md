@@ -2,9 +2,11 @@
 description: "Stop the brief ordering a file write for read-only checker rows, which contradicts the checker role and forces a relayed return the ledger does not accept by default."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-11-30T06:57:20Z
-updated: 2026-11-30T06:57:20Z
-status: open
+updated: 2026-11-30T15:48:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # agent_spinner brief: return channel must match a read-only role
@@ -25,7 +27,7 @@ read-only helper to end with its return block and `END` line as its final messag
 
 A compliant checker therefore cannot follow the brief, and a parent must relay the message. That
 relay only works if `accept` reads the piped message, which is the separate probe/return-channel
-defect tracked by [the probe contract task](agent-spinner_probe-contract.md). This task fixes the
+defect tracked by [the probe contract task](../agent-spinner_probe-contract.md). This task fixes the
 brief side so the instruction and the role agree.
 
 ## Approach

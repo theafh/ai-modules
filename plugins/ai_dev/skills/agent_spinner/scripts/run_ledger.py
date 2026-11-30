@@ -1526,7 +1526,13 @@ def cmd_brief(args):
             warning = "warning: checker brief carries steering words: %s\n" % ", ".join(hits)
 
     closing = [render_return_block(led, args.label, token).rstrip("\n")]
-    closing.append("Return channel: write returns/%s.md as your last act." % args.label)
+    writable = bool(row.get("path")) or bool(perms["permits"]["paths"])
+    if writable and row_is_writer(row):
+        closing.append("Return channel: write returns/%s.md as your last act." % args.label)
+    else:
+        closing.append(
+            "Return channel: put the return block and the END line in your final message."
+        )
     closing.append("End with: END %s" % args.label)
     closing.append("Delegate no part of your item; perform your own item.")
     closing.append("Capabilities stated as facts: use only what this brief establishes.")
