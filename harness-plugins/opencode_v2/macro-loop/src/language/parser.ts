@@ -1,0 +1,446 @@
+/**
+ * The macro parser: a pure function from source text to `{ast, sourceHash}`.
+ *
+ * The grammar is line-oriented: one statement per line, `#` starts a comment,
+ * `foreach` opens a block closed by `end`, and `repeat` opens a block closed by
+ * `until <predicate>`. Parsing collects line-numbered errors; `parse` throws
+ * them as a `MacroParseError`, and `validate` returns them without throwing.
+ */
+
+import { createHash } from "node:crypto"
+import {
+  DEFAULT_BOUND,
+  DEFAULT_BUDGET,
+  VERBS,
+  VERB_SKILL,
+  isPolicy,
+  isPredicate,
+  parseDuration,
+  type Budget,
+  type MacroAst,
+  type MacroError,
+  type MacroNode,
+  type ParsedSpec,
+  type Selector,
+  type StepNode,
+  type Verb,
+} from "./ast.js"
+import { parseSelector } from "./selector.js"
+
+/** A parse failure carrying every line-numbered error the source produced. */
+export class MacroParseError extends Error {
+  readonly errors: readonly MacroError[]
+
+  constructor(errors: readonly MacroError[]) {
+    super(errors.map((error) => `line ${error.line}: ${error.message}`).join("\n"))
+    this.name = "MacroParseError"
+    this.errors = errors
+  }
+}
+
+/** Strip a `#` comment that is not inside a quoted string. */
+function stripComment(line: string): string {
+  let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quoted && ch === "\\") {
+      i++
+      continue
+    }
+    if (ch === '"') quoted = !quoted
+    else if (ch === "#" && !quoted) return line.slice(0, i)
+  }
+  return line
+}
+
+/** Split a statement into tokens, honouring double quotes and `\"` escapes. */
+function tokenize(line: string): string[] {
+  const tokens: string[] = []
+  let current = ""
+  let quoted = false
+  let started = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quoted) {
+      if (ch === "\\" && line[i + 1] === '"') {
+        current += '"'
+        i++
+      } else if (ch === '"') {
+        quoted = false
+      } else {
+        current += ch
+      }
+      started = true
+      continue
+    }
+    if (ch === '"') {
+      quoted = true
+      started = true
+    } else if (/\s/.test(ch)) {
+      if (started) {
+        tokens.push(current)
+        current = ""
+        started = false
+      }
+    } else {
+      current += ch
+      started = true
+    }
+  }
+  if (started) tokens.push(current)
+  return tokens
+}
+
+interface ForeachFrame {
+  readonly kind: "foreach"
+  readonly line: number
+  readonly node: {
+    kind: "foreach"
+    id: string
+    selector: Selector
+    var: string
+    body: MacroNode[]
+  }
+}
+
+interface RepeatFrame {
+  readonly kind: "repeat"
+  readonly line: number
+  readonly node: {
+    kind: "repeat"
+    id: string
+    until: string
+    max_rounds: number
+    on_unmet: string
+    body: MacroNode[]
+  }
+}
+
+type Frame = ForeachFrame | RepeatFrame
+
+interface ParseState {
+  readonly errors: MacroError[]
+  nextId: number
+  name: string | null
+  budget: Budget
+  body: MacroNode[]
+  readonly stack: Frame[]
+  readonly vars: string[]
+}
+
+function error(state: ParseState, line: number, message: string): void {
+  state.errors.push({ line, message })
+}
+
+function nextId(state: ParseState): string {
+  const id = `s${state.nextId}`
+  state.nextId++
+  return id
+}
+
+function currentBody(state: ParseState): MacroNode[] {
+  const frame = state.stack[state.stack.length - 1]
+  return frame ? frame.node.body : state.body
+}
+
+function parseBudget(state: ParseState, line: number, tokens: string[]): void {
+  for (const token of tokens.slice(1)) {
+    const eq = token.indexOf("=")
+    if (eq <= 0) {
+      error(state, line, `budget entry '${token}' is not key=value`)
+      continue
+    }
+    const key = token.slice(0, eq)
+    const value = token.slice(eq + 1)
+    switch (key) {
+      case "iterations":
+      case "consecutive_errors":
+      case "reminder_minutes": {
+        const n = Number(value)
+        if (!Number.isInteger(n) || n <= 0) {
+          error(state, line, `budget ${key} must be a positive integer`)
+        } else {
+          state.budget = { ...state.budget, [key]: n }
+        }
+        break
+      }
+      case "wallclock": {
+        const ms = parseDuration(value)
+        if (ms === null || ms <= 0) {
+          error(state, line, "budget wallclock must be a positive duration")
+        } else {
+          state.budget = { ...state.budget, wallclock: ms }
+        }
+        break
+      }
+      case "tokens": {
+        if (value === "unbounded") {
+          state.budget = { ...state.budget, tokens: null }
+        } else {
+          const n = Number(value)
+          if (!Number.isInteger(n) || n <= 0) {
+            error(state, line, "budget tokens must be a positive integer or unbounded")
+          } else {
+            state.budget = { ...state.budget, tokens: n }
+          }
+        }
+        break
+      }
+      default:
+        error(state, line, `unknown budget field '${key}'`)
+    }
+  }
+}
+
+function parseStep(state: ParseState, line: number, tokens: string[]): void {
+  const verb = tokens[1]
+  if (verb === undefined || !VERBS.includes(verb as Verb)) {
+    error(state, line, `unknown verb '${verb ?? ""}'`)
+    return
+  }
+  const rest = tokens.slice(2)
+  const args: string[] = []
+  let on_error = "stop"
+  let bound = DEFAULT_BOUND
+  let skill: string | null = null
+  if (verb === "custom") skill = null
+  else skill = VERB_SKILL[verb as Exclude<Verb, "custom">]
+  let customNamed = verb !== "custom"
+
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i]
+    if (token === "on_error") {
+      const policy = rest[i + 1]
+      if (policy === undefined || !isPolicy(policy)) {
+        error(state, line, `unknown on_error policy '${policy ?? ""}'`)
+      } else {
+        on_error = policy
+      }
+      i++
+      continue
+    }
+    if (token.startsWith("bound=")) {
+      const value = token.slice("bound=".length)
+      if (parseDuration(value) === null) {
+        error(state, line, `invalid bound '${value}'`)
+      } else {
+        bound = value
+      }
+      continue
+    }
+    if (!customNamed) {
+      skill = token
+      customNamed = true
+      continue
+    }
+    args.push(token)
+  }
+
+  if (verb === "custom" && skill === null) {
+    error(state, line, "custom step names no skill")
+  }
+
+  for (const arg of args) {
+    if (!arg.startsWith("$")) continue
+    const name = arg.slice(1)
+    if (!state.vars.includes(name)) {
+      error(state, line, `'${arg}' is outside the foreach that declares '${name}'`)
+    }
+  }
+
+  const node: StepNode = {
+    kind: "step",
+    id: nextId(state),
+    verb: verb as Verb,
+    skill,
+    args,
+    on_error,
+    bound,
+  }
+  currentBody(state).push(node)
+}
+
+function parseRepeatOptions(state: ParseState, line: number, tokens: string[]): {
+  max_rounds: number
+  on_unmet: string
+} {
+  let max_rounds = 3
+  let on_unmet = "stop"
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (token.startsWith("max_rounds=")) {
+      const n = Number(token.slice("max_rounds=".length))
+      if (!Number.isInteger(n) || n <= 0) error(state, line, "max_rounds must be a positive integer")
+      else max_rounds = n
+      continue
+    }
+    if (token === "on_unmet") {
+      const policy = tokens[i + 1]
+      if (policy === undefined || !isPolicy(policy)) {
+        error(state, line, `unknown on_unmet policy '${policy ?? ""}'`)
+      } else {
+        on_unmet = policy
+      }
+      i++
+      continue
+    }
+    error(state, line, `unknown repeat option '${token}'`)
+  }
+  return { max_rounds, on_unmet }
+}
+
+function hasStep(nodes: readonly MacroNode[]): boolean {
+  for (const node of nodes) {
+    if (node.kind === "step") return true
+    if (node.kind === "foreach" || node.kind === "repeat") {
+      if (hasStep(node.body)) return true
+    }
+  }
+  return false
+}
+
+interface RawParse {
+  readonly ast: MacroAst
+  readonly errors: readonly MacroError[]
+}
+
+function parseSource(source: string): RawParse {
+  const state: ParseState = {
+    errors: [],
+    nextId: 1,
+    name: null,
+    budget: DEFAULT_BUDGET,
+    body: [],
+    stack: [],
+    vars: [],
+  }
+
+  const lines = source.split(/\r?\n/)
+  for (let index = 0; index < lines.length; index++) {
+    const lineNo = index + 1
+    const tokens = tokenize(stripComment(lines[index]))
+    if (tokens.length === 0) continue
+    const keyword = tokens[0]
+
+    switch (keyword) {
+      case "macro": {
+        if (state.name !== null) {
+          error(state, lineNo, "duplicate macro line")
+        } else if (tokens[1] === undefined) {
+          error(state, lineNo, "macro names no name")
+        } else {
+          state.name = tokens[1]
+        }
+        break
+      }
+      case "budget":
+        parseBudget(state, lineNo, tokens)
+        break
+      case "foreach": {
+        const raw = tokens[1]
+        const selector = raw === undefined ? null : parseSelector(raw)
+        if (selector === null) {
+          error(state, lineNo, "foreach carries no valid selector")
+          break
+        }
+        const asIndex = tokens.indexOf("as", 2)
+        const varName = asIndex > 0 && tokens[asIndex + 1] !== undefined ? tokens[asIndex + 1] : "task"
+        const node: ForeachFrame["node"] = {
+          kind: "foreach",
+          id: nextId(state),
+          selector,
+          var: varName,
+          body: [],
+        }
+        currentBody(state).push(node)
+        state.stack.push({ kind: "foreach", line: lineNo, node })
+        state.vars.push(varName)
+        break
+      }
+      case "repeat": {
+        const { max_rounds, on_unmet } = parseRepeatOptions(state, lineNo, tokens)
+        const node: RepeatFrame["node"] = {
+          kind: "repeat",
+          id: nextId(state),
+          until: "",
+          max_rounds,
+          on_unmet,
+          body: [],
+        }
+        currentBody(state).push(node)
+        state.stack.push({ kind: "repeat", line: lineNo, node })
+        break
+      }
+      case "until": {
+        const frame = state.stack[state.stack.length - 1]
+        if (!frame || frame.kind !== "repeat") {
+          error(state, lineNo, "until with no open repeat")
+          break
+        }
+        const predicate = tokens[1]
+        if (predicate === undefined || !isPredicate(predicate)) {
+          error(state, lineNo, `unknown predicate '${predicate ?? ""}'`)
+        } else {
+          frame.node.until = predicate
+        }
+        state.stack.pop()
+        break
+      }
+      case "end": {
+        const frame = state.stack[state.stack.length - 1]
+        if (!frame || frame.kind !== "foreach") {
+          error(state, lineNo, "end with no open foreach")
+          break
+        }
+        state.stack.pop()
+        state.vars.pop()
+        break
+      }
+      case "step":
+        parseStep(state, lineNo, tokens)
+        break
+      case "ask": {
+        const text = tokens.slice(1).join(" ")
+        if (text.length === 0) {
+          error(state, lineNo, "ask carries no question text")
+        } else {
+          currentBody(state).push({ kind: "ask", id: nextId(state), text })
+        }
+        break
+      }
+      case "checkpoint":
+        currentBody(state).push({ kind: "checkpoint", id: nextId(state) })
+        break
+      default:
+        error(state, lineNo, `unknown statement '${keyword}'`)
+    }
+  }
+
+  for (const frame of state.stack) {
+    error(
+      state,
+      frame.line,
+      frame.kind === "repeat" ? "repeat is never closed by until" : "foreach is never closed by end",
+    )
+  }
+
+  if (state.name === null) error(state, 1, "spec has no macro line")
+  if (!hasStep(state.body)) error(state, 1, "spec has no step")
+
+  return {
+    ast: { name: state.name ?? "", budget: state.budget, body: state.body },
+    errors: state.errors,
+  }
+}
+
+/** Parse source text into the canonical AST and its source hash. */
+export function parse(source: string): ParsedSpec {
+  const { ast, errors } = parseSource(source)
+  if (errors.length > 0) throw new MacroParseError(errors)
+  return { ast, sourceHash: createHash("sha256").update(source).digest("hex") }
+}
+
+/** Return every line-numbered error the source carries, without throwing. */
+export function validate(source: string): readonly MacroError[] {
+  return parseSource(source).errors
+}

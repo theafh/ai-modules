@@ -1,0 +1,206 @@
+/**
+ * Selector parsing and resolution.
+ *
+ * A selector is stored in the AST as `{kind, args}` and is never expanded to a
+ * frozen list. At run time the resolver maps it to an ordered work set against
+ * the repository: `tasks(...)` and `files(...)` sort by ascending
+ * repo-relative path, and `git(ahead_of=)` follows `git rev-list` order.
+ */
+
+import { execFileSync } from "node:child_process"
+import { readFileSync, readdirSync, statSync } from "node:fs"
+import { join, relative, sep } from "node:path"
+import type { Selector } from "./ast.js"
+
+/** One unit of work a selector yields. */
+export interface WorkItem {
+  /** The identifier `$<var>` resolves to. */
+  readonly id: string
+  /** The repo-relative path, when the item names a file. */
+  readonly path?: string
+  /** The task frontmatter, for a `tasks(...)` item. */
+  readonly meta?: Readonly<Record<string, string>>
+}
+
+const SELECTOR_KINDS = ["tasks", "files", "git"] as const
+
+const TASK_ARG_KEYS = ["status", "scope", "name", "path", "match"] as const
+
+/**
+ * Parse one selector token such as `tasks(status=open)` into `{kind, args}`.
+ * Returns null for a token that is not a well-formed selector.
+ */
+export function parseSelector(raw: string): Selector | null {
+  const match = /^([a-z]+)\((.*)\)$/.exec(raw)
+  if (!match) return null
+  const kind = match[1]
+  if (!SELECTOR_KINDS.includes(kind as (typeof SELECTOR_KINDS)[number])) return null
+  const args: Record<string, string> = {}
+  const inner = match[2].trim()
+  if (inner.length === 0) return null
+  for (const part of inner.split(/\s+/)) {
+    const eq = part.indexOf("=")
+    if (eq <= 0) return null
+    args[part.slice(0, eq)] = part.slice(eq + 1)
+  }
+  if (kind === "tasks") {
+    const keys = Object.keys(args)
+    if (keys.length !== 1 || !TASK_ARG_KEYS.includes(keys[0] as (typeof TASK_ARG_KEYS)[number])) {
+      return null
+    }
+  }
+  if (kind === "files" && Object.keys(args).length !== 1) return null
+  if (kind === "files" && !("glob" in args)) return null
+  if (kind === "git" && !("ahead_of" in args)) return null
+  return { kind: kind as Selector["kind"], args }
+}
+
+/** Compile a glob (`*`, `**`, `?`) into a matcher over repo-relative paths. */
+export function globToRegExp(glob: string): RegExp {
+  let out = "^"
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i]
+    if (ch === "*") {
+      if (glob[i + 1] === "*") {
+        out += ".*"
+        i++
+      } else {
+        out += "[^/]*"
+      }
+    } else if (ch === "?") {
+      out += "[^/]"
+    } else if ("\\^$.|+()[]{}".includes(ch)) {
+      out += `\\${ch}`
+    } else {
+      out += ch
+    }
+  }
+  return new RegExp(`${out}$`)
+}
+
+/** Read a task file's frontmatter into a flat string map. */
+export function readFrontmatter(source: string): Record<string, string> {
+  const result: Record<string, string> = {}
+  const lines = source.split(/\r?\n/)
+  if (lines[0]?.trim() !== "---") return result
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === "---") break
+    const eq = line.indexOf(":")
+    if (eq <= 0) continue
+    const key = line.slice(0, eq).trim()
+    let value = line.slice(eq + 1).trim()
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1)
+    }
+    result[key] = value
+  }
+  return result
+}
+
+/** Walk the repository, skipping VCS and dependency directories. */
+function walk(root: string, visit: (abs: string) => void): void {
+  const stack = [root]
+  while (stack.length > 0) {
+    const dir = stack.pop() as string
+    let entries: string[]
+    try {
+      entries = readdirSync(dir)
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (entry === ".git" || entry === "node_modules" || entry === ".macro-loop") continue
+      const abs = join(dir, entry)
+      let info
+      try {
+        info = statSync(abs)
+      } catch {
+        continue
+      }
+      if (info.isDirectory()) stack.push(abs)
+      else if (info.isFile()) visit(abs)
+    }
+  }
+}
+
+function toPosix(path: string): string {
+  return sep === "/" ? path : path.split(sep).join("/")
+}
+
+function taskItems(root: string, args: Readonly<Record<string, string>>): WorkItem[] {
+  const dir = join(root, "tasks")
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return []
+  }
+  const glob = args.path ? globToRegExp(args.path) : null
+  const text = args.match?.toLowerCase()
+  const items: WorkItem[] = []
+  for (const entry of entries) {
+    if (!entry.endsWith(".md")) continue
+    const abs = join(dir, entry)
+    let source: string
+    try {
+      source = readFileSync(abs, "utf8")
+    } catch {
+      continue
+    }
+    const meta = readFrontmatter(source)
+    const rel = toPosix(relative(root, abs))
+    const stem = entry.replace(/\.md$/, "")
+    if (args.status !== undefined && meta.status !== args.status) continue
+    if (args.scope !== undefined && !(meta.scope ?? "").startsWith(args.scope)) continue
+    if (args.name !== undefined && stem !== args.name) continue
+    if (glob !== null && !glob.test(rel)) continue
+    if (text !== undefined) {
+      const haystack = `${(meta.description ?? "").toLowerCase()} ${stem.toLowerCase()}`
+      if (!haystack.includes(text)) continue
+    }
+    items.push({ id: stem, path: rel, meta })
+  }
+  items.sort((a, b) => (a.path as string).localeCompare(b.path as string))
+  return items
+}
+
+function fileItems(root: string, glob: string): WorkItem[] {
+  const matcher = globToRegExp(glob)
+  const items: WorkItem[] = []
+  walk(root, (abs) => {
+    const rel = toPosix(relative(root, abs))
+    if (matcher.test(rel)) items.push({ id: rel, path: rel })
+  })
+  items.sort((a, b) => (a.path as string).localeCompare(b.path as string))
+  return items
+}
+
+function gitItems(root: string, ref: string): WorkItem[] {
+  let out: string
+  try {
+    out = execFileSync("git", ["rev-list", `${ref}..HEAD`], { cwd: root, encoding: "utf8" })
+  } catch {
+    return []
+  }
+  return out
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((sha) => ({ id: sha }))
+}
+
+/** Resolve one selector to its ordered work set against `root`. */
+export function resolveSelector(selector: Selector, root: string): WorkItem[] {
+  switch (selector.kind) {
+    case "tasks":
+      return taskItems(root, selector.args)
+    case "files":
+      return fileItems(root, selector.args.glob)
+    case "git":
+      return gitItems(root, selector.args.ahead_of)
+  }
+}
