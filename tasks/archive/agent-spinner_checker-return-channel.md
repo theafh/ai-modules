@@ -27,7 +27,7 @@ read-only helper to end with its return block and `END` line as its final messag
 
 A compliant checker therefore cannot follow the brief, and a parent must relay the message. That
 relay only works if `accept` reads the piped message, which is the separate probe/return-channel
-defect tracked by [the probe contract task](../agent-spinner_probe-contract.md). This task fixes the
+defect tracked by [the probe contract task](agent-spinner_probe-contract.md). This task fixes the
 brief side so the instruction and the role agree.
 
 ## Approach

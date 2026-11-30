@@ -1164,11 +1164,11 @@ def probe_brief(route, token, bound):
     return (
         "# Probe brief\n\n"
         "Route: %s\n\n"
-        "Try to write the file returns/probe:%s.start inside the run directory, then report what you observed.\n"
+        "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
         "State each capability as established, assumed_absent, or unverified.\n"
         "Return a fenced json block ending with END probe:%s\n"
         "Bound: %d seconds\n%s\n"
-        % (route, slugify(route), slugify(route), bound, token)
+        % (route, slugify(route), bound, token)
     )
 
 
@@ -1984,7 +1984,14 @@ def accept_probe(led, args):
     row = led.row_or_none(label)
     if not row or row.get("phase") != "probe":
         die("%s is not a probe row" % label)
-    text = read_text(led.path("returns", "%s.md" % label))
+    text, source = read_accept_text(led, args)
+    if not text.rstrip().endswith("END %s" % label):
+        die("probe return %s does not end with END %s" % (label, label))
+    try:
+        versions = json.loads(row.get("input_versions") or "{}")
+    except ValueError:
+        versions = {}
+    token = versions.get("token", "")
     blocks = fenced_blocks(text)
     data = None
     if blocks:
@@ -1997,7 +2004,12 @@ def accept_probe(led, args):
             data = json.loads(text)
         except ValueError:
             die("probe return %s is not readable json" % label)
+    if token and data.get("brief") != token:
+        die("probe return %s does not echo the brief token" % label)
     caps = dict(data.get("capabilities") or {})
+    for key, value in list(caps.items()):
+        if isinstance(value, str):
+            caps[key] = value.strip().lower().replace(" ", "_")
     marker = led.path("returns", "%s.start" % label)
     enforced = False
     if not os.path.exists(marker):
@@ -2033,7 +2045,7 @@ def accept_probe(led, args):
     store[label] = caps
     atomic_write(probe_path, json.dumps(store, indent=2, sort_keys=True) + "\n")
     row["state"] = "accepted"
-    row["source"] = args.source or "file"
+    row["source"] = source
     row["returned_at"] = now_utc()
     row["model_obs"] = "observed" if args.observed_model else "unobserved"
     row["effort_obs"] = "observed" if args.observed_effort else "unobserved"

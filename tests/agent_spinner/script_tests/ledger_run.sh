@@ -362,6 +362,36 @@ scenario_probe() {
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if grep -q '"model": "unobserved"' "$dir/.agent_spinner/probe.json" && grep -q '"depth": "unobserved"' "$dir/.agent_spinner/probe.json"; then ok "probe records unobserved model and depth"; else bad "probe records unobserved model and depth"; fi
 
+    if ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1; then
+        ok "accept --probe reads a relayed return from stdin"
+    else
+        bad "accept --probe reads a relayed return from stdin"
+    fi
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"assumed absent"}}'
+    ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
+    if grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
+        ok "probe accepts the spaced capability form"
+    else
+        bad "probe accepts the spaced capability form"
+    fi
+    if grep -Fq 'without writing a file' "$dir/.agent_spinner/briefs/probe:cheap.txt" && ! grep -Fq 'Try to write the file' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
+        ok "the probe brief orders no file write"
+    else
+        bad "the probe brief orders no file write"
+    fi
+    printf 'Return.\n\n```json\n{"brief":"%s","capabilities":{"delegation_surface":"established"}}\n```\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
+        bad "a probe return with no END line is refused"
+    else
+        ok "a probe return with no END line is refused"
+    fi
+    emit_return "$dir" probe:cheap "wrong-token" '{"capabilities":{"delegation_surface":"established"}}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
+        bad "a probe return with the wrong brief token is refused"
+    else
+        ok "a probe return with the wrong brief token is refused"
+    fi
+
     if ledger "$dir" init --unit produce:doc --unit-path produce:doc=a.txt >/dev/null 2>&1; then ok "init opens a run after probe"; else bad "init opens a run after probe"; fi
     if grep -q '^probe:cheap' "$dir/.agent_spinner/roster.tsv"; then ok "init keeps probe rows"; else bad "init keeps probe rows"; fi
 }
@@ -4148,10 +4178,10 @@ scenario_probe_baseline() {
     dir="$1"
     setup_repo "$dir"
     ledger "$dir" init --probe --cheapest cheap --role r1 --role r2 >/dev/null 2>&1
-    if grep -q 'returns/probe:cheap.start' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
-        ok "the probe brief names the marker file the helper must try to write"
+    if grep -q 'without writing a file' "$dir/.agent_spinner/briefs/probe:cheap.txt" && ! grep -q 'returns/probe:cheap.start' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
+        ok "the probe brief orders no marker-file write"
     else
-        bad "the probe brief names the marker file the helper must try to write"
+        bad "the probe brief orders no marker-file write"
     fi
 
     token=$(token_of "$dir" probe:cheap)

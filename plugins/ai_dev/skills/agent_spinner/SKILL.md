@@ -15,7 +15,7 @@ description: >
   a wiki request to wiki_fix unless the user names agent_spinner or asks for
   helpers; those families keep their own contracts. Per-harness facts stay
   with harness_portability.
-version: 1.1.6
+version: 1.1.7
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -43,7 +43,7 @@ When the user names this skill on a family-owned job, the family's writer stays 
 </invocation_boundary>
 
 <capability_probe>
-Establish each capability by observation. A registered role is one the host's spawn surface lists or accepts by name, so the probe tries each one through that surface and never searches home or configuration directories for definition files; a tool search that finds nothing settles nothing. An on-disk role definition is no evidence of callability, and only the host's spawn surface establishes it, so report that rule wherever the run names a role or a definition file. `init --probe` renders one fixed probe brief, and its first spawn establishes the delegation surface. Probe four capabilities: a delegation surface, a host-enforced read-only lever, a depth or effort control, and whether two helpers run at once. Resolve a capability that resists establishment to absent, and name each as established, assumed absent, or unverified.
+Establish each capability by observation. A registered role is one the host's spawn surface lists or accepts by name, so the probe tries each one through that surface and never searches home or configuration directories for definition files; a tool search that finds nothing settles nothing. An on-disk role definition is no evidence of callability, and only the host's spawn surface establishes it, so report that rule wherever the run names a role or a definition file. `init --probe` renders one fixed probe brief, and its first spawn establishes the delegation surface. Probe four capabilities: a delegation surface, a host-enforced read-only lever, a depth or effort control, and whether two helpers run at once. Resolve a capability that resists establishment to absent, and name each as established, assumed_absent, or unverified.
 </capability_probe>
 
 <degradation>
