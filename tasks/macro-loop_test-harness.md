@@ -2,9 +2,11 @@
 description: "macro-loop test harness: deterministic bun tests for parser, state machine, resume, error policy, inbox, CLI, and specs, over fixtures with a fake clock and fake child, plus a gated live eval."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T13:41:12Z
-status: ready
+updated: 2026-11-30T16:05:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # macro-loop test harness
