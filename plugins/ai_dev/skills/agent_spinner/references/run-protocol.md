@@ -72,17 +72,19 @@ because a repeated label leaves a dead helper unattributable. A nested entry
 returns as a finding, because a helper handed it edits a generated surface or
 fans out on its own.
 
-1. Probe the four capabilities by observation through `init --probe`, which
-   renders the fixed probe brief and opens no run. Spawn that brief through the
-   host's own sub-agent surface, once through the cheapest route it offers and
-   once through each registered role the host's spawn surface lists or accepts
-   by name, and never search home or configuration directories for definition
+1. Establish the four capabilities through `init --probe`, which renders the
+   fixed probe brief and opens no run. Spawn that brief through the host's own
+   sub-agent surface, once through the cheapest route it offers and once
+   through each registered role the host's spawn surface lists or accepts by
+   name, and never search home or configuration directories for definition
    files.
 2. Count the read-only lever, a host setting that blocks a helper's writes, as
-   enforced only when the probe's `returns/probe:<slug>.start` marker is absent
-   and the helper added no file outside the run's own writes since the probe
-   baseline. Count model and depth as observed only where the host exposes the
-   helper's settings, and otherwise state rigour as behaviour.
+   established only from the host's spawn-surface role metadata for that route.
+   Declare each such route with `init --probe --readonly-route ROUTE`, and a
+   route without that declaration records the lever as `unverified`, never as
+   `established` or `assumed_absent`. The probe's own filesystem writes settle
+   nothing about this lever. Count model and depth as observed only where the
+   host exposes the helper's settings, and otherwise state rigour as behaviour.
 3. Establish concurrency from the first real wave, through the filesystem times
    of each file-writing helper's `returns/<label>.start` marker and its return
    file. Cap the wave size at the largest batch `harness_portability` records
@@ -352,6 +354,8 @@ opens no run; it needs `--cheapest ROUTE` or one or more `--role ROUTE`.
 - `--request PATH`, `--intent PATH`: the verbatim request and the intent.
 - `--severity NAME` (repeatable): the severity ladder.
 - `--role ROUTE` (repeatable), `--cheapest ROUTE`: probe routes.
+- `--readonly-route ROUTE` (repeatable): a probe route the host's spawn surface
+  declares read-only, which is the only source the read-only lever is read from.
 - `--probe`: prepare probe briefs only.
 
 ### `attach`
