@@ -31,9 +31,28 @@ const RETURN_CONTRACT = (path: string, sessionID: string) => `Return contract:
 As your last act, write the file ${path} with this JSON object and then stop:
 {"step": "<step id>", "session": "${sessionID}", "status": "ok" | "failed",
  "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>}
-Include "question" instead of advancing when you need an operator decision:
-{"question": {"text": "...", "options": ["..."], "default": "...", "context": "..."}}
+Include "question" as a field of that same object when you need an operator decision, keeping the other fields:
+{"step": "<step id>", "session": "${sessionID}", "status": "ok", "summary": "<one line>", "question": {"text": "...", "options": ["..."], "default": "...", "context": "..."}}
 A return whose "session" is not your own session id is ignored.`
+
+/**
+ * The summary token a repeat predicate reads from this step's return, or null
+ * when the step is not the audit or review the predicate selects.
+ */
+function predicateSummaryHint(instance: StepInstance): string | null {
+  const repeat = instance.repeat
+  if (!repeat) return null
+  if (repeat.until === "audit_stamped" && instance.verb === "audit") {
+    return 'Repeat rule: the predicate reads this audit\'s one-line summary, so a passing summary must say "audited".'
+  }
+  if (repeat.until === "findings_zero" && instance.verb === "audit") {
+    return 'Repeat rule: the predicate reads this audit\'s one-line summary, so a passing summary must say "no findings" (or "findings: 0").'
+  }
+  if ((repeat.until === "review_clean" || repeat.until === "no_bugs") && instance.verb === "review") {
+    return 'Repeat rule: the predicate reads this review\'s one-line summary, so a passing summary must say "clean".'
+  }
+  return null
+}
 
 /** Render the brief for one step instance. */
 export function renderPrompt(input: {
@@ -78,6 +97,14 @@ export function renderPrompt(input: {
       lines.push("Push rule: run `git push` directly; no skill is involved.")
     }
     lines.push(`Budget: ${JSON.stringify(state.budget)}`)
+    const summaryHint = predicateSummaryHint(instance)
+    if (summaryHint !== null) {
+      lines.push(summaryHint)
+    } else if (instance.repeat !== null) {
+      lines.push(
+        'Summary token: the repeat predicate reads a one-line summary; a passing audit summary says "audited" and a passing review summary says "clean".',
+      )
+    }
   } else {
     lines.push("This is a compacted brief after a context-limit rejection; carry out the step and return.")
   }

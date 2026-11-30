@@ -221,6 +221,20 @@ describe("validation", () => {
   test("accepts a valid spec", () => {
     expect(validate(STACKED)).toEqual([])
   })
+
+  test("finding 5: rejects retry(n) for on_unmet with a line-numbered error naming the option", () => {
+    const source = `macro bad
+repeat max_rounds=2 on_unmet retry(2)
+  step audit
+until audit_stamped
+`
+    const errors = expectParseError(source)
+    expect(errors.length).toBeGreaterThan(0)
+    expect(errors[0].line).toBe(2)
+    expect(errors[0].message).toContain("on_unmet")
+    expect(errors[0].message).toContain("retry(2)")
+    expect(validate(source)).toEqual(errors)
+  })
 })
 
 describe("selectors", () => {

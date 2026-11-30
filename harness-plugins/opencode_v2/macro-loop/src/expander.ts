@@ -38,6 +38,8 @@ interface Draft {
   readonly foreachVar: string | null
   readonly askText?: string
   readonly repeat: RepeatDraft | null
+  /** Every enclosing repeat key, innermost last, so each repeat sees its whole body. */
+  readonly repeatKeys: readonly string[]
 }
 
 export interface Expansion {
@@ -118,6 +120,7 @@ export function expand(ast: MacroAst, repo: string): Expansion {
         foreachVar: innermostForeach ? innermostForeach.varName : null,
         ...(node.kind === "ask" ? { askText: node.text } : {}),
         repeat: innermostRepeat,
+        repeatKeys: ctx.repeats.map((repeat) => repeat.key),
       })
     }
   }
@@ -135,7 +138,9 @@ export function expand(ast: MacroAst, repo: string): Expansion {
     } else {
       roundBounds.set(roundKey, { start: index, end: index })
     }
-    repeatBounds.set(draft.repeat.key, index)
+    // Record the index for every enclosing repeat, so an outer repeat's end is
+    // the last draft of its whole body, nested repeats included.
+    for (const key of draft.repeatKeys) repeatBounds.set(key, index)
   })
 
   const instances: import("./state.js").StepInstance[] = drafts.map((draft) => {

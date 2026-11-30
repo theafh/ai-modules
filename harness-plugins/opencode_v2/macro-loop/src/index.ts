@@ -36,7 +36,11 @@ export function activeRuns(repo: string): string[] {
     }
     const state = readState(runDir)
     if (!state) continue
-    if (state.run.status === "running" || state.run.status === "awaiting_operator") {
+    if (
+      state.run.status === "running" ||
+      state.run.status === "paused" ||
+      state.run.status === "awaiting_operator"
+    ) {
       runs.push(runDir)
     }
   }

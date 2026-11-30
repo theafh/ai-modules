@@ -278,6 +278,8 @@ function parseRepeatOptions(state: ParseState, line: number, tokens: string[]): 
       const policy = tokens[i + 1]
       if (policy === undefined || !isPolicy(policy)) {
         error(state, line, `unknown on_unmet policy '${policy ?? ""}'`)
+      } else if (policy.startsWith("retry(")) {
+        error(state, line, `on_unmet does not support '${policy}'; use stop, skip, or escalate`)
       } else {
         on_unmet = policy
       }
