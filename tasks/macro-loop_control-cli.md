@@ -2,9 +2,11 @@
 description: "macro-loop control surface: a `macro` CLI and plugin RPC (run, status, resume, pause, stop, answer, list, logs) that reads and controls a run directory without being inside the run's session."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T13:56:21Z
-status: ready
+updated: 2026-11-30T16:00:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop control surface (CLI and RPC)

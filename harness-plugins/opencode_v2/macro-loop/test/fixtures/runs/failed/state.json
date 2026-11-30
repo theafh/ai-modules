@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "run": {
+    "id": "run-fixture",
+    "status": "failed",
+    "startedAt": "2026-11-30T12:00:00.000Z",
+    "childAgent": "build",
+    "repo": ".",
+    "specPath": "spec.macro",
+    "workSet": [],
+    "workSets": {}
+  },
+  "origin": {
+    "sessionID": null
+  },
+  "budget": {
+    "iterations": 200,
+    "wallclock": 28800000,
+    "tokens": null,
+    "consecutive_errors": 3,
+    "reminder_minutes": 30
+  },
+  "budgetOrigin": 0,
+  "consumed": {
+    "iterations": 0,
+    "tokens": 0,
+    "consecutive_errors": 0
+  },
+  "providerBackoffCount": 0,
+  "cursor": 0,
+  "instances": [],
+  "steps": {
+    "s1": {
+      "id": "s1",
+      "status": "failed",
+      "attempts": 1,
+      "retries": 0,
+      "returnPath": "mailbox/s1.json"
+    }
+  }
+}
