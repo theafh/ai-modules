@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { statSync, utimesSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { writeControl } from "../src/control.js"
 import plugin, { activeRuns, tickableRuns } from "../src/index.js"
 import { startRun } from "../src/run.js"
 import { createService } from "../src/service.js"
-import { readState, runRootOf, type RunState } from "../src/state.js"
+import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -84,6 +86,41 @@ describe("single-flight ticker", () => {
     await createTicker(() => tickableRuns(serverRepo, service), deps)()
     const after = readState(runDir) as RunState
     expect(after.steps.s1.status).toBe("done")
+  })
+
+  test("a finished run leaves the tickable set while a paused run still consumes a stop", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const service = createService(deps, repo)
+    const specPath = writeSpec(repo, SINGLE)
+    const ticker = createTicker(() => tickableRuns(repo, service), deps)
+
+    // A run that reaches `done` leaves the set, so no later tick rewrites it.
+    const finished = await service.run({ spec: specPath, agent: "build" })
+    const finishedDir = join(runRootOf(repo), finished.runId)
+    await ticker()
+    expect((readState(finishedDir) as RunState).run.status).toBe("done")
+    expect(tickableRuns(repo, service)).not.toContain(finishedDir)
+
+    const fixed = 1_000_000_000
+    utimesSync(statePath(finishedDir), fixed, fixed)
+    await ticker()
+    expect(statSync(statePath(finishedDir)).mtimeMs).toBe(fixed * 1000)
+
+    // A paused run stays in the set so its control file is still consumed.
+    const pausedSpec = writeSpec(repo, SINGLE, "paused.macro")
+    const paused = await service.run({ spec: pausedSpec, agent: "build" })
+    const pausedDir = join(runRootOf(repo), paused.runId)
+    writeControl(pausedDir, "pause", clock.now())
+    await tick(pausedDir, deps)
+    expect((readState(pausedDir) as RunState).run.status).toBe("paused")
+    expect(tickableRuns(repo, service)).toContain(pausedDir)
+
+    writeControl(pausedDir, "stop", clock.now())
+    await ticker()
+    expect((readState(pausedDir) as RunState).run.status).toBe("stopped")
   })
 })
 
