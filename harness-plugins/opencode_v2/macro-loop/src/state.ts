@@ -36,6 +36,20 @@ export interface RepeatFrameInfo {
   readonly onUnmet: string
 }
 
+/** One enclosing repeat's frame for an instance, with the round it sits in. */
+export interface EnclosingRepeat {
+  readonly repeat: RepeatFrameInfo
+  readonly roundStartIndex: number
+  readonly roundEndIndex: number
+  readonly repeatEndIndex: number
+}
+
+/** One enclosing `foreach` frame: the variable name and the item it binds. */
+export interface ForeachFrame {
+  readonly varName: string
+  readonly item: WorkItem
+}
+
 /** One expanded step instance: the unit the cursor advances over. */
 export interface StepInstance {
   readonly id: string
@@ -48,12 +62,16 @@ export interface StepInstance {
   readonly frames: readonly string[]
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
+  /** Every enclosing foreach frame, outermost first. */
+  readonly foreachs?: readonly ForeachFrame[]
   /** The question text an `ask` node carries. */
   readonly askText?: string
   readonly repeat: RepeatFrameInfo | null
   readonly roundStartIndex: number
   readonly roundEndIndex: number
   readonly repeatEndIndex: number
+  /** Every enclosing repeat frame, outermost first; the innermost equals `repeat`. */
+  readonly enclosing?: readonly EnclosingRepeat[]
 }
 
 /** One step instance's persisted record. */
@@ -78,6 +96,8 @@ export interface StepRecord {
   question?: QuestionPayload
   /** An answer to append to the next dispatch's brief. */
   pendingAnswer?: string
+  /** The cursor to jump to when this parked escalation is answered. */
+  nextCursor?: number
   /** The next dispatch uses the compacted brief after a context-limit rejection. */
   recoverFresh?: boolean
   /** The last reminder time for a parked step. */

@@ -21,9 +21,7 @@ import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { RuntimeDeps } from "./deps.js"
 import {
-  answerMatches,
   makeQuestionRecord,
-  readAnswer,
   readQuestion,
   reminderDue,
   routeText,
@@ -38,6 +36,8 @@ import {
   newStepRecord,
   readState,
   writeState,
+  type EnclosingRepeat,
+  type RepeatFrameInfo,
   type RunState,
   type StepInstance,
   type StepRecord,
@@ -278,7 +278,13 @@ function consumeAnswers(state: RunState, runDir: string): void {
 
     match.answered = true
     const instance = state.instances.find((candidate) => candidate.id === match.id)
-    if (instance?.verb === "ask") {
+    if (match.nextCursor !== undefined) {
+      // An unmet-repeat escalation: the answer ends the repeat instead of
+      // re-dispatching the step whose return can never satisfy the predicate.
+      match.status = "done"
+      state.cursor = match.nextCursor
+      match.nextCursor = undefined
+    } else if (instance?.verb === "ask") {
       // An `ask` node has no child to re-dispatch; the answer advances past it.
       match.status = "done"
     } else {
@@ -386,6 +392,13 @@ async function dispatch(
   try {
     await deps.spawner.prompt({ sessionID, text })
   } catch (error) {
+    // The child session exists but was never prompted; interrupt it so a
+    // rejected dispatch leaves no orphan session running.
+    try {
+      await deps.spawner.interrupt({ sessionID })
+    } catch {
+      // An interrupt failure must not mask the dispatch error.
+    }
     handleDispatchError(state, runDir, record, String(error), now)
     return record.status === "failed" ? "failed" : "wait"
   }
@@ -409,6 +422,17 @@ function basePolicy(policy: string): string {
   return policy.startsWith("retry(") ? "stop" : policy
 }
 
+/** The index just past the last instance of an instance's work item, or -1. */
+function afterWorkItem(state: RunState, instance: StepInstance): number {
+  const itemId = instance.workItem?.id
+  if (itemId === undefined) return -1
+  let last = -1
+  state.instances.forEach((candidate, index) => {
+    if (candidate.workItem?.id === itemId) last = index
+  })
+  return last >= 0 ? last + 1 : -1
+}
+
 /** Apply a failed step's policy, or a classified response, and report the outcome. */
 async function applyFailure(
   state: RunState,
@@ -417,7 +441,7 @@ async function applyFailure(
   record: StepRecord,
   now: number,
   deps: RuntimeDeps,
-): Promise<"wait" | "advance" | "stop"> {
+): Promise<"wait" | "advance" | "stop" | "jump"> {
   const message = record.summary ?? ""
   const classification = classify(message)
   state.consumed = countFailure(state.consumed)
@@ -465,10 +489,18 @@ async function applyFailure(
   }
 
   switch (basePolicy(instance.onError)) {
-    case "skip":
+    case "skip": {
       record.status = "skipped"
       appendLog(runDir, { event: "skip", step: record.id })
+      // A skip abandons the rest of the work item, so an unattended run moves
+      // to the next item instead of committing and pushing one it never did.
+      const next = afterWorkItem(state, instance)
+      if (next >= 0) {
+        state.cursor = next
+        return "jump"
+      }
       return "advance"
+    }
     case "escalate":
       await park(
         state,
@@ -489,10 +521,13 @@ async function applyFailure(
 }
 
 /** Evaluate a repeat's `until` predicate against its round's returns. */
-function evaluatePredicate(state: RunState, instance: StepInstance, roundEnd: number): boolean {
-  const repeat = instance.repeat
-  if (!repeat) return false
-  const round = state.instances.slice(instance.roundStartIndex, roundEnd + 1)
+function evaluatePredicate(
+  state: RunState,
+  repeat: RepeatFrameInfo,
+  roundStart: number,
+  roundEnd: number,
+): boolean {
+  const round = state.instances.slice(roundStart, roundEnd + 1)
   const wanted =
     repeat.until === "audit_stamped" || repeat.until === "findings_zero"
       ? "audit"
@@ -524,7 +559,21 @@ function evaluatePredicate(state: RunState, instance: StepInstance, roundEnd: nu
   }
 }
 
-/** Apply a repeat round's exit rule once its last instance is done. */
+/** One repeat frame an instance sits inside, with the round bounds it ends at. */
+function framesOf(instance: StepInstance): readonly EnclosingRepeat[] {
+  if (instance.enclosing && instance.enclosing.length > 0) return instance.enclosing
+  if (!instance.repeat) return []
+  return [
+    {
+      repeat: instance.repeat,
+      roundStartIndex: instance.roundStartIndex,
+      roundEndIndex: instance.roundEndIndex,
+      repeatEndIndex: instance.repeatEndIndex,
+    },
+  ]
+}
+
+/** Apply one repeat round's exit rule once its last instance is done. */
 async function finishRound(
   state: RunState,
   runDir: string,
@@ -532,18 +581,19 @@ async function finishRound(
   doneIndex: number,
   now: number,
   deps: RuntimeDeps,
-): Promise<boolean> {
-  const repeat = instance.repeat
-  if (!repeat || doneIndex !== instance.roundEndIndex) return false
-  if (evaluatePredicate(state, instance, doneIndex)) {
-    state.cursor = instance.repeatEndIndex + 1
-    return true
+  frame: EnclosingRepeat,
+): Promise<void> {
+  const repeat = frame.repeat
+  if (doneIndex !== frame.roundEndIndex) return
+  if (evaluatePredicate(state, repeat, frame.roundStartIndex, frame.roundEndIndex)) {
+    state.cursor = frame.repeatEndIndex + 1
+    return
   }
   if (repeat.round >= repeat.maxRounds) {
     if (repeat.onUnmet === "skip") {
       appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
-      state.cursor = instance.repeatEndIndex + 1
-      return true
+      state.cursor = frame.repeatEndIndex + 1
+      return
     }
     if (repeat.onUnmet === "escalate") {
       const record = state.steps[instance.id]
@@ -557,16 +607,18 @@ async function finishRound(
           now,
           deps,
         )
+        // The answer ends the repeat instead of re-dispatching a step whose
+        // return can never satisfy the predicate.
+        record.nextCursor = frame.repeatEndIndex + 1
       }
-      return true
+      return
     }
     state.run.status = "stopped"
     state.run.stopReason = "on_unmet"
     appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
-    return true
+    return
   }
   state.cursor = doneIndex + 1
-  return true
 }
 
 /** Write the terminal outcome and one per-item record. */
@@ -594,9 +646,20 @@ async function advance(
   deps: RuntimeDeps,
 ): Promise<void> {
   let guard = 0
+  // Every enclosing repeat whose round ends at this index evaluates its exit
+  // rule, innermost first, so an outer round that ends after a nested repeat
+  // still applies its own `until` and `on_unmet`.
   const advanceTerminal = async (instance: StepInstance, doneIndex: number): Promise<void> => {
-    const advanced = await finishRound(state, runDir, instance, doneIndex, now, deps)
-    if (!advanced) state.cursor = doneIndex + 1
+    let handled = false
+    const frames = framesOf(instance)
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const frame = frames[i]
+      if (frame.roundEndIndex !== doneIndex) continue
+      handled = true
+      await finishRound(state, runDir, instance, doneIndex, now, deps, frame)
+      if (state.run.status !== "running") return
+    }
+    if (!handled) state.cursor = doneIndex + 1
   }
   while (guard++ < 10_000) {
     if (state.cursor >= state.instances.length) {
@@ -667,6 +730,10 @@ async function advance(
         const outcome = await applyFailure(state, runDir, instance, record, now, deps)
         if (outcome === "wait") return
         if (outcome === "stop") return
+        if (outcome === "jump") {
+          if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
+          continue
+        }
         const doneIndex = state.cursor
         await advanceTerminal(instance, doneIndex)
         if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
@@ -676,8 +743,7 @@ async function advance(
         record.status = "done"
         appendLog(runDir, { event: "done", step: instance.id })
         const doneIndex = state.cursor
-        const advanced = await finishRound(state, runDir, instance, doneIndex, now, deps)
-        if (!advanced) state.cursor = doneIndex + 1
+        await advanceTerminal(instance, doneIndex)
         if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
         continue
       }
@@ -698,6 +764,10 @@ async function advance(
         const outcome = await applyFailure(state, runDir, instance, record, now, deps)
         if (outcome === "wait") return
         if (outcome === "stop") return
+        if (outcome === "jump") {
+          if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
+          continue
+        }
         const doneIndex = state.cursor
         await advanceTerminal(instance, doneIndex)
         if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return

@@ -53,6 +53,8 @@ export class FakeChild implements ChildSpawner {
   reply: (context: ReplyContext) => FakeReply | null = () => ({ status: "ok", summary: "ok" })
   /** Throw on the next create with this message. */
   failCreate: string | null = null
+  /** Throw on the next prompt with this message. */
+  failPrompt: string | null = null
   private count = 0
 
   async create(input: { agent: string; directory: string }): Promise<string> {
@@ -75,6 +77,11 @@ export class FakeChild implements ChildSpawner {
   }
 
   async prompt(input: { sessionID: string; text: string }): Promise<void> {
+    if (this.failPrompt !== null) {
+      const message = this.failPrompt
+      this.failPrompt = null
+      throw new Error(message)
+    }
     const record = this.dispatches.find((dispatch) => dispatch.sessionID === input.sessionID)
     if (!record) {
       this.originPrompts.push({ sessionID: input.sessionID, text: input.text })

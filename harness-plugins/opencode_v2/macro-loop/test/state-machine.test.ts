@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeAnswer } from "../src/inbox.js"
@@ -513,7 +513,7 @@ describe("finding regressions", () => {
     expect(child.dispatches[2].text).toContain("second")
   })
 
-  test("finding 2: an outer repeat exiting in round 1 skips the nested repeat's round-2 body", async () => {
+  test("finding 2: an outer repeat runs its whole round, nested repeat included, before its until decides", async () => {
     const { runDir, deps, child } = await boot(`macro nested
 repeat max_rounds=2 on_unmet stop
   step audit on_error skip
@@ -540,7 +540,14 @@ step push
     }
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
-    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s5"])
+    // The outer round ends after its nested repeat's last round, so the review
+    // runs before `audit_stamped` exits the outer repeat; no round 2 follows.
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual([
+      "s2@r1",
+      "s4@r1.r1",
+      "s4@r1.r2",
+      "s5",
+    ])
   })
 
   test("finding 3: the brief of an audit inside a repeat names the summary token the predicate reads", async () => {
@@ -563,5 +570,103 @@ until audit_stamped
     for (const field of ['"step":', '"session":', '"status":', '"summary":']) {
       expect(example).toContain(field)
     }
+  })
+
+  test("finding 1: a skipped step abandons the rest of its work item", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child } = await boot(
+      `macro afk
+foreach tasks(status=open) as task
+  step implement on_error skip
+  step commit on_error stop
+  step audit on_error stop
+  step push on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) =>
+      context.text.includes("Verb: implement") && context.text.includes("a.md")
+        ? { status: "failed", summary: "cannot implement" }
+        : { status: "ok", summary: "ok" }
+    for (let i = 0; i < 30; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    // The first item's commit, audit, and push never run; the second item's do.
+    expect(ids).toEqual(["s2@t1", "s2@t2", "s3@t2", "s4@t2", "s5@t2"])
+  })
+
+  test("finding 3: an unmet-repeat escalation ends the repeat when answered", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro esc
+repeat max_rounds=1 on_unmet escalate
+  step audit on_error skip
+until audit_stamped
+step push
+`)
+    child.reply = (context) =>
+      context.text.includes("Verb: audit")
+        ? { status: "ok", summary: "pending" }
+        : { status: "ok", summary: "ok" }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+
+    clock.advance(1000)
+    writeAnswer(runDir, {
+      id: state.instances.find((instance) => instance.verb === "audit")!.id,
+      answer: "continue anyway",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    await tick(runDir, deps)
+    for (let i = 0; i < 10; i++) {
+      state = readState(runDir) as RunState
+      if (state.run.status === "done" || state.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    const auditDispatches = child.dispatches.filter((dispatch) => dispatch.stepId.startsWith("s2"))
+    expect(auditDispatches).toHaveLength(1)
+  })
+
+  test("finding 4: a nested foreach resolves each $name against its own frame", async () => {
+    const repo = tempRepo({
+      "one.md": "---\nstatus: open\ndescription: one\n---\n\n# One\n",
+    })
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "a.md"), "# A\n")
+    const { runDir, deps, child } = await boot(
+      `macro nested-vars
+foreach tasks(status=open) as task
+  foreach files(glob=specs/*.md) as f
+    step implement $task $f
+  end
+end
+`,
+      repo,
+    )
+    await tick(runDir, deps)
+    const text = child.dispatches[0].text
+    expect(text).toContain("Arguments: one specs/a.md")
+    expect(text).toContain("Work item: specs/a.md")
+  })
+
+  test("a rejected prompt interrupts the session it created", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.failPrompt = "provider rejected the prompt"
+    await tick(runDir, deps)
+    expect(child.interrupted).toEqual(["child-1"])
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
   })
 })

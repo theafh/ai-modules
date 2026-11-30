@@ -36,8 +36,12 @@ interface Draft {
   readonly frames: readonly string[]
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
+  /** Every enclosing foreach frame, outermost first. */
+  readonly foreachFrames: readonly { readonly varName: string; readonly item: WorkItem }[]
   readonly askText?: string
   readonly repeat: RepeatDraft | null
+  /** Every enclosing repeat with its round, outermost first. */
+  readonly repeatFrames: readonly { readonly repeat: RepeatDraft; readonly round: number }[]
   /** Every enclosing repeat key, innermost last, so each repeat sees its whole body. */
   readonly repeatKeys: readonly string[]
 }
@@ -118,8 +122,10 @@ export function expand(ast: MacroAst, repo: string): Expansion {
         frames: ctx.frames,
         workItem: innermostForeach ? innermostForeach.item : null,
         foreachVar: innermostForeach ? innermostForeach.varName : null,
+        foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
         ...(node.kind === "ask" ? { askText: node.text } : {}),
         repeat: innermostRepeat,
+        repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
         repeatKeys: ctx.repeats.map((repeat) => repeat.key),
       })
     }
@@ -131,15 +137,17 @@ export function expand(ast: MacroAst, repo: string): Expansion {
   const repeatBounds = new Map<string, number>()
   drafts.forEach((draft, index) => {
     if (!draft.repeat) return
-    const roundKey = `${draft.repeat.key}#${draft.repeat.round}`
-    const bounds = roundBounds.get(roundKey)
-    if (bounds) {
-      bounds.end = index
-    } else {
-      roundBounds.set(roundKey, { start: index, end: index })
+    // Record every enclosing repeat's round bounds, so an outer repeat's round
+    // ends after its whole body, nested repeats' instances included.
+    for (const frame of draft.repeatFrames) {
+      const roundKey = `${frame.repeat.key}#${frame.round}`
+      const bounds = roundBounds.get(roundKey)
+      if (bounds) {
+        bounds.end = index
+      } else {
+        roundBounds.set(roundKey, { start: index, end: index })
+      }
     }
-    // Record the index for every enclosing repeat, so an outer repeat's end is
-    // the last draft of its whole body, nested repeats included.
     for (const key of draft.repeatKeys) repeatBounds.set(key, index)
   })
 
@@ -158,11 +166,21 @@ export function expand(ast: MacroAst, repo: string): Expansion {
       frames: draft.frames,
       workItem: draft.workItem,
       foreachVar: draft.foreachVar,
+      foreachs: draft.foreachFrames,
       ...(draft.askText !== undefined ? { askText: draft.askText } : {}),
       repeat: draft.repeat,
       roundStartIndex: round ? round.start : -1,
       roundEndIndex: round ? round.end : -1,
       repeatEndIndex: draft.repeat ? (repeatBounds.get(draft.repeat.key) ?? -1) : -1,
+      enclosing: draft.repeatFrames.map((frame) => {
+        const bounds = roundBounds.get(`${frame.repeat.key}#${frame.round}`)
+        return {
+          repeat: frame.repeat,
+          roundStartIndex: bounds ? bounds.start : -1,
+          roundEndIndex: bounds ? bounds.end : -1,
+          repeatEndIndex: repeatBounds.get(frame.repeat.key) ?? -1,
+        }
+      }),
     }
   })
 
