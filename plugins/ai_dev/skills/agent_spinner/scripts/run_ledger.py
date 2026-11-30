@@ -93,6 +93,16 @@ FINDING_DEFAULT_FIELDS = (
 VERDICT_VALUES = ("confirmed", "narrowed", "refuted", "right diagnosis with a different fix")
 CONFIDENCE_VALUES = ("high", "medium", "low")
 CLAIM_TYPE_VALUES = ("defect", "residual", "class", "receipt")
+# Probe capabilities carry the observation vocabulary; the fixed keys the
+# ledger itself writes carry only their own values, so a helper cannot record
+# `none` as a delegation or `established` as a read-only source.
+PROBE_CAPABILITY_VALUES = ("established", "assumed_absent", "unverified")
+PROBE_FIXED_VALUES = {
+    "read_only": ("established", "unverified"),
+    "read_only_source": ("role-metadata", "none"),
+    "model": ("observed", "unobserved"),
+    "depth": ("observed", "unobserved"),
+}
 FORK_OPTION_MIN = 2
 FORK_OPTION_MAX = 4
 # The five list keys validate_return inspects, each with the fields it requires
@@ -997,6 +1007,8 @@ def cmd_init(args):
 
     if args.probe:
         return init_probe(led, args)
+    if args.readonly_route:
+        die("--readonly-route applies to init --probe only")
 
     if led.run:
         if led.run.get("closed"):
@@ -1989,16 +2001,12 @@ def accept_probe(led, args):
     else:
         caps["depth"] = "unobserved"
     for key, value in list(caps.items()):
-        if value not in (
-            "established",
-            "assumed_absent",
-            "unverified",
-            "observed",
-            "unobserved",
-            "role-metadata",
-            "none",
-        ):
-            die("probe capability %s has value %r outside the allowed set" % (key, value))
+        allowed = PROBE_FIXED_VALUES.get(key, PROBE_CAPABILITY_VALUES)
+        if value not in allowed:
+            die(
+                "probe capability %s has value %r outside %s"
+                % (key, value, " | ".join(allowed))
+            )
     probe_path = led.path("probe.json")
     store = {}
     if os.path.exists(probe_path):

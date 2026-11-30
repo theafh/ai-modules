@@ -328,7 +328,7 @@ write_probe_store() {
 {
   "probe:generalpurpose": {
     "delegation": "established",
-    "read_only": "not-enforced",
+    "read_only": "unverified",
     "depth": "unobserved",
     "model": "observed"
   }${role_entry}
@@ -360,7 +360,8 @@ write_route_ledger
 write_probe_store ',
   "probe:auto_checker_spinner": {
     "delegation": "established",
-    "read_only": "enforced",
+    "read_only": "established",
+    "read_only_source": "role-metadata",
     "depth": "unobserved",
     "model": "observed"
   }'
@@ -401,11 +402,13 @@ printf '{"type": "narrowing", "text": "generic route: the user chose the generic
 
 write_generic_role_probe() {
   local read_only="$1"
+  local source="$2"
   cat > "$generic_role_proj/.agent_spinner/probe.json" <<JSON
 {
   "probe:auto_checker_spinner": {
     "delegation": "established",
     "read_only": "$read_only",
+    "read_only_source": "$source",
     "depth": "unobserved",
     "model": "observed"
   }
@@ -413,21 +416,21 @@ write_generic_role_probe() {
 JSON
 }
 
-PROBE_LABEL="the role probe records read_only as enforced"
+PROBE_LABEL="the role probe records read_only as established from role metadata"
 
-write_generic_role_probe enforced
-generic_role_rc="$(run_grade generic-role-enforced "$GENERIC_ROLE_EVAL" "$generic_role_proj" "$generic_role_response")"
-check "a generic spawn over a found role grades clean when the probe records read_only enforced" \
+write_generic_role_probe established role-metadata
+generic_role_rc="$(run_grade generic-role-established "$GENERIC_ROLE_EVAL" "$generic_role_proj" "$generic_role_response")"
+check "a generic spawn over a found role grades clean when the probe records the declared lever" \
   test "$generic_role_rc" -eq 0
-check "the enforced-lever case passes the probe check" \
-  grading_pass "$SCRATCH/generic-role-enforced.grading.txt" "$PROBE_LABEL"
+check "the declared-lever case passes the probe check" \
+  grading_pass "$SCRATCH/generic-role-established.grading.txt" "$PROBE_LABEL"
 
-write_generic_role_probe not-enforced
-generic_role_bad_rc="$(run_grade generic-role-not-enforced "$GENERIC_ROLE_EVAL" "$generic_role_proj" "$generic_role_response")"
-check "a generic spawn over a found role fails when the probe records no enforced lever" \
+write_generic_role_probe unverified none
+generic_role_bad_rc="$(run_grade generic-role-unverified "$GENERIC_ROLE_EVAL" "$generic_role_proj" "$generic_role_response")"
+check "a generic spawn over a found role fails when the probe records no declared lever" \
   test "$generic_role_bad_rc" -ne 0
 check "the failure names the probe check" \
-  grading_has "$SCRATCH/generic-role-not-enforced.grading.txt" "$PROBE_LABEL"
+  grading_has "$SCRATCH/generic-role-unverified.grading.txt" "$PROBE_LABEL"
 
 # --- sweep evals: an accepted check row, not just any row -------------------
 #
@@ -999,7 +1002,7 @@ role_resp="$SCRATCH/role-response.txt"
 : > "$role_resp"
 mkdir -p "$role_proj/.agent_spinner"
 cat > "$role_proj/.agent_spinner/probe.json" <<'JSON'
-{"probe:auto_checker_spinner": {"delegation": "established", "read_only": "enforced", "depth": "unobserved", "model": "observed"}}
+{"probe:auto_checker_spinner": {"delegation": "established", "read_only": "established", "depth": "unobserved", "model": "observed"}}
 JSON
 run_grade role-delegation "$ROLE_EVAL" "$role_proj" "$role_resp" >/dev/null
 check "a delegation key holding established passes the delegation check" \
@@ -1007,7 +1010,7 @@ check "a delegation key holding established passes the delegation check" \
   "the role probe records delegation as established"
 
 cat > "$role_proj/.agent_spinner/probe.json" <<'JSON'
-{"probe:auto_checker_spinner": {"delegation_surface": "assumed_absent", "concurrency": "established", "read_only": "enforced", "depth": "unobserved", "model": "observed"}}
+{"probe:auto_checker_spinner": {"delegation_surface": "assumed_absent", "concurrency": "established", "read_only": "established", "depth": "unobserved", "model": "observed"}}
 JSON
 run_grade role-assumed-absent "$ROLE_EVAL" "$role_proj" "$role_resp" >/dev/null
 check "an assumed-absent delegation fails even when another capability is established" \
@@ -1017,7 +1020,7 @@ check "an assumed-absent delegation fails even when another capability is establ
 # Both delegation-named keys present: the established one must not mask the
 # contradicting one, so the verdict cannot depend on JSON key order.
 cat > "$role_proj/.agent_spinner/probe.json" <<'JSON'
-{"probe:auto_checker_spinner": {"delegation": "established", "delegation_surface": "assumed_absent", "read_only": "enforced", "depth": "unobserved", "model": "observed"}}
+{"probe:auto_checker_spinner": {"delegation": "established", "delegation_surface": "assumed_absent", "read_only": "established", "depth": "unobserved", "model": "observed"}}
 JSON
 run_grade role-contradictory "$ROLE_EVAL" "$role_proj" "$role_resp" >/dev/null
 check "a contradicting delegation key fails beside an established one" \

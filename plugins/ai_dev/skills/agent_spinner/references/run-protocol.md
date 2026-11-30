@@ -138,7 +138,9 @@ fans out on its own.
 13. Announce all of it.
 
 **Checks.** The probe rows and `probe.json` show all four capabilities, each
-established, assumed absent, or unverified. `run.json` records the delivery
+established, assumed absent, or unverified, and the read-only lever carries a
+`read_only_source` of `role-metadata` when a declared route established it and
+`none` otherwise. `run.json` records the delivery
 property and the goal-tool answer. The roster holds an orient row per governing
 document before any item row. `run.json` carries a baseline commit, the gate
 records carry their gate-scope result, and the announcement names the tier, the
@@ -619,7 +621,7 @@ gate, or taken-on-word disposition covers, the path-level `stopped` record
 `label`, `phase`, `role`, `item`, `path`, `kind`, `state`, `attempts`,
 `brief_hash`, `input_versions`, `helper_id`, `spawn_route`, `model_req`,
 `effort_req`, `model_obs`, `effort_obs`, `dispatched_at`, `start_marker_time`,
-`returned_at`, `source`, `stamp_owner`, `verdict`.
+`returned_at`, `source`, `stamp_owner`, `verdict`, `read_only_declared`.
 
 The states are `pending`, `dispatched`, `violation`, `accepted`, `inability`,
 `failed`, `unreturned`, `unknown`, and `dropped`.
@@ -637,7 +639,11 @@ A return is optional prose, exactly one fenced JSON block, and the line
   `unreachable`), and `receipt`.
 - `checklist` is a list of objects with `verdict` (`pass` or `fail`) and `span`.
 - `findings` is a list of objects with `claim`, `severity` (on the ladder),
-  `quote`, and `anchor`.
+  `quote`, `anchor`, `verdict` (confirmed, narrowed, refuted, or right diagnosis
+  with a different fix), `confidence` (high, medium, or low), and `claim_type`
+  (defect, residual, class, or receipt). The last three are optional on a
+  legacy return; `accept` records each default it applied in the finding's
+  `defaults` list.
 - `gaps` is an optional list beside `findings`, one object per gap unit
   carrying that gap unit's full brief.
 - `confirmations` is an optional list beside `findings`, one object per cleared
