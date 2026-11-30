@@ -1,0 +1,136 @@
+import { describe, expect, test } from "bun:test"
+import {
+  BACKOFF_CEILING_MS,
+  classify,
+  isRetryable,
+  jitter,
+  jitteredBackoff,
+  nextBackoff,
+  type ResponseClass,
+} from "../src/error-policy.js"
+import {
+  countDispatch,
+  countFailure,
+  countTokens,
+  countVerified,
+  emptyCounters,
+  exceedsBudget,
+  rearmBudget,
+} from "../src/budget.js"
+import { DEFAULT_BUDGET } from "../src/language/ast.js"
+
+describe("classifier", () => {
+  const cases: Array<[string, ResponseClass, boolean]> = [
+    [
+      "request-concurrency-queue: provider circuit open after repeated stalls",
+      "run_backoff",
+      false,
+    ],
+    ["CircuitOpenError: request-concurrency-queue: provider circuit open", "run_backoff", false],
+    ["request-concurrency-queue: no slot within 5000ms", "run_backoff", false],
+    ["session context limit exceeded", "recover_fresh", false],
+    ["context window exceeded", "recover_fresh", false],
+    ["failed to add tokens: request exceeds context", "recover_fresh", false],
+    ["tool aborted by user", "redispatch", true],
+    ["request interrupted", "redispatch", true],
+    ["CHARTER.md is protected; ask the operator", "escalate", false],
+    ['No tool named "search"', "fail_fast", false],
+    ["agent: Missing key", "driver_error", false],
+    ["some unrelated provider failure", "policy", false],
+  ]
+
+  for (const [message, response, retryable] of cases) {
+    test(`classifies ${message}`, () => {
+      const result = classify(message)
+      expect(result.response).toBe(response)
+      expect(result.retryable).toBe(retryable)
+    })
+  }
+
+  test("is not keyed on log level text", () => {
+    expect(classify("ERROR rpc handler failed").response).toBe("policy")
+    expect(classify("WARN provider config missing").response).toBe("policy")
+  })
+
+  test("an unclassified failure is retryable only under on_error retry(n)", () => {
+    const result = classify("some unrelated provider failure")
+    expect(isRetryable(result, "stop")).toBe(false)
+    expect(isRetryable(result, "skip")).toBe(false)
+    expect(isRetryable(result, "retry(2)")).toBe(true)
+  })
+
+  test("a non-retryable row stays non-retryable under retry(n)", () => {
+    expect(isRetryable(classify("CHARTER.md is protected"), "retry(2)")).toBe(false)
+    expect(isRetryable(classify("agent: Missing key"), "retry(2)")).toBe(false)
+  })
+})
+
+describe("backoff", () => {
+  test("doubles from 30s and caps at 30m", () => {
+    expect(nextBackoff(1)).toBe(30_000)
+    expect(nextBackoff(2)).toBe(60_000)
+    expect(nextBackoff(3)).toBe(120_000)
+    expect(nextBackoff(20)).toBe(BACKOFF_CEILING_MS)
+  })
+
+  test("jitter stays inside the 25% bound", () => {
+    const base = nextBackoff(2)
+    expect(jitter(base, () => 0)).toBe(base)
+    expect(jitter(base, () => 1)).toBe(base * 1.25)
+    for (const sample of [0.1, 0.5, 0.9]) {
+      const value = jitteredBackoff(2, () => sample)
+      expect(value).toBeGreaterThanOrEqual(base)
+      expect(value).toBeLessThanOrEqual(base * 1.25)
+    }
+  })
+})
+
+describe("budget", () => {
+  const base = {
+    budget: DEFAULT_BUDGET,
+    wallclockOrigin: 1_000,
+    consumed: emptyCounters(),
+  }
+
+  test("a fresh run is inside its budget", () => {
+    expect(exceedsBudget(base, 1_000)).toBeNull()
+  })
+
+  test("trips each dimension", () => {
+    expect(
+      exceedsBudget({ ...base, consumed: { ...emptyCounters(), iterations: 200 } }, 1_000),
+    ).toBe("iterations")
+    expect(exceedsBudget({ ...base, wallclockOrigin: 0 }, DEFAULT_BUDGET.wallclock)).toBe("wallclock")
+    expect(
+      exceedsBudget(
+        { ...base, budget: { ...DEFAULT_BUDGET, tokens: 10 }, consumed: { ...emptyCounters(), tokens: 10 } },
+        1_000,
+      ),
+    ).toBe("tokens")
+    expect(
+      exceedsBudget({ ...base, consumed: { ...emptyCounters(), consecutive_errors: 3 } }, 1_000),
+    ).toBe("consecutive_errors")
+  })
+
+  test("counters have one source each", () => {
+    let counters = emptyCounters()
+    counters = countDispatch(counters)
+    counters = countTokens(counters, undefined)
+    expect(counters.iterations).toBe(1)
+    expect(counters.tokens).toBe(0)
+    counters = countTokens(counters, 42)
+    expect(counters.tokens).toBe(42)
+    counters = countFailure(counters)
+    counters = countFailure(counters)
+    expect(counters.consecutive_errors).toBe(2)
+    counters = countVerified(counters)
+    expect(counters.consecutive_errors).toBe(0)
+  })
+
+  test("re-arm resets counters, re-bases the origin, and clears the stop reason", () => {
+    const rearmed = rearmBudget(DEFAULT_BUDGET, 5_000)
+    expect(rearmed.consumed).toEqual(emptyCounters())
+    expect(rearmed.wallclockOrigin).toBe(5_000)
+    expect(exceedsBudget(rearmed, 5_000)).toBeNull()
+  })
+})
