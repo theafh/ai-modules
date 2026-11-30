@@ -2,9 +2,11 @@
 description: "macro-loop language: a small line-oriented macro DSL (selectors, steps, repeat-until, on_error, ask, budget) with a parser, validator, and canonical JSON AST that the runtime executes."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T13:02:18Z
-status: ready
+updated: 2026-11-30T14:52:51Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop language and parser

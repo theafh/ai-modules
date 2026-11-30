@@ -1,0 +1,347 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { DEFAULT_BUDGET } from "../src/language/ast.js"
+import type { MacroNode } from "../src/language/ast.js"
+import { MacroParseError, parse, validate } from "../src/language/parser.js"
+import { render } from "../src/language/render.js"
+import { parseSelector, resolveSelector } from "../src/language/selector.js"
+
+const FIXTURE_TREE = join(import.meta.dir, "fixtures/task-tree")
+
+const STACKED = `macro stacked-task-loop
+budget iterations=200 wallclock=10h consecutive_errors=3
+foreach tasks(status=open) as task
+  step select on_error skip
+  repeat max_rounds=3 on_unmet stop
+    step implement on_error retry(2)
+    step audit on_error retry(2)
+  until audit_stamped
+  step finish on_error skip
+  step commit on_error stop
+  step review on_error retry(1)
+  step push on_error stop
+end
+`
+
+function expectParseError(source: string): readonly { line: number; message: string }[] {
+  try {
+    parse(source)
+  } catch (error) {
+    if (error instanceof MacroParseError) return error.errors
+    throw error
+  }
+  throw new Error("expected a parse error")
+}
+
+describe("parser", () => {
+  test("parses the stacked example into foreach, repeat, and step nodes", () => {
+    const { ast, sourceHash } = parse(STACKED)
+    expect(sourceHash).toHaveLength(64)
+    expect(ast.name).toBe("stacked-task-loop")
+    expect(ast.budget.iterations).toBe(200)
+    expect(ast.budget.wallclock).toBe(10 * 60 * 60 * 1000)
+
+    const foreach = ast.body[0]
+    expect(foreach.kind).toBe("foreach")
+    if (foreach.kind !== "foreach") return
+    expect(foreach.selector).toEqual({ kind: "tasks", args: { status: "open" } })
+    expect(foreach.var).toBe("task")
+    expect(foreach.id).toBe("s1")
+
+    const select = foreach.body[0]
+    expect(select.kind).toBe("step")
+    if (select.kind !== "step") return
+    expect(select.verb).toBe("select")
+    expect(select.skill).toBe("task_select")
+    expect(select.on_error).toBe("skip")
+    expect(select.bound).toBe("30m")
+
+    const repeat = foreach.body[1]
+    expect(repeat.kind).toBe("repeat")
+    if (repeat.kind !== "repeat") return
+    expect(repeat.until).toBe("audit_stamped")
+    expect(repeat.max_rounds).toBe(3)
+    expect(repeat.on_unmet).toBe("stop")
+    expect(repeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
+      "implement",
+      "audit",
+    ])
+
+    expect(foreach.body.slice(2).map((node) => node.kind === "step" && node.verb)).toEqual([
+      "finish",
+      "commit",
+      "review",
+      "push",
+    ])
+  })
+
+  test("assigns document-order ids to every block and step node", () => {
+    const { ast } = parse(STACKED)
+    const ids: string[] = []
+    const walk = (nodes: readonly MacroNode[]) => {
+      for (const node of nodes) {
+        ids.push(node.id)
+        if (node.kind === "foreach" || node.kind === "repeat") walk(node.body)
+      }
+    }
+    walk(ast.body)
+    expect(ids).toEqual(["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"])
+  })
+
+  test("parses ask, checkpoint, a summed duration, and defaulted budget fields", () => {
+    const source = `macro shapes
+budget wallclock=1h30m tokens=unbounded
+ask "Which task should run first?"
+checkpoint
+step implement
+`
+    const { ast } = parse(source)
+    expect(ast.budget.wallclock).toBe(90 * 60 * 1000)
+    expect(ast.budget.tokens).toBeNull()
+    expect(ast.budget.iterations).toBe(DEFAULT_BUDGET.iterations)
+    expect(ast.budget.consecutive_errors).toBe(DEFAULT_BUDGET.consecutive_errors)
+    expect(ast.budget.reminder_minutes).toBe(30)
+
+    const ask = ast.body[0]
+    expect(ask.kind).toBe("ask")
+    if (ask.kind === "ask") {
+      expect(ask.text).toBe("Which task should run first?")
+      expect(Object.keys(ask).sort()).toEqual(["id", "kind", "text"])
+    }
+    expect(ast.body[1]).toEqual({ kind: "checkpoint", id: "s2" })
+    const step = ast.body[2]
+    expect(step.kind).toBe("step")
+    if (step.kind === "step") {
+      expect(step.on_error).toBe("stop")
+      expect(step.bound).toBe("30m")
+    }
+  })
+
+  test("maps every verb to its skill, including push and custom", () => {
+    const source = `macro verbs
+step select
+step check
+step implement
+step audit
+step fix
+step review
+step commit
+step push
+step finish
+step custom task_auto_check tasks/foo.md
+`
+    const { ast } = parse(source)
+    const skills = ast.body.map((node) => (node.kind === "step" ? node.skill : undefined))
+    expect(skills).toEqual([
+      "task_select",
+      "task_check",
+      "task_implement",
+      "task_audit",
+      "task_fix",
+      "git_auto_review",
+      "git_commit",
+      null,
+      "task_finish",
+      "task_auto_check",
+    ])
+    const custom = ast.body[9]
+    if (custom.kind === "step") expect(custom.args).toEqual(["tasks/foo.md"])
+  })
+
+  test("is deterministic for the same source", () => {
+    const first = parse(STACKED)
+    const second = parse(STACKED)
+    expect(JSON.stringify(first.ast)).toBe(JSON.stringify(second.ast))
+    expect(first.sourceHash).toBe(second.sourceHash)
+  })
+
+  test("parses a top-level repeat and records a multi-step predicate", () => {
+    const source = `macro git-review
+repeat max_rounds=5 on_unmet stop
+  step review on_error retry(1)
+  step commit
+  step push
+until review_clean
+`
+    const { ast } = parse(source)
+    const repeat = ast.body[0]
+    expect(repeat.kind).toBe("repeat")
+    if (repeat.kind !== "repeat") return
+    expect(repeat.until).toBe("review_clean")
+    expect(repeat.max_rounds).toBe(5)
+    expect(repeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
+      "review",
+      "commit",
+      "push",
+    ])
+  })
+
+  test("resolves $var inside its declaring foreach", () => {
+    const source = `macro one
+foreach files(glob=tasks/*.md) as target
+  step implement $target
+end
+`
+    const { ast } = parse(source)
+    const foreach = ast.body[0]
+    if (foreach.kind !== "foreach") throw new Error("expected foreach")
+    const step = foreach.body[0]
+    if (step.kind !== "step") throw new Error("expected step")
+    expect(step.args).toEqual(["$target"])
+  })
+})
+
+describe("validation", () => {
+  const cases: Array<[string, string]> = [
+    ["unknown verb", "macro m\nstep frobnicate\n"],
+    ["unknown predicate", "macro m\nrepeat\nstep audit\nuntil all_green\n"],
+    ["unknown policy", "macro m\nstep audit on_error maybe\n"],
+    ["unbalanced foreach", "macro m\nforeach tasks(status=open)\nstep audit\n"],
+    ["unbalanced repeat", "macro m\nrepeat\nstep audit\n"],
+    ["stray until", "macro m\nuntil audit_stamped\nstep audit\n"],
+    ["missing selector", "macro m\nforeach\nstep audit\nend\n"],
+    ["out-of-scope var", "macro m\nstep implement $target\n"],
+    ["non-positive budget", "macro m\nbudget iterations=0\nstep audit\n"],
+    ["no step", "macro m\ncheckpoint\n"],
+  ]
+
+  for (const [name, source] of cases) {
+    test(`rejects ${name} with a line-numbered error`, () => {
+      const errors = expectParseError(source)
+      expect(errors.length).toBeGreaterThan(0)
+      expect(errors[0].line).toBeGreaterThan(0)
+      expect(typeof errors[0].message).toBe("string")
+      expect(validate(source)).toEqual(errors)
+    })
+  }
+
+  test("accepts a valid spec", () => {
+    expect(validate(STACKED)).toEqual([])
+  })
+})
+
+describe("selectors", () => {
+  test("stores a selector as {kind, args} and never as a file list", () => {
+    const { ast } = parse(STACKED)
+    const foreach = ast.body[0]
+    if (foreach.kind !== "foreach") throw new Error("expected foreach")
+    expect(foreach.selector).toEqual({ kind: "tasks", args: { status: "open" } })
+  })
+
+  test("parses every selector form", () => {
+    expect(parseSelector("tasks(status=open)")).toEqual({
+      kind: "tasks",
+      args: { status: "open" },
+    })
+    expect(parseSelector("tasks(scope=alpha)")).toEqual({
+      kind: "tasks",
+      args: { scope: "alpha" },
+    })
+    expect(parseSelector("tasks(name=alpha_task)")).toEqual({
+      kind: "tasks",
+      args: { name: "alpha_task" },
+    })
+    expect(parseSelector("tasks(path=tasks/*_task.md)")).toEqual({
+      kind: "tasks",
+      args: { path: "tasks/*_task.md" },
+    })
+    expect(parseSelector("tasks(match=bugfix)")).toEqual({
+      kind: "tasks",
+      args: { match: "bugfix" },
+    })
+    expect(parseSelector("files(glob=tasks/*.md)")).toEqual({
+      kind: "files",
+      args: { glob: "tasks/*.md" },
+    })
+    expect(parseSelector("git(ahead_of=main)")).toEqual({
+      kind: "git",
+      args: { ahead_of: "main" },
+    })
+    expect(parseSelector("bogus(x=1)")).toBeNull()
+  })
+
+  test("resolves every tasks(...) form against the fixture tree, ordered by path", () => {
+    const ids = (raw: string) => {
+      const selector = parseSelector(raw)
+      if (!selector) throw new Error(`bad selector ${raw}`)
+      return resolveSelector(selector, FIXTURE_TREE).map((item) => item.id)
+    }
+    expect(ids("tasks(status=open)")).toEqual([
+      "alpha_task",
+      "beta_task",
+      "bugfix_task",
+      "delta_task",
+    ])
+    expect(ids("tasks(status=ready)")).toEqual(["gamma_task"])
+    expect(ids("tasks(scope=alpha)")).toEqual(["alpha_task", "bugfix_task", "gamma_task"])
+    expect(ids("tasks(name=delta_task)")).toEqual(["delta_task"])
+    expect(ids("tasks(path=tasks/*_task.md)")).toEqual([
+      "alpha_task",
+      "beta_task",
+      "bugfix_task",
+      "delta_task",
+      "gamma_task",
+    ])
+    expect(ids("tasks(match=bugfix)")).toEqual(["bugfix_task"])
+  })
+
+  test("resolves files(glob=) and git(ahead_of=) against the repository", () => {
+    const files = parseSelector("files(glob=tasks/*_task.md)")
+    if (!files) throw new Error("bad selector")
+    expect(resolveSelector(files, FIXTURE_TREE).map((item) => item.path)).toEqual([
+      "tasks/alpha_task.md",
+      "tasks/beta_task.md",
+      "tasks/bugfix_task.md",
+      "tasks/delta_task.md",
+      "tasks/gamma_task.md",
+    ])
+
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-git-"))
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" })
+      git("init", "-q")
+      git("config", "user.email", "test@example.test")
+      git("config", "user.name", "Test")
+      writeFileSync(join(root, "one.txt"), "one\n")
+      git("add", ".")
+      git("commit", "-qm", "one")
+      const base = git("rev-parse", "HEAD").trim()
+      writeFileSync(join(root, "two.txt"), "two\n")
+      git("add", ".")
+      git("commit", "-qm", "two")
+
+      const selector = parseSelector(`git(ahead_of=${base})`)
+      if (!selector) throw new Error("bad selector")
+      const items = resolveSelector(selector, root)
+      expect(items).toHaveLength(1)
+      expect(items[0].id).toMatch(/^[0-9a-f]{40}$/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("render", () => {
+  test("renders an AST that re-parses to an equal AST", () => {
+    const { ast } = parse(STACKED)
+    const source = render(ast)
+    const reparsed = parse(source)
+    expect(reparsed.ast).toEqual(ast)
+  })
+
+  test("round-trips ask, checkpoint, and custom steps", () => {
+    const source = `macro shapes
+budget iterations=5 wallclock=45m tokens=100 consecutive_errors=2 reminder_minutes=10
+foreach tasks(scope=alpha) as task
+  ask "Pick one: a or b?"
+  checkpoint
+  step custom task_auto_check $task on_error retry(3) bound=45m
+end
+`
+    const { ast } = parse(source)
+    expect(parse(render(ast)).ast).toEqual(ast)
+  })
+})
