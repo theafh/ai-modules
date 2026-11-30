@@ -3156,10 +3156,23 @@ def print_tally(led):
 
 
 def cmd_status(args):
-    led = Ledger()
+    led = Ledger(require_run=False)
+    if not led.run:
+        print("no open run under %s" % led.run_dir)
+        return 0
     print("run: %s" % led.run.get("run_id", "?"))
     print("state: %s" % ("closed" if led.run.get("closed") else "open"))
     print_tally(led)
+    dispatched = sum(1 for row in led.rows if row.get("state") == "dispatched")
+    if not led.run.get("closed"):
+        led.append({"type": "status", "dispatched": dispatched})
+    print("dispatched rows: %d" % dispatched)
+    print("status records:")
+    status_records = [rec for rec in led.records() if rec.get("type") == "status"]
+    for rec in status_records:
+        print("  %s dispatched=%s" % (rec.get("at"), rec.get("dispatched")))
+    if not status_records:
+        print("  none")
     bound = int(led.run.get("bound", 900))
     print("open rows:")
     any_open = False

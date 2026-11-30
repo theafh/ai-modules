@@ -1699,6 +1699,47 @@ PY
     check "status resume lists one line per recorded brief" test "$resume" = 2
 }
 
+scenario_status_fresh_and_record() {
+    dir="$1"
+    setup_repo "$dir"
+    if ledger "$dir" status > "$dir/status.out" 2>&1; then
+        ok "status exits 0 on a fresh root"
+    else
+        bad "status exits 0 on a fresh root"
+    fi
+    if grep -q "no open run" "$dir/status.out"; then
+        ok "status reports no open run on a fresh root"
+    else
+        bad "status reports no open run on a fresh root"
+    fi
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" status >/dev/null 2>&1
+    if "$PY" - "$dir" <<'PY'
+import json
+import os
+import sys
+
+records = [
+    json.loads(line)
+    for line in open(os.path.join(sys.argv[1], ".agent_spinner", "ledger.jsonl"))
+    if line.strip()
+]
+status = [rec for rec in records if rec.get("type") == "status" and rec.get("dispatched") == 0]
+if not status:
+    raise SystemExit("no zero-dispatched status record")
+PY
+    then
+        ok "status appends a zero-dispatched record"
+    else
+        bad "status appends a zero-dispatched record"
+    fi
+    if ledger "$dir" status 2>/dev/null | grep -q "dispatched=0"; then
+        ok "status shows its record"
+    else
+        bad "status shows its record"
+    fi
+}
+
 scenario_stray_paths() {
     dir="$1"
     setup_repo "$dir"
@@ -4931,6 +4972,7 @@ run_all_scenarios() {
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_rebrief "$root/rebrief"
     scenario_status "$root/status"
+    scenario_status_fresh_and_record "$root/status-fresh"
     scenario_stray_paths "$root/stray-paths"
     scenario_stray_paths_recorded "$root/stray-recorded"
     scenario_stray_close "$root/stray-close"
