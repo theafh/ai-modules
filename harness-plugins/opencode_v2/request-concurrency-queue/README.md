@@ -326,7 +326,9 @@ names each transition's session, by the session record's own display metadata
 The plugin serves a read-only status snapshot over the shared
 `request-concurrency-queue` RPC definition. Every location's handler reads the
 same process-wide queue, so the snapshot is the same whichever location serves
-it. The snapshot reports one record per configured provider with `providerID`,
+it. A second `summary` method serves the bar's compact view: the provider rows
+and the subagent line, without the transition feed or session details. The
+snapshot reports one record per configured provider with `providerID`,
 `active`, `queued`, `max`, `sessions` (distinct sessions holding a slot right
 now), `activeSessionIDs` (those sessions), utilization (`min(1, active / max)`,
 so an over-subscribed provider reads at most 1), and
@@ -344,10 +346,10 @@ request (`slots`, `context`, `budget`, `breaker`, or `draining`). A release
 handoff records `released` for the releasing session with the count it produced,
 then `acquired` for the waiter.
 The snapshot also carries `sessionDetails`, one record per session the dialog
-names — every session holding a slot, plus every session in the recent-transition
-feed — with its ID and the display metadata resolved from the runtime (`title`,
-`agent`, `directory`, `parentID`), cached briefly so a title generated after the
-first turn still appears. A session the runtime cannot read is still listed by
+renders — the sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — with
+its ID and the display metadata resolved from the runtime (`title`, `agent`,
+`directory`, `parentID`), cached briefly so a title generated after the first
+turn still appears. A session the runtime cannot read is still listed by
 its ID, so a failed lookup never hides a request.
 The server emits a `changed` event on every count-changing transition: a free
 slot acquired, a request joining the wait queue, a queued request aborted, a
@@ -382,8 +384,11 @@ when no provider is configured and until the first status fetch settles. It
 reads the built-in server, because the queue is process-wide and every location
 returns the same snapshot.
 
-The bar's subscription refetches on every `changed` event and on a slow
-interval, so a missed event recovers, and the dialog renders that same snapshot.
+The bar's subscription reads the compact `summary` — the provider rows and the
+subagent line, without the feed or session details — and the dialog opens its own
+full `status` subscription while it is open. A `changed` event refetches at most
+once per coalescing window, so a burst of transitions costs one call, and a slow
+interval recovers a missed event.
 Each provider gets one row with its in-flight count, configured maximum, and
 queue depth as absolute numbers, and its utilization and demand as percentages.
 The provider table keeps one row per provider, so its height never changes with

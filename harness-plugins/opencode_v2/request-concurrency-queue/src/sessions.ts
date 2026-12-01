@@ -1,4 +1,5 @@
 import type { SessionDetail, StatusSnapshot } from "./rpc.js"
+import { PANEL_TRANSITION_LIMIT } from "./status.js"
 
 /**
  * The session fields the describer needs. `ctx.session.get` returns a superset
@@ -15,6 +16,8 @@ export interface SessionDescriberOptions {
   /** How long a resolved detail stays fresh, in milliseconds. */
   ttlMs?: number
   now?: () => number
+  /** How many of the newest transitions the dialog renders; only their sessions are resolved. */
+  limit?: number
   /** Reports a failed lookup; that session falls back to its bare ID. */
   onError?: (sessionID: string, error: unknown) => void
 }
@@ -27,9 +30,10 @@ export interface SessionDescriberOptions {
 export const DEFAULT_SESSION_DETAIL_TTL_MS = 30_000
 
 /**
- * Attaches display metadata to the sessions the dialog names: the ones holding
- * a slot right now, plus the ones in the recent-transition feed, which is where
- * the dialog shows a session's name.
+ * Attaches display metadata to the sessions the dialog renders: the ones in the
+ * newest `PANEL_TRANSITION_LIMIT` transitions, which is where the dialog shows a
+ * session's name. Older retained transitions and the provider's slot holders
+ * never reach a rendered detail, so their lookups are skipped.
  *
  * The snapshot comes from the process-wide store, which knows only session IDs;
  * the runtime is the only place a title or a project directory can be read. A
@@ -42,14 +46,12 @@ export function createSessionDescriber(
 ): (snapshot: StatusSnapshot) => Promise<StatusSnapshot> {
   const ttl = options.ttlMs ?? DEFAULT_SESSION_DETAIL_TTL_MS
   const now = options.now ?? Date.now
+  const limit = options.limit ?? PANEL_TRANSITION_LIMIT
   const cache = new Map<string, { detail: SessionDetail; fetchedAt: number }>()
 
   return async (snapshot) => {
     const ids = [
-      ...new Set([
-        ...snapshot.providers.flatMap((provider) => provider.activeSessionIDs ?? []),
-        ...snapshot.transitions.map((transition) => transition.sessionID),
-      ]),
+      ...new Set(snapshot.transitions.slice(-limit).map((transition) => transition.sessionID)),
     ]
     if (ids.length === 0) {
       cache.clear()
@@ -79,9 +81,9 @@ export function createSessionDescriber(
       }),
     )
 
-    // Drop the details of sessions that have left the in-flight set, once their
-    // entry is older than the refresh window. A short grace keeps a session's
-    // title stable across a release-and-acquire in the same turn.
+    // Drop the details of sessions that have left the rendered window, once
+    // their entry is older than the refresh window. A short grace keeps a
+    // session's title stable across a release-and-acquire in the same turn.
     const live = new Set(ids)
     for (const [sessionID, cached] of cache) {
       if (!live.has(sessionID) && at - cached.fetchedAt > ttl) cache.delete(sessionID)

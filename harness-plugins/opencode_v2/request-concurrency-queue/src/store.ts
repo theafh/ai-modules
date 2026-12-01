@@ -1,7 +1,7 @@
 import { TokenBudget, type TokenBudgetOptions } from "./budget.js"
 import { RequestScheduler, type RequestSchedulerOptions } from "./scheduler.js"
 import { SubagentGate, type SubagentGateOptions } from "./subagents.js"
-import type { ProviderStatus, StatusSnapshot, TransitionRecord } from "./rpc.js"
+import type { ProviderStatus, StatusSnapshot, Summary, TransitionRecord } from "./rpc.js"
 
 /** How many recent transitions the process-wide store keeps. */
 export const TRANSITION_LIMIT = 100
@@ -431,8 +431,8 @@ export function clearGlobalStore(): void {
   delete registry()[STORE_KEY]
 }
 
-/** Reads the shared state every location's status handler serves. */
-export function snapshotOf(store: Store): StatusSnapshot {
+/** Reads the provider rows and subagent line the bar shows, without the feed. */
+export function summaryOf(store: Store): Summary {
   const calling = new Set<string>()
   const providers = [...store.providers].map(([providerID, limit]): ProviderStatus => {
     const active = limit.scheduler.activeCount
@@ -481,8 +481,15 @@ export function snapshotOf(store: Store): StatusSnapshot {
 
   return {
     providers,
-    transitions: store.transitions.recent(),
     ...(subagentSnapshot ? { subagents: subagentSnapshot } : {}),
+  }
+}
+
+/** Reads the shared state every location's status handler serves. */
+export function snapshotOf(store: Store): StatusSnapshot {
+  return {
+    ...summaryOf(store),
+    transitions: store.transitions.recent(),
   }
 }
 

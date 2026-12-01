@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin, { configSnapshot, loadConfigFile, resolveProviderLimits, saveConfig } from "../src/index.js"
-import type { StatusSnapshot } from "../src/rpc.js"
+import type { StatusSnapshot, Summary, TransitionRecord } from "../src/rpc.js"
 import { clearGlobalStore, globalStore } from "../src/store.js"
+import { PANEL_TRANSITION_LIMIT } from "../src/status.js"
 
 process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = "/nonexistent/request-concurrency-queue.json"
 
@@ -81,6 +82,8 @@ interface TestContext {
   emit: (type: string, sessionID: string) => Promise<void>
   /** The type filter and abort signal the plugin passed to `subscribe`. */
   subscriptions: Array<{ types: readonly string[]; signal?: AbortSignal }>
+  /** Session IDs the plugin asked the runtime to resolve. */
+  sessionGets: string[]
   rpc: TestRpc
   cleanup: () => Promise<void>
 }
@@ -91,6 +94,7 @@ function makeContext(options: Record<string, unknown>): any {
   const stream = makeEventStream()
   const subscriptions: Array<{ types: readonly string[]; signal?: AbortSignal }> = []
   const emits: Array<{ name: string; data: unknown }> = []
+  const sessionGets: string[] = []
   let definition: unknown
   let handlers: unknown
   let registration: unknown
@@ -114,6 +118,7 @@ function makeContext(options: Record<string, unknown>): any {
     hooks,
     tools,
     subscriptions,
+    sessionGets,
     rpc: {
       register: rpc.register,
       definition: () => definition,
@@ -127,12 +132,15 @@ function makeContext(options: Record<string, unknown>): any {
         hooks.set(name, callback)
         return { dispose: async () => {} }
       },
-      get: async ({ sessionID }: { sessionID: string }) => ({
-        id: sessionID,
-        title: `Work in ${sessionID}`,
-        agent: "build",
-        location: { directory: `/work/${sessionID}` },
-      }),
+      get: async ({ sessionID }: { sessionID: string }) => {
+        sessionGets.push(sessionID)
+        return {
+          id: sessionID,
+          title: `Work in ${sessionID}`,
+          agent: "build",
+          location: { directory: `/work/${sessionID}` },
+        }
+      },
     },
     tool: {
       transform: async (callback: (editor: any) => void) => {
@@ -177,6 +185,7 @@ async function setup(
     hooks: ctx.hooks,
     tools: ctx.tools,
     subscriptions: ctx.subscriptions,
+    sessionGets: ctx.sessionGets,
     rpc: ctx.rpc,
     emit: async (type: string, sessionID: string) => {
       ctx.emit(type, sessionID)
@@ -234,6 +243,15 @@ async function statusSnapshot(
   const handlers = rpc.handlers()
   if (!handlers?.status) throw new Error("missing status handler")
   return handlers.status({}, options)
+}
+
+async function summaryPayload(
+  rpc: TestRpc,
+  options?: { location?: { directory: string } },
+): Promise<Summary> {
+  const handlers = rpc.handlers()
+  if (!handlers?.summary) throw new Error("missing summary handler")
+  return handlers.summary({}, options)
 }
 
 // Every test must start and end with no process-wide store, so one test's
@@ -326,18 +344,89 @@ describe("request-concurrency-queue plugin", () => {
     await cleanup()
   })
 
-  test("the status snapshot names the sessions holding a slot", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+  test("the status snapshot resolves a session from the rendered feed", async () => {
+    const { hooks, rpc, sessionGets, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     await requestHook(hooks, "a", request("https://example.test/a"))
 
     const snapshot = await statusSnapshot(rpc)
     expect(snapshot.providers[0]).toMatchObject({ active: 1, sessions: 1, activeSessionIDs: ["a"] })
+    expect(snapshot.transitions.map((transition) => transition.sessionID)).toContain("a")
     expect(snapshot.sessionDetails).toEqual([
       { sessionID: "a", title: "Work in a", agent: "build", directory: "/work/a" },
     ])
+    expect(sessionGets).toEqual(["a"])
 
     await cleanup()
+  })
+
+  test("a slot holder outside the rendered window stays detail-less", async () => {
+    const { hooks, rpc, sessionGets, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+    await requestHook(hooks, "slot", request("https://example.test/slot"))
+    const store = globalStore()!
+    for (let index = 0; index < PANEL_TRANSITION_LIMIT; index += 1) {
+      store.transitions.append({
+        timestamp: Date.now(),
+        providerID: "acme",
+        kind: "released",
+        sessionID: `synthetic-${index}`,
+        active: 1,
+        queued: 0,
+      } satisfies TransitionRecord)
+    }
+
+    const snapshot = await statusSnapshot(rpc)
+    expect(sessionGets).not.toContain("slot")
+    expect(snapshot.sessionDetails?.map((detail) => detail.sessionID)).not.toContain("slot")
+
+    await cleanup()
+  })
+
+  test("the summary performs no session lookup and carries no feed", async () => {
+    const { hooks, rpc, sessionGets, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    await requestHook(hooks, "a", request("https://example.test/a"))
+
+    const summary = await summaryPayload(rpc)
+    expect(sessionGets).toEqual([])
+    expect(summary).not.toHaveProperty("transitions")
+    expect(summary).not.toHaveProperty("sessionDetails")
+    expect(Object.keys(summary).sort()).toEqual(["providers"])
+    expect(summary.providers[0]).toMatchObject({ providerID: "acme", sessions: 1, active: 1 })
+
+    await cleanup()
+  })
+
+  test("the summary does not copy the retained transition buffer", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    await requestHook(hooks, "a", request("https://example.test/a"))
+    const store = globalStore()!
+    const original = store.transitions.recent.bind(store.transitions)
+    let recentCalls = 0
+    store.transitions.recent = () => {
+      recentCalls += 1
+      return original()
+    }
+    try {
+      await summaryPayload(rpc)
+      expect(recentCalls).toBe(0)
+    } finally {
+      store.transitions.recent = original
+    }
+    await cleanup()
+  })
+
+  test("the summary RPC output schema is the summary shape", async () => {
+    const { rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    try {
+      const method = rpc.definition().methods.summary
+      expect(method.input).toEqual({ type: "object", properties: {}, additionalProperties: false })
+      expect(method.output.required).toEqual(["providers"])
+      expect(method.output.properties.providers.items.properties.providerID).toEqual({ type: "string" })
+      expect(method.output.properties.subagents).toBeDefined()
+      expect(method.output.properties.transitions).toBeUndefined()
+    } finally {
+      await cleanup()
+    }
   })
 
   test("the status snapshot omits providers with no configured limit", async () => {

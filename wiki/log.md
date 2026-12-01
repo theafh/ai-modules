@@ -1805,3 +1805,11 @@ its five labels, and the retained and rendered windows by constant name rather
 than frozen counts.
 
 - concepts/request-concurrency-queue.md: feed field list, session-cell wording, seven-cell row order, gate labels, and constant-named windows rewritten in place; `updated` bumped
+
+## [2026-12-01 18:27] update | Split the concurrency bar's summary from the dialog's snapshot
+
+The concurrency page now records the bar's compact `summary` subscription, the
+dialog's full `status` subscription, the coalesced refetch window, and session
+details bounded to the rendered transition window.
+
+- concepts/request-concurrency-queue.md: status-path, bar-subscription, and session-detail passages rewritten in place; `updated` kept at the ship date

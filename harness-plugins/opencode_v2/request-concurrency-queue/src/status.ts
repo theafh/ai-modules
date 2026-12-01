@@ -4,6 +4,7 @@ import type {
   QueueGate,
   SessionDetail,
   StatusSnapshot,
+  Summary,
   TransitionKind,
   TransitionRecord,
 } from "./rpc.js"
@@ -119,6 +120,8 @@ export interface StatusCallOptions {
  */
 export interface StatusClient {
   status(input: unknown, options?: StatusCallOptions): Promise<StatusSnapshot>
+  /** The bar's compact view: provider rows and the subagent line, without the feed. */
+  summary(input: unknown, options?: StatusCallOptions): Promise<Summary>
   readonly events: {
     on(name: "changed", handler: () => void | Promise<void>): () => void
   }
@@ -134,10 +137,17 @@ export interface SubscribeStatusOptions {
   readonly directory?: string
   /** How often to refetch even without a `changed` event. */
   readonly refetchIntervalMs?: number
+  /** Which server method to read: the bar's summary or the dialog's full snapshot. */
+  readonly method?: "status" | "summary"
+  /** How long `changed` events coalesce into one refetch. */
+  readonly coalesceWindowMs?: number
 }
 
 /** Slow refetch that recovers a snapshot when a `changed` event was missed. */
 export const DEFAULT_REFETCH_INTERVAL_MS = 5000
+
+/** A burst of transitions refetches at most once per this window. */
+export const COALESCE_WINDOW_MS = 500
 
 /** Turns one provider's snapshot record into its rendered row. */
 export function providerRow(provider: ProviderStatus): ProviderRow {
@@ -326,39 +336,76 @@ export function transitionRow(
 }
 
 /**
- * Reads a fresh snapshot, then refetches on every `changed` event and on a
- * slow interval. The returned function is that registration's unsubscribe
- * function.
+ * Reads a fresh payload, then refetches when the server signals a `changed`
+ * event and on a slow interval. The returned function is that registration's
+ * unsubscribe function.
  *
- * A successful fetch delivers a `StatusSnapshot`. A rejected fetch delivers
- * `null`, so the bar reports that status is unavailable instead of leaving
- * stale or zeroed rows on screen; a later successful fetch restores the rows.
+ * `changed` events coalesce: a burst schedules at most one refetch per
+ * `coalesceWindowMs`, so a handoff of two records costs one call. The newest
+ * response wins, so an out-of-order response cannot overwrite a fresher one.
+ *
+ * A successful fetch delivers a `StatusSnapshot`, or the bar's `Summary` when
+ * `method` is `"summary"`. A rejected fetch delivers `null`, so the bar reports
+ * that status is unavailable instead of leaving stale or zeroed rows on screen;
+ * a later successful fetch restores the rows. On the summary path an unchanged
+ * payload is not delivered again, so the bar does not re-render; a `null`
+ * delivery resets that comparison, so recovery always delivers.
  */
-export function subscribeStatus(
+export function subscribeStatus<T = StatusSnapshot>(
   getClient: () => StatusClient,
-  onChange: (snapshot: StatusSnapshot | null) => void,
+  onChange: (snapshot: T | null) => void,
   options: SubscribeStatusOptions = {},
 ): () => void {
   const client = getClient()
+  const method = options.method ?? "status"
   const interval = options.refetchIntervalMs ?? DEFAULT_REFETCH_INTERVAL_MS
+  const window = options.coalesceWindowMs ?? COALESCE_WINDOW_MS
+  const dedupe = method === "summary"
   let cancelled = false
   let latest = 0
+  let baseline: string | null = null
+  let coalescing: ReturnType<typeof setTimeout> | undefined
+
+  const read = async (): Promise<T> => {
+    const call = locationOption(options.directory)
+    return (method === "summary" ? await client.summary({}, call) : await client.status({}, call)) as T
+  }
+
+  const deliver = (payload: T | null): void => {
+    if (payload === null) {
+      baseline = null
+      onChange(null)
+      return
+    }
+    if (dedupe) {
+      const key = barKey(payload)
+      if (key === baseline) return
+      baseline = key
+    }
+    onChange(payload)
+  }
+
   const publish = async (): Promise<void> => {
     const request = ++latest
-    let snapshot: StatusSnapshot
+    let payload: T
     try {
-      snapshot = await client.status({}, locationOption(options.directory))
+      payload = await read()
     } catch {
       // A failed fetch reports the outage; the next event or interval retries.
-      if (!cancelled && request === latest) onChange(null)
+      if (!cancelled && request === latest) deliver(null)
       return
     }
     // A response older than the newest one started must not overwrite it.
-    if (!cancelled && request === latest) onChange(snapshot)
+    if (!cancelled && request === latest) deliver(payload)
   }
+
   void publish()
   const unsubscribe = client.events.on("changed", () => {
-    void publish()
+    if (coalescing) return
+    coalescing = setTimeout(() => {
+      coalescing = undefined
+      void publish()
+    }, window)
   })
   const timer = setInterval(() => {
     void publish()
@@ -366,8 +413,25 @@ export function subscribeStatus(
   return () => {
     cancelled = true
     clearInterval(timer)
+    if (coalescing) {
+      clearTimeout(coalescing)
+      coalescing = undefined
+    }
     unsubscribe()
   }
+}
+
+/**
+ * The bar's rendered state as a stable string: the provider rows it reads and
+ * the subagent line. Comparing this excludes a non-displayed live countdown
+ * such as `breakerRetryAfterMs`, so an unchanged poll does not re-render.
+ */
+function barKey(payload: unknown): string {
+  const summary = payload as Summary
+  return JSON.stringify({
+    providers: summary.providers.map(providerRow),
+    subagents: subagentRow(summary.subagents) ?? null,
+  })
 }
 
 function locationOption(directory: string | undefined): StatusCallOptions | undefined {

@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import type { StatusSnapshot } from "../src/rpc.js"
+import type { StatusSnapshot, TransitionRecord } from "../src/rpc.js"
 import { createSessionDescriber, type SessionInfoLike } from "../src/sessions.js"
+import { PANEL_TRANSITION_LIMIT } from "../src/status.js"
 
-function snapshot(activeSessionIDs: string[]): StatusSnapshot {
+function transition(sessionID: string): TransitionRecord {
+  return { timestamp: 1, providerID: "acme", kind: "acquired", sessionID, active: 1, queued: 0 }
+}
+
+function snapshot(activeSessionIDs: string[], feed: string[] = activeSessionIDs): StatusSnapshot {
   return {
     providers: [
       {
@@ -24,7 +29,7 @@ function snapshot(activeSessionIDs: string[]): StatusSnapshot {
         stalls: 0,
       },
     ],
-    transitions: [],
+    transitions: feed.map(transition),
   }
 }
 
@@ -135,5 +140,32 @@ describe("createSessionDescriber", () => {
     expect(described).toBe(empty)
     expect(described.sessionDetails).toBeUndefined()
     expect(calls).toBe(0)
+  })
+
+  test("ignores a provider slot holder that is absent from the rendered window", async () => {
+    const lookups: string[] = []
+    const describe = createSessionDescriber(async (sessionID) => {
+      lookups.push(sessionID)
+      return info()
+    })
+
+    const described = await describe(snapshot(["ses_slot"], []))
+
+    expect(lookups).toEqual([])
+    expect(described.sessionDetails).toBeUndefined()
+  })
+
+  test("resolves only the newest PANEL_TRANSITION_LIMIT sessions", async () => {
+    const lookups: string[] = []
+    const describe = createSessionDescriber(async (sessionID) => {
+      lookups.push(sessionID)
+      return info()
+    })
+    const feed = Array.from({ length: PANEL_TRANSITION_LIMIT + 5 }, (_, index) => `ses_${index}`)
+
+    await describe(snapshot([], feed))
+
+    const rendered = feed.slice(-PANEL_TRANSITION_LIMIT)
+    expect(lookups.sort()).toEqual(rendered.sort())
   })
 })
