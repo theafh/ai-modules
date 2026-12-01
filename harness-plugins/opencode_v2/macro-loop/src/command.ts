@@ -4,7 +4,7 @@
  * delivery kind. Run verbs answer inline; `update` hands the edit to the agent.
  */
 
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import { validate } from "./language/parser.js"
 import {
   createMacro,
@@ -91,8 +91,8 @@ function repoFor(parsed: Parsed, ctx: CommandContext): string {
   return explicit === undefined ? ctx.repo : resolve(ctx.baseDir, explicit)
 }
 
-function resolveRef(ref: string, ctx: CommandContext) {
-  return resolveMacro(ref, ctx.roots, ctx.baseDir)
+function resolveRef(ref: string, ctx: CommandContext, roots: MacroRoots = ctx.roots) {
+  return resolveMacro(ref, roots, ctx.baseDir)
 }
 
 function absoluteRef(ref: string, ctx: CommandContext): string {
@@ -102,6 +102,9 @@ function absoluteRef(ref: string, ctx: CommandContext): string {
 async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResponse> {
   const verb = parsed.positionals[0]
   const repo = repoFor(parsed, ctx)
+  // `--repo DIR` moves the repo store tier to DIR's `.opencode/macros/`, so a
+  // name resolves against the store of the repository the run targets.
+  const runRoots: MacroRoots = { ...ctx.roots, repo: join(repo, ".opencode", "macros") }
 
   switch (verb) {
     case "run": {
@@ -109,7 +112,7 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       const agent = flagString(parsed, "agent")
       if (!ref) return answer("macro run: a macro name or path is required")
       if (!agent) return answer("macro run: --agent NAME is required")
-      const found = resolveRef(ref, ctx)
+      const found = resolveRef(ref, ctx, runRoots)
       if (!found.ok) return answer(`macro run: ${found.error}`)
       try {
         const { runId } = await ctx.service.run({
@@ -187,6 +190,11 @@ function authoringVerb(parsed: Parsed, ctx: CommandContext): CommandResponse {
 
   switch (verb) {
     case "new": {
+      if (parsed.positionals.length > 2) {
+        return answer(
+          "macro new: usage is `macro new <name> [--from <ref>] [--local]`; one name only",
+        )
+      }
       if (!ref) return answer("macro new: a macro name is required")
       const created = createMacro({
         name: ref,

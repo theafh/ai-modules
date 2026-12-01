@@ -304,15 +304,17 @@ describe("macro command registration", () => {
     const cleanup = await plugin.setup(ctx as never)
     const command = state.commands[0]
 
-    await command.execute({ sessionID: "sess-1", prompt: { text: "validate single-task-implement-audit" }, delivery: "steer" })
-    expect(state.synthetic).toHaveLength(1)
-    expect(state.synthetic[0]).toMatchObject({ sessionID: "sess-1", text: "valid", resume: false })
-    expect(state.prompt).toHaveLength(0)
-
+    // Write the macro into the temporary repo store first, so the resolve below
+    // finds it in the repo tier and never reads the developer's home directory.
     const { mkdirSync, writeFileSync } = await import("node:fs")
     const macros = join(repo, ".opencode", "macros")
     mkdirSync(macros, { recursive: true })
     writeFileSync(join(macros, "local-one.macro"), "macro local-one\nstep implement tasks/alpha.md\n")
+
+    await command.execute({ sessionID: "sess-1", prompt: { text: "validate local-one" }, delivery: "steer" })
+    expect(state.synthetic).toHaveLength(1)
+    expect(state.synthetic[0]).toMatchObject({ sessionID: "sess-1", text: "valid", resume: false })
+    expect(state.prompt).toHaveLength(0)
 
     await command.execute({
       sessionID: "sess-2",
