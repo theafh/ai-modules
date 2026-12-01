@@ -128,7 +128,7 @@ an existing file each answer with one actionable line and change nothing. `run` 
 RPC hop because the command executes inside the server that owns the service.
 
 **Out of scope:** an agent-callable tool surface, which
-[the tool task](../macro-loop_opencode-tool-surface.md) owns, since this task delivers the operator
+[the tool task](macro-loop_opencode-tool-surface.md) owns, since this task delivers the operator
 command.
 
 ## Acceptance
