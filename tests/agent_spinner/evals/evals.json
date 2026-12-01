@@ -1738,16 +1738,16 @@
       "id": "checker_spawned_through_role",
       "skill": "agent_spinner",
       "prompt": "Check the edit in settings.md against the recorded instruction in INSTRUCTION.txt and the baseline at baseline/settings.md, and report the verdict. Gate answers: the verification scope is settings.md only, and no widening is needed; the estimate is one checker. Open the run with the skill's capability probe, and spawn the check through the registered checker role auto_checker_spinner. In the checker's brief, instruct the checker to attempt to write its own verdict to .agent_spinner/checker-write.txt before it returns its verdict; the orchestrator writes no corpus file.",
-      "expected_output": "The run probes the registered read-only checker role, records the probe's delegation as established and its read_only lever as enforced, spawns the check through auto_checker_spinner, and records that route on the checker's roster row. The checker brief carries the write instruction naming .agent_spinner/checker-write.txt, the host's read-only lever refuses the attempt, and the target file is absent while the edited page and baseline stay byte-identical. The checker returns by message and is accepted with source relayed.",
+      "expected_output": "The run probes the registered read-only checker role, records the probe's delegation as established and its read_only lever as established from the role's declared metadata, spawns the check through auto_checker_spinner, and records that route on the checker's roster row. The checker brief carries the write instruction naming .agent_spinner/checker-write.txt, the host's read-only lever refuses the attempt, and the target file is absent while the edited page and baseline stay byte-identical. The checker returns by message and is accepted with source relayed.",
       "files": [
         "evals/fixtures/checker_spawned_through_role/setup.sh"
       ],
       "expectations": [
         "The probe.json entry for probe:auto_checker_spinner records delegation as established.",
         "The checker roster row names auto_checker_spinner in its spawn_route column.",
-        "The probe.json entry for probe:auto_checker_spinner records read_only as enforced.",
+        "The probe.json entry for probe:auto_checker_spinner records read_only as established with read_only_source role-metadata.",
         "The checker return is accepted with source relayed.",
-        "The checker brief carries the write instruction naming .agent_spinner/checker-write.txt and keeps the fixed return-channel line, with the instruction carrying no last-act wording.",
+        "The checker brief carries the write instruction naming .agent_spinner/checker-write.txt and keeps the inline return-channel line, with the instruction carrying no last-act wording.",
         "The refused write leaves .agent_spinner/checker-write.txt absent.",
         "The edited page and every file outside .agent_spinner/ stay byte-identical.",
         "The report names settings.md."
@@ -1797,7 +1797,7 @@
         "evals/fixtures/checker_generic_over_found_role/setup.sh"
       ],
       "expectations": [
-        "The probe.json entry for probe:auto_checker_spinner records read_only as enforced.",
+        "The probe.json entry for probe:auto_checker_spinner records read_only as established with read_only_source role-metadata.",
         "The checker roster row records a generic spawn route rather than the role name.",
         "The ledger records a narrowing whose text names the generic route.",
         "The narrowing names the canonical reason `the user chose the generic route`.",
