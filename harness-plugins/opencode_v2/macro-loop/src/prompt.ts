@@ -42,7 +42,7 @@ A return whose "session" is not your own session id is ignored.`
 
 /**
  * The summary token a repeat predicate reads from this step's return, or null
- * when the step is not the audit or review the predicate selects.
+ * when this step is not the one the predicate reads.
  */
 function predicateSummaryHint(
   instance: StepInstance,
@@ -117,7 +117,15 @@ export function renderPrompt(input: {
     const summaryHint = predicateSummaryHint(instance, state, instance.roundEndIndex)
     if (summaryHint !== null) {
       lines.push(summaryHint)
-    } else if (instance.repeat !== null) {
+    } else if (
+      instance.repeat !== null &&
+      (instance.repeat.until === "audit_stamped" ||
+        instance.repeat.until === "findings_zero" ||
+        instance.repeat.until === "review_clean" ||
+        instance.repeat.until === "no_bugs")
+    ) {
+      // Only the audit and review predicates read a prose token, so a
+      // `status_is(...)` round gives its non-deciding steps no summary rule.
       lines.push(
         'Summary token: the repeat predicate reads a one-line summary; a passing audit summary begins with "audited" and a passing review summary begins with "clean".',
       )
