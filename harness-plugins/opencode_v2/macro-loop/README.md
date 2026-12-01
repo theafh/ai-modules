@@ -36,6 +36,12 @@ macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N]
 ```
 
+A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
+worktree of the repository counts as the same repository. A macro in the user
+store, the shipped `specs/`, or an explicit path outside a store runs anywhere.
+`run` refuses a foreign repository with one `macro run: …` line before any run
+directory exists, and `--dry-run` stays an unrestricted preview.
+
 ## Run directory
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds

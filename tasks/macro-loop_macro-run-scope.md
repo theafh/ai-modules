@@ -2,9 +2,11 @@
 description: "Enforce at run creation that a macro stored in a repo's `.opencode/macros/` runs only against that repository, while user-store and shipped macros run anywhere."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T10:07:23Z
-updated: 2026-12-01T11:45:40Z
-status: ready
+updated: 2026-12-01T14:30:36Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop run scope from storage location

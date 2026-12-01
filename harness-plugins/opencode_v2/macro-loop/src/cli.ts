@@ -163,10 +163,15 @@ export async function runCli(argv: string[]): Promise<number> {
       }
       const originSessionID = process.env.OPENCODE_SESSION_ID ?? null
       if (server === "local") {
-        const service = localService(repo)
-        const result = await service.run({ spec, agent, repo, originSessionID })
-        console.log(result.runId)
-        return 0
+        try {
+          const service = localService(repo)
+          const result = await service.run({ spec, agent, repo, originSessionID })
+          console.log(result.runId)
+          return 0
+        } catch (error) {
+          console.error(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+          return 1
+        }
       }
       try {
         const { connect } = await import("./transport.js")
