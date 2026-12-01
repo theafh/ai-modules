@@ -379,4 +379,20 @@ step implement on_error retry(2) skip
     if (step.kind !== "step") throw new Error("unreachable")
     expect(step.args).toEqual([])
   })
+
+  test("rejects a bare retry policy with a line-numbered error", () => {
+    const stepErrors = expectParseError(`macro bad
+step audit on_error retry
+`)
+    expect(stepErrors[0].line).toBe(2)
+    expect(stepErrors[0].message).toContain("retry")
+
+    const repeatErrors = expectParseError(`macro bad
+repeat max_rounds=2 on_unmet retry
+  step audit
+until audit_stamped
+`)
+    expect(repeatErrors[0].line).toBe(2)
+    expect(repeatErrors[0].message).toContain("retry")
+  })
 })

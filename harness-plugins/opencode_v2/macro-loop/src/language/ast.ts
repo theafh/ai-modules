@@ -66,7 +66,7 @@ export const PREDICATES = [
 ] as const
 
 /** The error/unmet policies a step or repeat may carry. */
-export const POLICIES = ["stop", "skip", "escalate", "retry"] as const
+export const POLICIES = ["stop", "skip", "escalate"] as const
 
 export interface StepNode {
   readonly kind: "step"
