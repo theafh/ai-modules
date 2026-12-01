@@ -154,9 +154,9 @@ describe("macro command run verbs", () => {
 
   test("run --repo DIR takes the run root from DIR", async () => {
     const f = fixture()
-    writeMacro(f.roots.repo, "alpha")
-    const { response, calls } = await run("run alpha --agent build --repo other", {}, f)
     const repo = join(f.repo, "other")
+    writeMacro(join(repo, ".opencode", "macros"), "alpha")
+    const { response, calls } = await run("run alpha --agent build --repo other", {}, f)
     expect(calls.run[0]).toMatchObject({ repo })
     expect(response.text).toBe(`run-abc\ncheck with macro status run-abc --repo ${repo}`)
   })
@@ -287,6 +287,11 @@ describe("macro command authoring verbs", () => {
       expect(response.text).toContain("is not a macro name")
       expect(existsSync(join(roots.user, `${name}.macro`))).toBe(false)
     }
+    // A second positional (`a b`) is refused by the arity check, not silently
+    // dropped into a macro named `a`.
+    const spaced = await run("new a b")
+    expect(spaced.response.text).toContain("macro new:")
+    expect(existsSync(join(spaced.roots.user, "a.macro"))).toBe(false)
     const ok = await run("new my-macro-2")
     expect(ok.response.text).toContain("created")
   })

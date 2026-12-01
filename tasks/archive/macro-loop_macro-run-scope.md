@@ -27,7 +27,7 @@ owner of a run directory and already receives the spec path and the target repo,
 check belongs. Every run-creating caller reaches it through `service.run`, so one check covers them
 all; `## Approach` names the callers that exist today and those a sibling task adds.
 
-The store layout this rule reads comes from [the operator command surface](../macro-loop_opencode-command-surface.md):
+The store layout this rule reads comes from [the operator command surface](macro-loop_opencode-command-surface.md):
 the repo store is `<repo>/.opencode/macros/`, the user store is `~/.config/opencode/macros/`, and the
 package's `specs/` directory holds the shipped defaults.
 
