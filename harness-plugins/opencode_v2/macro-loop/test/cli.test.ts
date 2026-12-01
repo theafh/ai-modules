@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { writeControl } from "../src/control.js"
 import { resolveRepoPath, resolveSpecPath } from "../src/cli.js"
 import { readState, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { createService } from "../src/service.js"
-import type { RunSnapshot } from "../src/snapshot.js"
+import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
@@ -96,8 +97,9 @@ describe("macro CLI", () => {
       { OPENCODE_SESSION_ID: "origin-x" },
     )
     expect(result.code).toBe(0)
-    const runId = result.stdout.trim()
+    const [runId, hint] = result.stdout.trim().split("\n")
     expect(runId).toMatch(/^run-/)
+    expect(hint).toBe(`check with macro status ${runId} --repo ${repo}`)
     const state = JSON.parse(
       readFileSync(join(repo, ".macro-loop", runId, "state.json"), "utf8"),
     ) as RunState
@@ -115,6 +117,15 @@ describe("macro CLI", () => {
     expect(result.stdout).toContain("cursor 0/2")
     expect(result.stdout).toContain("budget iterations 0/200")
     expect(result.stdout).toContain("current s1 implement")
+  })
+
+  test("status prints exactly formatSnapshot's text", async () => {
+    const repo = tempRepo()
+    await makeRun(repo, TWO)
+    const result = cli(["status", "--repo", repo], repo)
+    const expected = createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo).status({ repo })
+    expect("error" in expected).toBe(false)
+    expect(result.stdout.trim()).toBe(formatSnapshot(expected as RunSnapshot))
   })
 
   test("status exits non-zero for a stopped run", async () => {
@@ -209,6 +220,35 @@ step implement tasks/alpha.md
     expect(answer.answer).toBe("alpha")
     expect(typeof answer.by).toBe("string")
     expect(answer.by.length).toBeGreaterThan(0)
+  })
+
+  test("the control verbs print their exact confirmation line", async () => {
+    const repo = tempRepo()
+    const { runId, runDir, deps, clock } = await makeRun(repo, TWO)
+
+    const paused = cli(["pause", runId, "--repo", repo], repo)
+    expect(paused.stdout.trim()).toBe(`paused ${runId}`)
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    const resumed = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
+    expect(resumed.stdout.trim()).toBe(`resumed ${runId}`)
+
+    const stopped = cli(["stop", runId, "--repo", repo], repo)
+    expect(stopped.stdout.trim()).toBe(`stop requested for ${runId}; the next tick applies it`)
+  })
+
+  test("logs answers an unknown run with one line and a non-zero exit", () => {
+    const repo = tempRepo()
+    const result = cli(["logs", "absent", "--repo", repo], repo)
+    expect(result.code).not.toBe(0)
+    expect(result.stderr.trim()).toBe("no run matches 'absent'")
+  })
+
+  test("list prints no runs for an empty repo", () => {
+    const repo = tempRepo()
+    const result = cli(["list", "--repo", repo], repo)
+    expect(result.stdout.trim()).toBe("no runs")
   })
 
   test("logs prints the tail of log.jsonl", async () => {

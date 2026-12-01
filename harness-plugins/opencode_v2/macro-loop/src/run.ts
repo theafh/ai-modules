@@ -4,9 +4,10 @@
  * `spec.json` and `state.json`, and records the origin session for the inbox.
  */
 
+import { execFileSync } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { join } from "node:path"
+import { join, resolve, sep } from "node:path"
 import type { RuntimeDeps } from "./deps.js"
 import { emptyCounters } from "./budget.js"
 import { expand, type Expansion } from "./expander.js"
@@ -38,6 +39,61 @@ export function dryRun(specPath: string, repo: string): { spec: ParsedSpec; expa
   return { spec, expansion: expand(spec.ast, repo) }
 }
 
+/**
+ * The repository a spec path is scoped to by its store location, or `null` when
+ * the path is unrestricted. A path under `<X>/.opencode/macros/` is scoped to
+ * `X`; every other path (the user store, the shipped `specs/`, or an explicit
+ * path outside any store) runs anywhere. The path is normalized with
+ * `path.resolve` semantics, so a symlink is scoped by the path string, not its
+ * target.
+ */
+export function scopeOfSpecPath(specPath: string): string | null {
+  const resolved = resolve(specPath)
+  const marker = `${sep}.opencode${sep}macros${sep}`
+  const index = resolved.indexOf(marker)
+  if (index < 0) return null
+  return resolved.slice(0, index) || sep
+}
+
+/**
+ * A repository's identity: its absolute git common directory, so a worktree
+ * counts as its main repository, or its absolute path when it is outside git.
+ */
+export function repoIdentity(repo: string): string {
+  const absolute = resolve(repo)
+  try {
+    const common = execFileSync(
+      "git",
+      ["-C", absolute, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim()
+    if (common) return common
+  } catch {
+    // Older git has no `--path-format`; fall back to resolving the plain output.
+  }
+  try {
+    const common = execFileSync("git", ["-C", absolute, "rev-parse", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    if (common) return resolve(absolute, common)
+  } catch {
+    // Outside git: identity is the absolute path.
+  }
+  return absolute
+}
+
+/** Throw the one actionable refusal when a repo-scoped macro targets another repo. */
+export function assertRunScope(specPath: string, repo: string, name: string): void {
+  const scope = scopeOfSpecPath(specPath)
+  if (scope === null) return
+  const requested = resolve(repo)
+  if (repoIdentity(scope) === repoIdentity(requested)) return
+  throw new Error(
+    `macro '${name}' at ${resolve(specPath)} is stored for the repository ${scope} and cannot run against ${requested}`,
+  )
+}
+
 function newRunId(now: number): string {
   const stamp = new Date(now).toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)
   return `run-${stamp}-${randomBytes(3).toString("hex")}`
@@ -47,6 +103,9 @@ function newRunId(now: number): string {
 export async function startRun(input: StartRunInput): Promise<StartedRun> {
   const source = readFileSync(input.specPath, "utf8")
   const spec = parse(source)
+  // Scope is settled from the parsed name and the spec path before `expand`
+  // reads the target repo or any run directory exists.
+  assertRunScope(input.specPath, input.repo, spec.ast.name)
   const expansion = expand(spec.ast, input.repo)
 
   const now = input.deps.clock.now()
