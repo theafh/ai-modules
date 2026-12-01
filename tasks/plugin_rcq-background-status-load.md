@@ -2,8 +2,10 @@
 description: "Cut the concurrency plugin's background status work: a cheap bar summary, a dialog-only full snapshot, bounded session lookups, coalesced refetches, and no re-render on unchanged data."
 scope: "harness-plugins/opencode_v2/request-concurrency-queue and its wiki page and log"
 created: 2026-12-01T11:52:10Z
-updated: 2026-12-01T16:20:13Z
-status: ready
+updated: 2026-12-01T17:32:17Z
+status: implemented
+implemented-by: Andreas Hoffmann
+design-extended: true
 reported-by: Andreas Hoffmann
 ---
 

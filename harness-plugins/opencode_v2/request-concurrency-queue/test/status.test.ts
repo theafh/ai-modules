@@ -4,6 +4,7 @@ import { statusRpc } from "../src/rpc.js"
 import { createStore, snapshotOf } from "../src/store.js"
 import {
   blockedLabel,
+  COALESCE_WINDOW_MS,
   loadColor,
   providerRows,
   subagentRow,
@@ -75,6 +76,7 @@ function fakeClient(next: () => StatusSnapshot): FakeClient {
   return {
     client: {
       status: async () => next(),
+      summary: async () => ({ providers: [] }),
       events: {
         on: (_name, handler) => {
           handlers.add(handler)
@@ -328,16 +330,20 @@ describe("subscribeStatus", () => {
     const fake = fakeClient(() => snapshot(provider({ providerID: "acme", active: ++calls, queued: 0, max: 4 })))
     const seen: number[] = []
 
-    const unsubscribe = subscribeStatus(() => fake.client, (next) => {
-      seen.push(present(next).providers[0].active)
-    })
+    const unsubscribe = subscribeStatus(
+      () => fake.client,
+      (next) => {
+        seen.push(present(next).providers[0].active)
+      },
+      { coalesceWindowMs: 5 },
+    )
 
     await tick()
     expect(seen).toEqual([1])
     expect(fake.handlerCount()).toBe(1)
 
     await fake.fire()
-    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(seen).toEqual([1, 2])
 
     unsubscribe()
@@ -352,28 +358,36 @@ describe("subscribeStatus", () => {
     let current = first.client
     const seen: string[] = []
 
-    const firstUnsubscribe = subscribeStatus(() => current, (next) => {
-      const value = present(next)
-      seen.push(`${value.providers[0].providerID}:${value.providers[0].active}`)
-    })
+    const firstUnsubscribe = subscribeStatus(
+      () => current,
+      (next) => {
+        const value = present(next)
+        seen.push(`${value.providers[0].providerID}:${value.providers[0].active}`)
+      },
+      { coalesceWindowMs: 5 },
+    )
     await tick()
     expect(seen).toEqual(["first:1"])
 
     firstUnsubscribe()
     current = second.client
-    const secondUnsubscribe = subscribeStatus(() => current, (next) => {
-      const value = present(next)
-      seen.push(`${value.providers[0].providerID}:${value.providers[0].active}`)
-    })
+    const secondUnsubscribe = subscribeStatus(
+      () => current,
+      (next) => {
+        const value = present(next)
+        seen.push(`${value.providers[0].providerID}:${value.providers[0].active}`)
+      },
+      { coalesceWindowMs: 5 },
+    )
     await tick()
     expect(seen).toEqual(["first:1", "second:2"])
 
     await first.fire()
-    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(seen).toEqual(["first:1", "second:2"])
 
     await second.fire()
-    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(seen).toEqual(["first:1", "second:2", "second:2"])
 
     secondUnsubscribe()
@@ -384,6 +398,7 @@ describe("subscribeStatus", () => {
       status: async () => {
         throw new Error("status unavailable")
       },
+      summary: async () => ({ providers: [] }),
       events: {
         on: () => () => {},
       },
@@ -406,6 +421,7 @@ describe("subscribeStatus", () => {
         calls.push({ input, options })
         return snapshot(provider({ providerID: "acme" }))
       },
+      summary: async () => ({ providers: [] }),
       events: {
         on: () => () => {},
       },
@@ -425,6 +441,7 @@ describe("subscribeStatus", () => {
         directories.push(options?.location?.directory ?? "")
         return snapshot(provider({ providerID: directory }))
       },
+      summary: async () => ({ providers: [] }),
       events: {
         on: () => () => {},
       },
@@ -447,6 +464,7 @@ describe("subscribeStatus", () => {
     let calls = 0
     const client: StatusClient = {
       status: async () => snapshot(provider({ providerID: "acme", active: ++calls })),
+      summary: async () => ({ providers: [] }),
       events: {
         on: () => () => {},
       },
@@ -473,6 +491,7 @@ describe("subscribeStatus", () => {
         if (fail) throw new Error("status unavailable")
         return snapshot(provider({ providerID: "acme", active: 3, max: 4 }))
       },
+      summary: async () => ({ providers: [] }),
       events: {
         on: () => () => {},
       },
@@ -538,6 +557,7 @@ describe("subscribeStatus", () => {
     })
     const client: StatusClient = {
       status: () => pending,
+      summary: async () => ({ providers: [] }),
       events: {
         on: () => () => {},
       },
@@ -562,6 +582,7 @@ describe("subscribeStatus", () => {
         new Promise<StatusSnapshot>((resolve) => {
           pending.push(resolve)
         }),
+      summary: async () => ({ providers: [] }),
       events: {
         on: (_name, handler) => {
           fire = handler
@@ -571,12 +592,17 @@ describe("subscribeStatus", () => {
     }
     const seen: number[] = []
 
-    const unsubscribe = subscribeStatus(() => client, (next) => {
-      seen.push(present(next).providers[0].active)
-    })
+    const unsubscribe = subscribeStatus(
+      () => client,
+      (next) => {
+        seen.push(present(next).providers[0].active)
+      },
+      { coalesceWindowMs: 5 },
+    )
 
     expect(pending.length).toBe(1)
     await fire()
+    await new Promise((resolve) => setTimeout(resolve, 10))
     expect(pending.length).toBe(2)
 
     pending[1](snapshot(provider({ providerID: "acme", active: 2, queued: 0, max: 4 })))
@@ -647,5 +673,176 @@ describe("subagentRow", () => {
 
   test("is absent when fan-out gating is off", () => {
     expect(subagentRow(undefined)).toBeUndefined()
+  })
+})
+
+describe("subscribeStatus coalescing and dedupe", () => {
+  test("defaults the coalescing window to COALESCE_WINDOW_MS at 500", () => {
+    expect(COALESCE_WINDOW_MS).toBe(500)
+  })
+
+  test("coalesces a burst into one refetch and refetches again after the window", async () => {
+    let calls = 0
+    let fire: () => void = () => {}
+    const client: StatusClient = {
+      status: async () => snapshot(provider({ providerID: "acme", active: ++calls })),
+      summary: async () => ({ providers: [] }),
+      events: {
+        on: (_name, handler) => {
+          fire = handler
+          return () => {}
+        },
+      },
+    }
+    const seen: number[] = []
+    const unsubscribe = subscribeStatus(
+      () => client,
+      (next) => {
+        if (next) seen.push(next.providers[0].active)
+      },
+      { coalesceWindowMs: 20 },
+    )
+    await tick()
+    expect(seen).toEqual([1])
+
+    fire()
+    fire()
+    fire()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(seen).toEqual([1, 2])
+
+    fire()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(seen).toEqual([1, 2, 3])
+    unsubscribe()
+  })
+
+  test("clears the pending coalescing timer on unsubscribe", async () => {
+    let calls = 0
+    let fire: () => void = () => {}
+    const client: StatusClient = {
+      status: async () => snapshot(provider({ providerID: "acme", active: ++calls })),
+      summary: async () => ({ providers: [] }),
+      events: {
+        on: (_name, handler) => {
+          fire = handler
+          return () => {}
+        },
+      },
+    }
+    const unsubscribe = subscribeStatus(() => client, () => {}, { coalesceWindowMs: 20 })
+    await tick()
+    expect(calls).toBe(1)
+
+    fire()
+    unsubscribe()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(calls).toBe(1)
+  })
+
+  test("reads the summary method and skips an unchanged payload", async () => {
+    let active = 1
+    let breaker = 1000
+    let calls = 0
+    let fire: () => void = () => {}
+    const client: StatusClient = {
+      status: async () => {
+        throw new Error("status must not be read")
+      },
+      summary: async () => {
+        calls += 1
+        return { providers: [provider({ providerID: "acme", active, breakerRetryAfterMs: breaker })] }
+      },
+      events: {
+        on: (_name, handler) => {
+          fire = handler
+          return () => {}
+        },
+      },
+    }
+    const seen: number[] = []
+    const unsubscribe = subscribeStatus(
+      () => client,
+      (next) => {
+        if (next) seen.push(next.providers[0].active)
+      },
+      { method: "summary", coalesceWindowMs: 5 },
+    )
+    await tick()
+    expect(seen).toEqual([1])
+
+    breaker = 500
+    fire()
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    expect(seen).toEqual([1])
+
+    active = 2
+    fire()
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    expect(seen).toEqual([1, 2])
+    expect(calls).toBe(3)
+    unsubscribe()
+  })
+
+  test("delivers a recovery payload equal to the pre-outage one after a null", async () => {
+    let fail = false
+    const client: StatusClient = {
+      status: async () => {
+        throw new Error("status must not be read")
+      },
+      summary: async () => {
+        if (fail) throw new Error("down")
+        return { providers: [provider({ providerID: "acme", active: 1 })] }
+      },
+      events: { on: () => () => {} },
+    }
+    const seen: Array<number | null> = []
+    const unsubscribe = subscribeStatus(
+      () => client,
+      (next) => {
+        seen.push(next ? next.providers[0].active : null)
+      },
+      { method: "summary", refetchIntervalMs: 10 },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    fail = true
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    fail = false
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    unsubscribe()
+
+    expect(seen[0]).toBe(1)
+    expect(seen).toContain(null)
+    expect(seen[seen.length - 1]).toBe(1)
+    expect(seen.filter((value) => value === 1).length).toBeGreaterThanOrEqual(2)
+  })
+
+  test("the status path delivers every equal payload", async () => {
+    let fire: () => void = () => {}
+    const client: StatusClient = {
+      status: async () => snapshot(provider({ providerID: "acme", active: 1 })),
+      summary: async () => ({ providers: [] }),
+      events: {
+        on: (_name, handler) => {
+          fire = handler
+          return () => {}
+        },
+      },
+    }
+    let deliveries = 0
+    const unsubscribe = subscribeStatus(
+      () => client,
+      () => {
+        deliveries += 1
+      },
+      { coalesceWindowMs: 5 },
+    )
+    await tick()
+    expect(deliveries).toBe(1)
+
+    fire()
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    expect(deliveries).toBe(2)
+    unsubscribe()
   })
 })

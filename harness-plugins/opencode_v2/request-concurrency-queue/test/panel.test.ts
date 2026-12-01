@@ -7,11 +7,11 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { Panel, Slot, Style } from "@opencode/plugin/gui"
 import { renderToString } from "solid-js/web"
 import { build, createServer, type ViteDevServer } from "vite"
-import gui, { STATUS_UNAVAILABLE, statusBodyState } from "../src/gui.tsx"
+import gui, { barStateFrom, seedSnapshot, startSubscription, STATUS_UNAVAILABLE, statusBodyState } from "../src/gui.tsx"
 import * as guiModule from "../src/gui.tsx"
 import { configSnapshot, loadConfigFile, saveConfig } from "../src/index.js"
 import { CONFIG_STYLE, PANEL_STYLE } from "../src/panel-style.js"
-import type { ConfigSnapshot, ProviderStatus, StatusSnapshot, TransitionRecord } from "../src/rpc.js"
+import type { ConfigSnapshot, ProviderStatus, StatusSnapshot, Summary, TransitionRecord } from "../src/rpc.js"
 import { createStore } from "../src/store.js"
 import {
   PANEL_TRANSITION_LIMIT,
@@ -38,7 +38,7 @@ let vite: ViteDevServer
 let viteCacheDir: string
 let panelModule: {
   StatusBody: (props: { snapshot: StatusSnapshot | null }) => unknown
-  StatusBarBody: (props: { snapshot: StatusSnapshot | null; onOpen: () => void }) => unknown
+  StatusBarBody: (props: { summary: Summary | null; onOpen: () => void }) => unknown
   SubagentsSection: (props: {
     max: number
     hostAware: boolean
@@ -92,8 +92,8 @@ function renderPanel(snapshot: StatusSnapshot | null): string {
   return renderToString(() => panelModule.StatusBody({ snapshot }) as never)
 }
 
-function renderBar(snapshot: StatusSnapshot | null): string {
-  return renderToString(() => panelModule.StatusBarBody({ snapshot, onOpen: () => {} }) as never)
+function renderBar(summary: Summary | null): string {
+  return renderToString(() => panelModule.StatusBarBody({ summary, onOpen: () => {} }) as never)
 }
 
 function tick(): Promise<void> {
@@ -395,7 +395,7 @@ describe("concurrency status panel body", () => {
   })
 
   test("hides the bar when no provider is configured", () => {
-    const html = renderBar({ providers: [], transitions: [] })
+    const html = renderBar({ providers: [] })
 
     expect(html).not.toContain("request-concurrency-bar")
   })
@@ -405,6 +405,7 @@ describe("concurrency status panel body", () => {
     const handlers = new Set<() => void | Promise<void>>()
     const client: StatusClient = {
       status: async () => current,
+      summary: async () => ({ providers: [] }),
       events: {
         on: (_name, handler) => {
           handlers.add(handler)
@@ -415,16 +416,20 @@ describe("concurrency status panel body", () => {
       },
     }
     let latest: StatusSnapshot | null = null
-    const unsubscribe = subscribeStatus(() => client, (next) => {
-      latest = next
-    })
+    const unsubscribe = subscribeStatus(
+      () => client,
+      (next) => {
+        latest = next
+      },
+      { coalesceWindowMs: 5 },
+    )
     await tick()
     expect(statusBodyState(latest).transitions.map((row) => row.kind)).toEqual(["acquired"])
     expect(renderPanel(latest)).toContain(">acquired<")
 
     current = snapshot([transition(0, { kind: "acquired" }), transition(1, { kind: "queued" })])
     for (const handler of [...handlers]) await handler()
-    await tick()
+    await new Promise((resolve) => setTimeout(resolve, 10))
 
     expect(statusBodyState(latest).transitions.map((row) => row.kind)).toEqual(["queued", "acquired"])
     const html = renderPanel(latest)
@@ -830,5 +835,158 @@ describe("the activity feed's shipped description", () => {
       .slice(1)
       .find((section) => section.startsWith(`[${updated} `) && section.includes("request-concurrency-queue.md"))
     expect(entry).toBeDefined()
+  })
+})
+
+describe("the bar's summary split", () => {
+  test("barStateFrom carries rows and the subagent line but no transitions", () => {
+    const summary: Summary = { providers: providerSnapshot({ providerID: "acme", active: 1, max: 2 }).providers }
+
+    const state = barStateFrom(summary)
+
+    expect(state.unavailable).toBe(false)
+    expect(state.rows.map((row) => row.providerID)).toEqual(["acme"])
+    expect(state).not.toHaveProperty("transitions")
+  })
+
+  test("barStateFrom reports the outage for a null summary", () => {
+    const state = barStateFrom(null)
+
+    expect(state.unavailable).toBe(true)
+    expect(state.rows).toEqual([])
+  })
+
+  test("seedSnapshot carries the bar's counts and an empty feed", () => {
+    const summary: Summary = {
+      providers: providerSnapshot({ providerID: "acme", active: 1, max: 2, sessions: 1 }).providers,
+    }
+
+    const seeded = seedSnapshot(summary)
+    expect(seeded?.transitions).toEqual([])
+    expect(seeded?.providers).toEqual(summary.providers)
+    const state = statusBodyState(seeded)
+    expect(state.unavailable).toBe(false)
+    expect(state.rows.map((row) => row.providerID)).toEqual(["acme"])
+
+    expect(seedSnapshot(null)).toBeNull()
+    expect(statusBodyState(seedSnapshot(null)).unavailable).toBe(true)
+  })
+
+  test("startSubscription reads the summary for the bar and the snapshot for the dialog", async () => {
+    const calls: string[] = []
+    const client: StatusClient = {
+      status: async () => {
+        calls.push("status")
+        return snapshot()
+      },
+      summary: async () => {
+        calls.push("summary")
+        return { providers: [] }
+      },
+      events: { on: () => () => {} },
+    }
+
+    const barUnsubscribe = startSubscription("bar", true, client, () => {})
+    await tick()
+    expect(calls).toEqual(["summary"])
+    expect(barUnsubscribe).not.toBeNull()
+    barUnsubscribe?.()
+
+    const closed = startSubscription("dialog", false, client, () => {})
+    expect(closed).toBeNull()
+    await tick()
+    expect(calls).toEqual(["summary"])
+
+    const dialogUnsubscribe = startSubscription("dialog", true, client, () => {})
+    await tick()
+    expect(calls).toEqual(["summary", "status"])
+    expect(dialogUnsubscribe).not.toBeNull()
+    dialogUnsubscribe?.()
+  })
+
+  test("the components wire the split in the source", () => {
+    const source = readFileSync(resolve(packageDir, "src/gui.tsx"), "utf8")
+
+    expect(source).toContain('startSubscription("bar"')
+    expect(source).toContain('startSubscription("dialog"')
+    expect(source).toContain("seedSnapshot(props.summary())")
+    expect(source).toContain("statusClient={statusClient()}")
+  })
+})
+
+describe("the status split's shipped description", () => {
+  const flatten = (text: string): string => text.replace(/\s+/g, " ")
+
+  test("the README describes the summary, the dialog snapshot, and the coalescing window", () => {
+    const readme = flatten(readFileSync(resolve(packageDir, "README.md"), "utf8"))
+
+    expect(readme).toContain("reads the compact `summary`")
+    expect(readme).toContain("opens its own full `status` subscription")
+    expect(readme).toContain("at most once per coalescing window")
+    expect(readme).toContain("one record per session the dialog renders")
+
+    expect(readme).not.toContain("refetches on every")
+    expect(readme).not.toContain("every session holding a slot")
+    expect(readme).not.toContain("every session in the recent-transition feed")
+  })
+
+  test("the wiki page matches the split and the bounded lookup", () => {
+    const wiki = flatten(
+      readFileSync(resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md"), "utf8"),
+    )
+
+    expect(wiki).toContain("reads the compact `summary`")
+    expect(wiki).toContain("full `status` subscription")
+    expect(wiki).toContain("coalescing window")
+    expect(wiki).toContain("newest `PANEL_TRANSITION_LIMIT`")
+
+    expect(wiki).not.toContain("refetches on every")
+    expect(wiki).not.toContain("every session holding a slot")
+    expect(wiki).not.toContain("every session in the recent-transition feed")
+
+    const updated = readFileSync(
+      resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md"),
+      "utf8",
+    ).match(/^updated: (\d{4}-\d{2}-\d{2})$/m)?.[1]
+    expect(updated && updated > "2026-11-23").toBe(true)
+  })
+
+  test("the wiki log carries this task's page-and-date entry", () => {
+    const log = readFileSync(resolve(packageDir, "../../../wiki/log.md"), "utf8")
+    const updated = readFileSync(
+      resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md"),
+      "utf8",
+    ).match(/^updated: (\d{4}-\d{2}-\d{2})$/m)?.[1]
+
+    const entry = log
+      .split(/^## /m)
+      .slice(1)
+      .find(
+        (section) =>
+          section.startsWith(`[${updated} `) &&
+          section.includes("request-concurrency-queue.md") &&
+          section.includes("Split the concurrency bar's summary"),
+      )
+    expect(entry).toBeDefined()
+  })
+})
+
+describe("the removed status behaviour in doc comments", () => {
+  test("no source doc comment still describes it", () => {
+    const text = ["src/rpc.ts", "src/sessions.ts", "src/status.ts", "src/index.ts", "src/gui.tsx"]
+      .map((file) => readFileSync(resolve(packageDir, file), "utf8"))
+      .join("\n")
+      .toLowerCase()
+
+    for (const phrase of [
+      "display metadata for every session in",
+      "the ones holding a slot",
+      "the sessions holding a slot",
+      "refetches on every",
+      "reads the process-wide snapshot",
+      "left the in-flight set",
+    ]) {
+      expect(text).not.toContain(phrase)
+    }
   })
 })

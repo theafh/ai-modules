@@ -149,19 +149,19 @@ keys, or tool arguments.
 
 The plugin serves a status snapshot over the shared
 `request-concurrency-queue` RPC definition, beside `config` and `save` methods
-that back the Concurrency dialog. Every location's handler reads the
+that back the Concurrency dialog, and a `summary` method that serves the bar's
+compact view without the feed. Every location's handler reads the
 process-wide registry, so the snapshot is the same whichever location serves
 it. The snapshot reports one record per configured provider with `active`,
 `queued`, `max`, `sessions` (distinct sessions holding a slot right now),
 `activeSessionIDs` (those sessions), utilization (`min(1, active / max)`, so an
 over-subscribed provider reads at most 1), and demand
 (`(active + queued) / max`). Providers with no configured limit do not appear.
-It also carries `sessionDetails`, one record per session the dialog names —
-every session holding a slot and every session in the recent-transition feed —
-with its ID and the display metadata resolved from the runtime (title, agent,
-project directory, parent ID), cached briefly so a title generated after the
-first turn still appears; a session the runtime cannot read is listed by its ID
-alone.
+It also carries `sessionDetails`, one record per session the dialog renders — the
+sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — with its ID and the
+display metadata resolved from the runtime (title, agent, project directory,
+parent ID), cached briefly so a title generated after the first turn still
+appears; a session the runtime cannot read is listed by its ID alone.
 It also carries a bounded buffer of recent transitions, oldest first, each with a
 timestamp, provider ID, kind (`acquired`, `queued`, `released`, `dequeued`),
 session ID, active count, queued count, and — on a `queued` record — `reason`,
@@ -187,9 +187,12 @@ how many distinct sessions
 hold those slots, what waits and on which gate, and the remaining new-context
 tokens. Because the queue is process-wide, the count includes every open
 location and any headless `opencode run` session attached to the same server.
-The configured ceiling is a separate field in the config tab. The bar's
-subscription refetches on every `changed` event and on a slow interval, so a
-missed event recovers, and the dialog renders that same snapshot: each provider
+The configured ceiling is a separate field in the config tab. The bar reads the
+compact `summary` — the provider rows and the subagent line, without the feed or
+session details — while the dialog opens its own full `status` subscription for
+its lifetime. A `changed` event refetches at most once per coalescing window, so
+a burst of transitions costs one call, and a slow interval recovers a missed
+event. Each provider
 row shows its in-flight count, effective maximum, and queue depth as absolute
 numbers, and its utilization and demand as percentages. The provider table keeps
 one row per provider, so its height never changes with the number of sessions in

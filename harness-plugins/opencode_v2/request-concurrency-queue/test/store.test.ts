@@ -14,6 +14,7 @@ import {
   releaseStore,
   snapshotOf,
   subscribeStore,
+  summaryOf,
   TransitionBuffer,
   TRANSITION_LIMIT,
 } from "../src/store.js"
@@ -517,5 +518,42 @@ describe("a saved provider maximum is the new ceiling", () => {
 
     expect(limit.scheduler.maxConcurrency).toBe(2)
     expect(snapshotOf(store).providers[0]).toMatchObject({ max: 2, ceiling: 2 })
+  })
+})
+
+describe("summaryOf", () => {
+  test("equals the full snapshot minus the feed and session details", async () => {
+    const store = createStore(new Map([["acme", 2]]), new Map(), undefined, { max: 4, hostAware: false })
+    const slot = await store.providers.get("acme")!.scheduler.acquire("ses_a")
+    const permit = await store.subagents!.acquire("parent")
+    permit.bind("ses_a")
+
+    const summary = summaryOf(store)
+    const full = snapshotOf(store)
+
+    expect(summary.providers).toEqual(full.providers)
+    expect(summary.subagents).toEqual(full.subagents)
+    expect(summary.providers[0].sessions).toBe(1)
+    expect(summary.subagents?.calling).toBe(1)
+    expect(summary).not.toHaveProperty("transitions")
+    expect(full).not.toHaveProperty("sessionDetails")
+
+    permit.release()
+    slot.release()
+  })
+
+  test("does not copy the retained transition buffer", () => {
+    const store = createStore(new Map([["acme", 1]]))
+    const original = store.transitions.recent.bind(store.transitions)
+    let calls = 0
+    store.transitions.recent = () => {
+      calls += 1
+      return original()
+    }
+
+    summaryOf(store)
+
+    expect(calls).toBe(0)
+    store.transitions.recent = original
   })
 })

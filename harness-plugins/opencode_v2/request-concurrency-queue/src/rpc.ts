@@ -131,9 +131,15 @@ export interface StatusSnapshot {
   readonly providers: readonly ProviderStatus[]
   /** Recent transitions in append order, oldest first. */
   readonly transitions: readonly TransitionRecord[]
-  /** Display metadata for every session in `activeSessionIDs`, when resolved. */
+  /** Display metadata for the sessions the dialog renders, when resolved. */
   readonly sessionDetails?: readonly SessionDetail[]
   /** The live-child-session gate, when fan-out gating is configured. */
+  readonly subagents?: SubagentStatus
+}
+
+/** The bar's compact view: the provider rows and the subagent line, without the feed. */
+export interface Summary {
+  readonly providers: readonly ProviderStatus[]
   readonly subagents?: SubagentStatus
 }
 
@@ -334,6 +340,18 @@ export const statusRpc = {
           subagents: subagentStatusSchema,
         },
         required: ["providers", "transitions"],
+        additionalProperties: false,
+      },
+    },
+    summary: {
+      input: emptyObjectSchema,
+      output: {
+        type: "object",
+        properties: {
+          providers: { type: "array", items: providerStatusSchema },
+          subagents: subagentStatusSchema,
+        },
+        required: ["providers"],
         additionalProperties: false,
       },
     },

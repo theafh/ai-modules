@@ -13,6 +13,7 @@ import {
   releaseStore,
   snapshotOf,
   subscribeStore,
+  summaryOf,
   type SchedulerConfig,
   type ProviderLimit,
   type Store,
@@ -173,7 +174,7 @@ export default Plugin.define({
       }
     }
 
-    // The dialog names the sessions holding a slot, which the store cannot: a
+    // The dialog names the sessions it renders, which the store cannot: a
     // title and a project directory live in the runtime, not in the limiter.
     const describeSessions = createSessionDescriber(
       async (sessionID) =>
@@ -183,6 +184,7 @@ export default Plugin.define({
 
     const registration = await ctx.rpc.register(statusRpc, {
       status: async () => describeSessions(snapshotOf(store)),
+      summary: async () => summaryOf(store),
       config: async () => configSnapshot(store, currentFileConfig(), options),
       save: async (input) => saveConfig(store, input as ConfigSnapshot),
     })

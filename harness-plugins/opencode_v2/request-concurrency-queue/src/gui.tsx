@@ -6,9 +6,11 @@ import {
   type ConfigSnapshot,
   type SaveResult,
   type StatusSnapshot,
+  type Summary,
   type TokenConfig,
 } from "./rpc.js"
 import {
+  providerRow,
   providerRows,
   subagentRow,
   subscribeStatus,
@@ -22,8 +24,8 @@ import {
 /** The text the bar and dialog show when the status fetch fails. */
 export const STATUS_UNAVAILABLE = "Status unavailable"
 
-/** The snapshot the bar shows before the first fetch resolves. */
-const EMPTY_SNAPSHOT: StatusSnapshot = { providers: [], transitions: [] }
+/** The summary the bar shows before the first fetch resolves. */
+const EMPTY_SUMMARY: Summary = { providers: [] }
 
 /** What the status body shows: the outage notice, or the last delivered state. */
 export interface StatusBodyState {
@@ -48,6 +50,63 @@ export function statusBodyState(snapshot: StatusSnapshot | null): StatusBodyStat
     transitions: transitionRows(snapshot),
     ...(subagents ? { subagents } : {}),
   }
+}
+
+/** What the compact bar shows: the outage notice, or the last delivered summary. */
+export interface BarState {
+  readonly unavailable: boolean
+  readonly rows: ProviderRow[]
+  /** The fan-out gate's line, when the gate is configured. */
+  readonly subagents?: SubagentRow
+}
+
+/**
+ * Decides the bar's state from the summary alone. The bar never renders the
+ * transition feed, so this builder has no `transitions` field to build.
+ */
+export function barStateFrom(summary: Summary | null): BarState {
+  if (summary === null) return { unavailable: true, rows: [] }
+  const subagents = subagentRow(summary.subagents)
+  return {
+    unavailable: false,
+    rows: summary.providers.map(providerRow),
+    ...(subagents ? { subagents } : {}),
+  }
+}
+
+/**
+ * Seeds the dialog's first frame from the bar's summary: the bar's counts with
+ * an empty feed, so opening the dialog never flashes the outage notice. A
+ * summary of `null` (the bar's own outage) returns `null` so the notice stays
+ * until the dialog's own fetch resolves.
+ */
+export function seedSnapshot(summary: Summary | null): StatusSnapshot | null {
+  if (summary === null) return null
+  return {
+    providers: summary.providers,
+    transitions: [],
+    ...(summary.subagents ? { subagents: summary.subagents } : {}),
+  }
+}
+
+/**
+ * Starts one surface's status subscription. The bar always polls and reads the
+ * compact summary; the dialog reads the full snapshot while it is open. `open`
+ * is a test seam for the dialog's closed case, which unmounting produces in the
+ * app; a surface that should not poll returns `null`.
+ */
+export function startSubscription<T = StatusSnapshot>(
+  surface: "bar" | "dialog",
+  open: boolean,
+  client: StatusClient,
+  onChange: (value: T | null) => void,
+): (() => void) | null {
+  if (surface === "dialog" && !open) return null
+  return subscribeStatus<T>(
+    () => client,
+    onChange,
+    surface === "bar" ? { method: "summary" } : { method: "status" },
+  )
 }
 
 /** Renders the status body from the last delivered snapshot. */
@@ -758,8 +817,8 @@ export function ConfigForm(props: { client: ConfigClient }) {
 }
 
 /** The compact bar the window-bottom slot shows, and the whole control that opens details. */
-export function StatusBarBody(props: { snapshot: StatusSnapshot | null; onOpen: () => void }) {
-  const state = () => statusBodyState(props.snapshot)
+export function StatusBarBody(props: { summary: Summary | null; onOpen: () => void }) {
+  const state = () => barStateFrom(props.summary)
   return (
     <Show when={state().unavailable || state().rows.length > 0}>
       <button
@@ -818,11 +877,21 @@ export function StatusBarBody(props: { snapshot: StatusSnapshot | null; onOpen: 
 
 /** The larger view the status bar opens, with the full table and the activity feed. */
 function StatusDialog(props: {
-  snapshot: Accessor<StatusSnapshot | null>
+  summary: Accessor<Summary | null>
   client: ConfigClient | null
+  statusClient: StatusClient | null
 }) {
   const ctx = usePlugin()
   const [tab, setTab] = createSignal<"queue" | "config">("queue")
+  const [snapshot, setSnapshot] = createSignal<StatusSnapshot | null>(seedSnapshot(props.summary()))
+
+  createEffect(() => {
+    const client = props.statusClient
+    if (!client) return
+    const unsubscribe = startSubscription("dialog", true, client, (next) => setSnapshot(next))
+    onCleanup(() => unsubscribe?.())
+  })
+
   return (
     <ctx.ui.Dialog title="Concurrency" size="x-large">
       <div class="request-concurrency-dialog">
@@ -847,7 +916,7 @@ function StatusDialog(props: {
           </button>
         </div>
         <Show when={tab() === "queue"}>
-          <StatusBody snapshot={props.snapshot()} />
+          <StatusBody snapshot={snapshot()} />
         </Show>
         <Show when={tab() === "config"}>
           <Show
@@ -863,40 +932,42 @@ function StatusDialog(props: {
 }
 
 /**
- * The window-bottom status bar. It reads the process-wide snapshot from the
+ * The window-bottom status bar. It reads the bar's compact summary from the
  * built-in server, so it shows the same state on Home as in a session, and
  * stays hidden until the first fetch settles so it never flashes empty rows.
  */
 export function StatusBar() {
   const ctx = usePlugin()
-  const [snapshot, setSnapshot] = createSignal<StatusSnapshot | null>(EMPTY_SNAPSHOT)
+  const [summary, setSummary] = createSignal<Summary | null>(EMPTY_SUMMARY)
   const [loaded, setLoaded] = createSignal(false)
   const [configClient, setConfigClient] = createSignal<ConfigClient | null>(null)
+  const [statusClient, setStatusClient] = createSignal<StatusClient | null>(null)
 
   createEffect(() => {
     // The status is process-wide, so the built-in server serves the same
-    // snapshot as any session.
+    // summary as any session.
     const servers = ctx.servers.list().map((id) => ctx.servers.get(id))
     const server = servers.find((candidate) => candidate?.builtin) ?? servers.find(Boolean)
     if (!server) return
     setConfigClient(server.client.rpc(statusRpc) as unknown as ConfigClient)
-    const unsubscribe = subscribeStatus(
-      () => server.client.rpc(statusRpc) as unknown as StatusClient,
-      (next) => {
-        setSnapshot(next)
-        setLoaded(true)
-      },
-    )
-    onCleanup(unsubscribe)
+    const client = server.client.rpc(statusRpc) as unknown as StatusClient
+    setStatusClient(client)
+    const unsubscribe = startSubscription("bar", true, client, (next) => {
+      setSummary(next)
+      setLoaded(true)
+    })
+    onCleanup(() => unsubscribe?.())
   })
 
   const open = () => {
-    ctx.dialogs.open(() => <StatusDialog snapshot={snapshot} client={configClient()} />)
+    ctx.dialogs.open(() => (
+      <StatusDialog summary={summary} client={configClient()} statusClient={statusClient()} />
+    ))
   }
 
   return (
     <Show when={loaded()}>
-      <StatusBarBody snapshot={snapshot()} onOpen={open} />
+      <StatusBarBody summary={summary()} onOpen={open} />
     </Show>
   )
 }
