@@ -2,8 +2,8 @@
 description: "Register agent-callable `macro_*` tools in the macro-loop plugin so an agent lists macros, reports a run's state, creates a macro, and drives or answers a run without the operator typing commands."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:59:45Z
-updated: 2026-12-01T15:26:26Z
-status: implemented
+updated: 2026-12-01T15:26:48Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -20,7 +20,7 @@ Each tool returns the same text the `/macro` command and the CLI produce for the
 
 ## Context
 
-This task builds on [the operator command surface](archive/macro-loop_opencode-command-surface.md), which is
+This task builds on [the operator command surface](macro-loop_opencode-command-surface.md), which is
 this task's build prerequisite and ships first: it adds the shared `src/command.ts` and `src/macros.ts`
 operations modules and the one-identifier resolution rule (a macro name resolves to
 `<repo>/.opencode/macros/<name>.macro`, then `~/.config/opencode/macros/<name>.macro`, then the
