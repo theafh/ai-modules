@@ -197,6 +197,19 @@ describe("macro tools happy paths", () => {
     expect(calls.run[0]).toMatchObject({ agent: "build", originSessionID: "sess-tool" })
   })
 
+  test("macro_show and macro_run resolve a macro path containing a space", async () => {
+    const f = fixture()
+    const path = writeMacro(join(f.repo, "with space"), "alpha")
+    const { service, calls } = fakeService()
+    const tool = tools(service, f)
+
+    expect(await tool("macro_show").execute({ macro: path })).toBe(MACRO)
+
+    const text = await tool("macro_run").execute({ macro: path, agent: "build" }, "sess-tool")
+    expect(text).toBe(`run-abc\ncheck with macro status run-abc --repo ${f.repo}`)
+    expect(calls.run[0]).toMatchObject({ spec: path, agent: "build", originSessionID: "sess-tool" })
+  })
+
   test("macro_status renders the shared snapshot text for a named run and the latest", async () => {
     const f = fixture()
     const { service } = fakeService()

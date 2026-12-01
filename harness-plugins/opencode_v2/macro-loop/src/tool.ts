@@ -1,10 +1,14 @@
 /**
- * The agent-callable `macro_*` tools. Each one is a thin wrapper that turns its
- * typed input into the same `/macro` invocation the command parses, so a tool
- * and the command return one text and no tool formats its own output.
+ * The agent-callable `macro_*` tools. The `create`, `answer`, `show`, and `run`
+ * verbs call the same handlers the `/macro` command calls — `createMacro`,
+ * `service.answer`, `resolveMacro`/`readMacro`, and `service.run` — so a macro
+ * path containing whitespace survives, and every other tool delegates to
+ * `/macro` through `executeCommand`, so a tool and the command return one text
+ * and no tool formats its own output.
  */
 
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
+import { createMacro, readMacro, resolveMacro } from "./macros.js"
 import type { MacroService } from "./service.js"
 
 export interface MacroToolContext {
@@ -75,7 +79,10 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       input: object({ macro: string }, ["macro"]),
       execute: (input) => {
         const macro = text(input, "macro")
-        return viaCommand(ctx, macro === undefined ? "show" : `show ${macro}`)
+        if (macro === undefined) return Promise.resolve("macro show: a macro name or path is required")
+        const found = resolveMacro(macro, ctx.roots, ctx.baseDir)
+        if (!found.ok) return Promise.resolve(`macro show: ${found.error}`)
+        return Promise.resolve(readMacro(found.macro.path))
       },
     },
     {
@@ -93,9 +100,16 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       execute: (input) => {
         const name = text(input, "name")
         if (name === undefined) return Promise.resolve("macro new: a macro name is required")
-        const from = text(input, "from")
-        const flags = [from === undefined ? "" : ` --from ${from}`, input.scope === "project" ? " --local" : ""]
-        return viaCommand(ctx, `new ${name}${flags.join("")}`)
+        const created = createMacro({
+          name,
+          from: text(input, "from"),
+          local: input.scope === "project",
+          roots: ctx.roots,
+          baseDir: ctx.baseDir,
+          repoIsGit: ctx.repoIsGit,
+        })
+        if (!created.ok) return Promise.resolve(`macro new: ${created.error}`)
+        return Promise.resolve(`created ${created.path}`)
       },
     },
     {
@@ -107,7 +121,17 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         const agent = text(input, "agent")
         if (macro === undefined) return Promise.resolve("macro run: a macro name or path is required")
         if (agent === undefined) return Promise.resolve("macro run: --agent NAME is required")
-        return viaCommand(ctx, `run ${macro} --agent ${agent}`, sessionID)
+        const found = resolveMacro(macro, ctx.roots, ctx.baseDir)
+        if (!found.ok) return Promise.resolve(`macro run: ${found.error}`)
+        return ctx.service
+          .run({
+            spec: found.macro.path,
+            agent,
+            repo: ctx.repo,
+            originSessionID: sessionID ?? "tool",
+          })
+          .then(({ runId }) => `${runId}\ncheck with macro status ${runId} --repo ${ctx.repo}`)
+          .catch((error) => `macro run: ${error instanceof Error ? error.message : String(error)}`)
       },
     },
     {
@@ -157,7 +181,15 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         if (run === undefined || step === undefined || answer === undefined) {
           return Promise.resolve('macro answer: usage is `macro answer <run> <step> TEXT`')
         }
-        return viaCommand(ctx, `answer ${run} ${step} ${answer}`)
+        const result = ctx.service.answer({
+          run,
+          step,
+          text: answer,
+          repo: ctx.repo,
+          by: ctx.by,
+        })
+        if (!result.ok) return Promise.resolve(result.error ?? "answer refused")
+        return Promise.resolve(`answered ${run}`)
       },
     },
   ]

@@ -6,7 +6,7 @@ work list by driving **one fresh agent session per step** with its whole state o
 disk, so a run survives a crash, a restart, a context-limit rejection, and a
 compaction without losing its place.
 
-The package ships four surfaces:
+The package ships these surfaces:
 
 - a server plugin that hosts the 30-second tick, the `macro` RPC surface, and the
   `/macro` slash command;
