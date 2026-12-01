@@ -71,6 +71,27 @@ macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N]
 ```
 
+### Tools
+
+The plugin also registers agent-callable tools, so a user can ask in prose and the
+agent answers by calling one. Each tool returns the same text the `/macro` command
+produces for the same operation; a failing tool returns its actionable message as
+content instead of throwing.
+
+| Tool | Input | Answers |
+| --- | --- | --- |
+| `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
+| `macro_show` | `{ macro }` | Print a macro's source. |
+| `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
+| `macro_run` | `{ macro, agent }` | Start a run and return its id. |
+| `macro_status` | `{ run? }` | Report one run's snapshot, or the latest. |
+| `macro_runs` | `{}` | List runs with status and next step. |
+| `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
+| `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
+| `macro_answer` | `{ run, step, text }` | Answer a parked question. |
+
+Updating a macro stays the agent's own file edit, guided by `macro_show`.
+
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user
 store, the shipped `specs/`, or an explicit path outside a store runs anywhere.

@@ -2,9 +2,11 @@
 description: "Register agent-callable `macro_*` tools in the macro-loop plugin so an agent lists macros, reports a run's state, creates a macro, and drives or answers a run without the operator typing commands."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:59:45Z
-updated: 2026-12-01T10:55:12Z
-status: ready
+updated: 2026-12-01T15:26:26Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop OpenCode tool surface

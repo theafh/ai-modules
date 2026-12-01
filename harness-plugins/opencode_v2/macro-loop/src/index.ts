@@ -12,6 +12,7 @@ import { Plugin } from "@opencode/plugin"
 import { executeCommand } from "./command.js"
 import type { RuntimeDeps } from "./deps.js"
 import { defaultMacroRoots } from "./macros.js"
+import { macroTools } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { createService } from "./service.js"
 import { readState, runRootOf } from "./state.js"
@@ -116,6 +117,7 @@ export default Plugin.define({
     }
 
     const service = createService(deps, repo)
+    const rootsFor = (directory: string) => (deps.macroRoots ?? defaultMacroRoots)(directory)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
 
     const listed = await ctx.command.list()
@@ -134,7 +136,7 @@ export default Plugin.define({
               sessionID: String(invocation.sessionID),
               delivery: invocation.delivery,
               service,
-              roots: (deps.macroRoots ?? defaultMacroRoots)(commandRepo.repo),
+              roots: rootsFor(commandRepo.repo),
               baseDir: repo,
               repo: commandRepo.repo,
               repoIsGit: commandRepo.isGit,
@@ -158,6 +160,27 @@ export default Plugin.define({
       })
     }
 
+    const toolRegistration = await ctx.tool.transform((editor) => {
+      const tools = macroTools({
+        service,
+        roots: rootsFor(commandRepo.repo),
+        baseDir: repo,
+        repo: commandRepo.repo,
+        repoIsGit: commandRepo.isGit,
+        by: operatorName(),
+      })
+      for (const tool of tools) {
+        editor.add({
+          name: tool.name,
+          description: tool.description,
+          input: tool.input,
+          execute: async (input: unknown) => ({
+            content: await tool.execute(input as Record<string, unknown>),
+          }),
+        })
+      }
+    })
+
     const runTick = createTicker(() => tickableRuns(repo, service), deps)
 
     const timer = setInterval(() => {
@@ -167,6 +190,7 @@ export default Plugin.define({
 
     return async () => {
       clearInterval(timer)
+      await toolRegistration.dispose()
       await commandRegistration?.dispose()
       await registration.dispose()
     }

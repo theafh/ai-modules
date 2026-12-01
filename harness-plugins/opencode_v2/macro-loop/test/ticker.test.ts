@@ -184,6 +184,9 @@ describe("plugin setup and cleanup", () => {
         list: async () => ({ location: {}, data: [] }),
         transform: async () => ({ dispose: async () => {} }),
       },
+      tool: {
+        transform: async () => ({ dispose: async () => {} }),
+      },
       rpc: {
         register: async () => {
           registrations += 1
@@ -224,7 +227,9 @@ describe("macro command registration", () => {
   function fakeContext(repo: string, existing: string[] = []) {
     const state = {
       commands: [] as Array<{ name: string; execute: (input: unknown) => Promise<void> }>,
+      tools: [] as Array<{ name: string }>,
       disposals: 0,
+      toolDisposals: 0,
       synthetic: [] as Array<{ sessionID: string; text: string; resume?: boolean }>,
       prompt: [] as Array<{ sessionID: string; text: string; delivery?: string }>,
     }
@@ -253,6 +258,16 @@ describe("macro command registration", () => {
           }
         },
       },
+      tool: {
+        transform: async (callback: (editor: { add: (def: never) => void }) => void) => {
+          callback({ add: (def) => state.tools.push(def as never) })
+          return {
+            dispose: async () => {
+              state.toolDisposals += 1
+            },
+          }
+        },
+      },
       rpc: { register: async () => ({ dispose: async () => {} }) },
     }
     return { ctx, state }
@@ -264,15 +279,31 @@ describe("macro command registration", () => {
     const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
     const { ctx, state } = fakeContext(repo)
 
+    const expectedTools = [
+      "macro_specs",
+      "macro_show",
+      "macro_create",
+      "macro_run",
+      "macro_status",
+      "macro_runs",
+      "macro_logs",
+      "macro_stop",
+      "macro_answer",
+    ]
+
     const cleanup = await plugin.setup(ctx as never)
     expect(state.commands.map((command) => command.name)).toEqual(["macro"])
+    expect(state.tools.map((tool) => tool.name)).toEqual(expectedTools)
     if (typeof cleanup === "function") await cleanup()
     expect(state.disposals).toBe(1)
+    expect(state.toolDisposals).toBe(1)
 
     const cleanupAgain = await plugin.setup(ctx as never)
     expect(state.commands).toHaveLength(2)
+    expect(state.tools).toHaveLength(expectedTools.length * 2)
     if (typeof cleanupAgain === "function") await cleanupAgain()
     expect(state.disposals).toBe(2)
+    expect(state.toolDisposals).toBe(2)
 
     setSpy.mockRestore()
     clearSpy.mockRestore()
