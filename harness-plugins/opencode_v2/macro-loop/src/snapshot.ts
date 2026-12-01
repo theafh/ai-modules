@@ -111,3 +111,42 @@ export function resolveRun(root: string, query: string, now: number): RunResolut
     candidates: matches.map((run) => run.id),
   }
 }
+
+/** Render one snapshot as the text both the CLI and the command print. */
+export function formatSnapshot(snapshot: RunSnapshot): string {
+  const budget = (label: string, used: number, total: number | null) =>
+    `${label} ${used}/${total === null ? "unbounded" : total}`
+  const lines = [
+    `run ${snapshot.id} status ${snapshot.status}${
+      snapshot.stopReason ? ` (${snapshot.stopReason})` : ""
+    }`,
+    `cursor ${snapshot.cursor}/${snapshot.totalSteps}`,
+    `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
+      "tokens",
+      snapshot.tokens.used,
+      snapshot.tokens.total,
+    )} ${budget(
+      "consecutive_errors",
+      snapshot.consecutiveErrors.used,
+      snapshot.consecutiveErrors.total,
+    )}`,
+  ]
+  if (snapshot.currentStep) {
+    lines.push(
+      `current ${snapshot.currentStep.id} ${snapshot.currentStep.verb} attempts ${snapshot.currentStep.attempts}`,
+    )
+  }
+  for (const question of snapshot.openQuestions) lines.push(`question ${question}`)
+  return lines.join("\n")
+}
+
+/** Render a run list as one line per run, or `no runs` for an empty list. */
+export function formatRunList(runs: readonly RunSnapshot[]): string {
+  if (runs.length === 0) return "no runs"
+  return runs
+    .map((run) => {
+      const next = run.currentStep ? `${run.currentStep.verb} ${run.currentStep.id}` : "none"
+      return `${run.id} ${run.status} ${next}`
+    })
+    .join("\n")
+}

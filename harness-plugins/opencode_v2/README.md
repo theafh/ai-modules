@@ -14,7 +14,7 @@ OpenCode loads it as a plugin directory.
 | Plugin | Purpose |
 | --- | --- |
 | [`charter-guardrail`](charter-guardrail/README.md) | Runs the shared `charter_guardrail.sh` from a permission hook, so a `CHARTER.md` mutation is denied with the same policy the other harnesses run. |
-| [`macro-loop`](macro-loop/README.md) | A durable, session-independent macro runner: one fresh agent session per step, state on disk, and a resumable tick, driven by a `macro` CLI and RPC surface. |
+| [`macro-loop`](macro-loop/README.md) | A durable, session-independent macro runner: one fresh agent session per step, state on disk, and a resumable tick, driven by a `macro` CLI, a `/macro` command, and an RPC surface. |
 | [`request-concurrency-queue`](request-concurrency-queue/README.md) | A process-wide admission scheduler for model requests, so OpenCode stays inside a provider's concurrency and new-token allowance. |
 | [`slash-skill-autocomplete`](slash-skill-autocomplete/README.md) | Registers every skill as a `/name` command on the server, restoring slash autocomplete for skills. |
 

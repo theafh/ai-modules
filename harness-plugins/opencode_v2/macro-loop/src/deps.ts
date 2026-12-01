@@ -5,6 +5,8 @@
  * real timer, or the real clock.
  */
 
+import type { MacroRoots } from "./macros.js"
+
 /** The time source the tick reads. */
 export interface Clock {
   now(): number
@@ -25,4 +27,6 @@ export interface RuntimeDeps {
   runRoot(repo: string): string
   /** Whether the run's child agent exists; the plugin checks before dispatch. */
   agentExists?(name: string): Promise<boolean>
+  /** The user, repo, and shipped macro store roots for a repository. */
+  macroRoots?(repo: string): MacroRoots
 }

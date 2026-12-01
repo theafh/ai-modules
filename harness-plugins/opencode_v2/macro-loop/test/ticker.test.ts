@@ -180,6 +180,13 @@ describe("plugin setup and cleanup", () => {
         interrupt: async () => {},
       },
       agent: { get: async () => ({ data: { id: "build" } }) },
+      command: {
+        list: async () => ({ location: {}, data: [] }),
+        transform: async () => ({ dispose: async () => {} }),
+      },
+      tool: {
+        transform: async () => ({ dispose: async () => {} }),
+      },
       rpc: {
         register: async () => {
           registrations += 1
@@ -213,5 +220,149 @@ describe("plugin setup and cleanup", () => {
     writeJsonAtomic(`${runDir}/state.json`, { broken: true })
     const ticker = createTicker(() => [runDir, runDir], deps)
     expect(await ticker()).toBe(true)
+  })
+})
+
+describe("macro command registration", () => {
+  function fakeContext(repo: string, existing: string[] = []) {
+    const state = {
+      commands: [] as Array<{ name: string; execute: (input: unknown) => Promise<void> }>,
+      tools: [] as Array<{ name: string }>,
+      disposals: 0,
+      toolDisposals: 0,
+      synthetic: [] as Array<{ sessionID: string; text: string; resume?: boolean }>,
+      prompt: [] as Array<{ sessionID: string; text: string; delivery?: string }>,
+    }
+    const ctx = {
+      location: { directory: repo },
+      session: {
+        create: async () => ({ id: "session-1" }),
+        prompt: async (input: { sessionID: string; text: string; delivery?: string }) => {
+          state.prompt.push(input)
+        },
+        interrupt: async () => {},
+        synthetic: async (input: { sessionID: string; text: string; resume?: boolean }) => {
+          state.synthetic.push(input)
+          return { data: {} }
+        },
+      },
+      agent: { get: async () => ({ data: { id: "build" } }) },
+      command: {
+        list: async () => ({ location: {}, data: existing.map((name) => ({ name })) }),
+        transform: async (callback: (editor: { add: (def: never) => void }) => void) => {
+          callback({ add: (def) => state.commands.push(def as never) })
+          return {
+            dispose: async () => {
+              state.disposals += 1
+            },
+          }
+        },
+      },
+      tool: {
+        transform: async (callback: (editor: { add: (def: never) => void }) => void) => {
+          callback({ add: (def) => state.tools.push(def as never) })
+          return {
+            dispose: async () => {
+              state.toolDisposals += 1
+            },
+          }
+        },
+      },
+      rpc: { register: async () => ({ dispose: async () => {} }) },
+    }
+    return { ctx, state }
+  }
+
+  test("the command is registered once, disposed, and registered again", async () => {
+    const repo = tempRepo()
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+    const { ctx, state } = fakeContext(repo)
+
+    const expectedTools = [
+      "macro_specs",
+      "macro_show",
+      "macro_create",
+      "macro_run",
+      "macro_status",
+      "macro_runs",
+      "macro_logs",
+      "macro_stop",
+      "macro_answer",
+    ]
+
+    const cleanup = await plugin.setup(ctx as never)
+    expect(state.commands.map((command) => command.name)).toEqual(["macro"])
+    expect(state.tools.map((tool) => tool.name)).toEqual(expectedTools)
+    if (typeof cleanup === "function") await cleanup()
+    expect(state.disposals).toBe(1)
+    expect(state.toolDisposals).toBe(1)
+
+    const cleanupAgain = await plugin.setup(ctx as never)
+    expect(state.commands).toHaveLength(2)
+    expect(state.tools).toHaveLength(expectedTools.length * 2)
+    if (typeof cleanupAgain === "function") await cleanupAgain()
+    expect(state.disposals).toBe(2)
+    expect(state.toolDisposals).toBe(2)
+
+    setSpy.mockRestore()
+    clearSpy.mockRestore()
+  })
+
+  test("an existing macro command skips registration with one warning", async () => {
+    const repo = tempRepo()
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {})
+    const { ctx, state } = fakeContext(repo, ["macro"])
+
+    const cleanup = await plugin.setup(ctx as never)
+    expect(state.commands).toHaveLength(0)
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    if (typeof cleanup === "function") await cleanup()
+
+    warnSpy.mockRestore()
+    setSpy.mockRestore()
+    clearSpy.mockRestore()
+  })
+
+  test("a deterministic verb reaches session.synthetic and update reaches session.prompt", async () => {
+    const repo = tempRepo()
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+    const { ctx, state } = fakeContext(repo)
+
+    const cleanup = await plugin.setup(ctx as never)
+    const command = state.commands[0]
+
+    // Write the macro into the temporary repo store first, so the resolve below
+    // finds it in the repo tier and never reads the developer's home directory.
+    const { mkdirSync, writeFileSync } = await import("node:fs")
+    const macros = join(repo, ".opencode", "macros")
+    mkdirSync(macros, { recursive: true })
+    writeFileSync(join(macros, "local-one.macro"), "macro local-one\nstep implement tasks/alpha.md\n")
+
+    await command.execute({ sessionID: "sess-1", prompt: { text: "validate local-one" }, delivery: "steer" })
+    expect(state.synthetic).toHaveLength(1)
+    expect(state.synthetic[0]).toMatchObject({ sessionID: "sess-1", text: "valid", resume: false })
+    expect(state.prompt).toHaveLength(0)
+
+    await command.execute({
+      sessionID: "sess-2",
+      prompt: { text: "update local-one tighten the budget" },
+      delivery: "queue",
+    })
+    expect(state.prompt).toHaveLength(1)
+    expect(state.prompt[0]).toMatchObject({
+      sessionID: "sess-2",
+      delivery: "queue",
+    })
+    expect(state.prompt[0].text).toContain(join(macros, "local-one.macro"))
+    expect(state.prompt[0].text).toContain("tighten the budget")
+    expect(state.synthetic).toHaveLength(1)
+
+    if (typeof cleanup === "function") await cleanup()
+    setSpy.mockRestore()
+    clearSpy.mockRestore()
   })
 })
