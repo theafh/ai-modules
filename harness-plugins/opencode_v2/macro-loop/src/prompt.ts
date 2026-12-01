@@ -44,7 +44,11 @@ A return whose "session" is not your own session id is ignored.`
  * The summary token a repeat predicate reads from this step's return, or null
  * when the step is not the audit or review the predicate selects.
  */
-function predicateSummaryHint(instance: StepInstance): string | null {
+function predicateSummaryHint(
+  instance: StepInstance,
+  state: RunState,
+  roundEndIndex: number,
+): string | null {
   const repeat = instance.repeat
   if (!repeat) return null
   if (repeat.until === "audit_stamped" && instance.verb === "audit") {
@@ -57,8 +61,12 @@ function predicateSummaryHint(instance: StepInstance): string | null {
     return 'Repeat rule: the predicate reads this review\'s one-line summary, so a passing summary must begin with "clean".'
   }
   if (repeat.until.startsWith("status_is(")) {
+    // The predicate reads the round's last step return, so only that step is
+    // told to carry the token; every other step keeps its own verb rule.
+    const decider = state.instances[roundEndIndex]
+    if (decider?.id !== instance.id) return null
     const wanted = repeat.until.slice("status_is(".length, -1)
-    return `Repeat rule: the predicate reads this step\'s one-line summary, so a passing summary must be exactly "${wanted}".`
+    return `Repeat rule: the predicate reads this round\'s last step summary, so a passing summary must be exactly "${wanted}".`
   }
   return null
 }
@@ -106,7 +114,7 @@ export function renderPrompt(input: {
       lines.push("Push rule: run `git push` directly; no skill is involved.")
     }
     lines.push(`Budget: ${JSON.stringify(state.budget)}`)
-    const summaryHint = predicateSummaryHint(instance)
+    const summaryHint = predicateSummaryHint(instance, state, instance.roundEndIndex)
     if (summaryHint !== null) {
       lines.push(summaryHint)
     } else if (instance.repeat !== null) {

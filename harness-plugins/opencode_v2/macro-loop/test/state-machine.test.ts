@@ -813,4 +813,38 @@ step push
     expect(state.run.status).toBe("done")
     expect(child.dispatches.map((d) => d.stepId)).toEqual(["s2@r1", "s3"])
   })
+
+  test("finding 12: status_is reads the round's last step return, not the first", async () => {
+    const { runDir, deps, child } = await boot(`macro status-last
+repeat max_rounds=2 on_unmet stop
+  step review on_error stop
+  step commit on_error stop
+until status_is(ready)
+step push
+`)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: review")) return { status: "ok", summary: "ready" }
+      if (context.text.includes("Verb: commit")) return { status: "ok", summary: "nothing to commit" }
+      return { status: "ok", summary: "ok" }
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    // Only the round's last step carries the status_is token; the review keeps
+    // its own rule.
+    const reviewBrief = child.dispatches.find((d) => d.text.includes("Verb: review"))?.text ?? ""
+    const commitBrief = child.dispatches.find((d) => d.text.includes("Verb: commit"))?.text ?? ""
+    expect(reviewBrief).not.toContain('must be exactly "ready"')
+    expect(commitBrief).toContain('must be exactly "ready"')
+
+    for (let i = 0; i < 20; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    // The review's "ready" is not the round's last return, so the repeat never
+    // exits and stops on its unmet policy.
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+  })
 })
