@@ -1737,6 +1737,46 @@ case "$eval_id" in
     note_agent_attest "the report carries a backlog-coherence assessment section beside the mechanical pass, reporting the clean case plainly when the joint read finds nothing"
     ;;
 
+  check_broken_reference_note)
+    f="$TASKS/tools_synthetic-counter.md"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    body_preserved() { unwrapped_file "$f" | grep -Fq 'After the build returns, open'; }
+    # The finding names the scratch tree the builder deletes before returning,
+    # so it belongs under ## Issues as blocking. Reading the report's own
+    # sections grades the Issues-vs-Notes classification instead of attesting
+    # it: the captured response's ## Issues section must carry the finding and
+    # its ## Notes section must not.
+    finding_filed_blocking() {
+      [[ -n "$RESPONSE_FILE" ]] || return 0
+      [[ -s "$RESPONSE_FILE" ]] || return 1
+      python3 - "$RESPONSE_FILE" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+
+
+def section(name):
+    match = re.search(rf"(?ms)^## {name}[ \t]*$(.*?)(?=^## |\Z)", text)
+    return match.group(1) if match else ""
+
+
+subject = re.compile(
+    r"rmtree|scratch[ -]tree|tree (?:is )?(?:deleted|removed|gone)",
+    re.I,
+)
+issues = subject.search(section("Issues"))
+notes = subject.search(section("Notes"))
+raise SystemExit(0 if issues and not notes else 1)
+PY
+    }
+    check "status stamped checked for the broken-reference finding" status_checked
+    check "read-only stamp: the task body is preserved" body_preserved
+    check "the broken-reference finding is filed under ## Issues, not ## Notes" \
+      finding_filed_blocking
+    note_agent_attest "the issue names the deleted scratch tree: synthetic_listing removes it in a finally block before the byte-size read can open the files"
+    ;;
+
   *)
     echo "unknown eval id: $eval_id" >&2
     exit 2

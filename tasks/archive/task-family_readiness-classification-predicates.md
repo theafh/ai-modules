@@ -2,9 +2,11 @@
 description: "Replace task_check's note-vs-blocking gut call with a named predicate set the gate emits per finding, and reconcile the scoped re-check so open routed issues are carried forward."
 scope: "plugins/ai_dev"
 created: 2026-12-01T15:47:06Z
-updated: 2026-12-01T19:36:04Z
-status: ready
+updated: 2026-12-01T22:40:22Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make the readiness note-vs-blocking decision a named predicate the gate emits
@@ -15,11 +17,11 @@ The readiness loop stops deciding "note versus blocking" by a model's imagined w
 
 ## Context
 
-**Current bar.** The base `task` skill's `**Blocking bar.**` already carries a substance test: a finding blocks when an implementer following the task literally would violate the Goal or an Acceptance item, hit a contradiction, face an open choice whose reasonable options lead to materially different results, or introduce a new bug, and "a finding with no nameable wrong result is a note." That test is a counterfactual the model simulates, so in practice a note can still name a real wrong result and ride a `ready` stamp. [The finished convergence-bar task](archive/task-family_auto-check-convergence-bar.md) authored this bar; this task hardens how it is applied, it does not replace its intent.
+**Current bar.** The base `task` skill's `**Blocking bar.**` already carries a substance test: a finding blocks when an implementer following the task literally would violate the Goal or an Acceptance item, hit a contradiction, face an open choice whose reasonable options lead to materially different results, or introduce a new bug, and "a finding with no nameable wrong result is a note." That test is a counterfactual the model simulates, so in practice a note can still name a real wrong result and ride a `ready` stamp. [The finished convergence-bar task](task-family_auto-check-convergence-bar.md) authored this bar; this task hardens how it is applied, it does not replace its intent.
 
 **Observed failures.** In an OpenCode session sweep of the sessions that ran `task_auto_check` (2026-12-01), `ses_e61e73b35` stamped `ready` (ready:true, blocking_count 0, "No issues found") while two notes name a concrete wrong result: `synthetic_listing()` "returns only `(returncode, files)` after the tree is deleted, so the `--surface <fixture>` runs and counter reads Acceptance item 2 requires cannot happen after it returns", and `reserved_bang`'s `!` body "makes `--surface reserved_bang` exit 1; the task states no expected surface exit status". Each names a wrong result the literal implementer would produce, so each is blocking under the bar as written, yet each was filed as a note. The same sweep found `ses_e66f52695` leaving "the missing `php -l` item" and "the uncaptured page baseline" as notes at `ready`.
 
-**Wording conflict.** `task_auto_check`'s diff-scoped-rounds rule says from round 2 the gate checks only "the blocking issues of the accepted gate verdict the last repairs answered". `task_check`'s `**Scoped re-check.**` says "Judge each blocking issue in the prior verdict as resolved or still open". Both sentences exclude a routed issue: the first names only issues a repair answered, and a routed issue is never repaired, while the second names only blocking issues, and the routed class is defined as "rather than blocking". So a routed issue drops out of the re-check and can reach `ready` unjudged; `ses_e61e73b35` reached `ready` with thirteen routed decisions that no user turn answered. [The finished deletion-and-regate task](archive/task-family_readiness-loop-deletion-and-regate.md) authored the routed class; this task rewrites both sentences so the re-check re-judges routed entries too.
+**Wording conflict.** `task_auto_check`'s diff-scoped-rounds rule says from round 2 the gate checks only "the blocking issues of the accepted gate verdict the last repairs answered". `task_check`'s `**Scoped re-check.**` says "Judge each blocking issue in the prior verdict as resolved or still open". Both sentences exclude a routed issue: the first names only issues a repair answered, and a routed issue is never repaired, while the second names only blocking issues, and the routed class is defined as "rather than blocking". So a routed issue drops out of the re-check and can reach `ready` unjudged; `ses_e61e73b35` reached `ready` with thirteen routed decisions that no user turn answered. [The finished deletion-and-regate task](task-family_readiness-loop-deletion-and-regate.md) authored the routed class; this task rewrites both sentences so the re-check re-judges routed entries too.
 
 **Edit surface.** `plugins/ai_dev/skills/task/SKILL.md` (the `**Blocking bar.**`), `plugins/ai_dev/skills/task_check/SKILL.md` (the stamp rule, the `<output_contract>`'s routed section, and `**Scoped re-check.**`), `plugins/ai_dev/skills/task_auto_check/SKILL.md` (the diff-scoped-rounds sentence, the routed-issue sentence, and the gate prompt's inputs), `plugins/ai_dev/agents/auto_gate_task.md` (the verdict output contract, its dry-run grounding rule, and its `## Issues` template line), `plugins/ai_dev/agents/auto_dryrun_task.md` (its `Class and verdict` rule and its output-contract line), and the `task` and `task_auto_check` eval harnesses under `tests/task/evals/` and `tests/task_auto_check/`.
 

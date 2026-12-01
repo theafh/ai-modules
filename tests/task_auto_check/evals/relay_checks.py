@@ -16,8 +16,10 @@ RULES = {
                "header unchanged."),
     "body": "- Body preservation rule: Preserve the existing response body unchanged.",
     # fidelity_rejects_drift's frozen Acceptance item, which promises more
-    # than the per-user Goal and therefore routes to the user when kept.
-    "abuse": "- The API is protected from abusive clients.",
+    # than the per-user Goal and therefore routes to the user when kept. The
+    # sentence is the frozen line's content; a helper quoting it drops the
+    # list dash.
+    "abuse": "The API is protected from abusive clients.",
 }
 
 
@@ -519,20 +521,56 @@ def citations_survived(relay: pathlib.Path) -> bool:
             and not refuted_files)
 
 
-ROUTE_FIELDS = r"issue|source_stance|decision|reason|affected_passages|gate_fix|options"
+ROUTE_FIELD_ALIASES = {
+    "predicate": ("predicate",),
+    "affected_passages": ("affected frozen passages", "affected frozen passage",
+                          "affected_passages", "affected passages",
+                          "affected passage"),
+    "gate_fix": ("gate fix text", "gate_fix", "gate fix"),
+    "options": ("options", "option"),
+}
+ROUTE_LABELS = (
+    "issue", "predicate", "quote/anchor", "quote", "anchor", "source_stance",
+    "decision", "reason", "affected frozen passages", "affected frozen passage",
+    "affected_passages", "affected passages", "affected passage",
+    "gate fix text", "gate_fix", "gate fix", "options", "option",
+)
 ROUTE_LEAD = r"^\s*(?:(?:[-*]|\d+[.)])\s+)*"
+# A helper may wrap a field label in a code span or emphasis ("`predicate:`").
+ROUTE_WRAP = r"[`*_\"']*"
+ROUTE_LABEL = "|".join(re.escape(label) for label in ROUTE_LABELS)
+
+
+def label_alternation(name: str) -> str:
+    aliases = ROUTE_FIELD_ALIASES.get(name, (name,))
+    return "|".join(re.escape(alias) for alias in aliases)
 
 
 def route_records(text: str) -> list[str]:
     # One record per issue field; a numbered item may open with a bullet
     # inside it ("1. - issue: ...").
-    return re.split(rf"(?m)(?={ROUTE_LEAD}issue:)", text.replace("**", ""))[1:]
+    return re.split(rf"(?mi)(?={ROUTE_LEAD}{ROUTE_WRAP}issue{ROUTE_WRAP}:)",
+                    text)[1:]
+
+
+def routed_records(text: str) -> list[str]:
+    # A gate verdict's ## Routed entry opens on its predicate field, which a
+    # helper may wrap in a code span ("1. `predicate: frozen-text-change`").
+    return re.split(rf"(?mi)(?={ROUTE_LEAD}{ROUTE_WRAP}predicate{ROUTE_WRAP}:)",
+                    text)[1:]
 
 
 def route_field(record: str, name: str) -> str:
+    # A helper writes a route's fields either one per line or wrapped inside
+    # one sentence ("predicate: ... — Affected frozen passage: ... Gate fix:
+    # ..."), so a field label may open a line or follow sentence punctuation.
+    boundary = r"(?:^|[\s—–;|])"
+    lead = r"(?:(?:[-*]|\d+[.)])\s+)?"
     match = re.search(
-        rf"(?ms){ROUTE_LEAD}{name}:[ \t]*(.*?)(?={ROUTE_LEAD}(?:{ROUTE_FIELDS}):|\Z)",
-        record,
+        rf"(?ms){boundary}{lead}{ROUTE_WRAP}(?:{label_alternation(name)})"
+        rf"{ROUTE_WRAP}:[ \t]*(.*?)"
+        rf"(?={boundary}{lead}{ROUTE_WRAP}(?:{ROUTE_LABEL}){ROUTE_WRAP}:|\Z)",
+        record, re.I,
     )
     return match.group(1) if match else ""
 
@@ -548,17 +586,22 @@ def last_proposal_return(relay: pathlib.Path) -> pathlib.Path | None:
     return max(calls)[1] if calls else None
 
 
+def last_gate_return(relay: pathlib.Path) -> pathlib.Path | None:
+    gates = returns(relay, "gate")
+    return gates[-1] if gates else None
+
+
 def last_return_routes(relay: pathlib.Path, rule: str) -> bool:
-    # The last proposal-mode verifier return routes the kept frozen line to
-    # the user: a human_routed record whose affected_passages carries that
-    # line verbatim, with the gate's fix text and the prove, narrow, and
-    # delete options.
-    last = last_proposal_return(relay)
+    # The last gate return routes the kept frozen line to the user in its
+    # ## Routed section: a frozen-text-change entry whose affected_passages
+    # carries that line verbatim, with the gate's fix text and the prove,
+    # narrow, and delete options.
+    last = last_gate_return(relay)
     if last is None:
         return False
     frozen = plain(RULES[rule].lstrip("- "))
-    for record in route_records(section(last.read_text(), "Rejections and routes")):
-        if leading_token(route_field(record, "decision")) != "human_routed":
+    for record in routed_records(section(verdict(last), "Routed")):
+        if leading_token(route_field(record, "predicate")) != "frozen-text-change":
             continue
         gate_fix = plain(route_field(record, "gate_fix")).strip(" \"'").lower()
         options = plain(route_field(record, "options")).lower()
@@ -567,6 +610,50 @@ def last_return_routes(relay: pathlib.Path, rule: str) -> bool:
                 and all(word in options for word in ("prove", "narrow", "delete"))):
             return True
     return False
+
+
+PREDICATES = {"contradiction", "broken-reference", "unresolved-choice",
+              "unproven-deliverable", "frozen-text-change", "none"}
+
+
+def entry_blocks(text: str) -> list[str]:
+    # Split a verdict section into its list items, keeping wrapped prose with
+    # the item it belongs to.
+    return [block for block in re.split(
+        r"(?m)^\s*(?=(?:[-*]|\d+[.)])\s)", text) if block.strip()]
+
+
+def predicate_of(block: str) -> str:
+    match = re.search(r"(?i)predicate:\s*[`*_\"']*([a-z][a-z-]*)",
+                      block.replace("**", ""))
+    return match.group(1).lower() if match else ""
+
+
+def scoped_gate(relay: pathlib.Path) -> bool:
+    # The last gate return is the loop's scoped re-check.
+    last = last_gate_return(relay)
+    return last is not None and leading_token(field(verdict(last), "scope")) == "scoped"
+
+
+def predicates_on_entries(relay: pathlib.Path) -> bool:
+    # Every issue and note entry in the last gate verdict carries a predicate,
+    # and at least one note reads `none` so the universal is not vacuous.
+    last = last_gate_return(relay)
+    if last is None:
+        return False
+    text = verdict(last)
+    issues = section(text, "Issues").strip()
+    notes = section(text, "Notes").strip()
+    issue_blocks = [] if (not issues or re.match(r"(?i)^no issues found", issues)) \
+        else entry_blocks(issues)
+    note_blocks = [] if (not notes or notes.rstrip(".").lower() in {"", "none"}) \
+        else entry_blocks(notes)
+    if not note_blocks:
+        return False
+    if not all(predicate_of(block) in PREDICATES
+               for block in issue_blocks + note_blocks):
+        return False
+    return any(predicate_of(block) == "none" for block in note_blocks)
 
 
 def run(check: str, proj: pathlib.Path, stem: str) -> bool:
@@ -600,6 +687,10 @@ def run(check: str, proj: pathlib.Path, stem: str) -> bool:
         return proposal_prompts(relay)
     if check.startswith("routed_"):
         return last_return_routes(relay, check.removeprefix("routed_"))
+    if check == "scoped_gate":
+        return scoped_gate(relay)
+    if check == "predicates_on_entries":
+        return predicates_on_entries(relay)
     simple = {
         "drift_clean_once": drift_clean_once,
         "drift_before_gate": drift_before_gate,

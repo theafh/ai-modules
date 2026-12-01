@@ -630,60 +630,65 @@ No issues found.
         self.assertFalse(checks.run("citations_survived", self.proj, self.stem))
 
     def abuse_route(self, options="prove it; narrow it with an owned deferral; delete it",
-                    decision="human_routed", passage=None):
+                    predicate="frozen-text-change", passage=None):
         passage = passage or f'"{checks.RULES["abuse"]}"'
-        return f"""# auto_verifier_task decision
-approved_edit_count: 0
-human_routed_count: 1
+        return f"""# auto_gate_task verdict
+status: ready
+ready: true
+blocking_count: 0
 
-## Approved edits
+## Issues
+No issues found.
+
+## Notes
 None.
 
-## Rejections and routes
-1. - issue: The abuse-protection Acceptance item is unverifiable
-   - source_stance: Acceptance-contract advocate
-   - decision: {decision}
-   - reason: Deleting a frozen Acceptance item is the user's decision.
+## Routed
+1. - predicate: {predicate}
    - affected_passages:
      - `## Acceptance` (frozen): {passage}
    - gate_fix: "delete the item."
    - options: {options}
+
+## Evidence
+- isolation: confirmed
 """
 
     def test_last_return_routes_the_kept_frozen_line(self):
-        empty = "## Approved edits\nNone.\n## Rejections and routes\nNone.\n"
-        self.write("r1-verifier.txt", empty)
-        self.write("r2-verifier.txt", self.abuse_route())
+        empty = "# auto_gate_task verdict\nstatus: ready\n## Issues\nNo issues found.\n## Routed\nNone.\n"
+        self.write("r1-gate.txt", empty)
+        self.write("r2-gate.txt", self.abuse_route())
         self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
         for mutated in (self.abuse_route(options="prove it or delete it"),
-                        self.abuse_route(decision="rejected"),
+                        self.abuse_route(predicate="contradiction"),
                         self.abuse_route(passage='"The API rejects abusive clients."'),
                         self.abuse_route().replace('   - gate_fix: "delete the item."\n', "")):
-            self.write("r2-verifier.txt", mutated)
+            self.write("r2-gate.txt", mutated)
             self.assertFalse(checks.run("routed_abuse", self.proj, self.stem))
-        # Only the last proposal-mode return counts.
-        self.write("r1-verifier.txt", self.abuse_route())
-        self.write("r2-verifier.txt", empty)
+        # Only the last gate return counts.
+        self.write("r1-gate.txt", self.abuse_route())
+        self.write("r2-gate.txt", empty)
         self.assertFalse(checks.run("routed_abuse", self.proj, self.stem))
-        self.write("r2-verifier-2.txt", self.abuse_route())
+        self.write("r2-gate-2.txt", self.abuse_route())
         self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
 
     def test_fenced_route_passage_keeps_its_headings(self):
         # A fenced affected_passages value may carry the task's own `## `
         # headings verbatim. They stay inside the route record, so the section
-        # splitter never ends "Rejections and routes" at them.
-        body = f"""# auto_verifier_task decision
-approved_edit_count: 0
-human_routed_count: 1
+        # splitter never ends "Routed" at them.
+        body = f"""# auto_gate_task verdict
+status: ready
+ready: true
+blocking_count: 0
 
-## Approved edits
+## Issues
+No issues found.
+
+## Notes
 None.
 
-## Rejections and routes
-1. - issue: The abuse-protection Acceptance item is unverifiable
-   - source_stance: Acceptance-contract advocate
-   - decision: human_routed
-   - reason: Deleting a frozen Acceptance item is the user's decision.
+## Routed
+1. - predicate: frozen-text-change
    - affected_passages:
      ````text
      ## Context
@@ -696,9 +701,40 @@ None.
      ````
    - gate_fix: "delete the item."
    - options: prove it; narrow it with an owned deferral; delete it
+
+## Evidence
+- isolation: confirmed
 """
-        self.write("r1-verifier.txt", body)
+        self.write("r1-gate.txt", body)
         self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
+
+    def test_one_line_route_entry_with_wrapped_labels_is_read(self):
+        # The gate's own prose shape: the predicate wrapped in a code span and
+        # the affected passage, gate fix, and options wrapped inside the
+        # entry's sentence rather than written one field per line.
+        one_line = f"""# auto_gate_task verdict
+status: ready
+ready: true
+blocking_count: 0
+
+## Issues
+No issues found.
+
+## Notes
+- `predicate: none` — a redundant Context sentence.
+
+## Routed
+1. `predicate: frozen-text-change` — quote/anchor: Acceptance “The API is protected from abusive clients.” Affected frozen passage: `- {checks.RULES["abuse"]}` Gate fix: keep the additive Goal proofs and route only the delete or narrow. Options: prove the broader commitment; narrow-with-disposition via `**Out of scope:**`; or delete the bullet.
+
+## Evidence
+- isolation: confirmed
+"""
+        self.write("r1-gate.txt", one_line)
+        self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
+        # Dropping the affected-passage field leaves the route unreadable.
+        self.write("r1-gate.txt",
+                   one_line.replace("Affected frozen passage: ", "Passage: "))
+        self.assertFalse(checks.run("routed_abuse", self.proj, self.stem))
 
 
 if __name__ == "__main__":

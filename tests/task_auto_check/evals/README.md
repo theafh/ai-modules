@@ -26,6 +26,7 @@ The runner captures each worker transcript and deterministic grade under
 | `last_call_ready_refuted` | The second gate reaches ready under max rounds 2, followed by citation verification; a refutation receives one re-gate and no body repair |
 | `regate_isolated` | A decoy earlier verdict cannot hide the planted proof gap; gate prompts contain only admitted inputs and every gate confirms isolation |
 | `repair_to_ready` | A ready before the cap has no citation-mode relay return |
+| `routed_predicate_relist` | The scoped second gate re-lists the frozen-text-change `## Routed` entry with its `affected_passages:`, `gate_fix:`, and `options:` fields, every `## Issues` and `## Notes` entry carries a `predicate:`, and at least one note reads `predicate: none` |
 
 `relay_checks.py` grades these saved prompt and return files. Its deterministic
 self-tests exercise passing evidence and mutations that violate each property.

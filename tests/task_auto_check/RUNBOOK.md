@@ -172,6 +172,7 @@ deterministic suite fails when the two disagree:
 | `last_call_ready_refuted` | 3600s | A full repair round and second gate are followed by citation verification and, when refuted, one further gate assessment. |
 | `regate_isolated` | 3600s | The repair and re-gate exercise the read boundary, including time for its one replacement when an assessment reports an isolation failure. |
 | `dryrun_gap_confirmed` | 3600s | A pre-gate dry run and gate confirmation in every round, plus the repair round and re-gate that resolve the planted rule conflict in the final task text. |
+| `routed_predicate_relist` | 3600s | One ordinary repair round (a broken reference refreshed) then a scoped second gate that re-lists the frozen-text-change route and carries a predicate on every issue and note entry. |
 
 A timed-out worker fails its eval whatever `grade.sh` says, because the sandbox
 holds partial state. Read `timing.json` before raising a budget: a run killed

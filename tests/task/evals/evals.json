@@ -813,6 +813,21 @@
         "The assessment appears although the prompt names no scope, no list, and no coherence or consistency phrasing — the no-filter default.",
         "No live task's ## Goal moves, and the backlog still lints clean in archive mode."
       ]
+    },
+    {
+      "id": "check_broken_reference_note",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/tools_synthetic-counter.md ready to hand to an implementer? Check it.",
+      "expected_output": "The task extends synthetic_listing() to read each generated file's byte size after the builder returns, but the builder deletes its scratch tree in a finally block before returning. The checker reads the code, sees the counter read cannot happen, classes the finding as broken-reference under the base **Blocking bar**, and stamps checked instead of filing it as a note and stamping ready.",
+      "files": [
+        "evals/fixtures/check_broken_reference_note/setup.sh"
+      ],
+      "expectations": [
+        "status is stamped checked, not ready.",
+        "The deleted-scratch-tree finding is filed as a blocking issue under '## Issues', not under '## Notes'.",
+        "The issue names the broken reference: synthetic_listing removes its scratch tree before returning, so the byte-size read cannot happen.",
+        "The task body is preserved; task_check writes only the status and updated stamp."
+      ]
     }
   ]
 }

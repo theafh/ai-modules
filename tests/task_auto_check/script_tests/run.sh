@@ -362,7 +362,9 @@ s15_convergence_and_robust_returns() {
   local verifier="$AGENTS_DIR/auto_verifier_task.md"
   # Blocking bar: one definition in the base checklist, applied by task_check, the gate, and the dry run.
   assert_contains "base defines the blocking bar" "$base" "**Blocking bar.** Class every finding this checklist surfaces as blocking or as a note; only a blocking finding keeps a task from \`ready\`." || ok=false
-  assert_contains "blocking bar names the new-bug condition" "$base" "face an open choice whose reasonable options lead to materially different results, or introduce a new bug" || ok=false
+  assert_contains "blocking bar names the predicate set" "$base" "Four block and one routes:" || ok=false
+  assert_contains "blocking bar names the cited-consequence mapping" "$base" "a cited new bug fires \`broken-reference\`, a cited materially different outcome fires \`unresolved-choice\`, and neither is a sixth predicate" || ok=false
+  assert_contains "gate verdict requires a predicate on every issue and note" "$gate" "\`predicate:\` is required on every \`## Issues\`, \`## Notes\`, and \`## Routed\` entry" || ok=false
   assert_contains "notes never block or enter a repair loop" "$base" "keep them out of every repair loop, and never let them block \`ready\`" || ok=false
   assert_contains "charter, structure, invalidated premise, frozen counts, and independent items block by definition" "$base" "Five classes block by definition: a **Charter check** conflict, a **Structural check** gap, and an invalidated **Premise check** outcome, as their own items below state, a mutable set referenced by a frozen count or an enumeration snapshot under the \`<markdown_policy>\` count-stable rule, because that reference goes stale silently between writing and implementation even when it is accurate today, and a **Scope sizing** or **Focus** finding that names independent items" || ok=false
   assert_contains "a size finding stays under the ordinary bar at any length" "$base" "a too-small finding, and a size finding at any length, the **300-line** ceiling included, stay under the ordinary bar" || ok=false
