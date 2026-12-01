@@ -16,6 +16,7 @@ const DETERMINISTIC = [
   "error-policy.test.ts",
   "inbox.test.ts",
   "run-scope.test.ts",
+  "command.test.ts",
 ]
 
 const FORBIDDEN = [

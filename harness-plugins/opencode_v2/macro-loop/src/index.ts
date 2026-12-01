@@ -5,10 +5,13 @@
  * or restarted run resumes from `state.json`.
  */
 
+import { execFileSync } from "node:child_process"
 import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin"
+import { executeCommand } from "./command.js"
 import type { RuntimeDeps } from "./deps.js"
+import { defaultMacroRoots } from "./macros.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { createService } from "./service.js"
 import { readState, runRootOf } from "./state.js"
@@ -16,6 +19,29 @@ import { createTicker } from "./ticker.js"
 
 /** The tick interval; the run's own budgets bound its work. */
 export const TICK_INTERVAL_MS = 30_000
+
+/** The git toplevel of a directory, falling back to the directory itself. */
+function repoOf(directory: string): { repo: string; isGit: boolean } {
+  try {
+    const top = execFileSync("git", ["-C", directory, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim()
+    if (top) return { repo: top, isGit: true }
+  } catch {
+    // Outside git the directory is its own repo tier.
+  }
+  return { repo: directory, isGit: false }
+}
+
+/** The operator name an answer records, matching the CLI. */
+function operatorName(): string {
+  try {
+    return execFileSync("id", ["-un"], { encoding: "utf8" }).trim() || "operator"
+  } catch {
+    return "operator"
+  }
+}
 
 /** Every run directory whose state says it should be ticked. */
 export function activeRuns(repo: string): string[] {
@@ -62,6 +88,7 @@ export default Plugin.define({
   id: "macro-loop",
   async setup(ctx) {
     const repo = ctx.location.directory
+    const commandRepo = repoOf(repo)
     const deps: RuntimeDeps = {
       clock: { now: () => Date.now() },
       spawner: {
@@ -77,6 +104,7 @@ export default Plugin.define({
         },
       },
       runRoot: (directory) => runRootOf(directory),
+      macroRoots: (directory) => defaultMacroRoots(directory),
       agentExists: async (name) => {
         try {
           const found = await ctx.agent.get({ agentID: name })
@@ -90,6 +118,46 @@ export default Plugin.define({
     const service = createService(deps, repo)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
 
+    const listed = await ctx.command.list()
+    const taken = (listed as { data?: ReadonlyArray<{ name?: string }> }).data ?? []
+    let commandRegistration: { dispose(): Promise<void> } | undefined
+    if (taken.some((command) => command.name === "macro")) {
+      console.warn("macro-loop: a 'macro' command already exists; skipping registration")
+    } else {
+      commandRegistration = await ctx.command.transform((editor) => {
+        editor.add({
+          name: "macro",
+          description: "Author, run, inspect, and control macro-loop macros",
+          execute: async (invocation) => {
+            const response = await executeCommand({
+              text: invocation.prompt?.text ?? "",
+              sessionID: String(invocation.sessionID),
+              delivery: invocation.delivery,
+              service,
+              roots: (deps.macroRoots ?? defaultMacroRoots)(commandRepo.repo),
+              baseDir: repo,
+              repo: commandRepo.repo,
+              repoIsGit: commandRepo.isGit,
+              by: operatorName(),
+            })
+            if (response.kind === "prompt") {
+              await ctx.session.prompt({
+                sessionID: invocation.sessionID,
+                text: response.text,
+                delivery: invocation.delivery,
+              })
+            } else {
+              await ctx.session.synthetic({
+                sessionID: invocation.sessionID,
+                text: response.text,
+                resume: false,
+              })
+            }
+          },
+        })
+      })
+    }
+
     const runTick = createTicker(() => tickableRuns(repo, service), deps)
 
     const timer = setInterval(() => {
@@ -99,6 +167,7 @@ export default Plugin.define({
 
     return async () => {
       clearInterval(timer)
+      await commandRegistration?.dispose()
       await registration.dispose()
     }
   },

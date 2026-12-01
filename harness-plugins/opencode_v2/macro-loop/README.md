@@ -6,10 +6,13 @@ work list by driving **one fresh agent session per step** with its whole state o
 disk, so a run survives a crash, a restart, a context-limit rejection, and a
 compaction without losing its place.
 
-The package ships three surfaces:
+The package ships four surfaces:
 
-- a server plugin that hosts the 30-second tick and the `macro` RPC surface;
+- a server plugin that hosts the 30-second tick, the `macro` RPC surface, and the
+  `/macro` slash command;
 - a `macro` CLI (`bin/macro.ts`) that starts and controls a run from any terminal;
+- a `/macro` command that authors, runs, inspects, and controls macros from inside an
+  OpenCode session, answering with the same text the CLI prints;
 - the macro language (`src/language/`) that parses a spec into the AST the runtime
   executes.
 
@@ -24,6 +27,38 @@ bun link
 ```
 
 ## Commands
+
+The `/macro` command mirrors the CLI for the run verbs and adds the authoring verbs.
+A macro is a name or a path: a name resolves `<repo>/.opencode/macros/<name>.macro`
+first, then `~/.config/opencode/macros/<name>.macro`, then the package's shipped
+`specs/<name>.macro`, so a repo macro shadows a user macro and both shadow a shipped
+one. A job-type macro lives once in the user store and runs anywhere; a macro that
+belongs to one repository lives in that repository's `.opencode/macros/` and is
+committed with it.
+
+```text
+/macro new <name> [--from <ref>] [--local]   scaffold a macro in the user store, or the repo store
+/macro show <ref>                             print the macro source
+/macro validate <ref>                         report parse errors, or "valid"
+/macro specs                                  list repo, user, and shipped macros with their origin
+/macro update <ref> <instruction>             ask the agent to edit that macro in this session
+
+/macro run <ref> --agent NAME [--repo DIR]
+/macro status [<run>] [--repo DIR]
+/macro list [--repo DIR]
+/macro resume <run> [--repo DIR]
+/macro pause <run> [--repo DIR]
+/macro stop <run> [--repo DIR]
+/macro answer <run> <step> TEXT [--repo DIR]
+/macro logs <run> [--repo DIR] [--tail N]
+```
+
+Run verbs answer inline with the CLI's text; `update` is the one authoring verb that
+hands the edit to the agent, because a slash command cannot edit text interactively.
+`new` refuses a name outside `^[a-z0-9][a-z0-9-]*$`, an existing file, and `--local`
+outside a repository; `update` refuses the read-only shipped tier.
+
+The CLI keeps its terminal surface:
 
 ```text
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run]

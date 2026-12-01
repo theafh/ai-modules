@@ -1,6 +1,6 @@
 {
   "name": "macro-loop",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A durable, session-independent macro runner for OpenCode 2: one fresh agent session per step, state on disk, and a resumable tick.",
   "type": "module",
   "license": "MIT",
