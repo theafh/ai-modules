@@ -2,7 +2,7 @@
 description: "macro-loop language: a small line-oriented macro DSL (selectors, steps, repeat-until, on_error, ask, budget) with a parser, validator, and canonical JSON AST that the runtime executes."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T15:24:11Z
+updated: 2026-12-01T05:45:24Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -123,7 +123,9 @@ end
   reads the step whose return last carried the status — so a multi-step repeat such as
   `repeat { review; commit; push } until review_clean` tests the `review` return, not the `push`
   return. A predicate that names no step reads the round's last step return.
-- `policy` is `stop`, `skip`, `retry(<n>)`, or `escalate`, resolved by the error policy task.
+- `policy` is `stop`, `skip`, `retry(<n>)`, or `escalate`; a `retry(<n>)` cap may name the
+  fallback that applies once the cap is spent (`retry(2) skip`), resolved by the error policy
+  task.
 - `budget` fields are all optional; an omitted field takes a default (iterations 200, wallclock 8h,
   tokens unbounded, consecutive_errors 3, reminder_minutes 30).
 - `wallclock` and a step's `bound` are durations: one or more `<integer><unit>` segments summed, with

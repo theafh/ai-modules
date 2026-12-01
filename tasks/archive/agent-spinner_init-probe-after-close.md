@@ -2,7 +2,7 @@
 description: "Fix two verified agent_spinner ledger defects: init --probe dead after a clean close and the placeholder guard rejecting legitimate values by substring."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-11-29T22:34:57Z
-updated: 2026-12-01T11:00:00Z
+updated: 2026-12-01T05:45:24Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann

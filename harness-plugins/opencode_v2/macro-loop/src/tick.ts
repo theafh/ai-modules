@@ -563,18 +563,26 @@ function evaluatePredicate(
   const record = state.steps[chosen.id]
   if (!record) return false
   const summary = record.summary ?? ""
+  // Each prose token is anchored at the start and ends on a word boundary, so
+  // a negated or prefixed summary ("not clean", "cleanup needed") never passes.
   switch (repeat.until) {
     case "audit_stamped":
-      return record.returnStatus === "ok" && /audited|full task compliance/i.test(summary)
+      return record.returnStatus === "ok" && /^\s*(audited|full task compliance)\b/i.test(summary)
     case "findings_zero":
-      return record.returnStatus === "ok" && /(no findings|0 findings|findings: 0|zero findings)/i.test(summary)
+      return (
+        record.returnStatus === "ok" &&
+        /^\s*(no findings|0 findings|findings: 0|zero findings)\b/i.test(summary)
+      )
     case "review_clean":
     case "no_bugs":
-      return record.returnStatus === "ok" && /(clean|no bugs|no issues|no findings)/i.test(summary)
+      return record.returnStatus === "ok" && /^\s*(clean|no bugs|no issues|no findings)\b/i.test(summary)
     default:
       if (repeat.until.startsWith("status_is(")) {
         const wantedStatus = repeat.until.slice("status_is(".length, -1)
-        return record.returnStatus === wantedStatus || summary === wantedStatus
+        return (
+          record.returnStatus === wantedStatus ||
+          summary.trim().toLowerCase() === wantedStatus.toLowerCase()
+        )
       }
       return false
   }

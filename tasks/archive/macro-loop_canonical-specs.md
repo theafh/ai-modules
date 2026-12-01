@@ -2,7 +2,7 @@
 description: "macro-loop canonical specs: ship the operator's real loops (stacked backlog, single-task implement/audit, git review, AFK skip-and-continue) as validated .macro files mapping onto the existing skills."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-12-01T10:00:00Z
+updated: 2026-12-01T05:45:24Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -112,8 +112,9 @@ Per-step policies:
 | `commit` | `stop` | — |
 | `push` | `stop` | — |
 
-`afk-backlog.macro` carries the same rows with exactly three changes: `implement` and `audit` are
-`skip`, and the implement/audit repeat is `on_unmet skip`.
+`afk-backlog.macro` carries the same rows with exactly four changes: `implement` and `audit` are
+`skip`, the readiness step is `retry(2) skip` (retry twice, then skip the item), and the
+implement/audit repeat is `on_unmet skip`.
 
 | Step (single-task, in order) | `on_error` | `on_unmet` |
 | --- | --- | --- |

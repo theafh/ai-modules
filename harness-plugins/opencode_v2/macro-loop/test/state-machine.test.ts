@@ -557,7 +557,7 @@ repeat max_rounds=2 on_unmet stop
 until audit_stamped
 `)
     await tick(runDir, deps)
-    expect(child.dispatches[0].text).toContain('summary must say "audited"')
+    expect(child.dispatches[0].text).toContain('summary must begin with "audited"')
   })
 
   test("finding 7: the return contract's question example carries the complete return fields", async () => {
@@ -766,5 +766,51 @@ end
     expect(ids.filter((id) => id === "s2@t1")).toHaveLength(3)
     expect(ids).not.toContain("s3@t1")
     expect(ids).toContain("s3@t2")
+  })
+
+  test("finding 10: a negated summary does not satisfy a prose predicate", async () => {
+    const { runDir, deps, child } = await boot(`macro review-loop
+repeat max_rounds=2 on_unmet stop
+  step review on_error stop
+until review_clean
+step push
+`)
+    child.reply = (context) =>
+      context.text.includes("Verb: review")
+        ? { status: "ok", summary: "review not clean: 3 bugs found" }
+        : { status: "ok", summary: "ok" }
+    for (let i = 0; i < 20; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    // The repeat never exits on "not clean", so it exhausts its rounds and stops.
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(child.dispatches.filter((d) => d.stepId.startsWith("s2"))).toHaveLength(2)
+  })
+
+  test("finding 11: status_is reads the summary and the brief names the token", async () => {
+    const { runDir, deps, child } = await boot(`macro status-loop
+repeat max_rounds=2 on_unmet stop
+  step audit on_error stop
+until status_is(ready)
+step push
+`)
+    child.reply = (context) =>
+      context.text.includes("Verb: audit")
+        ? { status: "ok", summary: "READY" }
+        : { status: "ok", summary: "ok" }
+    await tick(runDir, deps)
+    expect(child.dispatches[0].text).toContain('must be exactly "ready"')
+    for (let i = 0; i < 20; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches.map((d) => d.stepId)).toEqual(["s2@r1", "s3"])
   })
 })
