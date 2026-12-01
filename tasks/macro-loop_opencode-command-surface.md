@@ -2,9 +2,11 @@
 description: "Register a `/macro` slash command in the macro-loop plugin so an operator authors, runs, inspects, and controls user-store, repo-store, and shipped macros from inside an OpenCode session."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:19:16Z
-updated: 2026-12-01T13:06:04Z
-status: ready
+updated: 2026-12-01T14:52:38Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # macro-loop OpenCode command surface

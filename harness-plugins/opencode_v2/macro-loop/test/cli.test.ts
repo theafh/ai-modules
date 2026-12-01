@@ -7,7 +7,7 @@ import { readState, statePath, writeState, type RunState } from "../src/state.js
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { createService } from "../src/service.js"
-import type { RunSnapshot } from "../src/snapshot.js"
+import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
@@ -96,8 +96,9 @@ describe("macro CLI", () => {
       { OPENCODE_SESSION_ID: "origin-x" },
     )
     expect(result.code).toBe(0)
-    const runId = result.stdout.trim()
+    const [runId, hint] = result.stdout.trim().split("\n")
     expect(runId).toMatch(/^run-/)
+    expect(hint).toBe(`check with macro status ${runId} --repo ${repo}`)
     const state = JSON.parse(
       readFileSync(join(repo, ".macro-loop", runId, "state.json"), "utf8"),
     ) as RunState
@@ -115,6 +116,15 @@ describe("macro CLI", () => {
     expect(result.stdout).toContain("cursor 0/2")
     expect(result.stdout).toContain("budget iterations 0/200")
     expect(result.stdout).toContain("current s1 implement")
+  })
+
+  test("status prints exactly formatSnapshot's text", async () => {
+    const repo = tempRepo()
+    await makeRun(repo, TWO)
+    const result = cli(["status", "--repo", repo], repo)
+    const expected = createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo).status({ repo })
+    expect("error" in expected).toBe(false)
+    expect(result.stdout.trim()).toBe(formatSnapshot(expected as RunSnapshot))
   })
 
   test("status exits non-zero for a stopped run", async () => {

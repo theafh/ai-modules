@@ -15,7 +15,7 @@ import type { MacroService } from "./service.js"
 import { dryRun } from "./run.js"
 import { runRootOf } from "./state.js"
 import type { RuntimeDeps } from "./deps.js"
-import type { RunSnapshot } from "./snapshot.js"
+import { formatRunList, formatSnapshot } from "./snapshot.js"
 
 const USAGE = `macro <command> [options]
 
@@ -106,24 +106,8 @@ function localService(repo: string): MacroService {
   return createService(nullDeps(() => Date.now()), repo)
 }
 
-function printSnapshot(snapshot: RunSnapshot): void {
-  const budget = (label: string, used: number, total: number | null) =>
-    `${label} ${used}/${total === null ? "unbounded" : total}`
-  console.log(`run ${snapshot.id} status ${snapshot.status}${snapshot.stopReason ? ` (${snapshot.stopReason})` : ""}`)
-  console.log(`cursor ${snapshot.cursor}/${snapshot.totalSteps}`)
-  console.log(
-    `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
-      "tokens",
-      snapshot.tokens.used,
-      snapshot.tokens.total,
-    )} ${budget("consecutive_errors", snapshot.consecutiveErrors.used, snapshot.consecutiveErrors.total)}`,
-  )
-  if (snapshot.currentStep) {
-    console.log(
-      `current ${snapshot.currentStep.id} ${snapshot.currentStep.verb} attempts ${snapshot.currentStep.attempts}`,
-    )
-  }
-  for (const question of snapshot.openQuestions) console.log(`question ${question}`)
+function printSnapshot(snapshot: import("./snapshot.js").RunSnapshot): void {
+  console.log(formatSnapshot(snapshot))
 }
 
 /** Run one CLI invocation and return its exit code. */
@@ -167,6 +151,7 @@ export async function runCli(argv: string[]): Promise<number> {
           const service = localService(repo)
           const result = await service.run({ spec, agent, repo, originSessionID })
           console.log(result.runId)
+          console.log(`check with macro status ${result.runId} --repo ${repo}`)
           return 0
         } catch (error) {
           console.error(`macro run: ${error instanceof Error ? error.message : String(error)}`)
@@ -185,6 +170,7 @@ export async function runCli(argv: string[]): Promise<number> {
           originSessionID,
         })) as { runId: string }
         console.log(result.runId)
+        console.log(`check with macro status ${result.runId} --repo ${repo}`)
         return 0
       } catch (error) {
         console.error(`macro run: ${String(error)}`)
@@ -209,10 +195,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (parsed.flags.has("json")) {
         console.log(JSON.stringify({ runs }, null, 2))
       } else {
-        for (const run of runs) {
-          const next = run.currentStep ? `${run.currentStep.verb} ${run.currentStep.id}` : "none"
-          console.log(`${run.id} ${run.status} ${next}`)
-        }
+        console.log(formatRunList(runs))
       }
       return 0
     }
@@ -224,11 +207,14 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error(`macro ${command}: a run id is required`)
         return 2
       }
-      const result = localService(repo)[command]({ run, repo })
+      const result =
+        command === "pause" ? localService(repo).pause({ run, repo }) : localService(repo).stop({ run, repo })
       if (!result.ok) {
         console.error(result.error)
         return 1
       }
+      if (command === "pause") console.log(`paused ${run}`)
+      else console.log(`stop requested for ${run}; the next tick applies it`)
       return 0
     }
 
@@ -244,6 +230,7 @@ export async function runCli(argv: string[]): Promise<number> {
           console.error(result.error)
           return 1
         }
+        console.log(`resumed ${run}`)
         return 0
       }
       try {
@@ -254,6 +241,7 @@ export async function runCli(argv: string[]): Promise<number> {
           console.error(result.error ?? "resume refused")
           return 1
         }
+        console.log(`resumed ${run}`)
         return 0
       } catch (error) {
         console.error(`macro resume: ${String(error)}`)
@@ -279,6 +267,7 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error(result.error)
         return 1
       }
+      console.log(`answered ${run}`)
       return 0
     }
 
@@ -288,8 +277,15 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error("macro logs: a run id is required")
         return 2
       }
+      const service = localService(repo)
+      const status = service.status({ run, repo })
+      if ("error" in status) {
+        console.error(status.error)
+        return 1
+      }
       const tail = Number(flagString(parsed, "tail") ?? "50")
-      for (const line of localService(repo).logs({ run, repo, tail })) console.log(line)
+      const lines = service.logs({ run, repo, tail })
+      console.log(lines.length === 0 ? "no log lines" : lines.join("\n"))
       return 0
     }
 

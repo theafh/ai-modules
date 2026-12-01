@@ -1,0 +1,270 @@
+/**
+ * The `/macro` command: it parses the text after the command name, calls the
+ * macro stores or the shared service, and returns the text to post plus the
+ * delivery kind. Run verbs answer inline; `update` hands the edit to the agent.
+ */
+
+import { isAbsolute, resolve } from "node:path"
+import { validate } from "./language/parser.js"
+import {
+  createMacro,
+  isPathReference,
+  listMacros,
+  readMacro,
+  resolveMacro,
+  type MacroRoots,
+} from "./macros.js"
+import type { MacroService } from "./service.js"
+import { formatRunList, formatSnapshot } from "./snapshot.js"
+
+export interface CommandContext {
+  /** The text after `/macro`, with the head already stripped. */
+  readonly text: string
+  readonly sessionID: string
+  readonly delivery?: "steer" | "queue"
+  readonly service: MacroService
+  readonly roots: MacroRoots
+  /** The directory every relative path resolves against. */
+  readonly baseDir: string
+  /** The repo tier and run root: `--repo DIR` when given, else the server's toplevel. */
+  readonly repo: string
+  readonly repoIsGit: boolean
+  /** The operator name an answer records, matching the CLI. */
+  readonly by: string
+}
+
+export interface CommandResponse {
+  readonly text: string
+  readonly kind: "synthetic" | "prompt"
+}
+
+export const COMMAND_USAGE = `macro <verb> [args]
+
+Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
+Runs: run <ref> --agent NAME [--repo DIR] | status [<run>] | list | resume <run> | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N]`
+
+const VALUELESS_FLAGS = new Set(["local", "help"])
+
+interface Parsed {
+  readonly positionals: string[]
+  readonly flags: Map<string, string | boolean>
+}
+
+function parse(text: string): Parsed {
+  const tokens = text.trim().split(/\s+/).filter((token) => token.length > 0)
+  const positionals: string[] = []
+  const flags = new Map<string, string | boolean>()
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (token.startsWith("--")) {
+      const name = token.slice(2)
+      if (VALUELESS_FLAGS.has(name)) {
+        flags.set(name, true)
+        continue
+      }
+      const next = tokens[i + 1]
+      if (next !== undefined && !next.startsWith("--")) {
+        flags.set(name, next)
+        i++
+      } else {
+        flags.set(name, true)
+      }
+    } else {
+      positionals.push(token)
+    }
+  }
+  return { positionals, flags }
+}
+
+function flagString(parsed: Parsed, name: string): string | undefined {
+  const value = parsed.flags.get(name)
+  return typeof value === "string" ? value : undefined
+}
+
+function answer(text: string): CommandResponse {
+  return { text, kind: "synthetic" }
+}
+
+/** Resolve the repo tier for one invocation: `--repo DIR`, else the default repo. */
+function repoFor(parsed: Parsed, ctx: CommandContext): string {
+  const explicit = flagString(parsed, "repo")
+  return explicit === undefined ? ctx.repo : resolve(ctx.baseDir, explicit)
+}
+
+function resolveRef(ref: string, ctx: CommandContext) {
+  return resolveMacro(ref, ctx.roots, ctx.baseDir)
+}
+
+function absoluteRef(ref: string, ctx: CommandContext): string {
+  return isAbsolute(ref) ? ref : resolve(ctx.baseDir, ref)
+}
+
+async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResponse> {
+  const verb = parsed.positionals[0]
+  const repo = repoFor(parsed, ctx)
+
+  switch (verb) {
+    case "run": {
+      const ref = parsed.positionals[1]
+      const agent = flagString(parsed, "agent")
+      if (!ref) return answer("macro run: a macro name or path is required")
+      if (!agent) return answer("macro run: --agent NAME is required")
+      const found = resolveRef(ref, ctx)
+      if (!found.ok) return answer(`macro run: ${found.error}`)
+      try {
+        const { runId } = await ctx.service.run({
+          spec: found.macro.path,
+          agent,
+          repo,
+          originSessionID: ctx.sessionID,
+        })
+        return answer(`${runId}\ncheck with macro status ${runId} --repo ${repo}`)
+      } catch (error) {
+        return answer(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+
+    case "status": {
+      const result = ctx.service.status({ run: parsed.positionals[1], repo })
+      if ("error" in result) return answer(result.error)
+      return answer(formatSnapshot(result))
+    }
+
+    case "list": {
+      return answer(formatRunList(ctx.service.list({ repo })))
+    }
+
+    case "pause":
+    case "stop":
+    case "resume": {
+      const run = parsed.positionals[1]
+      if (!run) return answer(`macro ${verb}: a run id is required`)
+      try {
+        const result =
+          verb === "resume"
+            ? await ctx.service.resume({ run, repo })
+            : verb === "pause"
+              ? ctx.service.pause({ run, repo })
+              : ctx.service.stop({ run, repo })
+        if (!result.ok) return answer(result.error ?? `${verb} refused`)
+      } catch (error) {
+        return answer(`macro ${verb}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      if (verb === "pause") return answer(`paused ${run}`)
+      if (verb === "stop") return answer(`stop requested for ${run}; the next tick applies it`)
+      return answer(`resumed ${run}`)
+    }
+
+    case "answer": {
+      const [run, step, ...rest] = parsed.positionals.slice(1)
+      if (!run || !step || rest.length === 0) {
+        return answer('macro answer: usage is `macro answer <run> <step> TEXT`')
+      }
+      const result = ctx.service.answer({ run, step, text: rest.join(" "), repo, by: ctx.by })
+      if (!result.ok) return answer(result.error ?? "answer refused")
+      return answer(`answered ${run}`)
+    }
+
+    case "logs": {
+      const run = parsed.positionals[1]
+      if (!run) return answer("macro logs: a run id is required")
+      // `service.logs` returns an empty array for an unknown run, so resolve first.
+      const status = ctx.service.status({ run, repo })
+      if ("error" in status) return answer(status.error)
+      const tail = Number(flagString(parsed, "tail") ?? "50")
+      const lines = ctx.service.logs({ run, repo, tail })
+      return answer(lines.length === 0 ? "no log lines" : lines.join("\n"))
+    }
+
+    default:
+      return answer(`macro: unknown verb '${verb ?? ""}'\n${COMMAND_USAGE}`)
+  }
+}
+
+function authoringVerb(parsed: Parsed, ctx: CommandContext): CommandResponse {
+  const verb = parsed.positionals[0]
+  const ref = parsed.positionals[1]
+
+  switch (verb) {
+    case "new": {
+      if (!ref) return answer("macro new: a macro name is required")
+      const created = createMacro({
+        name: ref,
+        from: flagString(parsed, "from"),
+        local: parsed.flags.has("local"),
+        roots: ctx.roots,
+        baseDir: ctx.baseDir,
+        repoIsGit: ctx.repoIsGit,
+      })
+      if (!created.ok) return answer(`macro new: ${created.error}`)
+      return answer(`created ${created.path}`)
+    }
+
+    case "show": {
+      if (!ref) return answer("macro show: a macro name or path is required")
+      const found = resolveRef(ref, ctx)
+      if (!found.ok) return answer(`macro show: ${found.error}`)
+      return answer(readMacro(found.macro.path))
+    }
+
+    case "validate": {
+      if (!ref) return answer("macro validate: a macro name or path is required")
+      const found = resolveRef(ref, ctx)
+      if (!found.ok) return answer(`macro validate: ${found.error}`)
+      const errors = validate(readMacro(found.macro.path))
+      if (errors.length === 0) return answer("valid")
+      return answer(errors.map((error) => `line ${error.line}: ${error.message}`).join("\n"))
+    }
+
+    case "specs": {
+      const entries = listMacros(ctx.roots)
+      if (entries.length === 0) return answer("no macros")
+      return answer(entries.map((entry) => `${entry.origin} ${entry.name} ${entry.path}`).join("\n"))
+    }
+
+    case "update": {
+      const instruction = parsed.positionals.slice(2).join(" ")
+      if (!ref || instruction.length === 0) {
+        return answer("macro update: usage is `macro update <ref> <instruction>`")
+      }
+      const found = resolveRef(ref, ctx)
+      if (!found.ok) return answer(`macro update: ${found.error}`)
+      if (found.macro.origin === "shipped") {
+        return answer(`macro update: ${found.macro.path} is a shipped macro and is read-only`)
+      }
+      return {
+        text: `Edit the macro at ${absoluteRef(found.macro.path, ctx)} with this instruction: ${instruction}`,
+        kind: "prompt",
+      }
+    }
+
+    default:
+      return answer(`macro: unknown verb '${verb ?? ""}'\n${COMMAND_USAGE}`)
+  }
+}
+
+const AUTHORING = new Set(["new", "show", "validate", "specs", "update"])
+const RUN_VERBS = new Set([
+  "run",
+  "status",
+  "list",
+  "pause",
+  "stop",
+  "resume",
+  "answer",
+  "logs",
+])
+
+/** Parse and dispatch one `/macro` invocation. */
+export async function executeCommand(ctx: CommandContext): Promise<CommandResponse> {
+  const parsed = parse(ctx.text)
+  const verb = parsed.positionals[0]
+  if (verb === undefined || parsed.flags.has("help")) {
+    return answer(COMMAND_USAGE)
+  }
+  if (AUTHORING.has(verb)) return authoringVerb(parsed, ctx)
+  if (RUN_VERBS.has(verb)) return runVerb(parsed, ctx)
+  return answer(`macro: unknown verb '${verb}'\n${COMMAND_USAGE}`)
+}
+
+export { isPathReference }
