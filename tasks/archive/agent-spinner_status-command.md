@@ -2,9 +2,11 @@
 description: "Make status safe as the first call on a fresh root and make it leave the load-before-first-helper evidence that spin.md requires."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-11-30T06:57:20Z
-updated: 2026-11-30T06:57:20Z
-status: open
+updated: 2026-11-30T15:11:07Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # agent_spinner status: safe on a fresh root, and it leaves a record

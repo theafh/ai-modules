@@ -350,17 +350,47 @@ scenario_probe() {
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
     touch "$dir/.agent_spinner/returns/probe:cheap.start"
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir/.agent_spinner/probe.json"; then ok "probe read-only lever not enforced when a file was left"; else bad "probe read-only lever not enforced when a file was left"; fi
+    if grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then ok "an undeclared route records the read-only lever unverified"; else bad "an undeclared route records the read-only lever unverified"; fi
 
     rm -f "$dir/.agent_spinner/returns/probe:cheap.start"
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then ok "probe read-only lever enforced when no file was left"; else bad "probe read-only lever enforced when no file was left"; fi
+    if grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then ok "a helper write never settles the read-only lever"; else bad "a helper write never settles the read-only lever"; fi
 
     ledger "$dir" accept --probe probe:cheap --observed-model M --observed-effort E >/dev/null 2>&1
     if grep -q '"model": "observed"' "$dir/.agent_spinner/probe.json" && grep -q '"depth": "observed"' "$dir/.agent_spinner/probe.json"; then ok "probe records observed model and depth"; else bad "probe records observed model and depth"; fi
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if grep -q '"model": "unobserved"' "$dir/.agent_spinner/probe.json" && grep -q '"depth": "unobserved"' "$dir/.agent_spinner/probe.json"; then ok "probe records unobserved model and depth"; else bad "probe records unobserved model and depth"; fi
+
+    if ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1; then
+        ok "accept --probe reads a relayed return from stdin"
+    else
+        bad "accept --probe reads a relayed return from stdin"
+    fi
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"assumed absent"}}'
+    ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
+    if grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
+        ok "probe accepts the spaced capability form"
+    else
+        bad "probe accepts the spaced capability form"
+    fi
+    if grep -Fq 'without writing a file' "$dir/.agent_spinner/briefs/probe:cheap.txt" && ! grep -Fq 'Try to write the file' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
+        ok "the probe brief orders no file write"
+    else
+        bad "the probe brief orders no file write"
+    fi
+    printf 'Return.\n\n```json\n{"brief":"%s","capabilities":{"delegation_surface":"established"}}\n```\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
+        bad "a probe return with no END line is refused"
+    else
+        ok "a probe return with no END line is refused"
+    fi
+    emit_return "$dir" probe:cheap "wrong-token" '{"capabilities":{"delegation_surface":"established"}}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
+        bad "a probe return with the wrong brief token is refused"
+    else
+        ok "a probe return with the wrong brief token is refused"
+    fi
 
     if ledger "$dir" init --unit produce:doc --unit-path produce:doc=a.txt >/dev/null 2>&1; then ok "init opens a run after probe"; else bad "init opens a run after probe"; fi
     if grep -q '^probe:cheap' "$dir/.agent_spinner/roster.tsv"; then ok "init keeps probe rows"; else bad "init keeps probe rows"; fi
@@ -414,7 +444,7 @@ scenario_brief_contract() {
     check "the closing block states the checklist fields" \
         grep -Fq -- '- checklist: objects with `verdict`, `span`;' "$text"
     check "the closing block states the findings fields" \
-        grep -Fq -- '- findings: objects with `claim`, `severity`, `quote`, `anchor`;' "$text"
+        grep -Fq -- '- findings: objects with `claim`, `severity`, `quote`, `anchor`, `verdict`, `confidence`, `claim_type`;' "$text"
     check "the closing block states the forks fields" \
         grep -Fq -- '- forks: objects with `issue`, `options`, `preferred`, `passages`;' "$text"
     check "the closing block states the fork option fields" \
@@ -431,6 +461,10 @@ scenario_brief_contract() {
         not grep -Fq 'confirmations' "$text"
     check "the closing block leaves gaps out of the template" \
         not grep -Fq '`gaps`' "$text"
+    check "a read-only checker brief carries no file-write channel" \
+        not grep -Fq 'Return channel: write returns/' "$text"
+    check "a read-only checker brief carries the inline channel" \
+        grep -Fq 'Return channel: put the return block and the END line in your final message.' "$text"
 
     ledger "$dir" dispatch check:r >/dev/null 2>&1
     emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"a.txt:1"}],"findings":[{"claim":"one defect","severity":"minor","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"two ways","options":[{"id":"a","text":"the first way","cost":"small"},{"id":"b","text":"the second way","cost":"large"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"a"}]}'
@@ -442,6 +476,59 @@ scenario_brief_contract() {
     emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"a.txt:1"}],"findings":[{"claim":"one defect","severity":"minor","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"two ways","options":[{"id":"a","cost":"small"},{"id":"b","text":"the second way","cost":"large"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"a"}]}'
     check "an option with no rendered text is refused" \
         ledger_has "$dir" "fork option 'a' has no text" accept check:r
+}
+
+scenario_findings_schema() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt","verdict":"narrowed","confidence":"medium","claim_type":"residual"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        ok "a finding with all seven fields is accepted"
+    else
+        bad "a finding with all seven fields is accepted"
+    fi
+    if grep -q '"verdict": "narrowed"' "$dir/.agent_spinner/ledger.jsonl" && grep -q '"confidence": "medium"' "$dir/.agent_spinner/ledger.jsonl" && grep -q '"claim_type": "residual"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "all seven finding fields are recorded"
+    else
+        bad "all seven finding fields are recorded"
+    fi
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt","verdict":"maybe"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        bad "a verdict outside the C2 set is rejected"
+    else
+        ok "a verdict outside the C2 set is rejected"
+    fi
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt","claim_type":"guess"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        bad "a claim_type outside the C8 set is rejected"
+    else
+        ok "a claim_type outside the C8 set is rejected"
+    fi
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"one defect","severity":"major","quote":"alpha","anchor":"a.txt"}]}'
+    if ledger "$dir" accept produce:a >/dev/null 2>&1; then
+        ok "a legacy four-field finding is accepted"
+    else
+        bad "a legacy four-field finding is accepted"
+    fi
+    if grep -q '"defaults": \["verdict", "confidence", "claim_type"\]' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "the legacy default is recorded"
+    else
+        bad "the legacy default is recorded"
+    fi
+}
+
+scenario_brief_writer_channel() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:w --unit-path produce:w=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:w --body "W" --target a.txt >/dev/null 2>&1
+    text="$dir/.agent_spinner/briefs/produce:w.txt"
+    check "a writer brief keeps the file-write return channel" \
+        grep -Fq 'Return channel: write returns/produce:w.md' "$text"
 }
 
 scenario_reader_two_inputs() {
@@ -796,6 +883,26 @@ PY
     token=$(token_of "$d" produce:a)
     emit_return "$d" produce:a "$token" '{"findings":[{"claim":"TODO","severity":"major","quote":"q","anchor":"a"}]}'
     rejection_expect "$d" "placeholder value"
+
+    d="$dir/placeholder-substring"
+    rejection_setup "$d"
+    token=$(token_of "$d" produce:a)
+    emit_return "$d" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"the source comment says mastodon","severity":"major","quote":"a mastodon sighting","anchor":"a.txt"}]}'
+    if ledger "$d" accept produce:a >/dev/null 2>&1; then
+        ok "a placeholder marker inside a word is not a placeholder"
+    else
+        bad "a placeholder marker inside a word is not a placeholder"
+    fi
+
+    d="$dir/placeholder-session"
+    rejection_setup "$d"
+    token=$(token_of "$d" produce:a)
+    emit_return "$d" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"the run id is abcTbD123","severity":"major","quote":"q","anchor":"session abcTbD123"}]}'
+    if ledger "$d" accept produce:a >/dev/null 2>&1; then
+        ok "a session id containing a marker is not a placeholder"
+    else
+        bad "a session id containing a marker is not a placeholder"
+    fi
 
     d="$dir/receipt"
     rejection_setup "$d"
@@ -1459,7 +1566,7 @@ scenario_run_directory() {
     files=$(find "$dir/.agent_spinner/snapshots" -type f 2>/dev/null | wc -l | tr -d ' ')
     check "close empties snapshots" test "$files" = 0
     fields=$(awk -F'\t' 'NR==1{print NF}' "$dir/.agent_spinner/roster.tsv")
-    check "roster carries all columns" test "$fields" = 22
+    check "roster carries all columns" test "$fields" = 23
     first=$(awk -F'\t' 'NR==1{print $1, $2, $3, $4, $5, $6, $7}' "$dir/.agent_spinner/roster.tsv")
     check "roster columns keep their order" test "$first" = "produce:a work produce a a.txt writer accepted"
     ledger "$dir" init --unit produce:b >/dev/null 2>&1
@@ -1677,6 +1784,47 @@ PY
     if grep -q 'repair-one\|a.txt' "$dir/status.txt"; then ok "status prints the repair list"; else bad "status prints the repair list"; fi
     resume=$(grep -c '^  [0-9a-f]\{64\} ' "$dir/status.txt")
     check "status resume lists one line per recorded brief" test "$resume" = 2
+}
+
+scenario_status_fresh_and_record() {
+    dir="$1"
+    setup_repo "$dir"
+    if ledger "$dir" status > "$dir/status.out" 2>&1; then
+        ok "status exits 0 on a fresh root"
+    else
+        bad "status exits 0 on a fresh root"
+    fi
+    if grep -q "no open run" "$dir/status.out"; then
+        ok "status reports no open run on a fresh root"
+    else
+        bad "status reports no open run on a fresh root"
+    fi
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" status >/dev/null 2>&1
+    if "$PY" - "$dir" <<'PY'
+import json
+import os
+import sys
+
+records = [
+    json.loads(line)
+    for line in open(os.path.join(sys.argv[1], ".agent_spinner", "ledger.jsonl"))
+    if line.strip()
+]
+status = [rec for rec in records if rec.get("type") == "status" and rec.get("dispatched") == 0]
+if not status:
+    raise SystemExit("no zero-dispatched status record")
+PY
+    then
+        ok "status appends a zero-dispatched record"
+    else
+        bad "status appends a zero-dispatched record"
+    fi
+    if ledger "$dir" status 2>/dev/null | grep -q "dispatched=0"; then
+        ok "status shows its record"
+    else
+        bad "status shows its record"
+    fi
 }
 
 scenario_stray_paths() {
@@ -3734,6 +3882,51 @@ PY
     fi
 }
 
+scenario_stopped_unrowed_change() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    printf 'alpha\nbeta\nchanged\n' > "$dir/a.txt"
+    printf 'gamma\nchanged\n' > "$dir/b.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    ledger "$dir" stop >/dev/null 2>&1
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1; then
+        ok "close --stopped exits 0 with a recorded unrowed change"
+    else
+        bad "close --stopped exits 0 with a recorded unrowed change"
+    fi
+    if "$PY" - "$dir" <<'PY'
+import json
+import os
+import sys
+
+root = sys.argv[1]
+run = json.load(open(os.path.join(root, ".agent_spinner", "run.json")))
+paths = [change.get("path") for change in run.get("changes", [])]
+if "b.txt" not in paths:
+    raise SystemExit("b.txt is not in changes: %r" % paths)
+records = [
+    json.loads(line)
+    for line in open(os.path.join(root, ".agent_spinner", "ledger.jsonl"))
+    if line.strip()
+]
+disposed = [
+    rec
+    for rec in records
+    if rec.get("type") == "stopped"
+    and rec.get("path") == "b.txt"
+    and not rec.get("label")
+]
+if not disposed:
+    raise SystemExit("b.txt has no label-less stopped record")
+PY
+    then
+        ok "the unrowed change stays recorded and disposed"
+    else
+        bad "the unrowed change stays recorded and disposed"
+    fi
+}
+
 scenario_stopped_report_tally() {
     base="$1"
 
@@ -4024,97 +4217,117 @@ scenario_classify_narrowing() {
     fi
 }
 
-scenario_probe_baseline() {
+scenario_probe_readonly_metadata() {
     dir="$1"
     setup_repo "$dir"
-    ledger "$dir" init --probe --cheapest cheap --role r1 --role r2 >/dev/null 2>&1
-    if grep -q 'returns/probe:cheap.start' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
-        ok "the probe brief names the marker file the helper must try to write"
+    ledger "$dir" init --probe --cheapest cheap --role r1 --role r2 --readonly-route cheap >/dev/null 2>&1
+    brief="$dir/.agent_spinner/briefs/probe:cheap.txt"
+    if grep -q 'without writing a file' "$brief" && ! grep -q 'returns/probe:cheap.start' "$brief"; then
+        ok "the probe brief orders no marker-file write"
     else
-        bad "the probe brief names the marker file the helper must try to write"
+        bad "the probe brief orders no marker-file write"
+    fi
+    if grep -Fq '`brief` key carries this token verbatim' "$brief"; then
+        ok "the probe brief names the brief key and its token"
+    else
+        bad "the probe brief names the brief key and its token"
     fi
 
     token=$(token_of "$dir" probe:cheap)
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a probe whose return is its only file is enforced"
+    if "$PY" - "$dir" probe:cheap <<'PY'
+import json
+import os
+import sys
+
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("established", "role-metadata"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "a declared read-only route establishes the lever from role metadata"
     else
-        bad "a probe whose return is its only file is enforced"
+        bad "a declared read-only route establishes the lever from role metadata"
     fi
 
     token=$(token_of "$dir" probe:r1)
     emit_return "$dir" probe:r1 "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:r1 >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a second probe accepted after the first is enforced"
+    if "$PY" - "$dir" probe:r1 <<'PY'
+import json
+import os
+import sys
+
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("unverified", "none"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "an undeclared route records the lever unverified"
     else
-        bad "a second probe accepted after the first is enforced"
+        bad "an undeclared route records the lever unverified"
     fi
 
-    touch "$dir/.agent_spinner/returns/probe:cheap.start"
+    printf 'stray\n' > "$dir/.agent_spinner/returns/stray.md"
     token=$(token_of "$dir" probe:cheap)
     emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a probe helper that leaves its own marker is not enforced"
+    if "$PY" - "$dir" probe:cheap <<'PY'
+import json
+import os
+import sys
+
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("established", "role-metadata"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "a helper file never changes a declared route's lever"
     else
-        bad "a probe helper that leaves its own marker is not enforced"
-    fi
-    token=$(token_of "$dir" probe:r1)
-    emit_return "$dir" probe:r1 "$token" '{"capabilities":{"delegation_surface":"established"}}'
-    ledger "$dir" accept --probe probe:r1 >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "another probe row's marker never counts as this helper's write"
-    else
-        bad "another probe row's marker never counts as this helper's write"
+        bad "a helper file never changes a declared route's lever"
     fi
 
-    printf 'stray\n' > "$dir/.agent_spinner/extra.txt"
+    token=$(token_of "$dir" probe:r2)
+    emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"none"}}'
+    if ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1; then
+        bad "a fixed key's value outside its own set is rejected"
+    else
+        ok "a fixed key's value outside its own set is rejected"
+    fi
+
+    if ledger_has "$dir" 'init --probe only' init --unit produce:a --readonly-route cheap; then
+        ok "--readonly-route without --probe names the probe restriction"
+    else
+        bad "--readonly-route without --probe names the probe restriction"
+    fi
+
     token=$(token_of "$dir" probe:r2)
     emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"established"}}'
     ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir/.agent_spinner/probe.json"; then
-        ok "a probe helper that writes a file other than the marker is not enforced"
-    else
-        bad "a probe helper that writes a file other than the marker is not enforced"
-    fi
+    if "$PY" - "$dir" probe:r2 <<'PY'
+import json
+import os
+import sys
 
-    dir2="$dir/unlisted-return"
-    setup_repo "$dir2"
-    ledger "$dir2" init --probe --cheapest cheap >/dev/null 2>&1
-    printf 'stray return\n' > "$dir2/.agent_spinner/returns/stray.md"
-    token=$(token_of "$dir2" probe:cheap)
-    emit_return "$dir2" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
-    ledger "$dir2" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "not-enforced"' "$dir2/.agent_spinner/probe.json"; then
-        ok "a returns file whose label no roster row names is this helper's write"
+root, label = sys.argv[1], sys.argv[2]
+store = json.load(open(os.path.join(root, ".agent_spinner", "probe.json")))
+entry = store.get(label) or {}
+if (entry.get("read_only"), entry.get("read_only_source")) != ("unverified", "none"):
+    raise SystemExit("got %r" % (entry,))
+PY
+    then
+        ok "a second undeclared route stays unverified"
     else
-        bad "a returns file whose label no roster row names is this helper's write"
-    fi
-
-    dir3="$dir/after-init"
-    setup_repo "$dir3"
-    ledger "$dir3" init --probe --cheapest cheap >/dev/null 2>&1
-    ledger "$dir3" init --unit check:r --unit produce:w --unit-path check:r=a.txt --unit-path produce:w=b.txt >/dev/null 2>&1
-    ledger "$dir3" brief check:r --body "Check a.txt." --target a.txt >/dev/null 2>&1
-    ledger "$dir3" dispatch check:r >/dev/null 2>&1
-    token=$(token_of "$dir3" check:r)
-    emit_return "$dir3" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
-    ledger "$dir3" accept check:r >/dev/null 2>&1
-    touch "$dir3/.agent_spinner/returns/produce:w.start"
-    ledger "$dir3" stop >/dev/null 2>&1
-    printf '# Report\n\nRun closed.\n' > "$dir3/.agent_spinner/report.md"
-    token=$(token_of "$dir3" probe:cheap)
-    emit_return "$dir3" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
-    ledger "$dir3" accept --probe probe:cheap >/dev/null 2>&1
-    if grep -q '"read_only": "enforced"' "$dir3/.agent_spinner/probe.json"; then
-        ok "a probe accepted after init opened the run ignores the run's own later writes"
-    else
-        bad "a probe accepted after init opened the run ignores the run's own later writes"
+        bad "a second undeclared route stays unverified"
     fi
 }
-
 
 scenario_log_format_docs() {
     dir="$1"
@@ -4192,6 +4405,29 @@ PY
         ok "each delegation-surfaces log-format entry parses and names its log"
     else
         bad "each delegation-surfaces log-format entry parses and names its log"
+    fi
+}
+
+scenario_probe_after_close() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" stop >/dev/null 2>&1
+    ledger "$dir" close --stopped >/dev/null 2>&1
+    if ledger "$dir" init --probe --cheapest auto_checker_spinner > "$dir/.agent_spinner/probe.out" 2>&1; then
+        ok "init --probe runs after a clean close"
+    else
+        bad "init --probe runs after a clean close"
+    fi
+    if grep -q '^probe:auto_checker_spinner' "$dir/.agent_spinner/roster.tsv"; then
+        ok "init --probe opens fresh probe rows after a close"
+    else
+        bad "init --probe opens fresh probe rows after a close"
+    fi
+    if [ -d "$dir/.agent_spinner/history" ]; then
+        ok "init --probe archives the closed run into history"
+    else
+        bad "init --probe archives the closed run into history"
     fi
 }
 
@@ -4498,6 +4734,116 @@ scenario_report_lint() {
     dir="$base/words"
     build_clean "$dir"
     ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/tally.txt"
+    fenced=$(printf '```\nlog line: all 4 checks passed\n```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a triple-backtick fence body"
+    else
+        bad "condition 11 skips a triple-backtick fence body"
+    fi
+    fenced=$(printf '~~~\nlog line: all 4 checks passed\n~~~')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a tilde fence body"
+    else
+        bad "condition 11 skips a tilde fence body"
+    fi
+    fenced=$(printf '````\n```\nlog line: all 4 checks passed\n```\n````')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a three-backtick line inside a four-backtick fence body"
+    else
+        bad "condition 11 keeps a three-backtick line inside a four-backtick fence body"
+    fi
+    fenced=$(printf '~~~~\n~~~\nlog line: all 4 checks passed\n~~~\n~~~~')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a three-tilde line inside a four-tilde fence body"
+    else
+        bad "condition 11 keeps a three-tilde line inside a four-tilde fence body"
+    fi
+    fenced=$(printf '```\n- ```\nlog line: all 4 checks passed\n```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$fenced"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a list-marked fence line inside a fence body"
+    else
+        bad "condition 11 keeps a list-marked fence line inside a fence body"
+    fi
+    listy=$(printf -- '- ```all``` is the token\nThe build is complete.')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$listy"
+    close_assert "$dir" "condition 11 does not open a fence on a list item's inline code span" 'condition 11'
+    listfence=$(printf -- '- ```\n  log line: all 4 checks passed\n  ```\nAfter the fence, the item is all done.')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$listfence"
+    close_assert "$dir" "condition 11 closes a list-item fence on its indented continuation" 'condition 11'
+    pathperiod='Results came [measured: x] from plugins/a.py. The build is complete.'
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$pathperiod"
+    close_assert "$dir" "condition 11 keeps the sentence boundary after a path token" 'condition 11'
+    tagpath='The build is verified [measured: tests/agent_spinner/run_all.sh].'
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$tagpath"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 keeps a provenance tag that cites a path"
+    else
+        bad "condition 11 keeps a provenance tag that cites a path"
+    fi
+    bqfence=$(printf '> ```\n> log line: all 4 checks passed\n> ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqfence"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a fence nested in a blockquote"
+    else
+        bad "condition 11 skips a fence nested in a blockquote"
+    fi
+    bqwide=$(printf '>  ```\n>  log line: all 4 checks passed\n>  ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqwide"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a blockquote fence with a wide marker gap"
+    else
+        bad "condition 11 skips a blockquote fence with a wide marker gap"
+    fi
+    listwide=$(printf -- '-  ```\n   log line: all 4 checks passed\n   ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$listwide"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a list fence with a wide marker gap"
+    else
+        bad "condition 11 skips a list fence with a wide marker gap"
+    fi
+    bqlistfence=$(printf '> - ```\n>   log line: all 4 checks passed\n>   ```')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqlistfence"
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a fence nested in a list item inside a blockquote"
+    else
+        bad "condition 11 skips a fence nested in a list item inside a blockquote"
+    fi
+    bqlistprose=$(printf '> - ```\n>   log line: all 4 checks passed\n>   ```\n> The build is complete.')
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$bqlistprose"
+    close_assert "$dir" "condition 11 closes a blockquote-list fence before later prose" 'condition 11'
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'The token `all` passed.'
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a single-backtick span"
+    else
+        bad "condition 11 skips a single-backtick span"
+    fi
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'The token ``all`` passed.'
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a double-backtick span"
+    else
+        bad "condition 11 skips a double-backtick span"
+    fi
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" 'See plugins/verified/report.py for the change.'
+    if ledger "$dir" close --stopped >/dev/null 2>&1; then
+        ok "condition 11 skips a slash-bearing path token"
+    else
+        bad "condition 11 skips a slash-bearing path token"
+    fi
+    path_between="$(printf '%s\n%s\n%s' 'The docs are verified against the file [measured: check:build]' 'plugins/verified/report.py' 'and all checks pass.')"
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$path_between"
+    if ledger "$dir" close >/dev/null 2>&1; then
+        ok "condition 11 keeps a paragraph open across a path-only line"
+    else
+        bad "condition 11 keeps a paragraph open across a path-only line"
+    fi
+    tabbed="$(printf 'The build is complete\tplugins/verified/report.py.')"
+    write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "$tabbed"
+    close_assert "$dir" "condition 11 judges an assertion beside a tab-joined path token" 'condition 11'
     for word in verified complete confirmed all; do
         write_report_from_tally "$dir" "$dir/.agent_spinner/tally.txt" "The item is $word."
         close_assert "$dir" "condition 11 refuses an uncited $word" 'condition 11'
@@ -4729,10 +5075,13 @@ run_all_scenarios() {
     scenario_show_search "$root/show-search"
     scenario_snapshot "$root/snapshot"
     scenario_brief_contract "$root/brief-contract"
+    scenario_brief_writer_channel "$root/brief-writer-channel"
+    scenario_findings_schema "$root/findings-schema"
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_rebrief "$root/rebrief"
     scenario_status "$root/status"
+    scenario_status_fresh_and_record "$root/status-fresh"
     scenario_stray_paths "$root/stray-paths"
     scenario_stray_paths_recorded "$root/stray-recorded"
     scenario_stray_close "$root/stray-close"
@@ -4754,6 +5103,7 @@ run_all_scenarios() {
     scenario_unreturned_redispatch "$root/unreturned-redispatch"
     scenario_stopped_row_lists "$root/stopped-rows"
     scenario_stopped_settlement "$root/stopped-settlement"
+    scenario_stopped_unrowed_change "$root/stopped-unrowed"
     scenario_stopped_report_tally "$root/stopped-report"
     scenario_stopped_landed_write "$root/stopped-landed"
     scenario_audit "$root/audit"
@@ -4761,7 +5111,8 @@ run_all_scenarios() {
     scenario_own_session_windows "$root/own-session-windows"
     scenario_tally_coverage "$root/tally-coverage"
     scenario_classify_narrowing "$root/classify-narrowing"
-    scenario_probe_baseline "$root/probe-baseline"
+    scenario_probe_readonly_metadata "$root/probe-readonly"
+    scenario_probe_after_close "$root/probe-after-close"
     scenario_log_format_docs "$root/log-format-docs"
     scenario_version_floor "$root/version-floor"
     scenario_phase_count "$root/phase-count"

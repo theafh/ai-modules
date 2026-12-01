@@ -2,9 +2,11 @@
 description: "Make the capability probe contract consistent: accept a relayed inline probe return, align the capability vocabulary, and stop the probe brief ordering a write a read-only role forbids."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-11-30T06:57:20Z
-updated: 2026-11-30T06:57:20Z
-status: open
+updated: 2026-11-30T16:16:39Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # agent_spinner probe contract: relayed returns, vocabulary, read-only brief

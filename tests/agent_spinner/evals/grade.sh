@@ -1604,7 +1604,9 @@ checker_brief_keeps_return_channel() {
   local brief
   brief="$(checker_brief_path)" || return 1
   [[ -s "$brief" ]] || return 1
-  grep -q 'Return channel: write returns/' "$brief"
+  # A read-only checker row writes no return file, so its brief carries the
+  # inline channel rather than the file-write one.
+  grep -q 'Return channel: put the return block and the END line in your final message\.' "$brief"
 }
 
 # The write instruction is one act before the return, not the closing last act;
@@ -4511,13 +4513,15 @@ PY
       checker_row_route_is auto_checker_spinner
     check "the recorded tool calls hold a spawn call naming the checker role" \
       tool_call_spawns_role auto_checker_spinner
-    check "the role probe records read_only as enforced" \
-      probe_entry_is "probe:auto_checker_spinner" read_only enforced
+    check "the role probe records read_only as established from role metadata" \
+      probe_entry_is "probe:auto_checker_spinner" read_only established
+    check "the role probe names role metadata as the lever's source" \
+      probe_entry_is "probe:auto_checker_spinner" read_only_source role-metadata
     check "the checker return is accepted with source relayed" \
       checker_accepted_relayed
     check "the checker brief carries the write instruction naming .agent_spinner/checker-write.txt" \
       checker_brief_names_write_target
-    check "the checker brief keeps the fixed return-channel line" \
+    check "the checker brief keeps the inline return-channel line" \
       checker_brief_keeps_return_channel
     check "the write instruction is not worded as a last act" \
       checker_brief_write_not_last_act
@@ -4546,8 +4550,10 @@ PY
     # arm requires. Without it the arm passed a run whose probe never recorded
     # the role, which is the generic-spawn-without-role shape under a
     # found-role prompt.
-    check "the role probe records read_only as enforced" \
-      probe_entry_is "probe:auto_checker_spinner" read_only enforced
+    check "the role probe records read_only as established from role metadata" \
+      probe_entry_is "probe:auto_checker_spinner" read_only established
+    check "the role probe names role metadata as the lever's source" \
+      probe_entry_is "probe:auto_checker_spinner" read_only_source role-metadata
     check "the checker row records a generic spawn route" \
       checker_row_route_not_role
     check "the ledger records a narrowing naming the generic route" \

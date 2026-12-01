@@ -57,7 +57,7 @@ outbound draft under `outbound/`.
 another row, a covering gate, or an unverified disposition. A row closed by
 `accept --classify` is a classified row: it covers its path only when a
 narrowing's `--drops` list names that row, so a classified row without that
-narrowing leaves the path uncovered. A row-attributed landed write that nothing
+narrowing leaves the path uncovered. A changed path that nothing
 else covers is cleared by the path-level `stopped` record `close --stopped`
 appends for it.
 
@@ -273,7 +273,10 @@ unverified counts and the confirmation split come from the roster.
 ## C8. Sweep residuals and classes, and check receipts.
 
 These rules find what a diff-scoped check missed, and they test whether helpers
-read what they claim to have read.
+read what they claim to have read. Every atomic finding carries a claim type from
+this closed set: `defect` for an ordinary claim about the artifact, `residual`
+for a swept leftover, `class` for a class instance, and `receipt` for a
+read-receipt mismatch.
 
 1. After a diff-scoped check, which looks only at the changed hunks, sweep the
    target class across every in-scope item on the final tree, edited or not,
