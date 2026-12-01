@@ -317,11 +317,11 @@ that provider's active and queued counts. It is off by default.
 The desktop sidecar sends the plugin's stdout to `/dev/null`, so `log` output
 never reaches `opencode.log` or the status bar. The bar and its dialog feed are
 the desktop observability surface: the dialog lists recent concurrency
-transitions, and `log` remains for terminal runs. The feed records identifiers
-and counts only; it never carries prompts, message content, API keys, or tool
-arguments. The activity feed also names each transition's session, by the session
-record's own display metadata (title, agent, project directory) and nothing from
-the conversation.
+transitions, and `log` remains for terminal runs. The feed records identifiers,
+counts, and the queue gate that held each waiting request; it never carries
+prompts, message content, API keys, or tool arguments. The activity feed also
+names each transition's session, by the session record's own display metadata
+(title, agent, project directory) and nothing from the conversation.
 
 The plugin serves a read-only status snapshot over the shared
 `request-concurrency-queue` RPC definition. Every location's handler reads the
@@ -336,11 +336,13 @@ Each provider also carries `blocked`, the number of waiting requests held by eac
 gate (`slots`, `context`, `budget`, `breaker`, `draining`), so a queue that does
 not drain says which dimension is short. `queued` includes auxiliary requests
 waiting for the token budget, while `active` counts only slot-holding requests.
-The snapshot also carries the most recent 50 transitions, oldest first, each
+The snapshot also carries the most recent 100 transitions, oldest first, each
 with a timestamp, provider ID, kind (`acquired`, `queued`, `released`,
-`dequeued`), session ID, and the active and queued counts immediately after that
-transition. A release handoff records `released` for the releasing session with
-the count it produced, then `acquired` for the waiter.
+`dequeued`), session ID, the active and queued counts immediately after that
+transition, and — on a `queued` record — `reason`, the gate that held the
+request (`slots`, `context`, `budget`, `breaker`, or `draining`). A release
+handoff records `released` for the releasing session with the count it produced,
+then `acquired` for the waiter.
 The snapshot also carries `sessionDetails`, one record per session the dialog
 names — every session holding a slot, plus every session in the recent-transition
 feed — with its ID and the display metadata resolved from the runtime (`title`,
@@ -386,8 +388,9 @@ Each provider gets one row with its in-flight count, configured maximum, and
 queue depth as absolute numbers, and its utilization and demand as percentages.
 The provider table keeps one row per provider, so its height never changes with
 the number of sessions in flight; the session name lives in the activity feed
-instead, where each row's session cell shows the session's title and
-`agent · project`, falling back to a short ID when the runtime cannot be read.
+instead, where each row's session cell shows the session's title and project
+directory, falling back to a short ID when the runtime cannot be read, and the
+agent has its own column.
 The footer bar keeps one count per provider; the names are dialog-only.
 A row whose queue is held back carries the gates in the queued cell's tooltip,
 so `active 6, queued 2` reads as the context cap, the token budget, or the slot
@@ -405,8 +408,10 @@ one dark red. The active count and the Util cell's colour follow the raw
 capped at 100%. The active cell's tooltip names how many distinct
 sessions hold the slots, so a count that spans several locations explains
 itself. Below the provider rows, a compact monospace feed
-lists the recent transitions newest first with their timestamp, kind, provider,
-session, and counts; it renders the newest 20 and scrolls. When a status fetch
+lists the recent transitions newest first as time, kind, provider, agent, queue
+reason, session, and counts; it renders the newest 60 in a window three times
+taller than before and scrolls. A `queued` row names why it waited: `slots full`,
+`context cap`, `token budget`, `breaker open`, or `draining`. When a status fetch
 fails, the bar shows `Status unavailable` and the dialog shows no provider rows,
 until a later fetch succeeds.
 

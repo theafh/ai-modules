@@ -1,6 +1,7 @@
 import type {
   BlockedCounts,
   ProviderStatus,
+  QueueGate,
   SessionDetail,
   StatusSnapshot,
   TransitionKind,
@@ -254,7 +255,7 @@ export function providerRows(snapshot: StatusSnapshot): ProviderRow[] {
 }
 
 /** The newest transitions the dialog renders; the store keeps more history. */
-export const PANEL_TRANSITION_LIMIT = 20
+export const PANEL_TRANSITION_LIMIT = 60
 
 /** One recent transition as the dialog renders it. */
 export interface TransitionRow {
@@ -265,10 +266,23 @@ export interface TransitionRow {
   readonly sessionID: string
   /** The session's title, or its short ID when the runtime could not be read. */
   readonly sessionLabel: string
-  /** `agent · project` when known, otherwise an empty string. */
-  readonly sessionMeta: string
+  /** The session's agent, or an empty string when it could not be resolved. */
+  readonly agent: string
+  /** The session's project directory name, or an empty string when unknown. */
+  readonly project: string
+  /** A short reason for a `queued` row, or an empty string for every other kind. */
+  readonly reason: string
   readonly active: number
   readonly queued: number
+}
+
+/** The short label each queue gate renders in the reason cell. */
+const QUEUE_GATE_LABELS: Record<QueueGate, string> = {
+  slots: "slots full",
+  context: "context cap",
+  budget: "token budget",
+  breaker: "breaker open",
+  draining: "draining",
 }
 
 /**
@@ -296,15 +310,16 @@ export function transitionRow(
   transition: TransitionRecord,
   detail?: SessionDetail,
 ): TransitionRow {
-  const project = directoryName(detail?.directory)
-  const meta = [detail?.agent, project].filter((part): part is string => Boolean(part)).join(" · ")
+  const reason = transition.kind === "queued" && transition.reason ? QUEUE_GATE_LABELS[transition.reason] : ""
   return {
     time: formatClock(transition.timestamp),
     providerID: transition.providerID,
     kind: transition.kind,
     sessionID: transition.sessionID,
     sessionLabel: detail?.title?.trim() || shortSessionID(transition.sessionID),
-    sessionMeta: meta,
+    agent: detail?.agent ?? "",
+    project: directoryName(detail?.directory),
+    reason,
     active: transition.active,
     queued: transition.queued,
   }

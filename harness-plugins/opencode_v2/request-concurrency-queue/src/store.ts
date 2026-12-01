@@ -4,7 +4,7 @@ import { SubagentGate, type SubagentGateOptions } from "./subagents.js"
 import type { ProviderStatus, StatusSnapshot, TransitionRecord } from "./rpc.js"
 
 /** How many recent transitions the process-wide store keeps. */
-export const TRANSITION_LIMIT = 50
+export const TRANSITION_LIMIT = 100
 
 /**
  * A bounded ring buffer of the most recent transitions. Appending past the
@@ -138,6 +138,7 @@ export function createStore(
             sessionID: change.sessionID,
             active: change.active,
             queued: change.queued,
+            ...(change.gate ? { reason: change.gate } : {}),
           })
         }
         publish(store)

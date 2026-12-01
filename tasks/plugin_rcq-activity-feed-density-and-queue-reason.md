@@ -2,8 +2,10 @@
 description: "Rearrange the Concurrency dialog's activity rows, triple the feed's visible height, reclaim the gap after the provider column, and name each queued request's reason."
 scope: "harness-plugins/opencode_v2/request-concurrency-queue and its wiki page"
 created: 2026-12-01T09:29:42Z
-updated: 2026-12-01T13:15:54Z
-status: ready
+updated: 2026-12-01T16:47:20Z
+status: implemented
+implemented-by: Andreas Hoffmann
+design-extended: true
 reported-by: Andreas Hoffmann
 ---
 

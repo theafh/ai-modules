@@ -125,7 +125,15 @@ describe("createStore", () => {
 
     expect(snapshotOf(store).transitions).toEqual([
       { timestamp: expect.any(Number), providerID: "acme", kind: "acquired", sessionID: "session-a", active: 1, queued: 0 },
-      { timestamp: expect.any(Number), providerID: "acme", kind: "queued", sessionID: "session-b", active: 1, queued: 1 },
+      {
+        timestamp: expect.any(Number),
+        providerID: "acme",
+        kind: "queued",
+        sessionID: "session-b",
+        active: 1,
+        queued: 1,
+        reason: "slots",
+      },
       { timestamp: expect.any(Number), providerID: "acme", kind: "released", sessionID: "session-a", active: 0, queued: 1 },
       { timestamp: expect.any(Number), providerID: "acme", kind: "acquired", sessionID: "session-b", active: 1, queued: 0 },
     ])
@@ -133,19 +141,20 @@ describe("createStore", () => {
 })
 
 describe("TransitionBuffer", () => {
-  test("keeps at most 50 entries and drops the oldest when a 51st is appended", () => {
+  test("retains TRANSITION_LIMIT entries and drops the oldest when one more is appended", () => {
+    expect(TRANSITION_LIMIT).toBe(100)
     const buffer = new TransitionBuffer()
     for (let index = 0; index < TRANSITION_LIMIT; index += 1) buffer.append(transition(index))
 
-    expect(buffer.recent()).toHaveLength(50)
+    expect(buffer.recent()).toHaveLength(TRANSITION_LIMIT)
     expect(buffer.recent()[0].sessionID).toBe("session-0")
 
-    buffer.append(transition(50))
+    buffer.append(transition(TRANSITION_LIMIT))
 
     const retained = buffer.recent()
-    expect(retained).toHaveLength(50)
+    expect(retained).toHaveLength(TRANSITION_LIMIT)
     expect(retained[0].sessionID).toBe("session-1")
-    expect(retained[retained.length - 1].sessionID).toBe("session-50")
+    expect(retained[retained.length - 1].sessionID).toBe(`session-${TRANSITION_LIMIT}`)
     expect(retained.map((entry) => entry.sessionID)).not.toContain("session-0")
   })
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { TokenBudget } from "../src/budget.js"
-import { RequestScheduler } from "../src/scheduler.js"
+import { RequestScheduler, type SchedulerTransition } from "../src/scheduler.js"
 
 /** Resolves true when `promise` settles before the next macrotask. */
 function settled(promise: Promise<unknown>): Promise<boolean> {
@@ -724,5 +724,64 @@ describe("RequestScheduler blocked gate counts", () => {
 
     scheduler.cancelAll()
     await waiting.catch(() => {})
+  })
+})
+
+describe("RequestScheduler queue gate recording", () => {
+  test("records the slot gate on a request parked against a full ceiling", async () => {
+    const seen: SchedulerTransition[] = []
+    const scheduler = new RequestScheduler({ maxSlots: 1 }, (transitions) => seen.push(...transitions))
+    const held = await scheduler.acquire("a")
+    const waiting = scheduler.acquire("b")
+
+    const queued = seen.filter((transition) => transition.kind === "queued")
+    expect(queued.map((transition) => transition.sessionID)).toEqual(["b"])
+    expect(queued[0].gate).toBe("slots")
+    for (const transition of queued) expect(transition.gate).toBeDefined()
+
+    held.release()
+    ;(await waiting).release()
+    scheduler.cancelAll()
+  })
+
+  test("records the budget gate on a request parked against an exhausted bucket", async () => {
+    const budget = new TokenBudget({ capacity: 1_000, refillPerMinute: 60, now: () => 0 })
+    const seen: SchedulerTransition[] = []
+    const scheduler = new RequestScheduler(
+      { maxSlots: 4, budget, smallShare: 0.1, reserveShare: 0.25, agingMs: 60_000, now: () => 0 },
+      (transitions) => seen.push(...transitions),
+    )
+    budget.spend(950)
+
+    const waiting = scheduler.acquire("b", { newTokens: 100, contextTokens: 0 })
+
+    const queued = seen.filter((transition) => transition.kind === "queued")
+    expect(queued.map((transition) => transition.sessionID)).toEqual(["b"])
+    expect(queued[0].gate).toBe("budget")
+    for (const transition of queued) expect(transition.gate).toBeDefined()
+
+    scheduler.cancelAll()
+    await waiting.catch(() => {})
+  })
+
+  test("does not record a queued transition for a request admitted at once behind a waiter", async () => {
+    const seen: SchedulerTransition[] = []
+    const scheduler = new RequestScheduler(
+      { maxSlots: 3, contextCapacity: 1_000 },
+      (transitions) => seen.push(...transitions),
+    )
+    const big = await scheduler.acquire("a", { newTokens: 0, contextTokens: 900 })
+    const bigTwo = scheduler.acquire("b", { newTokens: 0, contextTokens: 900 })
+    const small = await scheduler.acquire("c", { newTokens: 0, contextTokens: 50 })
+
+    const queued = seen.filter((transition) => transition.kind === "queued")
+    expect(queued.map((transition) => transition.sessionID)).toEqual(["b"])
+    expect(queued[0].gate).toBe("context")
+    for (const transition of queued) expect(transition.gate).toBeDefined()
+
+    small.release()
+    big.release()
+    ;(await bigTwo).release()
+    scheduler.cancelAll()
   })
 })

@@ -104,9 +104,13 @@ export interface SaveResult {
  */
 export type TransitionKind = "acquired" | "queued" | "released" | "dequeued"
 
+/** The admission gate that was holding a request back when it joined the queue. */
+export type QueueGate = "slots" | "context" | "budget" | "breaker" | "draining"
+
 /**
- * One recent count-changing transition. It holds identifiers and counts only:
- * a session ID is an identifier, never prompt, message, or tool payload.
+ * One recent count-changing transition. It holds identifiers, counts, and the
+ * queue gate that parked the request: a session ID is an identifier, never
+ * prompt, message, or tool payload.
  */
 export interface TransitionRecord {
   /** Milliseconds since the Unix epoch, from `Date.now()`. */
@@ -118,6 +122,8 @@ export interface TransitionRecord {
   readonly active: number
   /** The provider's queued count after the transition. */
   readonly queued: number
+  /** The gate that held the request when it joined the queue; queued records only. */
+  readonly reason?: QueueGate
 }
 
 /** The status snapshot the server part serves and the GUI reads. */
@@ -194,6 +200,7 @@ const transitionSchema = {
     sessionID: { type: "string" },
     active: { type: "integer", minimum: 0 },
     queued: { type: "integer", minimum: 0 },
+    reason: { type: "string", enum: ["slots", "context", "budget", "breaker", "draining"] },
   },
   required: ["timestamp", "providerID", "kind", "sessionID", "active", "queued"],
   additionalProperties: false,
