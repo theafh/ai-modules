@@ -189,9 +189,3 @@ export function isPredicate(value: string): boolean {
   if (PREDICATES.includes(value as (typeof PREDICATES)[number])) return true
   return /^status_is\([a-z_]+\)$/.test(value)
 }
-
-/** The `retry(n)` cap a policy declares, or 0 when it declares none. */
-export function retryCap(policy: string): number {
-  const match = /^retry\((\d+)\)/.exec(policy)
-  return match ? Number(match[1]) : 0
-}

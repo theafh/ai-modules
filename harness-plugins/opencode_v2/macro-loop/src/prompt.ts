@@ -48,13 +48,17 @@ function predicateSummaryHint(instance: StepInstance): string | null {
   const repeat = instance.repeat
   if (!repeat) return null
   if (repeat.until === "audit_stamped" && instance.verb === "audit") {
-    return 'Repeat rule: the predicate reads this audit\'s one-line summary, so a passing summary must say "audited".'
+    return 'Repeat rule: the predicate reads this audit\'s one-line summary, so a passing summary must begin with "audited".'
   }
   if (repeat.until === "findings_zero" && instance.verb === "audit") {
-    return 'Repeat rule: the predicate reads this audit\'s one-line summary, so a passing summary must say "no findings" (or "findings: 0").'
+    return 'Repeat rule: the predicate reads this audit\'s one-line summary, so a passing summary must begin with "no findings" (or "findings: 0").'
   }
   if ((repeat.until === "review_clean" || repeat.until === "no_bugs") && instance.verb === "review") {
-    return 'Repeat rule: the predicate reads this review\'s one-line summary, so a passing summary must say "clean".'
+    return 'Repeat rule: the predicate reads this review\'s one-line summary, so a passing summary must begin with "clean".'
+  }
+  if (repeat.until.startsWith("status_is(")) {
+    const wanted = repeat.until.slice("status_is(".length, -1)
+    return `Repeat rule: the predicate reads this step\'s one-line summary, so a passing summary must be exactly "${wanted}".`
   }
   return null
 }
@@ -107,7 +111,7 @@ export function renderPrompt(input: {
       lines.push(summaryHint)
     } else if (instance.repeat !== null) {
       lines.push(
-        'Summary token: the repeat predicate reads a one-line summary; a passing audit summary says "audited" and a passing review summary says "clean".',
+        'Summary token: the repeat predicate reads a one-line summary; a passing audit summary begins with "audited" and a passing review summary begins with "clean".',
       )
     }
   } else {
