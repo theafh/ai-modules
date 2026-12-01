@@ -70,7 +70,7 @@ export function classify(message: string): Classification {
 export function isRetryable(classification: Classification, onError: string): boolean {
   if (classification.retryable) return true
   if (classification.response !== "policy") return false
-  return /^retry\(\d+\)$/.test(onError)
+  return /^retry\(\d+\)/.test(onError)
 }
 
 /** The un-jittered delay for the `count`th consecutive retry, capped at `ceiling`. */

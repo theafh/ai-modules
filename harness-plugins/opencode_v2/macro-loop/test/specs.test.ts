@@ -180,6 +180,7 @@ describe("canonical specs", () => {
 
     expect(diffs.sort()).toEqual([
       "/audit:retry(2)->skip",
+      "/custom:retry(2)->retry(2) skip",
       "/implement:retry(2)->skip",
       "/repeat-unmet:stop->skip",
     ])

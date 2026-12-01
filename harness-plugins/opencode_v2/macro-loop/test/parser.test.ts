@@ -358,4 +358,25 @@ end
     const { ast } = parse(source)
     expect(parse(render(ast)).ast).toEqual(ast)
   })
+
+  test("accepts a compound retry(n) skip policy and renders it back", () => {
+    const source = `macro compound
+step implement on_error retry(2) skip
+`
+    const parsed = parse(source)
+    const step = parsed.ast.body[0]
+    expect(step.kind).toBe("step")
+    if (step.kind !== "step") throw new Error("unreachable")
+    expect(step.on_error).toBe("retry(2) skip")
+    expect(render(parsed.ast)).toContain("on_error retry(2) skip")
+  })
+
+  test("a compound policy leaves no fallback token among the step's arguments", () => {
+    const parsed = parse(`macro compound
+step implement on_error retry(2) skip
+`)
+    const step = parsed.ast.body[0]
+    if (step.kind !== "step") throw new Error("unreachable")
+    expect(step.args).toEqual([])
+  })
 })

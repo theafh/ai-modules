@@ -213,6 +213,15 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
       const policy = rest[i + 1]
       if (policy === undefined || !isPolicy(policy)) {
         error(state, line, `unknown on_error policy '${policy ?? ""}'`)
+      } else if (/^retry\(\d+\)$/.test(policy)) {
+        // A retry cap may name the policy that applies once the cap is spent.
+        const fallback = rest[i + 2]
+        if (fallback !== undefined && isPolicy(fallback) && !fallback.startsWith("retry(")) {
+          on_error = `${policy} ${fallback}`
+          i++
+        } else {
+          on_error = policy
+        }
       } else {
         on_error = policy
       }
