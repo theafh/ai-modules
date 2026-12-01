@@ -281,6 +281,11 @@ describe("concurrency status panel body", () => {
     }
     expect(html).toContain(">general<")
     expect(html).toContain("· no-cms")
+    const sessionCell = html.slice(
+      html.indexOf("request-concurrency-feed-session"),
+      html.indexOf("request-concurrency-feed-counts"),
+    )
+    expect(sessionCell).not.toContain("general")
   })
 
   test("labels each queue gate in the reason cell and leaves other kinds empty", () => {
@@ -309,6 +314,9 @@ describe("concurrency status panel body", () => {
     expect(PANEL_STYLE).not.toContain("0.6fr")
     expect(PANEL_STYLE).not.toContain("1.6fr")
     expect(PANEL_STYLE).toContain(".request-concurrency-feed-session {")
+    expect(PANEL_STYLE).toMatch(
+      /\.request-concurrency-feed-session-name \{[^}]*overflow: hidden[^}]*text-overflow: ellipsis/,
+    )
   })
 
   test("names the session in each activity row and keeps the footer bar clean", () => {

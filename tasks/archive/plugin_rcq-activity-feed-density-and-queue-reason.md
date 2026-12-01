@@ -2,8 +2,8 @@
 description: "Rearrange the Concurrency dialog's activity rows, triple the feed's visible height, reclaim the gap after the provider column, and name each queued request's reason."
 scope: "harness-plugins/opencode_v2/request-concurrency-queue and its wiki page"
 created: 2026-12-01T09:29:42Z
-updated: 2026-12-01T16:47:20Z
-status: implemented
+updated: 2026-12-01T16:50:41Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: true
 reported-by: Andreas Hoffmann
@@ -26,7 +26,7 @@ The provider table, the subagent line, the window-bottom bar, and the Config tab
 
 The feed already exists end to end. `TransitionRecord` in `src/rpc.ts` carries the timestamp, provider ID, kind, session ID, and the active and queued counts. `src/store.ts` appends one record per transition from the scheduler's `onChange` callback into a bounded `TransitionBuffer`. `src/status.ts` turns records into `TransitionRow` values and resolves the session's display detail, and `src/gui.tsx` renders the rows. `src/panel-style.ts` holds the row grid and the feed's height cap.
 
-The feed's origin and its shipped shape are recorded in [the activity-feed task](archive/plugin_concurrency-activity-feed.md): the bounded ring buffer, the four transition kinds, the newest-first rendering, and the capped, scrolling window. The grid this task rewrites was settled in [the panel-layout task](archive/plugin_concurrency-panel-layout-and-colour-scale.md), which aligned the feed into columns with a kind badge. Both tasks are archived `finished`, so their design stands as shipped and this task revises it rather than reopening either.
+The feed's origin and its shipped shape are recorded in [the activity-feed task](plugin_concurrency-activity-feed.md): the bounded ring buffer, the four transition kinds, the newest-first rendering, and the capped, scrolling window. The grid this task rewrites was settled in [the panel-layout task](plugin_concurrency-panel-layout-and-colour-scale.md), which aligned the feed into columns with a kind badge. Both tasks are archived `finished`, so their design stands as shipped and this task revises it rather than reopening either.
 
 Three facts shape the work:
 
@@ -36,7 +36,7 @@ Three facts shape the work:
 
 The dialog opens with `size="x-large"` in `StatusDialog`. The host's `UiDialogProps` documents `x-large` as its largest size (up to 980 by 600px, smaller in a small window), so the enumerated size cannot be raised and a wider dialog can only come from the content box.
 
-The live sibling [the background status load task](plugin_rcq-background-status-load.md) edits the same status path — `src/status.ts`, `src/store.ts`, and `src/gui.tsx` — and the same wiki page, and its goal removes background status work. The retained 100 still leaves the 60 rendered rows ample headroom under either background-load model, so the two changes are coherent together and neither is a prerequisite for the other.
+The live sibling [the background status load task](../plugin_rcq-background-status-load.md) edits the same status path — `src/status.ts`, `src/store.ts`, and `src/gui.tsx` — and the same wiki page, and its goal removes background status work. The retained 100 still leaves the 60 rendered rows ample headroom under either background-load model, so the two changes are coherent together and neither is a prerequisite for the other.
 
 ## Approach
 
