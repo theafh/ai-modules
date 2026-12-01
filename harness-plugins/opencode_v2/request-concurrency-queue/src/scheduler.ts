@@ -1,5 +1,5 @@
 import { TokenBudget } from "./budget.js"
-import type { TransitionKind } from "./rpc.js"
+import type { QueueGate, TransitionKind } from "./rpc.js"
 
 /** What one request costs on each admission dimension. */
 export interface RequestCost {
@@ -20,6 +20,8 @@ export interface SchedulerTransition {
   readonly active: number
   /** The queued count immediately after this transition. */
   readonly queued: number
+  /** The gate that held a `queued` request; absent for every other kind. */
+  readonly gate?: QueueGate
 }
 
 export type SchedulerListener = (transitions: readonly SchedulerTransition[]) => void
@@ -341,27 +343,26 @@ export class RequestScheduler {
     const now = this.now()
     const counts = { slots: 0, context: 0, budget: 0, breaker: 0, draining: 0 }
     for (const waiter of this.waiters) {
-      if (this.draining) {
-        counts.draining += 1
-        continue
-      }
-      if (!this.breakerAllows(now)) {
-        counts.breaker += 1
-        continue
-      }
-      if (!waiter.budgetOnly && this.active >= this.maxSlots) {
-        counts.slots += 1
-        continue
-      }
-      if (!waiter.budgetOnly && !this.fitsContext(waiter, now)) {
-        counts.context += 1
-        continue
-      }
-      if (this.budget && (this.budget.waitFor(waiter.cost.newTokens) > 0 || this.holdsReserve(waiter, now))) {
-        counts.budget += 1
-      }
+      const gate = this.gateFor(waiter, now)
+      if (gate) counts[gate] += 1
     }
     return counts
+  }
+
+  /**
+   * The gate holding one waiter back right now, or undefined when it can be
+   * admitted. `blocked()` counts through this same classifier, so the aggregate
+   * counts and the per-request recorded reason cannot drift.
+   */
+  private gateFor(waiter: Waiter, now: number): QueueGate | undefined {
+    if (this.draining) return "draining"
+    if (!this.breakerAllows(now)) return "breaker"
+    if (!waiter.budgetOnly && this.active >= this.maxSlots) return "slots"
+    if (!waiter.budgetOnly && !this.fitsContext(waiter, now)) return "context"
+    if (this.budget && (this.budget.waitFor(waiter.cost.newTokens) > 0 || this.holdsReserve(waiter, now))) {
+      return "budget"
+    }
+    return undefined
   }
 
   acquire(
@@ -426,6 +427,11 @@ export class RequestScheduler {
         return
       }
 
+      // The gate that holds this request at the moment it joins the queue. A
+      // request that can be admitted at once — even behind an older waiter on a
+      // different gate — is not reported as queued, because no gate holds it.
+      const gate = this.gateFor(waiter, now)
+
       if (signal) {
         waiter.onAbort = () => {
           const index = this.waiters.indexOf(waiter)
@@ -453,7 +459,7 @@ export class RequestScheduler {
       }
 
       this.waiters.push(waiter)
-      this.onChange([this.transition("queued", sessionID)])
+      if (gate) this.onChange([this.transition("queued", sessionID, gate)])
       this.schedule()
     })
   }
@@ -550,8 +556,14 @@ export class RequestScheduler {
   }
 
   /** One count-changing transition, captured with the counts it produced. */
-  private transition(kind: TransitionKind, sessionID: string): SchedulerTransition {
-    return { kind, sessionID, active: this.active, queued: this.waiters.length }
+  private transition(kind: TransitionKind, sessionID: string, gate?: QueueGate): SchedulerTransition {
+    return {
+      kind,
+      sessionID,
+      active: this.active,
+      queued: this.waiters.length,
+      ...(gate ? { gate } : {}),
+    }
   }
 
   /** Applies one admission and returns its transition; the caller emits it. */

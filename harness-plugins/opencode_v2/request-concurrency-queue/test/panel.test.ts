@@ -10,7 +10,7 @@ import { build, createServer, type ViteDevServer } from "vite"
 import gui, { STATUS_UNAVAILABLE, statusBodyState } from "../src/gui.tsx"
 import * as guiModule from "../src/gui.tsx"
 import { configSnapshot, loadConfigFile, saveConfig } from "../src/index.js"
-import { CONFIG_STYLE } from "../src/panel-style.js"
+import { CONFIG_STYLE, PANEL_STYLE } from "../src/panel-style.js"
 import type { ConfigSnapshot, ProviderStatus, StatusSnapshot, TransitionRecord } from "../src/rpc.js"
 import { createStore } from "../src/store.js"
 import {
@@ -240,6 +240,7 @@ describe("concurrency status panel body", () => {
   })
 
   test("caps the rendered feed window while the store keeps more history", () => {
+    expect(PANEL_TRANSITION_LIMIT).toBe(60)
     const many = Array.from({ length: PANEL_TRANSITION_LIMIT + 5 }, (_, index) => transition(index))
     const rows = transitionRows(snapshot(many))
 
@@ -248,6 +249,66 @@ describe("concurrency status panel body", () => {
 
     const html = renderPanel(snapshot(many))
     expect(html.match(/request-concurrency-feed-row/g)).toHaveLength(PANEL_TRANSITION_LIMIT)
+  })
+
+  test("renders the feed cells in time, kind, provider, agent, reason, session, counts order", () => {
+    const snapshotWithDetails: StatusSnapshot = {
+      ...snapshot([transition(0, { sessionID: "ses_aaaa1111" })]),
+      sessionDetails: [
+        {
+          sessionID: "ses_aaaa1111",
+          title: "Implement http response contract",
+          agent: "general",
+          directory: "/Users/x/Code/web_stack/no-cms",
+        },
+      ],
+    }
+
+    const html = renderPanel(snapshotWithDetails)
+    const positions = [
+      "request-concurrency-feed-time",
+      "request-concurrency-feed-kind",
+      "request-concurrency-feed-provider",
+      "request-concurrency-feed-agent",
+      "request-concurrency-feed-reason",
+      "request-concurrency-feed-session",
+      "request-concurrency-feed-counts",
+    ].map((name) => html.indexOf(name))
+
+    for (const position of positions) expect(position).toBeGreaterThan(-1)
+    for (let index = 1; index < positions.length; index += 1) {
+      expect(positions[index]).toBeGreaterThan(positions[index - 1])
+    }
+    expect(html).toContain(">general<")
+    expect(html).toContain("· no-cms")
+  })
+
+  test("labels each queue gate in the reason cell and leaves other kinds empty", () => {
+    const gates = [
+      ["slots", "slots full"],
+      ["context", "context cap"],
+      ["budget", "token budget"],
+      ["breaker", "breaker open"],
+      ["draining", "draining"],
+    ] as const
+    const transitions = gates.map(([gate], index) =>
+      transition(index, { kind: "queued", reason: gate, active: 0, queued: index + 1 }),
+    )
+    const html = renderPanel(snapshot([...transitions, transition(99, { kind: "acquired" })]))
+
+    for (const [, label] of gates) expect(html).toContain(label)
+    expect(html).toContain('<span class="request-concurrency-feed-reason"></span>')
+  })
+
+  test("caps the feed at 36em and puts the only fr on the session column", () => {
+    expect(PANEL_STYLE).toContain("max-height: 36em")
+    expect(PANEL_STYLE).not.toContain("12em")
+    expect(PANEL_STYLE).toContain(
+      "grid-template-columns: auto 5em minmax(0, max-content) minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr) auto;",
+    )
+    expect(PANEL_STYLE).not.toContain("0.6fr")
+    expect(PANEL_STYLE).not.toContain("1.6fr")
+    expect(PANEL_STYLE).toContain(".request-concurrency-feed-session {")
   })
 
   test("names the session in each activity row and keeps the footer bar clean", () => {
@@ -269,7 +330,8 @@ describe("concurrency status panel body", () => {
 
     expect(html).toContain("request-concurrency-feed-session-name")
     expect(html).toContain("Implement http response contract")
-    expect(html).toContain("general · no-cms")
+    expect(html).toContain(">general<")
+    expect(html).toContain("· no-cms")
     // The provider table keeps one row per provider; the name lives in the feed.
     expect(html).not.toContain("request-concurrency-status-session")
 
@@ -701,5 +763,64 @@ describe("the README's dialog paragraph", () => {
     expect(readme).toContain("add row takes a provider ID and a maximum")
     expect(html).toContain(">Add provider<")
     expect(html).toContain("Remove")
+  })
+})
+
+describe("the activity feed's shipped description", () => {
+  const flatten = (text: string): string => text.replace(/\s+/g, " ")
+
+  test("the README describes the new row, the reason labels, and the taller window", () => {
+    const readme = flatten(readFileSync(resolve(packageDir, "README.md"), "utf8"))
+
+    expect(readme).toContain("time, kind, provider, agent, queue reason, session, and counts")
+    for (const label of ["slots full", "context cap", "token budget", "breaker open", "draining"]) {
+      expect(readme).toContain(label)
+    }
+    expect(readme).toContain("three times taller")
+    expect(readme).toContain("most recent 100 transitions")
+    expect(readme).toContain("`reason`, the gate that held the request")
+    expect(readme).toContain("title and project directory")
+    expect(readme).toContain("records identifiers, counts, and the queue gate")
+
+    expect(readme).not.toContain("it renders the newest 20 and scrolls")
+    expect(readme).not.toContain("timestamp, kind, provider, session, and counts")
+    expect(readme).not.toContain("most recent 50 transitions")
+    expect(readme).not.toContain("title and `agent · project`")
+    expect(readme).not.toContain("records identifiers and counts only")
+  })
+
+  test("the wiki page matches the code and names the windows by constant", () => {
+    const wiki = flatten(
+      readFileSync(resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md"), "utf8"),
+    )
+
+    expect(wiki).toContain("time, kind, provider, agent, queue reason, session, and counts")
+    expect(wiki).toContain("`TRANSITION_LIMIT`")
+    expect(wiki).toContain("`PANEL_TRANSITION_LIMIT`")
+    expect(wiki).toContain("title and project directory")
+    expect(wiki).toContain("`reason`, the recorded queue gate")
+    for (const label of ["slots full", "context cap", "token budget", "breaker open", "draining"]) {
+      expect(wiki).toContain(label)
+    }
+
+    expect(wiki).not.toContain("agent · project")
+    expect(wiki).not.toContain("their timestamp, kind, provider, session, and counts")
+    expect(wiki).not.toContain("records identifiers and counts only")
+  })
+
+  test("the wiki log carries a page-named entry dated the page's updated date", () => {
+    const wiki = readFileSync(
+      resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md"),
+      "utf8",
+    )
+    const updated = wiki.match(/^updated: (\d{4}-\d{2}-\d{2})$/m)?.[1]
+    expect(updated).toBeDefined()
+
+    const log = readFileSync(resolve(packageDir, "../../../wiki/log.md"), "utf8")
+    const entry = log
+      .split(/^## /m)
+      .slice(1)
+      .find((section) => section.startsWith(`[${updated} `) && section.includes("request-concurrency-queue.md"))
+    expect(entry).toBeDefined()
   })
 })

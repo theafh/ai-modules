@@ -154,19 +154,21 @@ export function StatusBody(props: { snapshot: StatusSnapshot | null }) {
                   <span class="request-concurrency-feed-provider" title={transition.providerID}>
                     {transition.providerID}
                   </span>
+                  <span class="request-concurrency-feed-agent">{transition.agent}</span>
+                  <span class="request-concurrency-feed-reason">{transition.reason}</span>
                   <span
                     class="request-concurrency-feed-session"
                     title={
-                      transition.sessionMeta === ""
+                      transition.project === ""
                         ? transition.sessionID
-                        : `${transition.sessionID} · ${transition.sessionMeta}`
+                        : `${transition.sessionID} · ${transition.project}`
                     }
                   >
                     <span class="request-concurrency-feed-session-name">
                       {transition.sessionLabel}
                     </span>
-                    <Show when={transition.sessionMeta !== ""}>
-                      <span class="request-concurrency-feed-session-meta">{` · ${transition.sessionMeta}`}</span>
+                    <Show when={transition.project !== ""}>
+                      <span class="request-concurrency-feed-session-meta">{` · ${transition.project}`}</span>
                     </Show>
                   </span>
                   <span class="request-concurrency-feed-counts">

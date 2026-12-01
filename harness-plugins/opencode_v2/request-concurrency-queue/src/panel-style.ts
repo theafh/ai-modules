@@ -99,7 +99,7 @@ export const PANEL_STYLE = `
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: 12em;
+  max-height: 36em;
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid rgba(127, 127, 127, 0.25);
@@ -119,7 +119,7 @@ export const PANEL_STYLE = `
 
 .request-concurrency-feed-row {
   display: grid;
-  grid-template-columns: auto 5em minmax(0, 0.6fr) minmax(0, 1.6fr) auto;
+  grid-template-columns: auto 5em minmax(0, max-content) minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr) auto;
   column-gap: 8px;
   align-items: baseline;
   padding: 2px 4px;
@@ -161,6 +161,16 @@ export const PANEL_STYLE = `
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.request-concurrency-feed-agent {
+  white-space: nowrap;
+  opacity: 0.7;
+}
+
+.request-concurrency-feed-reason {
+  white-space: nowrap;
+  color: #fbbf24;
 }
 
 .request-concurrency-feed-session {

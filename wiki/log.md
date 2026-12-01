@@ -1796,3 +1796,12 @@ changed files, and keep the session and any redaction out of the record.
 
 - log.md: preamble rewritten to the settled-entry, folding, lint-only-on-change, session-detail, and redaction rules
 - SCHEMA.md: `## Conventions` log bullet rewritten to the settled-entry trigger, and a session-detail bullet added beside it
+
+## [2026-12-01 17:45] update | Densify the concurrency activity feed and name each queue reason
+
+The concurrency page now records the seven-cell feed row, the session cell as
+title plus project with the agent in its own column, the recorded queue gate with
+its five labels, and the retained and rendered windows by constant name rather
+than frozen counts.
+
+- concepts/request-concurrency-queue.md: feed field list, session-cell wording, seven-cell row order, gate labels, and constant-named windows rewritten in place; `updated` bumped

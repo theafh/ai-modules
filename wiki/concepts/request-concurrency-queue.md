@@ -1,7 +1,7 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-11-23
+updated: 2026-12-01
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
@@ -143,8 +143,9 @@ counts. Structured state comes from the separate status RPC below.
 The desktop sidecar sends the plugin's stdout to `/dev/null`, so `log` output
 never reaches `opencode.log` or the status bar. The bar and its dialog feed are
 the desktop observability surface: the dialog lists recent transitions, while
-`log` remains for terminal runs. The feed records identifiers and counts only,
-never prompts, message content, API keys, or tool arguments.
+`log` remains for terminal runs. The feed records identifiers, counts, and the
+queue gate that held each waiting request, never prompts, message content, API
+keys, or tool arguments.
 
 The plugin serves a status snapshot over the shared
 `request-concurrency-queue` RPC definition, beside `config` and `save` methods
@@ -163,11 +164,12 @@ first turn still appears; a session the runtime cannot read is listed by its ID
 alone.
 It also carries a bounded buffer of recent transitions, oldest first, each with a
 timestamp, provider ID, kind (`acquired`, `queued`, `released`, `dequeued`),
-session ID, active count, and queued count. A release handoff records
-`released` for the releasing session then `acquired` for the waiter. The server
-emits a `changed` event on every count-changing transition: a free slot
-acquired, a request joining the wait queue, a queued request aborted, a release
-that frees a slot, and a release that hands the slot to the next waiter.
+session ID, active count, queued count, and — on a `queued` record — `reason`,
+the recorded queue gate. The buffer retains `TRANSITION_LIMIT` records. A release
+handoff records `released` for the releasing session then `acquired` for the
+waiter. The server emits a `changed` event on every count-changing transition: a
+free slot acquired, a request joining the wait queue, a queued request aborted, a
+release that frees a slot, and a release that hands the slot to the next waiter.
 
 A desktop GUI part ships as the prebuilt `./gui-experimental` bundle. The
 window-bottom status bar is its only persistent surface: a full-width bar in the
@@ -192,9 +194,10 @@ row shows its in-flight count, effective maximum, and queue depth as absolute
 numbers, and its utilization and demand as percentages. The provider table keeps
 one row per provider, so its height never changes with the number of sessions in
 flight; the session name lives in the activity feed, where each row's session
-cell shows the session's title and `agent · project`, falling back to a short ID
-when the runtime cannot be read. The footer bar keeps one count per provider and
-carries no session names. The numbers are coloured
+cell shows the session's title and project directory, with the agent in its own
+column, falling back to a short ID when the runtime cannot be read. The footer
+bar keeps one count per provider and carries no session names. The numbers are
+coloured
 on a load scale: dark green at 0%, light green at 100%, light
 yellow at 150%, orange at 200%, light red at 250%, dark red at 300%, dark pink
 at 350%, and magenta from 400% on, interpolated between those anchors and held
@@ -205,10 +208,12 @@ empty one dark red. The active count and the Util cell's colour follow the raw
 `(active + queued) / max`; the Util cell's text shows the bounded utilization,
 capped at 100%. The active cell's tooltip names how
 many distinct sessions hold the slots. Below the provider
-rows, a compact monospace feed lists the recent transitions newest first with
-their timestamp, kind, provider, session, and counts; it renders a bounded
-newest-first list and scrolls. When a status fetch fails, the bar shows
-`Status unavailable` and
+rows, a compact monospace feed lists the recent transitions newest first as
+time, kind, provider, agent, queue reason, session, and counts; it renders the
+newest `PANEL_TRANSITION_LIMIT` in a window three times taller than before and
+scrolls. A `queued` row names the gate that held it: `slots full`,
+`context cap`, `token budget`, `breaker open`, or `draining`. When a status fetch
+fails, the bar shows `Status unavailable` and
 the dialog shows no provider rows, until a later fetch succeeds.
 
 A provider's `burst_protection` is handled when that provider has a `tokens`

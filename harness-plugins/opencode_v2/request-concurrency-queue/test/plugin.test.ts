@@ -475,14 +475,15 @@ describe("request-concurrency-queue plugin", () => {
       new Set(["acquired", "queued", "released", "dequeued"]),
     )
     for (const transition of transitions) {
-      expect(Object.keys(transition).sort()).toEqual([
-        "active",
-        "kind",
-        "providerID",
-        "queued",
-        "sessionID",
-        "timestamp",
-      ])
+      const baseKeys = ["active", "kind", "providerID", "queued", "sessionID", "timestamp"]
+      expect(Object.keys(transition).sort()).toEqual(
+        transition.reason === undefined ? baseKeys : [...baseKeys, "reason"].sort(),
+      )
+      if (transition.kind === "queued") {
+        expect(["slots", "context", "budget", "breaker", "draining"]).toContain(transition.reason ?? "")
+      } else {
+        expect(transition.reason).toBeUndefined()
+      }
       expect(transition.providerID).toBe("acme")
       expect(transition.sessionID.length).toBeGreaterThan(0)
       expect(Number.isInteger(transition.active)).toBe(true)
@@ -500,14 +501,10 @@ describe("request-concurrency-queue plugin", () => {
     const snapshot = await statusSnapshot(rpc)
     expect(Object.keys(snapshot).sort()).toEqual(["providers", "sessionDetails", "transitions"])
     for (const transition of snapshot.transitions) {
-      expect(Object.keys(transition).sort()).toEqual([
-        "active",
-        "kind",
-        "providerID",
-        "queued",
-        "sessionID",
-        "timestamp",
-      ])
+      const baseKeys = ["active", "kind", "providerID", "queued", "sessionID", "timestamp"]
+      expect(Object.keys(transition).sort()).toEqual(
+        transition.reason === undefined ? baseKeys : [...baseKeys, "reason"].sort(),
+      )
     }
     // A session detail may carry the session record's own display metadata, and
     // nothing from the conversation: no prompt, message, or tool payload field.
@@ -536,6 +533,14 @@ describe("request-concurrency-queue plugin", () => {
         "released",
         "dequeued",
       ])
+      expect(output.properties.transitions.items.properties.reason.enum).toEqual([
+        "slots",
+        "context",
+        "budget",
+        "breaker",
+        "draining",
+      ])
+      expect(output.properties.transitions.items.required).not.toContain("reason")
     } finally {
       await cleanup()
     }

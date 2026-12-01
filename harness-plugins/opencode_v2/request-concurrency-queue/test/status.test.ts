@@ -8,6 +8,7 @@ import {
   providerRows,
   subagentRow,
   subscribeStatus,
+  transitionRow,
   transitionRows,
   type StatusClient,
 } from "../src/status.js"
@@ -242,7 +243,9 @@ describe("transitionRows", () => {
       kind: "acquired",
       sessionID: "ses_aaaaaaaa1",
       sessionLabel: "Implement http response contract",
-      sessionMeta: "general · no-cms",
+      agent: "general",
+      project: "no-cms",
+      reason: "",
       active: 1,
       queued: 0,
     })
@@ -253,7 +256,31 @@ describe("transitionRows", () => {
     const rows = transitionRows({ providers: [], transitions: [record] })
 
     expect(rows[0].sessionLabel).toBe("aaaaaaaa")
-    expect(rows[0].sessionMeta).toBe("")
+    expect(rows[0].agent).toBe("")
+    expect(rows[0].project).toBe("")
+  })
+
+  test("labels a queued row with the gate that held it and leaves other kinds empty", () => {
+    const labels: Record<string, string> = {
+      slots: "slots full",
+      context: "context cap",
+      budget: "token budget",
+      breaker: "breaker open",
+      draining: "draining",
+    }
+    for (const [gate, label] of Object.entries(labels)) {
+      const queued = transitionRow({
+        timestamp: 0,
+        providerID: "acme",
+        kind: "queued",
+        sessionID: "ses_a",
+        active: 0,
+        queued: 1,
+        reason: gate as "slots" | "context" | "budget" | "breaker" | "draining",
+      })
+      expect(queued.reason).toBe(label)
+    }
+    expect(transitionRow(record).reason).toBe("")
   })
 })
 
