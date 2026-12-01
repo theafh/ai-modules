@@ -35,12 +35,14 @@ descriptor, its input-schema type, and its `execute` result type all come from t
 package exports, so the implementer types against the installed declarations rather than a
 hand-copied shape. Treat the tool editor's add method as a fact to confirm against those
 declarations before relying on it: in this repo `ctx.command.transform`'s editor has `add`
-(`harness-plugins/opencode_v2/slash-skill-autocomplete/server.ts:34`), while the one existing
-`ctx.tool.transform` call only uses `editor.get`/`editor.update`
-(`harness-plugins/opencode_v2/request-concurrency-queue/src/index.ts:700`), so the tool editor's
-`add` is unverified here and recorded as a verification gap per the charter's Intentional
-Constraints; `make plugin-test`'s `bun install` supplies the types to confirm it against. Tool names
-are namespaced with the `macro_` prefix so they cannot collide with another plugin's tool.
+(the `editor.add({` line inside the `context.command.transform` callback of
+`harness-plugins/opencode_v2/slash-skill-autocomplete/server.ts`), while the one existing
+`ctx.tool.transform` call only uses `editor.get`/`editor.update` (the
+`await ctx.tool.transform((editor) => {` line and the `editor.update("subagent"` call in
+`harness-plugins/opencode_v2/request-concurrency-queue/src/index.ts`), so the tool editor's `add`
+is unverified here and recorded as a verification gap per the charter's Intentional Constraints;
+`make plugin-test`'s `bun install` supplies the types to confirm it against. Tool names are
+namespaced with the `macro_` prefix so they cannot collide with another plugin's tool.
 
 ## Approach
 
