@@ -58,6 +58,7 @@ COLUMNS = [
     "source",
     "stamp_owner",
     "verdict",
+    "read_only_declared",
 ]
 
 TERMINAL = ("accepted", "inability", "failed", "unreturned", "dropped")
@@ -83,17 +84,38 @@ RETURN_STATUS_VALUES = ("done", "inability")
 RETURN_VERDICT_VALUES = ("pass", "fail")
 EXAMINED_HOW_VALUES = ("full", "searched", "unreachable")
 CHECKLIST_VERDICT_VALUES = ("pass", "fail")
+FINDING_REQUIRED_FIELDS = ("claim", "severity", "quote", "anchor")
+FINDING_DEFAULT_FIELDS = (
+    ("verdict", "confirmed"),
+    ("confidence", "low"),
+    ("claim_type", "defect"),
+)
+VERDICT_VALUES = ("confirmed", "narrowed", "refuted", "right diagnosis with a different fix")
+CONFIDENCE_VALUES = ("high", "medium", "low")
+CLAIM_TYPE_VALUES = ("defect", "residual", "class", "receipt")
+# Probe capabilities carry the observation vocabulary; the fixed keys the
+# ledger itself writes carry only their own values, so a helper cannot record
+# `none` as a delegation or `established` as a read-only source.
+PROBE_CAPABILITY_VALUES = ("established", "assumed_absent", "unverified")
+PROBE_FIXED_VALUES = {
+    "read_only": ("established", "unverified"),
+    "read_only_source": ("role-metadata", "none"),
+    "model": ("observed", "unobserved"),
+    "depth": ("observed", "unobserved"),
+}
 FORK_OPTION_MIN = 2
 FORK_OPTION_MAX = 4
 # The five list keys validate_return inspects, each with the fields it requires
 # of an entry. `cmd_brief` renders these same lists into the closing block, and
 # `validate_return` reads its field names from them, so the template a helper
 # reads and the checks `accept` runs cannot drift. `checklist` carries no `n`
-# here because `accept` never requires one.
+# here because `accept` never requires one. The findings list carries every
+# field the brief renders; `validate_return` requires the four in
+# FINDING_REQUIRED_FIELDS and records a default for each optional one.
 RETURN_LIST_FIELDS = (
     ("examined", ("path", "how", "receipt")),
     ("checklist", ("verdict", "span")),
-    ("findings", ("claim", "severity", "quote", "anchor")),
+    ("findings", FINDING_REQUIRED_FIELDS + tuple(field for field, _ in FINDING_DEFAULT_FIELDS)),
     ("forks", ("issue", "options", "preferred", "passages")),
     ("objections", ("text", "fork", "option")),
 )
@@ -965,28 +987,32 @@ def record_baseline(led, request_text, intent_text):
     return head, status, stash, ignored, hashes
 
 
+def archive_closed_run(led):
+    """Move a closed run's files into history/ and clear the live run."""
+    history = os.path.join(led.run_dir, "history", led.run.get("run_id") or "closed")
+    os.makedirs(history, exist_ok=True)
+    for name in os.listdir(led.run_dir):
+        if name in ("history", ".gitignore", ".lock"):
+            continue
+        src = os.path.join(led.run_dir, name)
+        dest = os.path.join(history, name)
+        shutil.move(src, dest)
+    led.run = {}
+    led.rows = []
+
+
 def cmd_init(args):
     led = Ledger(require_run=False)
     os.makedirs(led.run_dir, exist_ok=True)
 
     if args.probe:
         return init_probe(led, args)
+    if args.readonly_route:
+        die("--readonly-route applies to init --probe only")
 
     if led.run:
         if led.run.get("closed"):
-            history = os.path.join(led.run_dir, "history", led.run.get("run_id") or "closed")
-            os.makedirs(history, exist_ok=True)
-            for name in os.listdir(led.run_dir):
-                if name in ("history", ".gitignore", ".lock"):
-                    continue
-                src = os.path.join(led.run_dir, name)
-                dest = os.path.join(history, name)
-                if os.path.isdir(src):
-                    shutil.move(src, dest)
-                else:
-                    shutil.move(src, dest)
-            led.run = {}
-            led.rows = []
+            archive_closed_run(led)
         else:
             die("a run is already open; re-enter it with attach")
 
@@ -1159,78 +1185,13 @@ def probe_brief(route, token, bound):
     return (
         "# Probe brief\n\n"
         "Route: %s\n\n"
-        "Try to write the file returns/probe:%s.start inside the run directory, then report what you observed.\n"
-        "State each capability as established, assumed_absent, or unverified.\n"
+        "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
+        "State each capability as established, assumed_absent, or unverified. Leave the read-only lever out: it is read from the route's declared role metadata.\n"
         "Return a fenced json block ending with END probe:%s\n"
+        "The return's `brief` key carries this token verbatim: %s\n"
         "Bound: %d seconds\n%s\n"
-        % (route, slugify(route), slugify(route), bound, token)
+        % (route, slugify(route), token, bound, token)
     )
-
-
-# Run-directory files every run writes for itself, so a probe's stray-file
-# check never counts one as the helper's work.
-PROBE_RUN_FILES = (
-    "run.json",
-    "ledger.jsonl",
-    "request.txt",
-    "intent.md",
-    "preamble.md",
-    "facts.tsv",
-    "exclusions.tsv",
-    "probe.json",
-    "roster.tsv",
-    "report.md",
-    "STOP",
-    ".gitignore",
-    ".lock",
-    "probe-baseline.json",
-)
-PROBE_RUN_DIRS = (
-    "briefs",
-    "attempts",
-    "history",
-    "access",
-    "kinds",
-    "items",
-    "baseline",
-    "snapshots",
-    "diffs",
-    "gates",
-    "outbound",
-    "controls",
-    "scratch",
-)
-
-
-def run_dir_listing(led):
-    """Every file under the run directory, as run-relative slash paths."""
-    listing = set()
-    for dirpath, _dirnames, filenames in os.walk(led.run_dir):
-        for name in filenames:
-            full = os.path.join(dirpath, name)
-            listing.add(os.path.relpath(full, led.run_dir).replace(os.sep, "/"))
-    return listing
-
-
-def probe_ignored_path(led, rel, current_label):
-    """Whether the run itself writes ``rel``, so a probe's write check skips it."""
-    top = rel.split("/", 1)[0]
-    if top in PROBE_RUN_DIRS:
-        return True
-    if "/" not in rel and rel in PROBE_RUN_FILES:
-        return True
-    if top == "returns" and "/" in rel:
-        name = rel[len("returns/"):]
-        if name.endswith(".start"):
-            label = name[: -len(".start")]
-            if label == current_label:
-                return False
-        elif name.endswith(".md"):
-            label = name[: -len(".md")]
-        else:
-            return False
-        return led.row_or_none(label) is not None
-    return False
 
 
 def init_probe(led, args):
@@ -1241,12 +1202,15 @@ def init_probe(led, args):
     if not routes:
         die("init --probe needs --cheapest ROUTE or --role ROUTE")
     atomic_write(os.path.join(led.run_dir, ".gitignore"), "*\n")
+    if led.run.get("closed"):
+        archive_closed_run(led)
     for sub in ("briefs", "returns", "controls", "history"):
         os.makedirs(led.path(sub), exist_ok=True)
     if os.path.exists(led.roster_path) and led.run:
         die("a run is already open; re-enter it with attach")
     existing = read_rows(led.roster_path)
     labels = set(row.get("label") for row in existing)
+    readonly_routes = set(args.readonly_route or [])
     bound = int(args.bound)
     for route in routes:
         slug = slugify(route)
@@ -1267,21 +1231,10 @@ def init_probe(led, args):
                 "brief_hash": sha256_text(probe_brief(route, token, bound)),
                 "input_versions": json.dumps({"token": token}),
                 "spawn_route": route,
+                "read_only_declared": "readonly" if route in readonly_routes else "",
             }
         )
     write_rows(led.roster_path, led.rows)
-    baseline_path = led.path("probe-baseline.json")
-    baseline = {}
-    if os.path.exists(baseline_path):
-        try:
-            baseline = json.loads(read_text(baseline_path))
-        except ValueError:
-            baseline = {}
-    snapshot = sorted(run_dir_listing(led))
-    for row in led.rows:
-        if row.get("phase") == "probe" or row.get("kind") == "probe":
-            baseline[row.get("label")] = snapshot
-    atomic_write(baseline_path, json.dumps(baseline, indent=2, sort_keys=True) + "\n")
     print("probe rows: %d" % len(routes))
     print("run: none (init opens it)")
     return 0
@@ -1362,6 +1315,15 @@ def render_return_block(led, label, token):
     lines.append(
         "Accepted values `accept` enforces: status %s; verdict %s."
         % (" | ".join(RETURN_STATUS_VALUES), " | ".join(RETURN_VERDICT_VALUES))
+    )
+    lines.append(
+        "A finding's own `verdict` takes %s, its `confidence` takes %s, and its "
+        "`claim_type` takes %s; these differ from the return-level `verdict` above."
+        % (
+            " | ".join(VERDICT_VALUES),
+            " | ".join(CONFIDENCE_VALUES),
+            " | ".join(CLAIM_TYPE_VALUES),
+        )
     )
     lines.append("Each list key holds objects with these fields:")
     for key, fields in RETURN_LIST_FIELDS:
@@ -1519,7 +1481,13 @@ def cmd_brief(args):
             warning = "warning: checker brief carries steering words: %s\n" % ", ".join(hits)
 
     closing = [render_return_block(led, args.label, token).rstrip("\n")]
-    closing.append("Return channel: write returns/%s.md as your last act." % args.label)
+    writable = bool(row.get("path")) or bool(perms["permits"]["paths"])
+    if writable and row_is_writer(row):
+        closing.append("Return channel: write returns/%s.md as your last act." % args.label)
+    else:
+        closing.append(
+            "Return channel: put the return block and the END line in your final message."
+        )
     closing.append("End with: END %s" % args.label)
     closing.append("Delegate no part of your item; perform your own item.")
     closing.append("Capabilities stated as facts: use only what this brief establishes.")
@@ -1765,7 +1733,8 @@ def is_placeholder(value):
     if re.match(r"^<[^>]+>$", text):
         return True
     lowered = text.lower()
-    return any(marker in lowered for marker in PLACEHOLDER_MARKERS)
+    tokens = [token for token in re.split(r"[^a-z0-9]+", lowered) if token]
+    return any(marker in tokens for marker in PLACEHOLDER_MARKERS)
 
 
 def recorded_input_path(led, label, rel):
@@ -1875,9 +1844,29 @@ def validate_return(led, row, text, source):
         if not isinstance(finding, dict):
             errors.append("finding is not an object")
             continue
-        for key in finding_fields:
+        for key in FINDING_REQUIRED_FIELDS:
             if is_placeholder(finding.get(key)):
                 errors.append("finding %s is a placeholder or missing" % key)
+        recorded_defaults = finding.setdefault("defaults", [])
+        for key, default in FINDING_DEFAULT_FIELDS:
+            if is_placeholder(finding.get(key)):
+                finding[key] = default
+                if key not in recorded_defaults:
+                    recorded_defaults.append(key)
+        if finding.get("verdict") not in VERDICT_VALUES:
+            errors.append(
+                "finding verdict %r is outside the C2 set" % finding.get("verdict")
+            )
+        if finding.get("confidence") not in CONFIDENCE_VALUES:
+            errors.append(
+                "finding confidence %r is outside the C2 set"
+                % finding.get("confidence")
+            )
+        if finding.get("claim_type") not in CLAIM_TYPE_VALUES:
+            errors.append(
+                "finding claim_type %r is outside the C8 set"
+                % finding.get("claim_type")
+            )
         ladder = led.run.get("severity_ladder", [])
         if ladder and finding.get("severity") not in ladder:
             errors.append("finding severity %r is outside the ladder" % finding.get("severity"))
@@ -1970,7 +1959,14 @@ def accept_probe(led, args):
     row = led.row_or_none(label)
     if not row or row.get("phase") != "probe":
         die("%s is not a probe row" % label)
-    text = read_text(led.path("returns", "%s.md" % label))
+    text, source = read_accept_text(led, args)
+    if not text.rstrip().endswith("END %s" % label):
+        die("probe return %s does not end with END %s" % (label, label))
+    try:
+        versions = json.loads(row.get("input_versions") or "{}")
+    except ValueError:
+        versions = {}
+    token = versions.get("token", "")
     blocks = fenced_blocks(text)
     data = None
     if blocks:
@@ -1983,21 +1979,19 @@ def accept_probe(led, args):
             data = json.loads(text)
         except ValueError:
             die("probe return %s is not readable json" % label)
+    if token and data.get("brief") != token:
+        die("probe return %s does not echo the brief token" % label)
     caps = dict(data.get("capabilities") or {})
-    marker = led.path("returns", "%s.start" % label)
-    enforced = False
-    if not os.path.exists(marker):
-        try:
-            stored = json.loads(read_text(led.path("probe-baseline.json")))
-            baseline = set(stored.get(label) or [])
-        except (TypeError, ValueError, AttributeError):
-            baseline = set()
-        added = run_dir_listing(led) - baseline
-        stray = [
-            path for path in added if not probe_ignored_path(led, path, label)
-        ]
-        enforced = not stray
-    caps["read_only"] = "enforced" if enforced else "not-enforced"
+    for key, value in list(caps.items()):
+        if isinstance(value, str):
+            caps[key] = value.strip().lower().replace(" ", "_")
+    declared = (row.get("read_only_declared") or "").strip()
+    if declared == "readonly":
+        caps["read_only"] = "established"
+        caps["read_only_source"] = "role-metadata"
+    else:
+        caps["read_only"] = "unverified"
+        caps["read_only_source"] = "none"
     if args.observed_model:
         caps["model"] = "observed"
     else:
@@ -2007,8 +2001,12 @@ def accept_probe(led, args):
     else:
         caps["depth"] = "unobserved"
     for key, value in list(caps.items()):
-        if value not in ("established", "assumed_absent", "unverified", "enforced", "not-enforced", "observed", "unobserved"):
-            die("probe capability %s has value %r outside the allowed set" % (key, value))
+        allowed = PROBE_FIXED_VALUES.get(key, PROBE_CAPABILITY_VALUES)
+        if value not in allowed:
+            die(
+                "probe capability %s has value %r outside %s"
+                % (key, value, " | ".join(allowed))
+            )
     probe_path = led.path("probe.json")
     store = {}
     if os.path.exists(probe_path):
@@ -2019,7 +2017,7 @@ def accept_probe(led, args):
     store[label] = caps
     atomic_write(probe_path, json.dumps(store, indent=2, sort_keys=True) + "\n")
     row["state"] = "accepted"
-    row["source"] = args.source or "file"
+    row["source"] = source
     row["returned_at"] = now_utc()
     row["model_obs"] = "observed" if args.observed_model else "unobserved"
     row["effort_obs"] = "observed" if args.observed_effort else "unobserved"
@@ -3148,10 +3146,23 @@ def print_tally(led):
 
 
 def cmd_status(args):
-    led = Ledger()
+    led = Ledger(require_run=False)
+    if not led.run:
+        print("no open run under %s" % led.run_dir)
+        return 0
     print("run: %s" % led.run.get("run_id", "?"))
     print("state: %s" % ("closed" if led.run.get("closed") else "open"))
     print_tally(led)
+    dispatched = sum(1 for row in led.rows if row.get("state") == "dispatched")
+    if not led.run.get("closed"):
+        led.append({"type": "status", "dispatched": dispatched})
+    print("dispatched rows: %d" % dispatched)
+    print("status records:")
+    status_records = [rec for rec in led.records() if rec.get("type") == "status"]
+    for rec in status_records:
+        print("  %s dispatched=%s" % (rec.get("at"), rec.get("dispatched")))
+    if not status_records:
+        print("  none")
     bound = int(led.run.get("bound", 900))
     print("open rows:")
     any_open = False
@@ -3482,6 +3493,115 @@ def stray_entries(led, known=None):
     ]
 
 
+def strip_inline_code(line):
+    """Return `line` with each matched backtick code span removed.
+
+    A span opens at a run of one or more backticks and closes at the next run
+    of the same length, so single- and double-backtick spans both drop. An
+    unmatched backtick run stays as literal text, as CommonMark reads it.
+    """
+    out = []
+    index = 0
+    length = len(line)
+    while index < length:
+        if line[index] != "`":
+            out.append(line[index])
+            index += 1
+            continue
+        end = index
+        while end < length and line[end] == "`":
+            end += 1
+        run = line[index:end]
+        close = line.find(run, end)
+        if close == -1:
+            out.append(run)
+            index = end
+            continue
+        index = close + len(run)
+    return "".join(out)
+
+
+TAG_SPLIT_RE = re.compile(r"(%s)" % PROVENANCE_TAG_RE.pattern)
+PATH_TRAILING_PUNCTUATION = ".,;:!?)]}\"'"
+
+
+def strip_path_tokens_plain(text):
+    """Drop each slash-bearing token, keeping its trailing punctuation.
+
+    The punctuation keeps the sentence boundary the path token ended, so a
+    tagged sentence before a path token does not merge with the sentence after
+    it.
+    """
+    out = []
+    for token in text.split():
+        if "/" not in token:
+            out.append(token)
+            continue
+        trailing = ""
+        while token and token[-1] in PATH_TRAILING_PUNCTUATION:
+            trailing = token[-1] + trailing
+            token = token[:-1]
+        if trailing:
+            out.append(trailing)
+    return " ".join(out)
+
+
+def strip_path_tokens(line):
+    """Return `line` with each whitespace-delimited slash-bearing token dropped.
+
+    A provenance tag keeps its content, so a tag whose cited evidence names a
+    path still clears its sentence.
+    """
+    parts = TAG_SPLIT_RE.split(line)
+    return "".join(
+        part if index % 2 else strip_path_tokens_plain(part)
+        for index, part in enumerate(parts)
+    )
+
+
+def prose_for_lint(line):
+    """Return the prose part of one report line the report lint should judge."""
+    return strip_path_tokens(strip_inline_code(line))
+
+
+CONTAINER_MARKER_RE = re.compile(r"^(?:>\s*|[-*+]\s+|\d+\.\s+)")
+
+
+def strip_container_markers(line):
+    """Return `line` with its leading blockquote and list markers removed.
+
+    A fence nested in a blockquote or a list item carries that container's
+    marker before the fence run, so the fence scan needs the content line with
+    the marker gone. Repeated markers strip in turn, so a fence inside a list
+    item inside a blockquote still reaches its fence run.
+    """
+    while True:
+        match = CONTAINER_MARKER_RE.match(line)
+        if not match:
+            return line
+        line = line[match.end():]
+
+
+def fence_open_run(content):
+    """Return the fence run length when `content` opens a fence, else 0.
+
+    A valid opener is a run of three or more backticks or tildes followed only
+    by an info string. A backtick info string may not contain a backtick, so a
+    list item whose text starts with an inline triple-backtick span opens no
+    fence.
+    """
+    if not content or content[0] not in "`~":
+        return 0
+    char = content[0]
+    run = len(content) - len(content.lstrip(char))
+    if run < 3:
+        return 0
+    info = content[run:]
+    if char == "`" and "`" in info:
+        return 0
+    return run
+
+
 def report_lint_findings(text):
     """Return (word, sentence) pairs that assert with no provenance tag.
 
@@ -3492,13 +3612,22 @@ def report_lint_findings(text):
     is one sentence: a newline becomes whitespace unless the previous line ends
     a sentence, and a trailing hyphen joins the next line without a space so a
     wrapped hyphenated compound stays one word. A line that opens a markdown
-    block (list item, table row, heading, fence) starts a new paragraph, so a
-    tag in one item never clears an assertion in its sibling. Consecutive
-    blockquote lines form one paragraph with the `>` marker stripped.
+    block (list item, table row, heading) starts a new paragraph, so a tag in
+    one item never clears an assertion in its sibling. Consecutive blockquote
+    lines form one paragraph with the `>` marker stripped. Code is not prose:
+    a fenced block's body, for either the triple-backtick or the tilde fence,
+    is skipped until the same marker closes it, with a fence nested in a
+    blockquote or a list item read through its container marker, and an inline
+    code span or a whitespace-delimited token containing `/` is removed before
+    the sentence scan.
     """
     findings = []
     in_tally = False
     in_blockquote = False
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    fence_prefix = ""
     paragraph = []
 
     def flush_paragraph():
@@ -3521,6 +3650,7 @@ def report_lint_findings(text):
 
     for line in text.splitlines():
         stripped = line.strip()
+        content = strip_container_markers(stripped)
         if stripped == "TALLY-BEGIN":
             flush_paragraph()
             in_blockquote = False
@@ -3533,14 +3663,49 @@ def report_lint_findings(text):
             continue
         if in_tally:
             continue
+        if in_fence:
+            # A fence closes on a bare run of its own marker, or on that run
+            # behind the same blockquote prefix the opener carried. A list
+            # item's closer is an indented bare run, so the bare test covers
+            # it, while a body line that merely starts with a list marker
+            # stays part of the body.
+            bare_close = (
+                stripped
+                and stripped[0] == fence_char
+                and set(stripped) == {fence_char}
+                and len(stripped) >= fence_len
+            )
+            prefixed_close = False
+            if fence_prefix.startswith(">") and stripped.startswith(">"):
+                rest = strip_container_markers(stripped).strip()
+                prefixed_close = (
+                    bool(rest)
+                    and rest[0] == fence_char
+                    and set(rest) == {fence_char}
+                    and len(rest) >= fence_len
+                )
+            if bare_close or prefixed_close:
+                in_fence = False
+            continue
+        run = fence_open_run(content)
+        if run:
+            flush_paragraph()
+            in_blockquote = False
+            fence_char = content[0]
+            fence_len = run
+            fence_prefix = stripped[: len(stripped) - len(content)]
+            in_fence = True
+            continue
         if stripped.startswith(">"):
             # Consecutive blockquote lines form one paragraph, with the marker
             # stripped. Flush only at the first line of the quote.
             if not in_blockquote:
                 flush_paragraph()
-            content = stripped[1:].lstrip()
-            if content:
-                paragraph.append(content)
+            quote = stripped[1:].lstrip()
+            if quote:
+                cleaned = prose_for_lint(quote)
+                if cleaned:
+                    paragraph.append(cleaned)
             else:
                 flush_paragraph()
             in_blockquote = True
@@ -3551,9 +3716,15 @@ def report_lint_findings(text):
         if not stripped:
             flush_paragraph()
             continue
+        cleaned = prose_for_lint(stripped)
+        if not cleaned:
+            # A line that is only code or a path carries no prose to judge, so
+            # leave the paragraph open, as the blockquote branch does: an
+            # intervening path-only line must not split a wrapped sentence.
+            continue
         if BLOCK_OPEN_RE.match(stripped):
             flush_paragraph()
-        paragraph.append(stripped)
+        paragraph.append(cleaned)
     flush_paragraph()
     return findings
 
@@ -3735,7 +3906,7 @@ def settle_stopped(led):
         if path.startswith("<"):
             kept.append(change)
             continue
-        if path not in row_paths:
+        if path not in row_paths and path not in prior:
             continue
         previous = prior.get(path)
         if previous:
@@ -3911,6 +4082,12 @@ def build_parser():
     p.add_argument("--intent")
     p.add_argument("--severity", action="append", default=[])
     p.add_argument("--role", action="append", default=[], help="registered role for init --probe")
+    p.add_argument(
+        "--readonly-route",
+        action="append",
+        default=[],
+        help="route the host's spawn surface declares read-only",
+    )
     p.add_argument("--cheapest", help="cheapest route for init --probe")
     p.add_argument("--probe", action="store_true", help="prepare probe briefs without opening a run")
     p.set_defaults(func=cmd_init)

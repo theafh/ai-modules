@@ -72,17 +72,19 @@ because a repeated label leaves a dead helper unattributable. A nested entry
 returns as a finding, because a helper handed it edits a generated surface or
 fans out on its own.
 
-1. Probe the four capabilities by observation through `init --probe`, which
-   renders the fixed probe brief and opens no run. Spawn that brief through the
-   host's own sub-agent surface, once through the cheapest route it offers and
-   once through each registered role the host's spawn surface lists or accepts
-   by name, and never search home or configuration directories for definition
+1. Establish the four capabilities through `init --probe`, which renders the
+   fixed probe brief and opens no run. Spawn that brief through the host's own
+   sub-agent surface, once through the cheapest route it offers and once
+   through each registered role the host's spawn surface lists or accepts by
+   name, and never search home or configuration directories for definition
    files.
 2. Count the read-only lever, a host setting that blocks a helper's writes, as
-   enforced only when the probe's `returns/probe:<slug>.start` marker is absent
-   and the helper added no file outside the run's own writes since the probe
-   baseline. Count model and depth as observed only where the host exposes the
-   helper's settings, and otherwise state rigour as behaviour.
+   established only from the host's spawn-surface role metadata for that route.
+   Declare each such route with `init --probe --readonly-route ROUTE`, and a
+   route without that declaration records the lever as `unverified`, never as
+   `established` or `assumed_absent`. The probe's own filesystem writes settle
+   nothing about this lever. Count model and depth as observed only where the
+   host exposes the helper's settings, and otherwise state rigour as behaviour.
 3. Establish concurrency from the first real wave, through the filesystem times
    of each file-writing helper's `returns/<label>.start` marker and its return
    file. Cap the wave size at the largest batch `harness_portability` records
@@ -136,7 +138,9 @@ fans out on its own.
 13. Announce all of it.
 
 **Checks.** The probe rows and `probe.json` show all four capabilities, each
-established, assumed absent, or unverified. `run.json` records the delivery
+established, assumed absent, or unverified, and the read-only lever carries a
+`read_only_source` of `role-metadata` when a declared route established it and
+`none` otherwise. `run.json` records the delivery
 property and the goal-tool answer. The roster holds an orient row per governing
 document before any item row. `run.json` carries a baseline commit, the gate
 records carry their gate-scope result, and the announcement names the tier, the
@@ -352,6 +356,9 @@ opens no run; it needs `--cheapest ROUTE` or one or more `--role ROUTE`.
 - `--request PATH`, `--intent PATH`: the verbatim request and the intent.
 - `--severity NAME` (repeatable): the severity ladder.
 - `--role ROUTE` (repeatable), `--cheapest ROUTE`: probe routes.
+- `--readonly-route ROUTE` (repeatable): a probe route the host's spawn surface
+  declares read-only, which is the only source the read-only lever is read from.
+  It applies to `--probe` alone, and `init` refuses it otherwise.
 - `--probe`: prepare probe briefs only.
 
 ### `attach`
@@ -595,8 +602,10 @@ any close condition holds:
 11. The report carries an assertion word from the table at
     `references/report-shapes.md` `## Provenance tags` in a sentence with no
     provenance tag, outside the tally block. The lint matches each word as a
-    whole word, case-insensitively, ignores hyphenated compounds, and exempts
-    every line from `TALLY-BEGIN` through `TALLY-END`.
+    whole word, case-insensitively, ignores hyphenated compounds, judges prose
+    only, and exempts every line from `TALLY-BEGIN` through `TALLY-END`. The
+    code and path shapes it skips are stated once in
+    `references/report-shapes.md` `## Provenance tags`.
 
 `close --stopped` settles the non-terminal rows before it evaluates these
 conditions: `pending` becomes `dropped` under `close --stopped`, `dispatched`
@@ -604,17 +613,18 @@ and `unknown` become `unreturned` under `close --stopped`, and `close
 --stopped` writes the settled tally block into `report.md` before it prints the
 modified, untouched, unknown, not dispatched, and violation rows.
 The `unknown` and `not dispatched` lists show each settled row's pre-settlement
-state from its `stopped` record. For a row-attributed landed write that no
-accepted check, gate, or taken-on-word disposition covers, the path-level
-`stopped` record `close --stopped` appends is the disposition that clears
-condition 3.
+state from its `stopped` record. For a changed path that no accepted check,
+gate, or taken-on-word disposition covers, the path-level `stopped` record
+`close --stopped` appends is the disposition that clears condition 3.
 
 ### Roster columns
 
 `label`, `phase`, `role`, `item`, `path`, `kind`, `state`, `attempts`,
 `brief_hash`, `input_versions`, `helper_id`, `spawn_route`, `model_req`,
 `effort_req`, `model_obs`, `effort_obs`, `dispatched_at`, `start_marker_time`,
-`returned_at`, `source`, `stamp_owner`, `verdict`.
+`returned_at`, `source`, `stamp_owner`, `verdict`, `read_only_declared`
+(`readonly` on a probe row whose route the host declares read-only, empty
+otherwise).
 
 The states are `pending`, `dispatched`, `violation`, `accepted`, `inability`,
 `failed`, `unreturned`, `unknown`, and `dropped`.
@@ -632,7 +642,11 @@ A return is optional prose, exactly one fenced JSON block, and the line
   `unreachable`), and `receipt`.
 - `checklist` is a list of objects with `verdict` (`pass` or `fail`) and `span`.
 - `findings` is a list of objects with `claim`, `severity` (on the ladder),
-  `quote`, and `anchor`.
+  `quote`, `anchor`, `verdict` (confirmed, narrowed, refuted, or right diagnosis
+  with a different fix), `confidence` (high, medium, or low), and `claim_type`
+  (defect, residual, class, or receipt). The last three are optional on a
+  legacy return; `accept` records each default it applied in the finding's
+  `defaults` list.
 - `gaps` is an optional list beside `findings`, one object per gap unit
   carrying that gap unit's full brief.
 - `confirmations` is an optional list beside `findings`, one object per cleared
