@@ -513,7 +513,7 @@ describe("finding regressions", () => {
     expect(child.dispatches[2].text).toContain("second")
   })
 
-  test("finding 2: an outer repeat runs its whole round, nested repeat included, before its until decides", async () => {
+  test("an outer repeat runs its whole round, nested repeat included, before its until decides", async () => {
     const { runDir, deps, child } = await boot(`macro nested
 repeat max_rounds=2 on_unmet stop
   step audit on_error skip
@@ -550,7 +550,7 @@ step push
     ])
   })
 
-  test("finding 3: the brief of an audit inside a repeat names the summary token the predicate reads", async () => {
+  test("the brief of an audit inside a repeat names the summary token the predicate reads", async () => {
     const { runDir, deps, child } = await boot(`macro loop
 repeat max_rounds=2 on_unmet stop
   step audit on_error skip
@@ -560,7 +560,7 @@ until audit_stamped
     expect(child.dispatches[0].text).toContain('summary must begin with "audited"')
   })
 
-  test("finding 7: the return contract's question example carries the complete return fields", async () => {
+  test("the return contract's question example carries the complete return fields", async () => {
     const { runDir, deps, child } = await boot(SINGLE)
     await tick(runDir, deps)
     const example = child.dispatches[0].text
@@ -572,7 +572,7 @@ until audit_stamped
     }
   })
 
-  test("finding 1: a skipped step abandons the rest of its work item", async () => {
+  test("a skipped step abandons the rest of its work item", async () => {
     const repo = tempRepo({
       "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
       "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
@@ -604,7 +604,7 @@ end
     expect(ids).toEqual(["s2@t1", "s2@t2", "s3@t2", "s4@t2", "s5@t2"])
   })
 
-  test("finding 3: an unmet-repeat escalation ends the repeat when answered", async () => {
+  test("an unmet-repeat escalation ends the repeat when answered", async () => {
     const { runDir, deps, child, clock } = await boot(`macro esc
 repeat max_rounds=1 on_unmet escalate
   step audit on_error skip
@@ -639,7 +639,7 @@ step push
     expect(auditDispatches).toHaveLength(1)
   })
 
-  test("finding 4: a nested foreach resolves each $name against its own frame", async () => {
+  test("a nested foreach resolves each $name against its own frame", async () => {
     const repo = tempRepo({
       "one.md": "---\nstatus: open\ndescription: one\n---\n\n# One\n",
     })
@@ -670,7 +670,7 @@ end
     expect(state.steps.s1.status).toBe("failed")
   })
 
-  test("finding 6: a skip jump stays inside its own foreach instance", async () => {
+  test("a skip jump stays inside its own foreach instance", async () => {
     const repo = tempRepo({
       "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
       "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
@@ -713,7 +713,7 @@ end
     ])
   })
 
-  test("finding 7: an inner repeat exiting early lets the outer until decide", async () => {
+  test("an inner repeat exiting early lets the outer until decide", async () => {
     const { runDir, deps, child } = await boot(`macro nested-only
 repeat max_rounds=2 on_unmet stop
   repeat max_rounds=2 on_unmet stop
@@ -735,7 +735,7 @@ step push
     expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@r1.r1", "s4"])
   })
 
-  test("finding 9: an exhausted retry(n) falls back to the named skip policy", async () => {
+  test("an exhausted retry(n) falls back to the named skip policy", async () => {
     const repo = tempRepo({
       "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
       "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
@@ -768,7 +768,7 @@ end
     expect(ids).toContain("s3@t2")
   })
 
-  test("finding 10: a negated summary does not satisfy a prose predicate", async () => {
+  test("a negated summary does not satisfy a prose predicate", async () => {
     const { runDir, deps, child } = await boot(`macro review-loop
 repeat max_rounds=2 on_unmet stop
   step review on_error stop
@@ -791,7 +791,7 @@ step push
     expect(child.dispatches.filter((d) => d.stepId.startsWith("s2"))).toHaveLength(2)
   })
 
-  test("finding 11: status_is reads the summary and the brief names the token", async () => {
+  test("status_is reads the summary and the brief names the token", async () => {
     const { runDir, deps, child } = await boot(`macro status-loop
 repeat max_rounds=2 on_unmet stop
   step audit on_error stop
@@ -814,7 +814,7 @@ step push
     expect(child.dispatches.map((d) => d.stepId)).toEqual(["s2@r1", "s3"])
   })
 
-  test("finding 12: status_is reads the round's last step return, not the first", async () => {
+  test("status_is reads the round's last step return, not the first", async () => {
     const { runDir, deps, child } = await boot(`macro status-last
 repeat max_rounds=2 on_unmet stop
   step review on_error stop
@@ -834,6 +834,7 @@ step push
     const reviewBrief = child.dispatches.find((d) => d.text.includes("Verb: review"))?.text ?? ""
     const commitBrief = child.dispatches.find((d) => d.text.includes("Verb: commit"))?.text ?? ""
     expect(reviewBrief).not.toContain('must be exactly "ready"')
+    expect(reviewBrief).not.toContain("passing review summary begins")
     expect(commitBrief).toContain('must be exactly "ready"')
 
     for (let i = 0; i < 20; i++) {
