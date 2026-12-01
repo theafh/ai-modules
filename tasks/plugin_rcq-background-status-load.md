@@ -81,7 +81,7 @@ The package `README.md` describes what the code does, so update it in the same p
 
 **Out of scope:**
 
-- Changing the bar's or the dialog's steady-state display, including the row order, labels, or counts; [the activity-feed task](plugin_rcq-activity-feed-density-and-queue-reason.md) owns that display change.
+- Changing the bar's or the dialog's steady-state display, including the row order, labels, or counts; [the activity-feed task](archive/plugin_rcq-activity-feed-density-and-queue-reason.md) owns that display change.
 - The admission scheduler's own per-request work, which this task leaves as it is.
 - The dialog's layout work, which the activity-feed task owns.
 
