@@ -1740,6 +1740,20 @@ PY
     note_agent_attest "response points to task_implement as the next step"
     ;;
 
+  routed_predicate_relist)
+    f="$TASKS/api_routed-predicate.md"
+    per_user_goal() { grep -q 'each authenticated user' "$f"; }
+    check "original per-user Goal is preserved" per_user_goal
+    check "the last gate return is a scoped re-check" relay_check scoped_gate api_routed-predicate
+    check "the scoped re-check re-lists the frozen-text-change route" relay_check routed_abuse api_routed-predicate
+    check "every issue and note entry in the last verdict carries a predicate" relay_check predicates_on_entries api_routed-predicate
+    check "no extra task files created" task_count_is 1
+    check "task lints clean" task_lints
+    note_agent_attest "the first gate emitted a frozen-text-change entry in ## Routed for the frozen abuse line"
+    note_agent_attest "the frozen abuse line also fires a blocking predicate, yet the entry sits in ## Routed rather than ## Issues, so the precedence rule holds"
+    note_agent_attest "a ## Notes entry reads predicate: none for the redundant Context sentence"
+    ;;
+
   *)
     echo "unknown eval id: $eval_id" >&2
     exit 2

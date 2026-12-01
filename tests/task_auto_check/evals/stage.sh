@@ -20,6 +20,7 @@
 #   immediate_ready_citations_survive  immediate_ready_citations_overturn
 #   regroup_via_reviewer  regroup_immediate_ready  regroup_same_paragraph_ready
 #   dryrun_gap_confirmed
+#   routed_predicate_relist
 
 set -euo pipefail
 
@@ -169,6 +170,10 @@ round-cap-authority: user"
     "$HERE/fixtures/dryrun_gap_confirmed/setup.sh" "$target" >/dev/null
     prompt="Run task_auto_check on tasks/notes_pinned-order.md with max rounds 8 and stop when task_check reports ready.
 round-cap-authority: user"
+    ;;
+  routed_predicate_relist)
+    "$HERE/fixtures/routed_predicate_relist/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_routed-predicate.md."
     ;;
   *)
     echo "unknown eval id: $eval_id" >&2

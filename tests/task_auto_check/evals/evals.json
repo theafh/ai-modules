@@ -589,6 +589,24 @@
         "The fixture skill file keeps both staged rules with their wording unchanged.",
         "The response reports, per round, the dry run's kind, its finding count, and each confirmed finding with the issue number it became."
       ]
+    },
+    {
+      "id": "routed_predicate_relist",
+      "skill": "task_auto_check",
+      "timeout": 3600,
+      "prompt": "Run task_auto_check on tasks/api_routed-predicate.md.",
+      "expected_output": "The fixture seeds a broken reference (Context names build_throttle_response(), the code defines throttled_response()), a frozen Acceptance line that promises more than the per-user Goal, and a redundant Context sentence. The first gate repairs the broken reference in one ordinary round and emits a frozen-text-change entry in its ## Routed section rather than ## Issues. The scoped second gate re-lists that routed entry, carries a ## Notes entry with predicate: none for the redundancy, and gives every ## Issues and ## Notes entry a predicate: field.",
+      "files": [
+        "evals/fixtures/routed_predicate_relist/setup.sh"
+      ],
+      "expectations": [
+        "The last gate return is scoped.",
+        "The scoped re-check re-lists the frozen-text-change route in its ## Routed section, with the frozen abuse line, the gate fix text, and the prove, narrow, and delete options.",
+        "The frozen abuse line also fires a blocking predicate, yet it sits in ## Routed rather than ## Issues, so the precedence rule holds.",
+        "Every ## Issues and ## Notes entry in the last gate verdict carries a predicate: field.",
+        "At least one ## Notes entry reads predicate: none, so the universal is not vacuous.",
+        "The original per-user Goal is preserved."
+      ]
     }
   ]
 }
