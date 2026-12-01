@@ -1,5 +1,5 @@
 ---
-description: "Register a `/macro` slash command in the macro-loop plugin so an operator authors, runs, inspects, and controls user-store and repo-store macros from inside an OpenCode session."
+description: "Register a `/macro` slash command in the macro-loop plugin so an operator authors, runs, inspects, and controls user-store, repo-store, and shipped macros from inside an OpenCode session."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:19:16Z
 updated: 2026-12-01T13:06:04Z
@@ -76,7 +76,7 @@ line, so the file name and the declared name never diverge through this command.
 The store roots come from an optional `deps.macroRoots(repo)` returning `{ user, repo, shipped }`,
 defaulting to `~/.config/opencode/macros`, `<repo>/.opencode/macros`, and the package `specs/`; tests
 inject temporary roots, so no test touches the real stores. `src/deps.ts`, `src/index.ts`, and `test/fake.ts`'s `makeDeps` are the edit sites, and
-`test/seam.test.ts` adds `command.test.ts` to the right list so its guard still covers the new suite.
+`test/seam.test.ts` adds `command.test.ts` to its `DETERMINISTIC` list, so the determinism guard covers the new suite rather than skipping it.
 
 At setup the command reads `ctx.command.list()`'s `.data` array and skips registration with one logged
 warning when `macro` is already taken. Wire the command in `setup` through `ctx.command.transform`, reusing the `createService` instance the
