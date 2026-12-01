@@ -2,8 +2,8 @@
 description: "Register a `/macro` slash command in the macro-loop plugin so an operator authors, runs, inspects, and controls user-store, repo-store, and shipped macros from inside an OpenCode session."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:19:16Z
-updated: 2026-12-01T14:52:38Z
-status: implemented
+updated: 2026-12-01T14:54:32Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -32,7 +32,7 @@ setup registers the `macro` RPC and the 30-second tick and builds one `createSer
 language module already exposes the authoring primitives: `parse` throws a line-numbered
 `MacroParseError`, `validate` returns the error list, and `render` round-trips an AST.
 
-The archived [macro-loop control surface](archive/macro-loop_control-cli.md) owns the shipped CLI and
+The archived [macro-loop control surface](macro-loop_control-cli.md) owns the shipped CLI and
 RPC design: the two surfaces call one shared implementation, and the command inherits that parity by
 calling the same service instead of adding a new code path.
 
@@ -42,7 +42,7 @@ is `.opencode/`. This task adds a `macros/` subdirectory under each root, so the
 `~/.config/opencode/macros/` and the project store is `<repo>/.opencode/macros/`. The package's
 `specs/` directory stays the shipped, read-only default set. A repo-stored macro's execution scope,
 meaning it runs only against the repository that owns it, is owned by
-[the run-scope task](archive/macro-loop_macro-run-scope.md), which `run` inherits at run creation.
+[the run-scope task](macro-loop_macro-run-scope.md), which `run` inherits at run creation.
 
 The OpenCode plugin API this targets is the promise `Context` exported by `@opencode/plugin`:
 `ctx.command.transform((editor) => editor.add({ name, description, execute }))` registers a command
@@ -128,7 +128,7 @@ an existing file each answer with one actionable line and change nothing. `run` 
 RPC hop because the command executes inside the server that owns the service.
 
 **Out of scope:** an agent-callable tool surface, which
-[the tool task](macro-loop_opencode-tool-surface.md) owns, since this task delivers the operator
+[the tool task](../macro-loop_opencode-tool-surface.md) owns, since this task delivers the operator
 command.
 
 ## Acceptance
