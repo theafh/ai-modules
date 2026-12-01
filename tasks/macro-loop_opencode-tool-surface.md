@@ -18,7 +18,7 @@ Each tool returns the same text the `/macro` command and the CLI produce for the
 
 ## Context
 
-This task builds on [the operator command surface](macro-loop_opencode-command-surface.md), which is
+This task builds on [the operator command surface](archive/macro-loop_opencode-command-surface.md), which is
 this task's build prerequisite and ships first: it adds the shared `src/command.ts` and `src/macros.ts`
 operations modules and the one-identifier resolution rule (a macro name resolves to
 `<repo>/.opencode/macros/<name>.macro`, then `~/.config/opencode/macros/<name>.macro`, then the

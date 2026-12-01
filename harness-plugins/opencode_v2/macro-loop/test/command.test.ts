@@ -152,6 +152,15 @@ describe("macro command run verbs", () => {
     })
   })
 
+  test("run --repo DIR takes the run root from DIR", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    const { response, calls } = await run("run alpha --agent build --repo other", {}, f)
+    const repo = join(f.repo, "other")
+    expect(calls.run[0]).toMatchObject({ repo })
+    expect(response.text).toBe(`run-abc\ncheck with macro status run-abc --repo ${repo}`)
+  })
+
   test("run without --agent answers one line and calls no service", async () => {
     const { response, calls } = await run("run alpha")
     expect(response.text).toBe("macro run: --agent NAME is required")
