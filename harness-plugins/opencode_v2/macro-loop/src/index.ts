@@ -174,14 +174,20 @@ export default Plugin.define({
           name: tool.name,
           description: tool.description,
           input: tool.input,
-          execute: async (input: unknown) => ({
-            content: await tool.execute(input as Record<string, unknown>),
+          execute: async (input: unknown, context: { sessionID: string }) => ({
+            content: await tool.execute(input as Record<string, unknown>, context.sessionID),
           }),
         })
       }
     })
 
-    const runTick = createTicker(() => tickableRuns(repo, service), deps)
+    const runTick = createTicker(() => {
+      const dirs = new Set([
+        ...tickableRuns(repo, service),
+        ...tickableRuns(commandRepo.repo, service),
+      ])
+      return [...dirs]
+    }, deps)
 
     const timer = setInterval(() => {
       void runTick()
