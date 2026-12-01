@@ -181,7 +181,7 @@ export function formatDuration(ms: number): string {
 /** Whether a policy token is legal. */
 export function isPolicy(value: string): boolean {
   if (POLICIES.includes(value as (typeof POLICIES)[number])) return true
-  return /^retry\(\d+\)$/.test(value)
+  return /^retry\(\d+\)( (stop|skip|escalate))?$/.test(value)
 }
 
 /** Whether a predicate token is legal. */
@@ -192,6 +192,6 @@ export function isPredicate(value: string): boolean {
 
 /** The `retry(n)` cap a policy declares, or 0 when it declares none. */
 export function retryCap(policy: string): number {
-  const match = /^retry\((\d+)\)$/.exec(policy)
+  const match = /^retry\((\d+)\)/.exec(policy)
   return match ? Number(match[1]) : 0
 }

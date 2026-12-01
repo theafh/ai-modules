@@ -419,6 +419,8 @@ async function dispatch(
 
 /** The `on_error`/`on_unmet` base policy of a policy token. */
 function basePolicy(policy: string): string {
+  const compound = /^retry\(\d+\) (stop|skip|escalate)$/.exec(policy)
+  if (compound) return compound[1]
   return policy.startsWith("retry(") ? "stop" : policy
 }
 
@@ -487,7 +489,7 @@ async function applyFailure(
     return "wait"
   }
 
-  const capMatch = /^retry\((\d+)\)$/.exec(instance.onError)
+  const capMatch = /^retry\((\d+)\)/.exec(instance.onError)
   if (isRetryable(classification, instance.onError) && capMatch) {
     const cap = Number(capMatch[1])
     if (record.retries < cap) {
@@ -502,6 +504,9 @@ async function applyFailure(
   switch (basePolicy(instance.onError)) {
     case "skip": {
       record.status = "skipped"
+      // A skip resolves the failure, so it breaks the consecutive-error streak;
+      // otherwise an AFK loop would pause one item after the one it skipped.
+      state.consumed = countVerified(state.consumed)
       appendLog(runDir, { event: "skip", step: record.id })
       // A skip abandons the rest of the work item, so an unattended run moves
       // to the next item instead of committing and pushing one it never did.

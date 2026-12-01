@@ -734,4 +734,37 @@ step push
     // repeat does not run a second round.
     expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@r1.r1", "s4"])
   })
+
+  test("finding 9: an exhausted retry(n) falls back to the named skip policy", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child, clock } = await boot(
+      `macro compound
+foreach tasks(status=open) as task
+  step custom task_auto_check on_error retry(2) skip
+  step implement on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) =>
+      context.text.includes("task_auto_check") && context.text.includes("a.md")
+        ? { status: "failed", summary: "task is not ready" }
+        : { status: "ok", summary: "ok" }
+    for (let i = 0; i < 40; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      clock.advance(60_000)
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    // Item a retries twice, then skips its implement; item b runs normally.
+    expect(ids.filter((id) => id === "s2@t1")).toHaveLength(3)
+    expect(ids).not.toContain("s3@t1")
+    expect(ids).toContain("s3@t2")
+  })
 })

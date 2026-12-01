@@ -2,7 +2,7 @@
 description: "macro-loop canonical specs: ship the operator's real loops (stacked backlog, single-task implement/audit, git review, AFK skip-and-continue) as validated .macro files mapping onto the existing skills."
 scope: harness-plugins/opencode_v2
 created: 2026-11-29T22:34:57Z
-updated: 2026-11-30T15:24:12Z
+updated: 2026-12-01T10:00:00Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -71,9 +71,11 @@ This task also adds `specs/` to the package's `files` allowlist and a specs row 
   template the operator edits per run rather than a frozen run set.
 - `git-review-loop.macro` — `repeat { review; commit; push } until review_clean` with `on_unmet
   stop`.
-- `afk-backlog.macro` — the stacked loop with `on_error skip` on the implement and audit steps and
-  `on_unmet skip` on the implement/audit repeat, so a task that cannot become ready advances the run
-  to the next work item; the error policy's `skip` advances to the next independent item.
+- `afk-backlog.macro` — the stacked loop with `on_error retry(2) skip` on the readiness step,
+  `on_error skip` on the implement and audit steps, and `on_unmet skip` on the implement/audit
+  repeat, so a task that cannot become ready, implement, or audit advances the run to the next work
+  item; a `skip` abandons the rest of that item's steps, and the readiness step keeps its retries
+  before it falls back to that skip.
 
 `select` ranks the item the `foreach` yields, leaving the item's identity to the `foreach`; the
 `foreach` iterates its selector's items in the order the selector yields them, and the selector
