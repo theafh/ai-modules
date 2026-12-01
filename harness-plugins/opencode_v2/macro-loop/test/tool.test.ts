@@ -1,0 +1,337 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { executeCommand, type CommandContext } from "../src/command.js"
+import type { MacroRoots } from "../src/macros.js"
+import type { MacroService } from "../src/service.js"
+import { formatRunList, formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
+import { macroTools, type MacroTool, type MacroToolContext } from "../src/tool.js"
+import { tempRepo } from "./fake.js"
+
+const SHIPPED = join(import.meta.dir, "..", "specs")
+
+const SNAPSHOT: RunSnapshot = {
+  id: "run-abc",
+  status: "running",
+  startedAt: "2026-01-01T00:00:00.000Z",
+  cursor: 0,
+  totalSteps: 2,
+  iterations: { used: 0, total: 200 },
+  wallclock: { used: 0, total: null },
+  tokens: { used: 0, total: null },
+  consecutiveErrors: { used: 0, total: 5 },
+  currentStep: { id: "s1", verb: "implement", attempts: 0 },
+  openQuestions: [],
+}
+
+const MACRO = "macro alpha\nstep implement tasks/alpha.md\n"
+
+interface Behaviour {
+  run?: () => Promise<{ runId: string }>
+  status?: () => RunSnapshot | { error: string }
+  list?: () => RunSnapshot[]
+  stop?: () => { ok: boolean; error?: string }
+  answer?: () => { ok: boolean; error?: string }
+  logs?: () => string[]
+}
+
+function fakeService(overrides: Behaviour = {}) {
+  const calls: Record<string, unknown[]> = {
+    run: [],
+    status: [],
+    list: [],
+    pause: [],
+    stop: [],
+    resume: [],
+    answer: [],
+    logs: [],
+  }
+  const service: MacroService = {
+    async run(input) {
+      calls.run.push(input)
+      return overrides.run ? overrides.run() : { runId: "run-abc" }
+    },
+    status(input) {
+      calls.status.push(input)
+      return overrides.status ? overrides.status() : SNAPSHOT
+    },
+    list(input) {
+      calls.list.push(input)
+      return overrides.list ? overrides.list() : [SNAPSHOT]
+    },
+    pause(input) {
+      calls.pause.push(input)
+      return { ok: true }
+    },
+    stop(input) {
+      calls.stop.push(input)
+      return overrides.stop ? overrides.stop() : { ok: true }
+    },
+    async resume(input) {
+      calls.resume.push(input)
+      return { ok: true }
+    },
+    answer(input) {
+      calls.answer.push(input)
+      return overrides.answer ? overrides.answer() : { ok: true }
+    },
+    logs(input) {
+      calls.logs.push(input)
+      return overrides.logs ? overrides.logs() : ["line one", "line two"]
+    },
+    runDirs() {
+      return []
+    },
+  }
+  return { service, calls }
+}
+
+interface Fixture {
+  readonly repo: string
+  readonly roots: MacroRoots
+}
+
+function fixture(options: { git?: boolean } = {}): Fixture {
+  const repo = tempRepo({ "alpha.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+  if (options.git) execFileSync("git", ["init", "-q"], { cwd: repo })
+  const root = mkdtempSync(join(repo, "stores-"))
+  const roots: MacroRoots = {
+    user: join(root, "user"),
+    repo: join(repo, ".opencode", "macros"),
+    shipped: SHIPPED,
+  }
+  mkdirSync(roots.user, { recursive: true })
+  mkdirSync(roots.repo, { recursive: true })
+  return { repo, roots }
+}
+
+function toolContext(
+  service: MacroService,
+  value: Fixture,
+  overrides: Partial<MacroToolContext> = {},
+): MacroToolContext {
+  return {
+    service,
+    roots: value.roots,
+    baseDir: value.repo,
+    repo: value.repo,
+    repoIsGit: false,
+    by: "tester",
+    ...overrides,
+  }
+}
+
+function tools(service: MacroService, value: Fixture, overrides: Partial<MacroToolContext> = {}) {
+  const list = macroTools(toolContext(service, value, overrides))
+  return (name: string): MacroTool => {
+    const found = list.find((tool) => tool.name === name)
+    if (!found) throw new Error(`no tool ${name}`)
+    return found
+  }
+}
+
+function commandContext(text: string, service: MacroService, value: Fixture): CommandContext {
+  return {
+    text,
+    sessionID: "sess-1",
+    service,
+    roots: value.roots,
+    baseDir: value.repo,
+    repo: value.repo,
+    repoIsGit: false,
+    by: "tester",
+  }
+}
+
+function writeMacro(dir: string, name: string, source = MACRO): string {
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, `${name}.macro`)
+  writeFileSync(path, source)
+  return path
+}
+
+describe("macro tools happy paths", () => {
+  test("macro_specs lists a repo, a user, and a shipped macro with their origins", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    writeMacro(f.roots.user, "beta")
+    const { service } = fakeService()
+    const text = await tools(service, f)("macro_specs").execute({})
+    const lines = text.split("\n")
+    expect(lines[0]).toBe(`repo alpha ${join(f.roots.repo, "alpha.macro")}`)
+    expect(lines[1]).toBe(`user beta ${join(f.roots.user, "beta.macro")}`)
+    expect(lines.some((line) => line.startsWith("shipped "))).toBe(true)
+  })
+
+  test("macro_show returns the source", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    const { service } = fakeService()
+    expect(await tools(service, f)("macro_show").execute({ macro: "alpha" })).toBe(MACRO)
+  })
+
+  test("macro_create writes the user store, the repo store for project scope, and refuses an existing path", async () => {
+    const f = fixture({ git: true })
+    const { service } = fakeService()
+    const tool = tools(service, f, { repoIsGit: true })("macro_create")
+
+    const user = await tool.execute({ name: "fresh" })
+    expect(user).toBe(`created ${join(f.roots.user, "fresh.macro")}`)
+    expect(existsSync(join(f.roots.user, "fresh.macro"))).toBe(true)
+
+    const project = await tool.execute({ name: "local-one", scope: "project" })
+    expect(project).toBe(`created ${join(f.roots.repo, "local-one.macro")}`)
+    expect(existsSync(join(f.roots.repo, "local-one.macro"))).toBe(true)
+
+    const again = await tool.execute({ name: "fresh" })
+    expect(again).toContain("already exists")
+  })
+
+  test("macro_run returns the run id and passes the tool session as origin", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_run").execute({ macro: "alpha", agent: "build" }, "sess-tool")
+    expect(text).toBe(`run-abc\ncheck with macro status run-abc --repo ${f.repo}`)
+    expect(calls.run[0]).toMatchObject({ agent: "build", originSessionID: "sess-tool" })
+  })
+
+  test("macro_show and macro_run resolve a macro path containing a space", async () => {
+    const f = fixture()
+    const path = writeMacro(join(f.repo, "with space"), "alpha")
+    const { service, calls } = fakeService()
+    const tool = tools(service, f)
+
+    expect(await tool("macro_show").execute({ macro: path })).toBe(MACRO)
+
+    const text = await tool("macro_run").execute({ macro: path, agent: "build" }, "sess-tool")
+    expect(text).toBe(`run-abc\ncheck with macro status run-abc --repo ${f.repo}`)
+    expect(calls.run[0]).toMatchObject({ spec: path, agent: "build", originSessionID: "sess-tool" })
+  })
+
+  test("macro_status renders the shared snapshot text for a named run and the latest", async () => {
+    const f = fixture()
+    const { service } = fakeService()
+    const tool = tools(service, f)("macro_status")
+    expect(await tool.execute({ run: "run-abc" })).toBe(formatSnapshot(SNAPSHOT))
+    expect(await tool.execute({})).toBe(formatSnapshot(SNAPSHOT))
+  })
+
+  test("macro_runs lists a run", async () => {
+    const f = fixture()
+    const { service } = fakeService()
+    expect(await tools(service, f)("macro_runs").execute({})).toBe(formatRunList([SNAPSHOT]))
+  })
+
+  test("macro_logs returns the tail", async () => {
+    const f = fixture()
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_logs").execute({ run: "run-abc", tail: 2 })
+    expect(text).toBe("line one\nline two")
+    expect(calls.logs[0]).toMatchObject({ run: "run-abc", tail: 2 })
+  })
+
+  test("macro_stop writes the stop control", async () => {
+    const f = fixture()
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_stop").execute({ run: "run-abc" })
+    expect(text).toBe("stop requested for run-abc; the next tick applies it")
+    expect(calls.stop[0]).toMatchObject({ run: "run-abc" })
+  })
+
+  test("macro_answer passes its text through", async () => {
+    const f = fixture()
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_answer").execute({
+      run: "run-abc",
+      step: "s1",
+      text: "use the small plan",
+    })
+    expect(text).toBe("answered run-abc")
+    expect(calls.answer[0]).toMatchObject({ run: "run-abc", step: "s1", text: "use the small plan" })
+  })
+})
+
+describe("macro tools failure paths", () => {
+  test("an unknown macro name returns its message without throwing", async () => {
+    const f = fixture()
+    const { service } = fakeService()
+    const text = await tools(service, f)("macro_show").execute({ macro: "absent" })
+    expect(text).toContain("no macro named 'absent'")
+  })
+
+  test("an unknown run returns its message without throwing", async () => {
+    const f = fixture()
+    const { service } = fakeService({ status: () => ({ error: "no run matches 'absent'" }) })
+    const text = await tools(service, f)("macro_status").execute({ run: "absent" })
+    expect(text).toBe("no run matches 'absent'")
+  })
+
+  test("macro_create over an existing file returns its message", async () => {
+    const f = fixture()
+    writeMacro(f.roots.user, "taken")
+    const { service } = fakeService()
+    const text = await tools(service, f)("macro_create").execute({ name: "taken" })
+    expect(text).toContain("already exists")
+  })
+
+  test("macro_answer for a step with no open question returns its message", async () => {
+    const f = fixture()
+    const { service } = fakeService({ answer: () => ({ ok: false, error: "no open question 's9'" }) })
+    const text = await tools(service, f)("macro_answer").execute({
+      run: "run-abc",
+      step: "s9",
+      text: "yes",
+    })
+    expect(text).toBe("no open question 's9'")
+  })
+})
+
+describe("macro tools match the command text", () => {
+  const pairs: Array<{ tool: string; input: Record<string, unknown>; command: string; seed?: (f: Fixture) => void }> = [
+    { tool: "macro_specs", input: {}, command: "specs", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+    { tool: "macro_show", input: { macro: "alpha" }, command: "show alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+    { tool: "macro_run", input: { macro: "alpha", agent: "build" }, command: "run alpha --agent build", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+    { tool: "macro_status", input: { run: "run-abc" }, command: "status run-abc" },
+    { tool: "macro_status", input: {}, command: "status" },
+    { tool: "macro_runs", input: {}, command: "list" },
+    { tool: "macro_logs", input: { run: "run-abc", tail: 2 }, command: "logs run-abc --tail 2" },
+    { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
+    { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
+  ]
+
+  for (const pair of pairs) {
+    test(`${pair.tool} equals the command's text`, async () => {
+      const toolFixture = fixture()
+      pair.seed?.(toolFixture)
+      const toolService = fakeService()
+      const toolText = await tools(toolService.service, toolFixture)(pair.tool).execute(pair.input)
+
+      const commandFixture = fixture()
+      pair.seed?.(commandFixture)
+      const commandService = fakeService()
+      const commandText = (
+        await executeCommand(commandContext(pair.command, commandService.service, commandFixture))
+      ).text
+
+      const normalize = (value: string) =>
+        value.split(toolFixture.repo).join("<repo>").split(commandFixture.repo).join("<repo>")
+      expect(normalize(toolText)).toBe(normalize(commandText))
+    })
+  }
+
+  test("macro_create equals the command's text over identical fixtures", async () => {
+    const toolFixture = fixture({ git: true })
+    const toolText = await tools(fakeService().service, toolFixture)("macro_create").execute({ name: "fresh" })
+
+    const commandFixture = fixture({ git: true })
+    const commandText = (
+      await executeCommand(commandContext("new fresh", fakeService().service, commandFixture))
+    ).text
+
+    expect(toolText.replace(toolFixture.roots.user, "<user>")).toBe(
+      commandText.replace(commandFixture.roots.user, "<user>"),
+    )
+  })
+})
