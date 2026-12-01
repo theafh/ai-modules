@@ -94,17 +94,35 @@ export function seedSnapshot(summary: Summary | null): StatusSnapshot | null {
  * compact summary; the dialog reads the full snapshot while it is open. `open`
  * is a test seam for the dialog's closed case, which unmounting produces in the
  * app; a surface that should not poll returns `null`.
+ *
+ * Each surface's overload types its callback by the payload that surface
+ * receives, so a bar callback cannot read a field only the full snapshot has.
+ * The implementation takes the callback as `never` because each overload's
+ * narrower payload must stay assignable to it, and casts it back to the union
+ * both payloads form so the one `subscribeStatus` call serves either surface.
  */
-export function startSubscription<T = StatusSnapshot>(
+export function startSubscription(
+  surface: "bar",
+  open: boolean,
+  client: StatusClient,
+  onChange: (value: Summary | null) => void,
+): (() => void) | null
+export function startSubscription(
+  surface: "dialog",
+  open: boolean,
+  client: StatusClient,
+  onChange: (value: StatusSnapshot | null) => void,
+): (() => void) | null
+export function startSubscription(
   surface: "bar" | "dialog",
   open: boolean,
   client: StatusClient,
-  onChange: (value: T | null) => void,
+  onChange: (value: never) => void,
 ): (() => void) | null {
   if (surface === "dialog" && !open) return null
-  return subscribeStatus<T>(
+  return subscribeStatus<Summary | StatusSnapshot>(
     () => client,
-    onChange,
+    onChange as (value: Summary | StatusSnapshot | null) => void,
     surface === "bar" ? { method: "summary" } : { method: "status" },
   )
 }
