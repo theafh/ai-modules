@@ -2,8 +2,8 @@
 description: "Register a `/macro` slash command in the macro-loop plugin so an operator authors, runs, inspects, and controls job-type macros from inside an OpenCode session, each macro stored once for the user."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:19:16Z
-updated: 2026-12-01T10:07:23Z
-status: open
+updated: 2026-12-01T12:22:00Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
@@ -25,7 +25,7 @@ an editor hands the work to the agent in that same session.
 The plugin's server part is `harness-plugins/opencode_v2/macro-loop/src/index.ts`; its `Plugin.define`
 setup registers the `macro` RPC and the 30-second tick and builds one `createService` instance.
 `src/service.ts` already carries every run verb the command needs (`run`, `status`, `list`, `resume`,
-`pause`, `stop`, `answer`, `logs`), `src/snapshot.ts` renders the snapshot the CLI prints, and the
+`pause`, `stop`, `answer`, `logs`), `src/snapshot.ts` builds the structured snapshot, which `src/cli.ts` renders today through its private `printSnapshot` function, and the
 language module already exposes the authoring primitives: `parse` throws a line-numbered
 `MacroParseError`, `validate` returns the error list, and `render` round-trips an AST.
 
@@ -50,19 +50,22 @@ named `macro`, so the command name is free.
 
 ## Approach
 
-Add `src/macros.ts` and `src/command.ts` as pure modules. `src/macros.ts` owns the three tiers: it
-takes the store roots as arguments, resolves a reference, lists macros with their origin, reads one, and
-creates one.
+This task ships after the run-scope task, which adds the `startRun` refusal this command surfaces. Add `src/macros.ts` and `src/command.ts`. `src/macros.ts` owns the three
+tiers: it takes the store roots as arguments, resolves a reference, lists macros with their origin,
+reads one, and creates one. `src/command.ts` reads its verb and arguments from
+`CommandInvocation.prompt.text`, which carries the text after the command name with the head stripped.
 `src/command.ts` parses `/macro <verb> [args]`, calls the store or the service, and returns a response
 carrying the text and the delivery kind (`synthetic` for a deterministic answer, `prompt` for delegated
-authoring). Both take their roots and service as inputs, so `test/command.test.ts` drives them over a
+authoring). That deterministic text is produced by one `formatSnapshot(snapshot): string` plus a `formatRunList` sibling, which move from `src/cli.ts`'s private `printSnapshot` and its inline `list` loop into `src/snapshot.ts`, so `printSnapshot` and the command both call the one formatter and the two surfaces cannot drift.
+
+**One parity rule.** `run` prints the run id followed by `check with macro status <run>` in both surfaces; `status` prints `formatSnapshot`; `list` prints `formatRunList`; `logs` prints the log lines; `pause`, `stop`, `resume`, and `answer` print one confirmation line naming the run and the requested control, and noting that the next tick applies it, because `writeControl` and `writeAnswer` only queue the change. `run` passes the invoking `sessionID` as the run's `originSessionID`, so a parked question routes back to this session. `logs` resolves the run before it calls the service, so an unknown run answers with the unknown-run line instead of an empty list. The CLI gains those confirmation lines and the `run` hint in this same change, so no verb prints nothing and no verb's text differs between the surfaces. The hint occupies a second output line, which makes `test/cli.test.ts` an edit site: its run test reads the run id from the first line. Both take their roots and service as inputs, so `test/command.test.ts` drives them over a
 temporary store and a fake service.
 
 **One identifier, three tiers.** A macro reference is either a path (it contains `/` or ends with
 `.macro`) or a macro name. A name resolves to `<repo>/.opencode/macros/<name>.macro` first, to
 `~/.config/opencode/macros/<name>.macro` second, and to the package's `specs/<name>.macro` third, so
 the most specific store wins: a repo macro shadows the user macro and the shipped default of the same
-name, and a user macro shadows the shipped default. A job-type macro lives once in the user store and
+name, and a user macro shadows the shipped default. The repo tier's `<repo>` is the `--repo DIR` target when the verb carries one, and otherwise the git toplevel of the plugin server's `ctx.location.directory` — the same resolution the CLI's `resolveRepoPath` performs — falling back to that directory when it lies outside git; `specs` carries no `--repo` flag, so its repo tier always uses the server directory. A job-type macro lives once in the user store and
 runs in any repository; a macro that belongs to one repository lives in that repository's
 `.opencode/macros/` and is committed with it. `new` writes `<name>.macro` into the user store by
 default and into `<repo>/.opencode/macros/` with `--local`, with the same name in its `macro <name>`
@@ -88,7 +91,7 @@ Authoring verbs:
 ```
 
 `new` defaults to the shipped `single-task-implement-audit` template, refuses to overwrite an existing
-file, and refuses `--local` outside a repository. `update` is the one verb that starts a model turn: it posts a prompt naming the resolved
+file, and refuses `--local` outside a repository. `--local` writes into that same repo tier's `.opencode/macros/`, so a macro created there is resolvable by every verb, and it refuses with one actionable line when the server directory lies outside git. The run-scope task separately identifies the repository by its shared git directory when it decides where a stored macro may run. `update` is the one verb that starts a model turn: it posts a prompt naming the resolved
 absolute path and the instruction, because a slash command cannot edit text interactively and the
 agent is the editor in this session.
 
@@ -102,7 +105,7 @@ Run verbs:
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
-/macro logs <run> [--tail N]
+/macro logs <run> [--repo DIR] [--tail N]
 ```
 
 An unknown verb, a `run` without `--agent`, an unknown run, an unresolvable macro name, and `new` over
@@ -114,23 +117,48 @@ the operator command.
 
 ## Acceptance
 
-- `test/command.test.ts` passes over a fake service and a temporary store and proves the run verbs:
-  `run` returns the run id with a `macro status <run>` hint, `status` returns the shared snapshot text,
-  `answer` passes its text through, and an unknown verb and a `run` without `--agent` each return one
-  actionable line while calling no service method.
-- The same suite proves the authoring verbs against temporary stores: `new` writes `<name>.macro` with
-  the requested `macro <name>` line and refuses an existing path, `new --local` writes into the
-  temporary repo's `.opencode/macros/`, `show` returns the file source, `validate` returns a
-  line-numbered error for a broken macro and `valid` for a shipped one, and `specs` lists repo, user,
-  and shipped macros with their origin.
+- Every run verb, flag, and named error is proven by `test/command.test.ts` over a fake service and a temporary store, one row per case:
+
+  | Invocation | Proves (in `test/command.test.ts`) |
+  | --- | --- |
+  | `run <ref> --agent NAME` | returns the run id with a `macro status <run>` hint and passes `NAME` to `service.run` |
+  | `run <ref>` without `--agent` | one actionable line, no service method called |
+  | `--repo DIR` on any run verb | the verb takes the repo tier from `DIR` instead of the invoking directory |
+  | `status` with no run | the latest run's `formatSnapshot` text |
+  | `status <run>` | that run's `formatSnapshot` text, and a test proves `printSnapshot` prints that same function's output |
+  | `list` | the repo's runs, one line per run |
+  | `resume <run>`, `pause <run>`, `stop <run>` | each calls its service method with the run id |
+  | `answer <run> <step> TEXT` | passes `TEXT` through to `service.answer` |
+  | `logs <run> [--repo DIR] [--tail N]` | returns the run's log lines, with `N` limiting the count |
+  | `status`, `list`, `logs`, `pause`, `stop`, `resume`, `answer` | the command prints the same text the CLI prints for that verb, proven by driving both; `run`'s format is proven by asserting the run id plus hint shape |
+  | `pause`, `stop`, `resume`, `answer` | each prints one confirmation line naming the run and its resulting status, never an empty message |
+  | `run` against a repo macro owned by another repository | the command surfaces `startRun`'s rejection as one actionable line and creates no run |
+  | unknown verb | one actionable line, no service method called |
+  | unknown run | one actionable line, nothing changed |
+  | unresolvable macro name | one actionable line, nothing changed |
+
+- Every authoring verb, flag, and named error is proven against temporary stores by the same suite, one row per case:
+
+  | Invocation | Proves (in `test/command.test.ts`) |
+  | --- | --- |
+  | `new <name>` | writes `<name>.macro` with the requested `macro <name>` line, built from the default `single-task-implement-audit` template |
+  | `new <name> --from <ref>` | scaffolds from the referenced macro's source |
+  | `new <name>` over an existing file | refuses with one actionable line |
+  | `new <name> --local` | writes into the temporary repo's `.opencode/macros/` once the fixture initialises that directory as a git repository |
+  | `new <name> --local` outside a repository | refuses with one actionable line and writes nothing |
+  | `show <ref>` | returns the file source |
+  | `validate <ref>` | a line-numbered error for a broken macro and `valid` for a shipped one |
+  | `specs` | lists repo, user, and shipped macros with their origin |
+
 - A name resolves repo before user before shipped, proven with the same name present in all three
-  tiers, and a path reference bypasses resolution.
+  tiers, and a path reference bypasses resolution; a `run --repo DIR` takes the repo tier from `DIR`,
+  and `specs` takes it from the server directory.
 - The setup/cleanup test in `test/ticker.test.ts` extends its fake context with `command.transform`
   and asserts the `macro` command is registered once, disposed on cleanup, and registered again on a
   second setup.
-- A wiring test proves a deterministic verb's response reaches `ctx.session.synthetic` for the
-  invoking `sessionID`, and that `update` reaches `ctx.session.prompt` with the resolved path and the
-  instruction while making no synthetic call.
+- A wiring test in `test/ticker.test.ts` proves a deterministic verb's response reaches
+  `ctx.session.synthetic` for the invoking `sessionID`, and that `update` reaches `ctx.session.prompt`
+  with the resolved path and the instruction while making no synthetic call.
 - The package README's `## Commands` section lists both verb groups beside the CLI, states both store
   locations and the resolution order, states which verbs answer inline and which hand the work to the
   agent, and keeps the CLI block as the terminal surface.

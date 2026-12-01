@@ -2,8 +2,8 @@
 description: "Register agent-callable `macro_*` tools in the macro-loop plugin so an agent lists macros, reports a run's state, creates a macro, and drives or answers a run without the operator typing commands."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T08:59:45Z
-updated: 2026-12-01T09:30:00Z
-status: open
+updated: 2026-12-01T10:55:12Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -18,27 +18,33 @@ Each tool returns the same text the `/macro` command and the CLI produce for the
 
 ## Context
 
-This task builds on [the operator command surface](macro-loop_opencode-command-surface.md), which owns
-the shared `src/command.ts` operations module and the one-identifier resolution rule (a macro name
-resolves to `<repo>/.opencode/macros/<name>.macro`, then `~/.config/opencode/macros/<name>.macro`, then
-the package's `specs/<name>.macro`, with a path reference bypassing resolution); read it before
-starting, because the tools add a registration layer over those operations rather than a second
-implementation.
+This task builds on [the operator command surface](macro-loop_opencode-command-surface.md), which is
+this task's build prerequisite and ships first: it adds the shared `src/command.ts` and `src/macros.ts`
+operations modules and the one-identifier resolution rule (a macro name resolves to
+`<repo>/.opencode/macros/<name>.macro`, then `~/.config/opencode/macros/<name>.macro`, then the
+package's `specs/<name>.macro`, with a path reference bypassing resolution). Read it before starting,
+because the tools add a registration layer over those operations rather than a second implementation.
 
 The plugin's server part is `harness-plugins/opencode_v2/macro-loop/src/index.ts`; its `Plugin.define`
 setup builds one `createService` instance and already registers the `macro` RPC and the 30-second
 tick. `src/service.ts` carries the run verbs and `src/snapshot.ts` renders the snapshot text.
 
-The OpenCode plugin API this targets is the promise `Context` exported by `@opencode/plugin`:
-`ctx.tool.transform((editor) => editor.add(tool))` registers a tool and returns a disposable
-registration; a tool is `{ name, description, input, execute }` where `input` is a
-`Tool.ValueSchema` and `execute` returns a `Promise<Tool.Result>` (the promise `Tool.Info` in the
-plugin's `tool.d.ts`). Tool names are namespaced with the `macro_` prefix so they cannot collide with
-another plugin's tool.
+The OpenCode plugin API this targets is the promise `Context` exported by `@opencode/plugin`,
+pinned at `2.2.5` in `package.json`. Registration goes through `ctx.tool.transform`; the tool's
+descriptor, its input-schema type, and its `execute` result type all come from the `Tool` types that
+package exports, so the implementer types against the installed declarations rather than a
+hand-copied shape. Treat the tool editor's add method as a fact to confirm against those
+declarations before relying on it: in this repo `ctx.command.transform`'s editor has `add`
+(`harness-plugins/opencode_v2/slash-skill-autocomplete/server.ts:34`), while the one existing
+`ctx.tool.transform` call only uses `editor.get`/`editor.update`
+(`harness-plugins/opencode_v2/request-concurrency-queue/src/index.ts:700`), so the tool editor's
+`add` is unverified here and recorded as a verification gap per the charter's Intentional
+Constraints; `make plugin-test`'s `bun install` supplies the types to confirm it against. Tool names
+are namespaced with the `macro_` prefix so they cannot collide with another plugin's tool.
 
 ## Approach
 
-Add `src/tool.ts` beside `src/command.ts`. It defines one tool per operation, each a thin wrapper that
+Add `src/tool.ts` beside `src/command.ts`. It defines the tools in the table below, each a thin wrapper that
 parses its typed input, calls the same operations function the command calls, and returns the text as
 tool content. It holds no session access, so `test/tool.test.ts` drives it over a fake service and a
 temporary repo.
@@ -67,7 +73,9 @@ the RPC registration, and the tick timer. A tool that fails returns its actionab
 content rather than throwing, so the agent reads "no macro named x" instead of a failed call.
 
 **Out of scope:** a tool that edits a macro's source, since the agent's own edit tools already do that
-once `macro_show` names the file.
+once `macro_show` names the file; and `macro_pause` and `macro_resume` tools, since the table's run
+tools already start, observe, stop, and answer a run, while pausing and resuming stay with the `/macro`
+command.
 
 ## Acceptance
 
@@ -81,6 +89,13 @@ once `macro_show` names the file.
 - The same suite proves each failure path returns its actionable message as content without throwing:
   an unknown macro name, an unknown run, `macro_create` over an existing file, and `macro_answer` for
   a step with no open question.
+- A parity test in the same suite drives each tool and the `/macro` command's matching operation over
+  the same fake service and temporary store, resetting the store and fake-service state to an
+  identical fixture before each tool/command pair so a mutating tool's writes never reach the command
+  run, and asserts the tool's returned text equals the command's response text for that operation, so
+  no tool formats its own output; `macro_status` and `macro_runs`
+  return the snapshot text the command renders and `macro_logs` returns the same log lines the command
+  prints.
 - The setup/cleanup test in `test/ticker.test.ts` extends its fake context with `tool.transform` and
   asserts every `macro_*` tool is registered once, disposed on cleanup, and registered again on a
   second setup.
