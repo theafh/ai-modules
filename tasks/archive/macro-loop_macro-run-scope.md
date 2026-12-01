@@ -2,8 +2,8 @@
 description: "Enforce at run creation that a macro stored in a repo's `.opencode/macros/` runs only against that repository, while user-store and shipped macros run anywhere."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T10:07:23Z
-updated: 2026-12-01T14:30:36Z
-status: implemented
+updated: 2026-12-01T14:32:03Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -27,7 +27,7 @@ owner of a run directory and already receives the spec path and the target repo,
 check belongs. Every run-creating caller reaches it through `service.run`, so one check covers them
 all; `## Approach` names the callers that exist today and those a sibling task adds.
 
-The store layout this rule reads comes from [the operator command surface](macro-loop_opencode-command-surface.md):
+The store layout this rule reads comes from [the operator command surface](../macro-loop_opencode-command-surface.md):
 the repo store is `<repo>/.opencode/macros/`, the user store is `~/.config/opencode/macros/`, and the
 package's `specs/` directory holds the shipped defaults.
 

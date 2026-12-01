@@ -40,7 +40,7 @@ is `.opencode/`. This task adds a `macros/` subdirectory under each root, so the
 `~/.config/opencode/macros/` and the project store is `<repo>/.opencode/macros/`. The package's
 `specs/` directory stays the shipped, read-only default set. A repo-stored macro's execution scope,
 meaning it runs only against the repository that owns it, is owned by
-[the run-scope task](macro-loop_macro-run-scope.md), which `run` inherits at run creation.
+[the run-scope task](archive/macro-loop_macro-run-scope.md), which `run` inherits at run creation.
 
 The OpenCode plugin API this targets is the promise `Context` exported by `@opencode/plugin`:
 `ctx.command.transform((editor) => editor.add({ name, description, execute }))` registers a command
