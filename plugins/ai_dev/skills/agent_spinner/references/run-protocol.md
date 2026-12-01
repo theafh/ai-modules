@@ -358,6 +358,7 @@ opens no run; it needs `--cheapest ROUTE` or one or more `--role ROUTE`.
 - `--role ROUTE` (repeatable), `--cheapest ROUTE`: probe routes.
 - `--readonly-route ROUTE` (repeatable): a probe route the host's spawn surface
   declares read-only, which is the only source the read-only lever is read from.
+  It applies to `--probe` alone, and `init` refuses it otherwise.
 - `--probe`: prepare probe briefs only.
 
 ### `attach`
@@ -621,7 +622,9 @@ gate, or taken-on-word disposition covers, the path-level `stopped` record
 `label`, `phase`, `role`, `item`, `path`, `kind`, `state`, `attempts`,
 `brief_hash`, `input_versions`, `helper_id`, `spawn_route`, `model_req`,
 `effort_req`, `model_obs`, `effort_obs`, `dispatched_at`, `start_marker_time`,
-`returned_at`, `source`, `stamp_owner`, `verdict`, `read_only_declared`.
+`returned_at`, `source`, `stamp_owner`, `verdict`, `read_only_declared`
+(`readonly` on a probe row whose route the host declares read-only, empty
+otherwise).
 
 The states are `pending`, `dispatched`, `violation`, `accepted`, `inability`,
 `failed`, `unreturned`, `unknown`, and `dropped`.
