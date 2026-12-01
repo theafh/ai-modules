@@ -36,7 +36,7 @@ Three facts shape the work:
 
 The dialog opens with `size="x-large"` in `StatusDialog`. The host's `UiDialogProps` documents `x-large` as its largest size (up to 980 by 600px, smaller in a small window), so the enumerated size cannot be raised and a wider dialog can only come from the content box.
 
-The live sibling [the background status load task](../plugin_rcq-background-status-load.md) edits the same status path — `src/status.ts`, `src/store.ts`, and `src/gui.tsx` — and the same wiki page, and its goal removes background status work. The retained 100 still leaves the 60 rendered rows ample headroom under either background-load model, so the two changes are coherent together and neither is a prerequisite for the other.
+The live sibling [the background status load task](plugin_rcq-background-status-load.md) edits the same status path — `src/status.ts`, `src/store.ts`, and `src/gui.tsx` — and the same wiki page, and its goal removes background status work. The retained 100 still leaves the 60 rendered rows ample headroom under either background-load model, so the two changes are coherent together and neither is a prerequisite for the other.
 
 ## Approach
 

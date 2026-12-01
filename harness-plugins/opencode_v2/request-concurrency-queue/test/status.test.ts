@@ -741,7 +741,7 @@ describe("subscribeStatus coalescing and dedupe", () => {
   })
 
   test("reads the summary method and skips an unchanged payload", async () => {
-    let active = 1
+    let queued = 0
     let breaker = 1000
     let calls = 0
     let fire: () => void = () => {}
@@ -751,7 +751,7 @@ describe("subscribeStatus coalescing and dedupe", () => {
       },
       summary: async () => {
         calls += 1
-        return { providers: [provider({ providerID: "acme", active, breakerRetryAfterMs: breaker })] }
+        return { providers: [provider({ providerID: "acme", active: 1, queued, breakerRetryAfterMs: breaker })] }
       },
       events: {
         on: (_name, handler) => {
@@ -764,22 +764,22 @@ describe("subscribeStatus coalescing and dedupe", () => {
     const unsubscribe = subscribeStatus(
       () => client,
       (next) => {
-        if (next) seen.push(next.providers[0].active)
+        if (next) seen.push(next.providers[0].queued)
       },
       { method: "summary", coalesceWindowMs: 5 },
     )
     await tick()
-    expect(seen).toEqual([1])
+    expect(seen).toEqual([0])
 
     breaker = 500
     fire()
     await new Promise((resolve) => setTimeout(resolve, 15))
-    expect(seen).toEqual([1])
+    expect(seen).toEqual([0])
 
-    active = 2
+    queued = 2
     fire()
     await new Promise((resolve) => setTimeout(resolve, 15))
-    expect(seen).toEqual([1, 2])
+    expect(seen).toEqual([0, 2])
     expect(calls).toBe(3)
     unsubscribe()
   })

@@ -2,8 +2,8 @@
 description: "Cut the concurrency plugin's background status work: a cheap bar summary, a dialog-only full snapshot, bounded session lookups, coalesced refetches, and no re-render on unchanged data."
 scope: "harness-plugins/opencode_v2/request-concurrency-queue and its wiki page and log"
 created: 2026-12-01T11:52:10Z
-updated: 2026-12-01T17:32:17Z
-status: implemented
+updated: 2026-12-01T17:33:36Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: true
 reported-by: Andreas Hoffmann
@@ -83,7 +83,7 @@ The package `README.md` describes what the code does, so update it in the same p
 
 **Out of scope:**
 
-- Changing the bar's or the dialog's steady-state display, including the row order, labels, or counts; [the activity-feed task](archive/plugin_rcq-activity-feed-density-and-queue-reason.md) owns that display change.
+- Changing the bar's or the dialog's steady-state display, including the row order, labels, or counts; [the activity-feed task](plugin_rcq-activity-feed-density-and-queue-reason.md) owns that display change.
 - The admission scheduler's own per-request work, which this task leaves as it is.
 - The dialog's layout work, which the activity-feed task owns.
 
