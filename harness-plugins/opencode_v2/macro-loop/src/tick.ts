@@ -550,9 +550,11 @@ function evaluatePredicate(
       : repeat.until === "review_clean" || repeat.until === "no_bugs"
         ? "review"
         : null
+  // A named predicate reads its own verb's last return; one that names no step
+  // reads the round's last step return, in document order.
   const candidates = wanted
     ? round.filter((candidate) => candidate.verb === wanted)
-    : [...round].reverse()
+    : round
   // Only a return that actually happened can decide the predicate: an instance
   // an inner repeat's early exit skipped never ran.
   const returned = candidates.filter(
