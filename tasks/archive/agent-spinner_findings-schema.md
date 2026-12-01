@@ -2,9 +2,11 @@
 description: "Reconcile the finding record schema: the ledger accepts four fields while SKILL.md and checks.md mandate a verdict, confidence, and claim type the ledger neither records nor enforces."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-11-30T06:57:20Z
-updated: 2026-11-30T06:57:20Z
-status: open
+updated: 2026-11-30T21:05:45Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # agent_spinner findings schema: make the ledger and the doctrine agree
