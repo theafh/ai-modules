@@ -62,7 +62,10 @@ describe("canonical specs", () => {
     const foreach = ast.body[0]
     expect(foreach.kind).toBe("foreach")
     if (foreach.kind !== "foreach") return
-    expect(foreach.selector).toEqual({ kind: "tasks", args: { status: "open" } })
+    expect(foreach.selector).toEqual({
+      kind: "tasks",
+      args: { status: "open,ready,implemented" },
+    })
     expect(foreach.body.map((node) => (node.kind === "step" ? node.verb : node.kind))).toEqual([
       "select",
       "custom",

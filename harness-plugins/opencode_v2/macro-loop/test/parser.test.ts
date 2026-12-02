@@ -277,6 +277,20 @@ describe("selectors", () => {
     expect(parseSelector("bogus(x=1)")).toBeNull()
   })
 
+  test("accepts a comma list as one status key and rejects a second key", () => {
+    expect(parseSelector("tasks(status=open,ready)")).toEqual({
+      kind: "tasks",
+      args: { status: "open,ready" },
+    })
+    expect(parseSelector("tasks(status=open scope=alpha)")).toBeNull()
+    const { ast } = parse(`macro one
+foreach tasks(status=open,ready) as task
+  step audit
+end
+`)
+    expect(render(ast)).toContain("foreach tasks(status=open,ready) as task")
+  })
+
   test("resolves every tasks(...) form against the fixture tree, ordered by path", () => {
     const ids = (raw: string) => {
       const selector = parseSelector(raw)
@@ -290,6 +304,14 @@ describe("selectors", () => {
       "delta_task",
     ])
     expect(ids("tasks(status=ready)")).toEqual(["gamma_task"])
+    expect(ids("tasks(status=open,ready,implemented)")).toEqual([
+      "alpha_task",
+      "beta_task",
+      "bugfix_task",
+      "delta_task",
+      "epsilon_task",
+      "gamma_task",
+    ])
     expect(ids("tasks(scope=alpha)")).toEqual(["alpha_task", "bugfix_task", "gamma_task"])
     expect(ids("tasks(name=delta_task)")).toEqual(["delta_task"])
     expect(ids("tasks(path=tasks/*_task.md)")).toEqual([
@@ -297,9 +319,22 @@ describe("selectors", () => {
       "beta_task",
       "bugfix_task",
       "delta_task",
+      "epsilon_task",
       "gamma_task",
+      "zeta_task",
     ])
     expect(ids("tasks(match=bugfix)")).toEqual(["bugfix_task"])
+  })
+
+  test("a one-entry status list matches only that status", () => {
+    const selector = parseSelector("tasks(status=open)")
+    if (!selector) throw new Error("bad selector")
+    expect(resolveSelector(selector, FIXTURE_TREE).map((item) => item.id)).toEqual([
+      "alpha_task",
+      "beta_task",
+      "bugfix_task",
+      "delta_task",
+    ])
   })
 
   test("resolves files(glob=) and git(ahead_of=) against the repository", () => {
@@ -310,7 +345,9 @@ describe("selectors", () => {
       "tasks/beta_task.md",
       "tasks/bugfix_task.md",
       "tasks/delta_task.md",
+      "tasks/epsilon_task.md",
       "tasks/gamma_task.md",
+      "tasks/zeta_task.md",
     ])
 
     const root = mkdtempSync(join(tmpdir(), "macro-loop-git-"))
