@@ -1,12 +1,13 @@
 # The operator's stacked backlog loop.
 #
-# For every open task: select it, run task_auto_check until it is ready, then
-# implement, commit, and audit in a repeat until the audit stamps the task.
-# Finish the task, commit, run the git review, commit the review's fixes, and
-# push. An error the operator did not name a policy for halts the loop.
+# For every task in open, ready, or implemented: select it, run task_auto_check
+# until it is ready, then implement, commit, and audit in a repeat until the
+# audit stamps the task. Finish the task, commit, run the git review, commit
+# the review's fixes, and push. An error the operator did not name a policy
+# for halts the loop.
 macro stacked-task-loop
 budget iterations=200 wallclock=10h consecutive_errors=3
-foreach tasks(status=open) as task
+foreach tasks(status=open,ready,implemented) as task
   step select on_error skip
   step custom task_auto_check on_error retry(2)
   repeat max_rounds=3 on_unmet stop

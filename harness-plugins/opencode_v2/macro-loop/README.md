@@ -137,6 +137,27 @@ with instead of a fresh flag. A `param` declaring no default and supplied no
 `--param` is refused at `startRun` and at `--dry-run`, naming the parameter and
 leaving no run directory.
 
+## Selectors
+
+A `foreach` names its work with one selector: `tasks(...)`, `files(...)`, or
+`git(...)`.
+
+`tasks(...)` accepts exactly one key — `status`, `scope`, `name`, `path`, or
+`match`. The `status` key takes a comma-separated list, so one loop covers
+several statuses:
+
+```text
+foreach tasks(status=open,ready,implemented) as task
+```
+
+The list resolves to the union of those statuses, so `open,ready,implemented`
+yields the untouched backlog plus the items a prior run left ready or
+implemented, and a re-run reaches work an earlier run stopped on. A one-entry
+list such as `status=open` behaves exactly like a single status.
+
+`tasks(...)` and `files(...)` sort their work items by ascending repo-relative
+path; `git(ahead_of=...)` follows `git rev-list` order.
+
 ## Run directory
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds

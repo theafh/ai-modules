@@ -131,6 +131,14 @@ function toPosix(path: string): string {
   return sep === "/" ? path : path.split(sep).join("/")
 }
 
+/** Split a `status` value on commas and drop the empty entries. */
+function splitStatusList(value: string): string[] {
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+}
+
 function taskItems(root: string, args: Readonly<Record<string, string>>): WorkItem[] {
   const dir = join(root, "tasks")
   let entries: string[]
@@ -141,6 +149,10 @@ function taskItems(root: string, args: Readonly<Record<string, string>>): WorkIt
   }
   const glob = args.path ? globToRegExp(args.path) : null
   const text = args.match?.toLowerCase()
+  // `status` accepts a comma-separated list, so one `foreach` covers several
+  // statuses. Every other `tasks` key stays a single value, and the comma list
+  // stays a raw string in the AST so `renderSelector` renders it losslessly.
+  const statuses = args.status === undefined ? null : splitStatusList(args.status)
   const items: WorkItem[] = []
   for (const entry of entries) {
     if (!entry.endsWith(".md")) continue
@@ -154,7 +166,7 @@ function taskItems(root: string, args: Readonly<Record<string, string>>): WorkIt
     const meta = readFrontmatter(source)
     const rel = toPosix(relative(root, abs))
     const stem = entry.replace(/\.md$/, "")
-    if (args.status !== undefined && meta.status !== args.status) continue
+    if (statuses !== null && !statuses.includes(meta.status ?? "")) continue
     if (args.scope !== undefined && !(meta.scope ?? "").startsWith(args.scope)) continue
     if (args.name !== undefined && stem !== args.name) continue
     if (glob !== null && !glob.test(rel)) continue
