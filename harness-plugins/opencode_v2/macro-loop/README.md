@@ -111,10 +111,10 @@ param tag default="all"
 ```
 
 A parameter with no `default` is required. A `$name` placeholder is substituted
-from the innermost enclosing `foreach` variable or the declared parameter, in a
+from the innermost enclosing `foreach` or `do` variable, or the declared parameter, in a
 selector value, a step argument, and an `ask` text. A `\$` writes one literal `$`,
 and a bare `$` not followed by an identifier is already literal. An undeclared
-`$name` is a parse error, and a `foreach` variable that reuses a parameter name is
+`$name` is a parse error, and a `foreach` or `do` variable that reuses a parameter name is
 rejected, so the two name sets stay disjoint.
 
 Supply values at invocation with a repeatable `--param key=value`:
