@@ -82,6 +82,13 @@ export interface DoLoopRecord {
   resolved: string[][]
   /** Each iteration's selected key, appended before its first dispatch. */
   selected: string[]
+  /**
+   * Extra rounds a `resume` granted after the loop reached its cap. The cap
+   * comparison adds it to `maxRounds`, so a granted round is spent once and the
+   * loop re-evaluates the cap after it. Absent on a record written before it
+   * existed.
+   */
+  resumeAllowance?: number
 }
 
 /** One expanded step instance: the unit the cursor advances over. */

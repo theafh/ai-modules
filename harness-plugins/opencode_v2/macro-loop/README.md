@@ -73,9 +73,11 @@ macro logs <run> [--repo DIR] [--tail N]
 
 `resume` accepts a paused run and a stopped one. A stopped run keeps its cursor,
 its finished steps, and its history: a failed or abandoned step is re-dispatched
-with a cleared retry counter, an unmet repeat is exited rather than re-run, and
-every enclosing repeat still decides its own round. Only the consecutive-error
-streak is reset; a budget-paused run re-arms the whole budget instead.
+with a cleared retry counter, an unmet repeat is exited rather than re-run, a
+`do` loop already at its `max_rounds` gets one more round before the cap
+re-evaluates, and every enclosing repeat still decides its own round. Only the
+consecutive-error streak is reset; a budget-paused run re-arms the whole budget
+instead.
 
 ### Tools
 
