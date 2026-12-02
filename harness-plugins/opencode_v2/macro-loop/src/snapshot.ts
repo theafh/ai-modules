@@ -18,7 +18,8 @@ export interface RunSnapshot {
   readonly status: string
   readonly stopReason?: string
   readonly startedAt: string
-  readonly cursor: number
+  /** Zero-based index into the expanded instance list. */
+  readonly stepIndex: number
   readonly totalSteps: number
   readonly iterations: BudgetView
   readonly wallclock: BudgetView
@@ -43,7 +44,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     status: state.run.status,
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
     startedAt: state.run.startedAt,
-    cursor: state.cursor,
+    stepIndex: state.cursor,
     totalSteps: state.instances.length,
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
     wallclock: { used: Math.max(0, now - state.budgetOrigin), total: state.budget.wallclock },
@@ -112,6 +113,15 @@ export function resolveRun(root: string, query: string, now: number): RunResolut
   }
 }
 
+/**
+ * The one-based position a run has reached, clamped to its total. A run on its
+ * last instance and a run positioned past the end both read `<total>/<total>`,
+ * and a run with no instances reads `0/0`.
+ */
+function positionOf(stepIndex: number, totalSteps: number): string {
+  return `${Math.min(stepIndex + 1, totalSteps)}/${totalSteps}`
+}
+
 /** Render one snapshot as the text both the CLI and the command print. */
 export function formatSnapshot(snapshot: RunSnapshot): string {
   const budget = (label: string, used: number, total: number | null) =>
@@ -120,7 +130,7 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
     `run ${snapshot.id} status ${snapshot.status}${
       snapshot.stopReason ? ` (${snapshot.stopReason})` : ""
     }`,
-    `cursor ${snapshot.cursor}/${snapshot.totalSteps}`,
+    `step ${positionOf(snapshot.stepIndex, snapshot.totalSteps)}`,
     `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
       "tokens",
       snapshot.tokens.used,
@@ -146,7 +156,7 @@ export function formatRunList(runs: readonly RunSnapshot[]): string {
   return runs
     .map((run) => {
       const next = run.currentStep ? `${run.currentStep.verb} ${run.currentStep.id}` : "none"
-      return `${run.id} ${run.status} ${next}`
+      return `${run.id} ${run.status} step ${positionOf(run.stepIndex, run.totalSteps)} ${next}`
     })
     .join("\n")
 }

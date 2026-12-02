@@ -84,8 +84,8 @@ content instead of throwing.
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_run` | `{ macro, agent }` | Start a run and return its id. |
-| `macro_status` | `{ run? }` | Report one run's snapshot, or the latest. |
-| `macro_runs` | `{}` | List runs with status and next step. |
+| `macro_status` | `{ run? }` | Report one run's snapshot, or the latest, with its position as `step N/M`. |
+| `macro_runs` | `{}` | List runs with status, position as `step N/M`, and next step. |
 | `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
 | `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
 | `macro_answer` | `{ run, step, text }` | Answer a parked question. |
