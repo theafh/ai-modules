@@ -1,7 +1,15 @@
-# Single-task implement/audit loop (template).
+# Single-task implement/audit template.
 #
-# Supply the one task this run targets with `--param task_file=<name>`, for
-# example `--param task_file=my_task`; no copy of this file needs editing.
+# This is a template, not a loop over a backlog: it targets the one task named
+# by `--param task_file=<name>`, for example
+# `--param task_file=my_task`, and needs no edit to this file.
+#
+# It ends after `finish` with no commit, review, or push. Add those steps to a
+# copy when the run should carry its own review tail; the stacked backlog loop
+# and the git review loop are the shipped shapes that do.
+#
+# `task_file` has no default, so a copy run without `--param task_file=<name>`
+# is refused at start and selects nothing.
 macro single-task-implement-audit
 param task_file
 budget iterations=40 wallclock=4h consecutive_errors=3

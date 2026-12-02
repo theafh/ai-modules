@@ -27,7 +27,7 @@ Every step already carries a per-step kill through `DEFAULT_BOUND = "30m"`; the 
 
 The bound values should come from measured runs rather than hand samples; [the duration task](macro-loop_step-duration-logging.md) builds that measurement. Until it lands, the values here come from the two observed runs and the macros' own measured comments.
 
-The shipped `stacked-task-loop` is the one backlog loop after [the inventory task](macro-loop_spec-inventory-pruning.md) merges the set. That task owns the merged tail (`repeat { review, commit }` then `push`, with no trailing commit) and the `skip` posture on select, implement, audit, and finish, so one item's overrun abandons that item and the run continues.
+The shipped `stacked-task-loop` is the one backlog loop after [the inventory task](archive/macro-loop_spec-inventory-pruning.md) merges the set. That task owns the merged tail (`repeat { review, commit }` then `push`, with no trailing commit) and the `skip` posture on select, implement, audit, and finish, so one item's overrun abandons that item and the run continues.
 
 ## Approach
 

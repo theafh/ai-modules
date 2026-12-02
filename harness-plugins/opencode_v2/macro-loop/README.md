@@ -167,14 +167,13 @@ so run state never enters a commit.
 
 ## Specs
 
-The `specs/` directory ships the operator's canonical loops:
+The `specs/` directory ships one loop of each kind:
 
-| Specs | Loop |
-| --- | --- |
-| `stacked-task-loop.macro` | The stacked backlog loop: select, auto-check, implement/commit/audit repeat, finish, review, push. |
-| `afk-backlog.macro` | The stacked loop with skip-and-continue on implement, audit, and the implement/audit repeat. |
-| `single-task-implement-audit.macro` | A single-task template: pass `--param task_file=<name>`, then implement/audit until audited. |
-| `git-review-loop.macro` | The git review-and-fix loop: review, commit, push, repeat until clean. |
+| Kind | Spec | Shape |
+| --- | --- | --- |
+| Backlog preset | `stacked-task-loop.macro` | Select, auto-check, implement/commit/audit repeat, finish, then a review/commit repeat until clean and a push. Skips a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
+| Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, then implement/audit until audited and finish. It ends after `finish` with no commit, review, or push, and a copy run without `--param task_file=<name>` selects nothing. |
+| Standalone review loop | `git-review-loop.macro` | No task: review, commit, push, repeat until clean. |
 
 ## Development
 

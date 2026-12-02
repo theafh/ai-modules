@@ -1,23 +1,41 @@
-# The operator's stacked backlog loop.
+# The stacked backlog loop: skip-and-continue by default.
 #
 # For every task in open, ready, or implemented: select it, run task_auto_check
 # until it is ready, then implement, commit, and audit in a repeat until the
-# audit stamps the task. Finish the task, commit, run the git review, commit
-# the review's fixes, and push. An error the operator did not name a policy
-# for halts the loop.
+# audit stamps the task. Finish the task, commit, then repeat the git review
+# and its commit until the review reports clean, and push.
+#
+# The default posture is skip-and-continue: a task that cannot become ready,
+# implement, or audit advances the run to the next work item instead of
+# halting it, so an unattended run keeps working through as much of the
+# backlog as it can. The readiness step retries twice before it skips the
+# item, so a transient failure still gets another try.
+#
+# For a fail-fast run, make this four-token edit instead of keeping a second
+# file:
+#   step custom task_auto_check on_error retry(2) skip  ->  retry(2)
+#   repeat max_rounds=3 on_unmet skip                  ->  on_unmet stop
+#   step implement on_error skip                       ->  retry(2)
+#   step audit on_error skip                           ->  retry(2)
+#
+# The review tail repeats review and commit until the review reports clean,
+# then pushes. When the review is still not clean at the round cap, the loop
+# stops for the operator.
 macro stacked-task-loop
 budget iterations=200 wallclock=10h consecutive_errors=3
 foreach tasks(status=open,ready,implemented) as task
   step select on_error skip
-  step custom task_auto_check on_error retry(2)
-  repeat max_rounds=3 on_unmet stop
-    step implement on_error retry(2)
+  step custom task_auto_check on_error retry(2) skip
+  repeat max_rounds=3 on_unmet skip
+    step implement on_error skip
     step commit on_error stop
-    step audit on_error retry(2)
+    step audit on_error skip
   until audit_stamped
   step finish on_error skip
   step commit on_error stop
-  step review on_error retry(1)
-  step commit on_error stop
+  repeat max_rounds=4 on_unmet stop
+    step review on_error retry(1)
+    step commit on_error stop
+  until review_clean
   step push on_error stop
 end
