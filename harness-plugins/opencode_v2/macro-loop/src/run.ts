@@ -59,7 +59,9 @@ export function resolveParamValues(
       throw new Error(`macro declares no parameter '${name}'`)
     }
   }
-  const values: Record<string, string> = {}
+  // A null-prototype map keeps a parameter named `__proto__` an ordinary key
+  // instead of resolving through `Object.prototype`.
+  const values: Record<string, string> = Object.create(null)
   for (const param of params) {
     const value = supplied[param.name] ?? param.default
     if (value === undefined) {
