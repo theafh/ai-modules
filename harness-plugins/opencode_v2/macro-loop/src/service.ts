@@ -119,8 +119,8 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
           }; use 'macro answer'`,
         }
       }
-      if (state.run.status !== "paused") {
-        return { ok: false, error: `run is ${state.run.status}, not paused` }
+      if (state.run.status !== "paused" && state.run.status !== "stopped") {
+        return { ok: false, error: `run is ${state.run.status}, not paused or stopped` }
       }
       writeControl(found.runDir, "resume", deps.clock.now())
       trackedRunDirs.add(found.runDir)

@@ -121,14 +121,102 @@ async function applyControl(
     appendLog(runDir, { event: "stop", reason: "operator", at: new Date(now).toISOString() })
     return
   }
-  if (verb === "resume" && state.run.status === "paused") {
+  if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
+    const wasStopped = state.run.status === "stopped"
     if (state.run.stopReason === "budget") {
       state.consumed = emptyCounters()
       state.budgetOrigin = now
+    } else if (wasStopped) {
+      // A stopped run keeps its iterations, tokens, and wallclock origin, but a
+      // streak that reached the consecutive-error cap must not pause the run
+      // again on the very next tick.
+      state.consumed = countVerified(state.consumed)
     }
     delete state.run.stopReason
     state.run.status = "running"
     appendLog(runDir, { event: "resume", at: new Date(now).toISOString() })
+    if (wasStopped) await resumeStopped(state, runDir, now, deps)
+  }
+}
+
+/**
+ * Put a stopped run's current step back into a runnable shape. A stop leaves
+ * one of two records behind: a `failed` or `abandoned` step to re-dispatch, or a
+ * `done`/`skipped` step whose repeat already reached its round cap. The second
+ * shape must exit that repeat and let every enclosing repeat decide its own
+ * round, exactly as `advanceTerminal` does once the deciding step's return is
+ * settled; re-entering the repeat instead would hit `maxRounds` and stop again.
+ */
+async function resumeStopped(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const instance = state.instances[state.cursor]
+  if (!instance) return
+  const record = state.steps[instance.id]
+  if (!record) return
+
+  if (record.status === "failed" || record.status === "abandoned") {
+    record.retries = 0
+    record.backoffUntil = undefined
+    record.dispatchedAt = undefined
+    record.summary = undefined
+    record.returnStatus = undefined
+    record.status = "pending"
+    return
+  }
+  if (record.status !== "done" && record.status !== "skipped") return
+
+  const frames = framesOf(instance)
+  if (frames.length === 0) return
+  // The stop came from the innermost repeat's `on_unmet`; leave its deciding
+  // record terminal and continue past that repeat.
+  const innermost = frames[frames.length - 1]
+  let end = innermost.repeatEndIndex
+  state.cursor = end + 1
+  for (let i = frames.length - 2; i >= 0; i--) {
+    const frame = frames[i]
+    // Only a round that ends where the exited repeat ended is complete; an outer
+    // body that continues past this point runs on normally.
+    if (frame.roundEndIndex !== end) continue
+    const repeat = frame.repeat
+    if (evaluatePredicate(state, repeat, frame.roundStartIndex, frame.roundEndIndex)) {
+      state.cursor = frame.repeatEndIndex + 1
+      end = frame.repeatEndIndex
+      continue
+    }
+    if (repeat.round >= repeat.maxRounds) {
+      if (repeat.onUnmet === "skip") {
+        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
+        state.cursor = frame.repeatEndIndex + 1
+        end = frame.repeatEndIndex
+        continue
+      }
+      if (repeat.onUnmet === "escalate") {
+        await park(
+          state,
+          runDir,
+          record,
+          instance,
+          { text: `Repeat ${repeat.id} never met ${repeat.until}`, context: repeat.until },
+          now,
+          deps,
+        )
+        // The answer ends the repeat instead of re-dispatching the step whose
+        // return can never satisfy the predicate.
+        record.nextCursor = frame.repeatEndIndex + 1
+        return
+      }
+      state.run.status = "stopped"
+      state.run.stopReason = "on_unmet"
+      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
+      return
+    }
+    // The frame has rounds left, so it runs its next one; the comparison end
+    // stays put and any outer frame that ends here still decides its own round.
+    state.cursor = frame.roundEndIndex + 1
   }
 }
 

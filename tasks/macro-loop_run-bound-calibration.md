@@ -2,7 +2,7 @@
 description: "Set the shipped specs' bounds and failure posture from the observed runs and record the operator rows, so every step carries a deliberate bound and the single-task template relies on the bound retry."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T15:47:31Z
+updated: 2026-12-02T19:59:07Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -19,7 +19,7 @@ Two runs supply the measurements. The ai-modules run `run-20261201193805-6587e6`
 
 The second observed run `run-20261201195601-71fcde` stopped at an audit step with `bound=90m on_error stop`. The audit produced no return twice — one dispatch plus one runtime bound retry — and the run died before finishing the item it was working. That item is now `implemented`, because the run's implement and commit steps had already returned before the audit stopped.
 
-The common cause is that `stop` is terminal. The `resume` control is accepted only for a `paused` run, so an `on_error stop` or `on_unmet stop` leaves a run that a new run must replace. Making a stopped run resumable is its own task ([resume-from-stopped](macro-loop_resume-from-stopped.md)); reaching an `implemented` item is [the selector task](macro-loop_selector-status-list.md).
+The common cause is that `stop` is terminal. The `resume` control is accepted only for a `paused` run, so an `on_error stop` or `on_unmet stop` leaves a run that a new run must replace. Making a stopped run resumable is its own task ([resume-from-stopped](archive/macro-loop_resume-from-stopped.md)); reaching an `implemented` item is [the selector task](macro-loop_selector-status-list.md).
 
 The retry rationale is not "one retry survives a bound kill" for `retry(1)`: the runtime bound retry consumes the cap, so `retry(1) escalate` escalates on the second overrun, while `retry(2) escalate` leaves one policy retry.
 

@@ -42,7 +42,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N]`
+Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N]`
 
 const VALUELESS_FLAGS = new Set(["local", "help"])
 const REPEATABLE_FLAGS = new Set(["param"])

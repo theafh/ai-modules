@@ -46,7 +46,7 @@ committed with it.
 /macro run <ref> --agent NAME [--repo DIR] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
-/macro resume <run> [--repo DIR]
+/macro resume <run> [--repo DIR]   resume a paused or stopped run
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
@@ -64,12 +64,18 @@ The CLI keeps its terminal surface:
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
-macro resume <run> [--repo DIR] [--server URL]
+macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N]
 ```
+
+`resume` accepts a paused run and a stopped one. A stopped run keeps its cursor,
+its finished steps, and its history: a failed or abandoned step is re-dispatched
+with a cleared retry counter, an unmet repeat is exited rather than re-run, and
+every enclosing repeat still decides its own round. Only the consecutive-error
+streak is reset; a budget-paused run re-arms the whole budget instead.
 
 ### Tools
 

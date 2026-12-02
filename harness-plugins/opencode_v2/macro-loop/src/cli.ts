@@ -24,7 +24,7 @@ Commands:
   run <spec> --agent NAME [--repo DIR] [--server URL|local] [--dry-run] [--param key=value ...]
   status [<run>] [--repo DIR] [--json]
   list [--repo DIR] [--json]
-  resume <run> [--repo DIR] [--server URL|local]
+  resume <run> [--repo DIR] [--server URL|local]   (paused or stopped)
   pause <run> [--repo DIR]
   stop <run> [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
