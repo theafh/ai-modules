@@ -1,10 +1,11 @@
 /**
  * The canonical AST the macro parser produces and the runtime executes.
  *
- * A macro is one `macro <name>` line, an optional `budget` line, and a body of
- * `foreach`, `repeat`, `step`, `ask`, and `checkpoint` nodes. Every node carries
- * an `id` assigned in document order (`s1`, `s2`, …); the runtime derives its
- * step-instance key from that id plus the execution frame.
+ * A macro is one `macro <name>` line, zero or more `param` lines, an optional
+ * `budget` line, and a body of `foreach`, `repeat`, `step`, `ask`, and
+ * `checkpoint` nodes. Every node carries an `id` assigned in document order
+ * (`s1`, `s2`, …); the runtime derives its step-instance key from that id plus
+ * the execution frame.
  */
 
 /** One `budget` field set; omitted fields are defaulted by the parser. */
@@ -139,8 +140,21 @@ export type MacroNode =
   | RepeatNode
   | DoNode
 
+/**
+ * One declared macro parameter. A parameter with no `default` is required: a
+ * run that omits it is refused before its run directory exists.
+ */
+export interface MacroParam {
+  readonly name: string
+  readonly default?: string
+}
+
+/** The resolved value of every declared parameter, keyed by name. */
+export type ParamValues = Readonly<Record<string, string>>
+
 export interface MacroAst {
   readonly name: string
+  readonly params: readonly MacroParam[]
   readonly budget: Budget
   readonly body: readonly MacroNode[]
 }

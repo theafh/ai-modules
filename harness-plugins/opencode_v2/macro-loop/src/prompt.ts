@@ -6,27 +6,49 @@
  */
 
 import { createHash } from "node:crypto"
+import type { ParamValues } from "./language/ast.js"
+import { findPlaceholders, substitute } from "./language/placeholders.js"
 import { mailboxPath, type RunState, type StepInstance } from "./state.js"
 
-/** Resolve `$<var>` in a step's arguments against the foreach frame that declares it. */
-export function resolveArgs(instance: StepInstance): string[] {
+/**
+ * Resolve one `$name` against the innermost enclosing foreach frame that binds
+ * it, then the macro's parameter values. Returns null for a name neither holds.
+ */
+function resolveName(
+  instance: StepInstance,
+  paramValues: ParamValues,
+  name: string,
+): string | null {
+  const frames = instance.foreachs ?? []
+  for (let i = frames.length - 1; i >= 0; i--) {
+    if (frames[i].varName === name) return frames[i].item.id
+  }
+  return paramValues[name] ?? null
+}
+
+/**
+ * Resolve `$<var>` and `$<param>` in a step's arguments, unescaping `\$` to a
+ * literal `$`. An undeclared name is an error rather than a silent fallback.
+ */
+export function resolveArgs(instance: StepInstance, paramValues: ParamValues = {}): string[] {
   return instance.args.map((arg) => {
-    if (!arg.startsWith("$")) return arg
-    const name = arg.slice(1)
-    const frames = instance.foreachs ?? []
-    for (let i = frames.length - 1; i >= 0; i--) {
-      if (frames[i].varName === name) return frames[i].item.id
+    for (const placeholder of findPlaceholders(arg)) {
+      if (resolveName(instance, paramValues, placeholder.name) === null) {
+        throw new Error(
+          `step '${instance.id}' argument '${arg}' names undeclared '$${placeholder.name}'`,
+        )
+      }
     }
-    return instance.workItem === null ? arg : instance.workItem.id
+    return substitute(arg, (name) => resolveName(instance, paramValues, name))
   })
 }
 
 /** The hash the step record carries, over the verb, skill, and resolved args. */
-export function promptHash(instance: StepInstance): string {
+export function promptHash(instance: StepInstance, paramValues: ParamValues = {}): string {
   const basis = JSON.stringify({
     verb: instance.verb,
     skill: instance.skill,
-    args: resolveArgs(instance),
+    args: resolveArgs(instance, paramValues),
     workItem: instance.workItem?.id ?? null,
   })
   return createHash("sha256").update(basis).digest("hex").slice(0, 16)
@@ -82,7 +104,7 @@ export function renderPrompt(input: {
 }): string {
   const { instance, state, runDir, childSessionID } = input
   const path = mailboxPath(runDir, instance.id)
-  const args = resolveArgs(instance)
+  const args = resolveArgs(instance, state.run.paramValues ?? {})
   const lines: string[] = []
 
   lines.push(`You are one step of a macro run. Step id: ${instance.id}.`)

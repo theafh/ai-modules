@@ -17,7 +17,7 @@ describe("live eval", () => {
   test.skipIf(!live)("drives one macro step through a real subagent", async () => {
     const repo = tempRepo()
     const source = readFileSync(join(import.meta.dir, "..", "specs", "single-task-implement-audit.macro"), "utf8")
-    const specPath = writeSpec(repo, source.replace("tasks/<name>.md", "tasks/live.md"))
+    const specPath = writeSpec(repo, source)
     writeSpec(repo, "# Live task\n", "tasks/live.md")
 
     // The real wiring is built from the OpenCode client, the one place this
@@ -53,6 +53,7 @@ describe("live eval", () => {
       agent: process.env.MACRO_LOOP_AGENT ?? "build",
       originSessionID: null,
       deps,
+      params: { task_file: "live" },
     })
     const deadline = Date.now() + 10 * 60_000
     while (Date.now() < deadline) {

@@ -22,11 +22,13 @@ import {
   type MacroAst,
   type MacroError,
   type MacroNode,
+  type MacroParam,
   type ParsedSpec,
   type Selector,
   type StepNode,
   type Verb,
 } from "./ast.js"
+import { findPlaceholders } from "./placeholders.js"
 import { parseSelector } from "./selector.js"
 
 /** A parse failure carrying every line-numbered error the source produced. */
@@ -139,6 +141,8 @@ interface ParseState {
   readonly errors: MacroError[]
   nextId: number
   name: string | null
+  params: MacroParam[]
+  budgetSeen: boolean
   budget: Budget
   body: MacroNode[]
   readonly stack: Frame[]
@@ -161,6 +165,7 @@ function currentBody(state: ParseState): MacroNode[] {
 }
 
 function parseBudget(state: ParseState, line: number, tokens: string[]): void {
+  state.budgetSeen = true
   for (const token of tokens.slice(1)) {
     const eq = token.indexOf("=")
     if (eq <= 0) {
@@ -207,6 +212,67 @@ function parseBudget(state: ParseState, line: number, tokens: string[]): void {
         error(state, line, `unknown budget field '${key}'`)
     }
   }
+}
+
+/** Whether a name is declared as a macro parameter or an enclosing foreach var. */
+function isDeclared(state: ParseState, name: string): boolean {
+  if (state.params.some((param) => param.name === name)) return true
+  return state.vars.includes(name)
+}
+
+/** Report every undeclared `$name` a string carries at one line. */
+function checkPlaceholders(state: ParseState, line: number, text: string): void {
+  for (const placeholder of findPlaceholders(text)) {
+    if (!isDeclared(state, placeholder.name)) {
+      error(
+        state,
+        line,
+        `'$${placeholder.name}' is not a declared parameter or foreach variable`,
+      )
+    }
+  }
+}
+
+/** Check every selector argument value for undeclared placeholders. */
+function checkSelector(state: ParseState, line: number, selector: Selector): void {
+  for (const value of Object.values(selector.args)) checkPlaceholders(state, line, value)
+}
+
+const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/**
+ * Parse one `param <name> [default="…"]` line. A parameter must precede the
+ * `budget` line and the first body node, and its name must be unique.
+ */
+function parseParam(state: ParseState, line: number, tokens: string[]): void {
+  if (state.budgetSeen || state.body.length > 0 || state.stack.length > 0) {
+    error(state, line, "param must precede budget and the first body node")
+    return
+  }
+  const name = tokens[1]
+  if (name === undefined) {
+    error(state, line, "param names no name")
+    return
+  }
+  if (!PARAM_NAME.test(name)) {
+    error(state, line, `param name '${name}' is not a valid identifier`)
+    return
+  }
+  if (state.params.some((param) => param.name === name)) {
+    error(state, line, `duplicate param '${name}'`)
+    return
+  }
+  let defaultValue: string | undefined
+  for (const token of tokens.slice(2)) {
+    if (token.startsWith("default=")) {
+      defaultValue = token.slice("default=".length)
+    } else {
+      error(state, line, `unknown param option '${token}'`)
+    }
+  }
+  state.params.push(
+    defaultValue === undefined ? { name } : { name, default: defaultValue },
+  )
 }
 
 function parseStep(state: ParseState, line: number, tokens: string[]): void {
@@ -267,11 +333,7 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
   }
 
   for (const arg of args) {
-    if (!arg.startsWith("$")) continue
-    const name = arg.slice(1)
-    if (!state.vars.includes(name)) {
-      error(state, line, `'${arg}' is outside the foreach that declares '${name}'`)
-    }
+    checkPlaceholders(state, line, arg)
   }
 
   const node: StepNode = {
@@ -346,6 +408,8 @@ function parseSource(source: string): RawParse {
     errors: [],
     nextId: 1,
     name: null,
+    params: [],
+    budgetSeen: false,
     budget: DEFAULT_BUDGET,
     body: [],
     stack: [],
@@ -373,6 +437,9 @@ function parseSource(source: string): RawParse {
       case "budget":
         parseBudget(state, lineNo, tokens)
         break
+      case "param":
+        parseParam(state, lineNo, tokens)
+        break
       case "foreach": {
         const raw = tokens[1]
         const selector = raw === undefined ? null : parseSelector(raw)
@@ -380,8 +447,12 @@ function parseSource(source: string): RawParse {
           error(state, lineNo, "foreach carries no valid selector")
           break
         }
+        checkSelector(state, lineNo, selector)
         const asIndex = tokens.indexOf("as", 2)
         const varName = asIndex > 0 && tokens[asIndex + 1] !== undefined ? tokens[asIndex + 1] : "task"
+        if (state.params.some((param) => param.name === varName)) {
+          error(state, lineNo, `foreach variable '${varName}' is also a declared param`)
+        }
         const node: ForeachFrame["node"] = {
           kind: "foreach",
           id: nextId(state),
@@ -415,9 +486,13 @@ function parseSource(source: string): RawParse {
           error(state, lineNo, "do carries no valid selector")
           break
         }
+        checkSelector(state, lineNo, selector)
         const asIndex = tokens.indexOf("as", 2)
         const varName =
           asIndex > 0 && tokens[asIndex + 1] !== undefined ? tokens[asIndex + 1] : "task"
+        if (state.params.some((param) => param.name === varName)) {
+          error(state, lineNo, `do variable '${varName}' is also a declared param`)
+        }
         const optionStart = asIndex > 0 ? asIndex + 2 : 2
         const options = parseLoopOptions(state, lineNo, tokens, optionStart, undefined, "do")
         const node: DoFrame["node"] = {
@@ -484,6 +559,7 @@ function parseSource(source: string): RawParse {
         if (text.length === 0) {
           error(state, lineNo, "ask carries no question text")
         } else {
+          checkPlaceholders(state, lineNo, text)
           currentBody(state).push({ kind: "ask", id: nextId(state), text })
         }
         break
@@ -512,7 +588,7 @@ function parseSource(source: string): RawParse {
   if (!hasStep(state.body)) error(state, 1, "spec has no step")
 
   return {
-    ast: { name: state.name ?? "", budget: state.budget, body: state.body },
+    ast: { name: state.name ?? "", params: state.params, budget: state.budget, body: state.body },
     errors: state.errors,
   }
 }

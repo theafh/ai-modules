@@ -44,6 +44,16 @@ function text(input: Record<string, unknown>, key: string): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined
 }
 
+/** A `params` object of string values, or undefined when it carries none. */
+function paramsOf(value: unknown): Record<string, string> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  const out: Record<string, string> = {}
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string") out[key] = entry
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 /** Run one synthesized `/macro` invocation and return its text. */
 async function viaCommand(
   ctx: MacroToolContext,
@@ -114,8 +124,16 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     },
     {
       name: "macro_run",
-      description: "Start a macro run with an agent and return its run id.",
-      input: object({ macro: string, agent: string }, ["macro", "agent"]),
+      description:
+        "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`.",
+      input: object(
+        {
+          macro: string,
+          agent: string,
+          params: { type: "object", additionalProperties: string },
+        },
+        ["macro", "agent"],
+      ),
       execute: (input, sessionID) => {
         const macro = text(input, "macro")
         const agent = text(input, "agent")
@@ -123,12 +141,14 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         if (agent === undefined) return Promise.resolve("macro run: --agent NAME is required")
         const found = resolveMacro(macro, ctx.roots, ctx.baseDir)
         if (!found.ok) return Promise.resolve(`macro run: ${found.error}`)
+        const params = paramsOf(input.params)
         return ctx.service
           .run({
             spec: found.macro.path,
             agent,
             repo: ctx.repo,
             originSessionID: sessionID ?? "tool",
+            ...(params !== undefined ? { params } : {}),
           })
           .then(({ runId }) => `${runId}\ncheck with macro status ${runId} --repo ${ctx.repo}`)
           .catch((error) => `macro run: ${error instanceof Error ? error.message : String(error)}`)

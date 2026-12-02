@@ -12,7 +12,16 @@
  * and `s4@t3.r2` when they nest.
  */
 
-import { parseDuration, type DoNode, type MacroAst, type MacroNode, type Verb } from "./language/ast.js"
+import {
+  parseDuration,
+  type DoNode,
+  type MacroAst,
+  type MacroNode,
+  type ParamValues,
+  type Selector,
+  type Verb,
+} from "./language/ast.js"
+import { substitute } from "./language/placeholders.js"
 import { resolveSelector, type WorkItem } from "./language/selector.js"
 import type { DoFrame, DoIteration, EnclosingRepeat, StepInstance } from "./state.js"
 
@@ -65,10 +74,37 @@ export interface Expansion {
 
 interface WalkContext {
   readonly repo: string
+  readonly paramValues: ParamValues
   readonly frames: string[]
   readonly repeats: RepeatDraft[]
   readonly foreachs: ForeachDraft[]
   readonly doIteration: DoIteration | null
+}
+
+/**
+ * Resolve one `$name` against the innermost enclosing foreach frame that binds
+ * it, then the macro's parameter values. The parser rejects a foreach variable
+ * that reuses a parameter name, so the two name sets never overlap.
+ */
+function resolveName(ctx: WalkContext, name: string): string | null {
+  for (let i = ctx.foreachs.length - 1; i >= 0; i--) {
+    if (ctx.foreachs[i].varName === name) return ctx.foreachs[i].item.id
+  }
+  return ctx.paramValues[name] ?? null
+}
+
+/** Replace every `$name` in a selector's argument values. */
+function substituteSelector(selector: Selector, ctx: WalkContext): Selector {
+  const args: Record<string, string> = {}
+  for (const [key, value] of Object.entries(selector.args)) {
+    args[key] = substitute(value, (name) => resolveName(ctx, name))
+  }
+  return { kind: selector.kind, args }
+}
+
+/** Replace every `$name` in a string, unescaping `\$` to `$`. */
+function substituteText(text: string, ctx: WalkContext): string {
+  return substitute(text, (name) => resolveName(ctx, name))
 }
 
 function frameSuffix(frames: readonly string[]): string {
@@ -132,7 +168,7 @@ function collectDrafts(
 ): void {
   for (const node of nodes) {
     if (node.kind === "foreach") {
-      const items = resolveSelector(node.selector, ctx.repo)
+      const items = resolveSelector(substituteSelector(node.selector, ctx), ctx.repo)
       workSets[node.id] = items
       for (const item of items) {
         if (!seen.has(item.id)) {
@@ -145,6 +181,7 @@ function collectDrafts(
           node.body,
           {
             repo: ctx.repo,
+            paramValues: ctx.paramValues,
             frames: [...ctx.frames, `t${index + 1}`],
             repeats: ctx.repeats,
             foreachs: [...ctx.foreachs, { id: node.id, varName: node.var, item }],
@@ -165,6 +202,7 @@ function collectDrafts(
           node.body,
           {
             repo: ctx.repo,
+            paramValues: ctx.paramValues,
             frames: [...ctx.frames, `r${round}`],
             repeats: [
               ...ctx.repeats,
@@ -194,7 +232,7 @@ function collectDrafts(
 
     if (node.kind === "do") {
       const doFrame: DoFrame = {
-        selector: node.selector,
+        selector: substituteSelector(node.selector, ctx),
         varName: node.var,
         ...(node.max_rounds !== undefined ? { maxRounds: node.max_rounds } : {}),
         onUnmet: node.on_unmet,
@@ -237,7 +275,7 @@ function collectDrafts(
       foreachVar: innermostForeach ? innermostForeach.varName : null,
       foreachNodeId: innermostForeach ? innermostForeach.id : null,
       foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
-      ...(node.kind === "ask" ? { askText: node.text } : {}),
+      ...(node.kind === "ask" ? { askText: substituteText(node.text, ctx) } : {}),
       repeat: innermostRepeat,
       repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
       repeatKeys: ctx.repeats.map((repeat) => repeat.key),
@@ -305,7 +343,7 @@ function buildInstances(drafts: readonly Draft[]): StepInstance[] {
 }
 
 /** Expand an AST against a repository into its ordered instance sequence. */
-export function expand(ast: MacroAst, repo: string): Expansion {
+export function expand(ast: MacroAst, repo: string, paramValues: ParamValues = {}): Expansion {
   const drafts: Draft[] = []
   const workSets: Record<string, WorkItem[]> = {}
   const seen = new Set<string>()
@@ -313,7 +351,7 @@ export function expand(ast: MacroAst, repo: string): Expansion {
 
   collectDrafts(
     ast.body,
-    { repo, frames: [], repeats: [], foreachs: [], doIteration: null },
+    { repo, paramValues, frames: [], repeats: [], foreachs: [], doIteration: null },
     drafts,
     workSets,
     seen,
@@ -335,8 +373,10 @@ export function expandDoIteration(input: {
   readonly iteration: number
   readonly placeholder: StepInstance
   readonly repo: string
+  readonly paramValues?: ParamValues
 }): StepInstance[] {
   const { node, item, iteration, placeholder, repo } = input
+  const paramValues = input.paramValues ?? {}
   const doIteration: DoIteration = {
     placeholderId: placeholder.id,
     nodeId: node.id,
@@ -344,6 +384,7 @@ export function expandDoIteration(input: {
   }
   const ctx: WalkContext = {
     repo,
+    paramValues,
     frames: [...placeholder.frames, `w${iteration}`],
     repeats: repeatDraftsOf(placeholder),
     foreachs: [

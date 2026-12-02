@@ -103,10 +103,11 @@ describe("canonical specs", () => {
 
   test("the single-task template carries its node list and policies", () => {
     const ast = load("single-task-implement-audit.macro")
+    expect(ast.params).toEqual([{ name: "task_file" }])
     const foreach = ast.body[0]
     expect(foreach.kind).toBe("foreach")
     if (foreach.kind !== "foreach") return
-    expect(foreach.selector).toEqual({ kind: "files", args: { glob: "tasks/<name>.md" } })
+    expect(foreach.selector).toEqual({ kind: "files", args: { glob: "tasks/$task_file.md" } })
     const repeat = foreach.body[0]
     expect(repeat.kind).toBe("repeat")
     if (repeat.kind !== "repeat") return

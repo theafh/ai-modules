@@ -24,6 +24,10 @@ export const macroRpc = {
           agent: stringSchema,
           repo: stringSchema,
           originSessionID: { type: ["string", "null"] },
+          params: {
+            type: "object",
+            additionalProperties: stringSchema,
+          },
         },
         required: ["spec", "agent"],
         additionalProperties: false,

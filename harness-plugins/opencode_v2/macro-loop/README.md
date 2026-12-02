@@ -43,7 +43,7 @@ committed with it.
 /macro specs                                  list repo, user, and shipped macros with their origin
 /macro update <ref> <instruction>             ask the agent to edit that macro in this session
 
-/macro run <ref> --agent NAME [--repo DIR]
+/macro run <ref> --agent NAME [--repo DIR] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
 /macro resume <run> [--repo DIR]
@@ -61,7 +61,7 @@ outside a repository; `update` refuses the read-only shipped tier.
 The CLI keeps its terminal surface:
 
 ```text
-macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run]
+macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
 macro resume <run> [--repo DIR] [--server URL]
@@ -83,7 +83,7 @@ content instead of throwing.
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
-| `macro_run` | `{ macro, agent }` | Start a run and return its id. |
+| `macro_run` | `{ macro, agent, params? }` | Start a run and return its id; `params` supplies the macro's declared parameters. |
 | `macro_status` | `{ run? }` | Report one run's snapshot, or the latest, with its position as `step N/M`. |
 | `macro_runs` | `{}` | List runs with status, position as `step N/M`, and next step. |
 | `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
@@ -96,7 +96,38 @@ A macro stored in `<repo>/.opencode/macros/` runs only against that repository; 
 worktree of the repository counts as the same repository. A macro in the user
 store, the shipped `specs/`, or an explicit path outside a store runs anywhere.
 `run` refuses a foreign repository with one `macro run: …` line before any run
-directory exists, and `--dry-run` stays an unrestricted preview.
+directory exists, and `--dry-run` previews the parameterized work set, refusing a
+missing required parameter before any run directory exists.
+
+## Parameters
+
+A macro declares named parameters with a `param` line, placed after `macro` and
+before `budget` and the first body node:
+
+```text
+macro single-task-implement-audit
+param task_file
+param tag default="all"
+```
+
+A parameter with no `default` is required. A `$name` placeholder is substituted
+from the innermost enclosing `foreach` variable or the declared parameter, in a
+selector value, a step argument, and an `ask` text. A `\$` writes one literal `$`,
+and a bare `$` not followed by an identifier is already literal. An undeclared
+`$name` is a parse error, and a `foreach` variable that reuses a parameter name is
+rejected, so the two name sets stay disjoint.
+
+Supply values at invocation with a repeatable `--param key=value`:
+
+```bash
+macro run specs/single-task-implement-audit.macro --agent build --repo . --param task_file=my_task
+```
+
+The resolved map is written to `state.json` and `spec.json` as `paramValues`
+beside the `params` declarations, so a resumed run reuses the values it started
+with instead of a fresh flag. A `param` declaring no default and supplied no
+`--param` is refused at `startRun` and at `--dry-run`, naming the parameter and
+leaving no run directory.
 
 ## Run directory
 
@@ -113,7 +144,7 @@ The `specs/` directory ships the operator's canonical loops:
 | --- | --- |
 | `stacked-task-loop.macro` | The stacked backlog loop: select, auto-check, implement/commit/audit repeat, finish, review, push. |
 | `afk-backlog.macro` | The stacked loop with skip-and-continue on implement, audit, and the implement/audit repeat. |
-| `single-task-implement-audit.macro` | A single-task template: edit its `files(glob=…)` target, then implement/audit until audited. |
+| `single-task-implement-audit.macro` | A single-task template: pass `--param task_file=<name>`, then implement/audit until audited. |
 | `git-review-loop.macro` | The git review-and-fix loop: review, commit, push, repeat until clean. |
 
 ## Development

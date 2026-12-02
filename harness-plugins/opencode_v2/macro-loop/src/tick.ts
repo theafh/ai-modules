@@ -411,7 +411,7 @@ async function dispatch(
   record.sessionID = sessionID
   record.dispatchedAt = now
   record.status = "dispatched"
-  record.promptHash = promptHash(instance)
+  record.promptHash = promptHash(instance, state.run.paramValues ?? {})
   record.recoverFresh = false
   record.pendingAnswer = undefined
   record.question = undefined
@@ -685,6 +685,7 @@ async function runDo(
     iteration,
     placeholder: instance,
     repo: state.run.repo,
+    paramValues: state.run.paramValues ?? {},
   })
 
   spliceDoIteration(state, placeholderIndex, iterationInstances)

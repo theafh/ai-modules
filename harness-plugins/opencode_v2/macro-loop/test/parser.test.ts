@@ -338,6 +338,127 @@ describe("selectors", () => {
   })
 })
 
+describe("parameters", () => {
+  test("accepts a param before budget and records it on the AST", () => {
+    const source = `macro one
+param task_file
+budget iterations=10
+foreach files(glob=tasks/$task_file.md) as target
+  step implement $task_file
+end
+`
+    const { ast } = parse(source)
+    expect(ast.params).toEqual([{ name: "task_file" }])
+    const foreach = ast.body[0]
+    if (foreach.kind !== "foreach") throw new Error("expected foreach")
+    expect(foreach.selector).toEqual({ kind: "files", args: { glob: "tasks/$task_file.md" } })
+    const step = foreach.body[0]
+    if (step.kind !== "step") throw new Error("expected step")
+    expect(step.args).toEqual(["$task_file"])
+  })
+
+  test("accepts a default on a param", () => {
+    const { ast } = parse(`macro one
+param tag default="all"
+step custom task_select $tag
+`)
+    expect(ast.params).toEqual([{ name: "tag", default: "all" }])
+  })
+
+  test("rejects a param after the first body node with its line", () => {
+    const errors = expectParseError(`macro one
+step implement
+param late
+`)
+    expect(errors.some((error) => error.line === 3 && /param must precede/.test(error.message))).toBe(
+      true,
+    )
+  })
+
+  test("rejects a param after budget with its line", () => {
+    const errors = expectParseError(`macro one
+budget iterations=10
+param late
+step implement
+`)
+    expect(errors.some((error) => error.line === 3 && /param must precede/.test(error.message))).toBe(
+      true,
+    )
+  })
+
+  test("rejects a duplicate param", () => {
+    const errors = expectParseError(`macro one
+param task_file
+param task_file
+step implement
+`)
+    expect(errors.some((error) => error.line === 3 && /duplicate param/.test(error.message))).toBe(true)
+  })
+
+  test("rejects a foreach variable that reuses a declared param name", () => {
+    const errors = expectParseError(`macro one
+param task
+foreach tasks(status=open) as task
+  step implement
+end
+`)
+    expect(errors.some((error) => error.line === 3 && /declared param/.test(error.message))).toBe(true)
+  })
+
+  test("accepts $task_file in a selector, a step argument, and an ask text", () => {
+    const source = `macro one
+param task_file
+ask "implement $task_file"
+foreach files(glob=tasks/$task_file.md) as target
+  step implement $task_file
+end
+`
+    expect(validate(source)).toEqual([])
+  })
+
+  test("rejects an undeclared $name with a line-numbered error", () => {
+    const errors = expectParseError(`macro one
+step implement $missing
+`)
+    expect(errors[0].line).toBe(2)
+    expect(errors[0].message).toContain("$missing")
+  })
+
+  test("accepts an escaped $ in ask text and a selector value", () => {
+    const source = `macro one
+ask "keep \\$HOME in mind"
+foreach files(glob=\\$x) as target
+  step implement
+end
+`
+    expect(validate(source)).toEqual([])
+  })
+
+  test("rejects an unescaped $HOME with a line-numbered undeclared-name error", () => {
+    const errors = expectParseError(`macro one
+ask "keep $HOME in mind"
+`)
+    expect(errors[0].line).toBe(2)
+    expect(errors[0].message).toContain("$HOME")
+    expect(errors[0].message).toContain("not a declared")
+  })
+
+  test("renders param declarations so the source re-parses to an equal AST", () => {
+    const source = `macro one
+param task_file
+param tag default="all"
+foreach files(glob=tasks/$task_file.md) as target
+  step implement $task_file $tag
+end
+`
+    const { ast } = parse(source)
+    const rendered = render(ast)
+    expect(rendered).toContain("param task_file")
+    expect(rendered).toContain('param tag default="all"')
+    expect(parse(rendered).ast).toEqual(ast)
+  })
+})
+
 describe("render", () => {
   test("renders an AST that re-parses to an equal AST", () => {
     const { ast } = parse(STACKED)

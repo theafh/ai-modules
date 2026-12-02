@@ -13,6 +13,7 @@ import { resolve as resolvePath } from "node:path"
 import { createService } from "./service.js"
 import type { MacroService } from "./service.js"
 import { dryRun } from "./run.js"
+import { parseParamFlags } from "./params.js"
 import { runRootOf } from "./state.js"
 import type { RuntimeDeps } from "./deps.js"
 import { formatRunList, formatSnapshot } from "./snapshot.js"
@@ -20,7 +21,7 @@ import { formatRunList, formatSnapshot } from "./snapshot.js"
 const USAGE = `macro <command> [options]
 
 Commands:
-  run <spec> --agent NAME [--repo DIR] [--server URL|local] [--dry-run]
+  run <spec> --agent NAME [--repo DIR] [--server URL|local] [--dry-run] [--param key=value ...]
   status [<run>] [--repo DIR] [--json]
   list [--repo DIR] [--json]
   resume <run> [--repo DIR] [--server URL|local]
@@ -33,13 +34,17 @@ Commands:
 interface Parsed {
   readonly positionals: string[]
   readonly flags: Map<string, string | boolean>
+  /** Every occurrence of a repeatable flag, in order. */
+  readonly multi: Map<string, string[]>
 }
 
 const VALUELESS_FLAGS = new Set(["json", "dry-run", "help"])
+const REPEATABLE_FLAGS = new Set(["param"])
 
 function parse(argv: string[]): Parsed {
   const positionals: string[] = []
   const flags = new Map<string, string | boolean>()
+  const multi = new Map<string, string[]>()
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]
     if (token.startsWith("--")) {
@@ -49,17 +54,22 @@ function parse(argv: string[]): Parsed {
         continue
       }
       const next = argv[i + 1]
-      if (next !== undefined && !next.startsWith("--")) {
-        flags.set(name, next)
-        i++
+      const value = next !== undefined && !next.startsWith("--") ? next : true
+      if (value !== true) i++
+      if (REPEATABLE_FLAGS.has(name)) {
+        // A repeatable flag with no value stays in the list as an empty string,
+        // so the shared parser refuses it instead of silently dropping it.
+        const values = multi.get(name) ?? []
+        values.push(typeof value === "string" ? value : "")
+        multi.set(name, values)
       } else {
-        flags.set(name, true)
+        flags.set(name, value)
       }
     } else {
       positionals.push(token)
     }
   }
-  return { positionals, flags }
+  return { positionals, flags, multi }
 }
 
 function flagString(parsed: Parsed, name: string): string | undefined {
@@ -133,9 +143,16 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error("macro run: --agent NAME is required")
         return 2
       }
+      let params: Record<string, string>
+      try {
+        params = parseParamFlags(parsed.multi.get("param"))
+      } catch (error) {
+        console.error(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+        return 2
+      }
       if (parsed.flags.has("dry-run")) {
         try {
-          const { spec: parsedSpec, expansion } = dryRun(spec, repo)
+          const { spec: parsedSpec, expansion } = dryRun(spec, repo, params)
           console.log(`macro ${parsedSpec.ast.name} agent ${agent}`)
           console.log(`steps ${expansion.instances.length}`)
           for (const item of expansion.workSet) console.log(`item ${item.id}`)
@@ -149,7 +166,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (server === "local") {
         try {
           const service = localService(repo)
-          const result = await service.run({ spec, agent, repo, originSessionID })
+          const result = await service.run({ spec, agent, repo, originSessionID, params })
           console.log(result.runId)
           console.log(`check with macro status ${result.runId} --repo ${repo}`)
           return 0
@@ -168,6 +185,7 @@ export async function runCli(argv: string[]): Promise<number> {
           agent,
           repo,
           originSessionID,
+          params,
         })) as { runId: string }
         console.log(result.runId)
         console.log(`check with macro status ${result.runId} --repo ${repo}`)

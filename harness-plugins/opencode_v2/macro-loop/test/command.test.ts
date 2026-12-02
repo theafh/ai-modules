@@ -152,6 +152,14 @@ describe("macro command run verbs", () => {
     })
   })
 
+  test("a bare --param answers one line and calls no service", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    const { response, calls } = await run("run alpha --agent build --param", {}, f)
+    expect(response.text).toBe("macro run: --param '' is not key=value")
+    expect(calls.run).toHaveLength(0)
+  })
+
   test("run --repo DIR takes the run root from DIR", async () => {
     const f = fixture()
     const repo = join(f.repo, "other")
