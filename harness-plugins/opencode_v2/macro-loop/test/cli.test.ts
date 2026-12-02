@@ -108,13 +108,14 @@ describe("macro CLI", () => {
     expect(existsSync(join(repo, ".macro-loop", runId, "log.jsonl"))).toBe(true)
   })
 
-  test("status renders cursor, budget, current step, and questions", async () => {
+  test("status renders the one-based step position, budget, current step, and questions", async () => {
     const repo = tempRepo()
     const { runDir } = await makeRun(repo, TWO)
     const result = cli(["status", "--repo", repo], repo)
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("status running")
-    expect(result.stdout).toContain("cursor 0/2")
+    expect(result.stdout).toContain("step 1/2")
+    expect(result.stdout).not.toContain("cursor")
     expect(result.stdout).toContain("budget iterations 0/200")
     expect(result.stdout).toContain("current s1 implement")
   })
@@ -137,12 +138,14 @@ describe("macro CLI", () => {
     expect(result.code).not.toBe(0)
   })
 
-  test("list reports every run with its status and next step", async () => {
+  test("list reports every run with its position, status, and next step", async () => {
     const repo = tempRepo()
     await makeRun(repo, TWO)
     const result = cli(["list", "--repo", repo], repo)
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("running")
+    expect(result.stdout).toContain("step 1/2")
+    expect(result.stdout).not.toContain("cursor")
     expect(result.stdout).toContain("implement s1")
   })
 
@@ -278,6 +281,17 @@ step implement tasks/alpha.md
     expect(cliRest).toEqual(serviceRest)
     expect(cliWallclock.total).toBe(serviceWallclock.total)
     expect(Math.abs(cliWallclock.used - serviceWallclock.used)).toBeLessThan(5_000)
+  })
+
+  test("status --json carries the stepIndex key and no cursor key", async () => {
+    const repo = tempRepo()
+    const { runDir } = await makeRun(repo, TWO)
+    const runId = runDir.split("/").pop() as string
+    const result = cli(["status", runId, "--repo", repo, "--json"], repo)
+    expect(result.code).toBe(0)
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>
+    expect(Object.keys(parsed)).toContain("stepIndex")
+    expect(Object.keys(parsed)).not.toContain("cursor")
   })
 
   test("an ambiguous run prefix exits non-zero naming the candidates", async () => {

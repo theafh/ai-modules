@@ -15,7 +15,7 @@ const SNAPSHOT: RunSnapshot = {
   id: "run-abc",
   status: "running",
   startedAt: "2026-01-01T00:00:00.000Z",
-  cursor: 0,
+  stepIndex: 0,
   totalSteps: 2,
   iterations: { used: 0, total: 200 },
   wallclock: { used: 0, total: null },
