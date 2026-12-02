@@ -232,10 +232,18 @@ export function checkpointPath(runDir: string, stepId: string): string {
  */
 function migrateState(state: RunState): RunState {
   const run = { ...state.run, paramValues: state.run.paramValues ?? {} }
+  // A document written before `foreachs` existed records only the innermost
+  // binding, so rebuild the frame list from `foreachVar` and `workItem` and
+  // `resolveArgs` resolves the variable instead of refusing it as undeclared.
+  const instances = state.instances.map((instance) =>
+    instance.foreachs === undefined && instance.foreachVar != null && instance.workItem != null
+      ? { ...instance, foreachs: [{ varName: instance.foreachVar, item: instance.workItem }] }
+      : instance,
+  )
   if (state.version >= STATE_VERSION) {
-    return { ...state, run, doLoops: state.doLoops ?? {} }
+    return { ...state, run, instances, doLoops: state.doLoops ?? {} }
   }
-  return { ...state, version: STATE_VERSION, run, doLoops: {} }
+  return { ...state, version: STATE_VERSION, run, instances, doLoops: {} }
 }
 
 /** Read the run state, or null when there is none. */
