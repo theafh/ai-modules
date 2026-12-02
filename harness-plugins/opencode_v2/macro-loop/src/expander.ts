@@ -14,7 +14,7 @@
 
 import { parseDuration, type DoNode, type MacroAst, type MacroNode, type Verb } from "./language/ast.js"
 import { resolveSelector, type WorkItem } from "./language/selector.js"
-import type { DoFrame, DoIteration, StepInstance } from "./state.js"
+import type { DoFrame, DoIteration, EnclosingRepeat, StepInstance } from "./state.js"
 
 interface RepeatDraft {
   readonly id: string
@@ -80,6 +80,46 @@ function repeatDraftsOf(instance: StepInstance): RepeatDraft[] {
   const enclosing = instance.enclosing ?? []
   if (enclosing.length > 0) return enclosing.map((frame) => ({ ...frame.repeat }))
   return instance.repeat ? [{ ...instance.repeat }] : []
+}
+
+/** The repeat frames an instance sits inside, with their absolute array bounds. */
+function repeatFramesOf(instance: StepInstance): readonly EnclosingRepeat[] {
+  const enclosing = instance.enclosing ?? []
+  if (enclosing.length > 0) return enclosing
+  if (!instance.repeat) return []
+  return [
+    {
+      repeat: instance.repeat,
+      roundStartIndex: instance.roundStartIndex,
+      roundEndIndex: instance.roundEndIndex,
+      repeatEndIndex: instance.repeatEndIndex,
+    },
+  ]
+}
+
+/**
+ * Replace the iteration-local frames a `do` body draft recomputed for its
+ * enclosing repeats with the placeholder's own full-array frames, so a spliced
+ * instance names the round and repeat it really sits in. A body that introduces
+ * a nested repeat keeps that repeat's iteration-local bounds, which the splice
+ * re-bases onto the inserted range.
+ */
+export function withPlaceholderFrames(
+  instance: StepInstance,
+  placeholderFrames: readonly EnclosingRepeat[],
+): StepInstance {
+  if (placeholderFrames.length === 0) return instance
+  const enclosing = instance.enclosing ?? []
+  const adopted = [...placeholderFrames, ...enclosing.slice(placeholderFrames.length)]
+  const innermost = adopted[adopted.length - 1]
+  if (enclosing.length > placeholderFrames.length) return { ...instance, enclosing: adopted }
+  return {
+    ...instance,
+    enclosing: adopted,
+    roundStartIndex: innermost.roundStartIndex,
+    roundEndIndex: innermost.roundEndIndex,
+    repeatEndIndex: innermost.repeatEndIndex,
+  }
 }
 
 function collectDrafts(
@@ -318,5 +358,8 @@ export function expandDoIteration(input: {
   }
   const drafts: Draft[] = []
   collectDrafts(node.body, ctx, drafts, {}, new Set(), [])
-  return buildInstances(drafts)
+  const placeholderFrames = repeatFramesOf(placeholder)
+  return buildInstances(drafts).map((instance) =>
+    withPlaceholderFrames(instance, placeholderFrames),
+  )
 }

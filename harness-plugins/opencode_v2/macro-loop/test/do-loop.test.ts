@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { expand } from "../src/expander.js"
+import { writeAnswer } from "../src/inbox.js"
 import { MacroParseError, parse } from "../src/language/parser.js"
 import { render } from "../src/language/render.js"
 import { startRun } from "../src/run.js"
@@ -258,6 +259,70 @@ until no_work_left
     expect(child.dispatches).toHaveLength(2)
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_unmet")
+  })
+
+  test("an escalated do that closes its repeat round applies that round's exit once answered", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child, clock } = await boot(
+      `macro nested
+repeat max_rounds=1 on_unmet stop
+  do tasks(status=open) as task max_rounds=1 on_unmet escalate
+    foreach files(glob=nothing/*.md) as f
+      step implement $f
+    end
+  until no_work_left
+until audit_stamped
+`,
+      repo,
+    )
+
+    // The cap is reached with work left while the body expanded to nothing, so
+    // the placeholder is the round's only instance and parks on escalate.
+    let state = await settle(runDir, deps)
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(0)
+    const placeholder = state.instances.find((instance) => instance.verb === "do")
+    expect(placeholder).toBeDefined()
+    if (!placeholder) return
+
+    clock.advance(1000)
+    writeAnswer(runDir, {
+      id: placeholder.id,
+      answer: "stop the loop",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    // `settle` only ticks a running run, so drive the tick that consumes it.
+    await tick(runDir, deps)
+    state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(child.dispatches).toHaveLength(0)
+  })
+
+  test("a do whose every iteration expanded to nothing still applies its repeat round's exit", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro nested
+repeat max_rounds=1 on_unmet stop
+  do tasks(status=open) as task max_rounds=1 on_unmet skip
+    foreach files(glob=nothing/*.md) as f
+      step implement $f
+    end
+  until no_work_left
+until audit_stamped
+`,
+      repo,
+    )
+
+    const state = await settle(runDir, deps)
+
+    // Nothing dispatched, the cap was reached, and the round's on_unmet fired.
+    expect(child.dispatches).toHaveLength(0)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    const placeholder = state.instances.find((instance) => instance.verb === "do")
+    expect(placeholder ? state.doLoops?.[placeholder.id]?.iterations : undefined).toBe(1)
   })
 
   test("the iteration brief renders $task and a Work item line", async () => {
