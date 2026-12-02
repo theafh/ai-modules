@@ -2,8 +2,8 @@
 description: "Rename the status snapshot's `cursor` to `stepIndex` and render the position one-based as `step N/M`, so the label stops colliding with the Cursor agent and stops reading as a progress count."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T09:34:00Z
-updated: 2026-12-02T10:48:02Z
-status: audited
+updated: 2026-12-02T11:22:39Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
