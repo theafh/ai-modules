@@ -13,6 +13,13 @@ export interface BudgetView {
   readonly total: number | null
 }
 
+/** One `do` loop's live work-set progress. */
+export interface DoLoopView {
+  readonly nodeId: string
+  readonly iterations: number
+  readonly handled: number
+}
+
 export interface RunSnapshot {
   readonly id: string
   readonly status: string
@@ -27,6 +34,8 @@ export interface RunSnapshot {
   readonly consecutiveErrors: BudgetView
   readonly currentStep: { id: string; verb: string; attempts: number } | null
   readonly openQuestions: string[]
+  /** The progress of every live `do` loop, so a growing total is not the only read. */
+  readonly loops?: readonly DoLoopView[]
 }
 
 /** Build the snapshot for one loaded run state at the given clock time. */
@@ -39,6 +48,11 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     const question = readQuestion(runDir, step.id)
     if (question) openQuestions.push(question.id)
   }
+  const loops: DoLoopView[] = Object.values(state.doLoops ?? {}).map((loop) => ({
+    nodeId: loop.nodeId,
+    iterations: loop.iterations,
+    handled: loop.handled.length,
+  }))
   return {
     id: state.run.id,
     status: state.run.status,
@@ -57,6 +71,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       ? { id: instance.id, verb: instance.verb, attempts: record?.attempts ?? 0 }
       : null,
     openQuestions,
+    ...(loops.length > 0 ? { loops } : {}),
   }
 }
 
@@ -145,6 +160,9 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
     lines.push(
       `current ${snapshot.currentStep.id} ${snapshot.currentStep.verb} attempts ${snapshot.currentStep.attempts}`,
     )
+  }
+  for (const loop of snapshot.loops ?? []) {
+    lines.push(`loop ${loop.nodeId} iterations ${loop.iterations} handled ${loop.handled}`)
   }
   for (const question of snapshot.openQuestions) lines.push(`question ${question}`)
   return lines.join("\n")

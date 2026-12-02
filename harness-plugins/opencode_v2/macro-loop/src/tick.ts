@@ -20,6 +20,8 @@ import {
 import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { RuntimeDeps } from "./deps.js"
+import { expandDoIteration } from "./expander.js"
+import { resolveSelector, type WorkItem } from "./language/selector.js"
 import {
   makeQuestionRecord,
   readQuestion,
@@ -36,6 +38,9 @@ import {
   newStepRecord,
   readState,
   writeState,
+  type DoFrame,
+  type DoIteration,
+  type DoLoopRecord,
   type EnclosingRepeat,
   type RepeatFrameInfo,
   type RunState,
@@ -446,6 +451,223 @@ function afterWorkItem(state: RunState, instance: StepInstance): number {
   return last >= 0 ? last + 1 : -1
 }
 
+/** The dedupe key of a work item: its path when it names a file, else its id. */
+function itemKey(item: WorkItem): string {
+  return item.path ?? item.id
+}
+
+/** The index of a `do` placeholder instance, or -1 when it is gone. */
+function doPlaceholderIndex(state: RunState, placeholderId: string): number {
+  return state.instances.findIndex((instance) => instance.id === placeholderId)
+}
+
+/** The contiguous instance range one `do` iteration occupies, or null. */
+function doIterationRange(
+  state: RunState,
+  marker: DoIteration,
+): { start: number; end: number } | null {
+  let start = -1
+  let end = -1
+  state.instances.forEach((instance, index) => {
+    const current = instance.doIteration
+    if (!current) return
+    if (current.placeholderId !== marker.placeholderId || current.iteration !== marker.iteration) {
+      return
+    }
+    if (start < 0) start = index
+    end = index
+  })
+  return start < 0 ? null : { start, end }
+}
+
+/** Shift every absolute index an instance carries by `delta` from `from`. */
+function shiftInstanceIndices(instance: StepInstance, from: number, delta: number): StepInstance {
+  const shift = (value: number): number => (value >= from ? value + delta : value)
+  const enclosing = instance.enclosing?.map((frame) => ({
+    ...frame,
+    roundStartIndex: shift(frame.roundStartIndex),
+    roundEndIndex: shift(frame.roundEndIndex),
+    repeatEndIndex: shift(frame.repeatEndIndex),
+  }))
+  return {
+    ...instance,
+    roundStartIndex: shift(instance.roundStartIndex),
+    roundEndIndex: shift(instance.roundEndIndex),
+    repeatEndIndex: shift(instance.repeatEndIndex),
+    ...(enclosing !== undefined ? { enclosing } : {}),
+  }
+}
+
+/**
+ * Renumber every absolute index a splice shifts. A splice inserts instances
+ * mid-array, so the instances after it and the step records that point past it
+ * must move by the inserted count.
+ */
+function shiftAbsoluteIndices(state: RunState, from: number, delta: number): void {
+  state.instances = state.instances.map((instance) => shiftInstanceIndices(instance, from, delta))
+  for (const record of Object.values(state.steps)) {
+    if (record.nextCursor !== undefined && record.nextCursor >= from) {
+      record.nextCursor += delta
+    }
+  }
+}
+
+/** Splice one iteration's instances after its placeholder, renumbering the rest. */
+function spliceDoIteration(
+  state: RunState,
+  placeholderIndex: number,
+  instances: readonly StepInstance[],
+): void {
+  if (instances.length === 0) return
+  const spliceAt = placeholderIndex + 1
+  shiftAbsoluteIndices(state, spliceAt, instances.length)
+  state.instances.splice(
+    spliceAt,
+    0,
+    ...instances.map((instance) => shiftInstanceIndices(instance, 0, spliceAt)),
+  )
+}
+
+/** Mark a skipped iteration's unvisited instances terminal so they never run. */
+function abandonDoIteration(state: RunState, runDir: string, marker: DoIteration): void {
+  const range = doIterationRange(state, marker)
+  if (!range) return
+  for (let index = range.start; index <= range.end; index++) {
+    const instance = state.instances[index]
+    const record = state.steps[instance.id] ?? newStepRecord(runDir, instance.id)
+    state.steps[instance.id] = record
+    if (record.status === "pending") record.status = "skipped"
+  }
+}
+
+/** Apply a `do` loop's `on_unmet` policy once its round cap is reached. */
+async function finishDoUnmet(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  frame: DoFrame,
+  placeholderIndex: number,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<"advance" | "stop"> {
+  const iterations = state.doLoops?.[instance.id]?.iterations ?? 0
+  if (frame.onUnmet === "skip") {
+    record.status = "done"
+    state.cursor = placeholderIndex + 1
+    appendLog(runDir, {
+      event: "do_unmet",
+      step: instance.id,
+      policy: "skip",
+      iterations,
+    })
+    return "advance"
+  }
+  if (frame.onUnmet === "escalate") {
+    await park(
+      state,
+      runDir,
+      record,
+      instance,
+      { text: `Do ${instance.nodeId} never met ${frame.until}`, context: frame.until },
+      now,
+      deps,
+    )
+    // The answer ends the loop instead of re-dispatching the placeholder.
+    record.nextCursor = placeholderIndex + 1
+    return "stop"
+  }
+  state.run.status = "stopped"
+  state.run.stopReason = "on_unmet"
+  appendLog(runDir, { event: "do_unmet", step: instance.id, policy: "stop", iterations })
+  return "stop"
+}
+
+/**
+ * Run one `do` placeholder: re-resolve the selector, drop already-handled items,
+ * and either finish the loop or splice one iteration's instances in.
+ */
+async function runDo(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<"advance" | "stop"> {
+  const frame = instance.do
+  const placeholderIndex = doPlaceholderIndex(state, instance.id)
+  if (!frame || placeholderIndex < 0) {
+    record.status = "done"
+    state.cursor = placeholderIndex >= 0 ? placeholderIndex + 1 : state.cursor + 1
+    return "advance"
+  }
+
+  state.doLoops ??= {}
+  const loop: DoLoopRecord = state.doLoops[instance.id] ?? {
+    nodeId: instance.nodeId,
+    iterations: 0,
+    handled: [],
+    resolved: [],
+    selected: [],
+  }
+  state.doLoops[instance.id] = loop
+
+  const items = resolveSelector(frame.selector, state.run.repo)
+  const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
+
+  // `no_work_left` is top-tested only: an empty set stops the loop before a
+  // body iteration runs, even when the round cap has been reached.
+  if (unhandled.length === 0) {
+    record.status = "done"
+    state.cursor = placeholderIndex + 1
+    appendLog(runDir, { event: "do_end", step: instance.id, iterations: loop.iterations })
+    return "advance"
+  }
+
+  if (frame.maxRounds !== undefined && loop.iterations >= frame.maxRounds) {
+    return finishDoUnmet(state, runDir, instance, record, frame, placeholderIndex, now, deps)
+  }
+
+  const item = unhandled[0]
+  const iteration = loop.iterations + 1
+  loop.iterations = iteration
+  loop.handled.push(itemKey(item))
+  loop.resolved.push(items.map(itemKey))
+  loop.selected.push(itemKey(item))
+
+  const iterationInstances = expandDoIteration({
+    node: {
+      kind: "do",
+      id: instance.nodeId,
+      selector: frame.selector,
+      var: frame.varName,
+      ...(frame.maxRounds !== undefined ? { max_rounds: frame.maxRounds } : {}),
+      on_unmet: frame.onUnmet,
+      until: frame.until,
+      body: frame.body,
+    },
+    item,
+    iteration,
+    placeholder: instance,
+    repo: state.run.repo,
+  })
+
+  spliceDoIteration(state, placeholderIndex, iterationInstances)
+  state.cursor = placeholderIndex + 1
+  // Persist the iteration's resolved set and selected item before dispatching
+  // its first child, so a restart mid-iteration replays the same body.
+  writeState(runDir, state)
+  appendLog(runDir, {
+    event: "do_iteration",
+    step: instance.id,
+    iteration,
+    item: itemKey(item),
+    size: iterationInstances.length,
+  })
+  return "advance"
+}
+
 /** Apply a failed step's policy, or a classified response, and report the outcome. */
 async function applyFailure(
   state: RunState,
@@ -508,6 +730,16 @@ async function applyFailure(
       // otherwise an AFK loop would pause one item after the one it skipped.
       state.consumed = countVerified(state.consumed)
       appendLog(runDir, { event: "skip", step: record.id })
+      // A skip inside a `do` body abandons its iteration and back-edges to the
+      // placeholder, so the item is never reselected and its later steps never run.
+      if (instance.doIteration) {
+        abandonDoIteration(state, runDir, instance.doIteration)
+        const placeholder = doPlaceholderIndex(state, instance.doIteration.placeholderId)
+        if (placeholder >= 0) {
+          state.cursor = placeholder
+          return "jump"
+        }
+      }
       // A skip abandons the rest of the work item, so an unattended run moves
       // to the next item instead of committing and pushing one it never did.
       const next = afterWorkItem(state, instance)
@@ -698,6 +930,17 @@ async function advance(
       if (ended) exitedEnd = frame.repeatEndIndex
     }
     if (!handled) state.cursor = doneIndex + 1
+    // A completed `do` iteration back-edges to its placeholder, which resolves
+    // the selector again. The placeholder stays pending until the loop ends, so
+    // walking an already-finished loop's instances never restarts it.
+    const marker = instance.doIteration
+    if (marker && state.steps[marker.placeholderId]?.status === "pending") {
+      const range = doIterationRange(state, marker)
+      if (range && state.cursor === range.end + 1) {
+        const placeholder = doPlaceholderIndex(state, marker.placeholderId)
+        if (placeholder >= 0) state.cursor = placeholder
+      }
+    }
   }
   while (guard++ < 10_000) {
     if (state.cursor >= state.instances.length) {
@@ -723,6 +966,11 @@ async function advance(
           state.run.stopReason = "budget"
           appendLog(runDir, { event: "budget_stop", dimension: exceeded })
           return
+        }
+        if (instance.verb === "do") {
+          const outcome = await runDo(state, runDir, instance, record, now, deps)
+          if (outcome === "stop") return
+          continue
         }
         if (instance.verb === "ask") {
           await park(

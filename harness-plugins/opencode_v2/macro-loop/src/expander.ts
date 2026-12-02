@@ -3,12 +3,18 @@
  * records. A top-level step is one instance, a `foreach` body is instantiated
  * once per work item, and a `repeat` body once per round up to `max_rounds`.
  *
+ * A `do` body is the exception: it is never pre-expanded. The expander emits one
+ * placeholder instance per `do` node, and the runtime splices one iteration's
+ * instances in when it resolves the selector at the top of that iteration.
+ *
  * The step id is the AST node id plus its execution frames: `s4` at top level,
- * `s4@t3` for a work item, `s4@r2` for a round, and `s4@t3.r2` when they nest.
+ * `s4@t3` for a work item, `s4@r2` for a round, `s4@w1` for a `do` iteration,
+ * and `s4@t3.r2` when they nest.
  */
 
-import { parseDuration, type MacroAst, type MacroNode, type Verb } from "./language/ast.js"
+import { parseDuration, type DoNode, type MacroAst, type MacroNode, type Verb } from "./language/ast.js"
 import { resolveSelector, type WorkItem } from "./language/selector.js"
+import type { DoFrame, DoIteration, StepInstance } from "./state.js"
 
 interface RepeatDraft {
   readonly id: string
@@ -28,7 +34,7 @@ interface ForeachDraft {
 interface Draft {
   readonly id: string
   readonly nodeId: string
-  readonly verb: Verb | "ask" | "checkpoint"
+  readonly verb: Verb | "ask" | "checkpoint" | "do"
   readonly skill: string | null
   readonly args: readonly string[]
   readonly onError: string
@@ -45,51 +51,80 @@ interface Draft {
   readonly repeatFrames: readonly { readonly repeat: RepeatDraft; readonly round: number }[]
   /** Every enclosing repeat key, innermost last, so each repeat sees its whole body. */
   readonly repeatKeys: readonly string[]
+  /** The `do` frame a placeholder carries. */
+  readonly doFrame: DoFrame | null
+  /** The `do` iteration a spliced instance belongs to. */
+  readonly doIteration: DoIteration | null
 }
 
 export interface Expansion {
-  readonly instances: import("./state.js").StepInstance[]
+  readonly instances: StepInstance[]
   readonly workSet: WorkItem[]
   readonly workSets: Record<string, WorkItem[]>
 }
 
 interface WalkContext {
+  readonly repo: string
   readonly frames: string[]
   readonly repeats: RepeatDraft[]
   readonly foreachs: ForeachDraft[]
+  readonly doIteration: DoIteration | null
 }
 
-/** Expand an AST against a repository into its ordered instance sequence. */
-export function expand(ast: MacroAst, repo: string): Expansion {
-  const drafts: Draft[] = []
-  const workSets: Record<string, WorkItem[]> = {}
-  const seen = new Set<string>()
-  const workSet: WorkItem[] = []
+function frameSuffix(frames: readonly string[]): string {
+  return frames.length > 0 ? `@${frames.join(".")}` : ""
+}
 
-  const walk = (nodes: readonly MacroNode[], ctx: WalkContext): void => {
-    for (const node of nodes) {
-      if (node.kind === "foreach") {
-        const items = resolveSelector(node.selector, repo)
-        workSets[node.id] = items
-        for (const item of items) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id)
-            workSet.push(item)
-          }
+/** Reconstruct the repeat drafts an instance sits inside, outermost first. */
+function repeatDraftsOf(instance: StepInstance): RepeatDraft[] {
+  const enclosing = instance.enclosing ?? []
+  if (enclosing.length > 0) return enclosing.map((frame) => ({ ...frame.repeat }))
+  return instance.repeat ? [{ ...instance.repeat }] : []
+}
+
+function collectDrafts(
+  nodes: readonly MacroNode[],
+  ctx: WalkContext,
+  drafts: Draft[],
+  workSets: Record<string, WorkItem[]>,
+  seen: Set<string>,
+  workSet: WorkItem[],
+): void {
+  for (const node of nodes) {
+    if (node.kind === "foreach") {
+      const items = resolveSelector(node.selector, ctx.repo)
+      workSets[node.id] = items
+      for (const item of items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id)
+          workSet.push(item)
         }
-        items.forEach((item, index) => {
-          walk(node.body, {
+      }
+      items.forEach((item, index) => {
+        collectDrafts(
+          node.body,
+          {
+            repo: ctx.repo,
             frames: [...ctx.frames, `t${index + 1}`],
             repeats: ctx.repeats,
             foreachs: [...ctx.foreachs, { id: node.id, varName: node.var, item }],
-          })
-        })
-        continue
-      }
-      if (node.kind === "repeat") {
-        const key = `${node.id}|${ctx.frames.join(".")}`
-        for (let round = 1; round <= node.max_rounds; round++) {
-          walk(node.body, {
+            doIteration: ctx.doIteration,
+          },
+          drafts,
+          workSets,
+          seen,
+          workSet,
+        )
+      })
+      continue
+    }
+    if (node.kind === "repeat") {
+      const key = `${node.id}|${ctx.frames.join(".")}`
+      for (let round = 1; round <= node.max_rounds; round++) {
+        collectDrafts(
+          node.body,
+          {
+            repo: ctx.repo,
             frames: [...ctx.frames, `r${round}`],
             repeats: [
               ...ctx.repeats,
@@ -103,38 +138,77 @@ export function expand(ast: MacroAst, repo: string): Expansion {
               },
             ],
             foreachs: ctx.foreachs,
-          })
-        }
-        continue
+            doIteration: ctx.doIteration,
+          },
+          drafts,
+          workSets,
+          seen,
+          workSet,
+        )
       }
+      continue
+    }
 
-      const innermostForeach = ctx.foreachs[ctx.foreachs.length - 1] ?? null
-      const innermostRepeat = ctx.repeats[ctx.repeats.length - 1] ?? null
-      const frameSuffix = ctx.frames.length > 0 ? `@${ctx.frames.join(".")}` : ""
+    const innermostForeach = ctx.foreachs[ctx.foreachs.length - 1] ?? null
+    const innermostRepeat = ctx.repeats[ctx.repeats.length - 1] ?? null
+
+    if (node.kind === "do") {
+      const doFrame: DoFrame = {
+        selector: node.selector,
+        varName: node.var,
+        ...(node.max_rounds !== undefined ? { maxRounds: node.max_rounds } : {}),
+        onUnmet: node.on_unmet,
+        until: node.until,
+        body: node.body,
+      }
       drafts.push({
-        id: `${node.id}${frameSuffix}`,
+        id: `${node.id}${frameSuffix(ctx.frames)}`,
         nodeId: node.id,
-        verb: node.kind === "step" ? node.verb : node.kind,
-        skill: node.kind === "step" ? node.skill : null,
-        args: node.kind === "step" ? node.args : [],
-        onError: node.kind === "step" ? node.on_error : "stop",
-        boundMs:
-          node.kind === "step" ? (parseDuration(node.bound) ?? 30 * 60 * 1000) : 30 * 60 * 1000,
+        verb: "do",
+        skill: null,
+        args: [],
+        onError: "stop",
+        boundMs: 30 * 60 * 1000,
         frames: ctx.frames,
-        workItem: innermostForeach ? innermostForeach.item : null,
-        foreachVar: innermostForeach ? innermostForeach.varName : null,
-        foreachNodeId: innermostForeach ? innermostForeach.id : null,
+        workItem: null,
+        foreachVar: null,
+        foreachNodeId: null,
         foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
-        ...(node.kind === "ask" ? { askText: node.text } : {}),
         repeat: innermostRepeat,
         repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
         repeatKeys: ctx.repeats.map((repeat) => repeat.key),
+        doFrame,
+        doIteration: ctx.doIteration,
       })
+      continue
     }
+
+    drafts.push({
+      id: `${node.id}${frameSuffix(ctx.frames)}`,
+      nodeId: node.id,
+      verb: node.kind === "step" ? node.verb : node.kind,
+      skill: node.kind === "step" ? node.skill : null,
+      args: node.kind === "step" ? node.args : [],
+      onError: node.kind === "step" ? node.on_error : "stop",
+      boundMs:
+        node.kind === "step" ? (parseDuration(node.bound) ?? 30 * 60 * 1000) : 30 * 60 * 1000,
+      frames: ctx.frames,
+      workItem: innermostForeach ? innermostForeach.item : null,
+      foreachVar: innermostForeach ? innermostForeach.varName : null,
+      foreachNodeId: innermostForeach ? innermostForeach.id : null,
+      foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
+      ...(node.kind === "ask" ? { askText: node.text } : {}),
+      repeat: innermostRepeat,
+      repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
+      repeatKeys: ctx.repeats.map((repeat) => repeat.key),
+      doFrame: null,
+      doIteration: ctx.doIteration,
+    })
   }
+}
 
-  walk(ast.body, { frames: [], repeats: [], foreachs: [] })
-
+/** Turn collected drafts into instances with their absolute repeat bounds. */
+function buildInstances(drafts: readonly Draft[]): StepInstance[] {
   const roundBounds = new Map<string, { start: number; end: number }>()
   const repeatBounds = new Map<string, number>()
   drafts.forEach((draft, index) => {
@@ -153,7 +227,7 @@ export function expand(ast: MacroAst, repo: string): Expansion {
     for (const key of draft.repeatKeys) repeatBounds.set(key, index)
   })
 
-  const instances: import("./state.js").StepInstance[] = drafts.map((draft) => {
+  return drafts.map((draft) => {
     const round = draft.repeat
       ? roundBounds.get(`${draft.repeat.key}#${draft.repeat.round}`)
       : undefined
@@ -184,8 +258,65 @@ export function expand(ast: MacroAst, repo: string): Expansion {
           repeatEndIndex: repeatBounds.get(frame.repeat.key) ?? -1,
         }
       }),
+      ...(draft.doFrame !== null ? { do: draft.doFrame } : {}),
+      ...(draft.doIteration !== null ? { doIteration: draft.doIteration } : {}),
     }
   })
+}
 
-  return { instances, workSet, workSets }
+/** Expand an AST against a repository into its ordered instance sequence. */
+export function expand(ast: MacroAst, repo: string): Expansion {
+  const drafts: Draft[] = []
+  const workSets: Record<string, WorkItem[]> = {}
+  const seen = new Set<string>()
+  const workSet: WorkItem[] = []
+
+  collectDrafts(
+    ast.body,
+    { repo, frames: [], repeats: [], foreachs: [], doIteration: null },
+    drafts,
+    workSets,
+    seen,
+    workSet,
+  )
+
+  return { instances: buildInstances(drafts), workSet, workSets }
+}
+
+/**
+ * Materialize one `do` iteration's instances against the resolved item. The
+ * iteration frame is positional (`w<iteration>`), and every instance records the
+ * `do` variable binding and the item, so `resolveArgs` and the brief can render
+ * the item even though no `foreach` produced it.
+ */
+export function expandDoIteration(input: {
+  readonly node: DoNode
+  readonly item: WorkItem
+  readonly iteration: number
+  readonly placeholder: StepInstance
+  readonly repo: string
+}): StepInstance[] {
+  const { node, item, iteration, placeholder, repo } = input
+  const doIteration: DoIteration = {
+    placeholderId: placeholder.id,
+    nodeId: node.id,
+    iteration,
+  }
+  const ctx: WalkContext = {
+    repo,
+    frames: [...placeholder.frames, `w${iteration}`],
+    repeats: repeatDraftsOf(placeholder),
+    foreachs: [
+      ...(placeholder.foreachs ?? []).map((frame) => ({
+        id: "",
+        varName: frame.varName,
+        item: frame.item,
+      })),
+      { id: node.id, varName: node.var, item },
+    ],
+    doIteration,
+  }
+  const drafts: Draft[] = []
+  collectDrafts(node.body, ctx, drafts, {}, new Set(), [])
+  return buildInstances(drafts)
 }

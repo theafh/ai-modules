@@ -36,6 +36,15 @@ function renderNode(node: MacroNode, indent: string): string[] {
       lines.push(`${indent}until ${node.until}`)
       return lines
     }
+    case "do": {
+      const cap = node.max_rounds !== undefined ? ` max_rounds=${node.max_rounds}` : ""
+      const lines = [
+        `${indent}do ${renderSelector(node.selector)} as ${node.var}${cap} on_unmet ${node.on_unmet}`,
+      ]
+      for (const child of node.body) lines.push(...renderNode(child, inner))
+      lines.push(`${indent}until ${node.until}`)
+      return lines
+    }
   }
 }
 
