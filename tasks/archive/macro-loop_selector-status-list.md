@@ -21,7 +21,7 @@ design-extended: false
 
 The selector parser rejects more than one key for `tasks`, and a comma is just another character in the value today, so `status=open,ready` currently matches no task rather than erroring. `Selector.args` is a `Record<string, string>` and `renderSelector` renders each value with `key=value`, so the comma list stays a raw string in the AST and is split in the resolver.
 
-This task depends on [the inventory task](../macro-loop_spec-inventory-pruning.md) leaving `stacked-task-loop.macro` as the single shipped backlog spec; it repoints that spec and records the user-store `bugfix-backlog-driver` edit as an operator step outside this repository.
+This task depends on [the inventory task](macro-loop_spec-inventory-pruning.md) leaving `stacked-task-loop.macro` as the single shipped backlog spec; it repoints that spec and records the user-store `bugfix-backlog-driver` edit as an operator step outside this repository.
 
 ## Approach
 

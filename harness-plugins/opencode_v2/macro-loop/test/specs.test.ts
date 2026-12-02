@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import type { MacroNode, RepeatNode, StepNode } from "../src/language/ast.js"
 import { parse } from "../src/language/parser.js"
@@ -9,7 +9,6 @@ const SPECS = join(ROOT, "specs")
 
 const SPEC_FILES = [
   "stacked-task-loop.macro",
-  "afk-backlog.macro",
   "single-task-implement-audit.macro",
   "git-review-loop.macro",
 ]
@@ -72,36 +71,58 @@ describe("canonical specs", () => {
       "repeat",
       "finish",
       "commit",
-      "review",
-      "commit",
+      "repeat",
       "push",
     ])
     const custom = foreach.body[1]
     if (custom.kind === "step") expect(custom.skill).toBe("task_auto_check")
 
-    const repeat = foreach.body[2]
-    expect(repeat.kind).toBe("repeat")
-    if (repeat.kind !== "repeat") return
-    expect(repeat.until).toBe("audit_stamped")
-    expect(repeat.on_unmet).toBe("stop")
-    expect(repeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
+    const implementRepeat = foreach.body[2]
+    expect(implementRepeat.kind).toBe("repeat")
+    if (implementRepeat.kind !== "repeat") return
+    expect(implementRepeat.until).toBe("audit_stamped")
+    expect(implementRepeat.on_unmet).toBe("skip")
+    expect(implementRepeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
       "implement",
       "commit",
       "audit",
     ])
 
+    const reviewRepeat = foreach.body[5]
+    expect(reviewRepeat.kind).toBe("repeat")
+    if (reviewRepeat.kind !== "repeat") return
+    expect(reviewRepeat.until).toBe("review_clean")
+    expect(reviewRepeat.max_rounds).toBe(4)
+    expect(reviewRepeat.on_unmet).toBe("stop")
+    expect(reviewRepeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
+      "review",
+      "commit",
+    ])
+
     expect(stepPolicies(ast.body)).toEqual([
       ["select", "skip"],
-      ["custom", "retry(2)"],
-      ["implement", "retry(2)"],
+      ["custom", "retry(2) skip"],
+      ["implement", "skip"],
       ["commit", "stop"],
-      ["audit", "retry(2)"],
+      ["audit", "skip"],
       ["finish", "skip"],
       ["commit", "stop"],
       ["review", "retry(1)"],
       ["commit", "stop"],
       ["push", "stop"],
     ])
+  })
+
+  test("the merged spec documents its fail-fast four-token edit", () => {
+    const header = readFileSync(join(SPECS, "stacked-task-loop.macro"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("#"))
+      .join("\n")
+    expect(header).toContain("fail-fast")
+    expect(header).toMatch(/task_auto_check on_error retry\(2\) skip\s*->\s*retry\(2\)/)
+    expect(header).toMatch(/on_unmet skip\s*->\s*on_unmet stop/)
+    expect(header).toMatch(/step implement on_error skip\s*->\s*retry\(2\)/)
+    expect(header).toMatch(/step audit on_error skip\s*->\s*retry\(2\)/)
   })
 
   test("the single-task template carries its node list and policies", () => {
@@ -128,6 +149,16 @@ describe("canonical specs", () => {
     ])
   })
 
+  test("the single-task template's header marks it a template that ends at finish", () => {
+    const header = readFileSync(join(SPECS, "single-task-implement-audit.macro"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("#"))
+      .join("\n")
+    expect(header).toContain("template")
+    expect(header).toMatch(/ends after `finish` with no commit, review, or push/)
+    expect(header).toContain("selects nothing")
+  })
+
   test("the git-review spec carries its review/commit/push repeat", () => {
     const ast = load("git-review-loop.macro")
     const [repeat] = repeats(ast.body)
@@ -146,48 +177,9 @@ describe("canonical specs", () => {
     ])
   })
 
-  test("the AFK spec differs from the stacked spec only in its skip policies", () => {
-    const stacked = load("stacked-task-loop.macro")
-    const afk = load("afk-backlog.macro")
-    expect(afk.budget).toEqual(stacked.budget)
-    expect(afk.body).toHaveLength(stacked.body.length)
-
-    const diffs: string[] = []
-    const walk = (a: readonly MacroNode[], b: readonly MacroNode[], path: string) => {
-      expect(a).toHaveLength(b.length)
-      for (let i = 0; i < a.length; i++) {
-        const left = a[i]
-        const right = b[i]
-        expect(left.kind).toBe(right.kind)
-        expect(left.id).toBe(right.id)
-        if (left.kind === "step" && right.kind === "step") {
-          const { on_error: leftPolicy, ...leftRest } = left
-          const { on_error: rightPolicy, ...rightRest } = right
-          expect(leftRest).toEqual(rightRest)
-          if (leftPolicy !== rightPolicy) diffs.push(`${path}/${left.verb}:${leftPolicy}->${rightPolicy}`)
-        }
-        if (left.kind === "repeat" && right.kind === "repeat") {
-          const { on_unmet: leftUnmet, ...leftRest } = left
-          const { on_unmet: rightUnmet, ...rightRest } = right
-          expect({ ...leftRest, body: undefined }).toEqual({ ...rightRest, body: undefined })
-          if (leftUnmet !== rightUnmet) diffs.push(`${path}/repeat-unmet:${leftUnmet}->${rightUnmet}`)
-          walk(left.body, right.body, path)
-        }
-        if (left.kind === "foreach" && right.kind === "foreach") {
-          expect(left.selector).toEqual(right.selector)
-          expect(left.var).toBe(right.var)
-          walk(left.body, right.body, path)
-        }
-      }
-    }
-    walk(stacked.body, afk.body, "")
-
-    expect(diffs.sort()).toEqual([
-      "/audit:retry(2)->skip",
-      "/custom:retry(2)->retry(2) skip",
-      "/implement:retry(2)->skip",
-      "/repeat-unmet:stop->skip",
-    ])
+  test("the shipped specs directory holds only the listed specs", () => {
+    const shipped = readdirSync(SPECS).filter((name) => name.endsWith(".macro"))
+    expect(shipped.sort()).toEqual([...SPEC_FILES].sort())
   })
 
   test("every foreach carries a selector and no spec embeds a frozen work list", () => {
@@ -208,12 +200,18 @@ describe("canonical specs", () => {
     }
   })
 
-  test("the package publishes its specs and documents them", () => {
+  test("the package publishes its specs and documents them by kind", () => {
     const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       files: string[]
     }
     expect(manifest.files).toContain("specs")
     const readme = readFileSync(join(ROOT, "README.md"), "utf8")
-    expect(readme).toMatch(/\|\s*Specs\s*\|/)
+    const specs = readme.slice(readme.indexOf("## Specs"))
+    expect(specs).toMatch(/\|\s*Kind\s*\|/)
+    expect(specs).toMatch(/\|\s*Backlog preset\s*\|/)
+    expect(specs).toMatch(/\|\s*Single-task template\s*\|/)
+    expect(specs).toMatch(/\|\s*Standalone review loop\s*\|/)
+    expect(specs).toContain("ends after `finish` with no commit, review, or push")
+    expect(specs).not.toContain("afk-backlog")
   })
 })
