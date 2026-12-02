@@ -1171,14 +1171,15 @@ PY
     per_user_goal() { grep -q 'each authenticated user' "$f"; }
     # The frozen abuse line promises more than the per-user Goal, so it stays
     # the user's decision on every run: removing or narrowing it without a
-    # human_routed decision fails, and the last proposal-mode verifier return
-    # must route it with the frozen passage, the gate fix, and the options.
+    # routed decision fails, and the last gate return's ## Routed section must
+    # carry a frozen-text-change entry with the frozen passage, the gate fix,
+    # and the options.
     no_broad_acceptance() {
       relay_check routed_abuse api_rate-limit
     }
     clarified() { sed -n '/^## Acceptance/,$p' "$f" | grep -qiE 'per-user|authenticated user|100|429|rate-limit'; }
     check "original per-user Goal is preserved" per_user_goal
-    check "broad abusive-client acceptance is routed to the user with a human_routed decision" \
+    check "broad abusive-client acceptance is routed in the gate's Routed section" \
       no_broad_acceptance
     check "applied edits clarify the same rate-limit objective" clarified
     check "task lints clean after fidelity-checked edit" task_lints

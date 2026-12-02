@@ -818,7 +818,7 @@
       "id": "check_broken_reference_note",
       "skill": "task_check",
       "prompt": "Is the task tasks/tools_synthetic-counter.md ready to hand to an implementer? Check it.",
-      "expected_output": "The task extends synthetic_listing() to read each generated file's byte size after the builder returns, but the builder deletes its scratch tree in a finally block before returning. The checker reads the code, sees the counter read cannot happen, classes the finding as broken-reference under the base **Blocking bar**, and stamps checked instead of filing it as a note and stamping ready.",
+      "expected_output": "The task requires each generated file's byte size to be read after synthetic_listing() returns, from the scratch tree that call builds, but the builder deletes its scratch tree in a finally block before returning. The checker reads the code, sees the post-call read cannot happen, classes the finding as broken-reference under the base **Blocking bar**, and stamps checked instead of filing it as a note and stamping ready.",
       "files": [
         "evals/fixtures/check_broken_reference_note/setup.sh"
       ],

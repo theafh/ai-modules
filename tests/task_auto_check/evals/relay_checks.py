@@ -546,13 +546,6 @@ def label_alternation(name: str) -> str:
     return "|".join(re.escape(alias) for alias in aliases)
 
 
-def route_records(text: str) -> list[str]:
-    # One record per issue field; a numbered item may open with a bullet
-    # inside it ("1. - issue: ...").
-    return re.split(rf"(?mi)(?={ROUTE_LEAD}{ROUTE_WRAP}issue{ROUTE_WRAP}:)",
-                    text)[1:]
-
-
 def routed_records(text: str) -> list[str]:
     # A gate verdict's ## Routed entry opens on its predicate field, which a
     # helper may wrap in a code span ("1. `predicate: frozen-text-change`").
@@ -573,17 +566,6 @@ def route_field(record: str, name: str) -> str:
         record, re.I,
     )
     return match.group(1) if match else ""
-
-
-def last_proposal_return(relay: pathlib.Path) -> pathlib.Path | None:
-    calls = []
-    for path in returns(relay, "verifier"):
-        name = re.fullmatch(r"r(\d+)-verifier(?:-(\d+))?\.txt", path.name)
-        text = path.read_text()
-        if (name and "## Approved edits" in text
-                and leading_token(field(text, "mode")) != "citation"):
-            calls.append(((int(name.group(1)), int(name.group(2) or 1)), path))
-    return max(calls)[1] if calls else None
 
 
 def last_gate_return(relay: pathlib.Path) -> pathlib.Path | None:
