@@ -2,8 +2,8 @@
 description: "Set the shipped specs' bounds and failure posture from the observed runs and record the operator rows, so every step carries a deliberate bound and the single-task template relies on the bound retry."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T15:36:48Z
-status: checked
+updated: 2026-12-02T15:47:31Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 

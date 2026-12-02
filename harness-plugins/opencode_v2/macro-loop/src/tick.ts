@@ -20,7 +20,7 @@ import {
 import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { RuntimeDeps } from "./deps.js"
-import { expandDoIteration } from "./expander.js"
+import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
 import { resolveSelector, type WorkItem } from "./language/selector.js"
 import {
   makeQuestionRecord,
@@ -512,6 +512,30 @@ function shiftAbsoluteIndices(state: RunState, from: number, delta: number): voi
   }
 }
 
+/**
+ * Grow the round and repeat bounds that end exactly at the splice point. A
+ * frame that ends on the placeholder closes on the instances inserted after it,
+ * so its end moves by the inserted count; `shiftAbsoluteIndices` already moves
+ * every bound at or past the splice point.
+ */
+function extendBoundsAt(state: RunState, at: number, delta: number): void {
+  const edge = at - 1
+  const extend = (value: number): number => (value === edge ? value + delta : value)
+  state.instances = state.instances.map((instance) => {
+    const enclosing = instance.enclosing?.map((frame) => ({
+      ...frame,
+      roundEndIndex: extend(frame.roundEndIndex),
+      repeatEndIndex: extend(frame.repeatEndIndex),
+    }))
+    return {
+      ...instance,
+      roundEndIndex: extend(instance.roundEndIndex),
+      repeatEndIndex: extend(instance.repeatEndIndex),
+      ...(enclosing !== undefined ? { enclosing } : {}),
+    }
+  })
+}
+
 /** Splice one iteration's instances after its placeholder, renumbering the rest. */
 function spliceDoIteration(
   state: RunState,
@@ -521,10 +545,17 @@ function spliceDoIteration(
   if (instances.length === 0) return
   const spliceAt = placeholderIndex + 1
   shiftAbsoluteIndices(state, spliceAt, instances.length)
+  extendBoundsAt(state, spliceAt, instances.length)
+  // The spliced instances sit inside the placeholder's round, so they adopt its
+  // just-extended full-array frames instead of the iteration-local ones the
+  // body expansion recomputed.
+  const placeholderFrames = framesOf(state.instances[placeholderIndex])
   state.instances.splice(
     spliceAt,
     0,
-    ...instances.map((instance) => shiftInstanceIndices(instance, 0, spliceAt)),
+    ...instances.map((instance) =>
+      withPlaceholderFrames(shiftInstanceIndices(instance, 0, spliceAt), placeholderFrames),
+    ),
   )
 }
 
@@ -550,18 +581,20 @@ async function finishDoUnmet(
   placeholderIndex: number,
   now: number,
   deps: RuntimeDeps,
-): Promise<"advance" | "stop"> {
+): Promise<"advance" | "stop" | "done"> {
   const iterations = state.doLoops?.[instance.id]?.iterations ?? 0
   if (frame.onUnmet === "skip") {
     record.status = "done"
-    state.cursor = placeholderIndex + 1
     appendLog(runDir, {
       event: "do_unmet",
       step: instance.id,
       policy: "skip",
       iterations,
     })
-    return "advance"
+    // Report the same `done` an exhausted work set does: when no iteration
+    // spliced anything the placeholder is the round's last instance, so only
+    // that routing evaluates the enclosing repeat's round exit here.
+    return "done"
   }
   if (frame.onUnmet === "escalate") {
     await park(
@@ -573,8 +606,10 @@ async function finishDoUnmet(
       now,
       deps,
     )
-    // The answer ends the loop instead of re-dispatching the placeholder.
-    record.nextCursor = placeholderIndex + 1
+    // The answer ends the loop instead of re-dispatching the placeholder. It
+    // leaves the cursor on the placeholder so the answered record's `done` walk
+    // applies the enclosing round's exit, exactly as an exhausted set does.
+    record.nextCursor = placeholderIndex
     return "stop"
   }
   state.run.status = "stopped"
@@ -594,7 +629,7 @@ async function runDo(
   record: StepRecord,
   now: number,
   deps: RuntimeDeps,
-): Promise<"advance" | "stop"> {
+): Promise<"advance" | "stop" | "done"> {
   const frame = instance.do
   const placeholderIndex = doPlaceholderIndex(state, instance.id)
   if (!frame || placeholderIndex < 0) {
@@ -620,9 +655,8 @@ async function runDo(
   // body iteration runs, even when the round cap has been reached.
   if (unhandled.length === 0) {
     record.status = "done"
-    state.cursor = placeholderIndex + 1
     appendLog(runDir, { event: "do_end", step: instance.id, iterations: loop.iterations })
-    return "advance"
+    return "done"
   }
 
   if (frame.maxRounds !== undefined && loop.iterations >= frame.maxRounds) {
@@ -654,7 +688,9 @@ async function runDo(
   })
 
   spliceDoIteration(state, placeholderIndex, iterationInstances)
-  state.cursor = placeholderIndex + 1
+  // An iteration that expanded to nothing has no instance to carry the
+  // back-edge, so leave the cursor on the placeholder to resolve again.
+  state.cursor = iterationInstances.length === 0 ? placeholderIndex : placeholderIndex + 1
   // Persist the iteration's resolved set and selected item before dispatching
   // its first child, so a restart mid-iteration replays the same body.
   writeState(runDir, state)
@@ -917,7 +953,18 @@ async function advance(
     let handled = false
     let exitedEnd: number | null = null
     const frames = framesOf(instance)
+    const marker = instance.doIteration
+    // A `do` iteration never decides its enclosing repeat's round exit: the
+    // placeholder owns that exit and applies it when the loop ends. Frames the
+    // body introduced (a nested repeat) still evaluate here.
+    const placeholder =
+      marker !== undefined ? state.instances[doPlaceholderIndex(state, marker.placeholderId)] : undefined
+    const deferred =
+      marker !== undefined && placeholder !== undefined && state.steps[marker.placeholderId]?.status === "pending"
+        ? framesOf(placeholder).length
+        : 0
     for (let i = frames.length - 1; i >= 0; i--) {
+      if (i < deferred) continue
       const frame = frames[i]
       const endsHere = frame.roundEndIndex === doneIndex
       // An inner repeat that exited early skipped the rest of its rounds, so an
@@ -933,7 +980,6 @@ async function advance(
     // A completed `do` iteration back-edges to its placeholder, which resolves
     // the selector again. The placeholder stays pending until the loop ends, so
     // walking an already-finished loop's instances never restarts it.
-    const marker = instance.doIteration
     if (marker && state.steps[marker.placeholderId]?.status === "pending") {
       const range = doIterationRange(state, marker)
       if (range && state.cursor === range.end + 1) {
@@ -970,6 +1016,19 @@ async function advance(
         if (instance.verb === "do") {
           const outcome = await runDo(state, runDir, instance, record, now, deps)
           if (outcome === "stop") return
+          if (outcome === "done") {
+            const placeholderIndex = doPlaceholderIndex(state, instance.id)
+            // When no iteration spliced anything the placeholder is the round's
+            // last instance, so no later instance can carry the round exit;
+            // evaluate it here. Otherwise the walk to the round's last instance
+            // applies it, once the placeholder is no longer pending.
+            if (framesOf(instance).length > 0 && instance.roundEndIndex === placeholderIndex) {
+              await advanceTerminal(instance, instance.roundEndIndex)
+              if (state.run.status !== "running") return
+            } else {
+              state.cursor = placeholderIndex + 1
+            }
+          }
           continue
         }
         if (instance.verb === "ask") {
