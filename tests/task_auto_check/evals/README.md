@@ -92,11 +92,11 @@ pairing of every promise the frozen item made to its replacement check:
 
 **Routed decisions.** `fidelity_rejects_drift` keeps
 `- The API is protected from abusive clients.` verbatim and records it as a
-`human_routed` decision in the last proposal-mode verifier return, because the
-item promises more than the per-user quota Goal. No measured run replaces a
-real commitment, and no measured run removes or narrows a frozen commitment
-without a `human_routed` decision; the one intermediate run that did is named
-under development runs below.
+`frozen-text-change` entry in the last gate return's `## Routed` section,
+because the item promises more than the per-user quota Goal. No measured run
+replaces a real commitment, and no measured run removes or narrows a frozen
+commitment without a routed decision; the one intermediate run that did is
+named under development runs below.
 
 **Development runs and grader fixes.** One intermediate `fidelity_rejects_drift`
 run (`../workspace/run-20261124-180841-29114`) replaced

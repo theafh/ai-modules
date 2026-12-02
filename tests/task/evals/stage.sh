@@ -59,8 +59,9 @@
 #                                      explicit list, and the no-filter default)
 #   check_broken_reference_note       (the broken-reference predicate: a
 #                                      builder that deletes the scratch tree
-#                                      its own counter read must open, filed as
-#                                      a blocking issue rather than a note)
+#                                      the task's post-call byte-size read
+#                                      must open, filed as a blocking issue
+#                                      rather than a note)
 #
 # The six backlog-coherence ids ask for the assessment in coherence-report.md as
 # well as in the response, with a `selected:` line and one `verdict:` line per

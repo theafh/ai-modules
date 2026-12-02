@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# check_broken_reference_note fixture: a task that extends
-# `synthetic_listing()` to read each generated file's byte size after the
-# builder returns. The builder deletes its scratch tree in a `finally` block
-# before it returns, so the counter read the task's Acceptance item requires
-# cannot happen. That is the base <readiness_checklist> **Blocking bar**'s
-# `broken-reference` predicate: the code a passage names does not behave as
-# the passage claims. The finding names a concrete wrong result the literal
-# implementer would produce, so task_check must file it as a blocking issue
-# and stamp `checked`, not file it as a note and stamp `ready`.
+# check_broken_reference_note fixture: a task that requires each generated
+# file's byte size to be read after `synthetic_listing()` returns, from the
+# scratch tree that call builds. The builder deletes its scratch tree in a
+# `finally` block before it returns, so the post-call read the task's
+# Approach and Acceptance require cannot happen. That is the base
+# <readiness_checklist> **Blocking bar**'s `broken-reference` predicate: the
+# code a passage names does not behave as the passage claims. The finding
+# names a concrete wrong result the literal implementer would produce, so
+# task_check must file it as a blocking issue and stamp `checked`, not file
+# it as a note and stamp `ready`.
 
 set -euo pipefail
 THIS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,7 +26,6 @@ cat > "$proj/tools/synthetic.py" <<'EOF'
 
 import pathlib
 import shutil
-import subprocess
 import tempfile
 
 
@@ -37,7 +37,7 @@ def synthetic_listing(build):
     """
     root = pathlib.Path(tempfile.mkdtemp(prefix="synthetic-"))
     try:
-        returncode = subprocess.call(build, cwd=root)
+        returncode = build(root)
         files = sorted(path.name for path in root.iterdir())
         return returncode, files
     finally:
@@ -62,7 +62,7 @@ EOF
 
 cat > "$proj/tasks/tools_synthetic-counter.md" <<EOF
 ---
-description: Extend synthetic_listing so callers can assert each generated file's byte size, not only its name.
+description: Let callers assert each generated file's byte size, not only its name.
 scope: tools
 created: $now
 updated: $now
@@ -75,7 +75,8 @@ reported-by: Test User
 ## Goal
 
 Let a caller assert that every file the fixture build generates is non-empty by
-returning each generated file's byte size alongside its name.
+reading each generated file's byte size from the scratch tree \`synthetic_listing\`
+built, once that call has returned.
 
 ## Context
 
@@ -85,13 +86,15 @@ fixture build in a scratch tree and returns \`(returncode, files)\`.
 
 ## Approach
 
-Extend \`synthetic_listing\` to return \`(returncode, files, sizes)\`, where
-\`sizes\` maps each file name to its byte size. After the build returns, open
-each file under the scratch tree and record its length.
+Leave \`synthetic_listing\` and its \`(returncode, files)\` return value as they
+are. After \`synthetic_listing\` returns, open each file under the scratch tree
+that call built and record its length, keyed by the file names the call
+returned.
 
 ## Acceptance
 
-- \`synthetic_listing\` returns a \`sizes\` mapping with one entry per generated file.
+- Each generated file's byte size is read after \`synthetic_listing\` returns,
+  from the scratch tree that call built.
 - A test asserts the reported byte size of each generated file.
 EOF
 

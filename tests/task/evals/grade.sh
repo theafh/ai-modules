@@ -1740,7 +1740,7 @@ case "$eval_id" in
   check_broken_reference_note)
     f="$TASKS/tools_synthetic-counter.md"
     status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
-    body_preserved() { unwrapped_file "$f" | grep -Fq 'After the build returns, open'; }
+    body_preserved() { unwrapped_file "$f" | grep -Fq 'After `synthetic_listing` returns, open'; }
     # The finding names the scratch tree the builder deletes before returning,
     # so it belongs under ## Issues as blocking. Reading the report's own
     # sections grades the Issues-vs-Notes classification instead of attesting
