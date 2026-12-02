@@ -15,6 +15,7 @@ import {
   type MacroRoots,
 } from "./macros.js"
 import type { MacroService } from "./service.js"
+import { parseParamFlags } from "./params.js"
 import { formatRunList, formatSnapshot } from "./snapshot.js"
 
 export interface CommandContext {
@@ -41,19 +42,23 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] | status [<run>] | list | resume <run> | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N]`
+Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N]`
 
 const VALUELESS_FLAGS = new Set(["local", "help"])
+const REPEATABLE_FLAGS = new Set(["param"])
 
 interface Parsed {
   readonly positionals: string[]
   readonly flags: Map<string, string | boolean>
+  /** Every occurrence of a repeatable flag, in order. */
+  readonly multi: Map<string, string[]>
 }
 
 function parse(text: string): Parsed {
   const tokens = text.trim().split(/\s+/).filter((token) => token.length > 0)
   const positionals: string[] = []
   const flags = new Map<string, string | boolean>()
+  const multi = new Map<string, string[]>()
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (token.startsWith("--")) {
@@ -63,17 +68,22 @@ function parse(text: string): Parsed {
         continue
       }
       const next = tokens[i + 1]
-      if (next !== undefined && !next.startsWith("--")) {
-        flags.set(name, next)
-        i++
+      const value = next !== undefined && !next.startsWith("--") ? next : true
+      if (value !== true) i++
+      if (REPEATABLE_FLAGS.has(name)) {
+        // A repeatable flag with no value stays in the list as an empty string,
+        // so the shared parser refuses it instead of silently dropping it.
+        const values = multi.get(name) ?? []
+        values.push(typeof value === "string" ? value : "")
+        multi.set(name, values)
       } else {
-        flags.set(name, true)
+        flags.set(name, value)
       }
     } else {
       positionals.push(token)
     }
   }
-  return { positionals, flags }
+  return { positionals, flags, multi }
 }
 
 function flagString(parsed: Parsed, name: string): string | undefined {
@@ -114,12 +124,19 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       if (!agent) return answer("macro run: --agent NAME is required")
       const found = resolveRef(ref, ctx, runRoots)
       if (!found.ok) return answer(`macro run: ${found.error}`)
+      let params: Record<string, string>
+      try {
+        params = parseParamFlags(parsed.multi.get("param"))
+      } catch (error) {
+        return answer(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+      }
       try {
         const { runId } = await ctx.service.run({
           spec: found.macro.path,
           agent,
           repo,
           originSessionID: ctx.sessionID,
+          params,
         })
         return answer(`${runId}\ncheck with macro status ${runId} --repo ${repo}`)
       } catch (error) {

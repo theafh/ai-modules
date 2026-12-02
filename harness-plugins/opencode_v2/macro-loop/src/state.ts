@@ -7,7 +7,7 @@ import { appendFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { BudgetCounters } from "./budget.js"
 import { readJson, writeJsonAtomic } from "./atomic.js"
-import type { Budget, MacroNode, Selector, Verb } from "./language/ast.js"
+import type { Budget, MacroNode, ParamValues, Selector, Verb } from "./language/ast.js"
 import type { QuestionPayload } from "./inbox.js"
 import type { WorkItem } from "./language/selector.js"
 
@@ -157,6 +157,8 @@ export interface RunState {
     specPath: string
     workSet: WorkItem[]
     workSets: Record<string, WorkItem[]>
+    /** The resolved value of every declared parameter, fixed at start. */
+    paramValues?: ParamValues
     result?: string
   }
   origin: { sessionID: string | null }
@@ -176,9 +178,12 @@ export interface RunState {
 /** The parsed spec stored beside the state. */
 export interface SpecDocument {
   name: string
+  params?: readonly { readonly name: string; readonly default?: string }[]
   budget: Budget
   body: unknown
   sourceHash: string
+  /** The resolved parameter map this run started with; a record only. */
+  paramValues?: ParamValues
 }
 
 export function runRootOf(repo: string): string {
@@ -220,14 +225,17 @@ export function checkpointPath(runDir: string, stepId: string): string {
 /**
  * Bring a stored document up to `STATE_VERSION` in memory. Version 2 is the
  * first version that carries `do` loops, so a v1 document loads with no loop
- * records and no iteration frames; the tick persists the upgraded document on
- * its next write.
+ * records and no iteration frames; every version fills a missing
+ * `run.paramValues` with an empty map, so a run created before parameters
+ * existed resumes with none instead of an undefined map. The tick persists the
+ * upgraded document on its next write.
  */
 function migrateState(state: RunState): RunState {
+  const run = { ...state.run, paramValues: state.run.paramValues ?? {} }
   if (state.version >= STATE_VERSION) {
-    return { ...state, doLoops: state.doLoops ?? {} }
+    return { ...state, run, doLoops: state.doLoops ?? {} }
   }
-  return { ...state, version: STATE_VERSION, doLoops: {} }
+  return { ...state, version: STATE_VERSION, run, doLoops: {} }
 }
 
 /** Read the run state, or null when there is none. */

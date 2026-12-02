@@ -12,7 +12,7 @@ import type { RuntimeDeps } from "./deps.js"
 import { emptyCounters } from "./budget.js"
 import { expand, type Expansion } from "./expander.js"
 import { parse } from "./language/parser.js"
-import type { ParsedSpec } from "./language/ast.js"
+import type { ParamValues, ParsedSpec } from "./language/ast.js"
 import {
   appendLog,
   runDirOf,
@@ -30,6 +30,8 @@ export interface StartRunInput {
   readonly agent: string
   readonly originSessionID: string | null
   readonly deps: RuntimeDeps
+  /** The `--param key=value` values supplied at invocation. */
+  readonly params?: ParamValues
   /** A deterministic run id, for tests. */
   readonly runId?: string
 }
@@ -39,13 +41,47 @@ export interface StartedRun {
   readonly runDir: string
   readonly spec: ParsedSpec
   readonly expansion: Expansion
+  readonly paramValues: ParamValues
+}
+
+/**
+ * Resolve every declared parameter against the supplied values and its default.
+ * Refuses an omitted parameter with no default, and a supplied name the spec
+ * never declared, both before any run directory exists.
+ */
+export function resolveParamValues(
+  params: readonly { readonly name: string; readonly default?: string }[],
+  supplied: ParamValues = {},
+): ParamValues {
+  const declared = new Set(params.map((param) => param.name))
+  for (const name of Object.keys(supplied)) {
+    if (!declared.has(name)) {
+      throw new Error(`macro declares no parameter '${name}'`)
+    }
+  }
+  const values: Record<string, string> = {}
+  for (const param of params) {
+    const value = supplied[param.name] ?? param.default
+    if (value === undefined) {
+      throw new Error(`missing required parameter '${param.name}' (pass --param ${param.name}=…)`)
+    }
+    values[param.name] = value
+  }
+  return values
 }
 
 /** Resolve a spec against a repo without creating any run directory. */
-export function dryRun(specPath: string, repo: string): { spec: ParsedSpec; expansion: Expansion } {
+export function dryRun(
+  specPath: string,
+  repo: string,
+  params: ParamValues = {},
+): { spec: ParsedSpec; expansion: Expansion; paramValues: ParamValues } {
   const source = readFileSync(specPath, "utf8")
   const spec = parse(source)
-  return { spec, expansion: expand(spec.ast, repo) }
+  // The preview refuses the same incomplete parameter set a real run does, so
+  // it never prints a silent zero-instance work set.
+  const paramValues = resolveParamValues(spec.ast.params, params)
+  return { spec, expansion: expand(spec.ast, repo, paramValues), paramValues }
 }
 
 /**
@@ -115,7 +151,10 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
   // Scope is settled from the parsed name and the spec path before `expand`
   // reads the target repo or any run directory exists.
   assertRunScope(input.specPath, input.repo, spec.ast.name)
-  const expansion = expand(spec.ast, input.repo)
+  // Parameter completeness is refused here, before `mkdirSync` creates a run
+  // directory, so a missing required parameter leaves no trace on disk.
+  const paramValues = resolveParamValues(spec.ast.params, input.params)
+  const expansion = expand(spec.ast, input.repo, paramValues)
 
   const now = input.deps.clock.now()
   const runId = input.runId ?? newRunId(now)
@@ -128,7 +167,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
 
   writeFileSync(
     specPath(runDir),
-    `${JSON.stringify({ ...spec.ast, sourceHash: spec.sourceHash }, null, 2)}\n`,
+    `${JSON.stringify({ ...spec.ast, sourceHash: spec.sourceHash, paramValues }, null, 2)}\n`,
   )
 
   const state: RunState = {
@@ -142,6 +181,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
       specPath: input.specPath,
       workSet: expansion.workSet,
       workSets: expansion.workSets,
+      paramValues,
     },
     origin: { sessionID: input.originSessionID },
     budget: spec.ast.budget,
@@ -161,7 +201,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     steps: expansion.instances.length,
     work_items: expansion.workSet.length,
   })
-  return { runId, runDir, spec, expansion }
+  return { runId, runDir, spec, expansion, paramValues }
 }
 
 /** The path of a run's `state.json`, for a caller that holds only its id. */

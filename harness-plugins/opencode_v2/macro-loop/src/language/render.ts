@@ -51,12 +51,16 @@ function renderNode(node: MacroNode, indent: string): string[] {
 /** Serialize an AST to canonical macro source. */
 export function render(ast: MacroAst): string {
   const budget = ast.budget
-  const lines = [
-    `macro ${ast.name}`,
+  const lines = [`macro ${ast.name}`]
+  for (const param of ast.params) {
+    const value = param.default?.replace(/"/g, '\\"')
+    lines.push(value === undefined ? `param ${param.name}` : `param ${param.name} default="${value}"`)
+  }
+  lines.push(
     `budget iterations=${budget.iterations} wallclock=${formatDuration(budget.wallclock)} tokens=${
       budget.tokens === null ? "unbounded" : String(budget.tokens)
     } consecutive_errors=${budget.consecutive_errors} reminder_minutes=${budget.reminder_minutes}`,
-  ]
+  )
   for (const node of ast.body) lines.push(...renderNode(node, ""))
   return `${lines.join("\n")}\n`
 }

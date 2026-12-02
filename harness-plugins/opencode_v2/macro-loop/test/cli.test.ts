@@ -62,11 +62,22 @@ describe("macro CLI", () => {
   test("run --dry-run prints the plan and creates no run directory", () => {
     const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
     const result = cli(
-      ["run", join(SPECS, "single-task-implement-audit.macro"), "--agent", "build", "--repo", repo, "--dry-run"],
+      [
+        "run",
+        join(SPECS, "single-task-implement-audit.macro"),
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--param",
+        "task_file=a_task",
+        "--dry-run",
+      ],
       repo,
     )
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("macro single-task-implement-audit")
+    expect(result.stdout).toContain("item tasks/a_task.md")
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })
 
@@ -345,8 +356,10 @@ describe("canonical spec dry runs", () => {
     const specs = readdirSync(SPECS).filter((name: string) => name.endsWith(".macro"))
     expect(specs.length).toBeGreaterThan(0)
     for (const name of specs) {
+      // The shipped single-task template declares a required `task_file`.
+      const params = name === "single-task-implement-audit.macro" ? ["--param", "task_file=a_task"] : []
       const result = cli(
-        ["run", join(SPECS, name), "--agent", "build", "--repo", repo, "--dry-run"],
+        ["run", join(SPECS, name), "--agent", "build", "--repo", repo, ...params, "--dry-run"],
         repo,
       )
       expect(result.code).toBe(0)

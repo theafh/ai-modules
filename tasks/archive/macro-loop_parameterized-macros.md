@@ -2,9 +2,11 @@
 description: "Give the macro language declared parameters and placeholder substitution, so one spec covers a class of runs instead of being hand-edited per task."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T13:23:16Z
-status: ready
+updated: 2026-12-02T17:57:24Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Parameterize macros with declared placeholders

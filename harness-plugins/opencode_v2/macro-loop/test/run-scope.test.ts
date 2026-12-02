@@ -50,10 +50,23 @@ function looseMacro(source = SOURCE): string {
   return path
 }
 
-async function start(specPath: string, repo: string, runId = "run-scope-1") {
+async function start(
+  specPath: string,
+  repo: string,
+  runId = "run-scope-1",
+  params?: Record<string, string>,
+) {
   const clock = new FakeClock(NOW)
   const deps = makeDeps(clock, new FakeChild())
-  return startRun({ specPath, repo, agent: "build", originSessionID: null, deps, runId })
+  return startRun({
+    specPath,
+    repo,
+    agent: "build",
+    originSessionID: null,
+    deps,
+    runId,
+    ...(params !== undefined ? { params } : {}),
+  })
 }
 
 describe("run scope from storage location", () => {
@@ -110,7 +123,7 @@ describe("run scope from storage location", () => {
     writeFileSync(userMacro, SOURCE)
     const shipped = join(import.meta.dir, "..", "specs", "single-task-implement-audit.macro")
     await expect(start(userMacro, repo)).resolves.toBeDefined()
-    await expect(start(shipped, repo)).resolves.toBeDefined()
+    await expect(start(shipped, repo, "run-scope-1", { task_file: "alpha" })).resolves.toBeDefined()
   })
 
   test("a spec path outside every store is unrestricted", async () => {

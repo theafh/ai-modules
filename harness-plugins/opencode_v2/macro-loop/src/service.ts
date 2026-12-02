@@ -7,6 +7,7 @@
 import { join } from "node:path"
 import type { RuntimeDeps } from "./deps.js"
 import { writeAnswer } from "./inbox.js"
+import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
 import { readLog, readState, runRootOf } from "./state.js"
 import { latestRun, listRuns, resolveRun, snapshotOf, type RunSnapshot } from "./snapshot.js"
@@ -25,6 +26,8 @@ export interface MacroService {
     agent: string
     repo?: string
     originSessionID?: string | null
+    /** The resolved `--param key=value` values supplied at invocation. */
+    params?: ParamValues
   }): Promise<{ runId: string }>
   status(input: { run?: string; repo?: string }): RunSnapshot | { error: string }
   list(input?: { repo?: string }): RunSnapshot[]
@@ -64,6 +67,7 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
         agent: input.agent,
         originSessionID: input.originSessionID ?? null,
         deps,
+        ...(input.params !== undefined ? { params: input.params } : {}),
       })
       trackedRunDirs.add(started.runDir)
       await tick(started.runDir, deps)
