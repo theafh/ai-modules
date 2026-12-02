@@ -2,8 +2,8 @@
 description: "Collapse the macro inventory to the loops that earn their keep: merge afk-backlog into stacked-task-loop, mark the single-task spec as a template, and split the README by kind."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T08:09:48Z
-status: open
+updated: 2026-12-02T13:03:45Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -29,14 +29,14 @@ The shipped specs carry no `bound=` values; adding them is owned by [the bound-c
 2. **Wrap the review tail.** Replace the merged backlog loop's single `review` step with a `repeat max_rounds=4 on_unmet stop` containing `review` and `commit`, then a final `push`. Do not add a trailing commit: the repeat's own commit already ran, and the sibling calibration task removes that no-op from the user-store macros.
 3. **Mark the template.** State in `single-task-implement-audit.macro`'s header and in the README that it ends after `finish` with no commit, review, or push, and that an unedited copy selects nothing.
 4. **Split the README table.** Present the shipped set as one backlog preset, one single-task template, and one standalone review loop.
-5. **Keep the two user-store macros.** `bugfix-backlog-driver` adds a selection gate, measured bounds, and an outer review-until-clean repeat that the shipped specs do not have; `task-implement-audit-review` is the production single-task loop. Neither is reproducible from the shipped set.
+5. **Keep the two user-store macros.** `bugfix-backlog-driver` adds a selection gate and measured bounds; `task-implement-audit-review` is the production single-task loop. Neither is reproducible from the shipped set.
 
 **Out of scope:** promoting the operator's user-store macros into the shipped tier. The shipped tier stays portable; the user store carries this machine's measured values.
 
 ## Acceptance
 
 1. `specs/` contains no `afk-backlog.macro`, and `stacked-task-loop.macro` carries the skip tokens as its default with the fail-fast edit described in its header.
-2. `stacked-task-loop.macro` wraps `review` and `commit` in a `repeat … until review_clean`, ends with `push`, and carries no trailing commit after the repeat.
+2. `stacked-task-loop.macro` wraps `review` and `commit` in a `repeat max_rounds=4 on_unmet stop` … `until review_clean`, ends with `push`, and carries no trailing commit after the repeat. `test/specs.test.ts` asserts that review repeat's `max_rounds` is `4` and its `on_unmet` is `stop`.
 3. `single-task-implement-audit.macro`'s header states that it ends after `finish` with no commit, review, or push and that an unedited copy selects nothing.
 4. The README Specs section presents the shipped set by kind and names the template's ending point.
 5. `test/specs.test.ts` lists only the remaining spec files and passes with the merged spec's policy arrays.
