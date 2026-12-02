@@ -102,7 +102,7 @@ export function renderPrompt(input: {
   if (!input.compacted) {
     if (instance.verb === "select") {
       lines.push(
-        "Selection rule: rank the work item the foreach yielded. When the item carries an operator decision that is still unresolved, return status \"failed\" with summary \"needs_operator_decision\" instead of selecting it.",
+        "Selection rule: rank the iteration's work item. When the item carries an operator decision that is still unresolved, return status \"failed\" with summary \"needs_operator_decision\" instead of selecting it.",
       )
     }
     if (instance.verb === "commit") {

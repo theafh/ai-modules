@@ -13,7 +13,16 @@ import { emptyCounters } from "./budget.js"
 import { expand, type Expansion } from "./expander.js"
 import { parse } from "./language/parser.js"
 import type { ParsedSpec } from "./language/ast.js"
-import { appendLog, runDirOf, runRootOf, specPath, statePath, writeState, type RunState } from "./state.js"
+import {
+  appendLog,
+  runDirOf,
+  runRootOf,
+  specPath,
+  statePath,
+  writeState,
+  STATE_VERSION,
+  type RunState,
+} from "./state.js"
 
 export interface StartRunInput {
   readonly specPath: string
@@ -123,7 +132,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
   )
 
   const state: RunState = {
-    version: 1,
+    version: STATE_VERSION,
     run: {
       id: runId,
       status: "running",

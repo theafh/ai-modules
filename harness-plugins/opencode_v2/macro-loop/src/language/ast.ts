@@ -56,14 +56,22 @@ export const VERB_SKILL: Readonly<Record<Exclude<Verb, "custom">, string | null>
   push: null,
 }
 
-/** The named tests a `repeat … until` may carry. */
-export const PREDICATES = [
+/**
+ * The named tests a `repeat … until` may carry. A `repeat` may name only a
+ * return-tested predicate; a `do` may name only a top-tested one.
+ */
+export const RETURN_PREDICATES = [
   "audit_stamped",
   "status_is",
   "findings_zero",
   "review_clean",
   "no_bugs",
 ] as const
+
+/** The predicates a `do … until` may name; they test the selector before the body. */
+export const TOP_PREDICATES = ["no_work_left"] as const
+
+export const PREDICATES = [...RETURN_PREDICATES, ...TOP_PREDICATES] as const
 
 /** The error/unmet policies a step or repeat may carry. */
 export const POLICIES = ["stop", "skip", "escalate"] as const
@@ -107,7 +115,29 @@ export interface RepeatNode {
   readonly body: readonly MacroNode[]
 }
 
-export type MacroNode = StepNode | AskNode | CheckpointNode | ForeachNode | RepeatNode
+/**
+ * A `do` loop. Its body is not pre-expanded: the runtime resolves the selector
+ * at the top of every iteration and splices one iteration's instances in.
+ */
+export interface DoNode {
+  readonly kind: "do"
+  readonly id: string
+  readonly selector: Selector
+  readonly var: string
+  /** Omitted leaves the loop uncapped; `budget.iterations` is the only ceiling. */
+  readonly max_rounds?: number
+  readonly on_unmet: string
+  readonly until: string
+  readonly body: readonly MacroNode[]
+}
+
+export type MacroNode =
+  | StepNode
+  | AskNode
+  | CheckpointNode
+  | ForeachNode
+  | RepeatNode
+  | DoNode
 
 export interface MacroAst {
   readonly name: string
@@ -189,3 +219,15 @@ export function isPredicate(value: string): boolean {
   if (PREDICATES.includes(value as (typeof PREDICATES)[number])) return true
   return /^status_is\([a-z_]+\)$/.test(value)
 }
+
+/** Whether a predicate is top-tested, and therefore legal only on a `do`. */
+export function isTopPredicate(value: string): boolean {
+  return TOP_PREDICATES.includes(value as (typeof TOP_PREDICATES)[number])
+}
+
+/** Whether a predicate is return-tested, and therefore legal only on a `repeat`. */
+export function isReturnPredicate(value: string): boolean {
+  return isPredicate(value) && !isTopPredicate(value)
+}
+
+

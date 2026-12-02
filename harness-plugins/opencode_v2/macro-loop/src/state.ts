@@ -7,11 +7,11 @@ import { appendFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { BudgetCounters } from "./budget.js"
 import { readJson, writeJsonAtomic } from "./atomic.js"
-import type { Budget, Verb } from "./language/ast.js"
+import type { Budget, MacroNode, Selector, Verb } from "./language/ast.js"
 import type { QuestionPayload } from "./inbox.js"
 import type { WorkItem } from "./language/selector.js"
 
-export const STATE_VERSION = 1
+export const STATE_VERSION = 2
 
 export type RunStatus = "running" | "paused" | "awaiting_operator" | "stopped" | "failed" | "done"
 
@@ -50,11 +50,45 @@ export interface ForeachFrame {
   readonly item: WorkItem
 }
 
+/**
+ * The `do` frame a placeholder carries: the selector it re-resolves and the
+ * body it materializes one iteration at a time.
+ */
+export interface DoFrame {
+  readonly selector: Selector
+  readonly varName: string
+  /** Omitted leaves the loop uncapped. */
+  readonly maxRounds?: number
+  readonly onUnmet: string
+  readonly until: string
+  readonly body: readonly MacroNode[]
+}
+
+/** The iteration one spliced instance belongs to. */
+export interface DoIteration {
+  readonly placeholderId: string
+  readonly nodeId: string
+  readonly iteration: number
+}
+
+/** The persisted live work set of one `do` loop. */
+export interface DoLoopRecord {
+  readonly nodeId: string
+  /** Completed iterations, one per selected item. */
+  iterations: number
+  /** Dedupe keys (`path ?? id`) of every item selected so far. */
+  handled: string[]
+  /** Each iteration's resolved key set, appended before its first dispatch. */
+  resolved: string[][]
+  /** Each iteration's selected key, appended before its first dispatch. */
+  selected: string[]
+}
+
 /** One expanded step instance: the unit the cursor advances over. */
 export interface StepInstance {
   readonly id: string
   readonly nodeId: string
-  readonly verb: Verb | "ask" | "checkpoint"
+  readonly verb: Verb | "ask" | "checkpoint" | "do"
   readonly skill: string | null
   readonly args: readonly string[]
   readonly onError: string
@@ -74,6 +108,10 @@ export interface StepInstance {
   readonly repeatEndIndex: number
   /** Every enclosing repeat frame, outermost first; the innermost equals `repeat`. */
   readonly enclosing?: readonly EnclosingRepeat[]
+  /** The `do` frame a placeholder carries, so the runtime can resolve it. */
+  readonly do?: DoFrame
+  /** The `do` iteration a spliced instance belongs to. */
+  readonly doIteration?: DoIteration
 }
 
 /** One step instance's persisted record. */
@@ -131,6 +169,8 @@ export interface RunState {
   steps: Record<string, StepRecord>
   /** Answer ids already rejected, so a repeated tick logs each rejection once. */
   rejectedAnswers?: string[]
+  /** The live work set of every `do` loop, keyed by its placeholder id. */
+  doLoops?: Record<string, DoLoopRecord>
 }
 
 /** The parsed spec stored beside the state. */
@@ -177,9 +217,23 @@ export function checkpointPath(runDir: string, stepId: string): string {
   return join(runDir, "checkpoint", `${stepId}.json`)
 }
 
+/**
+ * Bring a stored document up to `STATE_VERSION` in memory. Version 2 is the
+ * first version that carries `do` loops, so a v1 document loads with no loop
+ * records and no iteration frames; the tick persists the upgraded document on
+ * its next write.
+ */
+function migrateState(state: RunState): RunState {
+  if (state.version >= STATE_VERSION) {
+    return { ...state, doLoops: state.doLoops ?? {} }
+  }
+  return { ...state, version: STATE_VERSION, doLoops: {} }
+}
+
 /** Read the run state, or null when there is none. */
 export function readState(runDir: string): RunState | null {
-  return readJson<RunState>(statePath(runDir))
+  const state = readJson<RunState>(statePath(runDir))
+  return state === null ? null : migrateState(state)
 }
 
 /** Write the run state atomically. */

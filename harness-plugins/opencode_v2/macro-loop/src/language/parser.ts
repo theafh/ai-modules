@@ -15,6 +15,8 @@ import {
   VERB_SKILL,
   isPolicy,
   isPredicate,
+  isReturnPredicate,
+  isTopPredicate,
   parseDuration,
   type Budget,
   type MacroAst,
@@ -116,7 +118,22 @@ interface RepeatFrame {
   }
 }
 
-type Frame = ForeachFrame | RepeatFrame
+interface DoFrame {
+  readonly kind: "do"
+  readonly line: number
+  readonly node: {
+    kind: "do"
+    id: string
+    selector: Selector
+    var: string
+    max_rounds?: number
+    on_unmet: string
+    until: string
+    body: MacroNode[]
+  }
+}
+
+type Frame = ForeachFrame | RepeatFrame | DoFrame
 
 interface ParseState {
   readonly errors: MacroError[]
@@ -269,13 +286,22 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
   currentBody(state).push(node)
 }
 
-function parseRepeatOptions(state: ParseState, line: number, tokens: string[]): {
-  max_rounds: number
-  on_unmet: string
-} {
-  let max_rounds = 3
+/**
+ * Parse the shared `max_rounds=N on_unmet <policy>` options of a loop header.
+ * `start` is the first option token; `defaultMaxRounds` is `undefined` for a
+ * `do`, whose omitted cap leaves `budget.iterations` as the only ceiling.
+ */
+function parseLoopOptions(
+  state: ParseState,
+  line: number,
+  tokens: string[],
+  start: number,
+  defaultMaxRounds: number | undefined,
+  label: "repeat" | "do",
+): { max_rounds: number | undefined; on_unmet: string } {
+  let max_rounds = defaultMaxRounds
   let on_unmet = "stop"
-  for (let i = 1; i < tokens.length; i++) {
+  for (let i = start; i < tokens.length; i++) {
     const token = tokens[i]
     if (token.startsWith("max_rounds=")) {
       const n = Number(token.slice("max_rounds=".length))
@@ -295,7 +321,7 @@ function parseRepeatOptions(state: ParseState, line: number, tokens: string[]): 
       i++
       continue
     }
-    error(state, line, `unknown repeat option '${token}'`)
+    error(state, line, `unknown ${label} option '${token}'`)
   }
   return { max_rounds, on_unmet }
 }
@@ -303,7 +329,7 @@ function parseRepeatOptions(state: ParseState, line: number, tokens: string[]): 
 function hasStep(nodes: readonly MacroNode[]): boolean {
   for (const node of nodes) {
     if (node.kind === "step") return true
-    if (node.kind === "foreach" || node.kind === "repeat") {
+    if (node.kind === "foreach" || node.kind === "repeat" || node.kind === "do") {
       if (hasStep(node.body)) return true
     }
   }
@@ -369,32 +395,75 @@ function parseSource(source: string): RawParse {
         break
       }
       case "repeat": {
-        const { max_rounds, on_unmet } = parseRepeatOptions(state, lineNo, tokens)
+        const options = parseLoopOptions(state, lineNo, tokens, 1, 3, "repeat")
         const node: RepeatFrame["node"] = {
           kind: "repeat",
           id: nextId(state),
           until: "",
-          max_rounds,
-          on_unmet,
+          max_rounds: options.max_rounds ?? 3,
+          on_unmet: options.on_unmet,
           body: [],
         }
         currentBody(state).push(node)
         state.stack.push({ kind: "repeat", line: lineNo, node })
         break
       }
+      case "do": {
+        const raw = tokens[1]
+        const selector = raw === undefined ? null : parseSelector(raw)
+        if (selector === null) {
+          error(state, lineNo, "do carries no valid selector")
+          break
+        }
+        const asIndex = tokens.indexOf("as", 2)
+        const varName =
+          asIndex > 0 && tokens[asIndex + 1] !== undefined ? tokens[asIndex + 1] : "task"
+        const optionStart = asIndex > 0 ? asIndex + 2 : 2
+        const options = parseLoopOptions(state, lineNo, tokens, optionStart, undefined, "do")
+        const node: DoFrame["node"] = {
+          kind: "do",
+          id: nextId(state),
+          selector,
+          var: varName,
+          ...(options.max_rounds !== undefined ? { max_rounds: options.max_rounds } : {}),
+          on_unmet: options.on_unmet,
+          until: "",
+          body: [],
+        }
+        currentBody(state).push(node)
+        state.stack.push({ kind: "do", line: lineNo, node })
+        state.vars.push(varName)
+        break
+      }
       case "until": {
         const frame = state.stack[state.stack.length - 1]
-        if (!frame || frame.kind !== "repeat") {
-          error(state, lineNo, "until with no open repeat")
+        if (!frame || (frame.kind !== "repeat" && frame.kind !== "do")) {
+          error(state, lineNo, "until with no open repeat or do")
           break
         }
         const predicate = tokens[1]
         if (predicate === undefined || !isPredicate(predicate)) {
           error(state, lineNo, `unknown predicate '${predicate ?? ""}'`)
+        } else if (frame.kind === "repeat" && !isReturnPredicate(predicate)) {
+          error(
+            state,
+            lineNo,
+            `repeat cannot test top-tested predicate '${predicate}'; use a return-tested predicate or a do loop`,
+          )
+        } else if (frame.kind === "do" && !isTopPredicate(predicate)) {
+          error(
+            state,
+            lineNo,
+            `do cannot test return-tested predicate '${predicate}'; use no_work_left`,
+          )
         } else {
           frame.node.until = predicate
         }
+        if (frame.kind === "do" && frame.node.body.length === 0) {
+          error(state, lineNo, "do body carries no statement")
+        }
         state.stack.pop()
+        if (frame.kind === "do") state.vars.pop()
         break
       }
       case "end": {
@@ -431,7 +500,11 @@ function parseSource(source: string): RawParse {
     error(
       state,
       frame.line,
-      frame.kind === "repeat" ? "repeat is never closed by until" : "foreach is never closed by end",
+      frame.kind === "repeat"
+        ? "repeat is never closed by until"
+        : frame.kind === "do"
+          ? "do is never closed by until"
+          : "foreach is never closed by end",
     )
   }
 
