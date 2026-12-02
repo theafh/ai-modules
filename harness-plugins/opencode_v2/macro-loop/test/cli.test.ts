@@ -199,6 +199,22 @@ describe("macro CLI", () => {
     expect(state.steps.s2.status).toBe("dispatched")
   })
 
+  test("resume accepts a stopped run and leaves it running", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, child, clock } = await makeRun(repo, TWO)
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const runId = runDir.split("/").pop() as string
+    expect((readState(runDir) as RunState).run.status).toBe("stopped")
+
+    const result = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout.trim()).toBe(`resumed ${runId}`)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+  })
+
   test("resume refuses an awaiting_operator run and names answer", async () => {
     const repo = tempRepo()
     const { runDir } = await makeRun(

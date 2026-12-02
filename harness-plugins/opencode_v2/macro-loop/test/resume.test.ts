@@ -3,7 +3,10 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
-import { readState, type RunState } from "../src/state.js"
+import { writeControl } from "../src/control.js"
+import { writeAnswer } from "../src/inbox.js"
+import { createService } from "../src/service.js"
+import { readLog, readState, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -103,5 +106,387 @@ step implement tasks/alpha.md
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("abandoned")
     expect(child.dispatches).toHaveLength(1)
+  })
+})
+
+/** Tick until `stop`, advancing the clock so a backoff clears. */
+async function driveToStop(
+  runDir: string,
+  deps: ReturnType<typeof makeDeps>,
+  clock: FakeClock,
+  max = 12,
+): Promise<RunState> {
+  for (let i = 0; i < max; i++) {
+    const state = readState(runDir) as RunState
+    if (state.run.status === "stopped" || state.run.status === "done") return state
+    clock.advance(60_000)
+    await tick(runDir, deps)
+  }
+  return readState(runDir) as RunState
+}
+
+describe("resume a stopped run", () => {
+  test("an on_error stop re-dispatches the failed step with a cleared retry state", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro retry-stop
+step implement tasks/alpha.md on_error retry(1) stop
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.run.stopReason).toBe("on_error")
+    expect(stopped.steps.s1.status).toBe("failed")
+    expect(stopped.steps.s1.retries).toBe(1)
+    const oldDispatchedAt = stopped.steps.s1.dispatchedAt
+    const before = child.dispatches.length
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.steps.s1.backoffUntil).toBeUndefined()
+    expect(state.steps.s1.dispatchedAt).toBeGreaterThan(oldDispatchedAt as number)
+    expect(state.steps.s1.attempts).toBe(3)
+    expect(child.dispatches).toHaveLength(before + 1)
+  })
+
+  test("an on_unmet stop on a done step exits the repeat instead of re-running it", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro unmet-done
+repeat max_rounds=2 on_unmet stop
+  step audit
+until audit_stamped
+`)
+    child.reply = () => ({ status: "ok", summary: "pending review" })
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.run.stopReason).toBe("on_unmet")
+    expect(stopped.instances[stopped.cursor]?.id).toBe("s2@r2")
+    expect(stopped.steps["s2@r2"]?.status).toBe("done")
+    const dispatches = child.dispatches.length
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(state.cursor).toBeGreaterThanOrEqual(state.instances.length)
+    expect(child.dispatches).toHaveLength(dispatches)
+  })
+
+  test("an on_unmet stop on a skipped step exits the repeat the same way", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro unmet-skipped
+repeat max_rounds=2 on_unmet stop
+  step audit on_error skip
+until audit_stamped
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.run.stopReason).toBe("on_unmet")
+    expect(stopped.steps["s2@r2"]?.status).toBe("skipped")
+    const dispatches = child.dispatches.length
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(state.cursor).toBeGreaterThanOrEqual(state.instances.length)
+    expect(child.dispatches).toHaveLength(dispatches)
+  })
+
+  test("a service resumes a stopped run and still refuses an awaiting_operator run", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(
+      `macro stopme
+step implement tasks/alpha.md
+`,
+    )
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("stopped")
+
+    const service = createService(deps, repo)
+    const resumed = await service.resume({ run: runId, repo })
+    expect(resumed.ok).toBe(true)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+
+    const asked = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(asked.runDir, asked.deps)
+    expect((readState(asked.runDir) as RunState).run.status).toBe("awaiting_operator")
+    const refused = await createService(asked.deps, asked.repo).resume({
+      run: asked.runId,
+      repo: asked.repo,
+    })
+    expect(refused.ok).toBe(false)
+    expect(refused.error).toContain("awaiting an operator answer")
+    expect((readState(asked.runDir) as RunState).run.status).toBe("awaiting_operator")
+  })
+
+  test("a stopped resume resets only consecutive_errors; a budget pause re-arms everything", async () => {
+    const stoppedRun = await boot(`macro unmet-done
+repeat max_rounds=1 on_unmet stop
+  step audit
+until audit_stamped
+`)
+    stoppedRun.child.reply = () => ({ status: "ok", summary: "pending review" })
+    const stopped = await driveToStop(stoppedRun.runDir, stoppedRun.deps, stoppedRun.clock)
+    expect(stopped.run.status).toBe("stopped")
+    const origin = 1_234
+    writeState(stoppedRun.runDir, {
+      ...stopped,
+      budgetOrigin: origin,
+      consumed: { iterations: 5, tokens: 7, consecutive_errors: 2 },
+    })
+    writeControl(stoppedRun.runDir, "resume", stoppedRun.clock.now())
+    await tick(stoppedRun.runDir, stoppedRun.deps)
+    const resumed = readState(stoppedRun.runDir) as RunState
+    expect(resumed.consumed).toEqual({ iterations: 5, tokens: 7, consecutive_errors: 0 })
+    expect(resumed.budgetOrigin).toBe(origin)
+
+    const pausedRun = await boot(`macro budget
+step implement tasks/alpha.md
+`)
+    pausedRun.child.reply = () => null
+    await tick(pausedRun.runDir, pausedRun.deps)
+    const paused = readState(pausedRun.runDir) as RunState
+    writeState(pausedRun.runDir, {
+      ...paused,
+      run: { ...paused.run, status: "paused", stopReason: "budget" },
+      budgetOrigin: origin,
+      consumed: { iterations: 5, tokens: 7, consecutive_errors: 2 },
+      cursor: paused.instances.length,
+    })
+    writeControl(pausedRun.runDir, "resume", pausedRun.clock.now())
+    await tick(pausedRun.runDir, pausedRun.deps)
+    const rearmed = readState(pausedRun.runDir) as RunState
+    expect(rearmed.consumed).toEqual({ iterations: 0, tokens: 0, consecutive_errors: 0 })
+    expect(rearmed.budgetOrigin).toBe(pausedRun.clock.now())
+    expect(rearmed.run.status).toBe("done")
+  })
+
+  test("an operator stop re-dispatches the abandoned step with a cleared retry state", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro stopped
+step implement tasks/alpha.md
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const stopped = readState(runDir) as RunState
+    expect(stopped.steps.s1.status).toBe("abandoned")
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.steps.s1.backoffUntil).toBeUndefined()
+    expect(state.steps.s1.attempts).toBe(2)
+    expect(child.dispatches).toHaveLength(2)
+  })
+
+  test("a stopped resume keeps a finished earlier step and its attempt count", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md on_error stop
+`)
+    child.reply = (context) =>
+      context.stepId === "s2"
+        ? { status: "failed", summary: "boom" }
+        : { status: "ok", summary: "ok" }
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.steps.s1.status).toBe("done")
+    expect(stopped.steps.s2.status).toBe("failed")
+    const firstAttempts = stopped.steps.s1.attempts
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s1.attempts).toBe(firstAttempts)
+    expect(state.steps.s2.status).toBe("dispatched")
+  })
+
+  test("a stopped resume appends a resume event after every prior log line", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro logged
+step implement tasks/alpha.md
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const before = readLog(runDir, 0)
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    const after = readLog(runDir, 0)
+    expect(after.slice(0, before.length)).toEqual(before)
+    const resumedAt = after.findIndex((line) => JSON.parse(line).event === "resume")
+    expect(resumedAt).toBeGreaterThanOrEqual(before.length)
+  })
+})
+
+describe("resume a nested unmet repeat", () => {
+  const NESTED = `macro nested-outer-exit
+repeat max_rounds=2 on_unmet stop
+  step audit
+  repeat max_rounds=1 on_unmet stop
+    step review
+  until review_clean
+until audit_stamped
+step push
+`
+
+  function nestedReplies(auditSummary: string) {
+    return (context: { text: string }) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok" as const, summary: auditSummary }
+      if (context.text.includes("Verb: review")) return { status: "ok" as const, summary: "pending" }
+      return { status: "ok" as const, summary: "ok" }
+    }
+  }
+
+  test("the outer repeat exits at its own end when its until holds", async () => {
+    const { runDir, deps, child, clock } = await boot(NESTED)
+    child.reply = nestedReplies("audited")
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.instances[stopped.cursor]?.id).toBe("s4@r1.r1")
+    const dispatches = child.dispatches.length
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    expect(child.dispatches).toHaveLength(dispatches + 1)
+    expect(child.dispatches[dispatches].stepId).toBe("s5")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s2@r2")
+  })
+
+  test("the outer repeat runs its next round when its until does not hold", async () => {
+    const { runDir, deps, child, clock } = await boot(NESTED)
+    child.reply = nestedReplies("pending")
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    expect(child.dispatches[child.dispatches.length - 1].stepId).toBe("s2@r2")
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+  })
+
+  function outerUnmet(policy: string): string {
+    return `macro nested-outer-unmet
+repeat max_rounds=1 on_unmet ${policy}
+  step audit
+  repeat max_rounds=1 on_unmet stop
+    step review
+  until review_clean
+until audit_stamped
+step push
+`
+  }
+
+  test("an outer repeat at maxRounds applies its own skip policy", async () => {
+    const { runDir, deps, child, clock } = await boot(outerUnmet("skip"))
+    child.reply = nestedReplies("pending")
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    const dispatches = child.dispatches.length
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    expect(child.dispatches[child.dispatches.length - 1].stepId).toBe("s5")
+    expect(child.dispatches).toHaveLength(dispatches + 1)
+    const unmet = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.event === "repeat_unmet")
+    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "skip" })
+  })
+
+  test("an outer repeat at maxRounds parks the deciding step when its policy escalates", async () => {
+    const { runDir, deps, child, clock } = await boot(outerUnmet("escalate"))
+    child.reply = nestedReplies("pending")
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    const parked = Object.values(state.steps).find((record) => record.status === "parked")
+    expect(parked?.id).toBe("s4@r1.r1")
+    expect(parked?.nextCursor).toBe(2)
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s4@r1.r1",
+      answer: "continue anyway",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s4@r1.r1"].status).toBe("done")
+    expect(child.dispatches[child.dispatches.length - 1].stepId).toBe("s5")
+  })
+
+  test("an outer repeat at maxRounds stops the run when its policy stops", async () => {
+    const { runDir, deps, child, clock } = await boot(outerUnmet("stop"))
+    child.reply = nestedReplies("pending")
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    const before = readLog(runDir, 0).map((line) => JSON.parse(line))
+    expect(before).not.toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "stop" })
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    const after = readLog(runDir, 0).map((line) => JSON.parse(line))
+    expect(after).toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "stop" })
+  })
+
+  test("each enclosing repeat of a three-level nest decides its own round", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro three-level
+repeat max_rounds=1 on_unmet skip
+  repeat max_rounds=1 on_unmet skip
+    repeat max_rounds=1 on_unmet stop
+      step review
+    until review_clean
+  until review_clean
+until review_clean
+step push
+`)
+    child.reply = () => ({ status: "ok", summary: "pending" })
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.instances[stopped.cursor]?.id).toBe("s4@r1.r1.r1")
+    const dispatches = child.dispatches.length
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    expect(child.dispatches[child.dispatches.length - 1].stepId).toBe("s5")
+    expect(child.dispatches).toHaveLength(dispatches + 1)
+    const unmet = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.event === "repeat_unmet")
+    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s3", policy: "stop" })
+    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s2", policy: "skip" })
+    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "skip" })
   })
 })

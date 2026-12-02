@@ -4,10 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { executeCommand, COMMAND_USAGE, type CommandContext } from "../src/command.js"
+import { writeControl } from "../src/control.js"
 import { defaultMacroRoots, shippedMacroRoot, type MacroRoots } from "../src/macros.js"
-import type { MacroService } from "../src/service.js"
+import { startRun } from "../src/run.js"
+import { createService, type MacroService } from "../src/service.js"
+import { readState, type RunState } from "../src/state.js"
+import { tick } from "../src/tick.js"
 import { formatRunList, formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { tempRepo } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const SHIPPED = join(import.meta.dir, "..", "specs")
 
@@ -211,6 +215,34 @@ describe("macro command run verbs", () => {
     const resumed = await run("resume run-abc")
     expect(resumed.calls.resume[0]).toMatchObject({ run: "run-abc" })
     expect(resumed.response.text).toBe("resumed run-abc")
+  })
+
+  test("resume a stopped run reports resumed and leaves it running", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock(1_700_000_000_000)
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, "macro stopme\nstep implement tasks/alpha.md\n")
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "sess-1",
+      deps,
+    })
+    child.reply = () => null
+    await tick(started.runDir, deps)
+    writeControl(started.runDir, "stop", clock.now())
+    await tick(started.runDir, deps)
+    expect((readState(started.runDir) as RunState).run.status).toBe("stopped")
+
+    const f = fixture()
+    const service = createService(deps, repo)
+    const response = await executeCommand(
+      context(`resume ${started.runId}`, service, { repo, roots: f.roots }),
+    )
+    expect(response.text).toBe(`resumed ${started.runId}`)
+    expect((readState(started.runDir) as RunState).run.status).toBe("running")
   })
 
   test("answer parses flags out first and keeps the rest of the line as text", async () => {
