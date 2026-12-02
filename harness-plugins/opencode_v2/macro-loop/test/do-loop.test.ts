@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { writeControl } from "../src/control.js"
 import { expand } from "../src/expander.js"
 import { writeAnswer } from "../src/inbox.js"
 import { MacroParseError, parse } from "../src/language/parser.js"
@@ -370,6 +371,96 @@ until no_work_left
     expect(state.run.status).toBe("paused")
     expect(state.run.stopReason).toBe("budget")
     expect(child.dispatches).toHaveLength(3)
+  })
+})
+
+describe("resume a capped do loop", () => {
+  test("each resume grants one more round at the cap, then re-evaluates the cap", async () => {
+    const repo = tempRepo({
+      "a.md": task("a"),
+      "b.md": task("b"),
+      "c.md": task("c"),
+      "d.md": task("d"),
+    })
+    const { runDir, deps, child, clock } = await boot(
+      `macro capped
+do tasks(status=open) as task max_rounds=1 on_unmet stop
+  step implement $task
+until no_work_left
+`,
+      repo,
+    )
+
+    let state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(child.dispatches).toHaveLength(1)
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Work item: b")
+
+    // The grant is one round: the cap re-evaluates after it and stops again.
+    state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(child.dispatches).toHaveLength(2)
+
+    // A second resume grants the next round on the same rule: the third item
+    // runs and the cap re-evaluates after it.
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(child.dispatches).toHaveLength(3)
+    expect(child.dispatches[2].text).toContain("Work item: c")
+
+    state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(child.dispatches).toHaveLength(3)
+
+    // A third resume grants one round more, still one round per resume.
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(child.dispatches).toHaveLength(4)
+    expect(child.dispatches[3].text).toContain("Work item: d")
+  })
+
+  test("a budget pause at the cap grants the extra round on resume", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b"), "c.md": task("c") })
+    const { runDir, deps, child, clock } = await boot(
+      `macro capped-budget
+budget iterations=1
+do tasks(status=open) as task max_rounds=1 on_unmet stop
+  step implement $task
+until no_work_left
+`,
+      repo,
+    )
+
+    // The budget spends itself on the first item, so the pause lands on the
+    // placeholder while the loop already sits at its cap.
+    let state = await settle(runDir, deps)
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(child.dispatches).toHaveLength(1)
+    expect(state.doLoops?.s1.iterations).toBe(1)
+
+    // The paused resume path grants the same one round a stopped resume does.
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Work item: b")
   })
 })
 

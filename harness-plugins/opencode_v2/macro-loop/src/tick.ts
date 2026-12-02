@@ -135,8 +135,44 @@ async function applyControl(
     delete state.run.stopReason
     state.run.status = "running"
     appendLog(runDir, { event: "resume", at: new Date(now).toISOString() })
+    // A `do` loop already at its `max_rounds` gets one more round on either
+    // resume path, so a budget pause at the cap still dispatches the next item.
+    const current = state.instances[state.cursor]
+    if (current) grantDoResumeRound(state, runDir, current)
     if (wasStopped) await resumeStopped(state, runDir, now, deps)
   }
+}
+
+/**
+ * Grant a `do` placeholder one more round on an explicit resume when its loop
+ * already sits at `max_rounds` with unhandled work left. The allowance rises by
+ * one per resume, so each resume buys exactly one round: after the grant the
+ * loop's iteration count is below `max_rounds + allowance`, which makes the
+ * second call of the same resume a no-op, and `runDo` re-evaluates the cap
+ * after the granted round and stops again until the next resume arrives.
+ */
+function grantDoResumeRound(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+): boolean {
+  const frame = instance.do
+  if (!frame || frame.maxRounds === undefined) return false
+  const loop = state.doLoops?.[instance.id]
+  if (!loop) return false
+  const allowance = loop.resumeAllowance ?? 0
+  if (loop.iterations < frame.maxRounds + allowance) return false
+  const items = resolveSelector(frame.selector, state.run.repo)
+  const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
+  if (unhandled.length === 0) return false
+  loop.resumeAllowance = allowance + 1
+  appendLog(runDir, {
+    event: "do_resume_round",
+    step: instance.id,
+    iterations: loop.iterations,
+    remaining: unhandled.length,
+  })
+  return true
 }
 
 /**
@@ -167,6 +203,11 @@ async function resumeStopped(
     record.status = "pending"
     return
   }
+  // A `do` placeholder that stopped at its cap leaves its record pending, so it
+  // is neither re-dispatchable above nor terminal below. Grant it one more
+  // round against the remaining work instead of letting the resumed tick walk
+  // straight back into `finishDoUnmet`.
+  if (record.status === "pending" && grantDoResumeRound(state, runDir, instance)) return
   if (record.status !== "done" && record.status !== "skipped") return
 
   const frames = framesOf(instance)
@@ -747,7 +788,8 @@ async function runDo(
     return "done"
   }
 
-  if (frame.maxRounds !== undefined && loop.iterations >= frame.maxRounds) {
+  const allowance = loop.resumeAllowance ?? 0
+  if (frame.maxRounds !== undefined && loop.iterations >= frame.maxRounds + allowance) {
     return finishDoUnmet(state, runDir, instance, record, frame, placeholderIndex, now, deps)
   }
 
