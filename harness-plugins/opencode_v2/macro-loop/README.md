@@ -175,6 +175,15 @@ censored `lostDurations` of every bound overrun beside the percentiles, so a
 `bound=` comes from measured runs rather than a hand sample. The runtime writes
 `.macro-loop/.gitignore` holding `*`, so run state never enters a commit.
 
+Token totals are measured, not guessed: the runtime reads each child session's
+cumulative usage and counts it, and falls back to the child's self-reported
+`tokens` only when the session's usage is unreadable. Every `return`,
+`lost_child`, `stop`, and `dispatch_failed` log line names the source
+(`measured`, `self_report`, or `unreadable`) beside the number, so a reader can
+tell a measurement from a report. A run keeps a monotonic `spentTokens` total
+that no resume resets, beside the budget's `tokens` window, which a budget-stop
+resume clears.
+
 ## Specs
 
 The `specs/` directory ships one loop of each kind:

@@ -2,8 +2,10 @@
 description: "Replace the child's self-reported token count with the session's real usage so a run's token total, and any token budget, reflect what was actually spent."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-03T06:04:30Z
-status: ready
+updated: 2026-12-03T08:04:16Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: true
 reported-by: Andreas Hoffmann
 ---
 
@@ -43,7 +45,7 @@ The resume path also resets `state.consumed` to empty counters, so the run's tok
 4. **Validate.** Accept a value only when it is a finite non-negative number; otherwise treat it as unreadable and fall back. Never let a non-numeric value reach `countTokens`.
 5. **Keep a monotonic total beside the budget window.** Add a run-level `spentTokens` that accumulates every attempt and never resets. `state.consumed.tokens` stays the budget window that `applyControl` clears inline on a budget-stop resume; name that inline reset rather than `rearmBudget`, which no production path calls. Delete `rearmBudget` from `src/budget.ts` and its "re-arm resets counters, re-bases the origin, and clears the stop reason" test in `test/error-policy.test.ts`, so `applyControl`'s inline clear is the tree's only re-arm rule.
 
-**Out of scope:** per-step token display in `macro stats`. That report is built by [the duration task](archive/macro-loop_step-duration-logging.md), which this task feeds; adding a token column there is that task's follow-up once real numbers exist.
+**Out of scope:** per-step token display in `macro stats`. That report is built by [the duration task](macro-loop_step-duration-logging.md), which this task feeds; adding a token column there is that task's follow-up once real numbers exist.
 
 ## Acceptance
 

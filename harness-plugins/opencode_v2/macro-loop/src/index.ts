@@ -10,7 +10,7 @@ import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { executeCommand } from "./command.js"
-import type { RuntimeDeps } from "./deps.js"
+import { usageTokens, type RuntimeDeps } from "./deps.js"
 import { defaultMacroRoots } from "./macros.js"
 import { macroTools } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
@@ -102,6 +102,17 @@ export default Plugin.define({
         },
         interrupt: async ({ sessionID }) => {
           await ctx.session.interrupt({ sessionID })
+        },
+        // `session.get` returns the session's cumulative `TokenUsageInfo`, the
+        // per-session usage read this package was missing. `usageTokens` turns
+        // its categories into the one token quantity every site counts.
+        usage: async ({ sessionID }) => {
+          try {
+            const session = await ctx.session.get({ sessionID })
+            return { tokens: usageTokens(session.tokens) }
+          } catch {
+            return null
+          }
         },
       },
       runRoot: (directory) => runRootOf(directory),
