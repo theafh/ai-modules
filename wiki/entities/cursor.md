@@ -1,7 +1,7 @@
 ---
 title: Cursor
 created: 2026-08-08
-updated: 2026-11-21
+updated: 2026-12-03
 type: entity
 tags: [cursor, agent, skill, frontmatter, discovery, verification-gap]
 sources:
@@ -14,9 +14,10 @@ sources:
   - raw/notes/cursor-keychain-login-probes-2026-10-26.md
   - raw/notes/cursor-helper-transcript-probes-2026-10-09.md
   - raw/notes/cursor-print-mode-shell-probes-2026-10-09.md
+  - raw/notes/cursor-print-mode-trust-probes-2026-12-03.md
   - raw/notes/auto-check-open-weight-run-observations-2026-10-27.md
 confidence: high
-checked: 2026-10-27
+checked: 2026-12-03
 ---
 
 # Cursor
@@ -294,10 +295,24 @@ records which entries and modes confine a worker. The deny entries `Task(*)` and
 file. A second turn resumes with `--resume <session_id>`, taking the
 `session_id` from the first turn's stream, so no `create-chat` call is needed.
 
-Without `--trust`, a print-mode run exits 1 before any record and prints
+Without `--trust`, build 2026.10.01 exited 1 before any record and printed
 `Workspace Trust Required`; with `--trust` and without `--force`, the init
 record reports `permissionMode` as `default` (observation, 4 October 2026,
 agent CLI 2026.10.01).
+
+That hard block did not reproduce on build `2026.11.22-e9042b2` on 3 December
+2026. A print-mode run without `--trust` reached the model in a fresh temporary
+directory, in a fresh `git init` repository, and in the repository itself,
+while `agent status` reported an authenticated account
+([trust probes](../raw/notes/cursor-print-mode-trust-probes-2026-12-03.md)).
+The prompt can still appear: the first invocation of that session, in the
+repository, printed `Workspace Trust Required` and stopped, and later runs in
+the same repository did not. What holds across both builds is the flag's
+meaning, "Trust the current workspace without prompting", so a headless caller
+that cannot answer a prompt pins `--trust` to stay independent of the trust
+state a machine happens to carry. An authentication failure is a separate
+cause with its own message: a pre-login print-mode call failed with
+`Authentication required`, not a trust message.
 
 In the stream-json output, the `system`/`init` event carries `model`,
 `permissionMode`, and `session_id` but no tool list. `assistant` events carry

@@ -1,10 +1,10 @@
 ---
 title: Verification surfaces for a shipped skill
 created: 2026-08-10
-updated: 2026-11-26
+updated: 2026-12-03
 type: concept
 tags: [skill, repo-structure, authoring, claude, cursor, verification-gap]
-sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md]
+sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md]
 confidence: medium
 ---
 
@@ -142,6 +142,19 @@ on both Claude and Cursor. The remaining Claude-only surfaces (output-style
 deploy tests, `natural_language`) default to Claude instead and stop with an
 error on an explicit `--vendor cursor` until a Cursor equivalent exists, so
 they run on Claude wherever a change needs them.
+
+The Cursor worker command carries `--trust` in print mode beside `--force` and
+`--sandbox disabled` (`tests/lib/vendor.py`). A headless run cannot answer the
+workspace-trust prompt, and whether that prompt appears has changed between
+builds: build `2026.10.01` refused a print-mode run without the flag, while
+build `2026.11.22-e9042b2` completed runs in never-used plain and git
+workspaces without it and still printed the prompt once on a session's first
+invocation ([trust probes](../raw/notes/cursor-print-mode-trust-probes-2026-12-03.md)).
+Pinning the flag keeps a harness verdict independent of the trust state a
+machine happens to carry, and it grants nothing beyond the `--force` and
+disabled sandbox the same command already passes. A trust failure is not an
+authentication failure: the two print different messages, and a pre-login run
+reports `Authentication required` rather than a trust prompt.
 
 ### A worker inherits the host's instructions unless it is isolated
 

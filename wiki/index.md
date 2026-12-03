@@ -9,7 +9,7 @@
 <!-- Alphabetical within section -->
 
 - [Anthropic Claude Code](entities/anthropic-claude-code.md): configuration roots and settings precedence for Claude Code, the standing-instruction pair and its ancestor walk, agent frontmatter tolerance, the file-read guard, hooks, safe mode, and retired surfaces.
-- [Cursor](entities/cursor.md): rules and agent surfaces for Cursor, deployed skills shadowing staged copies, Task helper delegation and its return and transcript channels, the goal tools, and the print-mode CLI's shell and stream events.
+- [Cursor](entities/cursor.md): rules and agent surfaces for Cursor, deployed skills shadowing staged copies, Task helper delegation and its return and transcript channels, the goal tools, the print-mode CLI's shell and stream events, and its workspace-trust prompt across builds.
 - [GitHub Copilot in VS Code](entities/github-copilot-vs-code.md): one user root shared with the CLI, instruction roots, the preview hook contract, deep adoption of the Claude tree, custom agents with effort only as a global setting, and preview plugins.
 - [Google Antigravity](entities/google-antigravity.md): the `.agents/` workspace tree, skills and subagents, the hook contract and its SDK second surface, rules and workflows, and the open verification gaps.
 - [OpenAI Codex](entities/openai-codex.md): config layers and project trust, the off-PATH CLI binary, TOML agent roles, sub-agent and goal tools, codex exec, the single instructions slot, and hook trust.
@@ -39,7 +39,7 @@
 - [Skill load paths](concepts/skill-load-paths.md): what makes a skill load and route on Claude Code and Codex, read out of installed builds and confirmed for a Codex project skill by a live probe, and which repository rules are convention rather than harness constraint.
 - [Task lifecycle and status rules](concepts/task-lifecycle-and-status-rules.md): the task_* family's lifecycle: who writes each status, when ready returns to checked, task_implement's admission and done-gate, re-audit re-open, follow-up limits, and archive rules.
 - [The deployment model](concepts/deployment-model.md): the discovery roots, per-tool configuration, generated variants, scope precedence, the log-driven update replay, scope-limited uninstall, the prior-value restore on uninstall, and the entry-grain hook merge beside it.
-- [Verification surfaces for a shipped skill](concepts/verification-surfaces.md): how a shipped skill is verified: script tests as the default, opt-in behavioral evals, committed but undeployed harnesses, pinned model and effort, isolated workers, trigger coverage, grader design, and prompt independence.
+- [Verification surfaces for a shipped skill](concepts/verification-surfaces.md): how a shipped skill is verified: script tests as the default, opt-in behavioral evals, committed but undeployed harnesses, pinned model and effort, the Cursor worker's pinned `--trust`, isolated workers, trigger coverage, grader design, and prompt independence.
 
 ## Comparisons
 
