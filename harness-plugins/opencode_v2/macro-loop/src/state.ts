@@ -192,6 +192,11 @@ export interface RunState {
   countedSessions?: string[]
   /** The live work set of every `do` loop, keyed by its placeholder id. */
   doLoops?: Record<string, DoLoopRecord>
+  /**
+   * The task a `pick` step chose for the next `do picked()` iteration. `null`
+   * means the pick found no eligible task; absent means no pick has run yet.
+   */
+  picked?: WorkItem | null
 }
 
 /** The parsed spec stored beside the state. */

@@ -21,7 +21,7 @@ import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { RuntimeDeps } from "./deps.js"
 import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
-import { resolveSelector, type WorkItem } from "./language/selector.js"
+import { resolveSelector, taskItemAt, type WorkItem } from "./language/selector.js"
 import {
   makeQuestionRecord,
   readQuestion,
@@ -57,6 +57,8 @@ interface MailboxReturn {
   readonly summary: string
   readonly artifacts?: readonly string[]
   readonly question?: QuestionPayload
+  /** A `pick` step's chosen repo-relative task path, or null for no work. */
+  readonly selected?: unknown
   /** Untrusted: a child may write a string, so every reader validates it. */
   readonly tokens?: unknown
 }
@@ -73,6 +75,28 @@ interface TokenReading {
 
 function instanceMap(state: RunState): Map<string, StepInstance> {
   return new Map(state.instances.map((instance) => [instance.id, instance]))
+}
+
+/**
+ * The work items a `do` iteration may select. A `picked()` loop reads the task
+ * the latest `pick` step chose from run state; every other selector resolves
+ * against the repository.
+ */
+function doItems(state: RunState, frame: DoFrame): WorkItem[] {
+  if (frame.selector.kind === "picked") {
+    const item = state.picked
+    if (!item) return []
+    const status = frame.selector.args.status
+    if (status !== undefined) {
+      const allowed = status
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0)
+      if (!allowed.includes(item.meta?.status ?? "")) return []
+    }
+    return [item]
+  }
+  return resolveSelector(frame.selector, state.run.repo)
 }
 
 /** A self-reported count, accepted only when it is a finite non-negative number. */
@@ -234,7 +258,7 @@ function grantDoResumeRound(
   if (!loop) return false
   const allowance = loop.resumeAllowance ?? 0
   if (loop.iterations < frame.maxRounds + allowance) return false
-  const items = resolveSelector(frame.selector, state.run.repo)
+  const items = doItems(state, frame)
   const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
   if (unhandled.length === 0) return false
   loop.resumeAllowance = allowance + 1
@@ -379,6 +403,27 @@ async function reconcile(
       const source: TokenReading["source"] = measured !== null ? "measured" : "self_report"
       record.tokens = tokens
       if (returned.question) record.question = returned.question
+      if (instance?.verb === "pick" && returned.status === "ok") {
+        const selected = returned.selected
+        if (selected === null) {
+          state.picked = null
+        } else if (typeof selected === "string") {
+          const item = taskItemAt(state.run.repo, selected)
+          const handled = Object.values(state.doLoops ?? {}).flatMap((loop) => loop.handled)
+          if (item === null) {
+            record.returnStatus = "failed"
+            record.summary = `pick returned an unknown task path: ${selected}`
+          } else if (handled.includes(item.path ?? item.id)) {
+            record.returnStatus = "failed"
+            record.summary = `pick returned an already handled task: ${selected}`
+          } else {
+            state.picked = item
+          }
+        } else {
+          record.returnStatus = "failed"
+          record.summary = "pick returned no selected task path"
+        }
+      }
       countAttempt(state, record.sessionID, tokens)
       // The duration is measured at the tick that reads the mailbox, not when the
       // child wrote it, so it overstates the child's own wall time by up to one
@@ -391,7 +436,10 @@ async function reconcile(
           step: record.id,
           verb: instance?.verb,
           attempt: record.attempts,
-          status: returned.status,
+          status: record.returnStatus,
+          ...(instance?.verb === "pick"
+            ? { selected: typeof returned.selected === "string" ? returned.selected : null }
+            : {}),
           tokens,
           tokenSource: source,
           durationMs: now - (record.dispatchedAt ?? now),
@@ -965,7 +1013,7 @@ async function runDo(
   }
   state.doLoops[instance.id] = loop
 
-  const items = resolveSelector(frame.selector, state.run.repo)
+  const items = doItems(state, frame)
   const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
 
   // `no_work_left` is top-tested only: an empty set stops the loop before a
