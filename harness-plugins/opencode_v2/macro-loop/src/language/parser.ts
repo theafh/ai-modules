@@ -453,6 +453,9 @@ function parseSource(source: string): RawParse {
           break
         }
         checkSelector(state, lineNo, selector)
+        if (selector.kind === "picked") {
+          error(state, lineNo, "picked is only legal on a do loop")
+        }
         const asIndex = tokens.indexOf("as", 2)
         const varName = asIndex > 0 && tokens[asIndex + 1] !== undefined ? tokens[asIndex + 1] : "task"
         if (state.params.some((param) => param.name === varName)) {

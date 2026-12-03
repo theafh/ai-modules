@@ -161,6 +161,32 @@ list such as `status=open` behaves exactly like a single status.
 `tasks(...)` and `files(...)` sort their work items by ascending repo-relative
 path; `git(ahead_of=...)` follows `git rev-list` order.
 
+### Picked loops
+
+A `pick` step runs `task_select` and writes the chosen task's repo-relative path
+into the mailbox return's `selected` field, or `null` when no eligible task
+remains. A `do picked() as task` loop resolves that field instead of a selector,
+so the agent's ranking decides the next task rather than the selector's path
+order. `picked(status=ready)` additionally refuses a picked task whose
+frontmatter status is not in the comma list, so a pick cannot slip a checked or
+open task past the loop's status boundary.
+
+Place the `pick` step first in the `do` body and seed the first iteration with a
+`pick` step before the loop:
+
+```text
+step pick
+do picked() as task
+  step pick
+  step implement $task
+until no_work_left
+```
+
+The body pick chooses the task for the *next* iteration before the current task
+runs, so a task step that skips still advances to the task the pick already
+chose. A pick that returns an unknown path fails the step; a pick that returns
+`null` ends the loop.
+
 ## Run directory
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds
