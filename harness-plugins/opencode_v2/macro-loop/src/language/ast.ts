@@ -74,8 +74,15 @@ export const TOP_PREDICATES = ["no_work_left"] as const
 
 export const PREDICATES = [...RETURN_PREDICATES, ...TOP_PREDICATES] as const
 
-/** The error/unmet policies a step or repeat may carry. */
+/** The `on_error` policies a step may carry. */
 export const POLICIES = ["stop", "skip", "escalate"] as const
+
+/**
+ * The `on_unmet` policies a loop may carry. `abandon` is loop-only: it leaves
+ * the current work item the way a step-level `skip` does, where `skip` on a
+ * loop only exits the loop and lets the rest of the item's steps run.
+ */
+export const LOOP_POLICIES = ["stop", "skip", "escalate", "abandon"] as const
 
 export interface StepNode {
   readonly kind: "step"
@@ -226,6 +233,11 @@ export function formatDuration(ms: number): string {
 export function isPolicy(value: string): boolean {
   if (POLICIES.includes(value as (typeof POLICIES)[number])) return true
   return /^retry\(\d+\)( (stop|skip|escalate))?$/.test(value)
+}
+
+/** Whether an `on_unmet` policy token is legal on a loop header. */
+export function isLoopPolicy(value: string): boolean {
+  return LOOP_POLICIES.includes(value as (typeof LOOP_POLICIES)[number])
 }
 
 /** Whether a predicate token is legal. */

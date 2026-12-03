@@ -13,6 +13,7 @@ import {
   DEFAULT_BUDGET,
   VERBS,
   VERB_SKILL,
+  isLoopPolicy,
   isPolicy,
   isPredicate,
   isReturnPredicate,
@@ -373,10 +374,14 @@ function parseLoopOptions(
     }
     if (token === "on_unmet") {
       const policy = tokens[i + 1]
-      if (policy === undefined || !isPolicy(policy)) {
-        error(state, line, `unknown on_unmet policy '${policy ?? ""}'`)
-      } else if (policy.startsWith("retry(")) {
-        error(state, line, `on_unmet does not support '${policy}'; use stop, skip, or escalate`)
+      if (policy === undefined || !isLoopPolicy(policy)) {
+        if (policy !== undefined && isPolicy(policy)) {
+          error(state, line, `on_unmet does not support '${policy}'; use stop, skip, escalate, or abandon`)
+        } else {
+          error(state, line, `unknown on_unmet policy '${policy ?? ""}'`)
+        }
+      } else if (policy === "abandon" && label === "do") {
+        error(state, line, "on_unmet abandon is only legal on a repeat")
       } else {
         on_unmet = policy
       }

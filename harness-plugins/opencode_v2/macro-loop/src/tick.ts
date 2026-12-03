@@ -235,6 +235,24 @@ async function resumeStopped(
         end = frame.repeatEndIndex
         continue
       }
+      if (repeat.onUnmet === "abandon") {
+        // Mirror `finishRound`: the work item is left behind, so no enclosing
+        // frame whose round ends inside it gets to decide its own round. A `do`
+        // body's item is its iteration, so the skip's back-edge applies there.
+        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" })
+        state.consumed = countVerified(state.consumed)
+        if (instance.doIteration && i >= bodyFrameDepth(state, instance)) {
+          abandonDoIteration(state, runDir, instance.doIteration)
+          const placeholder = doPlaceholderIndex(state, instance.doIteration.placeholderId)
+          if (placeholder >= 0) {
+            state.cursor = placeholder
+            return
+          }
+        }
+        const next = afterWorkItem(state, instance)
+        state.cursor = next >= 0 ? next : frame.repeatEndIndex + 1
+        return
+      }
       if (repeat.onUnmet === "escalate") {
         await park(
           state,
@@ -1003,7 +1021,22 @@ function framesOf(instance: StepInstance): readonly EnclosingRepeat[] {
   ]
 }
 
-/** Apply one repeat round's exit rule once its last instance is done. */
+/**
+ * The number of frames a `do` iteration inherits from its placeholder. Every
+ * frame at or past that index was introduced inside the iteration's body, so
+ * only those belong to the iteration the placeholder owns.
+ */
+function bodyFrameDepth(state: RunState, instance: StepInstance): number {
+  if (!instance.doIteration) return 0
+  const placeholder = state.instances[doPlaceholderIndex(state, instance.doIteration.placeholderId)]
+  return placeholder ? framesOf(placeholder).length : 0
+}
+
+/**
+ * Apply one repeat round's exit rule once its last instance is done.
+ * `abandoned` reports that the round left the work item behind, so no enclosing
+ * frame whose round ends inside that item gets to decide its own round.
+ */
 async function finishRound(
   state: RunState,
   runDir: string,
@@ -1012,18 +1045,40 @@ async function finishRound(
   now: number,
   deps: RuntimeDeps,
   frame: EnclosingRepeat,
-): Promise<boolean> {
+  frameIndex: number,
+): Promise<"continued" | "ended" | "abandoned"> {
   const repeat = frame.repeat
-  if (doneIndex !== frame.roundEndIndex) return false
+  if (doneIndex !== frame.roundEndIndex) return "continued"
   if (evaluatePredicate(state, repeat, frame.roundStartIndex, frame.roundEndIndex)) {
     state.cursor = frame.repeatEndIndex + 1
-    return true
+    return "ended"
   }
   if (repeat.round >= repeat.maxRounds) {
     if (repeat.onUnmet === "skip") {
       appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
       state.cursor = frame.repeatEndIndex + 1
-      return true
+      return "ended"
+    }
+    if (repeat.onUnmet === "abandon") {
+      // A loop-level `abandon` leaves the work item the way a step-level `skip`
+      // does, so the rest of that item's steps never run. Inside a `do` body the
+      // item is the iteration, so a repeat the body introduced applies the
+      // skip's own handling: the rest of the iteration is terminal and the
+      // cursor back-edges to the placeholder. A repeat that encloses the loop is
+      // outside that body, so it leaves through its own end instead.
+      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" })
+      state.consumed = countVerified(state.consumed)
+      if (instance.doIteration && frameIndex >= bodyFrameDepth(state, instance)) {
+        abandonDoIteration(state, runDir, instance.doIteration)
+        const placeholder = doPlaceholderIndex(state, instance.doIteration.placeholderId)
+        if (placeholder >= 0) {
+          state.cursor = placeholder
+          return "abandoned"
+        }
+      }
+      const next = afterWorkItem(state, instance)
+      state.cursor = next >= 0 ? next : frame.repeatEndIndex + 1
+      return "abandoned"
     }
     if (repeat.onUnmet === "escalate") {
       const record = state.steps[instance.id]
@@ -1041,15 +1096,15 @@ async function finishRound(
         // return can never satisfy the predicate.
         record.nextCursor = frame.repeatEndIndex + 1
       }
-      return true
+      return "ended"
     }
     state.run.status = "stopped"
     state.run.stopReason = "on_unmet"
     appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
-    return true
+    return "ended"
   }
   state.cursor = doneIndex + 1
-  return false
+  return "continued"
 }
 
 /** Write the terminal outcome and one per-item record. */
@@ -1090,12 +1145,24 @@ async function advance(
     // body introduced (a nested repeat) still evaluate here.
     const placeholder =
       marker !== undefined ? state.instances[doPlaceholderIndex(state, marker.placeholderId)] : undefined
+    // The frames a `do` placeholder already carries are the ones enclosing the
+    // loop; every later frame was introduced inside the iteration's body.
+    const placeholderDepth = marker !== undefined && placeholder !== undefined ? framesOf(placeholder).length : 0
     const deferred =
       marker !== undefined && placeholder !== undefined && state.steps[marker.placeholderId]?.status === "pending"
-        ? framesOf(placeholder).length
+        ? placeholderDepth
         : 0
+    // A finished `do` loop already resolved the repeat frames its body
+    // introduced while the iteration ran, so walking its spliced instances
+    // afterwards must not re-apply those `on_unmet`. The frames enclosing the
+    // placeholder still decide their own round.
+    const bodyResolved =
+      marker !== undefined &&
+      placeholder !== undefined &&
+      state.steps[marker.placeholderId]?.status === "done"
     for (let i = frames.length - 1; i >= 0; i--) {
       if (i < deferred) continue
+      if (bodyResolved && i >= placeholderDepth) continue
       const frame = frames[i]
       const endsHere = frame.roundEndIndex === doneIndex
       // An inner repeat that exited early skipped the rest of its rounds, so an
@@ -1103,9 +1170,12 @@ async function advance(
       const endsAtExit = exitedEnd !== null && frame.roundEndIndex === exitedEnd
       if (!endsHere && !endsAtExit) continue
       handled = true
-      const ended = await finishRound(state, runDir, instance, frame.roundEndIndex, now, deps, frame)
+      const outcome = await finishRound(state, runDir, instance, frame.roundEndIndex, now, deps, frame, i)
       if (state.run.status !== "running") return
-      if (ended) exitedEnd = frame.repeatEndIndex
+      // The work item is gone, so its enclosing rounds are not complete and no
+      // outer frame decides a round against a body that never finished.
+      if (outcome === "abandoned") return
+      if (outcome === "ended") exitedEnd = frame.repeatEndIndex
     }
     if (!handled) state.cursor = doneIndex + 1
     // A completed `do` iteration back-edges to its placeholder, which resolves

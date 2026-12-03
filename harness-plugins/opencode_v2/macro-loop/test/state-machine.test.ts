@@ -373,6 +373,62 @@ until audit_stamped
     expect(state.run.stopReason).toBe("on_unmet")
   })
 
+  test("a loop-level abandon leaves the work item and never runs its later steps", async () => {
+    const repo = tempRepo({
+      "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b_task.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child } = await boot(`macro backlog
+foreach files(glob=tasks/*.md) as task
+  repeat max_rounds=2 on_unmet abandon
+    step audit
+  until audit_stamped
+  step finish
+  step push
+end
+`, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "pending review" }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 12; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    // Each item runs its two audit rounds, then leaves without finish or push.
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual([
+      "s3@t1.r1",
+      "s3@t1.r2",
+      "s3@t2.r1",
+      "s3@t2.r2",
+    ])
+    expect(child.dispatches.every((dispatch) => dispatch.text.includes("Verb: audit"))).toBe(true)
+  })
+
+  test("a repeat outside any work item falls back to exiting the loop on abandon", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=2 on_unmet abandon
+  step audit
+until audit_stamped
+step push
+`)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "pending review" }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 8; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s2@r2", "s3"])
+  })
+
   test("a skipped final round evaluates on_unmet and stops before the step after the repeat", async () => {
     const { runDir, deps, child } = await boot(`macro loop
 repeat max_rounds=2 on_unmet stop

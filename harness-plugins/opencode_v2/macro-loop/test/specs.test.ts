@@ -81,7 +81,7 @@ describe("canonical specs", () => {
     expect(implementRepeat.kind).toBe("repeat")
     if (implementRepeat.kind !== "repeat") return
     expect(implementRepeat.until).toBe("audit_stamped")
-    expect(implementRepeat.on_unmet).toBe("skip")
+    expect(implementRepeat.on_unmet).toBe("abandon")
     expect(implementRepeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
       "implement",
       "commit",
@@ -120,7 +120,7 @@ describe("canonical specs", () => {
       .join("\n")
     expect(header).toContain("fail-fast")
     expect(header).toMatch(/task_auto_check on_error retry\(2\) skip\s*->\s*retry\(2\)/)
-    expect(header).toMatch(/on_unmet skip\s*->\s*on_unmet stop/)
+    expect(header).toMatch(/on_unmet abandon\s*->\s*on_unmet stop/)
     expect(header).toMatch(/step implement on_error skip\s*->\s*retry\(2\)/)
     expect(header).toMatch(/step audit on_error skip\s*->\s*retry\(2\)/)
   })

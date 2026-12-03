@@ -222,6 +222,26 @@ describe("validation", () => {
     expect(validate(STACKED)).toEqual([])
   })
 
+  test("accepts on_unmet abandon on a repeat and rejects it on a do", () => {
+    const parsed = parse(`macro ok
+repeat max_rounds=2 on_unmet abandon
+  step audit
+until audit_stamped
+`)
+    const node = parsed.ast.body[0]
+    if (node.kind !== "repeat") throw new Error("expected repeat")
+    expect(node.on_unmet).toBe("abandon")
+
+    const errors = expectParseError(`macro bad
+do tasks(status=open) as task max_rounds=2 on_unmet abandon
+  step audit
+end
+`)
+    expect(errors[0].line).toBe(2)
+    expect(errors[0].message).toContain("abandon")
+    expect(errors[0].message).toContain("repeat")
+  })
+
   test("finding 5: rejects retry(n) for on_unmet with a line-numbered error naming the option", () => {
     const source = `macro bad
 repeat max_rounds=2 on_unmet retry(2)

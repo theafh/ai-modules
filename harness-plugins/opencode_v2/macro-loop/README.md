@@ -171,7 +171,7 @@ The `specs/` directory ships one loop of each kind:
 
 | Kind | Spec | Shape |
 | --- | --- | --- |
-| Backlog preset | `stacked-task-loop.macro` | Select, auto-check, implement/commit/audit repeat, finish, then a review/commit repeat until clean and a push. Skips a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
+| Backlog preset | `stacked-task-loop.macro` | Select, auto-check, implement/commit/audit repeat, finish, then a review/commit repeat until clean and a push. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
 | Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, then implement/audit until audited and finish. It ends after `finish` with no commit, review, or push, and a copy run without `--param task_file=<name>` selects nothing. |
 | Standalone review loop | `git-review-loop.macro` | No task: review, commit, push, repeat until clean. |
 
