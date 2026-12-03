@@ -197,6 +197,45 @@ until audit_stamped
     expect(child.dispatches).toHaveLength(dispatches)
   })
 
+  test("a resumed enclosing abandoning repeat leaves through its own end", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child, clock } = await boot(`macro nested
+repeat max_rounds=1 on_unmet abandon
+  do tasks(status=open) as task max_rounds=10
+    repeat max_rounds=1 on_unmet stop
+      step audit
+    until audit_stamped
+  until no_work_left
+until audit_stamped
+step push
+`, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "gaps remain" }
+      return { status: "ok", summary: "ok" }
+    }
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.run.stopReason).toBe("on_unmet")
+
+    writeControl(runDir, "resume", clock.now())
+    for (let i = 0; i < 12; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done") break
+      clock.advance(60_000)
+      await tick(runDir, deps)
+    }
+
+    const state = readState(runDir) as RunState
+    const verbs = child.dispatches.map((dispatch) => /Verb: (\w+)/.exec(dispatch.text)?.[1] ?? "?")
+    expect(state.run.status).toBe("done")
+    // The enclosing repeat leaves the loop instead of re-auditing item b.
+    expect(verbs.filter((verb) => verb === "audit")).toHaveLength(1)
+    expect(verbs).toContain("push")
+  })
+
   test("a service resumes a stopped run and still refuses an awaiting_operator run", async () => {
     const { runDir, deps, child, clock, repo, runId } = await boot(
       `macro stopme

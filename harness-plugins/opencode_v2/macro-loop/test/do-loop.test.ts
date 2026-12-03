@@ -262,6 +262,102 @@ until no_work_left
     expect(state.run.stopReason).toBe("on_unmet")
   })
 
+  test("an unmet repeat inside a do body abandons the iteration like a step-level skip", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro live
+do tasks(status=open) as task max_rounds=10
+  repeat max_rounds=2 on_unmet abandon
+    step audit
+  until audit_stamped
+  step finish
+until no_work_left
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "gaps remain" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await settle(runDir, deps, 200)
+    const verbs = child.dispatches.map((dispatch) => /Verb: (\w+)/.exec(dispatch.text)?.[1] ?? "?")
+    // Two audit rounds per item, and neither iteration reaches finish.
+    expect(verbs).toEqual(["audit", "audit", "audit", "audit"])
+    expect(state.run.status).toBe("done")
+  })
+
+  test("a repeat that encloses a do still decides its own round exit", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro nested
+repeat max_rounds=3 on_unmet stop
+  do tasks(status=open) as task max_rounds=10
+    step audit
+  until no_work_left
+until audit_stamped
+step push
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "audited, all good" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await settle(runDir, deps, 200)
+    const verbs = child.dispatches.map((dispatch) => /Verb: (\w+)/.exec(dispatch.text)?.[1] ?? "?")
+    expect(verbs).toEqual(["audit", "audit", "push"])
+    expect(state.run.status).toBe("done")
+  })
+
+  test("an unmet repeat that encloses a do applies its on_unmet stop", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro nested
+repeat max_rounds=3 on_unmet stop
+  do tasks(status=open) as task max_rounds=10
+    step audit
+  until no_work_left
+until audit_stamped
+step push
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "gaps remain" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await settle(runDir, deps, 400)
+    const verbs = child.dispatches.map((dispatch) => /Verb: (\w+)/.exec(dispatch.text)?.[1] ?? "?")
+    expect(verbs).not.toContain("push")
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+  })
+
+  test("an abandoning repeat that encloses a do exits its own end instead of livelocking", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro nested
+repeat max_rounds=3 on_unmet abandon
+  do tasks(status=open) as task max_rounds=10
+    step audit
+  until no_work_left
+until audit_stamped
+step push
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "gaps remain" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await settle(runDir, deps, 200)
+    const verbs = child.dispatches.map((dispatch) => /Verb: (\w+)/.exec(dispatch.text)?.[1] ?? "?")
+    // The enclosing repeat has no work item to abandon, so it runs its three
+    // rounds and leaves the loop; the step after it runs and the run ends.
+    expect(verbs).toEqual(["audit", "audit", "audit", "audit", "audit", "audit", "push"])
+    expect(state.run.status).toBe("done")
+  })
+
   test("an escalated do that closes its repeat round applies that round's exit once answered", async () => {
     const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
     const { runDir, deps, child, clock } = await boot(
