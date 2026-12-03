@@ -81,6 +81,7 @@ describe("snapshot step position", () => {
     const text = formatRunList([snapshotAt(0, 2), snapshotAt(2, 2)])
     const lines = text.split("\n")
     expect(lines[0]).toContain("step 1/2")
+    expect(lines[0]).toContain("implement s1 0s")
     expect(lines[1]).toContain("step 2/2")
     expect(text).not.toContain("cursor")
   })
