@@ -41,6 +41,8 @@ export interface FakeReply {
   status: "ok" | "failed"
   summary: string
   question?: { text: string; options?: string[]; default?: string; context?: string }
+  /** A `pick` step's chosen repo-relative task path, or null for no work. */
+  selected?: unknown
   tokens?: number
 }
 
@@ -121,6 +123,7 @@ export class FakeChild implements ChildSpawner {
       summary: reply.summary,
       artifacts: [],
       ...(reply.question ? { question: reply.question } : {}),
+      ...(reply.selected !== undefined ? { selected: reply.selected } : {}),
       ...(reply.tokens !== undefined ? { tokens: reply.tokens } : {}),
     })
   }

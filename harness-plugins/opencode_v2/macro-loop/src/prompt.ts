@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto"
 import type { ParamValues } from "./language/ast.js"
 import { findPlaceholders, substitute } from "./language/placeholders.js"
-import { mailboxPath, type RunState, type StepInstance } from "./state.js"
+import { mailboxPath, pickedStatusFilter, type RunState, type StepInstance } from "./state.js"
 
 /**
  * Resolve one `$name` against the innermost enclosing foreach frame that binds
@@ -93,6 +93,15 @@ function predicateSummaryHint(
   return null
 }
 
+/** Every task path a `do` loop has already selected in this run. */
+function handledItems(state: RunState): string[] {
+  const keys = new Set<string>()
+  for (const loop of Object.values(state.doLoops ?? {})) {
+    for (const key of loop.handled) keys.add(key)
+  }
+  return [...keys]
+}
+
 /** Render the brief for one step instance. */
 export function renderPrompt(input: {
   instance: StepInstance
@@ -125,6 +134,29 @@ export function renderPrompt(input: {
     if (instance.verb === "select") {
       lines.push(
         "Selection rule: rank the iteration's work item. The selector already decided eligibility, so select the yielded item whatever its status, including implemented and audited; the yielded item then proceeds through the loop's following steps, in the order the macro declares. When the item carries an operator decision that is still unresolved, return status \"failed\" with summary \"needs_operator_decision\" instead of selecting it.",
+      )
+    }
+    if (instance.verb === "pick") {
+      lines.push(
+        "Pick rule: choose exactly one task to run next from the live backlog. Rank eligible tasks with task_select's criteria: impact, implementation complexity, implementation friction, ordering dependencies, and viable bug-fix priority. Choose only a task that can be implemented without an operator decision.",
+      )
+      if (instance.workItem) {
+        lines.push(
+          "The work item above is the task this iteration is processing; choose a different task for the next iteration and never select that task again.",
+        )
+      }
+      const handled = handledItems(state)
+      if (handled.length > 0) {
+        lines.push(`Already handled by this run, never select these: ${handled.join(", ")}`)
+      }
+      const accepted = pickedStatusFilter(state, instance)
+      if (accepted !== null) {
+        lines.push(
+          `Accepted statuses: the picked loop accepts only a task whose frontmatter status is one of ${accepted.join(", ")}; a task outside that list fails this step.`,
+        )
+      }
+      lines.push(
+        'Mailbox field: write the chosen task\'s repo-relative path, ending in .md, into "selected" in the return object, or null when no eligible task remains.',
       )
     }
     if (instance.verb === "commit") {
