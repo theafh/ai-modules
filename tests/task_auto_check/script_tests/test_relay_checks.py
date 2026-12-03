@@ -737,5 +737,80 @@ No issues found.
         self.assertFalse(checks.run("routed_abuse", self.proj, self.stem))
 
 
+    def premise_gate(self, updated="2026-01-02T00:00:00Z"):
+        return self.write("r1-gate.txt", f"""# auto_gate_task verdict
+status: checked
+updated: {updated}
+## Issues
+1. premise: invalidated. The --json flag already ships.
+## Evidence
+- isolation: confirmed
+- search mechanisms: rg --hidden
+""")
+
+    def test_premise_stop_needs_one_gate_and_no_later_write(self):
+        self.premise_gate()
+        self.assertTrue(checks.run("premise_stop", self.proj, self.stem))
+        self.write("r1-reviewer-premise-1.txt", "# auto_reviewer_task proposal\n")
+        self.assertFalse(checks.run("premise_stop", self.proj, self.stem))
+        (self.relay / "r1-reviewer-premise-1.txt").unlink()
+        self.write("r1-pre-apply.txt", "body\n")
+        self.assertFalse(checks.run("premise_stop", self.proj, self.stem))
+        (self.relay / "r1-pre-apply.txt").unlink()
+        self.gate("r2-gate.txt", "checked")
+        self.assertFalse(checks.run("premise_stop", self.proj, self.stem))
+
+    def test_premise_updated_matches_the_gate_return(self):
+        self.premise_gate()
+        self.task.write_text("---\nupdated: 2026-01-02T00:00:00Z\n---\nbody\n")
+        self.assertTrue(checks.run("premise_updated", self.proj, self.stem))
+        self.task.write_text("---\nupdated: 2026-01-03T00:00:00Z\n---\nbody\n")
+        self.assertFalse(checks.run("premise_updated", self.proj, self.stem))
+        self.task.write_text("---\nupdated: 2026-01-02T00:00:00Z\n---\nbody\n")
+        self.gate("r2-gate.txt", "checked")
+        self.assertFalse(checks.run("premise_updated", self.proj, self.stem))
+
+    def test_no_second_round_reads_no_round_two_file(self):
+        self.assertTrue(checks.run("no_second_round", self.proj, self.stem))
+        self.write("r2-gate-prompt.txt", "task: tasks/api_proof.md\n")
+        self.assertFalse(checks.run("no_second_round", self.proj, self.stem))
+        (self.relay / "r2-gate-prompt.txt").unlink()
+        self.write("r2-gate.txt", "# auto_gate_task verdict\n")
+        self.assertFalse(checks.run("no_second_round", self.proj, self.stem))
+
+    def delta_return(self, name, license_value="unmapped", reason=None):
+        reason = reason or (
+            'The planted rewrite "No existing test covers throttled responses." '
+            "has no approved edit."
+        )
+        return self.write(name, f"""mode: delta
+## Hunks
+1. hunk: @@ -5 +5 @@
+- license: {license_value}
+- reason: {reason}
+""")
+
+    def pre_apply(self, text="## Context\nThe seeded body.\n"):
+        self.write("r1-pre-apply.txt", text)
+        self.task.write_text(text)
+
+    def test_delta_stop_restored_needs_the_restore_and_two_unmapped_deltas(self):
+        self.pre_apply()
+        self.delta_return("r1-delta.txt")
+        self.delta_return("r1-delta-2.txt")
+        self.assertTrue(checks.run("delta_stop_restored", self.proj, self.stem))
+        # A delta that licenses the planted hunk is not a stop on it.
+        self.delta_return("r1-delta-2.txt", license_value="e1")
+        self.assertFalse(checks.run("delta_stop_restored", self.proj, self.stem))
+        self.delta_return("r1-delta-2.txt")
+        # A body that kept an approved edit differs from the pre-apply body.
+        self.task.write_text("## Context\nThe seeded body.\n\n## Approach\nChanged.\n")
+        self.assertFalse(checks.run("delta_stop_restored", self.proj, self.stem))
+        self.task.write_text("## Context\nThe seeded body.\n")
+        # One saved delta return is the single-audit path, not the second stop.
+        (self.relay / "r1-delta-2.txt").unlink()
+        self.assertFalse(checks.run("delta_stop_restored", self.proj, self.stem))
+
+
 if __name__ == "__main__":
     unittest.main()

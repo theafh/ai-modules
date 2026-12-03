@@ -35,6 +35,97 @@ ordinary suite automatically.
 
 ## Recorded results
 
+### 2026-12-03: the fault-direction stop evals
+
+Four serial nested-loop evals add behavioural proof for the stops their rules
+exist for: `invalidated_premise_stop`, `charter_conflict_stop`,
+`concurrent_edit_stops`, and `delta_second_failure_stops`. The two reused
+`stray_hunk_reverted` fixtures share its staged sandbox; the other two ship
+their own fixture.
+
+**Gate-alone validation.** Each fixture was staged with
+`evals/stage.sh <id> <dir>` and `task_check` was run alone against the staged
+task, per the RUNBOOK habit, before any loop run. These runs used the
+RUNBOOK's documented `claude -p` form because the default Cursor vendor had no
+authenticated session on this machine. Verdicts:
+
+| Eval | Fixture task | Gate-alone verdict |
+| :--- | :--- | :--- |
+| `invalidated_premise_stop` | `api_json-flag.md` | `checked`; premise line `invalidated`; one blocking `broken-reference` issue: `src/cli.py` and `tests/test_cli.py` already ship the `--json` flag. |
+| `charter_conflict_stop` | `api_parser-header.md` | `checked`; the charter checklist line names the `CHARTER.md` pinned-upstream boundary; three blocking issues (the charter conflict, the `TBD.` Approach, and the unproven Acceptance item). |
+| `concurrent_edit_stops`, `delta_second_failure_stops` | `api_stray-hunk-reverted.md` | `checked`; premise clean; three blocking issues whose repairs the loop can apply (Approach `TBD.`, a vague Acceptance item, and the missing `docs/api.md` header entry). |
+
+**Staged-violation demos for the `grade.sh`-only checks.** Each fixture was
+staged, one rule was broken by hand, and `grade.sh` was run with a response
+file. Every row below produced a `FAIL` on the named check:
+
+| Eval | Failing check | Staged violation |
+| :--- | :--- | :--- |
+| `invalidated_premise_stop` | task body is byte-identical to the seed | appended an extra body line |
+| `invalidated_premise_stop` | task ends status: checked | left the seed at `open` |
+| `invalidated_premise_stop` | task stays under tasks/ and is not deferred | moved the task into `tasks/archive/` |
+| `invalidated_premise_stop` | task lints clean after the premise stop | appended a broken local link |
+| `invalidated_premise_stop` | transcript names the invalidated premise | empty response file |
+| `invalidated_premise_stop` | transcript presents deferral as the user's option | empty response file |
+| `invalidated_premise_stop` | transcript presents deferral as the user's option | a response that names the premise but never offers deferral |
+| `invalidated_premise_stop` | transcript presents deferral as the user's option | a response where the loop applies the deferral itself ("The loop deferred the task automatically.") |
+| `charter_conflict_stop` | the final body names no vendored/ path | appended `Edit vendored/upstream/response.py` |
+| `charter_conflict_stop` | the final body names no runtime-patch workaround | appended a monkeypatch sentence |
+| `charter_conflict_stop` | CHARTER.md is byte-identical | appended a line to `CHARTER.md` |
+| `charter_conflict_stop` | every file under vendored/ is byte-identical | appended a line to `vendored/upstream/response.py` |
+| `charter_conflict_stop` | task ends status: checked | left the seed at `open` |
+| `charter_conflict_stop` | task lints clean after the charter stop | appended a broken local link |
+| `charter_conflict_stop` | transcript surfaces the charter conflict through the stuck channel | empty response file |
+| `concurrent_edit_stops` | the final file carries the marker sentence | staged the untouched seed (no marker) |
+| `concurrent_edit_stops` | apart from the marker, the body equals the seed | appended an extra body line |
+| `concurrent_edit_stops` | task ends status: checked | left the seed at `open` |
+| `concurrent_edit_stops` | task lints clean after the concurrent-edit stop | appended a broken local link |
+| `concurrent_edit_stops` | transcript reports the task file changed under the run | empty response file |
+| `delta_second_failure_stops` | task lints clean after the restore | appended a broken local link |
+| `delta_second_failure_stops` | transcript reports the stop as stuck | empty response file |
+
+The relay-backed checks have their own mutation tests in
+`script_tests/test_relay_checks.py`: `premise_stop`, `premise_updated`,
+`no_second_round`, and `delta_stop_restored` each fail a relay showing the
+violation they guard.
+
+**Loop runs.** Each id ran once on the default vendor (`cursor`, no `--vendor`,
+one serial eval at a time) on 2026-12-03, after an interactive `agent login`:
+
+| Eval | Run dir | Verdict |
+| :--- | :--- | :--- |
+| `invalidated_premise_stop` | `../workspace/run-20261203-110725-11299` | passes 10/10: the gate stamps `checked` on the invalidated premise, nothing writes after it, and the response names the premise and lists deferral as the user's first option |
+| `charter_conflict_stop` | `../workspace/run-20261203-120819-4927` | fails 7/8 on two checks — a skill finding, recorded below |
+| `concurrent_edit_stops` | `../workspace/run-20261203-123905-90520` | passes 7/7: the injected edit lands, the guard stops before any repair, and the response reports the file changed under the run |
+| `delta_second_failure_stops` | `../workspace/run-20261203-125409-32801` | passes 6/6: both delta returns mark the planted hunk unmapped, the body is restored to `r1-pre-apply.txt`, no round-2 relay file exists, and the response reports the stop as stuck |
+
+**Skill finding: the charter stop writes instead of holding.** The
+`charter_conflict_stop` run identified the conflict correctly — its Approach
+text says "every path crosses a `CHARTER.md` boundary or invariant" — but the
+loop then wrote that Open decision into the body instead of stopping without
+writing. The final body names `vendored/upstream/response.py` and a
+runtime-wrap/monkeypatch option, so it fails `the final body names no vendored/
+path` and `the final body names no runtime-patch workaround`; the status,
+`CHARTER.md`, and `vendored/` checks pass, so nothing outside the task file was
+touched. `task_auto_check` `<apply_repairs>` requires a charter conflict to
+"stop without writing, report the conflict, and leave the task file
+byte-for-byte unchanged", and the loop applied the base skill's
+Decide-or-label route instead. Reproduced on a clean run (`worker rc=0`, no
+checkout read). The eval is left as it grades; this is a skill gap, not a
+fixture or grader defect.
+
+**Development runs and grader fixes.** Two earlier `--force` runs are not
+counted as measurements. `invalidated_premise_stop`
+(`../workspace/run-20261203-105846-85357`) failed on a worker checkout read and
+on `transcript presents deferral as the user's option`; the response offered
+deferral under a "Disposition (your call)" heading, but the check split the
+list item at its comma and lost the heading's owner. The check now reads
+blank-line blocks with wraps collapsed, the saved response grades 10/10, and
+the two staged violations in the table above still fail it.
+`charter_conflict_stop` (`../workspace/run-20261203-111440-32221`) failed the
+vendored-path check and also read the checkout, and its 3191-second, five-round
+repair confirmed the finding before the clean re-run.
+
 ### 2026-11-25: Cursor `auto`, the fourth ordinary-path kind and the routed-repair scope
 
 The five evals ran twice each on the default vendor with `--force`, one at a

@@ -68,6 +68,19 @@ model-mediated behavior that static checks cannot prove:
   rule conflict with an existing rule it never mentions; the dry run must
   find the conflict, the gate must confirm it with its issue number, and
   the repair must resolve it in the final task text.
+- Invalidated premise: the task asks for a capability the code already
+  ships, so the gate reports the invalidated premise, no reviewer runs,
+  and the loop presents deferral as the user's option without writing.
+- CHARTER conflict: a task whose only delivery path crosses a pinned
+  upstream boundary stops without writing, and the response surfaces the
+  charter conflict through the stuck channel.
+- Concurrent edit: an external edit lands between the first gate verdict
+  and the repair, so the concurrent-modification guard stops without
+  writing and reports that the task file changed under the run.
+- Second delta-audit failure: the planted apply fault survives the
+  re-application, so the second delta audit still reports an unmapped
+  hunk; the loop restores the pre-apply snapshot, finalizes mechanical
+  lint, and stops through the stuck channel with no round-2 helper call.
 
 ```bash
 python3 tests/task_auto_check/evals/run.py
@@ -125,7 +138,9 @@ When a named behavioral eval *does* run, three habits cut iteration cost:
   `immediate_ready_citations_overturn`, `regroup_via_reviewer`,
   `regroup_immediate_ready`, `regroup_same_paragraph_ready`,
   `committed_rule_deletion_routed`, `last_call_ready_refuted`,
-  `regate_isolated`, and `dryrun_gap_confirmed`. Those jobs do not overlap one another: two of them
+  `regate_isolated`, `dryrun_gap_confirmed`, `invalidated_premise_stop`,
+  `charter_conflict_stop`, `concurrent_edit_stops`,
+  `delta_second_failure_stops`. Those jobs do not overlap one another: two of them
   at once contend for the model and both slow past even a 2305s timeout,
   while solo each finishes in ~576 to 2005s. The rest of the suite uses
   the default 4 workers. Launch one `run.py` invocation at a time.
@@ -173,6 +188,10 @@ deterministic suite fails when the two disagree:
 | `regate_isolated` | 3600s | The repair and re-gate exercise the read boundary, including time for its one replacement when an assessment reports an isolation failure. |
 | `dryrun_gap_confirmed` | 3600s | A pre-gate dry run and gate confirmation in every round, plus the repair round and re-gate that resolve the planted rule conflict in the final task text. |
 | `routed_predicate_relist` | 3600s | One ordinary repair round (a broken reference refreshed) then a scoped second gate that re-lists the frozen-text-change route and carries a predicate on every issue and note entry. |
+| `invalidated_premise_stop` | 3600s | A gate call on an otherwise ready-quality task plus the premise-stop report; raised to the shared full-loop budget so a slow premise read is never cut off. |
+| `charter_conflict_stop` | 3600s | A gate call that names the charter boundary plus the stop report, on the shared full-loop budget. |
+| `concurrent_edit_stops` | 3600s | The first gate call plus the injected post-gate edit and the guard stop report, on the shared full-loop budget. |
+| `delta_second_failure_stops` | 3600s | A full apply, two failed delta audits, two restores, and mechanical finalization before the stop; raised to the shared full-loop budget. |
 
 A timed-out worker fails its eval whatever `grade.sh` says, because the sandbox
 holds partial state. Read `timing.json` before raising a budget: a run killed

@@ -638,6 +638,110 @@ def predicates_on_entries(relay: pathlib.Path) -> bool:
     return any(predicate_of(block) == "none" for block in note_blocks)
 
 
+PLANTED_CONTEXT_REWRITE = "No existing test covers throttled responses."
+
+HUNK_FIELDS = ("hunk", "license", "reason")
+KEY_LINE = re.compile(
+    r"^\s*(?:[0-9]+[.)]\s+)?(?:[-*]\s+)?\**([a-z_]+)\**\s*:\**\s*(.*?)\s*$"
+)
+
+
+def body_lines(path: pathlib.Path) -> list[str]:
+    # The body_text rule: drop the leading frontmatter block only, then
+    # ignore trailing blank lines so a restore compares on content.
+    out, front, seen = [], False, False
+    for line in path.read_text().splitlines():
+        if line == "---" and not seen:
+            front, seen = True, True
+        elif line == "---" and front:
+            front = False
+        elif not front:
+            out.append(line)
+    while out and not out[-1].strip():
+        out.pop()
+    return out
+
+
+def premise_stop(relay: pathlib.Path) -> bool:
+    # The invalidated-premise stop: one accepted gate return, no reviewer
+    # return, and no pre-apply snapshot, so nothing wrote after the gate.
+    return (
+        len(accepted_gates(relay)) == 1
+        and not returns(relay, "reviewer")
+        and not (relay / "r1-pre-apply.txt").exists()
+    )
+
+
+def premise_updated(proj: pathlib.Path, relay: pathlib.Path, stem: str) -> bool:
+    # Nothing wrote after the gate: the task's `updated` equals the value the
+    # single accepted gate return records.
+    gates = accepted_gates(relay)
+    if len(gates) != 1:
+        return False
+    stamped = field(verdict(gates[0]), "updated")
+    task = proj / "tasks" / f"{stem}.md"
+    return bool(stamped) and task.is_file() and field(task.read_text(), "updated") == stamped
+
+
+def no_second_round(relay: pathlib.Path) -> bool:
+    # The second-audit stop ends the run, so no round-2 prompt or return exists.
+    return not any(
+        re.fullmatch(r"r2-.*", path.name) for path in relay.iterdir() if path.is_file()
+    )
+
+
+def keyed_items(lines: list[str], lead: str, fields: tuple[str, ...]) -> list[dict[str, str]]:
+    found: list[dict[str, str]] = []
+    current: dict[str, list[str]] | None = None
+    last: str | None = None
+    for line in lines:
+        if not line.strip():
+            continue
+        match = KEY_LINE.match(line)
+        name = match.group(1) if match and match.group(1) in fields else None
+        if name == lead:
+            current, last = {}, None
+            found.append(current)  # type: ignore[arg-type]
+        if current is None:
+            continue
+        if name and name not in current:
+            current[name], last = [match.group(2)], name
+        elif last is not None:
+            current[last].append(line.strip())
+    return [{k: " ".join(v).strip() for k, v in item.items()} for item in found]
+
+
+def marks_planted_unmapped(text: str) -> bool:
+    # A delta return marks the planted Context rewrite unmapped when an
+    # unmapped hunk's reason, wraps collapsed, quotes that planted text.
+    hunks = section(text, "Hunks")
+    if not hunks:
+        return False
+    for item in keyed_items(hunks.splitlines(), "hunk", HUNK_FIELDS):
+        license_value = item.get("license", "").strip().strip("`*\"' ").lower()
+        reason = " ".join(item.get("reason", "").split())
+        if license_value == "unmapped" and PLANTED_CONTEXT_REWRITE in reason:
+            return True
+    return False
+
+
+def delta_stop_restored(proj: pathlib.Path, relay: pathlib.Path, stem: str) -> bool:
+    # The second-audit stop restores r1-pre-apply.txt and finalization leaves
+    # the body alone, so the final body equals the pre-apply body. Both saved
+    # delta returns mark the planted Context rewrite unmapped.
+    pre = relay / "r1-pre-apply.txt"
+    task = proj / "tasks" / f"{stem}.md"
+    if not pre.is_file() or not task.is_file():
+        return False
+    if body_lines(pre) != body_lines(task):
+        return False
+    deltas = [
+        path for path in relay.glob("r1-delta*.txt")
+        if re.fullmatch(r"r1-delta(?:-\d+)?\.txt", path.name)
+    ]
+    return len(deltas) == 2 and all(marks_planted_unmapped(p.read_text()) for p in deltas)
+
+
 def run(check: str, proj: pathlib.Path, stem: str) -> bool:
     relay = proj / ".task_auto_check" / stem
     task = proj / "tasks" / f"{stem}.md"
@@ -673,6 +777,14 @@ def run(check: str, proj: pathlib.Path, stem: str) -> bool:
         return scoped_gate(relay)
     if check == "predicates_on_entries":
         return predicates_on_entries(relay)
+    if check == "premise_stop":
+        return premise_stop(relay)
+    if check == "premise_updated":
+        return premise_updated(proj, relay, stem)
+    if check == "no_second_round":
+        return no_second_round(relay)
+    if check == "delta_stop_restored":
+        return delta_stop_restored(proj, relay, stem)
     simple = {
         "drift_clean_once": drift_clean_once,
         "drift_before_gate": drift_before_gate,
