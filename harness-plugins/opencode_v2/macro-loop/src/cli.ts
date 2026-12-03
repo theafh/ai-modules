@@ -29,6 +29,7 @@ Commands:
   stop <run> [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
   logs <run> [--repo DIR] [--tail N]
+  stats <run> [--repo DIR]
 `
 
 interface Parsed {
@@ -304,6 +305,21 @@ export async function runCli(argv: string[]): Promise<number> {
       const tail = Number(flagString(parsed, "tail") ?? "50")
       const lines = service.logs({ run, repo, tail })
       console.log(lines.length === 0 ? "no log lines" : lines.join("\n"))
+      return 0
+    }
+
+    case "stats": {
+      const run = parsed.positionals[1]
+      if (!run) {
+        console.error("macro stats: a run id is required")
+        return 2
+      }
+      const result = localService(repo).stats({ run, repo })
+      if (typeof result !== "string") {
+        console.error(result.error)
+        return 1
+      }
+      console.log(result)
       return 0
     }
 

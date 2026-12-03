@@ -42,7 +42,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N]`
+Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>`
 
 const VALUELESS_FLAGS = new Set(["local", "help"])
 const REPEATABLE_FLAGS = new Set(["param"])
@@ -196,6 +196,13 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       return answer(lines.length === 0 ? "no log lines" : lines.join("\n"))
     }
 
+    case "stats": {
+      const run = parsed.positionals[1]
+      if (!run) return answer("macro stats: a run id is required")
+      const result = ctx.service.stats({ run, repo })
+      return typeof result === "string" ? answer(result) : answer(result.error)
+    }
+
     default:
       return answer(`macro: unknown verb '${verb ?? ""}'\n${COMMAND_USAGE}`)
   }
@@ -278,6 +285,7 @@ const RUN_VERBS = new Set([
   "resume",
   "answer",
   "logs",
+  "stats",
 ])
 
 /** Parse and dispatch one `/macro` invocation. */

@@ -100,7 +100,7 @@ async function applyControl(
 
   if (verb === "pause" && state.run.status === "running") {
     state.run.status = "paused"
-    appendLog(runDir, { event: "pause", at: new Date(now).toISOString() })
+    appendLog(runDir, { event: "pause" }, now)
     return
   }
   if (verb === "stop") {
@@ -118,7 +118,7 @@ async function applyControl(
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
-    appendLog(runDir, { event: "stop", reason: "operator", at: new Date(now).toISOString() })
+    appendLog(runDir, { event: "stop", reason: "operator" }, now)
     return
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
@@ -134,11 +134,11 @@ async function applyControl(
     }
     delete state.run.stopReason
     state.run.status = "running"
-    appendLog(runDir, { event: "resume", at: new Date(now).toISOString() })
+    appendLog(runDir, { event: "resume" }, now)
     // A `do` loop already at its `max_rounds` gets one more round on either
     // resume path, so a budget pause at the cap still dispatches the next item.
     const current = state.instances[state.cursor]
-    if (current) grantDoResumeRound(state, runDir, current)
+    if (current) grantDoResumeRound(state, runDir, current, now)
     if (wasStopped) await resumeStopped(state, runDir, now, deps)
   }
 }
@@ -155,6 +155,7 @@ function grantDoResumeRound(
   state: RunState,
   runDir: string,
   instance: StepInstance,
+  now: number,
 ): boolean {
   const frame = instance.do
   if (!frame || frame.maxRounds === undefined) return false
@@ -166,12 +167,16 @@ function grantDoResumeRound(
   const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
   if (unhandled.length === 0) return false
   loop.resumeAllowance = allowance + 1
-  appendLog(runDir, {
-    event: "do_resume_round",
-    step: instance.id,
-    iterations: loop.iterations,
-    remaining: unhandled.length,
-  })
+  appendLog(
+    runDir,
+    {
+      event: "do_resume_round",
+      step: instance.id,
+      iterations: loop.iterations,
+      remaining: unhandled.length,
+    },
+    now,
+  )
   return true
 }
 
@@ -207,7 +212,7 @@ async function resumeStopped(
   // is neither re-dispatchable above nor terminal below. Grant it one more
   // round against the remaining work instead of letting the resumed tick walk
   // straight back into `finishDoUnmet`.
-  if (record.status === "pending" && grantDoResumeRound(state, runDir, instance)) return
+  if (record.status === "pending" && grantDoResumeRound(state, runDir, instance, now)) return
   if (record.status !== "done" && record.status !== "skipped") return
 
   const frames = framesOf(instance)
@@ -230,7 +235,7 @@ async function resumeStopped(
     }
     if (repeat.round >= repeat.maxRounds) {
       if (repeat.onUnmet === "skip") {
-        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
+        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" }, now)
         state.cursor = frame.repeatEndIndex + 1
         end = frame.repeatEndIndex
         continue
@@ -239,7 +244,7 @@ async function resumeStopped(
         // Mirror `finishRound`: the work item is left behind, so no enclosing
         // frame whose round ends inside it gets to decide its own round. A `do`
         // body's item is its iteration, so the skip's back-edge applies there.
-        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" })
+        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" }, now)
         state.consumed = countVerified(state.consumed)
         if (instance.doIteration && i >= bodyFrameDepth(state, instance)) {
           abandonDoIteration(state, runDir, instance.doIteration)
@@ -270,7 +275,7 @@ async function resumeStopped(
       }
       state.run.status = "stopped"
       state.run.stopReason = "on_unmet"
-      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
+      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" }, now)
       return
     }
     // The frame has rounds left, so it runs its next one; the comparison end
@@ -290,6 +295,7 @@ async function reconcile(
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched") continue
     if (record.backoffUntil !== undefined && now < record.backoffUntil) continue
+    const instance = instances.get(record.id)
     const returned = readReturn(runDir, record)
     if (returned) {
       record.status = "returned"
@@ -298,15 +304,25 @@ async function reconcile(
       record.tokens = returned.tokens
       if (returned.question) record.question = returned.question
       state.consumed = countTokens(state.consumed, returned.tokens)
-      appendLog(runDir, {
-        event: "return",
-        step: record.id,
-        status: returned.status,
-        tokens: returned.tokens ?? 0,
-      })
+      // The duration is measured at the tick that reads the mailbox, not when the
+      // child wrote it, so it overstates the child's own wall time by up to one
+      // tick interval and any downtime between the write and the read. The report
+      // is a bound-setting measurement, not a stopwatch.
+      appendLog(
+        runDir,
+        {
+          event: "return",
+          step: record.id,
+          verb: instance?.verb,
+          attempt: record.attempts,
+          status: returned.status,
+          tokens: returned.tokens ?? 0,
+          durationMs: now - (record.dispatchedAt ?? now),
+        },
+        now,
+      )
       continue
     }
-    const instance = instances.get(record.id)
     if (!instance) continue
     const dispatchedAt = record.dispatchedAt ?? now
     if (now <= dispatchedAt + instance.boundMs) continue
@@ -322,13 +338,36 @@ async function reconcile(
       record.retries += 1
       record.status = "pending"
       record.backoffUntil = undefined
-      appendLog(runDir, { event: "lost_child", step: record.id, retries: record.retries })
+      appendLog(
+        runDir,
+        {
+          event: "lost_child",
+          step: record.id,
+          verb: instance.verb,
+          attempt: record.attempts,
+          retries: record.retries,
+          durationMs: now - dispatchedAt,
+        },
+        now,
+      )
       continue
     }
     record.status = "failed"
     record.returnStatus = "failed"
     record.summary = "child produced no return past its bound"
-    appendLog(runDir, { event: "lost_child", step: record.id, status: "failed" })
+    appendLog(
+      runDir,
+      {
+        event: "lost_child",
+        step: record.id,
+        verb: instance.verb,
+        attempt: record.attempts,
+        retries: record.retries,
+        durationMs: now - dispatchedAt,
+        status: "failed",
+      },
+      now,
+    )
   }
 }
 
@@ -351,14 +390,14 @@ async function routeQuestion(
   })
   const origin = state.origin.sessionID
   if (origin === null) {
-    appendLog(runDir, { event: "route_failed", step: record.id, reason: "no_origin" })
+    appendLog(runDir, { event: "route_failed", step: record.id, reason: "no_origin" }, now)
     return
   }
   try {
     await deps.spawner.prompt({ sessionID: origin, text })
-    appendLog(runDir, { event: "routed", step: record.id })
+    appendLog(runDir, { event: "routed", step: record.id }, now)
   } catch {
-    appendLog(runDir, { event: "route_failed", step: record.id, reason: "origin_gone" })
+    appendLog(runDir, { event: "route_failed", step: record.id, reason: "origin_gone" }, now)
   }
 }
 
@@ -388,13 +427,13 @@ async function park(
   record.answered = false
   record.status = "parked"
   state.run.status = "awaiting_operator"
-  appendLog(runDir, { event: "park", step: record.id, question: saved.id })
+  appendLog(runDir, { event: "park", step: record.id, question: saved.id }, now)
   await routeQuestion(state, runDir, saved, now, deps)
   writeState(runDir, state)
 }
 
 /** Consume a matching answer and turn the parked step back into a pending one. */
-function consumeAnswers(state: RunState, runDir: string): void {
+function consumeAnswers(state: RunState, runDir: string, now: number): void {
   const parked = Object.values(state.steps).filter((record) => record.status === "parked")
   if (parked.length === 0) return
 
@@ -413,7 +452,7 @@ function consumeAnswers(state: RunState, runDir: string): void {
       state.rejectedAnswers ??= []
       if (!state.rejectedAnswers.includes(answer.id)) {
         state.rejectedAnswers.push(answer.id)
-        appendLog(runDir, { event: "answer_rejected", answer: answer.id })
+        appendLog(runDir, { event: "answer_rejected", answer: answer.id }, now)
       }
       continue
     }
@@ -444,7 +483,7 @@ function consumeAnswers(state: RunState, runDir: string): void {
       match.status = "pending"
     }
     state.run.status = "running"
-    appendLog(runDir, { event: "answer", step: match.id, answer: answer.id })
+    appendLog(runDir, { event: "answer", step: match.id, answer: answer.id }, now)
   }
 }
 
@@ -464,7 +503,7 @@ async function routeReminders(
     if (record.lastReminderAt !== undefined && now - record.lastReminderAt < interval) continue
     record.lastReminderAt = now
     await routeQuestion(state, runDir, saved, now, deps)
-    appendLog(runDir, { event: "reminder", step: record.id })
+    appendLog(runDir, { event: "reminder", step: record.id }, now)
   }
 }
 
@@ -488,22 +527,26 @@ function handleDispatchError(
     state.providerBackoffCount += 1
     record.status = "pending"
     record.backoffUntil = now + jitteredBackoff(state.providerBackoffCount)
-    appendLog(runDir, {
-      event: "run_backoff",
-      step: record.id,
-      count: state.providerBackoffCount,
-    })
+    appendLog(
+      runDir,
+      {
+        event: "run_backoff",
+        step: record.id,
+        count: state.providerBackoffCount,
+      },
+      now,
+    )
     return
   }
   if (classification.response === "recover_fresh") {
     record.status = "pending"
     record.recoverFresh = true
-    appendLog(runDir, { event: "recover_fresh", step: record.id })
+    appendLog(runDir, { event: "recover_fresh", step: record.id }, now)
     return
   }
   record.status = "failed"
   record.returnStatus = "failed"
-  appendLog(runDir, { event: "dispatch_failed", step: record.id, class: classification.response })
+  appendLog(runDir, { event: "dispatch_failed", step: record.id, class: classification.response }, now)
 }
 
 /** Dispatch a fresh child for one pending step. */
@@ -564,7 +607,11 @@ async function dispatch(
   record.question = undefined
   record.returnStatus = undefined
   record.summary = undefined
-  appendLog(runDir, { event: "dispatch", step: instance.id, session: sessionID, attempt: record.attempts })
+  appendLog(
+    runDir,
+    { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },
+    now,
+  )
   writeState(runDir, state)
   return "dispatched"
 }
@@ -732,12 +779,16 @@ async function finishDoUnmet(
   const iterations = state.doLoops?.[instance.id]?.iterations ?? 0
   if (frame.onUnmet === "skip") {
     record.status = "done"
-    appendLog(runDir, {
-      event: "do_unmet",
-      step: instance.id,
-      policy: "skip",
-      iterations,
-    })
+    appendLog(
+      runDir,
+      {
+        event: "do_unmet",
+        step: instance.id,
+        policy: "skip",
+        iterations,
+      },
+      now,
+    )
     // Report the same `done` an exhausted work set does: when no iteration
     // spliced anything the placeholder is the round's last instance, so only
     // that routing evaluates the enclosing repeat's round exit here.
@@ -761,7 +812,7 @@ async function finishDoUnmet(
   }
   state.run.status = "stopped"
   state.run.stopReason = "on_unmet"
-  appendLog(runDir, { event: "do_unmet", step: instance.id, policy: "stop", iterations })
+  appendLog(runDir, { event: "do_unmet", step: instance.id, policy: "stop", iterations }, now)
   return "stop"
 }
 
@@ -802,7 +853,7 @@ async function runDo(
   // body iteration runs, even when the round cap has been reached.
   if (unhandled.length === 0) {
     record.status = "done"
-    appendLog(runDir, { event: "do_end", step: instance.id, iterations: loop.iterations })
+    appendLog(runDir, { event: "do_end", step: instance.id, iterations: loop.iterations }, now)
     return "done"
   }
 
@@ -843,13 +894,17 @@ async function runDo(
   // Persist the iteration's resolved set and selected item before dispatching
   // its first child, so a restart mid-iteration replays the same body.
   writeState(runDir, state)
-  appendLog(runDir, {
-    event: "do_iteration",
-    step: instance.id,
-    iteration,
-    item: itemKey(item),
-    size: iterationInstances.length,
-  })
+  appendLog(
+    runDir,
+    {
+      event: "do_iteration",
+      step: instance.id,
+      iteration,
+      item: itemKey(item),
+      size: iterationInstances.length,
+    },
+    now,
+  )
   return "advance"
 }
 
@@ -869,7 +924,7 @@ async function applyFailure(
   if (classification.response === "fail_fast") {
     state.run.status = "stopped"
     state.run.stopReason = "fail_fast"
-    appendLog(runDir, { event: "fail_fast", step: record.id, class: classification.response })
+    appendLog(runDir, { event: "fail_fast", step: record.id, class: classification.response }, now)
     return "stop"
   }
   if (classification.response === "escalate") {
@@ -903,7 +958,7 @@ async function applyFailure(
       record.retries += 1
       record.status = "pending"
       record.backoffUntil = now + jitteredBackoff(record.retries)
-      appendLog(runDir, { event: "retry", step: record.id, retries: record.retries })
+      appendLog(runDir, { event: "retry", step: record.id, retries: record.retries }, now)
       return "wait"
     }
   }
@@ -914,7 +969,7 @@ async function applyFailure(
       // A skip resolves the failure, so it breaks the consecutive-error streak;
       // otherwise an AFK loop would pause one item after the one it skipped.
       state.consumed = countVerified(state.consumed)
-      appendLog(runDir, { event: "skip", step: record.id })
+      appendLog(runDir, { event: "skip", step: record.id }, now)
       // A skip inside a `do` body abandons its iteration and back-edges to the
       // placeholder, so the item is never reselected and its later steps never run.
       if (instance.doIteration) {
@@ -948,7 +1003,7 @@ async function applyFailure(
     default:
       state.run.status = "stopped"
       state.run.stopReason = "on_error"
-      appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" })
+      appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
       return "stop"
   }
 }
@@ -1055,7 +1110,7 @@ async function finishRound(
   }
   if (repeat.round >= repeat.maxRounds) {
     if (repeat.onUnmet === "skip") {
-      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" })
+      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" }, now)
       state.cursor = frame.repeatEndIndex + 1
       return "ended"
     }
@@ -1066,7 +1121,7 @@ async function finishRound(
       // skip's own handling: the rest of the iteration is terminal and the
       // cursor back-edges to the placeholder. A repeat that encloses the loop is
       // outside that body, so it leaves through its own end instead.
-      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" })
+      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" }, now)
       state.consumed = countVerified(state.consumed)
       if (instance.doIteration && frameIndex >= bodyFrameDepth(state, instance)) {
         abandonDoIteration(state, runDir, instance.doIteration)
@@ -1100,7 +1155,7 @@ async function finishRound(
     }
     state.run.status = "stopped"
     state.run.stopReason = "on_unmet"
-    appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" })
+    appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" }, now)
     return "ended"
   }
   state.cursor = doneIndex + 1
@@ -1118,9 +1173,9 @@ function completeRun(state: RunState, runDir: string, now: number): void {
     outcomes.set(instance.workItem?.id ?? instance.nodeId, record.status)
   }
   for (const [item, status] of outcomes) {
-    appendLog(runDir, { event: "outcome", item, status })
+    appendLog(runDir, { event: "outcome", item, status }, now)
   }
-  appendLog(runDir, { event: "done", result: "done", at: new Date(now).toISOString() })
+  appendLog(runDir, { event: "done", result: "done" }, now)
   writeState(runDir, state)
 }
 
@@ -1211,7 +1266,7 @@ async function advance(
         if (exceeded !== null) {
           state.run.status = "paused"
           state.run.stopReason = "budget"
-          appendLog(runDir, { event: "budget_stop", dimension: exceeded })
+          appendLog(runDir, { event: "budget_stop", dimension: exceeded }, now)
           return
         }
         if (instance.verb === "do") {
@@ -1247,7 +1302,7 @@ async function advance(
         if (instance.verb === "checkpoint") {
           writeCheckpoint(runDir, instance.id, state.run.repo, now)
           record.status = "done"
-          appendLog(runDir, { event: "checkpoint", step: instance.id })
+          appendLog(runDir, { event: "checkpoint", step: instance.id }, now)
           const doneIndex = state.cursor
           await advanceTerminal(instance, doneIndex)
           if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
@@ -1269,7 +1324,7 @@ async function advance(
           record.status = "verified"
           state.consumed = countVerified(state.consumed)
           state.providerBackoffCount = 0
-          appendLog(runDir, { event: "verified", step: instance.id })
+          appendLog(runDir, { event: "verified", step: instance.id }, now)
           continue
         }
         record.status = "failed"
@@ -1287,7 +1342,7 @@ async function advance(
       }
       case "verified": {
         record.status = "done"
-        appendLog(runDir, { event: "done", step: instance.id })
+        appendLog(runDir, { event: "done", step: instance.id }, now)
         const doneIndex = state.cursor
         await advanceTerminal(instance, doneIndex)
         if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
@@ -1331,7 +1386,7 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
 
   await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)
-  consumeAnswers(state, runDir)
+  consumeAnswers(state, runDir, now)
   await routeReminders(state, runDir, now, deps)
 
   if (state.run.status === "running") {

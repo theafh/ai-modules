@@ -2,9 +2,11 @@
 description: "Record every macro step's dispatch-to-return duration in log.jsonl and expose a macro stats verb, so bound values come from measured runs instead of guesses."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T19:34:26Z
-updated: 2026-12-02T13:38:31Z
-status: ready
+updated: 2026-12-03T06:04:16Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Log per-step durations so macro bounds are measured, not guessed
@@ -23,7 +25,7 @@ That measurement is what the bound needs, because a bound is a hard kill. The `r
 
 Two constraints shape the implementation. Stamp `at` from the injected `deps.clock` rather than `Date.now()`, so `FakeClock` in `test/fake.ts` controls it and the duration assertions stay deterministic. Key each duration by `step` plus `attempt`, because a step may be dispatched several times and a bare `step` key cannot pair a `return` with the `dispatch` that produced it.
 
-[The macro-loop core runtime](archive/macro-loop_core-runtime.md) shipped the tick, the mailbox, and the log this task extends; its step record and reconcile contract stay as delivered.
+[The macro-loop core runtime](macro-loop_core-runtime.md) shipped the tick, the mailbox, and the log this task extends; its step record and reconcile contract stay as delivered.
 
 ## Approach
 
@@ -33,7 +35,7 @@ Two constraints shape the implementation. Stamp `at` from the injected `deps.clo
 4. **Surface the live read.** In `src/snapshot.ts`, carry the elapsed time onto `RunSnapshot`: an `elapsedMs` from `run.startedAt` to `now`, and on `currentStep` an `elapsedMs` from the record's `dispatchedAt` (guarded the way `reconcile` guards it) plus the instance's `boundMs`, so the renderer can state both elapsed and remaining. `snapshotOf` already receives `now`, so no clock is threaded. Render elapsed run time and the current step's `elapsedMs`/`boundMs` in `formatSnapshot` beside the `step N/M` line, and the current step's elapsed time in `formatRunList` so a one-line run list answers the same question. The values are numbers on the `--json` path, not preformatted strings. The new time-derived snapshot fields join `wallclock` in the tolerance carve-out of the `status --json equals the shared service snapshot` test in `test/cli.test.ts`.
 5. **Document.** Rewrite the `## Run directory` passage of `README.md` so it names the duration fields, the `status` elapsed lines, and the `stats` verb as one statement, and add `stats` to every command block and the CLI and command usage strings, plus the Tools table.
 
-**Out of scope:** automatic bound selection. This task records and reports durations; it does not write a bound back into a spec or choose one. A standalone agent-callable clock tool is rejected: the clock is injected once and the runtime is its only legitimate consumer, so time is attributed by the writer and the operator-facing question is a read of the existing `status` and `stats` surfaces, not a new tool. Token accounting is a separate defect with its own seam and is deferred to [the token-accounting task](macro-loop_token-accounting.md).
+**Out of scope:** automatic bound selection. This task records and reports durations; it does not write a bound back into a spec or choose one. A standalone agent-callable clock tool is rejected: the clock is injected once and the runtime is its only legitimate consumer, so time is attributed by the writer and the operator-facing question is a read of the existing `status` and `stats` surfaces, not a new tool. Token accounting is a separate defect with its own seam and is deferred to [the token-accounting task](../macro-loop_token-accounting.md).
 
 ## Acceptance
 

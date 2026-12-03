@@ -182,6 +182,17 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       },
     },
     {
+      name: "macro_stats",
+      description:
+        "Report one run's per-verb step durations: count, p50, p95, and max in minutes, plus each verb's lost-child count and censored overrun durations.",
+      input: object({ run: string }, ["run"]),
+      execute: (input) => {
+        const run = text(input, "run")
+        if (run === undefined) return Promise.resolve("macro stats: a run id is required")
+        return viaCommand(ctx, `stats ${run}`)
+      },
+    },
+    {
       name: "macro_stop",
       description: "Write the stop control for a run; the next tick applies it.",
       input: object({ run: string }, ["run"]),

@@ -18,6 +18,7 @@ const DETERMINISTIC = [
   "run-scope.test.ts",
   "command.test.ts",
   "tool.test.ts",
+  "duration.test.ts",
 ]
 
 const FORBIDDEN = [

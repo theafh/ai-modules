@@ -46,6 +46,7 @@ export const macroRpc = {
     resume: { input: objectSchema, output: objectSchema },
     answer: { input: objectSchema, output: objectSchema },
     logs: { input: objectSchema, output: objectSchema },
+    stats: { input: objectSchema, output: objectSchema },
   },
   events: {
     changed: { schema: emptySchema },
@@ -64,6 +65,7 @@ export function rpcHandlers(service: MacroService) {
   type ResumeInput = Parameters<MacroService["resume"]>[0]
   type AnswerInput = Parameters<MacroService["answer"]>[0]
   type LogsInput = Parameters<MacroService["logs"]>[0]
+  type StatsInput = Parameters<MacroService["stats"]>[0]
 
   return {
     run: async (input: unknown) => service.run(input as RunInput),
@@ -74,5 +76,6 @@ export function rpcHandlers(service: MacroService) {
     resume: async (input: unknown) => service.resume(input as ResumeInput),
     answer: async (input: unknown) => service.answer(input as AnswerInput),
     logs: async (input: unknown) => ({ lines: service.logs(input as LogsInput) }),
+    stats: async (input: unknown) => service.stats(input as StatsInput),
   }
 }

@@ -51,6 +51,7 @@ committed with it.
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
 /macro logs <run> [--repo DIR] [--tail N]
+/macro stats <run> [--repo DIR]
 ```
 
 Run verbs answer inline with the CLI's text; `update` is the one authoring verb that
@@ -69,6 +70,7 @@ macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N]
+macro stats <run> [--repo DIR]
 ```
 
 `resume` accepts a paused run and a stopped one. A stopped run keeps its cursor,
@@ -95,6 +97,7 @@ content instead of throwing.
 | `macro_status` | `{ run? }` | Report one run's snapshot, or the latest, with its position as `step N/M`. |
 | `macro_runs` | `{}` | List runs with status, position as `step N/M`, and next step. |
 | `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
+| `macro_stats` | `{ run }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus lost-child counts and censored overrun durations. |
 | `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
 | `macro_answer` | `{ run, step, text }` | Answer a parked question. |
 
@@ -162,8 +165,15 @@ path; `git(ahead_of=...)` follows `git rev-list` order.
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds
 `spec.json`, `state.json`, the child mailbox, checkpoints, the operator inbox, and
-an append-only `log.jsonl`. The runtime writes `.macro-loop/.gitignore` holding `*`,
-so run state never enters a commit.
+an append-only `log.jsonl`. Every log line carries an ISO 8601 UTC `at` stamped from
+the run's clock, and each duration-bearing event also carries `step`, `attempt`, and
+`durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
+`macro status` prints the run's elapsed time and the current step's elapsed time
+against its bound, and `macro stats <run>` reports each verb's completed step
+durations as count, p50, p95, and max in minutes, with a `lost` count and the
+censored `lostDurations` of every bound overrun beside the percentiles, so a
+`bound=` comes from measured runs rather than a hand sample. The runtime writes
+`.macro-loop/.gitignore` holding `*`, so run state never enters a commit.
 
 ## Specs
 

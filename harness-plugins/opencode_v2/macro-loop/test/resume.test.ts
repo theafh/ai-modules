@@ -450,7 +450,9 @@ step push
     const unmet = readLog(runDir, 0)
       .map((line) => JSON.parse(line))
       .filter((entry) => entry.event === "repeat_unmet")
-    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "skip" })
+    expect(unmet).toContainEqual(
+      expect.objectContaining({ event: "repeat_unmet", repeat: "s1", policy: "skip" }),
+    )
   })
 
   test("an outer repeat at maxRounds parks the deciding step when its policy escalates", async () => {
@@ -487,7 +489,9 @@ step push
     const stopped = await driveToStop(runDir, deps, clock)
     expect(stopped.run.status).toBe("stopped")
     const before = readLog(runDir, 0).map((line) => JSON.parse(line))
-    expect(before).not.toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "stop" })
+    expect(before).not.toContainEqual(
+      expect.objectContaining({ event: "repeat_unmet", repeat: "s1", policy: "stop" }),
+    )
 
     writeControl(runDir, "resume", clock.now())
     await tick(runDir, deps)
@@ -496,7 +500,9 @@ step push
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_unmet")
     const after = readLog(runDir, 0).map((line) => JSON.parse(line))
-    expect(after).toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "stop" })
+    expect(after).toContainEqual(
+      expect.objectContaining({ event: "repeat_unmet", repeat: "s1", policy: "stop" }),
+    )
   })
 
   test("each enclosing repeat of a three-level nest decides its own round", async () => {
@@ -524,8 +530,14 @@ step push
     const unmet = readLog(runDir, 0)
       .map((line) => JSON.parse(line))
       .filter((entry) => entry.event === "repeat_unmet")
-    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s3", policy: "stop" })
-    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s2", policy: "skip" })
-    expect(unmet).toContainEqual({ event: "repeat_unmet", repeat: "s1", policy: "skip" })
+    expect(unmet).toContainEqual(
+      expect.objectContaining({ event: "repeat_unmet", repeat: "s3", policy: "stop" }),
+    )
+    expect(unmet).toContainEqual(
+      expect.objectContaining({ event: "repeat_unmet", repeat: "s2", policy: "skip" }),
+    )
+    expect(unmet).toContainEqual(
+      expect.objectContaining({ event: "repeat_unmet", repeat: "s1", policy: "skip" }),
+    )
   })
 })

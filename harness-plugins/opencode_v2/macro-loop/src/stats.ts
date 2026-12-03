@@ -1,0 +1,134 @@
+/**
+ * Per-verb step-duration statistics over a whole `log.jsonl`. The aggregator
+ * pairs each `return` with the `dispatch` that produced it by `step` and
+ * `attempt`, so a re-dispatched step contributes one duration per attempt, and
+ * reports each verb's completed durations beside the overruns a hard bound
+ * censored. The operator reads it to set a `bound=` from measured runs instead
+ * of a hand sample.
+ */
+
+/** One verb's measured step durations and its censored overruns. */
+export interface VerbStats {
+  readonly verb: string
+  /** Completed returns that paired with a dispatch. */
+  readonly count: number
+  /** Nearest-rank p50 in minutes, or null when the verb has no completed step. */
+  readonly p50: number | null
+  /** Nearest-rank p95 in minutes, or null when the verb has no completed step. */
+  readonly p95: number | null
+  /** The slowest completed duration in minutes, or null when none completed. */
+  readonly max: number | null
+  /** Every `lost_child` entry for the verb, so two overruns count twice. */
+  readonly lost: number
+  /** The censored overrun durations in minutes, kept beside the percentiles. */
+  readonly lostDurations: number[]
+}
+
+interface LogEntry {
+  event?: string
+  step?: string
+  attempt?: number
+  verb?: string
+  durationMs?: number
+}
+
+/** Nearest-rank percentile: the value at `ceil(p/100 * n)` in the sorted list. */
+function nearestRank(sorted: readonly number[], p: number): number {
+  const rank = Math.max(1, Math.ceil((p / 100) * sorted.length))
+  return sorted[Math.min(rank, sorted.length) - 1]
+}
+
+function parseLines(lines: readonly string[]): LogEntry[] {
+  const entries: LogEntry[] = []
+  for (const line of lines) {
+    try {
+      const value = JSON.parse(line) as LogEntry
+      if (typeof value === "object" && value !== null) entries.push(value)
+    } catch {
+      // A torn final line is ignored rather than failing the whole report.
+    }
+  }
+  return entries
+}
+
+/**
+ * Aggregate one run's whole log. A verb appears when it has a completed return
+ * or a `lost_child` entry, in the order the log first names it. `lost_child`
+ * durations are reported separately so a censored overrun informs the bound
+ * without entering the percentiles; a recovered overrun contributes both one
+ * `lost` entry and, once its retry returns, one completed duration.
+ */
+export function aggregateStats(lines: readonly string[]): VerbStats[] {
+  const entries = parseLines(lines)
+
+  const dispatches = new Map<string, string>()
+  for (const entry of entries) {
+    if (entry.event !== "dispatch") continue
+    if (entry.step === undefined || entry.attempt === undefined) continue
+    dispatches.set(`${entry.step}:${entry.attempt}`, entry.verb ?? "unknown")
+  }
+
+  const durations = new Map<string, number[]>()
+  const lost = new Map<string, number[]>()
+  const order: string[] = []
+  const touch = (verb: string): void => {
+    if (!durations.has(verb)) {
+      durations.set(verb, [])
+      order.push(verb)
+    }
+    if (!lost.has(verb)) lost.set(verb, [])
+  }
+
+  for (const entry of entries) {
+    if (entry.event === "return") {
+      if (entry.step === undefined || entry.attempt === undefined) continue
+      const key = `${entry.step}:${entry.attempt}`
+      const verb = dispatches.get(key) ?? entry.verb
+      if (verb === undefined) continue
+      touch(verb)
+      if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
+      continue
+    }
+    if (entry.event === "lost_child") {
+      const verb = entry.verb
+      if (verb === undefined) continue
+      touch(verb)
+      if (entry.durationMs !== undefined) lost.get(verb)?.push(entry.durationMs)
+    }
+  }
+
+  return order.map((verb) => {
+    const completed = [...(durations.get(verb) ?? [])].sort((a, b) => a - b)
+    const overruns = lost.get(verb) ?? []
+    return {
+      verb,
+      count: completed.length,
+      p50: completed.length > 0 ? nearestRank(completed, 50) / 60_000 : null,
+      p95: completed.length > 0 ? nearestRank(completed, 95) / 60_000 : null,
+      max: completed.length > 0 ? completed[completed.length - 1] / 60_000 : null,
+      lost: overruns.length,
+      lostDurations: overruns.map((ms) => ms / 60_000),
+    }
+  })
+}
+
+/** One minutes value to one decimal, or `no completed steps` for an empty column. */
+function minutes(value: number | null): string {
+  return value === null ? "no completed steps" : value.toFixed(1)
+}
+
+/** Render the per-verb report both the CLI and the command print. */
+export function formatStats(runId: string, rows: readonly VerbStats[]): string {
+  if (rows.length === 0) return `run ${runId}\nno step durations`
+  const lines = [`run ${runId}`]
+  for (const row of rows) {
+    const lostDurations =
+      row.lostDurations.length === 0 ? "-" : row.lostDurations.map((value) => value.toFixed(1)).join(", ")
+    lines.push(
+      `${row.verb} count ${row.count} p50 ${minutes(row.p50)} p95 ${minutes(row.p95)} max ${minutes(
+        row.max,
+      )} lost ${row.lost} lostDurations ${lostDurations}`,
+    )
+  }
+  return lines.join("\n")
+}

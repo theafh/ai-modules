@@ -2,7 +2,7 @@
 description: "Set the shipped specs' bounds and failure posture from the observed runs and record the operator rows, so every step carries a deliberate bound and the single-task template relies on the bound retry."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T19:59:07Z
+updated: 2026-12-03T06:04:30Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -25,7 +25,7 @@ The retry rationale is not "one retry survives a bound kill" for `retry(1)`: the
 
 Every step already carries a per-step kill through `DEFAULT_BOUND = "30m"`; the defect is that an unbound shipped step silently gets 30 minutes, not that it is unbounded.
 
-The bound values should come from measured runs rather than hand samples; [the duration task](macro-loop_step-duration-logging.md) builds that measurement. Until it lands, the values here come from the two observed runs and the macros' own measured comments.
+The bound values should come from measured runs rather than hand samples; [the duration task](archive/macro-loop_step-duration-logging.md) builds that measurement. Until it lands, the values here come from the two observed runs and the macros' own measured comments.
 
 The shipped `stacked-task-loop` is the one backlog loop after [the inventory task](archive/macro-loop_spec-inventory-pruning.md) merges the set. That task owns the merged tail (`repeat { review, commit }` then `push`, with no trailing commit) and the `skip` posture on select, implement, audit, and finish, so one item's overrun abandons that item and the run continues.
 
