@@ -563,7 +563,7 @@ def build_print_cmd(
             cmd.append(prompt)
         return cmd
 
-    cmd = [bin, "-p", "--force", "--sandbox", "disabled"]
+    cmd = [bin, "-p", "--trust", "--force", "--sandbox", "disabled"]
     if workspace is not None:
         cmd += ["--workspace", workspace]
     if model:

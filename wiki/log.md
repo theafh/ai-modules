@@ -1822,3 +1822,17 @@ The OpenCode entity page now records the verified per-session token read: the
 and sourced to a live 2.2.5 probe and the client's generated types.
 
 - entities/sst-opencode.md: a `### Session usage` subsection added under Key facts and dates; `updated` bumped
+
+## [2026-12-03 11:25] update | Cursor print-mode workspace trust across builds
+
+The hard `Workspace Trust Required` block recorded for build 2026.10.01 did not
+reproduce on 2026.11.22-e9042b2, which completed print-mode runs without
+`--trust` in never-used plain and git workspaces while still printing the
+prompt once on a session's first invocation. The harness now pins `--trust` on
+the Cursor print command so a headless verdict does not depend on machine trust
+state.
+
+- raw/notes/cursor-print-mode-trust-probes-2026-12-03.md: the probe record, its facts, and the consequence
+- entities/cursor.md: the print-mode trust passage updated with the 2026-11-22 observation; `updated` and `checked` bumped
+- concepts/verification-surfaces.md: a passage on the pinned `--trust` flag and the trust-versus-auth distinction; source added, `updated` bumped
+- index.md: the Cursor and verification-surfaces entries widened to name workspace trust

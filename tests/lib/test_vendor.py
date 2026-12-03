@@ -168,6 +168,7 @@ def main() -> int:
         cmd == [
             "agent",
             "-p",
+            "--trust",
             "--force",
             "--sandbox",
             "disabled",
@@ -179,6 +180,10 @@ def main() -> int:
             "text",
             "hello",
         ],
+    )
+    check(
+        "cursor print cmd trusts the workspace without prompting",
+        "--trust" in cmd,
     )
 
     # --- sessions -----------------------------------------------------------
@@ -261,7 +266,7 @@ def main() -> int:
         "cursor unchanged command when no session is passed",
         cursor_stream
         == [
-            "agent", "-p", "--force", "--sandbox", "disabled",
+            "agent", "-p", "--trust", "--force", "--sandbox", "disabled",
             "--model", "auto", "--output-format", "stream-json", "hello",
         ],
     )
