@@ -13,7 +13,7 @@ A `.macro` spec gives each step a wall-clock bound, and the macro-loop runtime k
 
 ## Definition
 
-A step line may carry a literal `bound=`, and a step without one takes `DEFAULT_BOUND`, 30 minutes ([`expander.ts`](../../harness-plugins/opencode_v2/macro-loop/src/expander.ts)). The bound is a hard kill measured from the step's dispatch time, not a soft deadline: the runtime interrupts the child rather than asking it to wrap up.
+A step line may carry a literal `bound=`, and a step without one takes `DEFAULT_BOUND`, 30 minutes: [`ast.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/ast.ts) defines the constant and [`parser.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/parser.ts) gives it to a step that omits a bound. The bound is a hard kill measured from the step's dispatch time, not a soft deadline: the runtime interrupts the child rather than asking it to wrap up.
 
 The reconcile loop in [`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts) acts once `dispatchedAt + boundMs` has passed. On the first overrun it interrupts the child, increments `record.retries`, and re-dispatches it. On the second overrun it marks the step `failed` with the summary "child produced no return past its bound". That one automatic re-dispatch is the runtime's bound retry.
 
@@ -46,5 +46,6 @@ A bound is a measurement, not a round number. The runtime records completed step
 ## Derived from
 
 - `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: the reconcile loop, the bound branch, and the policy retry branch.
-- `harness-plugins/opencode_v2/macro-loop/src/expander.ts`: the `DEFAULT_BOUND` of 30 minutes.
+- `harness-plugins/opencode_v2/macro-loop/src/language/ast.ts`: the `DEFAULT_BOUND` of 30 minutes.
+- `harness-plugins/opencode_v2/macro-loop/src/language/parser.ts`: where a step that omits `bound=` receives `DEFAULT_BOUND`.
 - `harness-plugins/opencode_v2/macro-loop/specs/`: the shipped specs that carry the literal bounds and policies.

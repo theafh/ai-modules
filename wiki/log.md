@@ -1848,3 +1848,11 @@ and the rule that a bound is measured rather than guessed.
 - concepts/macro-loop-bounds-and-retry-budget.md: new concept page
 - index.md: the new page listed under Concepts
 - concepts/opencode-plugin-loading.md: related-concept link added; `updated` bumped
+
+## [2026-12-03 17:16] update | Macro-loop bound page source references corrected
+
+The bound page's `DEFAULT_BOUND` citation points at the modules that actually
+define it and give it to a step, instead of the expander that does not carry
+the constant.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: `DEFAULT_BOUND` reference moved to `language/ast.ts` and `language/parser.ts` in the Definition passage and the Derived-from list
