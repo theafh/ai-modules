@@ -65,6 +65,7 @@ import {
   type DoIteration,
   type DoLoopRecord,
   type EnclosingRepeat,
+  type LanePush,
   type RepeatFrameInfo,
   type RunState,
   type RunStatus,
@@ -121,29 +122,36 @@ function repoOf(state: RunState, runDir: string, instance: StepInstance): string
 /**
  * Create a lane's worktree and branch, and every enclosing lane's first, when
  * they do not exist. A retried first instance reuses both instead of failing on
- * `git worktree add`.
+ * `git worktree add`. Returns the failure message when a worktree cannot be
+ * created, so the caller fails the step instead of dispatching into the run
+ * repository.
  */
 function ensureLaneChain(
   state: RunState,
   runDir: string,
   instance: StepInstance,
   now: number,
-): void {
+): string | null {
   const keys = laneKeysOf(instance)
   for (let index = 0; index < keys.length; index++) {
     const key = keys[index]
     const path = laneWorktreePath(runDir, key)
     if (existsSync(join(path, ".git"))) continue
     const parent = index > 0 ? keys[index - 1] : null
-    const ref = ensureLaneWorktree({
-      repo: state.run.repo,
-      runId: state.run.id,
-      runDir,
-      key,
-      parent,
-    })
-    appendLog(runDir, { event: "lane_worktree", lane: key, branch: ref.branch }, now)
+    try {
+      const ref = ensureLaneWorktree({
+        repo: state.run.repo,
+        runId: state.run.id,
+        runDir,
+        key,
+        parent,
+      })
+      appendLog(runDir, { event: "lane_worktree", lane: key, branch: ref.branch }, now)
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
   }
+  return null
 }
 
 /** The lane depth of an instance: one per lane boundary it sits under. */
@@ -1616,8 +1624,10 @@ async function settleRounds(
 async function completeRun(state: RunState, runDir: string, now: number): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const pending = pendingPushes(state)
-    if (pending.length === 0) break
+    const lanes = pendingLanePushes(state)
+    if (pending.length === 0 && lanes.length === 0) break
     for (const record of pending) attemptPush(state, runDir, record, now)
+    for (const push of lanes) attemptLanePush(state, runDir, push, now)
   }
   state.run.status = "done"
   state.run.result = "done"
@@ -1842,9 +1852,25 @@ async function schedule(
 
     // Create the lane worktree when its first instance is handled, whatever its
     // verb, so a lane opening with a `do` placeholder or `checkpoint` still has
-    // one.
+    // one. A failed creation fails this instance's step instead of dispatching
+    // the child into the run repository's tree and index.
     const laneKey = lanesActive(state) ? ownLaneKey(instance) : null
-    if (laneKey !== null) ensureLaneChain(state, runDir, instance, now)
+    if (laneKey !== null) {
+      const laneFailure = ensureLaneChain(state, runDir, instance, now)
+      if (laneFailure !== null) {
+        record.status = "failed"
+        record.returnStatus = "failed"
+        record.owedAction = "failure"
+        record.settledActionApplied = false
+        record.summary = laneFailure
+        appendLog(
+          runDir,
+          { event: "lane_failed", step: instance.id, lane: laneKey, error: laneFailure },
+          now,
+        )
+        continue
+      }
+    }
 
     // The budget gate is evaluated before every pending instance, so a spent
     // dimension pauses at a clean boundary before a `do` splices or a step
@@ -1906,27 +1932,50 @@ function foldTargetForKey(
   }
 }
 
-/** Attempt one run-branch push for a settled fold, tracking its failures. */
-function attemptPush(state: RunState, runDir: string, record: StepRecord, now: number): void {
-  if (record.runBranch === undefined || record.pushed === true) return
-  if ((record.pushFailures ?? 0) >= 3) return
-  if (pushBranch(state.run.repo, record.runBranch)) {
-    record.pushed = true
-    record.pushFailures = 0
-    appendLog(runDir, { event: "pushed", step: record.id, branch: record.runBranch }, now)
+/** A push still owed to `origin`, whether a step's fold or a lane's completion fold. */
+interface PushTarget {
+  runBranch?: string
+  pushFailures?: number
+  pushed?: boolean
+}
+
+/** Attempt one run-branch push for a target, tracking its failures. */
+function pushWithRetry(
+  state: RunState,
+  runDir: string,
+  target: PushTarget,
+  log: { step?: string; lane?: string },
+  now: number,
+): void {
+  if (target.runBranch === undefined || target.pushed === true) return
+  if ((target.pushFailures ?? 0) >= 3) return
+  if (pushBranch(state.run.repo, target.runBranch)) {
+    target.pushed = true
+    target.pushFailures = 0
+    appendLog(runDir, { event: "pushed", ...log, branch: target.runBranch }, now)
   } else {
-    record.pushFailures = (record.pushFailures ?? 0) + 1
+    target.pushFailures = (target.pushFailures ?? 0) + 1
     appendLog(
       runDir,
       {
         event: "push_failed",
-        step: record.id,
-        branch: record.runBranch,
-        failures: record.pushFailures,
+        ...log,
+        branch: target.runBranch,
+        failures: target.pushFailures,
       },
       now,
     )
   }
+}
+
+/** Attempt one run-branch push for a settled fold, tracking its failures. */
+function attemptPush(state: RunState, runDir: string, record: StepRecord, now: number): void {
+  pushWithRetry(state, runDir, record, { step: record.id }, now)
+}
+
+/** Attempt one run-branch push for a lane's completion fold. */
+function attemptLanePush(state: RunState, runDir: string, push: LanePush, now: number): void {
+  pushWithRetry(state, runDir, push, { lane: push.lane }, now)
 }
 
 /** Every settled fold whose run-branch push still has an attempt left. */
@@ -1939,9 +1988,17 @@ function pendingPushes(state: RunState): StepRecord[] {
   )
 }
 
+/** Every completion fold whose run-branch push still has an attempt left. */
+function pendingLanePushes(state: RunState): LanePush[] {
+  return Object.values(state.lanePushes ?? {}).filter(
+    (push) => push.pushed !== true && (push.pushFailures ?? 0) < 3,
+  )
+}
+
 /** Retry each pending run-branch push once on this tick. */
 function retryPushes(state: RunState, runDir: string, now: number): void {
   for (const record of pendingPushes(state)) attemptPush(state, runDir, record, now)
+  for (const push of pendingLanePushes(state)) attemptLanePush(state, runDir, push, now)
 }
 
 /**
@@ -2055,8 +2112,17 @@ function finalizeLanes(state: RunState, runDir: string, now: number): void {
     }
     if (result.status === "folded" && isRepo) {
       const branch = currentBranch(state.run.repo)
-      if (branch !== null && !pushBranch(state.run.repo, branch)) {
-        appendLog(runDir, { event: "push_failed", lane: key, branch }, now)
+      if (branch !== null) {
+        // Record the branch so `pendingPushes` and `completeRun` retry this push
+        // exactly as they retry a settle-time fold's push.
+        const pushes = (state.lanePushes ??= {})
+        const existing = pushes[key]
+        const entry: LanePush =
+          existing !== undefined
+            ? { ...existing, runBranch: branch, pushed: false, pushFailures: 0 }
+            : { lane: key, runBranch: branch }
+        pushes[key] = entry
+        attemptLanePush(state, runDir, entry, now)
       }
     }
 

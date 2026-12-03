@@ -11,8 +11,8 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync } from "node:fs"
-import { join } from "node:path"
+import { copyFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs"
+import { join, resolve } from "node:path"
 import type { StepInstance } from "./state.js"
 
 export interface LaneRef {
@@ -112,7 +112,9 @@ function branchExists(repo: string, branch: string): boolean {
 /**
  * Create a lane's worktree and branch when neither exists, reusing both when
  * they do so a retried or resumed first instance never fails on `git worktree
- * add`. A nested lane branches from its enclosing lane's branch.
+ * add`. A nested lane branches from its enclosing lane's branch. A failed
+ * `git worktree add` throws instead of returning a ref, so the caller fails the
+ * step rather than dispatching into a path that is not a lane worktree.
  */
 export function ensureLaneWorktree(input: {
   readonly repo: string
@@ -127,11 +129,15 @@ export function ensureLaneWorktree(input: {
   if (existsSync(join(path, ".git"))) return ref
   mkdirSync(join(input.runDir, "lanes"), { recursive: true })
   if (branchExists(input.repo, branch)) {
-    git(input.repo, ["worktree", "add", path, branch])
+    if (git(input.repo, ["worktree", "add", path, branch]) === null) {
+      throw new Error(`git worktree add failed for lane ${input.key} at ${path}`)
+    }
     return ref
   }
   const base = input.parent !== null ? laneBranch(input.runId, input.parent) : "HEAD"
-  git(input.repo, ["worktree", "add", "-b", branch, path, base])
+  if (git(input.repo, ["worktree", "add", "-b", branch, path, base]) === null) {
+    throw new Error(`git worktree add failed for lane ${input.key} at ${path}`)
+  }
   return ref
 }
 
@@ -239,18 +245,25 @@ export interface SeedResult {
  * Commit the run repository's tracked and untracked changes onto its checked-out
  * branch as the run's seed commit, so every lane branches from a clean tree that
  * already contains them. A clean tree records no commit; a repository with no
- * configured identity skips the commit instead of failing the run.
+ * configured identity skips the commit instead of failing the run, and a skipped
+ * seed leaves the index exactly as it found it.
  */
 export function seedRepo(repo: string): SeedResult {
   if (!isGitRepo(repo)) return { status: "no_git" }
-  git(repo, ["add", "-A"])
-  const staged = git(repo, ["diff", "--cached", "--name-only"])
-  if (staged === null || staged.length === 0) return { status: "clean" }
+  const dirty = git(repo, ["status", "--porcelain"])
+  if (dirty === null || dirty.length === 0) return { status: "clean" }
+  // Read the identity before staging, so a skipped seed never rewrites the index.
   const email = git(repo, ["config", "user.email"])
   const name = git(repo, ["config", "user.name"])
   if (email === null || email.length === 0 || name === null || name.length === 0) {
     return { status: "skipped" }
   }
+  const indexPath = git(repo, ["rev-parse", "--git-path", "index"])
+  const indexFile = indexPath !== null ? resolve(repo, indexPath) : null
+  const backup = indexFile !== null ? `${indexFile}.macro-loop-seed` : null
+  const hadIndex = indexFile !== null && existsSync(indexFile)
+  if (hadIndex && backup !== null) copyFileSync(indexFile, backup)
+  git(repo, ["add", "-A"])
   try {
     execFileSync("git", ["commit", "-q", "-m", "macro-loop: seed uncommitted work"], {
       cwd: repo,
@@ -258,8 +271,32 @@ export function seedRepo(repo: string): SeedResult {
       stdio: ["ignore", "pipe", "pipe"],
     })
   } catch {
+    restoreIndex(indexFile, backup, hadIndex)
     return { status: "skipped" }
+  }
+  if (backup !== null) {
+    try {
+      unlinkSync(backup)
+    } catch {
+      // A missing backup leaves nothing to clean up.
+    }
   }
   const sha = git(repo, ["rev-parse", "HEAD"])
   return { status: "seeded", ...(sha !== null ? { sha } : {}) }
+}
+
+/** Restore the index a failed seed commit staged into, so the tree is unchanged. */
+function restoreIndex(indexFile: string | null, backup: string | null, hadIndex: boolean): void {
+  if (indexFile === null) return
+  try {
+    if (hadIndex && backup !== null) {
+      copyFileSync(backup, indexFile)
+      unlinkSync(backup)
+    } else {
+      // No index existed before the seed, so drop the one `git add` created.
+      unlinkSync(indexFile)
+    }
+  } catch {
+    // The skip is reported either way; nothing further can restore the index.
+  }
 }
