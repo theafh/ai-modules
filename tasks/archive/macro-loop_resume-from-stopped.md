@@ -2,7 +2,7 @@
 description: "Let a stopped macro run resume instead of restarting, so an on_error or on_unmet stop keeps its cursor, finished items, and run history."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T19:58:47Z
+updated: 2026-12-03T15:46:12Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -25,7 +25,7 @@ The paused-resume path deletes `state.run.stopReason` and re-arms the budget onl
 
 The agent tool surface has no resume tool: the archived tool task deliberately left pause and resume to the `/macro` command. The CLI and `/macro` both route through `Service.resume`, so the service guard is the one path.
 
-This task depends on the spec data changes in [the bound-calibration task](../macro-loop_run-bound-calibration.md) only in that the specs use `escalate` where they want a parked run; the resume path works with any policy.
+This task depends on the spec data changes in [the bound-calibration task](macro-loop_run-bound-calibration.md) only in that the specs use `escalate` where they want a parked run; the resume path works with any policy.
 
 ## Approach
 
