@@ -190,6 +190,12 @@ export interface StepRecord {
   recoverFresh?: boolean
   /** The last reminder time for a parked step. */
   lastReminderAt?: number
+  /** The branch a fold into the run repository pushed, and its retry marker. */
+  runBranch?: string
+  pushFailures?: number
+  pushed?: boolean
+  /** The outcome of the fold this step's settle ran, when it was a folding step. */
+  foldStatus?: "clean" | "folded" | "failed"
 }
 
 /** The whole `state.json` document. */
@@ -208,6 +214,16 @@ export interface RunState {
     /** The resolved value of every declared parameter, fixed at start. */
     paramValues?: ParamValues
     result?: string
+    /**
+     * Whether the run repository is a git repository, probed once at start or
+     * on the first resume of a state that predates the field.
+     */
+    isGit?: boolean
+    /**
+     * Set when the stored frames predate `kind` and `id`, so no lane can be
+     * derived; the run stays clamped to width 1 with no worktree.
+     */
+    lanesDisabled?: boolean
   }
   origin: { sessionID: string | null }
   budget: Budget
@@ -340,7 +356,22 @@ export function positionOf(state: RunState): number {
  * write carries no stored position.
  */
 function migrateState(state: RunState, runDir: string): RunState {
-  const run = { ...state.run, paramValues: state.run.paramValues ?? {} }
+  // A frame written before `kind` and `id` carried only `foreachVar`/`workItem`,
+  // so no lane can be derived from it. Record the fact so eligibility clamps the
+  // run to width 1 instead of colliding two lanes on one path.
+  const legacyFrames = state.instances.some((instance) =>
+    (instance.foreachs ?? []).some(
+      (frame) =>
+        frame.id === undefined ||
+        frame.id === "" ||
+        (frame.kind !== "foreach" && frame.kind !== "do"),
+    ),
+  )
+  const run = {
+    ...state.run,
+    paramValues: state.run.paramValues ?? {},
+    ...(legacyFrames ? { lanesDisabled: true } : {}),
+  }
   // A document written before `foreachs` existed records only the innermost
   // binding, so rebuild the frame list from `foreachVar` and `workItem` and
   // `resolveArgs` resolves the variable instead of refusing it as undeclared.

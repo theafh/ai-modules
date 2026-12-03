@@ -4,9 +4,9 @@
 # by `--param task_file=<name>`, for example
 # `--param task_file=my_task`, and needs no edit to this file.
 #
-# It ends after `finish` with no commit, review, or push. Add those steps to a
-# copy when the run should carry its own review tail; the stacked backlog loop
-# and the git review loop are the shipped shapes that do.
+# It ends after `finish` and its commit, with no review or push. Add those
+# steps to a copy when the run should carry its own review tail; the stacked
+# backlog loop and the git review loop are the shipped shapes that do.
 #
 # `task_file` has no default, so a copy run without `--param task_file=<name>`
 # is refused at start and selects nothing.
@@ -17,6 +17,8 @@ foreach files(glob=tasks/$task_file.md) as task
   repeat max_rounds=3 on_unmet stop
     step implement on_error retry(1) escalate bound=3h
     step audit on_error retry(1) escalate bound=3h
+    step commit on_error stop bound=30m
   until audit_stamped
   step finish on_error skip bound=30m
+  step commit on_error stop bound=30m
 end

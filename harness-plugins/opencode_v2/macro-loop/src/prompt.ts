@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto"
 import type { ParamValues } from "./language/ast.js"
 import { findPlaceholders, substitute } from "./language/placeholders.js"
+import { laneBranch, ownLaneKey } from "./lanes.js"
 import { mailboxPath, pickedStatusFilter, type RunState, type StepInstance } from "./state.js"
 
 /**
@@ -107,13 +108,16 @@ export function renderPrompt(input: {
   instance: StepInstance
   state: RunState
   runDir: string
+  /** The worktree this child runs in: the run repo or the instance's lane. */
+  repo: string
   childSessionID: string
   answer?: string
   compacted?: boolean
 }): string {
-  const { instance, state, runDir, childSessionID } = input
+  const { instance, state, runDir, repo, childSessionID } = input
   const path = mailboxPath(runDir, instance.id)
   const args = resolveArgs(instance, state.run.paramValues ?? {})
+  const lane = ownLaneKey(instance)
   const lines: string[] = []
 
   lines.push(`You are one step of a macro run. Step id: ${instance.id}.`)
@@ -127,8 +131,11 @@ export function renderPrompt(input: {
       }`,
     )
   }
-  lines.push(`Repository: ${state.run.repo}`)
+  lines.push(`Repository: ${repo}`)
   lines.push(`Run directory: ${runDir}`)
+  if (lane !== null) {
+    lines.push(`Lane branch: ${laneBranch(state.run.id, lane)}`)
+  }
 
   if (!input.compacted) {
     if (instance.verb === "select") {
@@ -160,12 +167,24 @@ export function renderPrompt(input: {
       )
     }
     if (instance.verb === "commit") {
-      lines.push(
-        'Commit rule: when the working tree is clean, return status "ok" with summary "nothing to commit" instead of failing.',
-      )
+      if (lane !== null) {
+        lines.push(
+          "Commit rule: this is a lane worktree; stage only the paths this lane changed, then commit. Do not stage or commit another lane's files. When the working tree is clean, return status \"ok\" with summary \"nothing to commit\" instead of failing.",
+        )
+      } else {
+        lines.push(
+          'Commit rule: when the working tree is clean, return status "ok" with summary "nothing to commit" instead of failing.',
+        )
+      }
     }
     if (instance.verb === "push") {
-      lines.push("Push rule: run `git push` directly; no skill is involved.")
+      if (lane !== null) {
+        lines.push(
+          `Push rule: run \`git push -u origin ${laneBranch(state.run.id, lane)}\` directly; a worktree created by path has no upstream, so name the branch explicitly. No skill is involved.`,
+        )
+      } else {
+        lines.push("Push rule: run `git push` directly; no skill is involved.")
+      }
     }
     lines.push(`Budget: ${JSON.stringify(state.budget)}`)
     const summaryHint = predicateSummaryHint(instance, state, instance.roundEndIndex)

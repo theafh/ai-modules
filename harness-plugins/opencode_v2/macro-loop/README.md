@@ -217,7 +217,12 @@ chose. A pick that returns an unknown path fails the step; a pick that returns
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds
 `spec.json`, `state.json`, the child mailbox, checkpoints, the operator inbox, and
-an append-only `log.jsonl`. Every log line carries an ISO 8601 UTC `at` stamped from
+an append-only `log.jsonl`. A parallel lane runs in its own git worktree under
+`.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
+`macro-lane/<run-id>/<sanitized-lane-key>`; a lane's commits are cherry-picked back
+into the run repository (or into its enclosing lane's worktree) as the lane folds,
+and the folded run branch is pushed to `origin`. Every log line carries an ISO 8601
+UTC `at` stamped from
 the run's clock, and each duration-bearing event also carries `step`, `attempt`, and
 `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
 `macro status` prints the run's elapsed time and the current step's elapsed time
@@ -243,7 +248,7 @@ The `specs/` directory ships one loop of each kind:
 | Kind | Spec | Shape |
 | --- | --- | --- |
 | Backlog preset | `stacked-task-loop.macro` | Select, auto-check, implement/commit/audit repeat, finish, then a review/commit repeat until clean and a push. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
-| Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, then implement/audit until audited and finish. It ends after `finish` with no commit, review, or push, and a copy run without `--param task_file=<name>` selects nothing. |
+| Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, then implement/audit until audited, commit each round, finish, and commit. It ends after `finish` and its commit, with no review or push, and a copy run without `--param task_file=<name>` selects nothing. |
 | Standalone review loop | `git-review-loop.macro` | No task: review, commit, push, repeat until clean. |
 
 ## Development

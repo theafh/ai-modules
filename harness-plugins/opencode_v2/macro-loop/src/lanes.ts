@@ -1,0 +1,265 @@
+/**
+ * Lane isolation: each parallel lane runs in its own git worktree and branch, so
+ * two work items never share an index or a working tree. A lane is the set of
+ * instances under one `foreach` work item, keyed hierarchically by the enclosing
+ * block node ids and their item/iteration frames (`s3/t1`, `s3/t1/s7/w1`).
+ *
+ * A lane instance is one whose enclosing frames include at least one `foreach`;
+ * a `do` frame is a lane boundary only once a `foreach` sits above it. The work
+ * tree path and branch name are derived from the lane key, and the enclosing
+ * lane is the longest lane-key prefix.
+ */
+
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync } from "node:fs"
+import { join } from "node:path"
+import type { StepInstance } from "./state.js"
+
+export interface LaneRef {
+  /** The full lane key. */
+  readonly key: string
+  /** The worktree directory under the run directory. */
+  readonly path: string
+  /** The `macro-lane/<runId>/<sanitized key>` branch. */
+  readonly branch: string
+  /** The enclosing lane key, or null for a top-level lane. */
+  readonly parent: string | null
+}
+
+/** Sanitize a lane key into a single path/branch segment. */
+export function sanitizeLaneKey(key: string): string {
+  return key.replace(/[^A-Za-z0-9._-]/g, "-")
+}
+
+/** The worktree path for a lane, under the run directory. */
+export function laneWorktreePath(runDir: string, key: string): string {
+  return join(runDir, "lanes", sanitizeLaneKey(key))
+}
+
+/** The branch name for a lane. */
+export function laneBranch(runId: string, key: string): string {
+  return `macro-lane/${runId}/${sanitizeLaneKey(key)}`
+}
+
+/**
+ * Every lane-boundary key the instance sits under, outermost first. A `foreach`
+ * frame always opens a lane; a `do` frame opens one only after a `foreach` has
+ * opened one. The lane string already carries the segments in frame order, so
+ * each frame consumes its node-id and frame segment pair.
+ */
+export function laneKeysOf(instance: StepInstance): string[] {
+  const frames = instance.foreachs ?? []
+  if (frames.length === 0 || instance.lane === "") return []
+  const segments = instance.lane.split("/")
+  const keys: string[] = []
+  let position = 0
+  let inLane = false
+  for (const frame of frames) {
+    if (frame.kind === "foreach") inLane = true
+    position += 2
+    if (inLane) keys.push(segments.slice(0, position).join("/"))
+  }
+  return keys
+}
+
+/** The instance's own lane key, or null when it belongs to no lane. */
+export function ownLaneKey(instance: StepInstance): string | null {
+  const keys = laneKeysOf(instance)
+  return keys.length > 0 ? keys[keys.length - 1] : null
+}
+
+/** The enclosing lane key for one of the instance's lane keys, or null. */
+export function enclosingLaneKey(instance: StepInstance, key: string): string | null {
+  const keys = laneKeysOf(instance)
+  const index = keys.indexOf(key)
+  return index > 0 ? keys[index - 1] : null
+}
+
+/** Whether any instance of the lane subtree sits under `key`. */
+export function inLaneSubtree(instance: StepInstance, key: string): boolean {
+  return laneKeysOf(instance).includes(key)
+}
+
+/** A git invocation that returns trimmed stdout, or null on a non-zero exit. */
+function git(cwd: string, args: readonly string[]): string | null {
+  try {
+    return execFileSync("git", [...args], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim()
+  } catch {
+    return null
+  }
+}
+
+/** Whether a directory is a git repository. */
+export function isGitRepo(repo: string): boolean {
+  return git(repo, ["rev-parse", "--git-dir"]) !== null
+}
+
+/** The branch a worktree has checked out, or null when detached or outside git. */
+export function currentBranch(repo: string): string | null {
+  const branch = git(repo, ["rev-parse", "--abbrev-ref", "HEAD"])
+  return branch !== null && branch !== "HEAD" ? branch : null
+}
+
+/** Whether a local branch exists. */
+function branchExists(repo: string, branch: string): boolean {
+  return git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) !== null
+}
+
+/**
+ * Create a lane's worktree and branch when neither exists, reusing both when
+ * they do so a retried or resumed first instance never fails on `git worktree
+ * add`. A nested lane branches from its enclosing lane's branch.
+ */
+export function ensureLaneWorktree(input: {
+  readonly repo: string
+  readonly runId: string
+  readonly runDir: string
+  readonly key: string
+  readonly parent: string | null
+}): LaneRef {
+  const path = laneWorktreePath(input.runDir, input.key)
+  const branch = laneBranch(input.runId, input.key)
+  const ref: LaneRef = { key: input.key, path, branch, parent: input.parent }
+  if (existsSync(join(path, ".git"))) return ref
+  mkdirSync(join(input.runDir, "lanes"), { recursive: true })
+  if (branchExists(input.repo, branch)) {
+    git(input.repo, ["worktree", "add", path, branch])
+    return ref
+  }
+  const base = input.parent !== null ? laneBranch(input.runId, input.parent) : "HEAD"
+  git(input.repo, ["worktree", "add", "-b", branch, path, base])
+  return ref
+}
+
+/** A worktree's porcelain status, or null when it is gone. */
+export function lanePorcelain(path: string): string | null {
+  return git(path, ["status", "--porcelain"])
+}
+
+/** Whether a worktree has uncommitted changes. */
+export function laneDirty(path: string): boolean {
+  const status = lanePorcelain(path)
+  return status === null ? true : status.length > 0
+}
+
+export interface FoldResult {
+  readonly status: "clean" | "folded" | "failed"
+  readonly commits: readonly string[]
+  readonly error?: string
+}
+
+/**
+ * Fold a lane's branch into the target worktree: cherry-pick, in one invocation
+ * and in their own oldest-first order, the lane-branch commits the target does
+ * not already carry. An empty selection runs no `git cherry-pick`. A failed pick
+ * aborts the whole sequence, so the target returns to its pre-fold state.
+ */
+export function foldLane(input: {
+  readonly target: string
+  readonly runId: string
+  readonly key: string
+}): FoldResult {
+  const branch = laneBranch(input.runId, input.key)
+  const cherry = git(input.target, ["cherry", "HEAD", branch])
+  if (cherry === null) {
+    return { status: "failed", commits: [], error: `git cherry could not read ${branch}` }
+  }
+  // `git cherry` lists newest first; cherry-pick wants oldest first.
+  const commits = cherry
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("+"))
+    .map((line) => line.slice(1).trim())
+    .reverse()
+  if (commits.length === 0) return { status: "clean", commits: [] }
+  try {
+    execFileSync("git", ["cherry-pick", ...commits], {
+      cwd: input.target,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    return { status: "folded", commits }
+  } catch (error) {
+    try {
+      execFileSync("git", ["cherry-pick", "--abort"], {
+        cwd: input.target,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+    } catch {
+      // No sequencer to abort (a dirty index refused the pick); tolerate it.
+    }
+    const message =
+      error instanceof Error && "stderr" in error && (error as { stderr?: Buffer }).stderr
+        ? String((error as { stderr: Buffer }).stderr).trim()
+        : String(error)
+    return { status: "failed", commits, error: message }
+  }
+}
+
+/** Push one branch to `origin` with an upstream. */
+export function pushBranch(repo: string, branch: string): boolean {
+  try {
+    execFileSync("git", ["push", "-u", "origin", branch], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Remove a lane's worktree and delete its local and remote branch. */
+export function removeLaneWorktree(input: {
+  readonly repo: string
+  readonly runId: string
+  readonly runDir: string
+  readonly key: string
+}): { removed: boolean; remoteDeleted: boolean } {
+  const path = laneWorktreePath(input.runDir, input.key)
+  const branch = laneBranch(input.runId, input.key)
+  const removed = git(input.repo, ["worktree", "remove", "--force", path]) !== null
+  git(input.repo, ["branch", "-D", branch])
+  const remoteDeleted = git(input.repo, ["push", "origin", "--delete", branch]) !== null
+  return { removed, remoteDeleted }
+}
+
+export interface SeedResult {
+  readonly status: "seeded" | "clean" | "skipped" | "no_git"
+  readonly sha?: string
+}
+
+/**
+ * Commit the run repository's tracked and untracked changes onto its checked-out
+ * branch as the run's seed commit, so every lane branches from a clean tree that
+ * already contains them. A clean tree records no commit; a repository with no
+ * configured identity skips the commit instead of failing the run.
+ */
+export function seedRepo(repo: string): SeedResult {
+  if (!isGitRepo(repo)) return { status: "no_git" }
+  git(repo, ["add", "-A"])
+  const staged = git(repo, ["diff", "--cached", "--name-only"])
+  if (staged === null || staged.length === 0) return { status: "clean" }
+  const email = git(repo, ["config", "user.email"])
+  const name = git(repo, ["config", "user.name"])
+  if (email === null || email.length === 0 || name === null || name.length === 0) {
+    return { status: "skipped" }
+  }
+  try {
+    execFileSync("git", ["commit", "-q", "-m", "macro-loop: seed uncommitted work"], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+  } catch {
+    return { status: "skipped" }
+  }
+  const sha = git(repo, ["rev-parse", "HEAD"])
+  return { status: "seeded", ...(sha !== null ? { sha } : {}) }
+}

@@ -1856,3 +1856,14 @@ define it and give it to a step, instead of the expander that does not carry
 the constant.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: `DEFAULT_BOUND` reference moved to `language/ast.ts` and `language/parser.ts` in the Definition passage and the Derived-from list
+
+## [2026-12-03 19:16] create | Macro-loop lane isolation
+
+The runtime gives each parallel lane its own worktree and branch and folds its
+commits back deepest-first, so concurrent children never share an index. The
+page records the hierarchical lane key, the seed commit that makes a dirty run
+tree part of the run's history, the fold and push retry, and the worktree
+retention cases.
+
+- concepts/macro-loop-lane-isolation.md: new concept page
+- index.md: the new page listed under Concepts; page total bumped

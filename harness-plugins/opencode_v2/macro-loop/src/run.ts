@@ -11,6 +11,7 @@ import { join, resolve, sep } from "node:path"
 import type { RuntimeDeps } from "./deps.js"
 import { emptyCounters } from "./budget.js"
 import { expand, type Expansion } from "./expander.js"
+import { isGitRepo, seedRepo } from "./lanes.js"
 import { parse } from "./language/parser.js"
 import type { ParamValues, ParsedSpec } from "./language/ast.js"
 import {
@@ -169,6 +170,28 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
   // Keep the whole run root out of git, so run state never enters a commit step.
   writeFileSync(join(root, ".gitignore"), "*\n")
 
+  // Probe git once and record the answer, so the tick never re-probes. A
+  // non-git repository has no worktree to isolate, so every block is clamped to
+  // width 1 before it is written; concurrent children would share one tree.
+  const isGit = isGitRepo(input.repo)
+  const instances = isGit
+    ? expansion.instances
+    : expansion.instances.map((instance) => ({
+        ...instance,
+        blocks: (instance.blocks ?? []).map((block) => ({ ...block, width: 1 })),
+      }))
+  const expansionWithWidth: Expansion = { ...expansion, instances }
+
+  // The seed commit lands after the run root's `.gitignore`, so a run started on
+  // a dirty tree branches every lane from a clean tree that carries the
+  // operator's uncommitted work.
+  const seed = seedRepo(input.repo)
+  if (seed.status === "seeded") {
+    appendLog(runDir, { event: "seed", commit: seed.sha ?? null }, now)
+  } else if (seed.status === "skipped") {
+    appendLog(runDir, { event: "seed_skipped" }, now)
+  }
+
   writeFileSync(
     specPath(runDir),
     `${JSON.stringify({ ...spec.ast, sourceHash: spec.sourceHash, paramValues }, null, 2)}\n`,
@@ -177,7 +200,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
   // Every instance gets a record at start, so the derived position and
   // `completeRun` see the whole work set instead of only a visited prefix.
   const steps: Record<string, StepRecord> = {}
-  for (const instance of expansion.instances) {
+  for (const instance of expansionWithWidth.instances) {
     steps[instance.id] = newStepRecord(runDir, instance.id)
   }
 
@@ -193,6 +216,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
       workSet: expansion.workSet,
       workSets: expansion.workSets,
       paramValues,
+      isGit,
     },
     origin: { sessionID: input.originSessionID },
     budget: spec.ast.budget,
@@ -201,7 +225,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     spentTokens: 0,
     providerBackoffCount: 0,
     decidedRounds: [],
-    instances: expansion.instances,
+    instances: expansionWithWidth.instances,
     steps,
   }
 
@@ -212,12 +236,12 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
       event: "run_start",
       run: runId,
       agent: input.agent,
-      steps: expansion.instances.length,
+      steps: expansionWithWidth.instances.length,
       work_items: expansion.workSet.length,
     },
     now,
   )
-  return { runId, runDir, spec, expansion, paramValues }
+  return { runId, runDir, spec, expansion: expansionWithWidth, paramValues }
 }
 
 /** The path of a run's `state.json`, for a caller that holds only its id. */

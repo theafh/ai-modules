@@ -40,6 +40,7 @@ A bound is a measurement, not a round number. The runtime records completed step
 
 ## Related concepts
 
+- [Macro-loop lane isolation](macro-loop-lane-isolation.md): the worktree and branch each parallel lane runs in, and the fold whose failure the `on_error` policy settles.
 - [Task lifecycle and status rules](task-lifecycle-and-status-rules.md): the status a `skip` leaves an item in when a loop abandons it.
 - [OpenCode plugin loading](opencode-plugin-loading.md): how the harness package that runs these specs is deployed.
 
