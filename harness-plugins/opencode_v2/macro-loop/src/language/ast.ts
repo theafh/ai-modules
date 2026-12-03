@@ -24,13 +24,14 @@ export interface Budget {
 
 /** A parsed selector: its kind and its named arguments, never an expanded list. */
 export interface Selector {
-  readonly kind: "tasks" | "files" | "git"
+  readonly kind: "tasks" | "files" | "git" | "picked"
   readonly args: Readonly<Record<string, string>>
 }
 
 /** The verbs a `step` may name, plus the `custom` escape. */
 export const VERBS = [
   "select",
+  "pick",
   "check",
   "implement",
   "audit",
@@ -47,6 +48,7 @@ export type Verb = (typeof VERBS)[number]
 /** The skill each verb runs; `push` runs git directly and `custom` names its own. */
 export const VERB_SKILL: Readonly<Record<Exclude<Verb, "custom">, string | null>> = {
   select: "task_select",
+  pick: "task_select",
   check: "task_check",
   implement: "task_implement",
   audit: "task_audit",

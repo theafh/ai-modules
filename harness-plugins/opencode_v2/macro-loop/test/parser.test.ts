@@ -294,7 +294,38 @@ describe("selectors", () => {
       kind: "git",
       args: { ahead_of: "main" },
     })
+    expect(parseSelector("picked()")).toEqual({ kind: "picked", args: {} })
+    expect(parseSelector("picked(status=ready)")).toEqual({
+      kind: "picked",
+      args: { status: "ready" },
+    })
+    expect(parseSelector("picked(foo=1)")).toBeNull()
     expect(parseSelector("bogus(x=1)")).toBeNull()
+  })
+
+  test("parses pick as task_select and picked() only on a do loop", () => {
+    const { ast } = parse(`macro picked
+step pick
+do picked() as task
+  step implement $task
+until no_work_left
+`)
+    const step = ast.body[0]
+    expect(step.kind).toBe("step")
+    if (step.kind === "step") {
+      expect(step.verb).toBe("pick")
+      expect(step.skill).toBe("task_select")
+    }
+    const loop = ast.body[1]
+    expect(loop.kind).toBe("do")
+    if (loop.kind === "do") {
+      expect(loop.selector).toEqual({ kind: "picked", args: {} })
+    }
+    expectParseError(`macro bad
+foreach picked() as task
+  step audit
+end
+`)
   })
 
   test("accepts a comma list as one status key and rejects a second key", () => {

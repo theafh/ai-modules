@@ -8,8 +8,8 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { readFileSync, readdirSync, statSync } from "node:fs"
-import { join, relative, sep } from "node:path"
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
 import type { Selector } from "./ast.js"
 
 /** One unit of work a selector yields. */
@@ -22,7 +22,7 @@ export interface WorkItem {
   readonly meta?: Readonly<Record<string, string>>
 }
 
-const SELECTOR_KINDS = ["tasks", "files", "git"] as const
+const SELECTOR_KINDS = ["tasks", "files", "git", "picked"] as const
 
 const TASK_ARG_KEYS = ["status", "scope", "name", "path", "match"] as const
 
@@ -37,7 +37,11 @@ export function parseSelector(raw: string): Selector | null {
   if (!SELECTOR_KINDS.includes(kind as (typeof SELECTOR_KINDS)[number])) return null
   const args: Record<string, string> = {}
   const inner = match[2].trim()
-  if (inner.length === 0) return null
+  if (inner.length === 0) {
+    // `picked()` names the task a `pick` step chose for the next `do`
+    // iteration; every other selector needs at least one argument.
+    return kind === "picked" ? { kind: "picked", args } : null
+  }
   for (const part of inner.split(/\s+/)) {
     const eq = part.indexOf("=")
     if (eq <= 0) return null
@@ -52,6 +56,10 @@ export function parseSelector(raw: string): Selector | null {
   if (kind === "files" && Object.keys(args).length !== 1) return null
   if (kind === "files" && !("glob" in args)) return null
   if (kind === "git" && !("ahead_of" in args)) return null
+  if (kind === "picked") {
+    const keys = Object.keys(args)
+    if (keys.length > 0 && (keys.length !== 1 || keys[0] !== "status")) return null
+  }
   return { kind: kind as Selector["kind"], args }
 }
 
@@ -99,6 +107,35 @@ export function readFrontmatter(source: string): Record<string, string> {
     result[key] = value
   }
   return result
+}
+
+/**
+ * Resolve one repo-relative task path a `pick` step returned into a work item.
+ * Only a live `tasks/*.md` file is accepted, so a pick cannot point the loop at
+ * an arbitrary file or at a task outside the backlog.
+ */
+export function taskItemAt(root: string, rel: string): WorkItem | null {
+  const normalized = toPosix(rel)
+  if (!normalized.startsWith("tasks/") || !normalized.endsWith(".md")) return null
+  // The pick names one live backlog file: the part after `tasks/` carries no
+  // `/` and no `.`/`..` segment, so `tasks/archive/<task>.md` and
+  // `tasks/../README.md` are refused before the path is joined onto the root.
+  const name = normalized.slice("tasks/".length)
+  if (name.length === 0 || name.includes("/") || name === "." || name === "..") return null
+  const abs = resolve(root, normalized)
+  if (dirname(abs) !== resolve(root, "tasks")) return null
+  if (!existsSync(abs)) return null
+  let source: string
+  try {
+    source = readFileSync(abs, "utf8")
+  } catch {
+    return null
+  }
+  return {
+    id: basename(normalized).replace(/\.md$/, ""),
+    path: normalized,
+    meta: readFrontmatter(source),
+  }
 }
 
 /** Walk the repository, skipping VCS and dependency directories. */
@@ -214,5 +251,9 @@ export function resolveSelector(selector: Selector, root: string): WorkItem[] {
       return fileItems(root, selector.args.glob)
     case "git":
       return gitItems(root, selector.args.ahead_of)
+    case "picked":
+      // The runtime supplies the picked item from run state; the resolver has
+      // no state to read, so an unqualified picked selector yields nothing.
+      return []
   }
 }

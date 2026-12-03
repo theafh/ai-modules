@@ -560,6 +560,297 @@ until no_work_left
   })
 })
 
+describe("picked loop", () => {
+  const PICK_LOOP = `macro picked
+step pick on_error stop
+do picked() as task
+  step pick on_error stop
+  step implement $task
+until no_work_left
+`
+
+  test("runs the task each pick selects and ends when pick returns null", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(PICK_LOOP, repo)
+    let picks = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        picks += 1
+        const selected = picks === 1 ? "tasks/a.md" : picks === 2 ? "tasks/b.md" : null
+        return { status: "ok", summary: `picked ${String(selected)}`, selected }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const state = await settle(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.picked).toBeNull()
+    const implemented = child.dispatches.filter((dispatch) =>
+      dispatch.text.includes("Verb: implement"),
+    )
+    expect(implemented.map((dispatch) => /Work item: (\S+)/.exec(dispatch.text)?.[1])).toEqual([
+      "a",
+      "b",
+    ])
+    expect(state.doLoops?.s2.handled).toEqual(["tasks/a.md", "tasks/b.md"])
+  })
+
+  test("a skipped task still advances to the task the body pick already chose", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(`macro picked
+step pick on_error stop
+do picked() as task
+  step pick on_error stop
+  step implement $task on_error skip
+until no_work_left
+`, repo)
+    let picks = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        picks += 1
+        const selected = picks === 1 ? "tasks/a.md" : picks === 2 ? "tasks/b.md" : null
+        return { status: "ok", summary: "picked", selected }
+      }
+      if (context.text.includes("Work item: a")) return { status: "failed", summary: "a failed" }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const state = await settle(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const implemented = child.dispatches.filter((dispatch) =>
+      dispatch.text.includes("Verb: implement"),
+    )
+    expect(implemented.map((dispatch) => /Work item: (\S+)/.exec(dispatch.text)?.[1])).toEqual([
+      "a",
+      "b",
+    ])
+    expect(state.doLoops?.s2.handled).toEqual(["tasks/a.md", "tasks/b.md"])
+  })
+
+  test("a picked loop's status filter fails the pick instead of ending the loop silently", async () => {
+    const repo = tempRepo({ "a.md": task("a") })
+    writeFileSync(
+      join(repo, "tasks", "b.md"),
+      `---\nstatus: checked\ndescription: b\n---\n\n# b\n`,
+    )
+    const { runDir, deps, child } = await boot(`macro picked
+step pick on_error stop
+do picked(status=ready) as task
+  step pick on_error stop
+  step implement $task
+until no_work_left
+`, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        return { status: "ok", summary: "picked", selected: "tasks/b.md" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const state = await settle(runDir, deps)
+    // A pick outside the filter fails the pick step, so the loop's `on_error`
+    // applies instead of an empty work set ending the run as a success.
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.picked).toBeUndefined()
+    expect(child.dispatches.filter((dispatch) => dispatch.text.includes("Verb: implement"))).toHaveLength(
+      0,
+    )
+    expect(
+      Object.values(state.steps).some((record) =>
+        record.summary?.includes("status filter"),
+      ),
+    ).toBe(true)
+  })
+
+  test("a picked(status=ready) loop implements a ready task the pick selects", async () => {
+    const repo = tempRepo({ "a.md": `---\nstatus: ready\ndescription: a\n---\n\n# a\n` })
+    const { runDir, deps, child } = await boot(`macro picked
+step pick on_error stop
+do picked(status=ready) as task
+  step pick on_error stop
+  step implement $task
+until no_work_left
+`, repo)
+    let picks = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        picks += 1
+        const selected = picks === 1 ? "tasks/a.md" : null
+        return { status: "ok", summary: "picked", selected }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const state = await settle(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const implemented = child.dispatches.filter((dispatch) =>
+      dispatch.text.includes("Verb: implement"),
+    )
+    expect(implemented.map((dispatch) => /Work item: (\S+)/.exec(dispatch.text)?.[1])).toEqual(["a"])
+    expect(state.doLoops?.s2.handled).toEqual(["tasks/a.md"])
+  })
+
+  test("a body pick outside its picked loop's status filter fails the step", async () => {
+    const repo = tempRepo({ "a.md": `---\nstatus: ready\ndescription: a\n---\n\n# a\n` })
+    writeFileSync(
+      join(repo, "tasks", "b.md"),
+      `---\nstatus: checked\ndescription: b\n---\n\n# b\n`,
+    )
+    const { runDir, deps, child } = await boot(`macro picked
+step pick on_error stop
+do picked(status=ready) as task
+  step pick on_error stop
+  step implement $task
+until no_work_left
+`, repo)
+    // The seeding pick selects a ready task, so the loop body runs and its own
+    // pick is the one that has to answer to the loop's filter.
+    let picks = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        picks += 1
+        const selected = picks === 1 ? "tasks/a.md" : "tasks/b.md"
+        return { status: "ok", summary: "picked", selected }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(child.dispatches.filter((dispatch) => dispatch.text.includes("Verb: implement"))).toHaveLength(
+      0,
+    )
+    const bodyPick = child.dispatches.filter((dispatch) => dispatch.text.includes("Verb: pick"))[1]
+    expect(bodyPick.text).toContain("Accepted statuses")
+    expect(bodyPick.text).toContain("ready")
+    expect(
+      Object.values(state.steps).some((record) => record.summary?.includes("status filter")),
+    ).toBe(true)
+  })
+
+  test("each picked loop validates its pick against its own status filter", async () => {
+    // A filtered loop first, an unfiltered one second: the second loop's
+    // checked pick must run and its brief must name no status boundary.
+    const unfilteredSecond = await boot(`macro picked
+step pick on_error stop
+do picked(status=ready) as first
+  step implement $first
+until no_work_left
+step pick on_error stop
+do picked() as second
+  step implement $second
+until no_work_left
+`, tempRepo({
+      "a.md": `---\nstatus: ready\ndescription: a\n---\n\n# a\n`,
+      "b.md": `---\nstatus: checked\ndescription: b\n---\n\n# b\n`,
+    }))
+    let secondPicks = 0
+    const secondSelected = ["tasks/a.md", "tasks/b.md"]
+    unfilteredSecond.child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        const selected = secondSelected[secondPicks] ?? null
+        secondPicks += 1
+        return { status: "ok", summary: "picked", selected }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const secondState = await settle(unfilteredSecond.runDir, unfilteredSecond.deps)
+    expect(secondState.run.status).toBe("done")
+    const secondImplemented = unfilteredSecond.child.dispatches.filter((dispatch) =>
+      dispatch.text.includes("Verb: implement"),
+    )
+    expect(
+      secondImplemented.map((dispatch) => /Work item: (\S+)/.exec(dispatch.text)?.[1]),
+    ).toEqual(["a", "b"])
+    const secondPrompts = unfilteredSecond.child.dispatches
+      .filter((dispatch) => dispatch.text.includes("Verb: pick"))
+      .map((dispatch) => dispatch.text)
+    expect(secondPrompts[1]).not.toContain("Accepted statuses")
+
+    // The order reversed: the second loop's ready filter must fail the checked
+    // pick even though the first picked loop declares no filter.
+    const filteredSecond = await boot(`macro picked
+step pick on_error stop
+do picked() as first
+  step implement $first
+until no_work_left
+step pick on_error stop
+do picked(status=ready) as second
+  step implement $second
+until no_work_left
+`, tempRepo({
+      "a.md": `---\nstatus: ready\ndescription: a\n---\n\n# a\n`,
+      "b.md": `---\nstatus: checked\ndescription: b\n---\n\n# b\n`,
+    }))
+    let firstPicks = 0
+    const firstSelected = ["tasks/a.md", "tasks/b.md"]
+    filteredSecond.child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        const selected = firstSelected[firstPicks] ?? null
+        firstPicks += 1
+        return { status: "ok", summary: "picked", selected }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const filteredState = await settle(filteredSecond.runDir, filteredSecond.deps)
+    expect(filteredState.run.status).toBe("stopped")
+    expect(filteredState.run.stopReason).toBe("on_error")
+    const filteredImplemented = filteredSecond.child.dispatches.filter((dispatch) =>
+      dispatch.text.includes("Verb: implement"),
+    )
+    expect(
+      filteredImplemented.map((dispatch) => /Work item: (\S+)/.exec(dispatch.text)?.[1]),
+    ).toEqual(["a"])
+    const filteredPrompts = filteredSecond.child.dispatches
+      .filter((dispatch) => dispatch.text.includes("Verb: pick"))
+      .map((dispatch) => dispatch.text)
+    expect(filteredPrompts[1]).toContain("Accepted statuses")
+    expect(filteredPrompts[1]).toContain("ready")
+  })
+
+  test("a pick returning an already handled task fails instead of ending the loop silently", async () => {
+    const repo = tempRepo({ "a.md": task("a") })
+    const { runDir, deps, child } = await boot(PICK_LOOP, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: pick")) {
+        return { status: "ok", summary: "picked", selected: "tasks/a.md" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+
+    const state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(
+      Object.values(state.steps).some((record) =>
+        record.summary?.includes("already handled"),
+      ),
+    ).toBe(true)
+  })
+
+  test("a pick naming an unknown task fails the step instead of selecting it", async () => {
+    const repo = tempRepo({ "a.md": task("a") })
+    const { runDir, deps, child } = await boot(`macro bad
+step pick on_error stop
+`, repo)
+    child.reply = () => ({ status: "ok", summary: "picked", selected: "tasks/nope.md" })
+
+    const state = await settle(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.picked).toBeUndefined()
+    expect(
+      Object.values(state.steps).some((record) =>
+        record.summary?.includes("unknown task path"),
+      ),
+    ).toBe(true)
+  })
+})
+
 describe("state version and snapshot", () => {
   test("writes STATE_VERSION 2 and loads every v1 fixture with no do loops", async () => {
     expect(STATE_VERSION).toBe(2)
