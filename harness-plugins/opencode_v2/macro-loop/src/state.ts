@@ -198,6 +198,22 @@ export interface StepRecord {
   foldStatus?: "clean" | "folded" | "failed"
 }
 
+/**
+ * A completion fold's run-branch push. A lane with no `commit`/`finish` step
+ * folds only when it completes, so its push needs a retry entry of its own for
+ * `pendingPushes` and `completeRun` to treat it like a settle-time fold's push.
+ */
+export interface LanePush {
+  /** The lane key whose completion fold pushed the run branch. */
+  readonly lane: string
+  /** The run branch the completion fold pushed. */
+  runBranch: string
+  /** Failed attempts so far, capped at three like a step record's. */
+  pushFailures?: number
+  /** Set once the push lands. */
+  pushed?: boolean
+}
+
 /** The whole `state.json` document. */
 export interface RunState {
   version: number
@@ -248,6 +264,8 @@ export interface RunState {
   stopAt?: string
   instances: StepInstance[]
   steps: Record<string, StepRecord>
+  /** Completion-fold pushes of the run branch, keyed by lane key. */
+  lanePushes?: Record<string, LanePush>
   /** Answer ids already rejected, so a repeated tick logs each rejection once. */
   rejectedAnswers?: string[]
   /**

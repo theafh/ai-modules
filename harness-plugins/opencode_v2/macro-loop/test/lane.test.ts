@@ -326,6 +326,31 @@ describe("startRun git probe and seed", () => {
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("running")
   })
+
+  test("a seed commit that a failing pre-commit hook rejects restores the index unchanged", async () => {
+    const repo = tempRepo()
+    writeFileSync(join(repo, "staged.txt"), "staged\n")
+    git(repo, "add", "staged.txt")
+    // Staged, then modified again: the index holds one version while the work
+    // tree holds another, so a rewritten index is visible either way.
+    writeFileSync(join(repo, "staged.txt"), "staged and modified\n")
+    writeFileSync(join(repo, "untracked.txt"), "untracked\n")
+    // A failing pre-commit hook makes `git commit` exit non-zero after the seed
+    // has staged every change, which is the path that must restore the index.
+    const hook = join(repo, ".git", "hooks", "pre-commit")
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n")
+    execFileSync("chmod", ["755", hook])
+    const indexPath = join(repo, ".git", "index")
+    const indexBefore = readFileSync(indexPath)
+    const stagedBefore = git(repo, "diff", "--cached", "--name-only")
+    const headBefore = git(repo, "rev-parse", "HEAD")
+    const { runDir } = await boot(`macro one\nstep implement tasks/a.md\n`, repo)
+    expect(readFileSync(indexPath).equals(indexBefore)).toBe(true)
+    expect(git(repo, "diff", "--cached", "--name-only")).toBe(stagedBefore)
+    expect(git(repo, "rev-parse", "HEAD")).toBe(headBefore)
+    expect(existsSync(`${indexPath}.macro-loop-seed`)).toBe(false)
+    expect(logEvents(runDir).some((entry) => entry.event === "seed_skipped")).toBe(true)
+  })
 })
 
 /** A plain temp directory with task files and no git. */
@@ -537,6 +562,30 @@ end
     const path = laneWorktreePath(runDir, "s1/t1")
     expect(existsSync(join(path, ".git"))).toBe(true)
     expect(child.dispatches[0].directory).toBe(laneWorktreePath(runDir, "s1/t1/s2/w1"))
+  })
+
+  test("a failed lane worktree creation fails the instance, logs lane_failed, and dispatches no child", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    // A stale, non-empty lane directory makes `git worktree add` fail.
+    const path = laneWorktreePath(runDir, "s1/t1")
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, "stale.txt"), "stale partial lane directory\n")
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("failed")
+    expect(state.steps["s2@t1"].summary).toContain("git worktree add failed")
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "lane_failed" && entry.lane === "s1/t1")).toBe(true)
+    expect(child.dispatches).toHaveLength(0)
+    expect(existsSync(join(path, ".git"))).toBe(false)
   })
 })
 
@@ -925,6 +974,43 @@ end
     const events = logEvents(runDir)
     expect(events.some((entry) => entry.event === "push_failed")).toBe(true)
     expect(events.some((entry) => entry.event === "pushed")).toBe(true)
+  })
+
+  test("a completion fold's failed push is recorded in lanePushes and retried to the remote", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const bare = bareRemote()
+    // The hook rejects the first push and accepts the next, so the completion
+    // fold's own push fails once and its retry must carry it to the remote.
+    const hook = join(bare, "hooks", "pre-receive")
+    writeFileSync(
+      hook,
+      `#!/bin/sh\nif [ -f "$GIT_DIR/failed-once" ]; then exit 0; fi\ntouch "$GIT_DIR/failed-once"\nexit 1\n`,
+    )
+    execFileSync("chmod", ["755", hook])
+    git(repo, "remote", "add", "origin", bare)
+    // The lane has no commit or finish step, so its own commits fold only at
+    // completion, which is the path that records a lane push.
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      commitFile(context.directory, "completed.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.lanePushes?.["s1/t1"]?.pushed).toBe(true)
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "push_failed" && entry.lane === "s1/t1")).toBe(true)
+    expect(events.some((entry) => entry.event === "pushed" && entry.lane === "s1/t1")).toBe(true)
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(repo, "rev-parse", "HEAD"))
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add completed.txt")
   })
 })
 

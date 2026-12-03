@@ -1866,4 +1866,5 @@ tree part of the run's history, the fold and push retry, and the worktree
 retention cases.
 
 - concepts/macro-loop-lane-isolation.md: new concept page
+- concepts/macro-loop-bounds-and-retry-budget.md: Related-concepts link to `concepts/macro-loop-lane-isolation.md` added
 - index.md: the new page listed under Concepts; page total bumped
