@@ -11,8 +11,9 @@
 # backlog as it can. The readiness step retries twice before it skips the
 # item, so a transient failure still gets another try. The implement/audit
 # repeat carries `on_unmet abandon`, which leaves the item the way a step-level
-# skip does, so an un-audited task is never finished, committed, reviewed, or
-# pushed.
+# skip does: an un-audited task is never finished, reviewed, or pushed. The
+# repeat's own `commit` has already run in every round, so that un-audited work
+# stays on the branch.
 #
 # For a fail-fast run, make this four-token edit instead of keeping a second
 # file:
