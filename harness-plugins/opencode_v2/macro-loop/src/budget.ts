@@ -9,7 +9,11 @@ import type { Budget } from "./language/ast.js"
 export interface BudgetCounters {
   /** Dispatches, incremented on every child prompt. */
   readonly iterations: number
-  /** Summed child token reports. */
+  /**
+   * The budget window of the one token quantity `usageTokens` defines. Reset
+   * inline by `applyControl` on a budget-stop resume; the monotonic run total
+   * lives on `RunState.spentTokens`.
+   */
   readonly tokens: number
   /** Consecutive failed steps. */
   readonly consecutive_errors: number
@@ -44,20 +48,16 @@ export function exceedsBudget(state: BudgetState, now: number): BudgetDimension 
   return null
 }
 
-/**
- * Re-arm a budget-paused run: reset the counters, re-base the wallclock origin
- * to the resume time, and clear the stop reason. Returns the new budget slice.
- */
-export function rearmBudget(budget: Budget, now: number): BudgetState {
-  return { budget, wallclockOrigin: now, consumed: emptyCounters() }
-}
-
 /** Count one dispatch. */
 export function countDispatch(counters: BudgetCounters): BudgetCounters {
   return { ...counters, iterations: counters.iterations + 1 }
 }
 
-/** Add a return's reported tokens (0 when it reports none). */
+/**
+ * Add one attempt's tokens to the budget window. The value is already the one
+ * token quantity `usageTokens` defines, measured or self-reported; a missing
+ * value counts as 0.
+ */
 export function countTokens(counters: BudgetCounters, tokens: number | undefined): BudgetCounters {
   return { ...counters, tokens: counters.tokens + (tokens ?? 0) }
 }

@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { readState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
+import { usageTokens } from "../src/deps.js"
 import { tempRepo, writeSpec } from "./fake.js"
 
 /**
@@ -42,6 +43,14 @@ describe("live eval", () => {
         },
         interrupt: async (input: { sessionID: string }) => {
           await client.session.interrupt({ sessionID: input.sessionID })
+        },
+        usage: async (input: { sessionID: string }) => {
+          try {
+            const session = await client.session.get({ sessionID: input.sessionID })
+            return { tokens: usageTokens(session.tokens) }
+          } catch {
+            return null
+          }
         },
       },
       runRoot: (repo: string) => join(repo, ".macro-loop"),

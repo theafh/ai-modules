@@ -172,12 +172,24 @@ export interface RunState {
   budget: Budget
   budgetOrigin: number
   consumed: BudgetCounters
+  /**
+   * The run's monotonic token total: every counted attempt's usage, never reset
+   * by a resume. Distinct from `consumed.tokens`, the budget window
+   * `exceedsBudget` reads and `applyControl` clears on a budget-stop resume.
+   */
+  spentTokens: number
   providerBackoffCount: number
   cursor: number
   instances: StepInstance[]
   steps: Record<string, StepRecord>
   /** Answer ids already rejected, so a repeated tick logs each rejection once. */
   rejectedAnswers?: string[]
+  /**
+   * Session ids whose usage has already been counted, so a mailbox that is
+   * counted once and later moved aside never contributes twice. A persisted
+   * string list survives the `state.json` round-trip, unlike a `Set`.
+   */
+  countedSessions?: string[]
   /** The live work set of every `do` loop, keyed by its placeholder id. */
   doLoops?: Record<string, DoLoopRecord>
 }
@@ -235,7 +247,8 @@ export function checkpointPath(runDir: string, stepId: string): string {
  * records and no iteration frames; every version fills a missing
  * `run.paramValues` with an empty map, so a run created before parameters
  * existed resumes with none instead of an undefined map. The tick persists the
- * upgraded document on its next write.
+ * upgraded document on its next write. A document written before the token
+ * total existed loads with `spentTokens: 0`, so an old run keeps reading.
  */
 function migrateState(state: RunState): RunState {
   const run = { ...state.run, paramValues: state.run.paramValues ?? {} }
@@ -248,9 +261,22 @@ function migrateState(state: RunState): RunState {
       : instance,
   )
   if (state.version >= STATE_VERSION) {
-    return { ...state, run, instances, doLoops: state.doLoops ?? {} }
+    return {
+      ...state,
+      run,
+      instances,
+      spentTokens: state.spentTokens ?? 0,
+      doLoops: state.doLoops ?? {},
+    }
   }
-  return { ...state, version: STATE_VERSION, run, instances, doLoops: {} }
+  return {
+    ...state,
+    version: STATE_VERSION,
+    run,
+    instances,
+    spentTokens: state.spentTokens ?? 0,
+    doLoops: {},
+  }
 }
 
 /** Read the run state, or null when there is none. */

@@ -1813,3 +1813,12 @@ dialog's full `status` subscription, the coalesced refetch window, and session
 details bounded to the rendered transition window.
 
 - concepts/request-concurrency-queue.md: status-path, bar-subscription, and session-detail passages rewritten in place; `updated` kept at the ship date
+
+## [2026-12-03 09:40] update | Record the per-session usage read on the OpenCode page
+
+The OpenCode entity page now records the verified per-session token read: the
+`session.get` call and its `TokenUsageInfo` categories, the plugin context's
+`ctx.session.get`, and the schema `total` that sums the five categories, dated
+and sourced to a live 2.2.5 probe and the client's generated types.
+
+- entities/sst-opencode.md: a `### Session usage` subsection added under Key facts and dates; `updated` bumped

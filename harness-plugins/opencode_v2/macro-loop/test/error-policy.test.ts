@@ -15,7 +15,6 @@ import {
   countVerified,
   emptyCounters,
   exceedsBudget,
-  rearmBudget,
 } from "../src/budget.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
 import { readState, type RunState } from "../src/state.js"
@@ -147,13 +146,6 @@ describe("budget", () => {
     expect(counters.consecutive_errors).toBe(2)
     counters = countVerified(counters)
     expect(counters.consecutive_errors).toBe(0)
-  })
-
-  test("re-arm resets counters, re-bases the origin, and clears the stop reason", () => {
-    const rearmed = rearmBudget(DEFAULT_BUDGET, 5_000)
-    expect(rearmed.consumed).toEqual(emptyCounters())
-    expect(rearmed.wallclockOrigin).toBe(5_000)
-    expect(exceedsBudget(rearmed, 5_000)).toBeNull()
   })
 })
 

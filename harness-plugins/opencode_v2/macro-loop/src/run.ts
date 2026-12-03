@@ -189,6 +189,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     budget: spec.ast.budget,
     budgetOrigin: now,
     consumed: emptyCounters(),
+    spentTokens: 0,
     providerBackoffCount: 0,
     cursor: 0,
     instances: expansion.instances,

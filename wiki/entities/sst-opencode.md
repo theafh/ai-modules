@@ -1,7 +1,7 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-11-25
+updated: 2026-12-03
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
 sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md]
@@ -201,6 +201,22 @@ the string from the `app.asar` bundle inside the application package, which was
 confirmed to work against an installed build and which pins the text to that
 exact build. Both are reads of an unsupported surface, so whichever is used, the
 build the text came from gets recorded alongside it.
+
+### Session usage
+
+A V2 session's cumulative token usage is readable from the session itself:
+`client.session.get({ sessionID })` returns a `SessionInfo` whose `tokens` field
+is a `TokenUsageInfo` of `input`, `output`, `reasoning`, and `cache.read` /
+`cache.write`, and the plugin context exposes the same call as
+`ctx.session.get({ sessionID })`. `@opencode/schema/token-usage`'s `total` sums
+exactly those five categories. Verified 3 December 2026 against OpenCode V2
+2.2.5 by calling `session.get` on a live server for a running session (it
+returned non-zero `input`, `output`, `reasoning`, and `cache.read`) and by
+reading `@opencode/client`'s generated `SessionInfo` and `TokenUsageInfo` types;
+`@opencode/plugin`'s `SessionDomain` includes `get`, so a plugin reaches it
+without constructing a client. This is the per-session read a token budget needs;
+the aggregate `experimental.session.stats` reports a project range, not one
+session.
 
 ### The instructions array
 

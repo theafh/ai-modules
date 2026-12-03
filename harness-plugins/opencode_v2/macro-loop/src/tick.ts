@@ -57,11 +57,63 @@ interface MailboxReturn {
   readonly summary: string
   readonly artifacts?: readonly string[]
   readonly question?: QuestionPayload
-  readonly tokens?: number
+  /** Untrusted: a child may write a string, so every reader validates it. */
+  readonly tokens?: unknown
+}
+
+/**
+ * The token value one log line reports, with the source that produced it:
+ * `measured` from the session API, `self_report` from the mailbox, or
+ * `unreadable` when neither supplied a usable number.
+ */
+interface TokenReading {
+  readonly tokens: number
+  readonly source: "measured" | "self_report" | "unreadable"
 }
 
 function instanceMap(state: RunState): Map<string, StepInstance> {
   return new Map(state.instances.map((instance) => [instance.id, instance]))
+}
+
+/** A self-reported count, accepted only when it is a finite non-negative number. */
+function selfReported(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0
+}
+
+/**
+ * Read one session's measured usage, or `null` when it is unreadable. A missing
+ * session, a thrown read, a `null` result, and a value that is not a finite
+ * non-negative number all read as unreadable, so the caller falls back to the
+ * child's self-report.
+ */
+async function measuredUsage(
+  deps: RuntimeDeps,
+  sessionID: string | undefined,
+): Promise<number | null> {
+  if (sessionID === undefined) return null
+  let usage: { tokens: number } | null
+  try {
+    usage = await deps.spawner.usage({ sessionID })
+  } catch {
+    return null
+  }
+  const tokens = usage?.tokens
+  return typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0 ? tokens : null
+}
+
+/**
+ * Add one attempt's tokens to the budget window and the monotonic run total,
+ * counting each session once. A session already in `countedSessions` is skipped,
+ * so a mailbox counted at overrun and later moved aside never contributes twice.
+ */
+function countAttempt(state: RunState, sessionID: string | undefined, tokens: number): void {
+  if (sessionID !== undefined) {
+    state.countedSessions ??= []
+    if (state.countedSessions.includes(sessionID)) return
+    state.countedSessions.push(sessionID)
+  }
+  state.spentTokens += tokens
+  state.consumed = countTokens(state.consumed, tokens)
 }
 
 function readReturn(runDir: string, record: StepRecord): MailboxReturn | null {
@@ -105,9 +157,18 @@ async function applyControl(
   }
   if (verb === "stop") {
     const record = currentRecord(state)
+    let reading: TokenReading = { tokens: 0, source: "unreadable" }
     if (record && record.status !== "done" && record.status !== "abandoned") {
       record.status = "abandoned"
       if (record.sessionID) {
+        // The abandoned child's spend is real, so read it before the interrupt
+        // and count it before the record is abandoned.
+        const measured = await measuredUsage(deps, record.sessionID)
+        if (measured !== null) countAttempt(state, record.sessionID, measured)
+        reading = {
+          tokens: measured ?? 0,
+          source: measured !== null ? "measured" : "unreadable",
+        }
         try {
           await deps.spawner.interrupt({ sessionID: record.sessionID })
         } catch {
@@ -118,7 +179,17 @@ async function applyControl(
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
-    appendLog(runDir, { event: "stop", reason: "operator" }, now)
+    appendLog(
+      runDir,
+      {
+        event: "stop",
+        reason: "operator",
+        ...(record ? { step: record.id } : {}),
+        tokens: reading.tokens,
+        tokenSource: reading.source,
+      },
+      now,
+    )
     return
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
@@ -301,9 +372,14 @@ async function reconcile(
       record.status = "returned"
       record.returnStatus = returned.status
       record.summary = returned.summary
-      record.tokens = returned.tokens
+      // The session's measured usage wins; the mailbox's self-report is the
+      // fallback when the session's usage is unreadable.
+      const measured = await measuredUsage(deps, record.sessionID)
+      const tokens = measured ?? selfReported(returned.tokens)
+      const source: TokenReading["source"] = measured !== null ? "measured" : "self_report"
+      record.tokens = tokens
       if (returned.question) record.question = returned.question
-      state.consumed = countTokens(state.consumed, returned.tokens)
+      countAttempt(state, record.sessionID, tokens)
       // The duration is measured at the tick that reads the mailbox, not when the
       // child wrote it, so it overstates the child's own wall time by up to one
       // tick interval and any downtime between the write and the read. The report
@@ -316,7 +392,8 @@ async function reconcile(
           verb: instance?.verb,
           attempt: record.attempts,
           status: returned.status,
-          tokens: returned.tokens ?? 0,
+          tokens,
+          tokenSource: source,
           durationMs: now - (record.dispatchedAt ?? now),
         },
         now,
@@ -326,6 +403,16 @@ async function reconcile(
     if (!instance) continue
     const dispatchedAt = record.dispatchedAt ?? now
     if (now <= dispatchedAt + instance.boundMs) continue
+
+    // An attempt killed at its bound is counted here, before the record is
+    // retried or failed, whether or not this branch interrupts it. A `null`
+    // read leaves the session uncounted, so its late mailbox still contributes
+    // when `dispatch` moves it aside.
+    const overrunMeasured = await measuredUsage(deps, record.sessionID)
+    if (overrunMeasured !== null) countAttempt(state, record.sessionID, overrunMeasured)
+    const overrunTokens = overrunMeasured ?? 0
+    const overrunSource: TokenReading["source"] =
+      overrunMeasured !== null ? "measured" : "unreadable"
 
     if (record.retries < 1) {
       if (record.sessionID) {
@@ -346,6 +433,8 @@ async function reconcile(
           verb: instance.verb,
           attempt: record.attempts,
           retries: record.retries,
+          tokens: overrunTokens,
+          tokenSource: overrunSource,
           durationMs: now - dispatchedAt,
         },
         now,
@@ -363,6 +452,8 @@ async function reconcile(
         verb: instance.verb,
         attempt: record.attempts,
         retries: record.retries,
+        tokens: overrunTokens,
+        tokenSource: overrunSource,
         durationMs: now - dispatchedAt,
         status: "failed",
       },
@@ -507,9 +598,20 @@ async function routeReminders(
   }
 }
 
-function moveMailboxAside(runDir: string, stepId: string, n: number): void {
+/**
+ * Move a step's mailbox out of the way before its next dispatch. The file still
+ * carries the prior attempt's session and its self-report; when that session's
+ * usage was never measured (an overrun read returned `null`), the self-report is
+ * the attempt's only token source, so count it here. A session already counted
+ * is skipped, so a measured attempt never contributes twice.
+ */
+function moveMailboxAside(state: RunState, runDir: string, stepId: string, n: number): void {
   const path = mailboxPath(runDir, stepId)
   if (!existsSync(path)) return
+  const prior = readJson<MailboxReturn>(path)
+  if (prior && typeof prior.session === "string") {
+    countAttempt(state, prior.session, selfReported(prior.tokens))
+  }
   renameSync(path, mailboxAsidePath(runDir, stepId, n))
 }
 
@@ -520,6 +622,7 @@ function handleDispatchError(
   record: StepRecord,
   message: string,
   now: number,
+  reading: TokenReading = { tokens: 0, source: "unreadable" },
 ): void {
   const classification = classify(message)
   record.summary = message
@@ -546,7 +649,17 @@ function handleDispatchError(
   }
   record.status = "failed"
   record.returnStatus = "failed"
-  appendLog(runDir, { event: "dispatch_failed", step: record.id, class: classification.response }, now)
+  appendLog(
+    runDir,
+    {
+      event: "dispatch_failed",
+      step: record.id,
+      class: classification.response,
+      tokens: reading.tokens,
+      tokenSource: reading.source,
+    },
+    now,
+  )
 }
 
 /** Dispatch a fresh child for one pending step. */
@@ -574,7 +687,7 @@ async function dispatch(
 
   record.attempts += 1
   state.consumed = countDispatch(state.consumed)
-  moveMailboxAside(runDir, instance.id, record.attempts)
+  moveMailboxAside(state, runDir, instance.id, record.attempts)
   const text = renderPrompt({
     instance,
     state,
@@ -587,14 +700,20 @@ async function dispatch(
   try {
     await deps.spawner.prompt({ sessionID, text })
   } catch (error) {
-    // The child session exists but was never prompted; interrupt it so a
-    // rejected dispatch leaves no orphan session running.
+    // The session exists but was never prompted, so any spend it accrued is
+    // real: read and count it before the record is failed or retried.
+    const measured = await measuredUsage(deps, sessionID)
+    if (measured !== null) countAttempt(state, sessionID, measured)
+    // Interrupt it so a rejected dispatch leaves no orphan session running.
     try {
       await deps.spawner.interrupt({ sessionID })
     } catch {
       // An interrupt failure must not mask the dispatch error.
     }
-    handleDispatchError(state, runDir, record, String(error), now)
+    handleDispatchError(state, runDir, record, String(error), now, {
+      tokens: measured ?? 0,
+      source: measured !== null ? "measured" : "unreadable",
+    })
     return record.status === "failed" ? "failed" : "wait"
   }
 

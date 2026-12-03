@@ -51,6 +51,13 @@ export class FakeChild implements ChildSpawner {
   readonly interrupted: string[] = []
   /** Return a reply to write it; return null to withhold (a lost child). */
   reply: (context: ReplyContext) => FakeReply | null = () => ({ status: "ok", summary: "ok" })
+  /**
+   * The measured usage for a session, or null when the fake cannot read it.
+   * Defaults to null so every pre-existing test keeps the self-report fallback.
+   */
+  usageOf: (sessionID: string) => number | null = () => null
+  /** Runs as `interrupt` is called, so a test can write the interrupted mailbox. */
+  onInterrupt: ((sessionID: string) => void) | null = null
   /** Throw on the next create with this message. */
   failCreate: string | null = null
   /** Throw on the next prompt with this message. */
@@ -120,6 +127,12 @@ export class FakeChild implements ChildSpawner {
 
   async interrupt(input: { sessionID: string }): Promise<void> {
     this.interrupted.push(input.sessionID)
+    this.onInterrupt?.(input.sessionID)
+  }
+
+  async usage(input: { sessionID: string }): Promise<{ tokens: number } | null> {
+    const tokens = this.usageOf(input.sessionID)
+    return tokens === null ? null : { tokens }
   }
 
   last(): FakeDispatch | undefined {
