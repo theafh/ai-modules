@@ -1615,9 +1615,10 @@ function eligible(state: RunState, index: number, now: number): boolean {
     }
   }
 
-  // Each declaring block caps only its own instantiation at its own width.
+  // Each declaring block caps its own subtree at its declared width, the
+  // default width 1 included; a synthesized `do` frame declares no width.
   for (const block of instance.blocks ?? []) {
-    if (block.width <= 1) continue
+    if (block.nonCapping === true) continue
     let inFlight = 0
     for (const other of state.instances) {
       const shares = (other.blocks ?? []).some(

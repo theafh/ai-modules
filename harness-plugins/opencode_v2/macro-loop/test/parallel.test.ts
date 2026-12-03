@@ -389,6 +389,43 @@ end
     expect(ids.length).toBeLessThanOrEqual(4)
   })
 
+  test("a serial outer block caps a nested parallel block to one item at a time", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    for (const name of ["x", "y", "z"]) writeFileSync(join(repo, "specs", `${name}.md`), "# s\n")
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task
+  foreach files(glob=specs/*.md) as f parallel 3
+    step review $f
+  end
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    // The outer block's default width 1 caps everything it encloses, so only
+    // one child of the first item's inner parallel block is in flight at a time.
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.t1"])
+
+    settle(runDir, child, "s3@t1.t1")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.t1", "s3@t1.t2"])
+
+    settle(runDir, child, "s3@t1.t2")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual([
+      "s3@t1.t1",
+      "s3@t1.t2",
+      "s3@t1.t3",
+    ])
+
+    settle(runDir, child, "s3@t1.t3")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toContain("s3@t2.t1")
+  })
+
   test("a do body's parallel foreach keeps two of its children in flight", async () => {
     const repo = tempRepo(tree(["a", "b", "c"]))
     const { runDir, deps, child } = await boot(

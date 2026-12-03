@@ -66,6 +66,12 @@ export interface InstanceBlock {
   readonly instKey: string
   readonly width: number
   readonly frameDepth: number
+  /**
+   * A synthesized frame, such as a `do` iteration, declares no width of its own,
+   * so it never caps the instances beneath it and an inner `parallel` block keeps
+   * its own width.
+   */
+  readonly nonCapping?: boolean
 }
 
 /**
