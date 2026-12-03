@@ -36,6 +36,7 @@ import {
   mailboxAsidePath,
   mailboxPath,
   newStepRecord,
+  pickedStatusFilter,
   readState,
   writeState,
   type DoFrame,
@@ -80,21 +81,14 @@ function instanceMap(state: RunState): Map<string, StepInstance> {
 /**
  * The work items a `do` iteration may select. A `picked()` loop reads the task
  * the latest `pick` step chose from run state; every other selector resolves
- * against the repository.
+ * against the repository. A picked loop's status filter is enforced where the
+ * pick is accepted, so a rejected pick fails its step instead of reading here
+ * as an empty set that would end the loop as a success.
  */
 function doItems(state: RunState, frame: DoFrame): WorkItem[] {
   if (frame.selector.kind === "picked") {
     const item = state.picked
-    if (!item) return []
-    const status = frame.selector.args.status
-    if (status !== undefined) {
-      const allowed = status
-        .split(",")
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0)
-      if (!allowed.includes(item.meta?.status ?? "")) return []
-    }
-    return [item]
+    return item ? [item] : []
   }
   return resolveSelector(frame.selector, state.run.repo)
 }
@@ -417,7 +411,17 @@ async function reconcile(
             record.returnStatus = "failed"
             record.summary = `pick returned an already handled task: ${selected}`
           } else {
-            state.picked = item
+            const allowed = pickedStatusFilter(state, instance)
+            const status = item.meta?.status ?? ""
+            if (allowed !== null && !allowed.includes(status)) {
+              // A pick outside the loop's filter fails here, so `on_error`
+              // applies to the pick step instead of the loop reading an empty
+              // set and ending as a success while eligible work remains.
+              record.returnStatus = "failed"
+              record.summary = `pick returned a task outside the loop's status filter (${allowed.join(", ")}): ${selected} has status ${status || "none"}`
+            } else {
+              state.picked = item
+            }
           }
         } else {
           record.returnStatus = "failed"
