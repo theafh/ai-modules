@@ -138,6 +138,7 @@ describe("canonical specs", () => {
     expect(repeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
       "implement",
       "audit",
+      "commit",
     ])
     expect(repeat.until).toBe("audit_stamped")
     expect(repeat.on_unmet).toBe("stop")
@@ -145,7 +146,9 @@ describe("canonical specs", () => {
     expect(stepPolicies(ast.body)).toEqual([
       ["implement", "retry(1) escalate"],
       ["audit", "retry(1) escalate"],
+      ["commit", "stop"],
       ["finish", "skip"],
+      ["commit", "stop"],
     ])
   })
 
@@ -155,7 +158,7 @@ describe("canonical specs", () => {
       .filter((line) => line.startsWith("#"))
       .join("\n")
     expect(header).toContain("template")
-    expect(header).toMatch(/ends after `finish` with no commit, review, or push/)
+    expect(header).toMatch(/ends after `finish` and its commit, with no review or push/)
     expect(header).toContain("selects nothing")
   })
 
@@ -211,7 +214,7 @@ describe("canonical specs", () => {
     expect(specs).toMatch(/\|\s*Backlog preset\s*\|/)
     expect(specs).toMatch(/\|\s*Single-task template\s*\|/)
     expect(specs).toMatch(/\|\s*Standalone review loop\s*\|/)
-    expect(specs).toContain("ends after `finish` with no commit, review, or push")
+    expect(specs).toContain("ends after `finish` and its commit, with no review or push")
     expect(specs).not.toContain("afk-backlog")
   })
 })

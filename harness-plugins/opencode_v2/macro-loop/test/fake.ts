@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -145,10 +146,18 @@ export class FakeChild implements ChildSpawner {
   }
 }
 
-/** Build a temporary repository with optional task files. */
+/**
+ * Build a temporary git repository with optional task files. The initial commit
+ * is empty, so `git worktree add` has a HEAD; the task files land as uncommitted
+ * work that a run's seed commit picks up.
+ */
 export function tempRepo(tasks: Record<string, string> = {}): string {
   const repo = mkdtempSync(join(tmpdir(), "macro-loop-test-"))
   mkdirSync(join(repo, "tasks"), { recursive: true })
+  execFileSync("git", ["init", "-q"], { cwd: repo })
+  execFileSync("git", ["config", "user.email", "test@example.test"], { cwd: repo })
+  execFileSync("git", ["config", "user.name", "Test"], { cwd: repo })
+  execFileSync("git", ["commit", "--allow-empty", "-qm", "init"], { cwd: repo })
   for (const [name, body] of Object.entries(tasks)) {
     writeFileSync(join(repo, "tasks", name), body)
   }

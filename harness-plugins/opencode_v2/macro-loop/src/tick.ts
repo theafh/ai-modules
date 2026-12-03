@@ -27,6 +27,20 @@ import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { RuntimeDeps } from "./deps.js"
 import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
+import {
+  currentBranch,
+  enclosingLaneKey,
+  ensureLaneWorktree,
+  foldLane,
+  inLaneSubtree,
+  isGitRepo,
+  laneDirty,
+  laneKeysOf,
+  laneWorktreePath,
+  ownLaneKey,
+  pushBranch,
+  removeLaneWorktree,
+} from "./lanes.js"
 import { resolveSelector, taskItemAt, type WorkItem } from "./language/selector.js"
 import {
   makeQuestionRecord,
@@ -88,6 +102,55 @@ function instanceMap(state: RunState): Map<string, StepInstance> {
   return new Map(state.instances.map((instance) => [instance.id, instance]))
 }
 
+/** Whether this run isolates lanes in worktrees (git, and frames carry ids). */
+function lanesActive(state: RunState): boolean {
+  return state.run.isGit === true && state.run.lanesDisabled !== true
+}
+
+/** The instance with this id, or undefined. */
+function instanceOf(state: RunState, id: string): StepInstance | undefined {
+  return state.instances.find((instance) => instance.id === id)
+}
+
+/** The worktree or repository an instance runs in. */
+function repoOf(state: RunState, runDir: string, instance: StepInstance): string {
+  const key = lanesActive(state) ? ownLaneKey(instance) : null
+  return key !== null ? laneWorktreePath(runDir, key) : state.run.repo
+}
+
+/**
+ * Create a lane's worktree and branch, and every enclosing lane's first, when
+ * they do not exist. A retried first instance reuses both instead of failing on
+ * `git worktree add`.
+ */
+function ensureLaneChain(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  now: number,
+): void {
+  const keys = laneKeysOf(instance)
+  for (let index = 0; index < keys.length; index++) {
+    const key = keys[index]
+    const path = laneWorktreePath(runDir, key)
+    if (existsSync(join(path, ".git"))) continue
+    const parent = index > 0 ? keys[index - 1] : null
+    const ref = ensureLaneWorktree({
+      repo: state.run.repo,
+      runId: state.run.id,
+      runDir,
+      key,
+      parent,
+    })
+    appendLog(runDir, { event: "lane_worktree", lane: key, branch: ref.branch }, now)
+  }
+}
+
+/** The lane depth of an instance: one per lane boundary it sits under. */
+function laneDepth(instance: StepInstance): number {
+  return laneKeysOf(instance).length
+}
+
 /**
  * The work items a `do` iteration may select. A `picked()` loop reads the task
  * the latest `pick` step chose from run state; every other selector resolves
@@ -95,12 +158,12 @@ function instanceMap(state: RunState): Map<string, StepInstance> {
  * pick is accepted, so a rejected pick fails its step instead of reading here
  * as an empty set that would end the loop as a success.
  */
-function doItems(state: RunState, frame: DoFrame): WorkItem[] {
+function doItems(state: RunState, frame: DoFrame, repo: string): WorkItem[] {
   if (frame.selector.kind === "picked") {
     const item = state.picked
     return item ? [item] : []
   }
-  return resolveSelector(frame.selector, state.run.repo)
+  return resolveSelector(frame.selector, repo)
 }
 
 /** A self-reported count, accepted only when it is a finite non-negative number. */
@@ -210,7 +273,13 @@ async function applyControl(
         },
         now,
       )
-      writeCheckpoint(runDir, record.id, state.run.repo, now)
+      const stoppedInstance = instanceOf(state, record.id)
+      writeCheckpoint(
+        runDir,
+        record.id,
+        stoppedInstance ? repoOf(state, runDir, stoppedInstance) : state.run.repo,
+        now,
+      )
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
@@ -261,7 +330,7 @@ function grantDoResumeRound(
   if (!loop) return false
   const allowance = loop.resumeAllowance ?? 0
   if (loop.iterations < frame.maxRounds + allowance) return false
-  const items = doItems(state, frame)
+  const items = doItems(state, frame, repoOf(state, runDir, instance))
   const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
   if (unhandled.length === 0) return false
   loop.resumeAllowance = allowance + 1
@@ -408,7 +477,7 @@ async function reconcile(
         if (selected === null) {
           state.picked = null
         } else if (typeof selected === "string") {
-          const item = taskItemAt(state.run.repo, selected)
+          const item = taskItemAt(instance ? repoOf(state, runDir, instance) : state.run.repo, selected)
           const handled = Object.values(state.doLoops ?? {}).flatMap((loop) => loop.handled)
           if (item === null) {
             record.returnStatus = "failed"
@@ -634,6 +703,12 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
       if (settled === "done" && instance && instance.verb !== "do") {
         markEscalationRemainder(state, instance)
       }
+      if (settled === "skipped" && instance) {
+        // A fold escalation answers as a skipped lane step: it counts as
+        // verified and abandons the lane's remainder except its finish step.
+        state.consumed = countVerified(state.consumed)
+        markLaneSkipped(state, instance, true)
+      }
     } else if (instance?.verb === "ask") {
       // An `ask` node has no child to re-dispatch; the answer advances past it.
       match.status = "done"
@@ -769,13 +844,14 @@ async function dispatch(
   deps: RuntimeDeps,
 ): Promise<"dispatched" | "wait" | "failed"> {
   let sessionID: string
+  const repo = repoOf(state, runDir, instance)
   try {
     if (deps.agentExists && !(await deps.agentExists(state.run.childAgent))) {
       throw new Error(`agent: Missing key '${state.run.childAgent}'`)
     }
     sessionID = await deps.spawner.create({
       agent: state.run.childAgent,
-      directory: state.run.repo,
+      directory: repo,
     })
   } catch (error) {
     handleDispatchError(state, runDir, record, String(error), now)
@@ -789,6 +865,7 @@ async function dispatch(
     instance,
     state,
     runDir,
+    repo,
     childSessionID: sessionID,
     ...(record.pendingAnswer !== undefined ? { answer: record.pendingAnswer } : {}),
     ...(record.recoverFresh ? { compacted: true } : {}),
@@ -980,7 +1057,7 @@ function markPendingSkippedRange(state: RunState, from: number, to: number): voi
  * top-level step) marks only itself; a skip inside a `do` iteration abandons
  * that iteration instead, which `applyFailure` handles before this runs.
  */
-function markLaneSkipped(state: RunState, instance: StepInstance): void {
+function markLaneSkipped(state: RunState, instance: StepInstance, exemptFinish = false): void {
   const lane = instance.lane
   if (lane === "") return
   const from = instanceIndex(state, instance.id)
@@ -988,6 +1065,7 @@ function markLaneSkipped(state: RunState, instance: StepInstance): void {
   for (let index = from + 1; index < state.instances.length; index++) {
     const other = state.instances[index]
     if (other.lane !== lane && !other.lane.startsWith(`${lane}/`)) continue
+    if (exemptFinish && other.verb === "finish") continue
     const record = state.steps[other.id]
     if (record && record.status === "pending") record.status = "skipped"
   }
@@ -1107,7 +1185,8 @@ async function runDo(
   }
   state.doLoops[instance.id] = loop
 
-  const items = doItems(state, frame)
+  const doRepo = repoOf(state, runDir, instance)
+  const items = doItems(state, frame, doRepo)
   const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
 
   // `no_work_left` is top-tested only: an empty set stops the loop before a
@@ -1144,7 +1223,7 @@ async function runDo(
     item,
     iteration,
     placeholder: instance,
-    repo: state.run.repo,
+    repo: doRepo,
     paramValues: state.run.paramValues ?? {},
   })
 
@@ -1190,7 +1269,13 @@ async function abandonDispatched(
       { event: "stop", reason: state.run.stopReason ?? "policy", step: record.id },
       now,
     )
-    writeCheckpoint(runDir, record.id, state.run.repo, now)
+    const abandoned = instanceOf(state, record.id)
+    writeCheckpoint(
+      runDir,
+      record.id,
+      abandoned ? repoOf(state, runDir, abandoned) : state.run.repo,
+      now,
+    )
   }
 }
 
@@ -1206,6 +1291,39 @@ async function applyFailure(
   const message = record.summary ?? ""
   const classification = classify(message)
   state.consumed = countFailure(state.consumed)
+
+  // A fold failure is the folding step's failure. Its `retry(n)` policy is a
+  // stop, because re-running the committing child would only commit and fold
+  // again; `skip` and `escalate` leave the lane's finish step eligible.
+  if (record.foldStatus === "failed") {
+    switch (basePolicy(instance.onError)) {
+      case "skip":
+        record.status = "skipped"
+        state.consumed = countVerified(state.consumed)
+        appendLog(runDir, { event: "skip", step: record.id }, now)
+        markLaneSkipped(state, instance, true)
+        return "advance"
+      case "escalate":
+        await park(
+          state,
+          runDir,
+          record,
+          instance,
+          { text: `Operator decision needed: ${message}`, context: message },
+          now,
+          deps,
+        )
+        record.settleAs = "skipped"
+        return "stop"
+      default:
+        state.run.status = "stopped"
+        state.run.stopReason = "on_error"
+        state.stopAt = record.id
+        appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
+        await abandonDispatched(state, runDir, now, deps)
+        return "stop"
+    }
+  }
 
   if (classification.response === "fail_fast") {
     state.run.status = "stopped"
@@ -1270,8 +1388,10 @@ async function applyFailure(
         return "done"
       }
       // A skip abandons the rest of the work item, so an unattended run moves
-      // to the next item instead of committing and pushing one it never did.
-      markLaneSkipped(state, instance)
+      // to the next item instead of committing and pushing one it never did. A
+      // skipped folding step leaves the lane's finish eligible to fold what the
+      // skipped commit left behind.
+      markLaneSkipped(state, instance, instance.verb === "commit" || instance.verb === "finish")
       return "advance"
     }
     case "escalate":
@@ -1488,8 +1608,17 @@ async function settleRounds(
   state.decidedRounds = [...decided]
 }
 
-/** Write the terminal outcome and one per-item record. */
-function completeRun(state: RunState, runDir: string, now: number): void {
+/**
+ * Write the terminal outcome and one per-item record. A run whose last fold's
+ * push failed owns its retry here, running the remaining attempts back to back
+ * before the run is marked done.
+ */
+async function completeRun(state: RunState, runDir: string, now: number): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const pending = pendingPushes(state)
+    if (pending.length === 0) break
+    for (const record of pending) attemptPush(state, runDir, record, now)
+  }
   state.run.status = "done"
   state.run.result = "done"
   const outcomes = new Map<string, string>()
@@ -1529,7 +1658,10 @@ function gateOpen(state: RunState, index: number): boolean {
 }
 
 /** Whether two instances both belong to a parallel block (width greater than 1). */
-function bothParallel(a: StepInstance, b: StepInstance): boolean {
+function bothParallel(state: RunState, a: StepInstance, b: StepInstance): boolean {
+  // A non-git run or a state whose frames predate `kind`/`id` is clamped to one
+  // child at a time, so no two instances ever run together.
+  if (!lanesActive(state)) return false
   const parallel = (instance: StepInstance): boolean =>
     (instance.blocks ?? []).some((block) => block.width > 1)
   return parallel(a) && parallel(b)
@@ -1593,7 +1725,7 @@ function eligible(state: RunState, index: number, now: number): boolean {
     const otherRecord = state.steps[other.id]
     if (!otherRecord || isTerminalStatus(otherRecord.status)) continue
     if (otherRecord.status === "parked") continue
-    if (!bothParallel(other, instance)) return false
+    if (!bothParallel(state, other, instance)) return false
   }
 
   // A step before or after a nested block waits for that block within its own
@@ -1627,7 +1759,7 @@ function eligible(state: RunState, index: number, now: number): boolean {
       if (!shares) continue
       if (state.steps[other.id]?.status === "dispatched") inFlight += 1
     }
-    if (inFlight >= block.width) return false
+    if (inFlight >= (lanesActive(state) ? block.width : 1)) return false
   }
 
   // A `do` placeholder is eligible again only once its current iteration's last
@@ -1708,6 +1840,12 @@ async function schedule(
     if (!record) return
     processed.add(instance.id)
 
+    // Create the lane worktree when its first instance is handled, whatever its
+    // verb, so a lane opening with a `do` placeholder or `checkpoint` still has
+    // one.
+    const laneKey = lanesActive(state) ? ownLaneKey(instance) : null
+    if (laneKey !== null) ensureLaneChain(state, runDir, instance, now)
+
     // The budget gate is evaluated before every pending instance, so a spent
     // dimension pauses at a clean boundary before a `do` splices or a step
     // dispatches.
@@ -1740,7 +1878,7 @@ async function schedule(
       return
     }
     if (instance.verb === "checkpoint") {
-      writeCheckpoint(runDir, instance.id, state.run.repo, now)
+      writeCheckpoint(runDir, instance.id, repoOf(state, runDir, instance), now)
       record.status = "done"
       appendLog(runDir, { event: "checkpoint", step: instance.id }, now)
       continue
@@ -1748,6 +1886,195 @@ async function schedule(
 
     const outcome = await dispatch(state, runDir, instance, record, now, deps)
     if (outcome === "failed") return
+  }
+}
+
+/**
+ * The fold target for a lane key: the run repository for a top-level lane, or
+ * the enclosing lane's worktree for a nested lane.
+ */
+function foldTargetForKey(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  key: string,
+): { target: string; isRepo: boolean } {
+  const parent = enclosingLaneKey(instance, key)
+  return {
+    target: parent !== null ? laneWorktreePath(runDir, parent) : state.run.repo,
+    isRepo: parent === null,
+  }
+}
+
+/** Attempt one run-branch push for a settled fold, tracking its failures. */
+function attemptPush(state: RunState, runDir: string, record: StepRecord, now: number): void {
+  if (record.runBranch === undefined || record.pushed === true) return
+  if ((record.pushFailures ?? 0) >= 3) return
+  if (pushBranch(state.run.repo, record.runBranch)) {
+    record.pushed = true
+    record.pushFailures = 0
+    appendLog(runDir, { event: "pushed", step: record.id, branch: record.runBranch }, now)
+  } else {
+    record.pushFailures = (record.pushFailures ?? 0) + 1
+    appendLog(
+      runDir,
+      {
+        event: "push_failed",
+        step: record.id,
+        branch: record.runBranch,
+        failures: record.pushFailures,
+      },
+      now,
+    )
+  }
+}
+
+/** Every settled fold whose run-branch push still has an attempt left. */
+function pendingPushes(state: RunState): StepRecord[] {
+  return Object.values(state.steps).filter(
+    (record) =>
+      record.runBranch !== undefined &&
+      record.pushed !== true &&
+      (record.pushFailures ?? 0) < 3,
+  )
+}
+
+/** Retry each pending run-branch push once on this tick. */
+function retryPushes(state: RunState, runDir: string, now: number): void {
+  for (const record of pendingPushes(state)) attemptPush(state, runDir, record, now)
+}
+
+/**
+ * Fold every lane `commit`/`finish` step that settled ok in this tick. Folds that
+ * land in the same tick apply deepest lane first, then ascending first-instance
+ * index, so a nested lane reaches its enclosing tree before that lane folds into
+ * the run repository.
+ */
+function foldSettled(state: RunState, runDir: string, now: number): void {
+  if (!lanesActive(state)) return
+  const candidates = state.instances
+    .map((instance, index) => ({ instance, index, record: state.steps[instance.id] }))
+    .filter(({ instance, record }) => {
+      if (!record || record.status !== "done" || record.returnStatus !== "ok") return false
+      if (record.foldStatus !== undefined) return false
+      if (instance.verb !== "commit" && instance.verb !== "finish") return false
+      return ownLaneKey(instance) !== null
+    })
+    .sort((a, b) => laneDepth(b.instance) - laneDepth(a.instance) || a.index - b.index)
+
+  for (const { instance, record } of candidates) {
+    if (!record) continue
+    const key = ownLaneKey(instance)
+    if (key === null) continue
+    const { target, isRepo } = foldTargetForKey(state, runDir, instance, key)
+    const result = foldLane({ target, runId: state.run.id, key })
+    record.foldStatus = result.status
+    if (result.status === "failed") {
+      record.status = "failed"
+      record.returnStatus = "failed"
+      record.owedAction = "failure"
+      record.settledActionApplied = false
+      record.summary = result.error ?? "fold failed"
+      appendLog(
+        runDir,
+        { event: "fold_failed", step: instance.id, lane: key, error: result.error ?? "" },
+        now,
+      )
+      continue
+    }
+    if (result.status !== "folded") continue
+    appendLog(
+      runDir,
+      { event: "fold", step: instance.id, lane: key, commits: result.commits.length },
+      now,
+    )
+    if (isRepo) {
+      const branch = currentBranch(state.run.repo)
+      if (branch !== null) {
+        record.runBranch = branch
+        attemptPush(state, runDir, record, now)
+      }
+    }
+  }
+}
+
+/**
+ * Complete and clean up lanes. A lane completes once every instance in its
+ * subtree is terminal; a lane with no folding step folds at completion. A lane
+ * keeps its worktree when its tree is dirty, a folding step settled skipped or
+ * abandoned, or an instance was abandoned, so the operator can inspect it.
+ */
+function finalizeLanes(state: RunState, runDir: string, now: number): void {
+  if (!lanesActive(state)) return
+  const keys = new Set<string>()
+  for (const instance of state.instances) {
+    for (const key of laneKeysOf(instance)) keys.add(key)
+  }
+  const ordered = [...keys].sort((a, b) => b.split("/").length - a.split("/").length)
+  for (const key of ordered) {
+    const members = state.instances.filter((instance) => inLaneSubtree(instance, key))
+    if (members.length === 0) continue
+    const allTerminal = members.every((instance) =>
+      isTerminalStatus(state.steps[instance.id]?.status ?? "pending"),
+    )
+    if (!allTerminal) continue
+    const path = laneWorktreePath(runDir, key)
+    if (!existsSync(join(path, ".git"))) continue
+
+    const folding = members.filter(
+      (instance) =>
+        ownLaneKey(instance) === key &&
+        (instance.verb === "commit" || instance.verb === "finish"),
+    )
+    const anyAbandoned = members.some(
+      (instance) => state.steps[instance.id]?.status === "abandoned",
+    )
+    const skippedFold = folding.some((instance) => {
+      const status = state.steps[instance.id]?.status
+      return status === "skipped" || status === "abandoned"
+    })
+    const failedFold = folding.some(
+      (instance) => state.steps[instance.id]?.foldStatus === "failed",
+    )
+    if (anyAbandoned || skippedFold || failedFold) continue
+
+    // Fold at completion even when an earlier commit step already folded: a
+    // nested lane that finished after that fold leaves commits the run still
+    // needs, and a clean selection makes this a no-op.
+    const sample = members.find((instance) => laneKeysOf(instance).includes(key))
+    if (!sample) continue
+    const { target, isRepo } = foldTargetForKey(state, runDir, sample, key)
+    const result = foldLane({ target, runId: state.run.id, key })
+    if (result.status === "failed") {
+      appendLog(
+        runDir,
+        { event: "lane_fold_failed", lane: key, error: result.error ?? "" },
+        now,
+      )
+      continue
+    }
+    if (result.status === "folded" && isRepo) {
+      const branch = currentBranch(state.run.repo)
+      if (branch !== null && !pushBranch(state.run.repo, branch)) {
+        appendLog(runDir, { event: "push_failed", lane: key, branch }, now)
+      }
+    }
+
+    if (laneDirty(path)) {
+      appendLog(runDir, { event: "lane_dirty", lane: key }, now)
+      continue
+    }
+    const removal = removeLaneWorktree({
+      repo: state.run.repo,
+      runId: state.run.id,
+      runDir,
+      key,
+    })
+    if (!removal.removed) continue
+    appendLog(runDir, { event: "lane_removed", lane: key }, now)
+    if (!removal.remoteDeleted) {
+      appendLog(runDir, { event: "lane_remote_delete_failed", lane: key }, now)
+    }
   }
 }
 
@@ -1764,48 +2091,59 @@ async function settleAll(
   deps: RuntimeDeps,
 ): Promise<void> {
   if (state.run.status === "done" || state.run.status === "failed") return
+  // Phase 1: promote every returned record to its terminal status.
   for (let index = 0; index < state.instances.length; index++) {
     const instance = state.instances[index]
     const record = state.steps[instance.id]
-    if (!record) continue
-    if (record.status === "returned") {
-      if (record.question) {
-        await park(state, runDir, record, instance, record.question, now, deps)
-        continue
-      }
-      if (record.returnStatus === "ok") {
-        // The status becomes terminal now; the streak reset it owes applies in
-        // document order, so a sibling lane can keep advancing meanwhile.
-        record.status = "done"
-        record.owedAction = "reset"
-        appendLog(runDir, { event: "verified", step: instance.id }, now)
-      } else {
-        record.status = "failed"
-        record.owedAction = "failure"
-      }
+    if (!record || record.status !== "returned") continue
+    if (record.question) {
+      await park(state, runDir, record, instance, record.question, now, deps)
+      continue
     }
-    if (record.owedAction !== undefined && !record.settledActionApplied) {
-      if (!gateOpen(state, index)) continue
-      if (record.owedAction === "reset") {
-        state.consumed = countVerified(state.consumed)
-        state.providerBackoffCount = 0
-        record.settledActionApplied = true
-        record.owedAction = undefined
-        appendLog(runDir, { event: "done", step: instance.id }, now)
-      } else {
-        record.settledActionApplied = true
-        record.owedAction = undefined
-        await applyFailure(state, runDir, instance, record, now, deps)
-      }
+    if (record.returnStatus === "ok") {
+      record.status = "done"
+      record.owedAction = "reset"
+      appendLog(runDir, { event: "verified", step: instance.id }, now)
+    } else {
+      record.status = "failed"
+      record.owedAction = "failure"
     }
   }
 
+  // Phase 2: fold the lane steps that settled ok, deepest lane first.
+  foldSettled(state, runDir, now)
+
+  // Phase 3: apply each settled record's ordered counter or policy.
+  for (let index = 0; index < state.instances.length; index++) {
+    const instance = state.instances[index]
+    const record = state.steps[instance.id]
+    if (!record || record.owedAction === undefined || record.settledActionApplied) continue
+    if (!gateOpen(state, index)) continue
+    if (record.owedAction === "reset") {
+      state.consumed = countVerified(state.consumed)
+      state.providerBackoffCount = 0
+      record.settledActionApplied = true
+      record.owedAction = undefined
+      appendLog(runDir, { event: "done", step: instance.id }, now)
+    } else {
+      record.settledActionApplied = true
+      record.owedAction = undefined
+      await applyFailure(state, runDir, instance, record, now, deps)
+    }
+  }
+
+  // Phase 4: retry a failed run-branch push once on this tick.
+  retryPushes(state, runDir, now)
+
   if (state.run.status === "running") await settleRounds(state, runDir, now, deps)
+
+  // Phase 5: complete and clean up lanes whose whole subtree is terminal.
+  finalizeLanes(state, runDir, now)
 
   // A run completes only when no record is non-terminal, so a pending record in
   // backoff keeps the run open even though the position has reached the end.
   if (state.run.status === "running" && positionOf(state) >= state.instances.length) {
-    completeRun(state, runDir, now)
+    await completeRun(state, runDir, now)
   }
 }
 
@@ -1814,6 +2152,13 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   const state = readState(runDir)
   if (!state) return
   const now = deps.clock.now()
+
+  // A state written before `isGit` existed is resolved once from the same probe,
+  // then recorded so the tick never re-probes.
+  if (state.run.isGit === undefined) {
+    state.run.isGit = isGitRepo(state.run.repo)
+    writeState(runDir, state)
+  }
 
   await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)

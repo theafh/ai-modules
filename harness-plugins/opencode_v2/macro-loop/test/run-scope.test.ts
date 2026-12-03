@@ -29,7 +29,9 @@ function gitRepo(): string {
 
 /** A plain temp directory with one task file and no git. */
 function plainRepo(): string {
-  const repo = tempRepo({ "alpha.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+  const repo = mkdtempSync(join(tmpdir(), "macro-loop-plain-"))
+  mkdirSync(join(repo, "tasks"), { recursive: true })
+  writeFileSync(join(repo, "tasks", "alpha.md"), "---\nstatus: open\ndescription: a\n---\n\n# A\n")
   return repo
 }
 

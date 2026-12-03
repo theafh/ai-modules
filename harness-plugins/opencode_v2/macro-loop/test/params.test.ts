@@ -259,6 +259,7 @@ step implement tasks/alpha.md
       instance: state.instances[0],
       state,
       runDir,
+      repo: state.run.repo,
       childSessionID: "child-x",
     })
     expect(text).toContain("Arguments: tasks/alpha.md")

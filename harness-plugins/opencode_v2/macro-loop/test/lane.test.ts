@@ -1,0 +1,1452 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
+import { writeControl } from "../src/control.js"
+import { writeAnswer } from "../src/inbox.js"
+import {
+  laneBranch,
+  laneWorktreePath,
+  ownLaneKey,
+} from "../src/lanes.js"
+import { startRun } from "../src/run.js"
+import {
+  mailboxPath,
+  readLog,
+  readState,
+  statePath,
+  type RunState,
+} from "../src/state.js"
+import { tick } from "../src/tick.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+
+function task(name: string): string {
+  return `---\nstatus: open\ndescription: ${name}\n---\n\n# ${name}\n`
+}
+
+function tree(names: string[]): Record<string, string> {
+  return Object.fromEntries(names.map((name) => [`${name}.md`, task(name)]))
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
+}
+
+async function boot(source: string, repo = tempRepo()) {
+  const clock = new FakeClock()
+  const child = new FakeChild()
+  const deps = makeDeps(clock, child)
+  const specPath = writeSpec(repo, source)
+  const started = await startRun({
+    specPath,
+    repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+  })
+  return { repo, clock, child, deps, specPath, ...started }
+}
+
+function withhold(child: FakeChild): void {
+  child.reply = () => null
+}
+
+function dispatchOf(child: FakeChild, stepId: string) {
+  return child.dispatches.find((dispatch) => dispatch.stepId === stepId)
+}
+
+function settle(
+  runDir: string,
+  child: FakeChild,
+  stepId: string,
+  summary = "ok",
+  status: "ok" | "failed" = "ok",
+): void {
+  const dispatch = dispatchOf(child, stepId)
+  if (!dispatch) throw new Error(`no dispatch for ${stepId}`)
+  writeJsonAtomic(mailboxPath(runDir, stepId), {
+    step: stepId,
+    session: dispatch.sessionID,
+    status,
+    summary,
+    artifacts: [],
+  })
+}
+
+async function drive(runDir: string, deps: ReturnType<typeof makeDeps>, limit = 200): Promise<RunState> {
+  for (let i = 0; i < limit; i++) {
+    const state = readState(runDir) as RunState
+    if (state.run.status === "done" || state.run.status === "stopped" || state.run.status === "failed") {
+      return state
+    }
+    if (state.run.status === "awaiting_operator" || state.run.status === "paused") return state
+    await tick(runDir, deps)
+  }
+  return readState(runDir) as RunState
+}
+
+/** Commit a file in a child's working directory, the way a real implementer does. */
+function commitFile(directory: string, name: string, content = "x\n"): void {
+  writeFileSync(join(directory, name), content)
+  git(directory, "add", name)
+  git(directory, "commit", "-qm", `add ${name}`)
+}
+
+/** The repo-relative file a task item names. */
+function itemFile(stepText: string): string | null {
+  const withPath = /Work item: \S+ \(([^)]+)\)/.exec(stepText)
+  if (withPath) return withPath[1]
+  const match = /Work item: (\S+)/.exec(stepText)
+  return match ? match[1] : null
+}
+
+function logEvents(runDir: string): Array<Record<string, unknown>> {
+  return readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+}
+
+describe("lane worktrees and folding", () => {
+  test("two lanes implement and commit in their own trees, fold in lane order, and clean up", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    // The implement child commits its own file inside its lane worktree.
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text)
+        if (file) commitFile(context.directory, file.replace(/^tasks\//, ""), `work ${file}\n`)
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+
+    // Each child ran in its own lane worktree under the run directory.
+    const implementT1 = dispatchOf(child, "s2@t1")
+    const implementT2 = dispatchOf(child, "s2@t2")
+    const pathT1 = laneWorktreePath(runDir, "s1/t1")
+    const pathT2 = laneWorktreePath(runDir, "s1/t2")
+    expect(implementT1?.directory).toBe(pathT1)
+    expect(implementT2?.directory).toBe(pathT2)
+    expect(implementT1?.text).toContain(`Repository: ${pathT1}`)
+    expect(implementT2?.text).toContain(`Repository: ${pathT2}`)
+
+    // Both commits reached the run repo, in lane order, each holding one file.
+    const files = git(repo, "log", "--reverse", "--format=%s", "HEAD").split("\n")
+    const added = files.filter((subject) => subject.startsWith("add "))
+    expect(added).toEqual(["add a.md", "add b.md"])
+    expect(git(repo, "show", "--name-only", "--format=", "HEAD~1").trim()).toBe("a.md")
+    expect(git(repo, "show", "--name-only", "--format=", "HEAD").trim()).toBe("b.md")
+
+    // Each completed lane's worktree and branch are gone.
+    expect(existsSync(pathT1)).toBe(false)
+    expect(existsSync(pathT2)).toBe(false)
+    expect(git(repo, "branch", "--list", `macro-lane/${runId}/s1-t1`)).toBe("")
+  })
+
+  test("a finish after a folded commit folds nothing and logs no fold event", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+  step finish $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "a.md", "work\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const folds = logEvents(runDir).filter((entry) => entry.event === "fold")
+    expect(folds).toHaveLength(1)
+    expect(folds[0].step).toBe("s3@t1")
+    // Both commits applied exactly once.
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n").filter((s) => s === "add a.md")).toHaveLength(1)
+  })
+
+  test("one lane with two commits folds after each and applies both exactly once", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+  step review $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "one.txt", "1\n")
+      if (verb === "review") commitFile(context.directory, "two.txt", "2\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects.filter((s) => s === "add one.txt")).toHaveLength(1)
+    expect(subjects.filter((s) => s === "add two.txt")).toHaveLength(1)
+    const folds = logEvents(runDir).filter((entry) => entry.event === "fold")
+    expect(folds.map((entry) => entry.step)).toEqual(["s3@t1", "s5@t1"])
+    // The second fold picked only the commit created after the first fold.
+    expect(folds[1].commits).toBe(1)
+  })
+})
+
+describe("lane paths and branches", () => {
+  test("worktree paths derive from sanitized lane keys, and sibling blocks stay distinct", async () => {
+    const repo = tempRepo()
+    for (const name of ["a", "b"]) {
+      mkdirSync(join(repo, "one"), { recursive: true })
+      mkdirSync(join(repo, "two"), { recursive: true })
+      writeFileSync(join(repo, "one", `${name}.md`), task(name))
+      writeFileSync(join(repo, "two", `${name}.md`), task(name))
+    }
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach files(glob=one/*.md) as f parallel 2
+  step implement $f
+end
+foreach files(glob=two/*.md) as f parallel 2
+  step implement $f
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    const lanes = state.instances.map((instance) => ownLaneKey(instance)).filter((key) => key !== null)
+    expect(new Set(lanes).size).toBe(lanes.length)
+    // Both blocks yield `t1`, but their node ids keep the keys distinct.
+    expect(lanes).toContain("s1/t1")
+    expect(lanes).toContain("s3/t1")
+    for (const key of lanes) {
+      expect(laneWorktreePath(runDir, key as string)).toBe(
+        join(runDir, "lanes", (key as string).replace(/[^A-Za-z0-9._-]/g, "-")),
+      )
+    }
+    // Each dispatch ran on its own `macro-lane/<runId>/<key>` branch.
+    for (const key of lanes) {
+      const branch = git(laneWorktreePath(runDir, key as string), "rev-parse", "--abbrev-ref", "HEAD")
+      expect(branch).toBe(laneBranch(state.run.id, key as string))
+    }
+  })
+
+  test("the lane push brief names the branch with an upstream while a non-lane brief says plain git push", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step push $task
+end
+step push
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const lanePush = dispatchOf(child, "s2@t1")
+    expect(lanePush?.text).toContain("git push -u origin macro-lane/")
+    settle(runDir, child, "s2@t1")
+    await tick(runDir, deps)
+    const plain = dispatchOf(child, "s3")
+    expect(plain?.text).toContain("Push rule: run `git push` directly")
+  })
+})
+
+describe("startRun git probe and seed", () => {
+  test("startRun records isGit and a clean repository records no seed commit", async () => {
+    const repo = tempRepo()
+    const specDir = mkdtempSync(join(tmpdir(), "macro-loop-spec-"))
+    const specPath = writeSpec(specDir, `macro one\nstep implement tasks/a.md\n`)
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const state = readState(runDir) as RunState
+    expect(state.run.isGit).toBe(true)
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "seed")).toBe(false)
+    expect(events.some((entry) => entry.event === "seed_skipped")).toBe(false)
+  })
+
+  test("a dirty run repository seeds tracked and untracked changes after the gitignore is written", async () => {
+    const repo = tempRepo()
+    writeFileSync(join(repo, "tracked.txt"), "base\n")
+    git(repo, "add", "tracked.txt")
+    git(repo, "commit", "-qm", "tracked")
+    writeFileSync(join(repo, "tracked.txt"), "changed\n")
+    writeFileSync(join(repo, "untracked.txt"), "new\n")
+    const { runDir } = await boot(`macro one\nstep implement tasks/a.md\n`, repo)
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects[0]).toBe("macro-loop: seed uncommitted work")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "ls-files", "tracked.txt")).toBe("tracked.txt")
+    expect(git(repo, "ls-files", "untracked.txt")).toBe("untracked.txt")
+    // The run root itself never enters the commit.
+    expect(git(repo, "ls-files", ".macro-loop")).toBe("")
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "seed")).toBe(true)
+  })
+
+  test("a repository with no configured git identity skips the seed and logs seed_skipped", async () => {
+    const repo = tempRepo()
+    // Blank the repo-local identity, which overrides any global one, so the
+    // seed check reads no usable identity.
+    git(repo, "config", "user.email", "")
+    git(repo, "config", "user.name", "")
+    writeFileSync(join(repo, "untracked.txt"), "new\n")
+    const { runDir } = await boot(`macro one\nstep implement tasks/a.md\n`, repo)
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "seed_skipped")).toBe(true)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+  })
+})
+
+/** A plain temp directory with task files and no git. */
+function plainRepo(tasks: Record<string, string> = {}): string {
+  const repo = mkdtempSync(join(tmpdir(), "macro-loop-plain-"))
+  mkdirSync(join(repo, "tasks"), { recursive: true })
+  for (const [name, body] of Object.entries(tasks)) {
+    writeFileSync(join(repo, "tasks", name), body)
+  }
+  return repo
+}
+
+function bareRemote(): string {
+  const dir = mkdtempSync(join(tmpdir(), "macro-loop-remote-"))
+  git(dir, "init", "--bare", "-q")
+  return dir
+}
+
+describe("clamping outside git and for legacy frames", () => {
+  test("a non-git repository clamps parallel 3 to one child, with no worktree, branch, or push", async () => {
+    const repo = plainRepo(tree(["a", "b", "c"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 3
+  step implement $task
+  step push $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+    const state = readState(runDir) as RunState
+    expect(state.run.isGit).toBe(false)
+    expect(existsSync(join(runDir, "lanes"))).toBe(false)
+    expect(child.dispatches[0].directory).toBe(repo)
+  })
+
+  test("a git repository keeps its declared parallel width", async () => {
+    const repo = tempRepo(tree(["a", "b", "c"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 3
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(3)
+  })
+
+  test("a resumed state whose frames predate kind and id runs clamped with no lane worktree", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    const raw = JSON.parse(readFileSync(statePath(runDir), "utf8")) as Record<string, unknown>
+    const run = raw.run as Record<string, unknown>
+    delete run.isGit
+    raw.instances = (raw.instances as Array<Record<string, unknown>>).map((instance) => {
+      const foreachs = (instance.foreachs as Array<Record<string, unknown>> | undefined)?.map((frame) => ({
+        varName: frame.varName,
+        item: frame.item,
+      }))
+      return { ...instance, ...(foreachs !== undefined ? { foreachs } : {}) }
+    })
+    writeJsonAtomic(statePath(runDir), raw)
+    withhold(child)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.isGit).toBe(true)
+    expect(state.run.lanesDisabled).toBe(true)
+    expect(child.dispatches).toHaveLength(1)
+    expect(existsSync(join(runDir, "lanes"))).toBe(false)
+  })
+
+  test("a resumed state with no isGit in a git repo still creates lane worktrees", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    const raw = JSON.parse(readFileSync(statePath(runDir), "utf8")) as Record<string, unknown>
+    delete (raw.run as Record<string, unknown>).isGit
+    writeJsonAtomic(statePath(runDir), raw)
+    withhold(child)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.isGit).toBe(true)
+    expect(state.run.lanesDisabled).toBeUndefined()
+    expect(child.dispatches.length).toBeGreaterThan(0)
+    for (const dispatch of child.dispatches) {
+      expect(dispatch.directory).toContain(join(runDir, "lanes"))
+    }
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
+  })
+
+  test("a resumed state with no isGit in a non-git repo stays clamped with no worktree", async () => {
+    const repo = plainRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    const raw = JSON.parse(readFileSync(statePath(runDir), "utf8")) as Record<string, unknown>
+    delete (raw.run as Record<string, unknown>).isGit
+    writeJsonAtomic(statePath(runDir), raw)
+    withhold(child)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.isGit).toBe(false)
+    expect(child.dispatches).toHaveLength(1)
+    expect(existsSync(join(runDir, "lanes"))).toBe(false)
+  })
+})
+
+describe("lane-less instances", () => {
+  test("top-level steps, repeat bodies, top-level do bodies, and checkpoints run in the repo", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# x\n")
+    const { runDir, deps, child } = await boot(
+      `macro nolane
+step implement tasks/a.md
+repeat max_rounds=1 on_unmet skip
+  step review tasks/a.md
+until status_is(ok)
+do files(glob=specs/*.md) as f
+  step review $f
+until no_work_left
+checkpoint
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "review") return { status: "ok", summary: "ok" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    // Every non-foreach child ran in the run repo; the foreach child in a lane.
+    const foreachInstance = state.instances.find((instance) => instance.verb === "implement" && ownLaneKey(instance) !== null)
+    expect(foreachInstance).toBeDefined()
+    for (const dispatch of child.dispatches) {
+      if (dispatch.stepId === foreachInstance?.id) {
+        expect(dispatch.directory).toContain(join(runDir, "lanes"))
+      } else {
+        expect(dispatch.directory).toBe(repo)
+      }
+    }
+  })
+})
+
+describe("checkpoint and first-instance lane creation", () => {
+  test("a checkpoint inside a lane records the lane worktree HEAD and status, including as its first instance", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  checkpoint
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const path = laneWorktreePath(runDir, "s1/t1")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    const checkpoint = JSON.parse(readFileSync(join(runDir, "checkpoint", "s2@t1.json"), "utf8"))
+    expect(checkpoint.head).toBe(git(path, "rev-parse", "HEAD"))
+    expect(checkpoint.porcelain).toBe("")
+    expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(laneBranch(runId, "s1/t1"))
+  })
+
+  test("a do placeholder as a lane's first instance creates the worktree and resolves against it", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  do tasks(status=open) as inner
+    step implement $inner
+  until no_work_left
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const path = laneWorktreePath(runDir, "s1/t1")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    expect(child.dispatches[0].directory).toBe(laneWorktreePath(runDir, "s1/t1/s2/w1"))
+  })
+})
+
+describe("lane evidence retention", () => {
+  test("an abandoned lane keeps its worktree with a checkpoint of that tree", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    // Leave partial work in the lane tree, so the checkpoint's status field
+    // proves it recorded that worktree's status rather than an empty default.
+    child.reply = (context) => {
+      writeFileSync(join(context.directory, "abandoned.txt"), "partial\n")
+      return null
+    }
+    await tick(runDir, deps)
+    const path = laneWorktreePath(runDir, "s1/t1")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("abandoned")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    const checkpoint = JSON.parse(readFileSync(join(runDir, "checkpoint", "s2@t1.json"), "utf8"))
+    expect(checkpoint.head).toBe(git(path, "rev-parse", "HEAD"))
+    expect(checkpoint.porcelain.trim()).toBe(git(path, "status", "--porcelain"))
+    expect(checkpoint.porcelain).toContain("abandoned.txt")
+    expect(checkpoint.changedPaths).toContain("abandoned.txt")
+  })
+
+  test("a lane whose last step leaves its tree dirty keeps the worktree and logs lane_dirty", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      writeFileSync(join(context.directory, "left-behind.txt"), "dirty\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const path = laneWorktreePath(runDir, "s1/t1")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_dirty" && entry.lane === "s1/t1")).toBe(true)
+  })
+
+  test("a lane whose folding commit settled skipped keeps its worktree, and its finish folds the commits", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error skip
+  step finish $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "kept.txt", "x\n")
+      if (verb === "commit") return { status: "failed", summary: "commit failed" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s4@t1"].status).toBe("done")
+    // The finish folded the commit the skipped commit step left behind.
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add kept.txt")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
+  })
+})
+
+describe("fold failure", () => {
+  /** A lane whose implement commits out.txt and whose commit dirties the repo first. */
+  function foldConflict(source: string, repo: string, file = "out.txt") {
+    return boot(source, repo).then((started) => {
+      started.child.reply = (context) => {
+        const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+        if (verb === "implement") commitFile(context.directory, file, "lane\n")
+        if (verb === "commit") writeFileSync(join(repo, file), "operator work\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return started
+    })
+  }
+
+  test("a fold that fails leaves the run repo untouched and fails the folding step under stop", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps } = await foldConflict(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error stop
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.steps["s3@t1"].status).toBe("failed")
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    // The repo HEAD is the seed commit and the lane commit is not applied.
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).not.toContain("add out.txt")
+    expect(git(repo, "diff", "--cached", "--name-only")).toBe("")
+    expect(git(repo, "status", "--porcelain")).toContain("out.txt")
+  })
+
+  test("a fold failure under skip marks the record skipped, verifies it, and keeps finish eligible", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await foldConflict(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error skip
+  step finish $task on_error skip
+  step review $task
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.consumed.consecutive_errors).toBe(0)
+    expect(state.steps["s5@t1"].status).toBe("skipped")
+    expect(child.dispatches.some((dispatch) => dispatch.stepId === "s4@t1")).toBe(true)
+  })
+
+  test("a skipped fold's finish folds the commits the failed fold left behind", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error skip
+  step finish $task on_error skip
+  step review $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "kept.txt", "x\n")
+      if (verb === "commit") writeFileSync(join(repo, "kept.txt"), "operator work\n")
+      // The finish clears the overlap that failed the commit's fold, so its own
+      // fold can take the commit the failed fold left on the lane branch.
+      if (verb === "finish") rmSync(join(repo, "kept.txt"))
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s4@t1"].status).toBe("done")
+    expect(state.steps["s4@t1"].foldStatus).toBe("folded")
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add kept.txt")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+  })
+
+  test("a fold failure under retry(2) stops the run and dispatches no second committing child", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await foldConflict(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error retry(2)
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(child.dispatches.filter((dispatch) => dispatch.stepId === "s3@t1")).toHaveLength(1)
+  })
+
+  test("a fold failure under escalate parks the record as skipped and an answer resumes the lane", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await foldConflict(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error escalate
+  step finish $task on_error skip
+  step review $task
+end
+`,
+      repo,
+    )
+    let state = await drive(runDir, deps)
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s3@t1"].status).toBe("parked")
+    expect(state.steps["s3@t1"].settleAs).toBe("skipped")
+    clock.advance(1000)
+    writeAnswer(runDir, {
+      id: "s3@t1",
+      answer: "skip it",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s5@t1"].status).toBe("skipped")
+    expect(child.dispatches.some((dispatch) => dispatch.stepId === "s4@t1")).toBe(true)
+  })
+
+  test("a second conflicting commit aborts the whole pick, leaving the first unapplied", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step review $task
+  step commit $task on_error stop
+end
+`,
+      repo,
+    )
+    let headBefore = ""
+    // Set the reply after boot so the closure can capture the pre-fold HEAD.
+    const booted = { runDir, deps }
+    const child = (deps as unknown as { spawner: FakeChild }).spawner
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "one.txt", "1\n")
+      if (verb === "review") commitFile(context.directory, "two.txt", "2\n")
+      if (verb === "commit") {
+        headBefore = git(repo, "rev-parse", "HEAD")
+        writeFileSync(join(repo, "two.txt"), "operator work\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(booted.runDir, booted.deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps["s4@t1"].foldStatus).toBe("failed")
+    expect(git(repo, "rev-parse", "HEAD")).toBe(headBefore)
+    expect(git(repo, "diff", "--cached", "--name-only")).toBe("")
+    expect(existsSync(join(repo, "one.txt"))).toBe(false)
+  })
+
+  test("a higher lane's fold failure waits for a lower in-flight lane before applying its policy", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+  step commit $task on_error stop
+end
+`,
+      repo,
+    )
+    // Implement commits its own file; hold both commit steps.
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        commitFile(context.directory, `out-${context.stepId}.txt`, "x\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return null
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    // Dirty the repo file t2's lane committed, so t2's fold fails while t1's
+    // commit step is still dispatched.
+    writeFileSync(join(repo, "out-s2@t2.txt"), "dirty\n")
+    settle(runDir, child, "s3@t2")
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s3@t2"].status).toBe("failed")
+    expect(state.steps["s3@t2"].settledActionApplied).toBe(false)
+    expect(state.run.status).toBe("running")
+    settle(runDir, child, "s3@t1")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+  })
+})
+
+describe("run-branch push", () => {
+  test("a fold pushes the run branch to a bare origin", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const bare = bareRemote()
+    git(repo, "remote", "add", "origin", bare)
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "pushed.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(repo, "rev-parse", "HEAD"))
+    expect(git(bare, "log", "--format=%s", branch).split("\n")).toContain("add pushed.txt")
+  })
+
+  test("a failed run-branch push logs push_failed, retries three times, and leaves the record settled", async () => {
+    const repo = tempRepo(tree(["a"]))
+    git(repo, "remote", "add", "origin", join(repo, "no-such-remote"))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+end
+step push
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "kept.txt", "x\n")
+      if (verb === "push") return null
+      return { status: "ok", summary: "ok" }
+    }
+    // Drive the fold, then two more ticks retry the push.
+    for (let i = 0; i < 6; i++) {
+      const state = readState(runDir) as RunState
+      if (state.steps["s3@t1"]?.foldStatus === "folded") break
+      await tick(runDir, deps)
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const events = logEvents(runDir).filter((entry) => entry.event === "push_failed")
+    expect(events).toHaveLength(3)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s3@t1"].status).toBe("done")
+    expect(state.steps["s3@t1"].pushFailures).toBe(3)
+    // A remote-branch deletion with no reachable remote is logged and tolerated.
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_remote_delete_failed")).toBe(true)
+  })
+
+  test("a final fold's push retries before done and reaches the remote", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const bare = bareRemote()
+    // The hook rejects the first push and accepts the next.
+    const hook = join(bare, "hooks", "pre-receive")
+    writeFileSync(
+      hook,
+      `#!/bin/sh\nif [ -f "$GIT_DIR/failed-once" ]; then exit 0; fi\ntouch "$GIT_DIR/failed-once"\nexit 1\n`,
+    )
+    execFileSync("chmod", ["755", hook])
+    git(repo, "remote", "add", "origin", bare)
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "final.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].pushed).toBe(true)
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(repo, "rev-parse", "HEAD"))
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "push_failed")).toBe(true)
+    expect(events.some((entry) => entry.event === "pushed")).toBe(true)
+  })
+})
+
+describe("nested lanes", () => {
+  test("a nested foreach branches from the enclosing lane and its commits reach the run repo", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    for (const name of ["x", "y"]) writeFileSync(join(repo, "specs", `${name}.md`), "# s\n")
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  foreach files(glob=specs/*.md) as f
+    step implement $f
+    step commit $f
+  end
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text)
+        if (file) commitFile(context.directory, file.replace(/^tasks\//, "").replace(/^specs\//, ""), "x\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    // The nested lane is on its own branch, derived from the outer lane key.
+    expect(state.instances.some((instance) => ownLaneKey(instance) === "s1/t1/s3/t1")).toBe(true)
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects).toContain("add x.md")
+    expect(subjects).toContain("add y.md")
+    expect(subjects).toContain("add a.md")
+  })
+
+  test("a foreach inside a do inside a foreach folds into the do-iteration lane then the outer lane", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# s\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  do files(glob=specs/*.md) as group
+    foreach files(glob=specs/*.md) as f
+      step implement $f
+      step commit $f
+    end
+  until no_work_left
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "deep.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const lanes = new Set(
+      state.instances.map((instance) => ownLaneKey(instance)).filter((key) => key !== null),
+    )
+    expect(lanes.has("s1/t1/s2/w1/s3/t1")).toBe(true)
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add deep.txt")
+  })
+
+  test("a nested fold with an unstaged, non-overlapping inherited change lands and leaves it uncommitted", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# s\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step custom prepare $task
+  foreach files(glob=specs/*.md) as f
+    step implement $f
+  end
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "custom") writeFileSync(join(context.directory, "inherited.txt"), "inherited\n")
+      if (verb === "implement") commitFile(context.directory, "inner.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const outer = laneWorktreePath(runDir, "s1/t1")
+    // The outer tree kept the inherited change uncommitted and the nested fold
+    // added its own commit beside it.
+    expect(readFileSync(join(outer, "inherited.txt"), "utf8")).toBe("inherited\n")
+    expect(git(outer, "status", "--porcelain")).toContain("inherited.txt")
+    expect(git(outer, "log", "--format=%s", "HEAD").split("\n")).toContain("add inner.txt")
+  })
+
+  test("a staged change in the fold target fails a nested fold", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# s\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step custom prepare $task
+  foreach files(glob=specs/*.md) as f
+    step implement $f
+  end
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "custom") {
+        writeFileSync(join(context.directory, "staged.txt"), "staged\n")
+        git(context.directory, "add", "staged.txt")
+      }
+      if (verb === "implement") commitFile(context.directory, "inner.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_fold_failed")).toBe(true)
+    const outer = laneWorktreePath(runDir, "s1/t1")
+    expect(git(outer, "log", "--format=%s", "HEAD").split("\n")).not.toContain("add inner.txt")
+  })
+})
+
+describe("reuse and cleanliness", () => {
+  test("a retried first instance reuses the lane's existing worktree and branch", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const path = laneWorktreePath(runDir, "s1/t1")
+    const head = git(path, "rev-parse", "HEAD")
+    // Put the first instance back to pending as a crash before its mailbox write.
+    const state = readState(runDir) as RunState
+    state.steps["s2@t1"].status = "pending"
+    state.steps["s2@t1"].sessionID = undefined
+    writeJsonAtomic(statePath(runDir), state)
+    await tick(runDir, deps)
+    const after = readState(runDir) as RunState
+    expect(after.steps["s2@t1"].status).toBe("dispatched")
+    expect(child.dispatches.filter((dispatch) => dispatch.stepId === "s2@t1")).toHaveLength(2)
+    expect(child.dispatches[1].directory).toBe(path)
+    expect(git(path, "rev-parse", "HEAD")).toBe(head)
+    expect(git(path, "rev-parse", "--abbrev-ref", "HEAD")).toBe(laneBranch(runId, "s1/t1"))
+  })
+
+  test("creating and running a lane adds no entry to the run repository's status", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(git(repo, "status", "--porcelain")).toBe("")
+  })
+})
+
+describe("settle-time folding and lane repositories", () => {
+  test("a higher lane folds at its own settle time without waiting for a lower lane", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        commitFile(context.directory, `out-${context.stepId}.txt`, "x\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return null
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    // t2's commit returns while t1's commit is still dispatched.
+    settle(runDir, child, "s3@t2")
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s3@t1"].status).toBe("dispatched")
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add out-s2@t2.txt")
+  })
+
+  test("a do inside a foreach resolves its selector against the lane worktree", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  do files(glob=generated/*.md) as f
+    step review $f
+  until no_work_left
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        mkdirSync(join(context.directory, "generated"), { recursive: true })
+        commitFile(context.directory, "generated/x.md", "x\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches.some((dispatch) => /Verb: review/.test(dispatch.text))).toBe(true)
+  })
+
+  test("a foreach nested inside a do resolves against the do's lane repository", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  do files(glob=generated/*.md) as group
+    foreach files(glob=generated/*.md) as f
+      step review $f
+    end
+  until no_work_left
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        mkdirSync(join(context.directory, "generated"), { recursive: true })
+        commitFile(context.directory, "generated/x.md", "x\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches.some((dispatch) => /Verb: review/.test(dispatch.text))).toBe(true)
+  })
+
+  test("a do body's committed edit is visible to the item's later step and folds into its tree", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# x\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  do files(glob=specs/*.md) as f
+    step implement $f
+    step commit $f
+  until no_work_left
+  step audit $task
+end
+`,
+      repo,
+    )
+    let auditSaw = false
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "deep.txt", "deep\n")
+      if (verb === "audit") auditSaw = existsSync(join(context.directory, "deep.txt"))
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(auditSaw).toBe(true)
+    // The item lane had no own commit step, so it folded at completion.
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add deep.txt")
+  })
+})
+
+describe("seeded work and nested commit scope", () => {
+  test("a run on an uncommitted task file seeds it, lets the lane read it, and ends clean", async () => {
+    const repo = tempRepo({ "new.md": task("new") })
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach files(glob=tasks/new.md) as task
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    let sawTask = false
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        sawTask = readFileSync(join(context.directory, "tasks", "new.md"), "utf8").includes("# new")
+        commitFile(context.directory, "result.txt", "done\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(sawTask).toBe(true)
+    expect(git(repo, "status", "--porcelain")).toBe("")
+  })
+
+  test("a nested worktree sees the enclosing lane's committed work", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# x\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  foreach files(glob=specs/*.md) as f
+    step review $f
+  end
+end
+`,
+      repo,
+    )
+    let sawOuter = false
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "outer.txt", "outer\n")
+      if (verb === "review") sawOuter = existsSync(join(context.directory, "outer.txt"))
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(sawOuter).toBe(true)
+  })
+
+  test("a lane commit brief names the own-paths rule and a nested commit carries none of the seed changes", async () => {
+    const repo = tempRepo(tree(["a"]))
+    writeFileSync(join(repo, "seed.txt"), "seed\n")
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# x\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+  foreach files(glob=specs/*.md) as f
+    step implement $f
+    step commit $f
+  end
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text)
+        if (file) commitFile(context.directory, file.replace(/^tasks\//, "").replace(/^specs\//, ""), "x\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const laneCommit = child.dispatches.find((dispatch) => /Verb: commit/.test(dispatch.text) && /Lane branch:/.test(dispatch.text))
+    expect(laneCommit?.text).toContain("stage only the paths this lane changed")
+    // The seed commit is an ancestor, but the nested commit adds only its file.
+    const innerSubject = git(repo, "log", "--format=%s", "HEAD").split("\n").indexOf("add x.md")
+    const innerSha = git(repo, "rev-list", "HEAD").split("\n")[innerSubject]
+    expect(git(repo, "show", "--name-only", "--format=", innerSha).trim()).toBe("x.md")
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("macro-loop: seed uncommitted work")
+  })
+})
+
+describe("nested do lanes and branch bases", () => {
+  test("a foreach inside a do body gives two iterations' first items distinct worktree paths", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "x.md"), "# x\n")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  do files(glob=specs/*.md) as f
+    step review $f
+  until no_work_left
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const first = laneWorktreePath(runDir, "s1/t1/s2/w1")
+    const second = laneWorktreePath(runDir, "s1/t2/s2/w1")
+    expect(first).not.toBe(second)
+    expect(existsSync(join(first, ".git"))).toBe(true)
+    expect(existsSync(join(second, ".git"))).toBe(true)
+  })
+
+  test("a foreach inside a top-level do branches from the run repo's HEAD", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+do tasks(status=open) as group
+  foreach tasks(status=open) as task
+    step implement $task
+  end
+until no_work_left
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const lane = laneWorktreePath(runDir, "s1/w1/s2/t1")
+    expect(existsSync(join(lane, ".git"))).toBe(true)
+    // The lane branches from the run repo's HEAD, not from a lane worktree.
+    expect(git(lane, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", "HEAD"))
+  })
+})
+
+describe("remote branch cleanup and push marker", () => {
+  test("a completed lane's local and remote branch are deleted", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const bare = bareRemote()
+    git(repo, "remote", "add", "origin", bare)
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "gone.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const branch = laneBranch(runId, "s1/t1")
+    expect(git(repo, "branch", "--list", branch)).toBe("")
+    let remoteRef = ""
+    try {
+      remoteRef = execFileSync("git", ["--git-dir", bare, "rev-parse", "--verify", `refs/heads/${branch}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim()
+    } catch {
+      remoteRef = ""
+    }
+    expect(remoteRef).toBe("")
+  })
+
+  test("a successful push sets pushed and no later tick pushes that branch again", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const bare = bareRemote()
+    git(repo, "remote", "add", "origin", bare)
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "marker.txt", "x\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].pushed).toBe(true)
+    const pushedBefore = logEvents(runDir).filter((entry) => entry.event === "pushed").length
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const pushedAfter = logEvents(runDir).filter((entry) => entry.event === "pushed").length
+    expect(pushedAfter).toBe(pushedBefore)
+    expect(logEvents(runDir).filter((entry) => entry.event === "push_failed")).toHaveLength(0)
+  })
+})
+
+describe("shipped single-task spec folds its commits", () => {
+  test("a run of single-task-implement-audit folds its repeat and finish commits into the run repo", async () => {
+    const repo = tempRepo({ "my_task.md": task("my_task") })
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = join(import.meta.dir, "..", "specs", "single-task-implement-audit.macro")
+    const { runDir } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+      params: { task_file: "my_task" },
+    })
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "impl.txt", "impl\n")
+      if (verb === "audit") return { status: "ok", summary: "audited" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects).toContain("add impl.txt")
+    // The repeat's commit and the finish's commit are both in the spec.
+    expect(logEvents(runDir).filter((entry) => entry.event === "fold").length).toBeGreaterThanOrEqual(1)
+  })
+})

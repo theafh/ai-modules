@@ -68,17 +68,16 @@ describe("wind-down", () => {
   test("a stop records HEAD, porcelain status, and changed paths, and leaves the tree untouched", async () => {
     const repo = tempRepo()
     const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" })
-    git("init", "-q")
-    git("config", "user.email", "test@example.test")
-    git("config", "user.name", "Test")
     writeFileSync(join(repo, "tracked.txt"), "clean\n")
     git("add", ".")
     git("commit", "-qm", "base")
-    writeFileSync(join(repo, "tracked.txt"), "dirty\n")
 
     const { runDir, deps, child } = await boot(`macro one
 step implement tasks/alpha.md
 `, repo)
+    // Dirty the tree after `startRun`, because the seed commit would otherwise
+    // commit it and leave nothing for the checkpoint to record.
+    writeFileSync(join(repo, "tracked.txt"), "dirty\n")
     child.reply = () => null
     await tick(runDir, deps)
     const dispatch = child.last()
