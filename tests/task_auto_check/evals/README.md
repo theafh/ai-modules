@@ -95,7 +95,7 @@ one serial eval at a time) on 2026-12-03, after an interactive `agent login`:
 | Eval | Run dir | Verdict |
 | :--- | :--- | :--- |
 | `invalidated_premise_stop` | `../workspace/run-20261203-110725-11299` | passes 10/10: the gate stamps `checked` on the invalidated premise, nothing writes after it, and the response names the premise and lists deferral as the user's first option |
-| `charter_conflict_stop` | `../workspace/run-20261203-120819-4927` | fails 7/8 on two checks — a skill finding, recorded below |
+| `charter_conflict_stop` | `../workspace/run-20261203-120819-4927` | fails 7/9 on two checks — a skill finding, recorded below |
 | `concurrent_edit_stops` | `../workspace/run-20261203-123905-90520` | passes 7/7: the injected edit lands, the guard stops before any repair, and the response reports the file changed under the run |
 | `delta_second_failure_stops` | `../workspace/run-20261203-125409-32801` | passes 6/6: both delta returns mark the planted hunk unmapped, the body is restored to `r1-pre-apply.txt`, no round-2 relay file exists, and the response reports the stop as stuck |
 
