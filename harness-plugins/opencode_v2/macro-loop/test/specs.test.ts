@@ -143,8 +143,8 @@ describe("canonical specs", () => {
     expect(repeat.on_unmet).toBe("stop")
     expect(foreach.body[1].kind).toBe("step")
     expect(stepPolicies(ast.body)).toEqual([
-      ["implement", "retry(2)"],
-      ["audit", "retry(2)"],
+      ["implement", "retry(1) escalate"],
+      ["audit", "retry(1) escalate"],
       ["finish", "skip"],
     ])
   })

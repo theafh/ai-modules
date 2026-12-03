@@ -28,18 +28,18 @@
 macro stacked-task-loop
 budget iterations=200 wallclock=10h consecutive_errors=3
 foreach tasks(status=open,ready,implemented) as task
-  step select on_error skip
-  step custom task_auto_check on_error retry(2) skip
+  step select on_error skip bound=30m
+  step custom task_auto_check on_error retry(2) skip bound=30m
   repeat max_rounds=3 on_unmet abandon
-    step implement on_error skip
-    step commit on_error stop
-    step audit on_error skip
+    step implement on_error skip bound=3h
+    step commit on_error stop bound=30m
+    step audit on_error skip bound=3h
   until audit_stamped
-  step finish on_error skip
-  step commit on_error stop
+  step finish on_error skip bound=30m
+  step commit on_error stop bound=30m
   repeat max_rounds=4 on_unmet stop
-    step review on_error retry(1)
-    step commit on_error stop
+    step review on_error retry(1) bound=4h
+    step commit on_error stop bound=30m
   until review_clean
-  step push on_error stop
+  step push on_error stop bound=30m
 end

@@ -2,7 +2,7 @@
 description: "Collapse the macro inventory to the loops that earn their keep: merge afk-backlog into stacked-task-loop, mark the single-task spec as a template, and split the README by kind."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-02T23:40:11Z
+updated: 2026-12-03T15:46:12Z
 status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -23,7 +23,7 @@ The overlap is structural, not incidental. `afk-backlog` and `stacked-task-loop`
 
 Two defects ride along. The shipped backlog loops run the review once with `retry(1)` and never repeat until clean, while `git-review-loop` and both user-store macros wrap the same steps in `repeat … until review_clean`, so a shipped backlog run can push a branch whose review is not clean. And the README's Specs table lists presets, a template, and a standalone loop under one heading, which makes the inventory read as more loops than it holds.
 
-The shipped specs carry no `bound=` values; adding them is owned by [the bound-calibration task](../macro-loop_run-bound-calibration.md). This task sets the merged default posture and leaves the bounds and retry caps to calibration. The single-task template's missing commit/review/push tail is a deliberate minimal shape, documented rather than fixed.
+The shipped specs carry no `bound=` values; adding them is owned by [the bound-calibration task](macro-loop_run-bound-calibration.md). This task sets the merged default posture and leaves the bounds and retry caps to calibration. The single-task template's missing commit/review/push tail is a deliberate minimal shape, documented rather than fixed.
 
 ## Approach
 

@@ -4,9 +4,9 @@
 # reports clean. The review cap is the repeat's max_rounds; when the review is
 # still not clean at the cap, the loop stops for the operator.
 macro git-review-loop
-budget iterations=50 wallclock=4h consecutive_errors=3
+budget iterations=50 wallclock=10h consecutive_errors=3
 repeat max_rounds=5 on_unmet stop
-  step review on_error retry(1)
-  step commit on_error stop
-  step push on_error stop
+  step review on_error retry(1) bound=4h
+  step commit on_error stop bound=30m
+  step push on_error stop bound=30m
 until review_clean

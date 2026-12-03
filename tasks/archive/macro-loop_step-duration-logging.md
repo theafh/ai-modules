@@ -2,7 +2,7 @@
 description: "Record every macro step's dispatch-to-return duration in log.jsonl and expose a macro stats verb, so bound values come from measured runs instead of guesses."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-01T19:34:26Z
-updated: 2026-12-03T06:04:16Z
+updated: 2026-12-03T15:46:12Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -21,7 +21,7 @@ The runtime's log is an append-only `log.jsonl`, written by `appendLog` in `src/
 
 A run in flight has the mirror gap. `snapshotOf` in `src/snapshot.ts` already computes `startedAt` and `wallclock.used`, but `formatSnapshot` renders neither, so `macro status` prints the `step N/M` line, the three budgets, the current step, and the open questions with no time on it at all. `currentStep` carries `id`, `verb`, and `attempts` but not the `dispatchedAt` it would need to say how long the current step has been running, even though `state.json` persists that field.
 
-That measurement is what the bound needs, because a bound is a hard kill. The `reconcile` loop in `src/tick.ts` interrupts a child once `dispatchedAt + instance.boundMs` has passed, re-dispatches it once, and fails the step on a second overrun, discarding that attempt's work. The operator macros pick bounds by hand, and every shipped step inherits `DEFAULT_BOUND = "30m"`; the observed runs show the cost: in `run-20261201193805-6587e6` the review step overran a 2h bound and recovered on its retry, while in `run-20261201195601-71fcde` an audit overran a 90m bound twice and stopped a backlog run. See `tasks/macro-loop_run-bound-calibration.md` for the spec-side change that consumes this measurement.
+That measurement is what the bound needs, because a bound is a hard kill. The `reconcile` loop in `src/tick.ts` interrupts a child once `dispatchedAt + instance.boundMs` has passed, re-dispatches it once, and fails the step on a second overrun, discarding that attempt's work. The operator macros pick bounds by hand, and every shipped step inherits `DEFAULT_BOUND = "30m"`; the observed runs show the cost: in `run-20261201193805-6587e6` the review step overran a 2h bound and recovered on its retry, while in `run-20261201195601-71fcde` an audit overran a 90m bound twice and stopped a backlog run. See `tasks/archive/macro-loop_run-bound-calibration.md` for the spec-side change that consumes this measurement.
 
 Two constraints shape the implementation. Stamp `at` from the injected `deps.clock` rather than `Date.now()`, so `FakeClock` in `test/fake.ts` controls it and the duration assertions stay deterministic. Key each duration by `step` plus `attempt`, because a step may be dispatched several times and a bare `step` key cannot pair a `return` with the `dispatch` that produced it.
 

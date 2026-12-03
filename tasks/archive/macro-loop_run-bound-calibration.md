@@ -2,8 +2,10 @@
 description: "Set the shipped specs' bounds and failure posture from the observed runs and record the operator rows, so every step carries a deliberate bound and the single-task template relies on the bound retry."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-02T08:09:48Z
-updated: 2026-12-03T06:04:30Z
-status: ready
+updated: 2026-12-03T15:46:12Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
@@ -19,15 +21,15 @@ Two runs supply the measurements. The ai-modules run `run-20261201193805-6587e6`
 
 The second observed run `run-20261201195601-71fcde` stopped at an audit step with `bound=90m on_error stop`. The audit produced no return twice — one dispatch plus one runtime bound retry — and the run died before finishing the item it was working. That item is now `implemented`, because the run's implement and commit steps had already returned before the audit stopped.
 
-The common cause is that `stop` is terminal. The `resume` control is accepted only for a `paused` run, so an `on_error stop` or `on_unmet stop` leaves a run that a new run must replace. Making a stopped run resumable is its own task ([resume-from-stopped](archive/macro-loop_resume-from-stopped.md)); reaching an `implemented` item is [the selector task](archive/macro-loop_selector-status-list.md).
+The common cause is that `stop` is terminal. The `resume` control is accepted only for a `paused` run, so an `on_error stop` or `on_unmet stop` leaves a run that a new run must replace. Making a stopped run resumable is its own task ([resume-from-stopped](macro-loop_resume-from-stopped.md)); reaching an `implemented` item is [the selector task](macro-loop_selector-status-list.md).
 
 The retry rationale is not "one retry survives a bound kill" for `retry(1)`: the runtime bound retry consumes the cap, so `retry(1) escalate` escalates on the second overrun, while `retry(2) escalate` leaves one policy retry.
 
 Every step already carries a per-step kill through `DEFAULT_BOUND = "30m"`; the defect is that an unbound shipped step silently gets 30 minutes, not that it is unbounded.
 
-The bound values should come from measured runs rather than hand samples; [the duration task](archive/macro-loop_step-duration-logging.md) builds that measurement. Until it lands, the values here come from the two observed runs and the macros' own measured comments.
+The bound values should come from measured runs rather than hand samples; [the duration task](macro-loop_step-duration-logging.md) builds that measurement. Until it lands, the values here come from the two observed runs and the macros' own measured comments.
 
-The shipped `stacked-task-loop` is the one backlog loop after [the inventory task](archive/macro-loop_spec-inventory-pruning.md) merges the set. That task owns the merged tail (`repeat { review, commit }` then `push`, with no trailing commit) and the `skip` posture on select, implement, audit, and finish, so one item's overrun abandons that item and the run continues.
+The shipped `stacked-task-loop` is the one backlog loop after [the inventory task](macro-loop_spec-inventory-pruning.md) merges the set. That task owns the merged tail (`repeat { review, commit }` then `push`, with no trailing commit) and the `skip` posture on select, implement, audit, and finish, so one item's overrun abandons that item and the run continues.
 
 ## Approach
 
@@ -56,9 +58,85 @@ This task runs after the inventory task merges the shipped set: edit the spec fi
 
 ## Implementation notes
 
-One row per step for each shipped spec, filled during implementation:
+One row per step occurrence for each shipped spec. "Differs" is `no` when the target keeps the spec's current policy and effective bound, `policy`, `bound`, or `policy+bound` when it changes one. Every step now carries a literal `bound=`; where the effective bound is unchanged the reason names the 30m `DEFAULT_BOUND` written out as a deliberate choice.
+
+### `stacked-task-loop.macro`
 
 | Spec | Step | Current policy | Target policy | Target bound | Differs | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
+| stacked-task-loop | select | skip | skip | 30m | no | `skip` abandons one item and the loop continues; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| stacked-task-loop | custom task_auto_check | retry(2) skip | retry(2) skip | 30m | no | `retry(2) skip` keeps the readiness retry and skips a non-converging item; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| stacked-task-loop | implement | skip | skip | 3h | bound | `skip` abandons the item and continues; 3h is a deliberate default because neither observed run measured `implement`. |
+| stacked-task-loop | commit | stop | stop | 30m | no | `stop` halts the run on a failed commit; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| stacked-task-loop | audit | skip | skip | 3h | bound | `skip` abandons the item and continues; 3h sits above the observed 90m audit overrun. |
+| stacked-task-loop | finish | skip | skip | 30m | no | `skip` abandons the item and continues; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| stacked-task-loop | commit | stop | stop | 30m | no | `stop` halts the run on a failed commit; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| stacked-task-loop | review | retry(1) | retry(1) | 4h | bound | `retry(1)` keeps a single policy retry; 4h sits above the observed 2h38m review. |
+| stacked-task-loop | commit | stop | stop | 30m | no | `stop` halts the run on a failed commit; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| stacked-task-loop | push | stop | stop | 30m | no | `stop` halts the run on a failed push; 30m is the `DEFAULT_BOUND` written out deliberately. |
 
-**Operator step:** record here, for `bugfix-backlog-driver`, `task-implement-audit-review`, and `ready-backlog-driver` when present at `~/.config/opencode/macros/`, a per-step-occurrence target policy and target bound, the rows whose target posture differs from that macro's current policy, and the instruction to drop their trailing commit. These files live outside this repository; the record is the deliverable, and the shipped `specs/` are checked directly.
+### `single-task-implement-audit.macro`
+
+| Spec | Step | Current policy | Target policy | Target bound | Differs | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| single-task-implement-audit | implement | retry(2) | retry(1) escalate | 3h | policy+bound | `retry(1) escalate` makes the runtime's bound re-dispatch the only retry and escalates on the second overrun instead of stacking a policy retry on top; 3h is a deliberate default because neither observed run measured `implement`. |
+| single-task-implement-audit | audit | retry(2) | retry(1) escalate | 3h | policy+bound | `retry(1) escalate` leaves the runtime's bound retry as the only retry and escalates on the second overrun; 3h sits above the observed 90m audit overrun. |
+| single-task-implement-audit | finish | skip | skip | 30m | no | `skip` abandons the item and continues; 30m is the `DEFAULT_BOUND` written out deliberately. |
+
+### `git-review-loop.macro`
+
+| Spec | Step | Current policy | Target policy | Target bound | Differs | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| git-review-loop | review | retry(1) | retry(1) | 4h | bound | `retry(1)` keeps a single policy retry; 4h sits above the observed 2h38m review. |
+| git-review-loop | commit | stop | stop | 30m | no | `stop` halts the run on a failed commit; 30m is the `DEFAULT_BOUND` written out deliberately. |
+| git-review-loop | push | stop | stop | 30m | no | `stop` halts the run on a failed push; 30m is the `DEFAULT_BOUND` written out deliberately. |
+
+### Operator step (record only — the operator applies these; this task edits no file outside the repository)
+
+Apply at `~/.config/opencode/macros/`. Each macro takes the shipped `implement` 3h, `audit` 3h, and `review` 4h and keeps its own measured bound for every other verb. `bugfix-backlog-driver`'s 90m audit rises to 3h; every macro's own `commit` bounds stay as they are. `task-implement-audit-review` and `ready-backlog-driver` move `implement` and `audit` from `retry(2)` to `retry(1) escalate`, matching the shipped template. Delete the standalone `step commit` that follows the `review` repeat from each macro: the review repeat's own `commit` already ran, so that trailing commit is a guaranteed no-op that still costs a child. (`mechanical-backlog-driver.macro` is present in the store but is outside this task's named set.)
+
+#### `bugfix-backlog-driver.macro`
+
+| Step | Current policy | Target policy | Current bound | Target bound | Differs |
+| --- | --- | --- | --- | --- | --- |
+| select | skip | skip | 45m | 45m | no |
+| custom task_auto_check | stop | stop | 90m | 90m | no |
+| implement | stop | stop | 3h | 3h | no |
+| commit | stop | stop | 20m | 20m | no |
+| audit | stop | stop | 90m | 3h | bound |
+| finish | stop | stop | 30m | 30m | no |
+| commit | stop | stop | 20m | 20m | no |
+| review | stop | stop | 4h | 4h | no |
+| commit | stop | stop | 30m | 30m | no |
+| ~~commit (standalone after review)~~ | stop | — (delete) | 20m | — | delete |
+| push | stop | stop | 20m | 20m | no |
+
+#### `task-implement-audit-review.macro`
+
+| Step | Current policy | Target policy | Current bound | Target bound | Differs |
+| --- | --- | --- | --- | --- | --- |
+| implement | retry(2) | retry(1) escalate | 3h | 3h | policy |
+| audit | retry(2) | retry(1) escalate | 90m | 3h | policy+bound |
+| finish | stop | stop | 30m | 30m | no |
+| commit | stop | stop | 20m | 20m | no |
+| review | retry(1) | retry(1) | 2h | 4h | bound |
+| commit | stop | stop | 20m | 20m | no |
+| ~~commit (standalone after review)~~ | stop | — (delete) | 20m | — | delete |
+| push | stop | stop | 20m | 20m | no |
+
+#### `ready-backlog-driver.macro`
+
+| Step | Current policy | Target policy | Current bound | Target bound | Differs |
+| --- | --- | --- | --- | --- | --- |
+| implement | retry(2) | retry(1) escalate | 3h | 3h | policy |
+| audit | retry(2) | retry(1) escalate | 90m | 3h | policy+bound |
+| finish | stop | stop | 30m | 30m | no |
+| commit | stop | stop | 20m | 20m | no |
+| review | retry(1) | retry(1) | 4h | 4h | no |
+| commit | stop | stop | 20m | 20m | no |
+| ~~commit (standalone after review)~~ | stop | — (delete) | 20m | — | delete |
+| push | stop | stop | 20m | 20m | no |
+
+### Version note
+
+The `macro-loop` harness package gains no new contract from this change (a `bound=` and an `on_error` edit keep every existing caller working), so the commit that lands this work raises its patch component from 3.3.0 to 3.3.1 and mirrors the number in the harness workspace `bun.lock`. No version is bumped in this uncommitted implementation pass.

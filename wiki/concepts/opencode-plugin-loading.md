@@ -1,7 +1,7 @@
 ---
 title: OpenCode plugin loading
 created: 2026-11-05
-updated: 2026-11-05
+updated: 2026-12-03
 type: concept
 tags: [opencode, plugin, discovery, deployment]
 confidence: high
@@ -74,6 +74,7 @@ manual alternative, which is what
 - [The deployment model](deployment-model.md)
 - [Install a local OpenCode plugin](../procedures/install-a-local-opencode-plugin.md)
 - [SST OpenCode](../entities/sst-opencode.md)
+- [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md)
 
 ## Derived from
 

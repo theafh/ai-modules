@@ -1836,3 +1836,15 @@ state.
 - entities/cursor.md: the print-mode trust passage updated with the 2026-11-22 observation; `updated` and `checked` bumped
 - concepts/verification-surfaces.md: a passage on the pinned `--trust` flag and the trust-versus-auth distinction; source added, `updated` bumped
 - index.md: the Cursor and verification-surfaces entries widened to name workspace trust
+
+## [2026-12-03 15:46] create | Macro-loop step bounds and retry budget
+
+A macro step's wall-clock bound and its `on_error retry(n)` cap draw on one
+per-step retry counter: the runtime re-dispatches once at the bound and
+increments `retries`, so `retry(1)` leaves no policy retry and `retry(2)` leaves
+exactly one. The page records that mechanism, the skip/escalate/stop postures,
+and the rule that a bound is measured rather than guessed.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: new concept page
+- index.md: the new page listed under Concepts
+- concepts/opencode-plugin-loading.md: related-concept link added; `updated` bumped
