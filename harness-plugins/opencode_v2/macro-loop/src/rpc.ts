@@ -76,6 +76,11 @@ export function rpcHandlers(service: MacroService) {
     resume: async (input: unknown) => service.resume(input as ResumeInput),
     answer: async (input: unknown) => service.answer(input as AnswerInput),
     logs: async (input: unknown) => ({ lines: service.logs(input as LogsInput) }),
-    stats: async (input: unknown) => service.stats(input as StatsInput),
+    // The declared output is an object, so wrap the success text the way `logs`
+    // wraps `{ lines }` and leave the `{ error }` result as the object it is.
+    stats: async (input: unknown) => {
+      const result = service.stats(input as StatsInput)
+      return typeof result === "string" ? { text: result } : result
+    },
   }
 }
