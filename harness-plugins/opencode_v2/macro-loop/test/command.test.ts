@@ -11,7 +11,7 @@ import { createService, type MacroService } from "../src/service.js"
 import { readState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { formatRunList, formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 const SHIPPED = join(import.meta.dir, "..", "specs")
 
@@ -244,7 +244,7 @@ describe("macro command run verbs", () => {
     expect((readState(started.runDir) as RunState).run.status).toBe("stopped")
 
     const f = fixture()
-    const service = createService(deps, repo)
+    const service = makeService(deps, repo)
     const response = await executeCommand(
       context(`resume ${started.runId}`, service, { repo, roots: f.roots }),
     )

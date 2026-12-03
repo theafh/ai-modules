@@ -9,7 +9,7 @@ import { createService } from "../src/service.js"
 import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 const SINGLE = `macro one
 step implement tasks/alpha.md
@@ -44,7 +44,7 @@ describe("single-flight ticker", () => {
       return original(input)
     }
 
-    const ticker = createTicker(() => [runDir], deps)
+    const { tick: ticker } = createTicker(() => [runDir], deps)
     const first = ticker()
     const second = await ticker()
     expect(second).toBe(false)
@@ -58,7 +58,7 @@ describe("single-flight ticker", () => {
 
   test("a sequential tick after the first completes runs again", async () => {
     const { runDir, deps, child } = await boot()
-    const ticker = createTicker(() => [runDir], deps)
+    const { tick: ticker } = createTicker(() => [runDir], deps)
     expect(await ticker()).toBe(true)
     expect(await ticker()).toBe(true)
     await tick(runDir, deps)
@@ -73,7 +73,7 @@ describe("single-flight ticker", () => {
     const clock = new FakeClock()
     const child = new FakeChild()
     const deps = makeDeps(clock, child)
-    const service = createService(deps, serverRepo)
+    const service = makeService(deps, serverRepo)
     const specPath = writeSpec(otherRepo, SINGLE)
     const { runId } = await service.run({ spec: specPath, agent: "build", repo: otherRepo })
     const runDir = join(runRootOf(otherRepo), runId)
@@ -83,7 +83,7 @@ describe("single-flight ticker", () => {
 
     const before = readState(runDir) as RunState
     expect(before.steps.s1.status).toBe("dispatched")
-    await createTicker(() => tickableRuns(serverRepo, service), deps)()
+    await createTicker(() => tickableRuns(serverRepo, service), deps).tick()
     const after = readState(runDir) as RunState
     expect(after.steps.s1.status).toBe("done")
   })
@@ -93,9 +93,9 @@ describe("single-flight ticker", () => {
     const clock = new FakeClock()
     const child = new FakeChild()
     const deps = makeDeps(clock, child)
-    const service = createService(deps, repo)
+    const service = makeService(deps, repo)
     const specPath = writeSpec(repo, SINGLE)
-    const ticker = createTicker(() => tickableRuns(repo, service), deps)
+    const { tick: ticker } = createTicker(() => tickableRuns(repo, service), deps)
 
     // A run that reaches `done` leaves the set, so no later tick rewrites it.
     const finished = await service.run({ spec: specPath, agent: "build" })
@@ -218,7 +218,7 @@ describe("plugin setup and cleanup", () => {
   test("the tick loop ignores a run that throws", async () => {
     const { runDir, deps } = await boot()
     writeJsonAtomic(`${runDir}/state.json`, { broken: true })
-    const ticker = createTicker(() => [runDir, runDir], deps)
+    const { tick: ticker } = createTicker(() => [runDir, runDir], deps)
     expect(await ticker()).toBe(true)
   })
 })

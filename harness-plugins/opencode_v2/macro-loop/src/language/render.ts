@@ -25,7 +25,9 @@ function renderNode(node: MacroNode, indent: string): string[] {
     case "checkpoint":
       return [`${indent}checkpoint`]
     case "foreach": {
-      const lines = [`${indent}foreach ${renderSelector(node.selector)} as ${node.var}`]
+      const width =
+        node.parallel !== undefined && node.parallel !== 1 ? ` parallel ${node.parallel}` : ""
+      const lines = [`${indent}foreach ${renderSelector(node.selector)} as ${node.var}${width}`]
       for (const child of node.body) lines.push(...renderNode(child, inner))
       lines.push(`${indent}end`)
       return lines

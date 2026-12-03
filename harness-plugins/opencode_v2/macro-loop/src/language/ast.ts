@@ -113,6 +113,11 @@ export interface ForeachNode {
   readonly id: string
   readonly selector: Selector
   readonly var: string
+  /**
+   * How many items of this block may run at once. Omitted means 1, so a spec
+   * written before pooling existed keeps its one-child-at-a-time order.
+   */
+  readonly parallel?: number
   readonly body: readonly MacroNode[]
 }
 

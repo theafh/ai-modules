@@ -23,7 +23,7 @@ import {
 } from "./language/ast.js"
 import { substitute } from "./language/placeholders.js"
 import { resolveSelector, type WorkItem } from "./language/selector.js"
-import type { DoFrame, DoIteration, EnclosingRepeat, StepInstance } from "./state.js"
+import type { DoFrame, DoIteration, EnclosingRepeat, InstanceBlock, StepInstance } from "./state.js"
 
 interface RepeatDraft {
   readonly id: string
@@ -36,6 +36,7 @@ interface RepeatDraft {
 
 interface ForeachDraft {
   readonly id: string
+  readonly kind: "foreach" | "do"
   readonly varName: string
   readonly item: WorkItem
 }
@@ -49,11 +50,13 @@ interface Draft {
   readonly onError: string
   readonly boundMs: number
   readonly frames: readonly string[]
+  readonly lane: string
+  readonly blocks: readonly InstanceBlock[]
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
   readonly foreachNodeId: string | null
-  /** Every enclosing foreach frame, outermost first. */
-  readonly foreachFrames: readonly { readonly varName: string; readonly item: WorkItem }[]
+  /** Every enclosing foreach or do frame, outermost first. */
+  readonly foreachFrames: readonly ForeachDraft[]
   readonly askText?: string
   readonly repeat: RepeatDraft | null
   /** Every enclosing repeat with its round, outermost first. */
@@ -76,9 +79,16 @@ interface WalkContext {
   readonly repo: string
   readonly paramValues: ParamValues
   readonly frames: string[]
+  readonly lane: readonly string[]
+  readonly blocks: readonly InstanceBlock[]
   readonly repeats: RepeatDraft[]
   readonly foreachs: ForeachDraft[]
   readonly doIteration: DoIteration | null
+}
+
+/** Join lane segments into the hierarchical lane key. */
+function laneKey(segments: readonly string[]): string {
+  return segments.join("/")
 }
 
 /**
@@ -177,14 +187,23 @@ function collectDrafts(
         }
       }
       items.forEach((item, index) => {
+        const segment = `${node.id}/t${index + 1}`
+        const block: InstanceBlock = {
+          nodeId: node.id,
+          instKey: `${node.id}@${ctx.frames.join(".")}`,
+          width: node.parallel ?? 1,
+          frameDepth: ctx.frames.length + 1,
+        }
         collectDrafts(
           node.body,
           {
             repo: ctx.repo,
             paramValues: ctx.paramValues,
             frames: [...ctx.frames, `t${index + 1}`],
+            lane: [...ctx.lane, segment],
+            blocks: [...ctx.blocks, block],
             repeats: ctx.repeats,
-            foreachs: [...ctx.foreachs, { id: node.id, varName: node.var, item }],
+            foreachs: [...ctx.foreachs, { id: node.id, kind: "foreach", varName: node.var, item }],
             doIteration: ctx.doIteration,
           },
           drafts,
@@ -204,6 +223,8 @@ function collectDrafts(
             repo: ctx.repo,
             paramValues: ctx.paramValues,
             frames: [...ctx.frames, `r${round}`],
+            lane: ctx.lane,
+            blocks: ctx.blocks,
             repeats: [
               ...ctx.repeats,
               {
@@ -248,10 +269,12 @@ function collectDrafts(
         onError: "stop",
         boundMs: 30 * 60 * 1000,
         frames: ctx.frames,
+        lane: laneKey(ctx.lane),
+        blocks: ctx.blocks,
         workItem: null,
         foreachVar: null,
         foreachNodeId: null,
-        foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
+        foreachFrames: ctx.foreachs,
         repeat: innermostRepeat,
         repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
         repeatKeys: ctx.repeats.map((repeat) => repeat.key),
@@ -271,10 +294,12 @@ function collectDrafts(
       boundMs:
         node.kind === "step" ? (parseDuration(node.bound) ?? 30 * 60 * 1000) : 30 * 60 * 1000,
       frames: ctx.frames,
+      lane: laneKey(ctx.lane),
+      blocks: ctx.blocks,
       workItem: innermostForeach ? innermostForeach.item : null,
       foreachVar: innermostForeach ? innermostForeach.varName : null,
       foreachNodeId: innermostForeach ? innermostForeach.id : null,
-      foreachFrames: ctx.foreachs.map((frame) => ({ varName: frame.varName, item: frame.item })),
+      foreachFrames: ctx.foreachs,
       ...(node.kind === "ask" ? { askText: substituteText(node.text, ctx) } : {}),
       repeat: innermostRepeat,
       repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
@@ -318,6 +343,8 @@ function buildInstances(drafts: readonly Draft[]): StepInstance[] {
       onError: draft.onError,
       boundMs: draft.boundMs,
       frames: draft.frames,
+      lane: draft.lane,
+      blocks: draft.blocks,
       workItem: draft.workItem,
       foreachVar: draft.foreachVar,
       foreachNodeId: draft.foreachNodeId,
@@ -351,7 +378,7 @@ export function expand(ast: MacroAst, repo: string, paramValues: ParamValues = {
 
   collectDrafts(
     ast.body,
-    { repo, paramValues, frames: [], repeats: [], foreachs: [], doIteration: null },
+    { repo, paramValues, frames: [], lane: [], blocks: [], repeats: [], foreachs: [], doIteration: null },
     drafts,
     workSets,
     seen,
@@ -382,18 +409,28 @@ export function expandDoIteration(input: {
     nodeId: node.id,
     iteration,
   }
+  const doSegment = `${node.id}/w${iteration}`
+  const doBlock: InstanceBlock = {
+    nodeId: node.id,
+    instKey: `${node.id}@${placeholder.frames.join(".")}`,
+    width: 1,
+    frameDepth: placeholder.frames.length + 1,
+  }
   const ctx: WalkContext = {
     repo,
     paramValues,
     frames: [...placeholder.frames, `w${iteration}`],
+    lane: [...(placeholder.lane !== "" ? placeholder.lane.split("/") : []), doSegment],
+    blocks: [...(placeholder.blocks ?? []), doBlock],
     repeats: repeatDraftsOf(placeholder),
     foreachs: [
       ...(placeholder.foreachs ?? []).map((frame) => ({
-        id: "",
+        id: frame.id,
+        kind: frame.kind,
         varName: frame.varName,
         item: frame.item,
       })),
-      { id: node.id, varName: node.var, item },
+      { id: node.id, kind: "do" as const, varName: node.var, item },
     ],
     doIteration,
   }

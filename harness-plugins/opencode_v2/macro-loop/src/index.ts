@@ -15,7 +15,7 @@ import { defaultMacroRoots } from "./macros.js"
 import { macroTools } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { createService } from "./service.js"
-import { readState, runRootOf } from "./state.js"
+import { readState, isTerminalStatus, runRootOf } from "./state.js"
 import { createTicker } from "./ticker.js"
 
 /** The tick interval; the run's own budgets bound its work. */
@@ -63,10 +63,15 @@ export function activeRuns(repo: string): string[] {
     }
     const state = readState(runDir)
     if (!state) continue
+    if (state.run.status === "running" || state.run.status === "paused" || state.run.status === "awaiting_operator") {
+      runs.push(runDir)
+      continue
+    }
+    // A stopped run stays live while any record is non-terminal, so a stop with
+    // children in flight keeps reconciling them to a terminal set.
     if (
-      state.run.status === "running" ||
-      state.run.status === "paused" ||
-      state.run.status === "awaiting_operator"
+      state.run.status === "stopped" &&
+      Object.values(state.steps).some((record) => !isTerminalStatus(record.status))
     ) {
       runs.push(runDir)
     }
@@ -127,7 +132,17 @@ export default Plugin.define({
       },
     }
 
-    const service = createService(deps, repo)
+    // Build the ticker before the service, so `run` and `resume` can route
+    // through the same per-run gate the interval ticker uses.
+    let service: ReturnType<typeof createService>
+    const gated = createTicker(() => {
+      const dirs = new Set([
+        ...tickableRuns(repo, service),
+        ...tickableRuns(commandRepo.repo, service),
+      ])
+      return [...dirs]
+    }, deps)
+    service = createService(deps, repo, gated.tickOne)
     const rootsFor = (directory: string) => (deps.macroRoots ?? defaultMacroRoots)(directory)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
 
@@ -192,18 +207,10 @@ export default Plugin.define({
       }
     })
 
-    const runTick = createTicker(() => {
-      const dirs = new Set([
-        ...tickableRuns(repo, service),
-        ...tickableRuns(commandRepo.repo, service),
-      ])
-      return [...dirs]
-    }, deps)
-
     const timer = setInterval(() => {
-      void runTick()
+      void gated.tick()
     }, TICK_INTERVAL_MS)
-    void runTick()
+    void gated.tick()
 
     return async () => {
       clearInterval(timer)

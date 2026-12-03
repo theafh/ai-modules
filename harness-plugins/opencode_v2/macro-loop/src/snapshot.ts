@@ -5,7 +5,7 @@
 
 import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { readState, runRootOf, type RunState } from "./state.js"
+import { positionOf as derivedPosition, readState, runRootOf, type RunState } from "./state.js"
 import { readQuestion } from "./inbox.js"
 
 export interface BudgetView {
@@ -56,7 +56,8 @@ function elapsedFrom(startedAt: string, now: number): number {
 
 /** Build the snapshot for one loaded run state at the given clock time. */
 export function snapshotOf(state: RunState, runDir: string, now: number): RunSnapshot {
-  const instance = state.instances[state.cursor] ?? null
+  const stepIndex = derivedPosition(state)
+  const instance = state.instances[stepIndex] ?? null
   const record = instance ? state.steps[instance.id] : undefined
   const openQuestions: string[] = []
   for (const step of Object.values(state.steps)) {
@@ -75,7 +76,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
     startedAt: state.run.startedAt,
     elapsedMs: elapsedFrom(state.run.startedAt, now),
-    stepIndex: state.cursor,
+    stepIndex,
     totalSteps: state.instances.length,
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
     wallclock: { used: Math.max(0, now - state.budgetOrigin), total: state.budget.wallclock },

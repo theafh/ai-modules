@@ -12,7 +12,7 @@ import { defaultMacroRoots } from "../src/macros.js"
 import { dryRun, startRun } from "../src/run.js"
 import { readState, statePath, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
 const SHIPPED = join(import.meta.dir, "..", "specs", "single-task-implement-audit.macro")
@@ -312,7 +312,7 @@ step implement $task_file
 `,
     )
     const deps = makeDeps(new FakeClock(), new FakeChild())
-    const service = createService(deps, repo)
+    const service = makeService(deps, repo)
 
     const handlers = rpcHandlers(service)
     const rpcRun = (await handlers.run({

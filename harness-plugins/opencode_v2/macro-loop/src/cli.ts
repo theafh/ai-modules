@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process"
 import { resolve as resolvePath } from "node:path"
 import { createService } from "./service.js"
 import type { MacroService } from "./service.js"
+import { createTicker } from "./ticker.js"
 import { dryRun } from "./run.js"
 import { parseParamFlags } from "./params.js"
 import { runRootOf } from "./state.js"
@@ -115,7 +116,11 @@ function nullDeps(now: () => number): RuntimeDeps {
 }
 
 function localService(repo: string): MacroService {
-  return createService(nullDeps(() => Date.now()), repo)
+  const deps = nullDeps(() => Date.now())
+  // A CLI `run` dispatches its first child and a CLI `resume` ticks through the
+  // same per-run gate the plugin's ticker uses, so no entry point ticks outside it.
+  const { tickOne } = createTicker(() => [], deps)
+  return createService(deps, repo, tickOne)
 }
 
 function printSnapshot(snapshot: import("./snapshot.js").RunSnapshot): void {

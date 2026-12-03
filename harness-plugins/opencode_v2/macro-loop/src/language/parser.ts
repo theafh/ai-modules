@@ -104,6 +104,7 @@ interface ForeachFrame {
     id: string
     selector: Selector
     var: string
+    parallel?: number
     body: MacroNode[]
   }
 }
@@ -276,6 +277,40 @@ function parseParam(state: ParseState, line: number, tokens: string[]): void {
   )
 }
 
+/**
+ * Parse the trailing options of a `foreach` header. The only option is
+ * `parallel N`, a positive integer width; a width of 1 is the default and is
+ * left unset so `render` can omit it and `parse(render(ast))` stays equal.
+ */
+function parseForeachOptions(
+  state: ParseState,
+  line: number,
+  tokens: string[],
+  start: number,
+): number | undefined {
+  let parallel: number | undefined
+  for (let i = start; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (token === "parallel") {
+      const raw = tokens[i + 1]
+      if (raw === undefined) {
+        error(state, line, "parallel names no width")
+        break
+      }
+      const width = Number(raw)
+      if (!Number.isInteger(width) || width <= 0) {
+        error(state, line, `parallel width '${raw}' must be a positive integer`)
+      } else if (width !== 1) {
+        parallel = width
+      }
+      i++
+      continue
+    }
+    error(state, line, `unknown foreach option '${token}'`)
+  }
+  return parallel
+}
+
 function parseStep(state: ParseState, line: number, tokens: string[]): void {
   const verb = tokens[1]
   if (verb === undefined || !VERBS.includes(verb as Verb)) {
@@ -293,6 +328,10 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
 
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i]
+    if (token === "parallel") {
+      error(state, line, "parallel is only legal on a foreach")
+      continue
+    }
     if (token === "on_error") {
       const policy = rest[i + 1]
       if (policy === undefined || !isPolicy(policy)) {
@@ -457,15 +496,25 @@ function parseSource(source: string): RawParse {
           error(state, lineNo, "picked is only legal on a do loop")
         }
         const asIndex = tokens.indexOf("as", 2)
-        const varName = asIndex > 0 && tokens[asIndex + 1] !== undefined ? tokens[asIndex + 1] : "task"
+        if (asIndex < 0) {
+          error(state, lineNo, "foreach names no variable; write `foreach … as <var>`")
+          break
+        }
+        const varName = tokens[asIndex + 1]
+        if (varName === undefined) {
+          error(state, lineNo, "foreach names no variable after 'as'")
+          break
+        }
         if (state.params.some((param) => param.name === varName)) {
           error(state, lineNo, `foreach variable '${varName}' is also a declared param`)
         }
+        const parallel = parseForeachOptions(state, lineNo, tokens, asIndex + 2)
         const node: ForeachFrame["node"] = {
           kind: "foreach",
           id: nextId(state),
           selector,
           var: varName,
+          ...(parallel !== undefined ? { parallel } : {}),
           body: [],
         }
         currentBody(state).push(node)

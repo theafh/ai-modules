@@ -15,6 +15,7 @@ import { parse } from "./language/parser.js"
 import type { ParamValues, ParsedSpec } from "./language/ast.js"
 import {
   appendLog,
+  newStepRecord,
   runDirOf,
   runRootOf,
   specPath,
@@ -22,6 +23,7 @@ import {
   writeState,
   STATE_VERSION,
   type RunState,
+  type StepRecord,
 } from "./state.js"
 
 export interface StartRunInput {
@@ -172,6 +174,13 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     `${JSON.stringify({ ...spec.ast, sourceHash: spec.sourceHash, paramValues }, null, 2)}\n`,
   )
 
+  // Every instance gets a record at start, so the derived position and
+  // `completeRun` see the whole work set instead of only a visited prefix.
+  const steps: Record<string, StepRecord> = {}
+  for (const instance of expansion.instances) {
+    steps[instance.id] = newStepRecord(runDir, instance.id)
+  }
+
   const state: RunState = {
     version: STATE_VERSION,
     run: {
@@ -191,9 +200,9 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     consumed: emptyCounters(),
     spentTokens: 0,
     providerBackoffCount: 0,
-    cursor: 0,
+    decidedRounds: [],
     instances: expansion.instances,
-    steps: {},
+    steps,
   }
 
   writeState(runDir, state)

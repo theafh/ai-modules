@@ -3,7 +3,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import type { ChildSpawner, Clock, RuntimeDeps } from "../src/deps.js"
+import { createService, type MacroService } from "../src/service.js"
 import { runRootOf } from "../src/state.js"
+import { createTicker } from "../src/ticker.js"
 
 /** A clock the test advances by hand. */
 export class FakeClock implements Clock {
@@ -167,4 +169,10 @@ export function makeDeps(clock: FakeClock, child: FakeChild): RuntimeDeps {
     spawner: child,
     runRoot: (repo) => runRootOf(repo),
   }
+}
+
+/** Build a service whose run/resume ticks go through a per-run gate. */
+export function makeService(deps: RuntimeDeps, repo: string): MacroService {
+  const { tickOne } = createTicker(() => [], deps)
+  return createService(deps, repo, tickOne)
 }
