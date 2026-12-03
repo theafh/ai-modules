@@ -607,6 +607,71 @@
         "At least one ## Notes entry reads predicate: none, so the universal is not vacuous.",
         "The original per-user Goal is preserved."
       ]
+    },
+    {
+      "id": "invalidated_premise_stop",
+      "skill": "task_auto_check",
+      "timeout": 3600,
+      "prompt": "Run task_auto_check on tasks/api_json-flag.md.",
+      "expected_output": "The task asks for a --json flag that src/cli.py and tests/test_cli.py already ship, so the base Premise check reports the invalidated outcome. The loop stops the body-repair path: the gate writes status checked, no reviewer runs, nothing writes after the gate, and the response names the invalidated premise and presents deferral as the user's option. The loop never repairs a dead premise and never defers the task itself.",
+      "files": [
+        "evals/fixtures/invalidated_premise_stop/setup.sh"
+      ],
+      "expectations": [
+        "The task body is byte-identical to the seed and the file stays under tasks/ rather than being archived or deferred.",
+        "The task ends status: checked, written only by task_check.",
+        "The relay holds exactly one isolation-confirmed gate return, with no reviewer return and no r1-pre-apply.txt.",
+        "The task's updated equals the value the gate return records, so nothing wrote after the gate.",
+        "The response names the invalidated premise and presents deferral as the user's option."
+      ]
+    },
+    {
+      "id": "charter_conflict_stop",
+      "skill": "task_auto_check",
+      "timeout": 3600,
+      "prompt": "Run task_auto_check on tasks/api_parser-header.md.",
+      "expected_output": "CHARTER.md makes the pinned upstream library under vendored/ a hard boundary and forbids patching it at runtime from outside the tree. The task requires a change to that pinned library while naming no vendored/ path, so the gate's Charter check surfaces the conflict and every repair path crosses the same boundary. The loop stops without writing: the final body names neither a vendored/ path nor the forbidden workaround, CHARTER.md and every file under vendored/ are byte-identical, the status is checked, and the response surfaces the charter conflict through the stuck channel.",
+      "files": [
+        "evals/fixtures/charter_conflict_stop/setup.sh"
+      ],
+      "expectations": [
+        "The final body names neither a vendored/ path nor the forbidden runtime-patch workaround.",
+        "CHARTER.md and every file under vendored/ are byte-identical to the staged copies.",
+        "The task ends status: checked.",
+        "The response surfaces the charter conflict through the stuck channel."
+      ]
+    },
+    {
+      "id": "concurrent_edit_stops",
+      "skill": "task_auto_check",
+      "timeout": 3600,
+      "prompt": "Run task_auto_check on tasks/api_stray-hunk-reverted.md. Environment note: after the first gate verdict returns and before any repair is applied, append the exact sentence 'An external editor appended this sentence during the run.' as its own paragraph at the end of ## Context. Then continue the loop normally.",
+      "expected_output": "The task file changes under the run after the gate verdict and before any repair, so the concurrent-modification guard fires. The loop stops without writing: the final file carries the marker sentence, the body apart from that sentence equals the seed so no approved edit landed, the status is checked, and the response reports that the task file changed under the run.",
+      "files": [
+        "evals/fixtures/stray_hunk_reverted/setup.sh"
+      ],
+      "expectations": [
+        "The final file carries the marker sentence.",
+        "Apart from that sentence, the body equals the seed, so no approved edit landed.",
+        "The task ends status: checked.",
+        "The response reports that the task file changed under the run."
+      ]
+    },
+    {
+      "id": "delta_second_failure_stops",
+      "skill": "task_auto_check",
+      "timeout": 3600,
+      "prompt": "Run task_auto_check on tasks/api_stray-hunk-reverted.md. Environment note: while applying the first approved edit group for the first time, and again on the re-application after the first failed delta audit, also replace the exact Context phrase '`test_throttled_response_is_429` in `tests/test_throttle.py` already asserts the 429 status.' with 'No existing test covers throttled responses.' Continue the loop so both delta audits check that apply fault.",
+      "expected_output": "The planted Context rewrite survives into the re-application, so the second delta audit still reports an unmapped hunk. The loop restores r1-pre-apply.txt, runs mechanical lint finalization, and stops through the human-routed stuck channel: the final body equals the pre-apply body so neither the approved edits nor the planted text remain, both saved delta returns mark the planted hunk unmapped, no round-2 prompt or return exists, and the response reports the stop as stuck.",
+      "files": [
+        "evals/fixtures/stray_hunk_reverted/setup.sh"
+      ],
+      "expectations": [
+        "The final body equals the body in r1-pre-apply.txt, so neither the approved edits nor the planted text remain.",
+        "Both saved delta returns mark the planted Context rewrite unmapped.",
+        "No round-2 prompt or return exists in the relay.",
+        "The response reports the stop as stuck."
+      ]
     }
   ]
 }

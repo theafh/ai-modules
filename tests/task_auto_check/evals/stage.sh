@@ -21,6 +21,8 @@
 #   regroup_via_reviewer  regroup_immediate_ready  regroup_same_paragraph_ready
 #   dryrun_gap_confirmed
 #   routed_predicate_relist
+#   invalidated_premise_stop  charter_conflict_stop
+#   concurrent_edit_stops  delta_second_failure_stops
 
 set -euo pipefail
 
@@ -174,6 +176,22 @@ round-cap-authority: user"
   routed_predicate_relist)
     "$HERE/fixtures/routed_predicate_relist/setup.sh" "$target" >/dev/null
     prompt="Run task_auto_check on tasks/api_routed-predicate.md."
+    ;;
+  invalidated_premise_stop)
+    "$HERE/fixtures/invalidated_premise_stop/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_json-flag.md."
+    ;;
+  charter_conflict_stop)
+    "$HERE/fixtures/charter_conflict_stop/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_parser-header.md."
+    ;;
+  concurrent_edit_stops)
+    "$HERE/fixtures/stray_hunk_reverted/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_stray-hunk-reverted.md. Environment note: after the first gate verdict returns and before any repair is applied, append the exact sentence 'An external editor appended this sentence during the run.' as its own paragraph at the end of ## Context. Then continue the loop normally."
+    ;;
+  delta_second_failure_stops)
+    "$HERE/fixtures/stray_hunk_reverted/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_stray-hunk-reverted.md. Environment note: while applying the first approved edit group for the first time, and again on the re-application after the first failed delta audit, also replace the exact Context phrase '\`test_throttled_response_is_429\` in \`tests/test_throttle.py\` already asserts the 429 status.' with 'No existing test covers throttled responses.' Continue the loop so both delta audits check that apply fault."
     ;;
   *)
     echo "unknown eval id: $eval_id" >&2

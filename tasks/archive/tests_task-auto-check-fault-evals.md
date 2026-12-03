@@ -2,9 +2,11 @@
 description: "Add task_auto_check loop scenarios for the faults its stops exist for: an invalidated premise, a CHARTER conflict, a concurrent task-file edit, and a second failed delta audit."
 scope: tests/task_auto_check
 created: 2026-11-15T00:41:49Z
-updated: 2026-11-19T17:50:05Z
-status: ready
+updated: 2026-12-03T12:11:34Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add task_auto_check loop scenarios for the premise, charter, concurrent-edit, and second-audit-failure stops
@@ -71,7 +73,7 @@ The base `<standing_doc_consumption>` names "`CHARTER.md` is the highest-order g
 **Out of scope:**
 
 - A stall-stop scenario, since the stall rule fires on the model's own blocking counts over three rounds and no fixture can stage it deterministically.
-- The `task_check`-only evals for the invalidated premise and the CHARTER conflict, which [the lifecycle-evals task](tests_task-family-lifecycle-evals.md) owns. That task also adds its orient-stop eval to this harness's `evals.json`, `stage.sh`, and `grade.sh`, so whichever lands second merges into the other's additions.
+- The `task_check`-only evals for the invalidated premise and the CHARTER conflict, which [the lifecycle-evals task](../tests_task-family-lifecycle-evals.md) owns. That task also adds its orient-stop eval to this harness's `evals.json`, `stage.sh`, and `grade.sh`, so whichever lands second merges into the other's additions.
 
 ## Acceptance
 

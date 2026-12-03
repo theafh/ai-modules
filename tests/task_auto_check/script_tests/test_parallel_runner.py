@@ -39,6 +39,10 @@ SERIAL = (
     "last_call_ready_refuted",
     "regate_isolated",
     "dryrun_gap_confirmed",
+    "invalidated_premise_stop",
+    "charter_conflict_stop",
+    "concurrent_edit_stops",
+    "delta_second_failure_stops",
 )
 
 DOC_LISTS = (

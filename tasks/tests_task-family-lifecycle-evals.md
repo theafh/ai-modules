@@ -83,7 +83,7 @@ The same **Implement in order.** step says that when the evidence leaves a decis
 
 **Out of scope:**
 
-- The `task_auto_check` loop scenarios for the invalidated-premise and CHARTER stops, which [the fault-evals task](tests_task-auto-check-fault-evals.md) owns. That task adds to the same `tests/task_auto_check` `evals.json`, `stage.sh`, and `grade.sh` as this task's orient-stop eval, so whichever lands second merges into the other's additions.
+- The `task_auto_check` loop scenarios for the invalidated-premise and CHARTER stops, which [the fault-evals task](archive/tests_task-auto-check-fault-evals.md) owns. That task adds to the same `tests/task_auto_check` `evals.json`, `stage.sh`, and `grade.sh` as this task's orient-stop eval, so whichever lands second merges into the other's additions.
 - Hardening the graders of existing evals beyond the two `design-extended` checks above.
 - Evals for the Partially covered and Already deferred prior-art classes.
 
