@@ -25,6 +25,8 @@ export interface RunSnapshot {
   readonly status: string
   readonly stopReason?: string
   readonly startedAt: string
+  /** Milliseconds elapsed from `startedAt` to the snapshot's clock time. */
+  readonly elapsedMs: number
   /** Zero-based index into the expanded instance list. */
   readonly stepIndex: number
   readonly totalSteps: number
@@ -32,10 +34,24 @@ export interface RunSnapshot {
   readonly wallclock: BudgetView
   readonly tokens: BudgetView
   readonly consecutiveErrors: BudgetView
-  readonly currentStep: { id: string; verb: string; attempts: number } | null
+  readonly currentStep: {
+    id: string
+    verb: string
+    attempts: number
+    /** Milliseconds the current step has been in flight, from its dispatch. */
+    elapsedMs: number
+    /** The instance's hard bound in milliseconds, so remaining time is derivable. */
+    boundMs: number
+  } | null
   readonly openQuestions: string[]
   /** The progress of every live `do` loop, so a growing total is not the only read. */
   readonly loops?: readonly DoLoopView[]
+}
+
+/** Milliseconds elapsed from `startedAt` to `now`, never negative. */
+function elapsedFrom(startedAt: string, now: number): number {
+  const started = Date.parse(startedAt)
+  return Number.isNaN(started) ? 0 : Math.max(0, now - started)
 }
 
 /** Build the snapshot for one loaded run state at the given clock time. */
@@ -58,6 +74,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     status: state.run.status,
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
     startedAt: state.run.startedAt,
+    elapsedMs: elapsedFrom(state.run.startedAt, now),
     stepIndex: state.cursor,
     totalSteps: state.instances.length,
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
@@ -68,7 +85,14 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       total: state.budget.consecutive_errors,
     },
     currentStep: instance
-      ? { id: instance.id, verb: instance.verb, attempts: record?.attempts ?? 0 }
+      ? {
+          id: instance.id,
+          verb: instance.verb,
+          attempts: record?.attempts ?? 0,
+          // Guard the same way `reconcile` does: an undispatched step is at zero.
+          elapsedMs: Math.max(0, now - (record?.dispatchedAt ?? now)),
+          boundMs: instance.boundMs,
+        }
       : null,
     openQuestions,
     ...(loops.length > 0 ? { loops } : {}),
@@ -137,6 +161,26 @@ function positionOf(stepIndex: number, totalSteps: number): string {
   return `${Math.min(stepIndex + 1, totalSteps)}/${totalSteps}`
 }
 
+/**
+ * One duration as `1m 30s`, `0s` under a minute, or `2h 5m` from an hour up, so
+ * an operator reading `status` sees the elapsed time without converting.
+ */
+function elapsedText(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (hours > 0) return `${hours}h ${minutes}m`
+  if (minutes > 0) return `${minutes}m ${seconds}s`
+  return `${seconds}s`
+}
+
+/** A bound in minutes, as `30m` or `1.5m` for a fractional minute. */
+function boundText(ms: number): string {
+  const minutes = ms / 60_000
+  return Number.isInteger(minutes) ? `${minutes}m` : `${minutes.toFixed(1)}m`
+}
+
 /** Render one snapshot as the text both the CLI and the command print. */
 export function formatSnapshot(snapshot: RunSnapshot): string {
   const budget = (label: string, used: number, total: number | null) =>
@@ -145,7 +189,7 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
     `run ${snapshot.id} status ${snapshot.status}${
       snapshot.stopReason ? ` (${snapshot.stopReason})` : ""
     }`,
-    `step ${positionOf(snapshot.stepIndex, snapshot.totalSteps)}`,
+    `step ${positionOf(snapshot.stepIndex, snapshot.totalSteps)} elapsed ${elapsedText(snapshot.elapsedMs)}`,
     `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
       "tokens",
       snapshot.tokens.used,
@@ -158,7 +202,11 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   ]
   if (snapshot.currentStep) {
     lines.push(
-      `current ${snapshot.currentStep.id} ${snapshot.currentStep.verb} attempts ${snapshot.currentStep.attempts}`,
+      `current ${snapshot.currentStep.id} ${snapshot.currentStep.verb} attempts ${
+        snapshot.currentStep.attempts
+      } elapsed ${elapsedText(snapshot.currentStep.elapsedMs)} bound ${boundText(
+        snapshot.currentStep.boundMs,
+      )}`,
     )
   }
   for (const loop of snapshot.loops ?? []) {
@@ -174,7 +222,8 @@ export function formatRunList(runs: readonly RunSnapshot[]): string {
   return runs
     .map((run) => {
       const next = run.currentStep ? `${run.currentStep.verb} ${run.currentStep.id}` : "none"
-      return `${run.id} ${run.status} step ${positionOf(run.stepIndex, run.totalSteps)} ${next}`
+      const elapsed = run.currentStep ? ` ${elapsedText(run.currentStep.elapsedMs)}` : ""
+      return `${run.id} ${run.status} step ${positionOf(run.stepIndex, run.totalSteps)} ${next}${elapsed}`
     })
     .join("\n")
 }

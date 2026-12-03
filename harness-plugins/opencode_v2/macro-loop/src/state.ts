@@ -269,9 +269,14 @@ export function readSpec(runDir: string): SpecDocument | null {
   return readJson<SpecDocument>(specPath(runDir))
 }
 
-/** Append one event record to `log.jsonl`. */
-export function appendLog(runDir: string, record: Record<string, unknown>): void {
-  appendFileSync(logPath(runDir), `${JSON.stringify(record)}\n`)
+/**
+ * Append one event record to `log.jsonl`. The writer stamps `at` from `now`
+ * unless the record already carries one, so every line is timestamped by the
+ * run's injected clock and no caller has to remember the field.
+ */
+export function appendLog(runDir: string, record: Record<string, unknown>, now: number): void {
+  const stamped = record.at === undefined ? { ...record, at: new Date(now).toISOString() } : record
+  appendFileSync(logPath(runDir), `${JSON.stringify(stamped)}\n`)
 }
 
 /** Read `log.jsonl` lines, or an empty list when there is no log yet. */

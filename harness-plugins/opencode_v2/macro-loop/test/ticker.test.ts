@@ -287,6 +287,7 @@ describe("macro command registration", () => {
       "macro_status",
       "macro_runs",
       "macro_logs",
+      "macro_stats",
       "macro_stop",
       "macro_answer",
     ]

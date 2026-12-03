@@ -11,6 +11,7 @@ import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
 import { readLog, readState, runRootOf } from "./state.js"
 import { latestRun, listRuns, resolveRun, snapshotOf, type RunSnapshot } from "./snapshot.js"
+import { aggregateStats, formatStats } from "./stats.js"
 import { writeControl, type ControlVerb } from "./control.js"
 import { tick } from "./tick.js"
 
@@ -36,6 +37,8 @@ export interface MacroService {
   resume(input: { run: string; repo?: string }): Promise<ServiceResult>
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
   logs(input: { run: string; repo?: string; tail?: number }): string[]
+  /** Per-verb step-duration statistics for one run, or an error for an unknown run. */
+  stats(input: { run: string; repo?: string }): string | { error: string }
   /** Every run directory this service has started or resumed, for the ticker. */
   runDirs(): string[]
 }
@@ -150,6 +153,14 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
       const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return []
       return readLog(found.runDir, input.tail ?? 50)
+    },
+
+    stats(input) {
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+      if (!found.ok) return { error: found.error }
+      // The whole log, not the 50-line tail: a percentile over a long run must
+      // read every completed step.
+      return formatStats(found.runId, aggregateStats(readLog(found.runDir, 0)))
     },
 
     runDirs() {

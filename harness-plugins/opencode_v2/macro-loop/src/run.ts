@@ -196,13 +196,17 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
   }
 
   writeState(runDir, state)
-  appendLog(runDir, {
-    event: "run_start",
-    run: runId,
-    agent: input.agent,
-    steps: expansion.instances.length,
-    work_items: expansion.workSet.length,
-  })
+  appendLog(
+    runDir,
+    {
+      event: "run_start",
+      run: runId,
+      agent: input.agent,
+      steps: expansion.instances.length,
+      work_items: expansion.workSet.length,
+    },
+    now,
+  )
   return { runId, runDir, spec, expansion, paramValues }
 }
 

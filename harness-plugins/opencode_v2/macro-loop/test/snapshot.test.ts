@@ -37,6 +37,7 @@ function snapshotAt(stepIndex: number, totalSteps: number): RunSnapshot {
     id: "run-x",
     status: "running",
     startedAt: "2026-01-01T00:00:00.000Z",
+    elapsedMs: 0,
     stepIndex,
     totalSteps,
     iterations: { used: 0, total: 200 },
@@ -44,7 +45,9 @@ function snapshotAt(stepIndex: number, totalSteps: number): RunSnapshot {
     tokens: { used: 0, total: null },
     consecutiveErrors: { used: 0, total: 3 },
     currentStep:
-      stepIndex < totalSteps ? { id: "s1", verb: "implement", attempts: 1 } : null,
+      stepIndex < totalSteps
+        ? { id: "s1", verb: "implement", attempts: 1, elapsedMs: 0, boundMs: 1_800_000 }
+        : null,
     openQuestions: [],
   }
 }

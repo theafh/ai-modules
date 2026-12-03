@@ -19,13 +19,14 @@ const SNAPSHOT: RunSnapshot = {
   id: "run-abc",
   status: "running",
   startedAt: "2026-01-01T00:00:00.000Z",
+  elapsedMs: 0,
   stepIndex: 0,
   totalSteps: 2,
   iterations: { used: 0, total: 200 },
   wallclock: { used: 0, total: null },
   tokens: { used: 0, total: null },
   consecutiveErrors: { used: 0, total: 5 },
-  currentStep: { id: "s1", verb: "implement", attempts: 0 },
+  currentStep: { id: "s1", verb: "implement", attempts: 0, elapsedMs: 0, boundMs: 1_800_000 },
   openQuestions: [],
 }
 
@@ -40,6 +41,7 @@ interface Overrides {
   resume?: () => Promise<{ ok: boolean; error?: string }>
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
+  stats?: () => string | { error: string }
 }
 
 function fakeService(overrides: Overrides = {}) {
@@ -52,6 +54,7 @@ function fakeService(overrides: Overrides = {}) {
     resume: [],
     answer: [],
     logs: [],
+    stats: [],
   }
   const service: MacroService = {
     async run(input) {
@@ -85,6 +88,10 @@ function fakeService(overrides: Overrides = {}) {
     logs(input) {
       calls.logs.push(input)
       return overrides.logs ? overrides.logs() : ["line one"]
+    },
+    stats(input) {
+      calls.stats.push(input)
+      return overrides.stats ? overrides.stats() : "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -"
     },
     runDirs() {
       return []

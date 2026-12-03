@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync, existsSync } from "node:fs"
+import { readFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { resolveRepoPath, resolveSpecPath } from "../src/cli.js"
+import { executeCommand } from "../src/command.js"
+import type { MacroRoots } from "../src/macros.js"
+import { macroTools, type MacroToolContext } from "../src/tool.js"
 import { readState, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
@@ -48,13 +51,36 @@ step implement tasks/alpha.md
 step implement tasks/beta.md
 `
 
+/** Copy a committed run fixture into `repo/.macro-loop/<runId>`. */
+function copyFixture(repo: string, axis: string, runId = "run-fixture"): string {
+  const source = join(import.meta.dir, "fixtures", "runs", axis)
+  const dest = join(repo, ".macro-loop", runId)
+  mkdirSync(dest, { recursive: true })
+  for (const name of readdirSync(source)) {
+    writeFileSync(join(dest, name), readFileSync(join(source, name)))
+  }
+  return runId
+}
+
+/** The tool/command context over a real service, so a fixture run resolves. */
+function fixtureContext(repo: string, roots: MacroRoots): MacroToolContext {
+  return {
+    service: createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo),
+    roots,
+    baseDir: repo,
+    repo: repo,
+    repoIsGit: false,
+    by: "tester",
+  }
+}
+
 describe("macro CLI", () => {
   test("--help lists the commands", () => {
     const repo = tempRepo()
     const result = cli(["--help"], repo)
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("macro <command>")
-    for (const command of ["run", "status", "list", "resume", "pause", "stop", "answer", "logs"]) {
+    for (const command of ["run", "status", "list", "resume", "pause", "stop", "answer", "logs", "stats"]) {
       expect(result.stdout).toContain(command)
     }
   })
@@ -301,13 +327,32 @@ step implement tasks/alpha.md
     const result = cli(["status", runId, "--repo", repo, "--json"], repo)
     expect(result.code).toBe(0)
     const parsed = JSON.parse(result.stdout) as RunSnapshot
-    // The CLI subprocess and the in-test service read different clocks, so the
-    // wallclock used is compared with a tolerance; every other field matches exactly.
-    const { wallclock: cliWallclock, ...cliRest } = parsed
-    const { wallclock: serviceWallclock, ...serviceRest } = snapshot
+    // The CLI subprocess and the in-test service read different clocks, so every
+    // time-derived field is compared with a tolerance and the rest exactly.
+    const {
+      wallclock: cliWallclock,
+      elapsedMs: cliElapsed,
+      currentStep: cliStep,
+      ...cliRest
+    } = parsed
+    const {
+      wallclock: serviceWallclock,
+      elapsedMs: serviceElapsed,
+      currentStep: serviceStep,
+      ...serviceRest
+    } = snapshot
     expect(cliRest).toEqual(serviceRest)
     expect(cliWallclock.total).toBe(serviceWallclock.total)
     expect(Math.abs(cliWallclock.used - serviceWallclock.used)).toBeLessThan(5_000)
+    expect(Math.abs(cliElapsed - serviceElapsed)).toBeLessThan(5_000)
+    if (cliStep && serviceStep) {
+      const { elapsedMs: cliStepElapsed, ...cliStepRest } = cliStep
+      const { elapsedMs: serviceStepElapsed, ...serviceStepRest } = serviceStep
+      expect(cliStepRest).toEqual(serviceStepRest)
+      expect(Math.abs(cliStepElapsed - serviceStepElapsed)).toBeLessThan(5_000)
+    } else {
+      expect(cliStep).toEqual(serviceStep)
+    }
   })
 
   test("status --json carries the stepIndex key and no cursor key", async () => {
@@ -362,6 +407,93 @@ step implement tasks/alpha.md
     const snapshot = JSON.parse(status.stdout) as RunSnapshot
     expect(snapshot.id).toBe(first.runId)
     expect(snapshot.id).not.toBe(second.runId)
+  })
+
+  test("status prints the run's elapsed time and the current step's elapsed against its bound", async () => {
+    const repo = tempRepo()
+    // Start the run ten minutes in the past so the CLI's real clock, not the
+    // fake one, reads a non-zero elapsed time from the persisted timestamps.
+    const clock = new FakeClock(Date.now() - 600_000)
+    const child = new FakeChild()
+    child.reply = () => null
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, TWO)
+    const { runDir, runId } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    await tick(runDir, deps)
+
+    const text = cli(["status", runId, "--repo", repo], repo)
+    expect(text.code).toBe(0)
+    expect(text.stdout).toContain("step 1/2 elapsed 10m")
+    expect(text.stdout).toMatch(/^current s1 implement attempts 1 elapsed 10m .* bound 30m$/m)
+
+    const json = cli(["status", runId, "--repo", repo, "--json"], repo)
+    const snapshot = JSON.parse(json.stdout) as RunSnapshot
+    expect(typeof snapshot.elapsedMs).toBe("number")
+    expect(snapshot.elapsedMs).toBeGreaterThan(500_000)
+    expect(snapshot.currentStep).not.toBeNull()
+    expect(typeof snapshot.currentStep?.elapsedMs).toBe("number")
+    expect(snapshot.currentStep?.elapsedMs).toBeGreaterThan(500_000)
+    expect(typeof snapshot.currentStep?.boundMs).toBe("number")
+  })
+})
+
+describe("macro stats", () => {
+  const ROOTS = (repo: string): MacroRoots => ({
+    user: join(repo, "user"),
+    repo: join(repo, ".opencode", "macros"),
+    shipped: SPECS,
+  })
+
+  test("stats prints one row per verb with percentiles, lost count, and lost durations", () => {
+    const repo = tempRepo()
+    const runId = copyFixture(repo, "done")
+    const result = cli(["stats", runId, "--repo", repo], repo)
+    expect(result.code).toBe(0)
+    // The done fixture's log exceeds the 50-line default tail, so a full read is
+    // what lets the earliest implement return reach the percentile columns.
+    expect(readFileSync(join(repo, ".macro-loop", runId, "log.jsonl"), "utf8").split("\n").length).toBeGreaterThan(50)
+    expect(result.stdout).toContain("implement count 3 p50 1.5 p95 2.0 max 2.0 lost 0 lostDurations -")
+    expect(result.stdout).toContain("review count 2 p50 2.5 p95 3.5 max 3.5 lost 0 lostDurations -")
+    // A recovered overrun: one lost entry, and the retry's return still counts.
+    expect(result.stdout).toContain("audit count 1 p50 1.0 p95 1.0 max 1.0 lost 1 lostDurations 30.0")
+  })
+
+  test("stats reports a never-recovered overrun and no completed steps", () => {
+    const repo = tempRepo()
+    const runId = copyFixture(repo, "failed")
+    const result = cli(["stats", runId, "--repo", repo], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain("no completed steps")
+    expect(result.stdout).toContain("audit count 0 p50 no completed steps p95 no completed steps max no completed steps lost 2 lostDurations 90.0, 95.0")
+  })
+
+  test("the stats command and macro_stats tool print the same text as the CLI", async () => {
+    const repo = tempRepo()
+    const runId = copyFixture(repo, "done")
+    const cliText = cli(["stats", runId, "--repo", repo], repo).stdout.trim()
+    const ctx = fixtureContext(repo, ROOTS(repo))
+
+    const command = await executeCommand({ ...ctx, text: `stats ${runId}`, sessionID: "tester" })
+    expect(command.text).toBe(cliText)
+
+    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_stats")
+    expect(tool).toBeDefined()
+    expect(await tool?.execute({ run: runId })).toBe(cliText)
+  })
+
+  test("stats answers an unknown run with the same error shape as logs", () => {
+    const repo = tempRepo()
+    const stats = cli(["stats", "absent", "--repo", repo], repo)
+    const logs = cli(["logs", "absent", "--repo", repo], repo)
+    expect(stats.code).not.toBe(0)
+    expect(stats.stderr.trim()).toBe(logs.stderr.trim())
+    expect(stats.stderr.trim()).toBe("no run matches 'absent'")
   })
 })
 

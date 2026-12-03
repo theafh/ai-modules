@@ -15,13 +15,14 @@ const SNAPSHOT: RunSnapshot = {
   id: "run-abc",
   status: "running",
   startedAt: "2026-01-01T00:00:00.000Z",
+  elapsedMs: 0,
   stepIndex: 0,
   totalSteps: 2,
   iterations: { used: 0, total: 200 },
   wallclock: { used: 0, total: null },
   tokens: { used: 0, total: null },
   consecutiveErrors: { used: 0, total: 5 },
-  currentStep: { id: "s1", verb: "implement", attempts: 0 },
+  currentStep: { id: "s1", verb: "implement", attempts: 0, elapsedMs: 0, boundMs: 1_800_000 },
   openQuestions: [],
 }
 
@@ -34,6 +35,7 @@ interface Behaviour {
   stop?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
+  stats?: () => string | { error: string }
 }
 
 function fakeService(overrides: Behaviour = {}) {
@@ -46,6 +48,7 @@ function fakeService(overrides: Behaviour = {}) {
     resume: [],
     answer: [],
     logs: [],
+    stats: [],
   }
   const service: MacroService = {
     async run(input) {
@@ -79,6 +82,10 @@ function fakeService(overrides: Behaviour = {}) {
     logs(input) {
       calls.logs.push(input)
       return overrides.logs ? overrides.logs() : ["line one", "line two"]
+    },
+    stats(input) {
+      calls.stats.push(input)
+      return overrides.stats ? overrides.stats() : "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -"
     },
     runDirs() {
       return []
@@ -297,6 +304,7 @@ describe("macro tools match the command text", () => {
     { tool: "macro_status", input: {}, command: "status" },
     { tool: "macro_runs", input: {}, command: "list" },
     { tool: "macro_logs", input: { run: "run-abc", tail: 2 }, command: "logs run-abc --tail 2" },
+    { tool: "macro_stats", input: { run: "run-abc" }, command: "stats run-abc" },
     { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
     { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
   ]
