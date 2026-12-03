@@ -330,3 +330,43 @@ export function newStepRecord(runDir: string, id: string): StepRecord {
     returnPath: mailboxPath(runDir, id),
   }
 }
+
+/**
+ * The `picked` loop frame a `pick` step feeds, or undefined when none does. A
+ * pick inside a loop body names its loop through `doIteration`, whose
+ * placeholder carries that loop's `do` frame; a seeding pick runs before the
+ * loop it seeds, so the frame is the next `picked` placeholder after it in
+ * document order, the loop that reads `state.picked`.
+ */
+function pickedLoopFrame(state: RunState, instance: StepInstance): DoFrame | undefined {
+  if (instance.doIteration !== undefined) {
+    const placeholderId = instance.doIteration.placeholderId
+    const placeholder = state.instances.find((candidate) => candidate.id === placeholderId)
+    const frame = placeholder?.do
+    return frame !== undefined && frame.selector.kind === "picked" ? frame : undefined
+  }
+  const ownIndex = state.instances.findIndex((candidate) => candidate.id === instance.id)
+  for (let index = ownIndex < 0 ? 0 : ownIndex + 1; index < state.instances.length; index += 1) {
+    const frame = state.instances[index].do
+    if (frame !== undefined && frame.selector.kind === "picked") return frame
+  }
+  return undefined
+}
+
+/**
+ * The status list the `picked(status=…)` loop one pick step feeds accepts, or
+ * null when that loop accepts every status. The filter is read from the `do`
+ * frame of the loop the pick belongs to, not from the first picked loop in
+ * `state.instances`, so a macro with several picked loops validates each pick
+ * against its own loop's boundary.
+ */
+export function pickedStatusFilter(state: RunState, instance: StepInstance): string[] | null {
+  const frame = pickedLoopFrame(state, instance)
+  if (frame === undefined) return null
+  const status = frame.selector.args.status
+  if (status === undefined) return null
+  return status
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+}

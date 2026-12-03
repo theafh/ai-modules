@@ -9,7 +9,7 @@
 
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
-import { basename, join, relative, sep } from "node:path"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
 import type { Selector } from "./ast.js"
 
 /** One unit of work a selector yields. */
@@ -117,7 +117,13 @@ export function readFrontmatter(source: string): Record<string, string> {
 export function taskItemAt(root: string, rel: string): WorkItem | null {
   const normalized = toPosix(rel)
   if (!normalized.startsWith("tasks/") || !normalized.endsWith(".md")) return null
-  const abs = join(root, normalized)
+  // The pick names one live backlog file: the part after `tasks/` carries no
+  // `/` and no `.`/`..` segment, so `tasks/archive/<task>.md` and
+  // `tasks/../README.md` are refused before the path is joined onto the root.
+  const name = normalized.slice("tasks/".length)
+  if (name.length === 0 || name.includes("/") || name === "." || name === "..") return null
+  const abs = resolve(root, normalized)
+  if (dirname(abs) !== resolve(root, "tasks")) return null
   if (!existsSync(abs)) return null
   let source: string
   try {

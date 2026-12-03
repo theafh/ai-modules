@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto"
 import type { ParamValues } from "./language/ast.js"
 import { findPlaceholders, substitute } from "./language/placeholders.js"
-import { mailboxPath, type RunState, type StepInstance } from "./state.js"
+import { mailboxPath, pickedStatusFilter, type RunState, type StepInstance } from "./state.js"
 
 /**
  * Resolve one `$name` against the innermost enclosing foreach frame that binds
@@ -148,6 +148,12 @@ export function renderPrompt(input: {
       const handled = handledItems(state)
       if (handled.length > 0) {
         lines.push(`Already handled by this run, never select these: ${handled.join(", ")}`)
+      }
+      const accepted = pickedStatusFilter(state, instance)
+      if (accepted !== null) {
+        lines.push(
+          `Accepted statuses: the picked loop accepts only a task whose frontmatter status is one of ${accepted.join(", ")}; a task outside that list fails this step.`,
+        )
       }
       lines.push(
         'Mailbox field: write the chosen task\'s repo-relative path, ending in .md, into "selected" in the return object, or null when no eligible task remains.',
