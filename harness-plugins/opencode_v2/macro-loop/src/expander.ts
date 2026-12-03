@@ -415,6 +415,7 @@ export function expandDoIteration(input: {
     instKey: `${node.id}@${placeholder.frames.join(".")}`,
     width: 1,
     frameDepth: placeholder.frames.length + 1,
+    nonCapping: true,
   }
   const ctx: WalkContext = {
     repo,
