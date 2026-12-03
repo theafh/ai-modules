@@ -1,7 +1,9 @@
 /**
- * The single-flight tick loop: a tick that starts while the previous one is
- * still running returns immediately, so two ticks can never read the same state
- * and dispatch twice.
+ * The single-flight tick loop. Two kinds of tick share one per-run gate: the
+ * interval ticker that visits every run directory, and the per-run `tickOne`
+ * the service calls for `run` and `resume`. The gate tracks in-flight run
+ * directories rather than one global flag, so an overlap on the same run is
+ * skipped while a newly started run's first dispatch still happens.
  */
 
 import type { RuntimeDeps } from "./deps.js"
@@ -10,23 +12,37 @@ import { tick } from "./tick.js"
 /** A tick loop that reports whether it ran or was skipped as already in flight. */
 export type Ticker = () => Promise<boolean>
 
+/** The interval ticker and the per-run gated tick, sharing one in-flight set. */
+export interface GatedTicker {
+  tick: Ticker
+  tickOne: (runDir: string) => Promise<boolean>
+}
+
 /** Build a single-flight ticker over a run-directory source. */
-export function createTicker(listRuns: () => string[], deps: RuntimeDeps): Ticker {
-  let inFlight = false
-  return async () => {
-    if (inFlight) return false
-    inFlight = true
+export function createTicker(listRuns: () => string[], deps: RuntimeDeps): GatedTicker {
+  const inFlight = new Set<string>()
+
+  const tickOne = async (runDir: string): Promise<boolean> => {
+    if (inFlight.has(runDir)) return false
+    inFlight.add(runDir)
     try {
-      for (const runDir of listRuns()) {
-        try {
-          await tick(runDir, deps)
-        } catch {
-          // One failing run must not wedge the ticker or the other runs.
-        }
-      }
+      await tick(runDir, deps)
+      return true
+    } catch {
+      // One failing run must not wedge the ticker or the other runs.
       return true
     } finally {
-      inFlight = false
+      inFlight.delete(runDir)
     }
   }
+
+  const tickAll = async (): Promise<boolean> => {
+    let ran = false
+    for (const runDir of listRuns()) {
+      if (await tickOne(runDir)) ran = true
+    }
+    return ran
+  }
+
+  return { tick: tickAll, tickOne }
 }

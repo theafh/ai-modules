@@ -6,10 +6,10 @@ import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import { createService } from "../src/service.js"
-import { readLog, readState, writeState, type RunState } from "../src/state.js"
+import { readLog, readState, positionOf, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 async function boot(source: string, repo = tempRepo()) {
   const clock = new FakeClock()
@@ -162,7 +162,6 @@ until audit_stamped
     const stopped = await driveToStop(runDir, deps, clock)
     expect(stopped.run.status).toBe("stopped")
     expect(stopped.run.stopReason).toBe("on_unmet")
-    expect(stopped.instances[stopped.cursor]?.id).toBe("s2@r2")
     expect(stopped.steps["s2@r2"]?.status).toBe("done")
     const dispatches = child.dispatches.length
 
@@ -171,7 +170,7 @@ until audit_stamped
 
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
-    expect(state.cursor).toBeGreaterThanOrEqual(state.instances.length)
+    expect(positionOf(state)).toBe(state.instances.length)
     expect(child.dispatches).toHaveLength(dispatches)
   })
 
@@ -193,7 +192,7 @@ until audit_stamped
 
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
-    expect(state.cursor).toBeGreaterThanOrEqual(state.instances.length)
+    expect(positionOf(state)).toBe(state.instances.length)
     expect(child.dispatches).toHaveLength(dispatches)
   })
 
@@ -248,7 +247,7 @@ step implement tasks/alpha.md
     await tick(runDir, deps)
     expect((readState(runDir) as RunState).run.status).toBe("stopped")
 
-    const service = createService(deps, repo)
+    const service = makeService(deps, repo)
     const resumed = await service.resume({ run: runId, repo })
     expect(resumed.ok).toBe(true)
     expect((readState(runDir) as RunState).run.status).toBe("running")
@@ -259,7 +258,7 @@ step implement tasks/alpha.md
 `)
     await tick(asked.runDir, asked.deps)
     expect((readState(asked.runDir) as RunState).run.status).toBe("awaiting_operator")
-    const refused = await createService(asked.deps, asked.repo).resume({
+    const refused = await makeService(asked.deps, asked.repo).resume({
       run: asked.runId,
       repo: asked.repo,
     })
@@ -300,7 +299,8 @@ step implement tasks/alpha.md
       run: { ...paused.run, status: "paused", stopReason: "budget" },
       budgetOrigin: origin,
       consumed: { iterations: 5, tokens: 7, consecutive_errors: 2 },
-      cursor: paused.instances.length,
+      // The whole work set is terminal, so the re-armed run completes on resume.
+      steps: { ...paused.steps, s1: { ...paused.steps.s1, status: "done" } },
     })
     writeControl(pausedRun.runDir, "resume", pausedRun.clock.now())
     await tick(pausedRun.runDir, pausedRun.deps)
@@ -398,7 +398,7 @@ step push
     child.reply = nestedReplies("audited")
     const stopped = await driveToStop(runDir, deps, clock)
     expect(stopped.run.status).toBe("stopped")
-    expect(stopped.instances[stopped.cursor]?.id).toBe("s4@r1.r1")
+    expect(stopped.steps["s4@r1.r1"]?.status).toBe("done")
     const dispatches = child.dispatches.length
 
     writeControl(runDir, "resume", clock.now())
@@ -407,6 +407,8 @@ step push
     expect(child.dispatches).toHaveLength(dispatches + 1)
     expect(child.dispatches[dispatches].stepId).toBe("s5")
     expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s2@r2")
+    const resumed = readState(runDir) as RunState
+    expect(resumed.steps["s2@r2"]?.status).toBe("skipped")
   })
 
   test("the outer repeat runs its next round when its until does not hold", async () => {
@@ -468,7 +470,7 @@ step push
     expect(state.run.status).toBe("awaiting_operator")
     const parked = Object.values(state.steps).find((record) => record.status === "parked")
     expect(parked?.id).toBe("s4@r1.r1")
-    expect(parked?.nextCursor).toBe(2)
+    expect(parked?.settleAs).toBe("done")
 
     clock.advance(1_000)
     writeAnswer(runDir, {
@@ -519,7 +521,7 @@ step push
     child.reply = () => ({ status: "ok", summary: "pending" })
     const stopped = await driveToStop(runDir, deps, clock)
     expect(stopped.run.status).toBe("stopped")
-    expect(stopped.instances[stopped.cursor]?.id).toBe("s4@r1.r1.r1")
+    expect(stopped.steps["s4@r1.r1.r1"]?.status).toBe("done")
     const dispatches = child.dispatches.length
 
     writeControl(runDir, "resume", clock.now())

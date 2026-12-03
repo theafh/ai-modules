@@ -1,9 +1,15 @@
 /**
  * The tick engine. One tick reconciles the run directory from disk, applies a
- * control verb, consumes answers and reminders, and advances the step machine by
- * at most one child dispatch. Every transition is a deterministic function of the
- * run directory and `now`, so a repeated tick, a process restart, or a plugin
- * restart produces the same next transition for equal inputs.
+ * control verb, consumes answers and reminders, settles every returned record,
+ * and dispatches every eligible instance up to each block's declared width.
+ *
+ * The run keeps no stored position: the position is the lowest instance whose
+ * record is non-terminal, so a pool can settle records out of index order while
+ * the run still reports a coherent `step N/M`. Every transition is a
+ * deterministic function of the run directory and `now`, so a repeated tick, a
+ * process restart, or a plugin restart produces the same next transition for
+ * equal inputs. The ticker stays single-flight per run directory, because a
+ * pool multiplies the damage of two concurrent ticks reading one state.
  */
 
 import { existsSync, readdirSync, renameSync, unlinkSync } from "node:fs"
@@ -33,10 +39,12 @@ import {
 import { promptHash, renderPrompt } from "./prompt.js"
 import {
   appendLog,
+  isTerminalStatus,
   mailboxAsidePath,
   mailboxPath,
   newStepRecord,
   pickedStatusFilter,
+  positionOf,
   readState,
   writeState,
   type DoFrame,
@@ -45,8 +53,10 @@ import {
   type EnclosingRepeat,
   type RepeatFrameInfo,
   type RunState,
+  type RunStatus,
   type StepInstance,
   type StepRecord,
+  type StepStatus,
 } from "./state.js"
 import { controlPath } from "./state.js"
 
@@ -141,12 +151,6 @@ function readReturn(runDir: string, record: StepRecord): MailboxReturn | null {
   return value
 }
 
-function currentRecord(state: RunState): StepRecord | null {
-  const instance = state.instances[state.cursor]
-  if (!instance) return null
-  return state.steps[instance.id] ?? null
-}
-
 /** Apply the single verb a control file holds, then delete it. */
 async function applyControl(
   state: RunState,
@@ -174,13 +178,14 @@ async function applyControl(
     return
   }
   if (verb === "stop") {
-    const record = currentRecord(state)
-    let reading: TokenReading = { tokens: 0, source: "unreadable" }
-    if (record && record.status !== "done" && record.status !== "abandoned") {
-      record.status = "abandoned"
+    // Every dispatched child is in flight, so every one is abandoned and
+    // interrupted; a pool leaves no orphan running behind a stop.
+    let first: StepRecord | null = null
+    for (const record of Object.values(state.steps)) {
+      if (record.status !== "dispatched") continue
+      first ??= record
+      let reading: TokenReading = { tokens: 0, source: "unreadable" }
       if (record.sessionID) {
-        // The abandoned child's spend is real, so read it before the interrupt
-        // and count it before the record is abandoned.
         const measured = await measuredUsage(deps, record.sessionID)
         if (measured !== null) countAttempt(state, record.sessionID, measured)
         reading = {
@@ -193,21 +198,23 @@ async function applyControl(
           // The child is already gone; the abandoned status still stands.
         }
       }
+      record.status = "abandoned"
+      appendLog(
+        runDir,
+        {
+          event: "stop",
+          reason: "operator",
+          step: record.id,
+          tokens: reading.tokens,
+          tokenSource: reading.source,
+        },
+        now,
+      )
       writeCheckpoint(runDir, record.id, state.run.repo, now)
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
-    appendLog(
-      runDir,
-      {
-        event: "stop",
-        reason: "operator",
-        ...(record ? { step: record.id } : {}),
-        tokens: reading.tokens,
-        tokenSource: reading.source,
-      },
-      now,
-    )
+    if (first === null) appendLog(runDir, { event: "stop", reason: "operator" }, now)
     return
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
@@ -226,8 +233,10 @@ async function applyControl(
     appendLog(runDir, { event: "resume" }, now)
     // A `do` loop already at its `max_rounds` gets one more round on either
     // resume path, so a budget pause at the cap still dispatches the next item.
-    const current = state.instances[state.cursor]
-    if (current) grantDoResumeRound(state, runDir, current, now)
+    for (const instance of state.instances) {
+      if (instance.verb !== "do") continue
+      if (state.steps[instance.id]?.status === "pending") grantDoResumeRound(state, runDir, instance, now)
+    }
     if (wasStopped) await resumeStopped(state, runDir, now, deps)
   }
 }
@@ -270,12 +279,11 @@ function grantDoResumeRound(
 }
 
 /**
- * Put a stopped run's current step back into a runnable shape. A stop leaves
- * one of two records behind: a `failed` or `abandoned` step to re-dispatch, or a
- * `done`/`skipped` step whose repeat already reached its round cap. The second
- * shape must exit that repeat and let every enclosing repeat decide its own
- * round, exactly as `advanceTerminal` does once the deciding step's return is
- * settled; re-entering the repeat instead would hit `maxRounds` and stop again.
+ * Put a stopped run's records back into a runnable shape. A stop leaves one of
+ * two shapes behind: a `failed` or `abandoned` record to re-dispatch, or a
+ * terminal record whose repeat already reached its round cap. The second shape
+ * must exit that repeat and let every enclosing repeat decide its own round; the
+ * first is simply cleared so it re-dispatches with a fresh retry counter.
  */
 async function resumeStopped(
   state: RunState,
@@ -283,94 +291,92 @@ async function resumeStopped(
   now: number,
   deps: RuntimeDeps,
 ): Promise<void> {
-  const instance = state.instances[state.cursor]
-  if (!instance) return
-  const record = state.steps[instance.id]
-  if (!record) return
-
-  if (record.status === "failed" || record.status === "abandoned") {
+  for (const record of Object.values(state.steps)) {
+    if (record.status !== "failed" && record.status !== "abandoned") continue
+    record.status = "pending"
     record.retries = 0
     record.backoffUntil = undefined
     record.dispatchedAt = undefined
     record.summary = undefined
     record.returnStatus = undefined
-    record.status = "pending"
+    record.settledActionApplied = false
+    record.settleAs = undefined
+    record.owedAction = undefined
+  }
+
+  const instance =
+    state.instances.find((candidate) => candidate.id === state.stopAt) ??
+    state.instances[positionOf(state)]
+  if (!instance) return
+  const record = state.steps[instance.id]
+  if (record && record.status === "pending" && instance.verb === "do") {
+    grantDoResumeRound(state, runDir, instance, now)
     return
   }
-  // A `do` placeholder that stopped at its cap leaves its record pending, so it
-  // is neither re-dispatchable above nor terminal below. Grant it one more
-  // round against the remaining work instead of letting the resumed tick walk
-  // straight back into `finishDoUnmet`.
-  if (record.status === "pending" && grantDoResumeRound(state, runDir, instance, now)) return
-  if (record.status !== "done" && record.status !== "skipped") return
+  if (!record || (record.status !== "done" && record.status !== "skipped")) return
 
   const frames = framesOf(instance)
   if (frames.length === 0) return
-  // The stop came from the innermost repeat's `on_unmet`; leave its deciding
-  // record terminal and continue past that repeat.
+  const decided = new Set(state.decidedRounds ?? [])
+  // The stop came from the innermost repeat's `on_unmet`; exit that repeat and
+  // let every enclosing frame whose round ends here decide its own round.
   const innermost = frames[frames.length - 1]
+  exitRepeat(state, instance, innermost, decided, false)
   let end = innermost.repeatEndIndex
-  state.cursor = end + 1
   for (let i = frames.length - 2; i >= 0; i--) {
     const frame = frames[i]
     // Only a round that ends where the exited repeat ended is complete; an outer
     // body that continues past this point runs on normally.
     if (frame.roundEndIndex !== end) continue
-    const repeat = frame.repeat
-    if (evaluatePredicate(state, repeat, frame.roundStartIndex, frame.roundEndIndex)) {
-      state.cursor = frame.repeatEndIndex + 1
+    if (evaluatePredicate(state, frame.repeat, frame.roundStartIndex, frame.roundEndIndex)) {
+      exitRepeat(state, instance, frame, decided, false)
       end = frame.repeatEndIndex
       continue
     }
-    if (repeat.round >= repeat.maxRounds) {
-      if (repeat.onUnmet === "skip") {
-        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" }, now)
-        state.cursor = frame.repeatEndIndex + 1
+    if (frame.repeat.round >= frame.repeat.maxRounds) {
+      if (frame.repeat.onUnmet === "skip") {
+        appendLog(runDir, { event: "repeat_unmet", repeat: frame.repeat.id, policy: "skip" }, now)
+        exitRepeat(state, instance, frame, decided, false)
         end = frame.repeatEndIndex
         continue
       }
-      if (repeat.onUnmet === "abandon") {
-        // Mirror `finishRound`: the work item is left behind, so no enclosing
-        // frame whose round ends inside it gets to decide its own round. A `do`
-        // body's item is its iteration, so the skip's back-edge applies there.
-        appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" }, now)
-        state.consumed = countVerified(state.consumed)
-        if (instance.doIteration && i >= bodyFrameDepth(state, instance)) {
-          abandonDoIteration(state, runDir, instance.doIteration)
-          const placeholder = doPlaceholderIndex(state, instance.doIteration.placeholderId)
-          if (placeholder >= 0) {
-            state.cursor = placeholder
-            return
-          }
+      if (frame.repeat.onUnmet === "abandon") {
+        appendLog(runDir, { event: "repeat_unmet", repeat: frame.repeat.id, policy: "abandon" }, now)
+        exitRepeat(state, instance, frame, decided, true)
+        end = frame.repeatEndIndex
+        continue
+      }
+      if (frame.repeat.onUnmet === "escalate") {
+        decided.add(`${frame.repeat.key}#${frame.repeat.round}`)
+        const deciding = state.instances[frame.roundEndIndex] ?? instance
+        const target = state.steps[deciding.id]
+        if (target) {
+          await park(
+            state,
+            runDir,
+            target,
+            deciding,
+            { text: `Repeat ${frame.repeat.id} never met ${frame.repeat.until}`, context: frame.repeat.until },
+            now,
+            deps,
+          )
+          target.settleAs = "done"
         }
-        const next = afterWorkItem(state, instance)
-        state.cursor = next >= 0 ? next : frame.repeatEndIndex + 1
+        state.decidedRounds = [...decided]
         return
       }
-      if (repeat.onUnmet === "escalate") {
-        await park(
-          state,
-          runDir,
-          record,
-          instance,
-          { text: `Repeat ${repeat.id} never met ${repeat.until}`, context: repeat.until },
-          now,
-          deps,
-        )
-        // The answer ends the repeat instead of re-dispatching the step whose
-        // return can never satisfy the predicate.
-        record.nextCursor = frame.repeatEndIndex + 1
-        return
-      }
+      decided.add(`${frame.repeat.key}#${frame.repeat.round}`)
       state.run.status = "stopped"
       state.run.stopReason = "on_unmet"
-      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" }, now)
+      state.stopAt = instance.id
+      appendLog(runDir, { event: "repeat_unmet", repeat: frame.repeat.id, policy: "stop" }, now)
+      state.decidedRounds = [...decided]
       return
     }
-    // The frame has rounds left, so it runs its next one; the comparison end
-    // stays put and any outer frame that ends here still decides its own round.
-    state.cursor = frame.roundEndIndex + 1
+    // The frame has rounds left, so it runs its next one; the next round's
+    // instances are pending and become eligible on the next scheduling pass.
   }
+  state.decidedRounds = [...decided]
 }
 
 /** Promote a dispatched step to returned when its current child's mailbox exists. */
@@ -477,6 +483,7 @@ async function reconcile(
       record.retries += 1
       record.status = "pending"
       record.backoffUntil = undefined
+      record.settledActionApplied = false
       appendLog(
         runDir,
         {
@@ -496,6 +503,7 @@ async function reconcile(
     record.status = "failed"
     record.returnStatus = "failed"
     record.summary = "child produced no return past its bound"
+    record.owedAction = "failure"
     appendLog(
       runDir,
       {
@@ -544,7 +552,7 @@ async function routeQuestion(
   }
 }
 
-/** Park a step on a question: write the durable record and hold the run. */
+/** Park a step on a question: write the durable record and hold dispatch. */
 async function park(
   state: RunState,
   runDir: string,
@@ -568,6 +576,9 @@ async function park(
   // settles it; the freshness check in `consumeAnswers` keeps the old answer
   // from being read again.
   record.answered = false
+  // The first park of a stretch records the status it interrupted; a park that
+  // lands while the run is already awaiting an operator keeps that first status.
+  if (state.run.status !== "awaiting_operator") record.preParkStatus = state.run.status
   record.status = "parked"
   state.run.status = "awaiting_operator"
   appendLog(runDir, { event: "park", step: record.id, question: saved.id }, now)
@@ -612,22 +623,54 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
 
     match.answered = true
     const instance = state.instances.find((candidate) => candidate.id === match.id)
-    if (match.nextCursor !== undefined) {
-      // An unmet-repeat escalation: the answer ends the repeat instead of
-      // re-dispatching the step whose return can never satisfy the predicate.
-      match.status = "done"
-      state.cursor = match.nextCursor
-      match.nextCursor = undefined
+    if (match.settleAs !== undefined) {
+      // An escalation answer writes the terminal status it carried instead of
+      // re-dispatching a step whose return can never satisfy the predicate.
+      const settled = match.settleAs
+      match.status = settled
+      match.settleAs = undefined
+      // A `do` escalation ends the loop through the placeholder's own `done`
+      // status; only a repeat escalation marks the repeat's remainder skipped.
+      if (settled === "done" && instance && instance.verb !== "do") {
+        markEscalationRemainder(state, instance)
+      }
     } else if (instance?.verb === "ask") {
       // An `ask` node has no child to re-dispatch; the answer advances past it.
       match.status = "done"
     } else {
       match.pendingAnswer = answer.answer
       match.status = "pending"
+      match.settledActionApplied = false
+      match.owedAction = undefined
     }
-    state.run.status = "running"
     appendLog(runDir, { event: "answer", step: match.id, answer: answer.id }, now)
   }
+
+  // Restore the status the first park interrupted only once no record remains
+  // parked, so answering one of several open questions keeps dispatch held.
+  if (Object.values(state.steps).some((record) => record.status === "parked")) return
+  let restored: RunStatus = "running"
+  for (const record of Object.values(state.steps)) {
+    if (record.preParkStatus === undefined) continue
+    restored = record.preParkStatus
+    record.preParkStatus = undefined
+  }
+  state.run.status = restored
+}
+
+/**
+ * Mark the remainder of an answered repeat escalation as skipped. The parked
+ * record is the deciding round's last instance, so the next instances through
+ * the repeat's end are the rounds the answer declined to run.
+ */
+function markEscalationRemainder(state: RunState, instance: StepInstance): void {
+  const decided = new Set(state.decidedRounds ?? [])
+  const index = instanceIndex(state, instance.id)
+  for (const frame of framesOf(instance)) {
+    if (frame.roundEndIndex !== index) continue
+    exitRepeat(state, instance, frame, decided, false)
+  }
+  state.decidedRounds = [...decided]
 }
 
 /** Re-route an unanswered question every reminder interval. */
@@ -678,6 +721,7 @@ function handleDispatchError(
 ): void {
   const classification = classify(message)
   record.summary = message
+  record.settledActionApplied = false
   if (classification.response === "run_backoff") {
     state.providerBackoffCount += 1
     record.status = "pending"
@@ -701,6 +745,7 @@ function handleDispatchError(
   }
   record.status = "failed"
   record.returnStatus = "failed"
+  record.owedAction = "failure"
   appendLog(
     runDir,
     {
@@ -778,6 +823,9 @@ async function dispatch(
   record.question = undefined
   record.returnStatus = undefined
   record.summary = undefined
+  record.settledActionApplied = false
+  record.settleAs = undefined
+  record.owedAction = undefined
   appendLog(
     runDir,
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },
@@ -794,28 +842,6 @@ function basePolicy(policy: string): string {
   return policy.startsWith("retry(") ? "stop" : policy
 }
 
-/** The index just past the last instance of an instance's foreach item, or -1. */
-function afterWorkItem(state: RunState, instance: StepInstance): number {
-  if (instance.workItem === null) return -1
-  // The jump is bounded to the innermost foreach instance, so a second foreach
-  // over the same selector, or a top-level step between loops, still runs.
-  let lastForeach = -1
-  instance.frames.forEach((frame, index) => {
-    if (frame.startsWith("t")) lastForeach = index
-  })
-  if (lastForeach < 0) return -1
-  const prefix = instance.frames.slice(0, lastForeach + 1)
-  let last = -1
-  state.instances.forEach((candidate, index) => {
-    if (candidate.workItem?.id !== instance.workItem?.id) return
-    if (candidate.foreachNodeId !== instance.foreachNodeId) return
-    if (candidate.frames.length < prefix.length) return
-    if (!prefix.every((frame, i) => candidate.frames[i] === frame)) return
-    last = index
-  })
-  return last >= 0 ? last + 1 : -1
-}
-
 /** The dedupe key of a work item: its path when it names a file, else its id. */
 function itemKey(item: WorkItem): string {
   return item.path ?? item.id
@@ -824,6 +850,11 @@ function itemKey(item: WorkItem): string {
 /** The index of a `do` placeholder instance, or -1 when it is gone. */
 function doPlaceholderIndex(state: RunState, placeholderId: string): number {
   return state.instances.findIndex((instance) => instance.id === placeholderId)
+}
+
+/** The index of an instance id, or -1 when it is gone. */
+function instanceIndex(state: RunState, instanceId: string): number {
+  return state.instances.findIndex((instance) => instance.id === instanceId)
 }
 
 /** The contiguous instance range one `do` iteration occupies, or null. */
@@ -865,16 +896,11 @@ function shiftInstanceIndices(instance: StepInstance, from: number, delta: numbe
 
 /**
  * Renumber every absolute index a splice shifts. A splice inserts instances
- * mid-array, so the instances after it and the step records that point past it
- * must move by the inserted count.
+ * mid-array, so the instances after it and the records that point past it must
+ * move by the inserted count.
  */
 function shiftAbsoluteIndices(state: RunState, from: number, delta: number): void {
   state.instances = state.instances.map((instance) => shiftInstanceIndices(instance, from, delta))
-  for (const record of Object.values(state.steps)) {
-    if (record.nextCursor !== undefined && record.nextCursor >= from) {
-      record.nextCursor += delta
-    }
-  }
 }
 
 /**
@@ -904,6 +930,7 @@ function extendBoundsAt(state: RunState, at: number, delta: number): void {
 /** Splice one iteration's instances after its placeholder, renumbering the rest. */
 function spliceDoIteration(
   state: RunState,
+  runDir: string,
   placeholderIndex: number,
   instances: readonly StepInstance[],
 ): void {
@@ -915,13 +942,15 @@ function spliceDoIteration(
   // just-extended full-array frames instead of the iteration-local ones the
   // body expansion recomputed.
   const placeholderFrames = framesOf(state.instances[placeholderIndex])
-  state.instances.splice(
-    spliceAt,
-    0,
-    ...instances.map((instance) =>
-      withPlaceholderFrames(shiftInstanceIndices(instance, 0, spliceAt), placeholderFrames),
-    ),
+  const inserted = instances.map((instance) =>
+    withPlaceholderFrames(shiftInstanceIndices(instance, 0, spliceAt), placeholderFrames),
   )
+  state.instances.splice(spliceAt, 0, ...inserted)
+  // A spliced iteration's instances get their records when the splice lands, so
+  // the derived position and `completeRun` see them immediately.
+  for (const instance of inserted) {
+    state.steps[instance.id] ??= newStepRecord(runDir, instance.id)
+  }
 }
 
 /** Mark a skipped iteration's unvisited instances terminal so they never run. */
@@ -936,6 +965,77 @@ function abandonDoIteration(state: RunState, runDir: string, marker: DoIteration
   }
 }
 
+/** Mark every pending record in an index range as skipped. */
+function markPendingSkippedRange(state: RunState, from: number, to: number): void {
+  const start = Math.max(0, from)
+  const end = Math.min(to, state.instances.length - 1)
+  for (let index = start; index <= end; index++) {
+    const record = state.steps[state.instances[index].id]
+    if (record && record.status === "pending") record.status = "skipped"
+  }
+}
+
+/**
+ * Mark the rest of an instance's lane as skipped. A lane-less instance (a
+ * top-level step) marks only itself; a skip inside a `do` iteration abandons
+ * that iteration instead, which `applyFailure` handles before this runs.
+ */
+function markLaneSkipped(state: RunState, instance: StepInstance): void {
+  const lane = instance.lane
+  if (lane === "") return
+  const from = instanceIndex(state, instance.id)
+  if (from < 0) return
+  for (let index = from + 1; index < state.instances.length; index++) {
+    const other = state.instances[index]
+    if (other.lane !== lane && !other.lane.startsWith(`${lane}/`)) continue
+    const record = state.steps[other.id]
+    if (record && record.status === "pending") record.status = "skipped"
+  }
+}
+
+/** Record a repeat round as decided, so a later tick never re-decides it. */
+function markDecided(state: RunState, frame: EnclosingRepeat): void {
+  const decided = new Set(state.decidedRounds ?? [])
+  decided.add(`${frame.repeat.key}#${frame.repeat.round}`)
+  state.decidedRounds = [...decided]
+}
+
+/**
+ * Exit a repeat at a decided round: mark its not-run remainder `skipped`, so an
+ * exited repeat is visible as that remainder and the instance after it becomes
+ * eligible. An `abandon` also leaves the work item (or `do` iteration) behind.
+ */
+function exitRepeat(
+  state: RunState,
+  instance: StepInstance,
+  frame: EnclosingRepeat,
+  decided: Set<string>,
+  abandon: boolean,
+): void {
+  markPendingSkippedRange(state, frame.roundStartIndex, frame.repeatEndIndex)
+  if (abandon) {
+    markLaneSkipped(state, instance)
+    state.consumed = countVerified(state.consumed)
+  }
+  // Every round from the deciding one on belongs to the exited repeat, so its
+  // already-skipped remainder must never be re-decided as a fresh round.
+  for (let round = frame.repeat.round; round <= frame.repeat.maxRounds; round++) {
+    decided.add(`${frame.repeat.key}#${round}`)
+  }
+  // A nested repeat wholly inside the skipped remainder was never run either, so
+  // mark its rounds decided too instead of evaluating a skipped body as unmet.
+  const depth = framesOf(instance).findIndex(
+    (candidate) =>
+      candidate.repeat.key === frame.repeat.key && candidate.repeat.round === frame.repeat.round,
+  )
+  for (const ref of collectRoundRefs(state)) {
+    if (ref.depth <= depth) continue
+    if (ref.start >= frame.roundStartIndex && ref.end <= frame.repeatEndIndex) {
+      decided.add(ref.key)
+    }
+  }
+}
+
 /** Apply a `do` loop's `on_unmet` policy once its round cap is reached. */
 async function finishDoUnmet(
   state: RunState,
@@ -943,26 +1043,17 @@ async function finishDoUnmet(
   instance: StepInstance,
   record: StepRecord,
   frame: DoFrame,
-  placeholderIndex: number,
   now: number,
   deps: RuntimeDeps,
-): Promise<"advance" | "stop" | "done"> {
+): Promise<"done" | "stop"> {
   const iterations = state.doLoops?.[instance.id]?.iterations ?? 0
   if (frame.onUnmet === "skip") {
     record.status = "done"
     appendLog(
       runDir,
-      {
-        event: "do_unmet",
-        step: instance.id,
-        policy: "skip",
-        iterations,
-      },
+      { event: "do_unmet", step: instance.id, policy: "skip", iterations },
       now,
     )
-    // Report the same `done` an exhausted work set does: when no iteration
-    // spliced anything the placeholder is the round's last instance, so only
-    // that routing evaluates the enclosing repeat's round exit here.
     return "done"
   }
   if (frame.onUnmet === "escalate") {
@@ -975,15 +1066,15 @@ async function finishDoUnmet(
       now,
       deps,
     )
-    // The answer ends the loop instead of re-dispatching the placeholder. It
-    // leaves the cursor on the placeholder so the answered record's `done` walk
-    // applies the enclosing round's exit, exactly as an exhausted set does.
-    record.nextCursor = placeholderIndex
+    // The answer ends the loop instead of re-dispatching the placeholder.
+    record.settleAs = "done"
     return "stop"
   }
   state.run.status = "stopped"
   state.run.stopReason = "on_unmet"
+  state.stopAt = instance.id
   appendLog(runDir, { event: "do_unmet", step: instance.id, policy: "stop", iterations }, now)
+  await abandonDispatched(state, runDir, now, deps)
   return "stop"
 }
 
@@ -1003,7 +1094,6 @@ async function runDo(
   const placeholderIndex = doPlaceholderIndex(state, instance.id)
   if (!frame || placeholderIndex < 0) {
     record.status = "done"
-    state.cursor = placeholderIndex >= 0 ? placeholderIndex + 1 : state.cursor + 1
     return "advance"
   }
 
@@ -1030,7 +1120,7 @@ async function runDo(
 
   const allowance = loop.resumeAllowance ?? 0
   if (frame.maxRounds !== undefined && loop.iterations >= frame.maxRounds + allowance) {
-    return finishDoUnmet(state, runDir, instance, record, frame, placeholderIndex, now, deps)
+    return finishDoUnmet(state, runDir, instance, record, frame, now, deps)
   }
 
   const item = unhandled[0]
@@ -1058,10 +1148,7 @@ async function runDo(
     paramValues: state.run.paramValues ?? {},
   })
 
-  spliceDoIteration(state, placeholderIndex, iterationInstances)
-  // An iteration that expanded to nothing has no instance to carry the
-  // back-edge, so leave the cursor on the placeholder to resolve again.
-  state.cursor = iterationInstances.length === 0 ? placeholderIndex : placeholderIndex + 1
+  spliceDoIteration(state, runDir, placeholderIndex, iterationInstances)
   // Persist the iteration's resolved set and selected item before dispatching
   // its first child, so a restart mid-iteration replays the same body.
   writeState(runDir, state)
@@ -1079,6 +1166,34 @@ async function runDo(
   return "advance"
 }
 
+/** Abandon and interrupt every dispatched child, keeping the run's stop reason. */
+async function abandonDispatched(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  for (const record of Object.values(state.steps)) {
+    if (record.status !== "dispatched") continue
+    if (record.sessionID) {
+      const measured = await measuredUsage(deps, record.sessionID)
+      if (measured !== null) countAttempt(state, record.sessionID, measured)
+      try {
+        await deps.spawner.interrupt({ sessionID: record.sessionID })
+      } catch {
+        // The child is already gone; the abandoned status still stands.
+      }
+    }
+    record.status = "abandoned"
+    appendLog(
+      runDir,
+      { event: "stop", reason: state.run.stopReason ?? "policy", step: record.id },
+      now,
+    )
+    writeCheckpoint(runDir, record.id, state.run.repo, now)
+  }
+}
+
 /** Apply a failed step's policy, or a classified response, and report the outcome. */
 async function applyFailure(
   state: RunState,
@@ -1087,7 +1202,7 @@ async function applyFailure(
   record: StepRecord,
   now: number,
   deps: RuntimeDeps,
-): Promise<"wait" | "advance" | "stop" | "jump"> {
+): Promise<"wait" | "advance" | "stop" | "done"> {
   const message = record.summary ?? ""
   const classification = classify(message)
   state.consumed = countFailure(state.consumed)
@@ -1095,7 +1210,9 @@ async function applyFailure(
   if (classification.response === "fail_fast") {
     state.run.status = "stopped"
     state.run.stopReason = "fail_fast"
+    state.stopAt = record.id
     appendLog(runDir, { event: "fail_fast", step: record.id, class: classification.response }, now)
+    await abandonDispatched(state, runDir, now, deps)
     return "stop"
   }
   if (classification.response === "escalate") {
@@ -1113,12 +1230,16 @@ async function applyFailure(
   if (classification.response === "recover_fresh") {
     record.status = "pending"
     record.recoverFresh = true
+    // The failure was counted here; the retry is a fresh dispatch that resets
+    // the marker, so a higher record's gate is not held by a pending retry.
+    record.settledActionApplied = true
     return "wait"
   }
   if (classification.response === "run_backoff") {
     state.providerBackoffCount += 1
     record.status = "pending"
     record.backoffUntil = now + jitteredBackoff(state.providerBackoffCount)
+    record.settledActionApplied = true
     return "wait"
   }
 
@@ -1129,6 +1250,7 @@ async function applyFailure(
       record.retries += 1
       record.status = "pending"
       record.backoffUntil = now + jitteredBackoff(record.retries)
+      record.settledActionApplied = true
       appendLog(runDir, { event: "retry", step: record.id, retries: record.retries }, now)
       return "wait"
     }
@@ -1141,23 +1263,15 @@ async function applyFailure(
       // otherwise an AFK loop would pause one item after the one it skipped.
       state.consumed = countVerified(state.consumed)
       appendLog(runDir, { event: "skip", step: record.id }, now)
-      // A skip inside a `do` body abandons its iteration and back-edges to the
-      // placeholder, so the item is never reselected and its later steps never run.
+      // A skip inside a `do` body abandons its iteration, so the item is never
+      // reselected and its later steps never run.
       if (instance.doIteration) {
         abandonDoIteration(state, runDir, instance.doIteration)
-        const placeholder = doPlaceholderIndex(state, instance.doIteration.placeholderId)
-        if (placeholder >= 0) {
-          state.cursor = placeholder
-          return "jump"
-        }
+        return "done"
       }
       // A skip abandons the rest of the work item, so an unattended run moves
       // to the next item instead of committing and pushing one it never did.
-      const next = afterWorkItem(state, instance)
-      if (next >= 0) {
-        state.cursor = next
-        return "jump"
-      }
+      markLaneSkipped(state, instance)
       return "advance"
     }
     case "escalate":
@@ -1174,7 +1288,9 @@ async function applyFailure(
     default:
       state.run.status = "stopped"
       state.run.stopReason = "on_error"
+      state.stopAt = record.id
       appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
+      await abandonDispatched(state, runDir, now, deps)
       return "stop"
   }
 }
@@ -1186,6 +1302,7 @@ function evaluatePredicate(
   roundStart: number,
   roundEnd: number,
 ): boolean {
+  if (roundStart < 0 || roundEnd < roundStart) return false
   const round = state.instances.slice(roundStart, roundEnd + 1)
   const wanted =
     repeat.until === "audit_stamped" || repeat.until === "findings_zero"
@@ -1195,14 +1312,14 @@ function evaluatePredicate(
         : null
   // A named predicate reads its own verb's last return; one that names no step
   // reads the round's last step return, in document order.
-  const candidates = wanted
-    ? round.filter((candidate) => candidate.verb === wanted)
-    : round
+  const candidates = wanted ? round.filter((candidate) => candidate.verb === wanted) : round
   // Only a return that actually happened can decide the predicate: an instance
   // an inner repeat's early exit skipped never ran.
   const returned = candidates.filter(
     (candidate) => state.steps[candidate.id]?.returnStatus !== undefined,
   )
+  // The round's document-order last return decides, not the last arrival, so a
+  // pooled out-of-order settlement reads the same answer as a serial run.
   const chosen = returned[returned.length - 1]
   if (!chosen) return false
   const record = state.steps[chosen.id]
@@ -1247,90 +1364,128 @@ function framesOf(instance: StepInstance): readonly EnclosingRepeat[] {
   ]
 }
 
-/**
- * The number of frames a `do` iteration inherits from its placeholder. Every
- * frame at or past that index was introduced inside the iteration's body, so
- * only those belong to the iteration the placeholder owns.
- */
-function bodyFrameDepth(state: RunState, instance: StepInstance): number {
-  if (!instance.doIteration) return 0
-  const placeholder = state.instances[doPlaceholderIndex(state, instance.doIteration.placeholderId)]
-  return placeholder ? framesOf(placeholder).length : 0
+/** One repeat round the scheduler can decide. */
+interface RoundRef {
+  readonly key: string
+  readonly repeat: RepeatFrameInfo
+  readonly round: number
+  readonly start: number
+  readonly end: number
+  readonly repeatEnd: number
+  readonly depth: number
+}
+
+/** Build the enclosing-repeat shape an exit needs from a round reference. */
+function roundFrameOf(ref: RoundRef): EnclosingRepeat {
+  return {
+    repeat: ref.repeat,
+    roundStartIndex: ref.start,
+    roundEndIndex: ref.end,
+    repeatEndIndex: ref.repeatEnd,
+  }
+}
+
+/** Every distinct repeat round present in the instance list. */
+function collectRoundRefs(state: RunState): RoundRef[] {
+  const refs = new Map<string, RoundRef>()
+  state.instances.forEach((instance) => {
+    framesOf(instance).forEach((frame, depth) => {
+      const key = `${frame.repeat.key}#${frame.repeat.round}`
+      if (refs.has(key)) return
+      refs.set(key, {
+        key,
+        repeat: frame.repeat,
+        round: frame.repeat.round,
+        start: frame.roundStartIndex,
+        end: frame.roundEndIndex,
+        repeatEnd: frame.repeatEndIndex,
+        depth,
+      })
+    })
+  })
+  return [...refs.values()]
+}
+
+/** Whether every record in an index range is terminal and has settled its action. */
+function allTerminalRange(state: RunState, start: number, end: number): boolean {
+  if (start < 0 || end < start) return false
+  for (let index = start; index <= end && index < state.instances.length; index++) {
+    const record = state.steps[state.instances[index].id]
+    if (!record || !isTerminalStatus(record.status)) return false
+    if (record.owedAction !== undefined && !record.settledActionApplied) return false
+  }
+  return true
 }
 
 /**
- * Apply one repeat round's exit rule once its last instance is done.
- * `abandoned` reports that the round left the work item behind, so no enclosing
- * frame whose round ends inside that item gets to decide its own round.
+ * Decide every repeat round whose whole round is now terminal, in document
+ * order. An exit marks the not-run remainder `skipped`; a round with rounds left
+ * simply releases the next one; an unmet round applies its `on_unmet` policy.
  */
-async function finishRound(
+async function settleRounds(
   state: RunState,
   runDir: string,
-  instance: StepInstance,
-  doneIndex: number,
   now: number,
   deps: RuntimeDeps,
-  frame: EnclosingRepeat,
-  frameIndex: number,
-): Promise<"continued" | "ended" | "abandoned"> {
-  const repeat = frame.repeat
-  if (doneIndex !== frame.roundEndIndex) return "continued"
-  if (evaluatePredicate(state, repeat, frame.roundStartIndex, frame.roundEndIndex)) {
-    state.cursor = frame.repeatEndIndex + 1
-    return "ended"
-  }
-  if (repeat.round >= repeat.maxRounds) {
-    if (repeat.onUnmet === "skip") {
-      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "skip" }, now)
-      state.cursor = frame.repeatEndIndex + 1
-      return "ended"
+): Promise<void> {
+  if (state.run.status !== "running") return
+  const decided = new Set(state.decidedRounds ?? [])
+  const refs = collectRoundRefs(state).sort(
+    (a, b) => a.end - b.end || b.depth - a.depth,
+  )
+  for (const ref of refs) {
+    if (state.run.status !== "running") break
+    if (decided.has(ref.key)) continue
+    if (!allTerminalRange(state, ref.start, ref.end)) continue
+    const instance =
+      state.instances[ref.end] ?? state.instances[Math.min(ref.end, state.instances.length - 1)]
+    if (!instance) continue
+    if (evaluatePredicate(state, ref.repeat, ref.start, ref.end)) {
+      exitRepeat(state, instance, roundFrameOf(ref), decided, false)
+      appendLog(runDir, { event: "repeat_met", repeat: ref.repeat.id }, now)
+      continue
     }
-    if (repeat.onUnmet === "abandon") {
-      // A loop-level `abandon` leaves the work item the way a step-level `skip`
-      // does, so the rest of that item's steps never run. Inside a `do` body the
-      // item is the iteration, so a repeat the body introduced applies the
-      // skip's own handling: the rest of the iteration is terminal and the
-      // cursor back-edges to the placeholder. A repeat that encloses the loop is
-      // outside that body, so it leaves through its own end instead.
-      appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "abandon" }, now)
-      state.consumed = countVerified(state.consumed)
-      if (instance.doIteration && frameIndex >= bodyFrameDepth(state, instance)) {
-        abandonDoIteration(state, runDir, instance.doIteration)
-        const placeholder = doPlaceholderIndex(state, instance.doIteration.placeholderId)
-        if (placeholder >= 0) {
-          state.cursor = placeholder
-          return "abandoned"
+    if (ref.round < ref.repeat.maxRounds) {
+      decided.add(ref.key)
+      continue
+    }
+    switch (ref.repeat.onUnmet) {
+      case "skip":
+        appendLog(runDir, { event: "repeat_unmet", repeat: ref.repeat.id, policy: "skip" }, now)
+        exitRepeat(state, instance, roundFrameOf(ref), decided, false)
+        break
+      case "abandon":
+        appendLog(runDir, { event: "repeat_unmet", repeat: ref.repeat.id, policy: "abandon" }, now)
+        exitRepeat(state, instance, roundFrameOf(ref), decided, true)
+        break
+      case "escalate": {
+        decided.add(ref.key)
+        const target = state.steps[instance.id]
+        if (target) {
+          await park(
+            state,
+            runDir,
+            target,
+            instance,
+            { text: `Repeat ${ref.repeat.id} never met ${ref.repeat.until}`, context: ref.repeat.until },
+            now,
+            deps,
+          )
+          target.settleAs = "done"
         }
+        break
       }
-      const next = afterWorkItem(state, instance)
-      state.cursor = next >= 0 ? next : frame.repeatEndIndex + 1
-      return "abandoned"
+      default:
+        decided.add(ref.key)
+        state.run.status = "stopped"
+        state.run.stopReason = "on_unmet"
+        state.stopAt = instance.id
+        appendLog(runDir, { event: "repeat_unmet", repeat: ref.repeat.id, policy: "stop" }, now)
+        await abandonDispatched(state, runDir, now, deps)
+        break
     }
-    if (repeat.onUnmet === "escalate") {
-      const record = state.steps[instance.id]
-      if (record) {
-        await park(
-          state,
-          runDir,
-          record,
-          instance,
-          { text: `Repeat ${repeat.id} never met ${repeat.until}`, context: repeat.until },
-          now,
-          deps,
-        )
-        // The answer ends the repeat instead of re-dispatching a step whose
-        // return can never satisfy the predicate.
-        record.nextCursor = frame.repeatEndIndex + 1
-      }
-      return "ended"
-    }
-    state.run.status = "stopped"
-    state.run.stopReason = "on_unmet"
-    appendLog(runDir, { event: "repeat_unmet", repeat: repeat.id, policy: "stop" }, now)
-    return "ended"
   }
-  state.cursor = doneIndex + 1
-  return "continued"
+  state.decidedRounds = [...decided]
 }
 
 /** Write the terminal outcome and one per-item record. */
@@ -1350,202 +1505,306 @@ function completeRun(state: RunState, runDir: string, now: number): void {
   writeState(runDir, state)
 }
 
-/** Advance the step machine by at most one child dispatch. */
-async function advance(
+/**
+ * Whether every lower-index record that is not parked has settled its ordered
+ * action. A record whose counter or policy already applied no longer gates a
+ * higher one even when its retry left it pending, so a document-order success
+ * after a lower failure still resets the streak.
+ */
+function gateOpen(state: RunState, index: number): boolean {
+  const instance = state.instances[index]
+  const ownPlaceholder =
+    instance?.doIteration !== undefined
+      ? doPlaceholderIndex(state, instance.doIteration.placeholderId)
+      : -1
+  for (let lower = 0; lower < index; lower++) {
+    if (lower === ownPlaceholder) continue
+    const record = state.steps[state.instances[lower].id]
+    if (!record) continue
+    if (record.status === "parked") continue
+    if (record.settledActionApplied === true) continue
+    if (!isTerminalStatus(record.status)) return false
+  }
+  return true
+}
+
+/** Whether two instances both belong to a parallel block (width greater than 1). */
+function bothParallel(a: StepInstance, b: StepInstance): boolean {
+  const parallel = (instance: StepInstance): boolean =>
+    (instance.blocks ?? []).some((block) => block.width > 1)
+  return parallel(a) && parallel(b)
+}
+
+/** Whether `a` is a strict prefix of `b`. */
+function isStrictPrefix(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length >= b.length) return false
+  return a.every((value, index) => value === b[index])
+}
+
+/** Every instance of each enclosing repeat's earlier round must be terminal. */
+function earlierRoundsTerminal(state: RunState, frame: EnclosingRepeat): boolean {
+  for (const other of state.instances) {
+    for (const candidate of framesOf(other)) {
+      if (candidate.repeat.key !== frame.repeat.key) continue
+      if (candidate.repeat.round >= frame.repeat.round) continue
+      if (!isTerminalStatus(state.steps[other.id]?.status ?? "pending")) return false
+    }
+  }
+  return true
+}
+
+/** Whether an instance's own lane has an earlier non-terminal instance. */
+function laneOrdered(state: RunState, index: number, instance: StepInstance): boolean {
+  for (let lower = 0; lower < index; lower++) {
+    const other = state.instances[lower]
+    if (other.lane !== instance.lane) continue
+    if (!isTerminalStatus(state.steps[other.id]?.status ?? "pending")) return false
+  }
+  return true
+}
+
+/**
+ * Whether one instance may be dispatched now. The rules keep a work item's own
+ * steps in order, let sibling `parallel` blocks run together, cap each block at
+ * its declared width, and hold a `do` placeholder until its current iteration
+ * has finished.
+ */
+function eligible(state: RunState, index: number, now: number): boolean {
+  const instance = state.instances[index]
+  const record = state.steps[instance.id]
+  if (!record || record.status !== "pending") return false
+  if (state.run.status !== "running") return false
+  if (record.backoffUntil !== undefined && now < record.backoffUntil) return false
+
+  for (const frame of framesOf(instance)) {
+    if (!earlierRoundsTerminal(state, frame)) return false
+  }
+  if (!laneOrdered(state, index, instance)) return false
+
+  const ownPlaceholder =
+    instance.doIteration !== undefined
+      ? doPlaceholderIndex(state, instance.doIteration.placeholderId)
+      : -1
+
+  // A lower-index instance gates this one unless both sit inside parallel blocks.
+  for (let lower = 0; lower < index; lower++) {
+    if (lower === ownPlaceholder) continue
+    const other = state.instances[lower]
+    const otherRecord = state.steps[other.id]
+    if (!otherRecord || isTerminalStatus(otherRecord.status)) continue
+    if (otherRecord.status === "parked") continue
+    if (!bothParallel(other, instance)) return false
+  }
+
+  // A step before or after a nested block waits for that block within its own
+  // item, while a sibling item of the same block stays independent.
+  for (const block of instance.blocks ?? []) {
+    for (let lower = 0; lower < index; lower++) {
+      if (lower === ownPlaceholder) continue
+      const other = state.instances[lower]
+      const otherBlock = (other.blocks ?? []).find(
+        (candidate) => candidate.nodeId === block.nodeId && candidate.instKey === block.instKey,
+      )
+      if (!otherBlock) continue
+      // Compare from the block's own item/iteration frame on, so two sibling
+      // items stay independent while a nested block and the step around it order.
+      const mine = instance.frames.slice(block.frameDepth - 1)
+      const theirs = other.frames.slice(block.frameDepth - 1)
+      if (!isStrictPrefix(mine, theirs) && !isStrictPrefix(theirs, mine)) continue
+      if (!isTerminalStatus(state.steps[other.id]?.status ?? "pending")) return false
+    }
+  }
+
+  // Each declaring block caps only its own instantiation at its own width.
+  for (const block of instance.blocks ?? []) {
+    if (block.width <= 1) continue
+    let inFlight = 0
+    for (const other of state.instances) {
+      const shares = (other.blocks ?? []).some(
+        (candidate) => candidate.nodeId === block.nodeId && candidate.instKey === block.instKey,
+      )
+      if (!shares) continue
+      if (state.steps[other.id]?.status === "dispatched") inFlight += 1
+    }
+    if (inFlight >= block.width) return false
+  }
+
+  // A `do` placeholder is eligible again only once its current iteration's last
+  // record is terminal; an iteration that spliced nothing leaves it eligible.
+  if (instance.verb === "do") {
+    const loop = state.doLoops?.[instance.id]
+    if (loop && loop.iterations > 0) {
+      const range = doIterationRange(state, {
+        placeholderId: instance.id,
+        nodeId: instance.nodeId,
+        iteration: loop.iterations,
+      })
+      if (range) {
+        for (let cursor = range.start; cursor <= range.end; cursor++) {
+          if (!isTerminalStatus(state.steps[state.instances[cursor].id]?.status ?? "pending")) {
+            return false
+          }
+        }
+      }
+    }
+  }
+  return true
+}
+
+/** The first eligible, not-yet-processed instance index, or -1. */
+function firstEligible(state: RunState, processed: ReadonlySet<string>, now: number): number {
+  for (let index = 0; index < state.instances.length; index++) {
+    const instance = state.instances[index]
+    if (processed.has(instance.id)) continue
+    if (eligible(state, index, now)) return index
+  }
+  return -1
+}
+
+/**
+ * Whether a terminal record still owes a `stop` or `fail_fast` policy that a
+ * lower-index in-flight sibling holds back, so `schedule` dispatches nothing.
+ */
+function owesBlockingPolicy(state: RunState): boolean {
+  for (const instance of state.instances) {
+    const record = state.steps[instance.id]
+    if (!record || record.status !== "failed" || record.settledActionApplied) continue
+    const classification = classify(record.summary ?? "")
+    if (classification.response === "fail_fast" || classification.response === "escalate") {
+      return true
+    }
+    if (basePolicy(instance.onError) === "stop") return true
+  }
+  return false
+}
+
+/**
+ * Dispatch eligible instances in ascending index, filling each block up to its
+ * declared width. A dispatch that returns `wait` skips that instance and keeps
+ * scheduling; a dispatch failure ends scheduling for this tick so the next
+ * `settleAll` applies its gated counter and policy.
+ */
+async function schedule(
   state: RunState,
   runDir: string,
   now: number,
   deps: RuntimeDeps,
 ): Promise<void> {
+  if (state.run.status !== "running") return
+  if (owesBlockingPolicy(state)) return
+  const processed = new Set<string>()
   let guard = 0
-  // Every enclosing repeat whose round ends at this index evaluates its exit
-  // rule, innermost first, so an outer round that ends after a nested repeat
-  // still applies its own `until` and `on_unmet`.
-  const advanceTerminal = async (instance: StepInstance, doneIndex: number): Promise<void> => {
-    let handled = false
-    let exitedEnd: number | null = null
-    const frames = framesOf(instance)
-    const marker = instance.doIteration
-    // A `do` iteration never decides its enclosing repeat's round exit: the
-    // placeholder owns that exit and applies it when the loop ends. Frames the
-    // body introduced (a nested repeat) still evaluate here.
-    const placeholder =
-      marker !== undefined ? state.instances[doPlaceholderIndex(state, marker.placeholderId)] : undefined
-    // The frames a `do` placeholder already carries are the ones enclosing the
-    // loop; every later frame was introduced inside the iteration's body.
-    const placeholderDepth = marker !== undefined && placeholder !== undefined ? framesOf(placeholder).length : 0
-    const deferred =
-      marker !== undefined && placeholder !== undefined && state.steps[marker.placeholderId]?.status === "pending"
-        ? placeholderDepth
-        : 0
-    // A finished `do` loop already resolved the repeat frames its body
-    // introduced while the iteration ran, so walking its spliced instances
-    // afterwards must not re-apply those `on_unmet`. The frames enclosing the
-    // placeholder still decide their own round.
-    const bodyResolved =
-      marker !== undefined &&
-      placeholder !== undefined &&
-      state.steps[marker.placeholderId]?.status === "done"
-    for (let i = frames.length - 1; i >= 0; i--) {
-      if (i < deferred) continue
-      if (bodyResolved && i >= placeholderDepth) continue
-      const frame = frames[i]
-      const endsHere = frame.roundEndIndex === doneIndex
-      // An inner repeat that exited early skipped the rest of its rounds, so an
-      // outer round that ends exactly where that repeat ends is complete too.
-      const endsAtExit = exitedEnd !== null && frame.roundEndIndex === exitedEnd
-      if (!endsHere && !endsAtExit) continue
-      handled = true
-      const outcome = await finishRound(state, runDir, instance, frame.roundEndIndex, now, deps, frame, i)
-      if (state.run.status !== "running") return
-      // The work item is gone, so its enclosing rounds are not complete and no
-      // outer frame decides a round against a body that never finished.
-      if (outcome === "abandoned") return
-      if (outcome === "ended") exitedEnd = frame.repeatEndIndex
+  while (guard++ < 10_000) {
+    // A checkpoint or `do` resolved in the previous pass may have completed a
+    // repeat round; decide it before another instance past the repeat can be
+    // scheduled against a round that has not exited yet.
+    await settleRounds(state, runDir, now, deps)
+    if (state.run.status !== "running") return
+    const index = firstEligible(state, processed, now)
+    if (index < 0) return
+    const instance = state.instances[index]
+    const record = state.steps[instance.id]
+    if (!record) return
+    processed.add(instance.id)
+
+    // The budget gate is evaluated before every pending instance, so a spent
+    // dimension pauses at a clean boundary before a `do` splices or a step
+    // dispatches.
+    const exceeded = exceedsBudget(
+      { budget: state.budget, wallclockOrigin: state.budgetOrigin, consumed: state.consumed },
+      now,
+    )
+    if (exceeded !== null) {
+      state.run.status = "paused"
+      state.run.stopReason = "budget"
+      appendLog(runDir, { event: "budget_stop", dimension: exceeded }, now)
+      return
     }
-    if (!handled) state.cursor = doneIndex + 1
-    // A completed `do` iteration back-edges to its placeholder, which resolves
-    // the selector again. The placeholder stays pending until the loop ends, so
-    // walking an already-finished loop's instances never restarts it.
-    if (marker && state.steps[marker.placeholderId]?.status === "pending") {
-      const range = doIterationRange(state, marker)
-      if (range && state.cursor === range.end + 1) {
-        const placeholder = doPlaceholderIndex(state, marker.placeholderId)
-        if (placeholder >= 0) state.cursor = placeholder
+
+    if (instance.verb === "do") {
+      const outcome = await runDo(state, runDir, instance, record, now, deps)
+      if (outcome === "stop") return
+      continue
+    }
+    if (instance.verb === "ask") {
+      await park(
+        state,
+        runDir,
+        record,
+        instance,
+        { text: instance.askText ?? "Operator decision requested by the macro" },
+        now,
+        deps,
+      )
+      return
+    }
+    if (instance.verb === "checkpoint") {
+      writeCheckpoint(runDir, instance.id, state.run.repo, now)
+      record.status = "done"
+      appendLog(runDir, { event: "checkpoint", step: instance.id }, now)
+      continue
+    }
+
+    const outcome = await dispatch(state, runDir, instance, record, now, deps)
+    if (outcome === "failed") return
+  }
+}
+
+/**
+ * Settle every record that can settle now: a returned child becomes verified or
+ * failed, a verified child becomes done, and a failed child applies its counter
+ * and policy. Counter and policy effects apply in document order, so a higher
+ * success never resets a streak before a lower failure is counted.
+ */
+async function settleAll(
+  state: RunState,
+  runDir: string,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  if (state.run.status === "done" || state.run.status === "failed") return
+  for (let index = 0; index < state.instances.length; index++) {
+    const instance = state.instances[index]
+    const record = state.steps[instance.id]
+    if (!record) continue
+    if (record.status === "returned") {
+      if (record.question) {
+        await park(state, runDir, record, instance, record.question, now, deps)
+        continue
+      }
+      if (record.returnStatus === "ok") {
+        // The status becomes terminal now; the streak reset it owes applies in
+        // document order, so a sibling lane can keep advancing meanwhile.
+        record.status = "done"
+        record.owedAction = "reset"
+        appendLog(runDir, { event: "verified", step: instance.id }, now)
+      } else {
+        record.status = "failed"
+        record.owedAction = "failure"
+      }
+    }
+    if (record.owedAction !== undefined && !record.settledActionApplied) {
+      if (!gateOpen(state, index)) continue
+      if (record.owedAction === "reset") {
+        state.consumed = countVerified(state.consumed)
+        state.providerBackoffCount = 0
+        record.settledActionApplied = true
+        record.owedAction = undefined
+        appendLog(runDir, { event: "done", step: instance.id }, now)
+      } else {
+        record.settledActionApplied = true
+        record.owedAction = undefined
+        await applyFailure(state, runDir, instance, record, now, deps)
       }
     }
   }
-  while (guard++ < 10_000) {
-    if (state.cursor >= state.instances.length) {
-      completeRun(state, runDir, now)
-      return
-    }
-    const instance = state.instances[state.cursor]
-    const record = state.steps[instance.id] ?? newStepRecord(runDir, instance.id)
-    state.steps[instance.id] = record
 
-    switch (record.status) {
-      case "pending": {
-        if (record.backoffUntil !== undefined) {
-          if (now < record.backoffUntil) return
-          record.backoffUntil = undefined
-        }
-        const exceeded = exceedsBudget(
-          { budget: state.budget, wallclockOrigin: state.budgetOrigin, consumed: state.consumed },
-          now,
-        )
-        if (exceeded !== null) {
-          state.run.status = "paused"
-          state.run.stopReason = "budget"
-          appendLog(runDir, { event: "budget_stop", dimension: exceeded }, now)
-          return
-        }
-        if (instance.verb === "do") {
-          const outcome = await runDo(state, runDir, instance, record, now, deps)
-          if (outcome === "stop") return
-          if (outcome === "done") {
-            const placeholderIndex = doPlaceholderIndex(state, instance.id)
-            // When no iteration spliced anything the placeholder is the round's
-            // last instance, so no later instance can carry the round exit;
-            // evaluate it here. Otherwise the walk to the round's last instance
-            // applies it, once the placeholder is no longer pending.
-            if (framesOf(instance).length > 0 && instance.roundEndIndex === placeholderIndex) {
-              await advanceTerminal(instance, instance.roundEndIndex)
-              if (state.run.status !== "running") return
-            } else {
-              state.cursor = placeholderIndex + 1
-            }
-          }
-          continue
-        }
-        if (instance.verb === "ask") {
-          await park(
-            state,
-            runDir,
-            record,
-            instance,
-            { text: instance.askText ?? "Operator decision requested by the macro" },
-            now,
-            deps,
-          )
-          return
-        }
-        if (instance.verb === "checkpoint") {
-          writeCheckpoint(runDir, instance.id, state.run.repo, now)
-          record.status = "done"
-          appendLog(runDir, { event: "checkpoint", step: instance.id }, now)
-          const doneIndex = state.cursor
-          await advanceTerminal(instance, doneIndex)
-          if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-          continue
-        }
-        const outcome = await dispatch(state, runDir, instance, record, now, deps)
-        if (outcome === "failed") continue
-        return
-      }
-      case "dispatched":
-      case "parked":
-        return
-      case "returned": {
-        if (record.question) {
-          await park(state, runDir, record, instance, record.question, now, deps)
-          return
-        }
-        if (record.returnStatus === "ok") {
-          record.status = "verified"
-          state.consumed = countVerified(state.consumed)
-          state.providerBackoffCount = 0
-          appendLog(runDir, { event: "verified", step: instance.id }, now)
-          continue
-        }
-        record.status = "failed"
-        const outcome = await applyFailure(state, runDir, instance, record, now, deps)
-        if (outcome === "wait") return
-        if (outcome === "stop") return
-        if (outcome === "jump") {
-          if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-          continue
-        }
-        const doneIndex = state.cursor
-        await advanceTerminal(instance, doneIndex)
-        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-        continue
-      }
-      case "verified": {
-        record.status = "done"
-        appendLog(runDir, { event: "done", step: instance.id }, now)
-        const doneIndex = state.cursor
-        await advanceTerminal(instance, doneIndex)
-        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-        continue
-      }
-      case "done": {
-        const doneIndex = state.cursor
-        await advanceTerminal(instance, doneIndex)
-        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-        continue
-      }
-      case "skipped":
-      case "abandoned": {
-        const doneIndex = state.cursor
-        await advanceTerminal(instance, doneIndex)
-        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-        continue
-      }
-      case "failed": {
-        const outcome = await applyFailure(state, runDir, instance, record, now, deps)
-        if (outcome === "wait") return
-        if (outcome === "stop") return
-        if (outcome === "jump") {
-          if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-          continue
-        }
-        const doneIndex = state.cursor
-        await advanceTerminal(instance, doneIndex)
-        if (state.run.status === "stopped" || state.run.status === "awaiting_operator") return
-        continue
-      }
-    }
+  if (state.run.status === "running") await settleRounds(state, runDir, now, deps)
+
+  // A run completes only when no record is non-terminal, so a pending record in
+  // backoff keeps the run open even though the position has reached the end.
+  if (state.run.status === "running" && positionOf(state) >= state.instances.length) {
+    completeRun(state, runDir, now)
   }
 }
 
@@ -1560,8 +1819,13 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   consumeAnswers(state, runDir, now)
   await routeReminders(state, runDir, now, deps)
 
+  if (state.run.status !== "done" && state.run.status !== "failed") {
+    await settleAll(state, runDir, now, deps)
+  }
+
   if (state.run.status === "running") {
-    await advance(state, runDir, now, deps)
+    await schedule(state, runDir, now, deps)
+    await settleAll(state, runDir, now, deps)
   }
 
   writeState(runDir, state)

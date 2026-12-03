@@ -12,7 +12,7 @@ import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { createService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
 const SPECS = join(import.meta.dir, "..", "specs")
@@ -65,7 +65,7 @@ function copyFixture(repo: string, axis: string, runId = "run-fixture"): string 
 /** The tool/command context over a real service, so a fixture run resolves. */
 function fixtureContext(repo: string, roots: MacroRoots): MacroToolContext {
   return {
-    service: createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo),
+    service: makeService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo),
     roots,
     baseDir: repo,
     repo: repo,
@@ -161,7 +161,7 @@ describe("macro CLI", () => {
     const repo = tempRepo()
     await makeRun(repo, TWO)
     const result = cli(["status", "--repo", repo], repo)
-    const expected = createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo).status({ repo })
+    const expected = makeService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo).status({ repo })
     expect("error" in expected).toBe(false)
     expect(result.stdout.trim()).toBe(formatSnapshot(expected as RunSnapshot))
   })
@@ -322,7 +322,7 @@ step implement tasks/alpha.md
     const repo = tempRepo()
     const { runDir } = await makeRun(repo, TWO)
     const runId = runDir.split("/").pop() as string
-    const service = createService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo)
+    const service = makeService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo)
     const snapshot = service.status({ run: runId, repo }) as RunSnapshot
     const result = cli(["status", runId, "--repo", repo, "--json"], repo)
     expect(result.code).toBe(0)
@@ -533,5 +533,29 @@ describe("spec path resolution", () => {
     expect(resolved).toBe(process.cwd())
     const repo = tempRepo()
     expect(resolveRepoPath(repo)).toBe(repo)
+  })
+})
+
+describe("CLI local run and resume through the gate", () => {
+  test("macro run dispatches its first child and macro resume ticks a paused run", async () => {
+    const repo = tempRepo()
+    const spec = writeSpec(repo, `macro one
+step implement tasks/a.md
+`)
+    const run = cli(["run", spec, "--agent", "build", "--repo", repo, "--server", "local"], repo)
+    expect(run.code).toBe(0)
+    const runId = run.stdout.split("\n")[0].trim()
+    const runDir = join(repo, ".macro-loop", runId)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+
+    // Pause the run with the shared control, apply it, then resume through the
+    // CLI so the resume's tick goes through the injected gate.
+    writeControl(runDir, "pause", Date.now())
+    await tick(runDir, makeDeps(new FakeClock(Date.now()), new FakeChild()))
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    const resume = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
+    expect(resume.code).toBe(0)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
   })
 })

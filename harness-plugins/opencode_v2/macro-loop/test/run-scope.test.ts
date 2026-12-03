@@ -6,7 +6,7 @@ import { join, relative } from "node:path"
 import { createService } from "../src/service.js"
 import { rpcHandlers } from "../src/rpc.js"
 import { dryRun, startRun } from "../src/run.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo } from "./fake.js"
 
 const NOW = 1_700_000_000_000
 
@@ -172,7 +172,7 @@ describe("run scope from storage location", () => {
     const other = gitRepo()
     const spec = repoMacro(owner)
     const clock = new FakeClock(NOW)
-    const service = createService(makeDeps(clock, new FakeChild()), other)
+    const service = makeService(makeDeps(clock, new FakeChild()), other)
     const handlers = rpcHandlers(service)
     await expect(handlers.run({ spec, agent: "build", repo: other })).rejects.toThrow(
       /macro 'scoped'/,

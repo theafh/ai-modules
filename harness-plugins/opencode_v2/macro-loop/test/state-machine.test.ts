@@ -944,12 +944,12 @@ describe("shipped backlog spec", () => {
     const item = state.instances.filter((instance) => instance.frames[0] === "t1")
     const dispatchedItemIds = item
       .map((instance) => instance.id)
-      .filter((id) => state.steps[id] !== undefined)
+      .filter((id) => (state.steps[id]?.attempts ?? 0) > 0)
     expect(dispatchedItemIds.length).toBeGreaterThan(0)
 
     // The repeat's audit ran for this item instead of the item being skipped.
     const auditInstance = item.find(
-      (instance) => instance.verb === "audit" && state.steps[instance.id] !== undefined,
+      (instance) => instance.verb === "audit" && (state.steps[instance.id]?.attempts ?? 0) > 0,
     )
     expect(auditInstance).toBeDefined()
     if (auditInstance) expect(state.steps[auditInstance.id]?.status).toBe("done")

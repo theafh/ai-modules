@@ -9,11 +9,10 @@ import type { RuntimeDeps } from "./deps.js"
 import { writeAnswer } from "./inbox.js"
 import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
-import { readLog, readState, runRootOf } from "./state.js"
+import { isTerminalStatus, readLog, readState, runRootOf } from "./state.js"
 import { latestRun, listRuns, resolveRun, snapshotOf, type RunSnapshot } from "./snapshot.js"
 import { aggregateStats, formatStats } from "./stats.js"
 import { writeControl, type ControlVerb } from "./control.js"
-import { tick } from "./tick.js"
 
 export interface ServiceResult {
   readonly ok: boolean
@@ -52,12 +51,26 @@ function resolve(
 }
 
 /** A run status that no longer advances, so the ticker can forget its directory. */
-function isTerminal(status: string): boolean {
-  return status === "done" || status === "stopped" || status === "failed"
+function isTerminal(state: import("./state.js").RunState): boolean {
+  if (state.run.status === "done" || state.run.status === "failed") return true
+  // A stopped run stays live while any record is non-terminal, so a stop with
+  // children in flight keeps reconciling them to a terminal set.
+  if (state.run.status === "stopped") {
+    return Object.values(state.steps).every((record) => isTerminalStatus(record.status))
+  }
+  return false
 }
 
-/** Build the service over a default repository and the runtime dependencies. */
-export function createService(deps: RuntimeDeps, defaultRepo: string): MacroService {
+/**
+ * Build the service over a default repository, the runtime dependencies, and the
+ * per-run gated tick. Every `run` and `resume` goes through `tickOne` rather than
+ * calling `tick` directly, so no service entry point ticks outside the gate.
+ */
+export function createService(
+  deps: RuntimeDeps,
+  defaultRepo: string,
+  tickOne: (runDir: string) => Promise<boolean>,
+): MacroService {
   const repoOf = (repo?: string) => repo ?? defaultRepo
   const trackedRunDirs = new Set<string>()
 
@@ -73,7 +86,7 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
         ...(input.params !== undefined ? { params: input.params } : {}),
       })
       trackedRunDirs.add(started.runDir)
-      await tick(started.runDir, deps)
+      await tickOne(started.runDir)
       return { runId: started.runId }
     },
 
@@ -127,7 +140,7 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
       }
       writeControl(found.runDir, "resume", deps.clock.now())
       trackedRunDirs.add(found.runDir)
-      await tick(found.runDir, deps)
+      await tickOne(found.runDir)
       return { ok: true }
     },
 
@@ -136,8 +149,12 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
       if (!found.ok) return { ok: false, error: found.error }
       const state = readState(found.runDir)
       if (!state) return { ok: false, error: "run state is unreadable" }
-      const parked = Object.values(state.steps).find((step) => step.status === "parked")
-      if (!parked || parked.id !== input.step) {
+      // Accept an answer for any parked record, so an operator can answer a
+      // later lane's question before whichever parked record comes first.
+      const parked = Object.values(state.steps).find(
+        (step) => step.status === "parked" && step.id === input.step,
+      )
+      if (!parked) {
         return { ok: false, error: `no open question '${input.step}'` }
       }
       writeAnswer(found.runDir, {
@@ -167,7 +184,7 @@ export function createService(deps: RuntimeDeps, defaultRepo: string): MacroServ
       const live: string[] = []
       for (const runDir of trackedRunDirs) {
         const state = readState(runDir)
-        if (!state || isTerminal(state.run.status)) {
+        if (!state || isTerminal(state)) {
           trackedRunDirs.delete(runDir)
           continue
         }

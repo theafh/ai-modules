@@ -4,7 +4,7 @@
  */
 
 import { writeJsonAtomic } from "./atomic.js"
-import { controlPath, type RunState } from "./state.js"
+import { controlPath, positionOf, type RunState } from "./state.js"
 import { answerPath, type AnswerRecord } from "./inbox.js"
 
 export type ControlVerb = "pause" | "stop" | "resume"
@@ -21,7 +21,7 @@ export function writeAnswerFile(runDir: string, answer: AnswerRecord): void {
 
 /** The next instance's verb, for a status or list line. */
 export function nextStepOf(state: RunState): { id: string; verb: string } | null {
-  const instance = state.instances[state.cursor]
+  const instance = state.instances[positionOf(state)]
   if (!instance) return null
   return { id: instance.id, verb: instance.verb }
 }

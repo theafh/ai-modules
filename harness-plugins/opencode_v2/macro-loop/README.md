@@ -161,6 +161,32 @@ list such as `status=open` behaves exactly like a single status.
 `tasks(...)` and `files(...)` sort their work items by ascending repo-relative
 path; `git(ahead_of=...)` follows `git rev-list` order.
 
+### Parallel blocks
+
+A `foreach` can run its items as a bounded pool with `parallel N`:
+
+```text
+foreach tasks(status=open) as task parallel 3
+  step implement $task
+end
+```
+
+The runtime keeps up to that block's width of children in flight and dispatches
+the next item on the tick that observes a return. A work item's own steps stay
+ordered, including its repeat rounds, so `implement`, `commit`, and `audit` for
+one item never overlap. Sibling blocks run together, each capped by its own
+width; an outer block caps the total in flight across everything it encloses, so
+a nested `parallel` block can only narrow its parent. A block with no `parallel`
+clause keeps the one-child-at-a-time order, and a resumed v1 run reads every
+stored instance as width 1.
+
+The pool keeps the run deterministic and resumable: every instance has a record
+at start, the position is derived from the lowest non-terminal record rather than
+stored, a repeat's exit marks its not-run remainder `skipped`, and a `do` loop
+still splices one iteration at a time. A stop abandons and interrupts every
+dispatched child, and a pause lets in-flight returns land without dispatching
+new work.
+
 ### Picked loops
 
 A `pick` step runs `task_select` and writes the chosen task's repo-relative path

@@ -44,10 +44,28 @@ export interface EnclosingRepeat {
   readonly repeatEndIndex: number
 }
 
-/** One enclosing `foreach` frame: the variable name and the item it binds. */
+/** One enclosing `foreach` or `do` frame: the variable name and the item it binds. */
 export interface ForeachFrame {
+  /** The AST node id of the declaring block, so a lane can name it. */
+  readonly id: string
+  /** Whether the frame is a `foreach` item or a `do` iteration. */
+  readonly kind: "foreach" | "do"
   readonly varName: string
   readonly item: WorkItem
+}
+
+/**
+ * One enclosing declaring block, as the scheduler sees it. `instKey` names the
+ * block instantiation (the node id plus the frames before its own item frame),
+ * so a width caps every item of one block without touching a sibling block.
+ * `frameDepth` is the number of `frames` entries up to and including the block's
+ * own frame, so a prefix/extension test runs inside the instantiation.
+ */
+export interface InstanceBlock {
+  readonly nodeId: string
+  readonly instKey: string
+  readonly width: number
+  readonly frameDepth: number
 }
 
 /**
@@ -91,7 +109,7 @@ export interface DoLoopRecord {
   resumeAllowance?: number
 }
 
-/** One expanded step instance: the unit the cursor advances over. */
+/** One expanded step instance. */
 export interface StepInstance {
   readonly id: string
   readonly nodeId: string
@@ -101,11 +119,15 @@ export interface StepInstance {
   readonly onError: string
   readonly boundMs: number
   readonly frames: readonly string[]
+  /** The hierarchical lane key: one item's ordered instances share it. */
+  readonly lane: string
+  /** Every enclosing declaring block, outermost first. */
+  readonly blocks?: readonly InstanceBlock[]
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
   /** The AST node id of the innermost foreach the instance runs inside. */
   readonly foreachNodeId?: string | null
-  /** Every enclosing foreach frame, outermost first. */
+  /** Every enclosing foreach or `do` frame, outermost first. */
   readonly foreachs?: readonly ForeachFrame[]
   /** The question text an `ask` node carries. */
   readonly askText?: string
@@ -143,8 +165,21 @@ export interface StepRecord {
   question?: QuestionPayload
   /** An answer to append to the next dispatch's brief. */
   pendingAnswer?: string
-  /** The cursor to jump to when this parked escalation is answered. */
-  nextCursor?: number
+  /**
+   * The terminal status an answered escalation writes. `done` ends a repeat or
+   * `do` loop, `skipped` leaves a lane; absent means an ordinary parked step.
+   */
+  settleAs?: StepStatus
+  /**
+   * Whether the record's gated counter or `on_error` policy has already been
+   * applied. A terminal record with this unset is revisited until its action
+   * lands, so document-order effects are not dropped under a pool.
+   */
+  settledActionApplied?: boolean
+  /** The ordered effect a settled record still owes: a streak reset or a failure. */
+  owedAction?: "reset" | "failure"
+  /** The run status a park interrupted, restored when the last answer lands. */
+  preParkStatus?: RunStatus
   /** The next dispatch uses the compacted brief after a context-limit rejection. */
   recoverFresh?: boolean
   /** The last reminder time for a parked step. */
@@ -179,7 +214,16 @@ export interface RunState {
    */
   spentTokens: number
   providerBackoffCount: number
-  cursor: number
+  /**
+   * The legacy position cursor. A document written before the derived position
+   * still carries it; `migrateState` reads it once to backfill records and
+   * drops it, so no reader or writer keeps a stored position.
+   */
+  cursor?: number
+  /** Repeat rounds already decided, so a pooled tick never re-decides one. */
+  decidedRounds?: string[]
+  /** The instance whose terminal transition stopped the run, for resume. */
+  stopAt?: string
   instances: StepInstance[]
   steps: Record<string, StepRecord>
   /** Answer ids already rejected, so a repeated tick logs each rejection once. */
@@ -246,6 +290,33 @@ export function checkpointPath(runDir: string, stepId: string): string {
   return join(runDir, "checkpoint", `${stepId}.json`)
 }
 
+/** The statuses that mean an instance will never run again. */
+const TERMINAL_STATUSES: ReadonlySet<StepStatus> = new Set([
+  "done",
+  "failed",
+  "skipped",
+  "abandoned",
+])
+
+/** Whether a record status is terminal, so the instance never runs again. */
+export function isTerminalStatus(status: StepStatus): boolean {
+  return TERMINAL_STATUSES.has(status)
+}
+
+/**
+ * The run's position, derived rather than stored: the lowest instance index
+ * whose record is not terminal, or `instances.length` when every record is. A
+ * missing record reads as `pending`, because a v1 document may not have
+ * backfilled every instance.
+ */
+export function positionOf(state: RunState): number {
+  for (let index = 0; index < state.instances.length; index += 1) {
+    const record = state.steps[state.instances[index].id]
+    if (record === undefined || !TERMINAL_STATUSES.has(record.status)) return index
+  }
+  return state.instances.length
+}
+
 /**
  * Bring a stored document up to `STATE_VERSION` in memory. Version 2 is the
  * first version that carries `do` loops, so a v1 document loads with no loop
@@ -254,40 +325,56 @@ export function checkpointPath(runDir: string, stepId: string): string {
  * existed resumes with none instead of an undefined map. The tick persists the
  * upgraded document on its next write. A document written before the token
  * total existed loads with `spentTokens: 0`, so an old run keeps reading.
+ *
+ * The derived position adds one slot to this reader: a document that still
+ * carries a legacy `cursor` gets a record for every instance, so `reconcile`
+ * and `completeRun` see the whole set. An instance below the cursor with no
+ * record was passed by a jump, so it backfills `skipped`; the instance at the
+ * cursor and above backfills `pending`. The legacy key is dropped, so the next
+ * write carries no stored position.
  */
-function migrateState(state: RunState): RunState {
+function migrateState(state: RunState, runDir: string): RunState {
   const run = { ...state.run, paramValues: state.run.paramValues ?? {} }
   // A document written before `foreachs` existed records only the innermost
   // binding, so rebuild the frame list from `foreachVar` and `workItem` and
   // `resolveArgs` resolves the variable instead of refusing it as undeclared.
   const instances = state.instances.map((instance) =>
     instance.foreachs === undefined && instance.foreachVar != null && instance.workItem != null
-      ? { ...instance, foreachs: [{ varName: instance.foreachVar, item: instance.workItem }] }
-      : instance,
+      ? {
+          ...instance,
+          lane: instance.lane ?? "",
+          foreachs: [
+            { id: instance.foreachNodeId ?? "", kind: "foreach" as const, varName: instance.foreachVar, item: instance.workItem },
+          ],
+        }
+      : { ...instance, lane: instance.lane ?? "" },
   )
-  if (state.version >= STATE_VERSION) {
-    return {
-      ...state,
-      run,
-      instances,
-      spentTokens: state.spentTokens ?? 0,
-      doLoops: state.doLoops ?? {},
-    }
-  }
-  return {
+  const legacyCursor = state.cursor
+  const steps: Record<string, StepRecord> = { ...state.steps }
+  instances.forEach((instance, index) => {
+    if (steps[instance.id] !== undefined) return
+    const record = newStepRecord(runDir, instance.id)
+    if (legacyCursor !== undefined && index < legacyCursor) record.status = "skipped"
+    steps[instance.id] = record
+  })
+  const upgraded: RunState = {
     ...state,
     version: STATE_VERSION,
     run,
     instances,
+    steps,
     spentTokens: state.spentTokens ?? 0,
-    doLoops: {},
+    doLoops: state.doLoops ?? {},
+    decidedRounds: state.decidedRounds ?? [],
   }
+  delete upgraded.cursor
+  return upgraded
 }
 
 /** Read the run state, or null when there is none. */
 export function readState(runDir: string): RunState | null {
   const state = readJson<RunState>(statePath(runDir))
-  return state === null ? null : migrateState(state)
+  return state === null ? null : migrateState(state, runDir)
 }
 
 /** Write the run state atomically. */
