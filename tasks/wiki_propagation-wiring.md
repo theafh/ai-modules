@@ -11,7 +11,7 @@ reported-by: Andreas Hoffmann
 
 ## Goal
 
-Every wiki write path runs the closure that [the closure task](wiki_propagation-closure.md) defines after its change lands: `wiki_import` after an approved import, `wiki_wrapup` after a corrected claim, and `auto_shaper_wiki` after an audit edits a page. A run is not complete while a dependent page still carries a superseded quote, number, link, or summary.
+Every wiki write path runs the closure that [the closure task](archive/wiki_propagation-closure.md) defines after its change lands: `wiki_import` after an approved import, `wiki_wrapup` after a corrected claim, and `auto_shaper_wiki` after an audit edits a page. A run is not complete while a dependent page still carries a superseded quote, number, link, or summary.
 
 ## Context
 
