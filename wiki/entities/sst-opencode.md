@@ -1,7 +1,7 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-12-03
+updated: 2026-12-04
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
 sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md]
@@ -218,6 +218,26 @@ without constructing a client. This is the per-session read a token budget needs
 the aggregate `experimental.session.stats` reports a project range, not one
 session.
 
+### Session step timing
+
+Each assistant step's `session_message.data` carries `time {created, firstToken,
+completed}` and `tokens {input, output, reasoning, cache {read, write}}`.
+`firstToken − created` is time-to-first-token (queue plus prefill) and
+`completed − firstToken` is generation, so a plugin can attribute wall-clock to
+each phase without a separate logger. Tool parts are separate `session_part`
+rows of `type='tool'`, with row `time_created` and `time_updated` giving
+execution time and `data` carrying the tool name and input.
+
+A plugin can read this history and the per-session totals through the domain
+APIs, and it can act on the outgoing request through two hooks:
+`session.hook("context")` exposes mutable `system` and `messages` before the
+request is sent, and `session.hook("http.request")` / `session.hook("http.response")`
+see the request and the response. `tool.transform` exposes a `ToolEditor` whose
+`add`, `update`, and `remove` change the registered tool set before a request.
+Verified 4 December 2026 against the installed `@opencode/plugin` and
+`@opencode/schema` type definitions; the per-step `firstToken` field and the
+`session_part` tool rows were read from a live database.
+
 ### The instructions array
 
 `opencode.json` carries an `instructions` array accepting file paths and remote
@@ -257,9 +277,11 @@ generations by default-exporting an object with a V1 `server()` and a V2
 
 The V2 hook domains are `session` (`prompt`, `context`, `compaction`, `retry`,
 and native HTTP), `permission` (`evaluate`), `shell` (`create.before`), and
-`tool` (`execute.before`, `execute.after`). `ctx.tool.hook("execute.before")`
-sees the tool name and input before execution; `ctx.shell.hook("create.before")`
-sees the command, cwd, timeout, shell, and environment before a shell call runs.
+`tool` (`execute.before`, `execute.after`, and `transform`).
+`ctx.tool.hook("execute.before")` sees the tool name and input before execution;
+`ctx.shell.hook("create.before")` sees the command, cwd, timeout, shell, and
+environment before a shell call runs; and `ctx.tool.transform` exposes a
+`ToolEditor` that can add, update, or remove tools before a request.
 
 `permission.evaluate` is the better fit for a policy that inspects a path or
 command. It runs after configured rules are evaluated and before the action or a

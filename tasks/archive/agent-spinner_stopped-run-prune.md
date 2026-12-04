@@ -36,7 +36,7 @@ closed flag never being set, while this one is about a stopped close that is ref
 before it can close. Check both against the same reproduction.
 
 The finished stopped-run close already settled the never-recorded case: the archived
-[stopped-run close task](ai-dev_agent-spinner-stopped-run-close.md) keeps a landed path no row
+[stopped-run close task](agent-spinner_stopped-run-close.md) keeps a landed path no row
 recorded, such as an untracked stray, out of the change list so condition 5 still refuses it. This
 task narrows that rule only for a path already recorded before settlement.
 

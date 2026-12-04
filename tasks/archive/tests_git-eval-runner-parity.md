@@ -49,8 +49,8 @@ behavioral harness ran from a command; these two could not, and their evals went
 unexercised in a run that was meant to cover the repo.
 
 Two skill tasks built these harnesses:
-[the git_checkout skill task](ai-dev_git-checkout-skill.md) and
-[the archived git_refresh skill task](ai-dev_git-refresh-skill.md).
+[the git_checkout skill task](git-checkout_skill.md) and
+[the archived git_refresh skill task](git-refresh_skill.md).
 Each accepted the harness on the evals being *defined*, not on their being
 runnable, so neither owns this work.
 

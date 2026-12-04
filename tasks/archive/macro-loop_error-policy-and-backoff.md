@@ -27,7 +27,7 @@ run-stopper is provider/queue circuit-open: `CircuitOpenError: request-concurren
 circuit open after repeated stalls` aborts a whole batch of children. Context limits arrive in three
 shapes: a cold resume of an oversized inactive session, a refusal to start a new session above
 350,000 tokens, and a refusal of an at-once token add; the gateway's cold-resume limit is 350,000
-tokens after 4 hours idle, as [smart compaction](../plugin_smart-compacting.md) records. Compaction
+tokens after 4 hours idle, as [smart compaction](../smart-compacting_plugin.md) records. Compaction
 usually completes and occasionally fails. The child-spawn path is itself a failure mode: `subagent`
 calls rejected with `agent: Missing key` before a child existed. Tool-name drift surfaces as `No tool
 named "search"` and similar. Permission denial is a repeated `CHARTER.md is protected` guard with a

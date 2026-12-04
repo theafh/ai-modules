@@ -90,7 +90,7 @@ Remove `gemini` from `VALID_TARGETS`; drop the `gemini|Gemini CLI|…` row from 
 
 **Out of scope:**
 
-- Editing the `harness_portability` skill stays outside this task, which changes only the deployment surface. [ai-dev_harness-portability-antigravity-gemini-retire.md](ai-dev_harness-portability-antigravity-gemini-retire.md) authored that skill's Antigravity/Gemini documentation and is finished, so its link here is provenance for the facts `## Context` restates rather than an owner of further work.
+- Editing the `harness_portability` skill stays outside this task, which changes only the deployment surface. [harness-portability_antigravity-gemini-retire.md](harness-portability_antigravity-gemini-retire.md) authored that skill's Antigravity/Gemini documentation and is finished, so its link here is provenance for the facts `## Context` restates rather than an owner of further work.
 - OpenCode's target and hook bridge stay owned by [deployment_opencode-target.md](deployment_opencode-target.md) and [deployment_opencode-hook-bridge.md](deployment_opencode-hook-bridge.md).
 - Relocating the deploy conf/log into `$HOME` stays owned by [deployment_relocate-state-to-home.md](deployment_relocate-state-to-home.md).
 - Antigravity `plugin.json` bundles are not a deploy artefact here: this repo's plugin concept is its Claude/Codex marketplace packaging, and the components an operator needs — skills, agents, hooks — reach Antigravity through its own skill, agent, and hook roots directly. The documented split between `~/.gemini/config/plugins/` and `~/.gemini/antigravity-cli/plugins/` therefore does not apply to this target, and packaging the repo as an Antigravity plugin would be its own task.

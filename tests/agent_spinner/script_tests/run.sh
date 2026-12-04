@@ -808,8 +808,8 @@ check "the skill bundles no agent definitions" \
   bash -c "[[ ! -d '$SKILL_DIR/agents' ]]"
 # Test Integrity: superseded behaviour. The archived agent_spinner task's
 # "ships no bundled scripts" decision was reversed by the owner on 2026-10-03,
-# recorded in tasks/ai-dev_agent-spinner-run-ledger.md and in the archived
-# ai-dev_agent-spinner-skill.md. These checks pin the bundled ledger instead.
+# recorded in tasks/agent-spinner_run-ledger.md and in the archived
+# agent-spinner_skill.md. These checks pin the bundled ledger instead.
 check "scripts/ holds exactly run_ledger.py" scripts_exactly_ledger "$SCRIPTS"
 check "run_ledger.py imports only the standard library" \
   python3 "$HERE/import_check.py" "$LEDGER"

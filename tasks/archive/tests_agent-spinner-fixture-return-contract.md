@@ -17,7 +17,7 @@ Every agent_spinner behavioural eval stages cleanly again, and every helper retu
 
 ## Context
 
-[The ledger phase 2 task](ai-dev_agent-spinner-ledger-phase-2.md) made `objections` a required return key and required each fork option to be an object with a stable `id` and a `cost`. The contract now lives in `plugins/ai_dev/skills/agent_spinner/references/run-protocol.md` under `### Return contract`, and `validate_return` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` enforces it: `accept` refuses a return with `required key missing: objections`, refuses a fork whose option is not an object with `fork option is not an object`, and refuses an objection whose `fork` names no fork of the same return or whose `option` names no option id of that fork.
+[The ledger phase 2 task](agent-spinner_ledger-phase-2.md) made `objections` a required return key and required each fork option to be an object with a stable `id` and a `cost`. The contract now lives in `plugins/ai_dev/skills/agent_spinner/references/run-protocol.md` under `### Return contract`, and `validate_return` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` enforces it: `accept` refuses a return with `required key missing: objections`, refuses a fork whose option is not an object with `fork option is not an object`, and refuses an objection whose `fork` names no fork of the same return or whose `option` names no option id of that fork.
 
 Every fixture writes its returns through the shared writer `tests/agent_spinner/evals/fixtures/_return.py`, whose default key set has no `objections`. That breaks fixtures in two ways:
 
