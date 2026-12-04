@@ -112,6 +112,14 @@ def check_wrapup(text: str) -> None:
         ordered(final_flat, "route each item", "run the propagation closure", "finalize"),
         "wiki_wrapup final step is not route -> closure -> re-lint -> finalize",
     )
+    require(
+        "CONFLICT" in final_flat,
+        "wiki_wrapup final step does not cover an approved CONFLICT resolution",
+    )
+    require(
+        "CONFLICT" in flat(block(text, "validation")),
+        "wiki_wrapup validation does not cover an approved CONFLICT resolution",
+    )
 
 
 def check_agent(text: str) -> None:
@@ -159,6 +167,27 @@ def check_agent(text: str) -> None:
     )
 
 
+def check_hub(text: str) -> None:
+    write = flat(block(text, "write_or_update_pages"))
+    require(
+        "Claim-correcting updates close over the wiki" in write,
+        "hub <write_or_update_pages> has no claim-correcting update closure bullet",
+    )
+    require(
+        "pre-edit body" in write and "changed spans" in write,
+        "hub claim-correcting update bullet does not seed the closure from the changed spans",
+    )
+    propagation = flat(block(text, "evidence_change_propagation"))
+    require(
+        "ordinary-update path" in propagation,
+        "hub <evidence_change_propagation> does not name the ordinary-update path",
+    )
+    require(
+        "split path in" in propagation and "<write_or_update_pages>" in propagation,
+        "hub <evidence_change_propagation> no longer names the split path",
+    )
+
+
 def self_test() -> None:
     require(block("x\n<a>\nbody\n</a>\n", "a") == "body", "multiline block parser failed")
     require(block("x\n<a>inline</a>\n", "a") == "inline", "inline block parser failed")
@@ -170,6 +199,7 @@ def main() -> int:
     self_test()
     check_import((SKILLS / "wiki_import/SKILL.md").read_text(encoding="utf-8"))
     check_wrapup((SKILLS / "wiki_wrapup/SKILL.md").read_text(encoding="utf-8"))
+    check_hub((SKILLS / "wiki/SKILL.md").read_text(encoding="utf-8"))
     check_agent(AGENT.read_text(encoding="utf-8"))
     print("wiki propagation-wiring contract: PASS")
     return 0
