@@ -193,6 +193,14 @@ def self_test() -> None:
     require(block("x\n<a>inline</a>\n", "a") == "inline", "inline block parser failed")
     require(ordered("a b c", "a", "b", "c"), "ordered accepts a correct order")
     require(not ordered("a c b", "a", "b", "c"), "ordered accepts a broken order")
+    broken = "<steps>\n<step>broken</step>\n</steps>\n"
+    for check in (check_import, check_wrapup, check_hub, check_agent):
+        try:
+            check(broken)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(f"{check.__name__} accepts a broken text")
 
 
 def main() -> int:

@@ -4743,7 +4743,9 @@ EOF
 }
 
 # p5: --max-depth caps expansion; the depth-3 page is dropped at --max-depth 2
-# and kept at the default depth.
+# and kept at the default depth. A capped run whose frontier is still non-empty
+# exits 3 (truncated), while the uncapped run that reaches the fixed point
+# exits 0.
 p5_propagation_max_depth() {
     local home; home=$(fresh_scratch p5)
     local wiki="$home/wiki"
@@ -4783,7 +4785,7 @@ EOF
     local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md --max-depth 2)
     local rc=${ret%%|*} out=${ret#*|}
     local ok=true
-    assert_eq "exit" "$rc" "0" || ok=false
+    assert_eq "truncated exit" "$rc" "3" || ok=false
     grep -qxF $'1\tconcepts/a.md\tsources\traw/notes/source.md' <<<"$out" \
         || { log "    [a missing at depth 1]"; ok=false; }
     grep -qxF $'2\tconcepts/b.md\tlink\ta.md' <<<"$out" \
@@ -4793,6 +4795,7 @@ EOF
     fi
     ret=$(run_propagation "$wiki" --source raw/notes/source.md)
     rc=${ret%%|*} out=${ret#*|}
+    assert_eq "uncapped exit" "$rc" "0" || ok=false
     grep -qxF $'3\tconcepts/c.md\tlink\tb.md' <<<"$out" \
         || { log "    [c missing at depth 3 without a cap]"; ok=false; }
     $ok
@@ -4856,6 +4859,163 @@ p8_propagation_help_documents_flags() {
         grep -qF -- "$flag" <<<"$out" \
             || { log "    [--help omits $flag]"; ok=false; }
     done
+    $ok
+}
+
+# p9: a fenced example link is documentation, not a live edge, while the same
+# link on a live line is a dependent; a live link whose target shares only the
+# seed's basename but resolves to another page is not a dependent. The fenced
+# case pins the fenced-block strip on the link scan; the same-basename case
+# pins resolved-path matching with no basename fallback.
+p9_propagation_link_edge_resolved_path() {
+    local home; home=$(fresh_scratch p9)
+    local wiki="$home/wiki"
+    mkdir -p "$wiki/concepts/other" "$wiki/raw/notes"
+    cat > "$wiki/raw/notes/source.md" <<'EOF'
+---
+ingested: 2026-12-01
+---
+body
+EOF
+    cat > "$wiki/concepts/anchor.md" <<'EOF'
+---
+title: Anchor
+type: concept
+sources: [raw/notes/source.md]
+---
+# Anchor
+EOF
+    cat > "$wiki/concepts/live.md" <<'EOF'
+---
+title: Live
+type: concept
+---
+# Live
+
+See [the anchor](anchor.md).
+EOF
+    cat > "$wiki/concepts/fenced.md" <<'EOF'
+---
+title: Fenced
+type: concept
+---
+# Fenced
+
+```markdown
+See [the anchor](anchor.md).
+```
+EOF
+    cat > "$wiki/concepts/other/anchor.md" <<'EOF'
+---
+title: Other anchor
+type: concept
+---
+# Other anchor
+EOF
+    cat > "$wiki/concepts/samebase.md" <<'EOF'
+---
+title: Samebase
+type: concept
+---
+# Samebase
+
+See [the other anchor](other/anchor.md).
+EOF
+    local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    grep -qxF $'2\tconcepts/live.md\tlink\tanchor.md' <<<"$out" \
+        || { log "    [live link to the anchor was not a dependent]"; ok=false; }
+    if grep -q $'concepts/fenced.md' <<<"$out"; then
+        log "    [fenced example link was read as a live edge]"; ok=false
+    fi
+    if grep -q $'concepts/samebase.md' <<<"$out"; then
+        log "    [same-basename link resolved to the wrong target]"; ok=false
+    fi
+    $ok
+}
+
+# p10: a declared-root link resolves outside the wiki, so only the seed-edge
+# scan may match it; a page citing the declared-root seed that way becomes a
+# depth-1 dependent, and its own links expand the frontier one hop further.
+p10_propagation_declared_root_link_seeds_frontier() {
+    local home; home=$(fresh_scratch p10)
+    local wiki="$home/wiki"
+    mkdir -p "$wiki/concepts" "$home/docs"
+    cat > "$home/docs/spec.md" <<'EOF'
+---
+title: Spec
+---
+body
+EOF
+    cat > "$wiki/concepts/citer.md" <<'EOF'
+---
+title: Citer
+type: concept
+---
+# Citer
+
+See [the spec](../../docs/spec.md).
+EOF
+    cat > "$wiki/concepts/downstream.md" <<'EOF'
+---
+title: Downstream
+type: concept
+---
+# Downstream
+
+See [the citer](citer.md).
+EOF
+    local ret; ret=$(run_propagation "$wiki" --source ../docs/spec.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    grep -qxF $'1\tconcepts/citer.md\tlink\t../../docs/spec.md' <<<"$out" \
+        || { log "    [declared-root link did not seed the frontier]"; ok=false; }
+    grep -qxF $'2\tconcepts/downstream.md\tlink\tciter.md' <<<"$out" \
+        || { log "    [frontier did not expand past the declared-root seed]"; ok=false; }
+    $ok
+}
+
+# p11: --page seeding matches a link to the seed page on the resolved path
+# alone, so a page linking a same-basename target that resolves elsewhere is
+# not a dependent. p9 pins the link_edge half of that resolved-path match from a
+# --source seed; this pins the seed_edge half from a --page seed.
+p11_propagation_page_seed_edge_resolved_path() {
+    local home; home=$(fresh_scratch p11)
+    local wiki="$home/wiki"
+    mkdir -p "$wiki/concepts/other"
+    cat > "$wiki/concepts/anchor.md" <<'EOF'
+---
+title: Anchor
+type: concept
+---
+# Anchor
+EOF
+    cat > "$wiki/concepts/other/anchor.md" <<'EOF'
+---
+title: Other anchor
+type: concept
+---
+# Other anchor
+EOF
+    cat > "$wiki/concepts/linker.md" <<'EOF'
+---
+title: Linker
+type: concept
+---
+# Linker
+
+See [other anchor](other/anchor.md).
+EOF
+    local ret; ret=$(run_propagation "$wiki" --page concepts/anchor.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    if grep -q $'concepts/linker.md' <<<"$out"; then
+        log "    [same-basename link resolved to the wrong target]"; ok=false
+    fi
     $ok
 }
 
@@ -6093,6 +6253,9 @@ scenario p5  "propagation --max-depth caps expansion"          p5_propagation_ma
 scenario p6  "propagation prefers sources over a dual link"    p6_propagation_dual_edge_precedence
 scenario p7  "propagation navigation takes the mention edge"   p7_propagation_page_navigation_mention
 scenario p8  "propagation --help documents every flag"         p8_propagation_help_documents_flags
+scenario p9  "propagation link edge matches resolved path only" p9_propagation_link_edge_resolved_path
+scenario p10 "propagation declared-root link seeds frontier"   p10_propagation_declared_root_link_seeds_frontier
+scenario p11 "propagation --page seed matches resolved path only" p11_propagation_page_seed_edge_resolved_path
 
 # G1: layer2/grade.py fails a run whose only pass delivered nothing. An empty
 # response.txt is the inert-worker case; a grader that exits 0 there would let
