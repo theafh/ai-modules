@@ -32,8 +32,10 @@ Output is one tab-separated line per dependent, sorted by depth then path:
 ``--json`` emits the same data as an object with ``seed`` and ``dependents``.
 
 Exit codes:
-    0  closure computed
+    0  closure computed and the frontier is empty
     2  usage error (missing or conflicting arguments, missing wiki)
+    3  closure truncated at ``--max-depth`` with a non-empty frontier, so more
+       dependents may remain unvisited
 """
 
 from __future__ import annotations
@@ -49,7 +51,12 @@ from pathlib import Path, PurePosixPath
 # Reuse the linter's frontmatter and link parsers so this script reads pages
 # exactly the way the rest of the wiki toolchain does.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from lint import extract_md_links, parse_frontmatter  # noqa: E402
+from lint import (  # noqa: E402
+    extract_md_links,
+    parse_frontmatter,
+    strip_code,
+    strip_fenced_blocks,
+)
 
 DEFAULT_MAX_DEPTH = 6
 EXCLUDED_ROOTS = frozenset({"raw", "_archive"})
@@ -96,12 +103,6 @@ def normalize_rel(path: str) -> str:
 def one_line(text: str) -> str:
     """Replace internal tabs and newlines so an evidence span stays on one line."""
     return text.replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
-
-
-def slug_of_target(target: str) -> str:
-    """Return a link target's basename without ``.md``."""
-    target = target.split("#", 1)[0].split(" ", 1)[0].strip()
-    return PurePosixPath(target).stem
 
 
 def names_token(text: str, token: str) -> bool:
@@ -176,7 +177,9 @@ def derived_bullets(body: str) -> list[str]:
 def page_links(page: Page, wiki: Path) -> list[tuple[str, str]]:
     """Yield ``(resolved wiki-relative target, raw target)`` for inline links."""
     links: list[tuple[str, str]] = []
-    for resolved, _text, raw_target in extract_md_links(page.body, page.abs_path):
+    for resolved, _text, raw_target in extract_md_links(
+        strip_code(page.body), page.abs_path
+    ):
         try:
             rel = resolved.relative_to(wiki)
         except ValueError:
@@ -187,7 +190,7 @@ def page_links(page: Page, wiki: Path) -> list[tuple[str, str]]:
 
 def mentions(seed_path: str, seed_slug: str, page: Page) -> str | None:
     """Return the first ``index.md`` / ``log.md`` line naming the seed."""
-    for line in page.body.splitlines():
+    for line in strip_fenced_blocks(page.body).splitlines():
         if seed_path and seed_path in line:
             return line.strip()
         if names_token(line, seed_slug):
@@ -222,20 +225,38 @@ def seed_edge(
         line = mentions(seed_path, seed_slug, page)
         return ("mention", line) if line is not None else None
 
+    # Fenced examples are documentation, not live edges; drop them before the
+    # derived, fingerprint, and mention scans read the body. Inline code stays,
+    # because a page may cite a path as inline code on a live line.
+    fenced_free = strip_fenced_blocks(page.body)
+
     for entry in page.sources:
         if source_matches(entry, seed_path):
             return ("sources", entry)
 
-    for bullet in derived_bullets(page.body):
+    for bullet in derived_bullets(fenced_free):
         if derived_matches(bullet, seed_path, seed_slug):
             return ("derived-from", bullet)
 
     for fingerprint in fingerprints:
-        if fingerprint and fingerprint in page.body:
+        if fingerprint and fingerprint in fenced_free:
             return ("fingerprint", fingerprint)
 
+    # A declared-root link resolves outside the wiki, so compare it against the
+    # seed's resolved absolute path here, before page_links drops it at the
+    # wiki-relative guard. Only the seed edge may match an out-of-wiki target;
+    # link_edge stays wiki-relative so expansion cannot match one by basename.
+    seed_abs = (wiki / seed_path).resolve()
+    for resolved, _text, raw_target in extract_md_links(
+        strip_code(page.body), page.abs_path
+    ):
+        if resolved == seed_abs:
+            return ("link", raw_target)
+
+    # Match on the resolved path alone. A same-basename target that resolves
+    # elsewhere is a different page, so the basename is never a match.
     for resolved, raw_target in page_links(page, wiki):
-        if resolved == seed_path or slug_of_target(raw_target) == seed_slug:
+        if resolved == seed_path:
             return ("link", raw_target)
     return None
 
@@ -246,8 +267,10 @@ def link_edge(page: Page, wiki: Path, target: Dependent) -> tuple[str, str] | No
         line = mentions(target.path, target_slug(target.path), page)
         return ("mention", line) if line is not None else None
 
+    # Match on the resolved path alone, so expansion never follows a link to a
+    # same-basename page that resolves somewhere else.
     for resolved, raw_target in page_links(page, wiki):
-        if resolved == target.path or slug_of_target(raw_target) == target_slug(target.path):
+        if resolved == target.path:
             return ("link", raw_target)
     return None
 
@@ -256,14 +279,18 @@ def target_slug(path: str) -> str:
     return PurePosixPath(path).stem
 
 
-def compute_closure(
+def _expand_closure(
     wiki: Path,
     seed_path: str,
     seed_slug: str,
     fingerprints: list[str],
     max_depth: int,
-) -> list[Dependent]:
-    """Seed depth 1, then expand breadth-first to the depth cap."""
+) -> tuple[list[Dependent], bool]:
+    """Seed depth 1, then expand breadth-first to the depth cap.
+
+    Returns the dependents and whether the frontier was still non-empty when
+    expansion stopped, which means the depth cap truncated the closure.
+    """
     wiki = wiki.resolve()
     pages = load_pages(wiki)
 
@@ -297,7 +324,21 @@ def compute_closure(
         depth += 1
         frontier = next_frontier
 
-    return sorted(found.values(), key=lambda item: (item.depth, item.path))
+    return sorted(found.values(), key=lambda item: (item.depth, item.path)), bool(frontier)
+
+
+def compute_closure(
+    wiki: Path,
+    seed_path: str,
+    seed_slug: str,
+    fingerprints: list[str],
+    max_depth: int,
+) -> list[Dependent]:
+    """Return the closure dependents, ignoring whether the cap truncated it."""
+    dependents, _truncated = _expand_closure(
+        wiki, seed_path, seed_slug, fingerprints, max_depth
+    )
+    return dependents
 
 
 def render_text(dependents: list[Dependent]) -> str:
@@ -383,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
 
     seed_path = normalize_rel(args.source or args.page)
     seed_slug = PurePosixPath(seed_path).stem
-    dependents = compute_closure(
+    dependents, truncated = _expand_closure(
         wiki, seed_path, seed_slug, args.fingerprint, args.max_depth
     )
 
@@ -393,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         text = render_text(dependents)
         if text:
             print(text)
-    return 0
+    return 3 if truncated else 0
 
 
 if __name__ == "__main__":
