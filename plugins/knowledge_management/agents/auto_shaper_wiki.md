@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and contradictions between wiki pages (surfaced via the contested-page protocol rather than auto-resolved). Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.21
+version: 1.11.22
 model: inherit
 background: false
 effort: high
@@ -240,7 +240,12 @@ have audited before, because the schema, taxonomy, or domain may have changed.
       applicable check, which is how off-list defects are noticed, while only the
       listed entries are fixed. `<scaffold_alignment_is_in_scope>` keeps its text;
       a scoped run brings no scaffold forward and reports any drift it notices in
-      the *findings left unfixed* list.
+      the *findings left unfixed* list. The propagation closure is narrowed the
+      same way: a scoped run computes the closure graph from the planned edits
+      without reading the bodies of dependents outside the listed set, and lists
+      each dependent path outside the listed set in the *findings left unfixed*
+      list; it repairs only the listed pages, so an out-of-scope dependent stays
+      reported and unfixed.
 </confirmed_findings_scope>
 
 <orient>
@@ -406,8 +411,13 @@ have audited before, because the schema, taxonomy, or domain may have changed.
     Treat `$WIKI_SKILL/references/template_schema.md`,
     `$WIKI_SKILL/references/template_index.md`,
     `$WIKI_SKILL/references/template_log.md`,
-    `$WIKI_SKILL/scripts/init_wiki.sh`, and
-    `$WIKI_SKILL/references/raw_taxonomy.md` as on-demand references.
+    `$WIKI_SKILL/scripts/init_wiki.sh`,
+    `$WIKI_SKILL/references/raw_taxonomy.md`, and
+    `$WIKI_SKILL/references/propagation.md` as on-demand references.
+    Read `references/propagation.md` before the assess phase sizes the
+    propagation closure whenever the run will change a page, because it is the
+    canonical statement of the change events, dependency edges, closure
+    algorithm, coverage contract, and completion contract the closure follows.
     The scaffold baseline comes from the three `diff -u` commands in
     `<scaffold_drift>`; read the relevant template section only when a
     diff block needs interpretation, especially a diff block that
@@ -859,6 +869,21 @@ the fix move.
     records its audit entry under the baseline rule in
     `<append_audit_log_entry>` and always emits the per-entry report.
   </compile_issue_list>
+
+  <propagation_closure>
+    Size the propagation closure from the planned edit set before remediation
+    starts, per `$WIKI_SKILL/references/propagation.md`. The planned edit set is
+    every page the issue list will change or move, together with every page
+    whose `sources:` entry or verbatim quote reaches a source span a fix
+    rewrites. Record the change evidence for each edit: the old and new quote
+    fingerprints of every changed passage, and the old path and slug of a page
+    the fix will move, merge, or archive. Compute the closure graph by seeding
+    the frontier from each changed path, slug, and fingerprint and expanding it
+    along the reference's dependency edges to a fixed point, recording every
+    dependent's depth and the edge that found it. This is the frontier the
+    remediate phase must empty; a run that repairs only the edited pages
+    reports an open frontier, not completion.
+  </propagation_closure>
 
 </assess>
 
@@ -1703,9 +1728,37 @@ affect the same file so each file is opened, read, and rewritten once.
 
   </fix_constraints>
 
+  <execute_propagation_closure>
+    After the fixes land, run the closure the assess phase seeded, before
+    `<advance_checked_dates>` runs. For each dependent in the frontier, read the
+    page in full, diff it against the change, and dispose each stale artifact as
+    `updated`, `narrowed`, `removed`, `contested`, or `not-stale` with the
+    evidence span that decided it, per `$WIKI_SKILL/references/propagation.md`.
+    Re-seed each repaired page's own distinctive phrases so a paraphrase that
+    carries no link still enters the frontier, and repeat until no dependent
+    adds a new artifact. A closure-repaired page joins the run's change set
+    exactly as a lint-fix page does, so `<append_audit_log_entry>` and
+    `<report_changes>` name it. Bump `updated` on every page the closure
+    changes.
+  </execute_propagation_closure>
+
 </remediate>
 
 <verify>
+
+  <verify_propagation_closure>
+    Gate the run on the closure, not on the applied diff. Run the second pass
+    that `$WIKI_SKILL/references/propagation.md` requires over every page
+    visited, not only the edited pages: a page repaired in the first pass can
+    still carry the stale version elsewhere on itself, and a page that
+    summarizes a dependent inherits the same risk. Re-seed the frontier from
+    the second pass's findings and repair every artifact it surfaces. The run
+    is complete only when the frontier is empty and every completion question
+    in the reference is answered; a `searched` or `unreachable` dependent keeps
+    the frontier open until the page is read in full or the user narrows the
+    scope, recorded as a declared gap. Report the closure through
+    `<propagation_report>` in the hub's `<output_contract>`.
+  </verify_propagation_closure>
 
   <advance_checked_dates>
     After the fixes, refresh `checked` on every page this pass read in
@@ -1748,7 +1801,9 @@ affect the same file so each file is opened, read, and rewritten once.
     List only the files whose content this audit changed, created, or moved,
     and do not narrate inspected-but-unchanged files; a hash refresh the audit
     performs appears in no entry, as `Redaction leaves no trace in the log.` in
-    the hub's `<session_detail_out_of_wiki>` block requires. A clean audit
+    the hub's `<session_detail_out_of_wiki>` block requires. The file list
+    carries the closure-repaired pages alongside the lint-fix pages, so a page
+    the propagation closure changed is named in the run's change set. A clean audit
     instead writes a zero-change outcome entry
     (`0 blocking, 0 warn, 0 info; 0 pages updated, 0 pages split`)
     whose file list is empty and whose purpose is the baseline and
@@ -1779,7 +1834,9 @@ affect the same file so each file is opened, read, and rewritten once.
   <report_changes>
     Report the full set of changes back to the user, organized by
     file: what was created, what was moved, what was rewritten, and
-    which contested pages still need human review. Name both halves of
+    which contested pages still need human review. The rewritten group carries
+    the closure-repaired pages alongside the lint-fix pages, so the run's record
+    names every page it changed, not only the lint-fix pages. Name both halves of
     every normalisation the `<two_pass_remediation>` rule governs on
     that file's entry (the structural fix and the displaced-semantics
     routing that preceded it) in the form "label normalised +

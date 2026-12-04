@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.24.28
+version: 1.25.1
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -543,6 +543,19 @@ already covers steps 1 to 3 (run discovery, present candidates, offer
 
 <core_operations>
 
+<evidence_change_propagation>
+**A source or claim change closes over the wiki before it is done.** A change is complete when the dependency frontier inside the same wiki is empty, not when the page that was edited is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale. `references/propagation.md` is the canonical protocol: the change events, dependency edges, closure algorithm, coverage contract, completion contract, and agent-fleet rules. Seed the frontier mechanically with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), which prints each dependent's depth, path, edge, and evidence span; then read every dependent in full and diff it.
+
+Run the closure on every change event:
+
+- A `raw/` sidecar is created, or a re-ingest reports `update`.
+- A sidecar body is edited, including a transcript fixed, corrected, or re-captured.
+- A declared-root source changes.
+- A page claim is corrected, or a page is split, merged, renamed, or archived; record the old path and slug of the page that moved, merged away, or was archived.
+
+`<ingest>`, the ordinary-update path and the split path in `<write_or_update_pages>`, and `<archive>` each run it as their closing step. Report the closure through `<propagation_report>` in `<output_contract>`: the depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, and the second pass. A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope, recorded as a declared gap in the report.
+</evidence_change_propagation>
+
 <ingest>
 When the user provides a source (URL, file, paste), integrate it into the wiki:
 
@@ -658,7 +671,7 @@ difference between a growing wiki and a pile of duplicates.
   - **Create** a new page when an entity/concept appears in 2+ sources OR is central to one source.
   - **Add** to an existing page when content is already covered there.
   - **Skip** passing mentions, minor details, or material outside the domain.
-  - **Split** a page that exceeds its growth threshold: a `fixed`-growth type (entity, concept, procedure) at ~200 lines, a growing type (backlog, monotonic-append, or unbounded-synthesis) at ~500 lines, where the action is to split into sub-topics with cross-links or graduate entries to their own pages.
+  - **Split** a page that exceeds its growth threshold: a `fixed`-growth type (entity, concept, procedure) at ~200 lines, a growing type (backlog, monotonic-append, or unbounded-synthesis) at ~500 lines, where the action is to split into sub-topics with cross-links or graduate entries to their own pages. A split closes over the wiki: run the propagation closure that `<evidence_change_propagation>` defines, seeded from the old path and slug and the moved content's quote fingerprints, before reporting the split complete.
   - **Archive** a page whose content is fully superseded (see `<archive>`).
 - **Update Policy.** When new content conflicts with what's already on a page:
   1. Check the dates; newer sources generally supersede older ones.
@@ -666,6 +679,7 @@ difference between a growing wiki and a pile of duplicates.
   3. Mark the contradiction in frontmatter: `contradictions: [other-page-slug]` and `contested: true`.
   4. Rely on lint to surface contested pages for user review; leave the resolution to the human.
 - **Updating existing pages**: always bump the `updated` date.
+- **Claim-correcting updates close over the wiki.** When an update to an existing page corrects or restates a claim another page may depend on — a fact, number, quote, date, link target, or summary — snapshot the page's pre-edit body and quote fingerprints before the write, then run the closure that `<evidence_change_propagation>` defines as the update's closing step, seeded from the changed spans and those pre-edit fingerprints. A typo, link repair, or formatting fix runs no closure.
 - **Cross-reference**: every new/updated page links to ≥2 others.
 - **Content language**: write the body, headings, and `title:` in the language of the content; keep the slug pure ASCII per `<folder_layout>`, so the readable title keeps its native characters while the filename is folded (`Künstliche Evolution` → `kuenstliche-evolution.md`).
 - **Tags**: only from `SCHEMA.md`'s taxonomy. Add new tags to `SCHEMA.md` *before* using them on a page. A tag is a content-language topic word written ASCII-folded, because the linter byte-matches it against the taxonomy: a German wiki writes `koerper`, not `körper`.
@@ -704,6 +718,10 @@ Fix every blocking finding before declaring complete. This is the narrow
 post-ingest check; for broad audits across the whole wiki, spawn the
 `auto_shaper_wiki` agent instead. See `<lint_and_audit>` below.
 </run_linter_and_iterate>
+
+<close_propagation>
+**Close the change over the wiki.** After the page writes and the first lint pass, run the propagation closure that `<evidence_change_propagation>` defines, seeded from this ingest's change event, the old and new quote fingerprints, and the old path and slug when a page moved, merged, or was archived. Repair, narrow, remove, contest, or prove not stale every dependent the frontier reaches, re-run `python3 "$WIKI_SKILL/scripts/lint.py"` over the repaired pages, and only then report what changed through `<propagation_report>`.
+</close_propagation>
 
 <report_what_changed>
 **Report what changed** to the user: list only files actually created or
@@ -853,6 +871,11 @@ When content is fully superseded or the domain scope changes:
    entry you left behind surfaces as an `index` warn (the linter parses index
    link targets and flags dangling ones), so both the inbound-link and
    index-removal steps are backstopped.
+6. Close the archive over the wiki: run the propagation closure that
+   `<evidence_change_propagation>` defines, seeded from the old path and slug
+   of the archived page and the quote fingerprints it carried, and repair,
+   narrow, remove, contest, or prove not stale every dependent the frontier
+   reaches before reporting the archive complete through `<propagation_report>`.
 </archive>
 
 <lint_and_audit>
@@ -1230,6 +1253,10 @@ Quick-scan reminders. See the named section for full guidance.
 **Contradictions are explicit.** Record both with dates, mark in frontmatter, flag for review.
 </contradictions_are_explicit>
 
+<propagation_closure>
+**Propagate to the empty frontier.** A fix on the page that was edited leaves pages two and three hops away holding the old quote or number. Run the closure in `<evidence_change_propagation>` until the frontier is empty, and report the depth, the pages read in full, the repaired classes, and the second pass through `<propagation_report>`. *(see `<evidence_change_propagation>` and `references/propagation.md`)*
+</propagation_closure>
+
 </pitfalls>
 
 <output_contract>
@@ -1271,6 +1298,10 @@ as `<inline_iteration_loop>` directs. For the broad path that `<broad_audits>`
 delegates, return the `auto_shaper_wiki` agent's per-file change list and the
 audit-complete line that the agent's `<final_line>` sets.
 </lint_and_audit_report>
+
+<propagation_report>
+**`<evidence_change_propagation>`**: return the closure depth reached, the pages visited, the pages read in full, the pages searched or unreachable, the stale artifacts repaired by class (`updated`, `narrowed`, `removed`, `contested`), the artifacts proven `not-stale`, and the second-pass result. Name the change event that started the run, and record any user narrowing as a declared gap.
+</propagation_report>
 
 <ambiguous_discovery_report>
 **Ambiguous discovery**: when `discover_wiki.sh` exits 2, return every
