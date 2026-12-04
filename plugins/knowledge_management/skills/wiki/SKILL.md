@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.24.30
+version: 1.25.0
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -544,7 +544,7 @@ already covers steps 1 to 3 (run discovery, present candidates, offer
 <core_operations>
 
 <evidence_change_propagation>
-**A source or claim change closes over the wiki before it is done.** A change is complete when the dependency frontier inside the same wiki is empty, not when the page that was edited is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale. `references/propagation.md` is the canonical protocol: the change events, dependency edges, closure algorithm, coverage contract, completion contract, and agent-fleet rules.
+**A source or claim change closes over the wiki before it is done.** A change is complete when the dependency frontier inside the same wiki is empty, not when the page that was edited is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale. `references/propagation.md` is the canonical protocol: the change events, dependency edges, closure algorithm, coverage contract, completion contract, and agent-fleet rules. Seed the frontier mechanically with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), which prints each dependent's depth, path, edge, and evidence span; then read every dependent in full and diff it.
 
 Run the closure on every change event:
 

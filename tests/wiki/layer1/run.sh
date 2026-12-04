@@ -14,6 +14,7 @@ DISCOVER="$WIKI_SKILL/scripts/discover_wiki.sh"
 INIT="$WIKI_SKILL/scripts/init_wiki.sh"
 LINT="$WIKI_SKILL/scripts/lint.py"
 SHA256="$WIKI_SKILL/scripts/compute_sha256.py"
+PROPAGATION="$WIKI_SKILL/scripts/propagation.py"
 AGENT_CONTRACT="$SCRIPT_DIR/agent_contract.py"
 FILE_ACCESS_CONTRACT="$SCRIPT_DIR/file_access_contract.py"
 HUB_OUTPUT_CONTRACT="$SCRIPT_DIR/hub_output_contract.py"
@@ -4506,6 +4507,359 @@ EOF
 }
 
 ###############################################################################
+# propagation.py scenarios
+###############################################################################
+
+# Stage the acceptance fixture wiki: a source at raw/notes/source.md, an owner
+# page citing it in inline sources:, a block-list sources: page, a
+# ## Derived from page, a page quoting the fingerprint, a summary linking the
+# owner with a page-relative target, index.md/log.md naming the owner, and an
+# unrelated page. Echoes the wiki path.
+stage_propagation_wiki() {
+    local id=$1
+    local home; home=$(fresh_scratch "$id")
+    local wiki="$home/wiki"
+    mkdir -p "$wiki/raw/notes" "$wiki/concepts"
+    cat > "$wiki/raw/notes/source.md" <<'EOF'
+---
+ingested: 2026-12-01
+---
+The fixture phrase lives here.
+EOF
+    cat > "$wiki/concepts/owner.md" <<'EOF'
+---
+title: Owner
+created: 2026-12-01
+updated: 2026-12-01
+type: concept
+tags: [test]
+sources: [raw/notes/source.md]
+---
+# Owner
+
+Body.
+EOF
+    cat > "$wiki/concepts/block.md" <<'EOF'
+---
+title: Block
+created: 2026-12-01
+updated: 2026-12-01
+type: concept
+tags: [test]
+sources:
+  - raw/notes/source.md
+---
+# Block
+EOF
+    cat > "$wiki/concepts/derived.md" <<'EOF'
+---
+title: Derived
+created: 2026-12-01
+updated: 2026-12-01
+type: concept
+tags: [test]
+---
+# Derived
+
+## Derived from
+
+- raw/notes/source.md
+EOF
+    cat > "$wiki/concepts/quote.md" <<'EOF'
+---
+title: Quote
+created: 2026-12-01
+updated: 2026-12-01
+type: concept
+tags: [test]
+---
+# Quote
+
+It says "The fixture phrase lives here." in the body.
+EOF
+    cat > "$wiki/concepts/summary.md" <<'EOF'
+---
+title: Summary
+created: 2026-12-01
+updated: 2026-12-01
+type: summary
+tags: [test]
+---
+# Summary
+
+See [the owner](owner.md).
+EOF
+    cat > "$wiki/concepts/unrelated.md" <<'EOF'
+---
+title: Unrelated
+created: 2026-12-01
+updated: 2026-12-01
+type: concept
+tags: [test]
+---
+# Unrelated
+EOF
+    cat > "$wiki/index.md" <<'EOF'
+# Index
+
+- [Owner](concepts/owner.md)
+EOF
+    cat > "$wiki/log.md" <<'EOF'
+# Wiki Log
+
+## [2026-12-01 10:00] ingest | Source
+
+- concepts/owner.md
+EOF
+    printf '%s' "$wiki"
+}
+
+# run_propagation <wiki> [args...] -> echoes "<exit>|<stdout+stderr>"
+run_propagation() {
+    local wiki=$1
+    shift
+    local out rc
+    out=$(python3 "$PROPAGATION" --wiki "$wiki" "$@" 2>&1) && rc=0 || rc=$?
+    printf '%s|%s' "$rc" "$out"
+}
+
+# The exact depth-1 and depth-2 closure the acceptance fixture yields.
+propagation_source_expected() {
+    printf '%s\n' \
+        $'1\tconcepts/block.md\tsources\traw/notes/source.md' \
+        $'1\tconcepts/derived.md\tderived-from\t- raw/notes/source.md' \
+        $'1\tconcepts/owner.md\tsources\traw/notes/source.md' \
+        $'1\tconcepts/quote.md\tfingerprint\tThe fixture phrase lives here.' \
+        $'2\tconcepts/summary.md\tlink\towner.md' \
+        $'2\tindex.md\tmention\t- [Owner](concepts/owner.md)' \
+        $'2\tlog.md\tmention\t- concepts/owner.md'
+}
+
+# p1: --source seeds every edge type at depth 1, follows the summary link and
+# the index/log mentions to depth 2, and never returns the unrelated page.
+p1_propagation_source_closure() {
+    local wiki; wiki=$(stage_propagation_wiki p1)
+    local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md \
+        --fingerprint "The fixture phrase lives here.")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_eq "closure" "$out" "$(propagation_source_expected)" || ok=false
+    if grep -q 'unrelated' <<<"$out"; then
+        log "    [unrelated page was returned]"; ok=false
+    fi
+    $ok
+}
+
+# p2: --json carries the same set and order with depth, path, edge, evidence.
+p2_propagation_json_matches_text() {
+    local wiki; wiki=$(stage_propagation_wiki p2)
+    local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md \
+        --fingerprint "The fixture phrase lives here." --json)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    python3 - "$out" <<'JSONCHECK' || ok=false
+import json
+import sys
+
+expected = [
+    (1, "concepts/block.md", "sources", "raw/notes/source.md"),
+    (1, "concepts/derived.md", "derived-from", "- raw/notes/source.md"),
+    (1, "concepts/owner.md", "sources", "raw/notes/source.md"),
+    (1, "concepts/quote.md", "fingerprint", "The fixture phrase lives here."),
+    (2, "concepts/summary.md", "link", "owner.md"),
+    (2, "index.md", "mention", "- [Owner](concepts/owner.md)"),
+    (2, "log.md", "mention", "- concepts/owner.md"),
+]
+data = json.loads(sys.argv[1])
+if data.get("seed") != "raw/notes/source.md":
+    print(f"    [json seed is {data.get('seed')!r}]", file=sys.stderr)
+    raise SystemExit(1)
+got = [(d["depth"], d["path"], d["edge"], d["evidence"])
+       for d in data.get("dependents", [])]
+if got != expected:
+    print(f"    [json dependents differ: {got!r}]", file=sys.stderr)
+    raise SystemExit(1)
+JSONCHECK
+    $ok
+}
+
+# p3: --page seeds from the page itself; the summary that links it is a
+# dependent and the page is not its own dependent.
+p3_propagation_page_seed() {
+    local wiki; wiki=$(stage_propagation_wiki p3)
+    local ret; ret=$(run_propagation "$wiki" --page concepts/owner.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    grep -qxF $'1\tconcepts/summary.md\tlink\towner.md' <<<"$out" \
+        || { log "    [summary not a depth-1 link dependent of the page]"; ok=false; }
+    if grep -q $'^1\tconcepts/owner.md\t' <<<"$out"; then
+        log "    [seed page was returned as its own dependent]"; ok=false
+    fi
+    $ok
+}
+
+# p4: a two-page cycle terminates and reports each page once at its lowest
+# depth.
+p4_propagation_cycle_terminates() {
+    local home; home=$(fresh_scratch p4)
+    local wiki="$home/wiki"
+    mkdir -p "$wiki/concepts" "$wiki/raw/notes"
+    cat > "$wiki/raw/notes/source.md" <<'EOF'
+---
+ingested: 2026-12-01
+---
+body
+EOF
+    cat > "$wiki/concepts/a.md" <<'EOF'
+---
+title: A
+type: concept
+sources: [raw/notes/source.md]
+---
+# A
+
+See [b](b.md).
+EOF
+    cat > "$wiki/concepts/b.md" <<'EOF'
+---
+title: B
+type: concept
+---
+# B
+
+See [a](a.md).
+EOF
+    local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_eq "cycle closure" "$out" \
+        "$(printf '%s\n' $'1\tconcepts/a.md\tsources\traw/notes/source.md' $'2\tconcepts/b.md\tlink\ta.md')" \
+        || ok=false
+    $ok
+}
+
+# p5: --max-depth caps expansion; the depth-3 page is dropped at --max-depth 2
+# and kept at the default depth.
+p5_propagation_max_depth() {
+    local home; home=$(fresh_scratch p5)
+    local wiki="$home/wiki"
+    mkdir -p "$wiki/concepts" "$wiki/raw/notes"
+    cat > "$wiki/raw/notes/source.md" <<'EOF'
+---
+ingested: 2026-12-01
+---
+body
+EOF
+    cat > "$wiki/concepts/a.md" <<'EOF'
+---
+title: A
+type: concept
+sources: [raw/notes/source.md]
+---
+# A
+EOF
+    cat > "$wiki/concepts/b.md" <<'EOF'
+---
+title: B
+type: concept
+---
+# B
+
+See [a](a.md).
+EOF
+    cat > "$wiki/concepts/c.md" <<'EOF'
+---
+title: C
+type: concept
+---
+# C
+
+See [b](b.md).
+EOF
+    local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md --max-depth 2)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    grep -qxF $'1\tconcepts/a.md\tsources\traw/notes/source.md' <<<"$out" \
+        || { log "    [a missing at depth 1]"; ok=false; }
+    grep -qxF $'2\tconcepts/b.md\tlink\ta.md' <<<"$out" \
+        || { log "    [b missing at depth 2]"; ok=false; }
+    if grep -q $'concepts/c.md' <<<"$out"; then
+        log "    [c returned beyond --max-depth 2]"; ok=false
+    fi
+    ret=$(run_propagation "$wiki" --source raw/notes/source.md)
+    rc=${ret%%|*} out=${ret#*|}
+    grep -qxF $'3\tconcepts/c.md\tlink\tb.md' <<<"$out" \
+        || { log "    [c missing at depth 3 without a cap]"; ok=false; }
+    $ok
+}
+
+# p6: a page matching both sources: and an inline link is reported once under
+# the earlier sources edge.
+p6_propagation_dual_edge_precedence() {
+    local wiki; wiki=$(stage_propagation_wiki p6)
+    cat > "$wiki/concepts/dual.md" <<'EOF'
+---
+title: Dual
+created: 2026-12-01
+updated: 2026-12-01
+type: concept
+tags: [test]
+sources: [raw/notes/source.md]
+---
+# Dual
+
+See [the source](../raw/notes/source.md).
+EOF
+    local ret; ret=$(run_propagation "$wiki" --source raw/notes/source.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    local count
+    count=$(grep -c 'concepts/dual.md' <<<"$out" || true)
+    assert_eq "dual appears once" "$count" "1" || ok=false
+    grep -qxF $'1\tconcepts/dual.md\tsources\traw/notes/source.md' <<<"$out" \
+        || { log "    [dual did not report the sources edge]"; ok=false; }
+    $ok
+}
+
+# p7: index.md and log.md are depth-1 mention dependents of a changed page and
+# never take the link edge.
+p7_propagation_page_navigation_mention() {
+    local wiki; wiki=$(stage_propagation_wiki p7)
+    local ret; ret=$(run_propagation "$wiki" --page concepts/owner.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    grep -qxF $'1\tindex.md\tmention\t- [Owner](concepts/owner.md)' <<<"$out" \
+        || { log "    [index.md missing as a depth-1 mention]"; ok=false; }
+    grep -qxF $'1\tlog.md\tmention\t- concepts/owner.md' <<<"$out" \
+        || { log "    [log.md missing as a depth-1 mention]"; ok=false; }
+    if grep -qF $'\tindex.md\tlink\t' <<<"$out" || grep -qF $'\tlog.md\tlink\t' <<<"$out"; then
+        log "    [navigation file took the link edge]"; ok=false
+    fi
+    $ok
+}
+
+# p8: --help exits 0 and documents every flag.
+p8_propagation_help_documents_flags() {
+    local out rc
+    out=$(python3 "$PROPAGATION" --help 2>&1) && rc=0 || rc=$?
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    local flag
+    for flag in --wiki --source --page --fingerprint --max-depth --json; do
+        grep -qF -- "$flag" <<<"$out" \
+            || { log "    [--help omits $flag]"; ok=false; }
+    done
+    $ok
+}
+
+###############################################################################
 # Agent prompt contract scenarios
 ###############################################################################
 
@@ -5730,6 +6084,15 @@ scenario s4  "compute_sha256 skips when no frontmatter"       s4_sha256_no_front
 scenario s5  "compute_sha256 --check flags drift exit 1"      s5_sha256_check_flags_drift
 scenario s6  "compute_sha256 --check clean exits 0"           s6_sha256_check_clean
 scenario s7  "compute_sha256 recurses into a directory"       s7_sha256_directory_recurses
+
+scenario p1  "propagation seeds every edge and expands links"  p1_propagation_source_closure
+scenario p2  "propagation --json mirrors the text closure"     p2_propagation_json_matches_text
+scenario p3  "propagation --page seeds from the page"          p3_propagation_page_seed
+scenario p4  "propagation terminates on a page cycle"          p4_propagation_cycle_terminates
+scenario p5  "propagation --max-depth caps expansion"          p5_propagation_max_depth
+scenario p6  "propagation prefers sources over a dual link"    p6_propagation_dual_edge_precedence
+scenario p7  "propagation navigation takes the mention edge"   p7_propagation_page_navigation_mention
+scenario p8  "propagation --help documents every flag"         p8_propagation_help_documents_flags
 
 # G1: layer2/grade.py fails a run whose only pass delivered nothing. An empty
 # response.txt is the inert-worker case; a grader that exits 0 there would let

@@ -31,7 +31,7 @@ The `log.md` dependent is the work unit's own open entry, which the run folds or
 ## Closure algorithm
 
 1. Record the change evidence: the old and new quote fingerprints for every changed passage, and for a split, merge, rename, or archive the old path and slug of the affected page.
-2. Seed the frontier mechanically by both old and new path, slug, and fingerprint, so a page that still holds the old path or the old wording is found alongside one already updated to the new form.
+2. Seed the frontier mechanically by both old and new path, slug, and fingerprint, so a page that still holds the old path or the old wording is found alongside one already updated to the new form. `scripts/propagation.py` computes this seed and the expansion below from `--source` or `--page` plus repeated `--fingerprint` values, printing each dependent's depth, path, edge, and evidence span; the script computes the graph, and the agent still reads every dependent in full.
 3. Expand to a fixed point. For each dependent, re-seed its own distinctive phrases, so a paraphrase that carries no link to the change still enters the frontier. Repeat until no dependent adds a new artifact.
 4. Read every dependent in full and diff it against the change.
 5. Dispose each stale artifact as `updated`, `narrowed`, `removed`, `contested`, or `not-stale`, recording the evidence span that decided it.
