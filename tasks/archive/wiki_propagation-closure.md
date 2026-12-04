@@ -34,7 +34,7 @@ Those rules stop at the write. A session review found the sidecar or summary fix
 2. Add a hub block `<evidence_change_propagation>` in `<core_operations>` that states the rule, lists the triggers, cites `references/propagation.md`, and names the completion report. The block binds the hub's own write paths: add a closing step that runs the closure to `<ingest>`, to the split path in `<write_or_update_pages>`, and to `<archive>`, each citing `<evidence_change_propagation>`, so a plain ingest, split, or archive runs the closure before declaring itself done.
 3. Add a `<propagation_closure>` pitfall to `<pitfalls>` and a `<propagation_report>` entry to `<output_contract>`.
 
-**Out of scope:** cross-wiki and cross-repo propagation, because the protocol stays inside one wiki and its repository; the front-end and audit-agent hooks, owned by [the wiring task](wiki_propagation-wiring.md); the closure script, owned by [the script task](../wiki_propagation-script.md).
+**Out of scope:** cross-wiki and cross-repo propagation, because the protocol stays inside one wiki and its repository; the front-end and audit-agent hooks, owned by [the wiring task](wiki_propagation-wiring.md); the closure script, owned by [the script task](wiki_propagation-script.md).
 
 ## Acceptance
 
