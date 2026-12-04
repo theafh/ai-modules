@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-03 | Total pages: 41
+> Last updated: 2026-12-04 | Total pages: 44
 
 ## Entities
 
@@ -26,6 +26,7 @@
 - [Claude output styles](concepts/claude-output-styles.md): the two-layer system prompt and the append flag beside it, the two delivery modes, file locations, plugin bundling, and the four-key frontmatter the loader checks without enforcing.
 - [Foreign directory adoption](concepts/foreign-directory-adoption.md): which harnesses read another's config tree, why that is contamination rather than delivery, and the isolation switches.
 - [Guardrail documents as normative rules](concepts/guardrail-documents-as-rules.md): presence-gated lookup, optional adoption, the description misreading, the three paths to true, and the guarding, describing, and directing registers.
+- [Harness presets and model agency](concepts/harness-presets-and-model-agency.md): the strategy/execution/memory decisions a harness fixes before the task, the crutch-to-cage reversal on frontier models, the shell/memory/meter design, and the boundary-versus-lever rule for add-ons.
 - [Hook delivery design](concepts/hook-delivery-design.md): the shared-script layout, the uneven per-target deploy routing with its entry-grain hook merge, the foreign hook files Copilot parses, and the decision to deliver Copilot natively.
 - [Hook surface portability](concepts/hook-surface-portability.md): the configuration schemas and signalling contracts that differ by harness, additive layers, and guarantees that vary with the interception point.
 - [Instruction-defect classes](concepts/instruction-defect-classes.md): three instruction defects that pass review and fail at runtime (reach, disposition, intra-file contradiction) and the measured limit where repair must give way to a mechanism.
@@ -50,6 +51,7 @@
 ## Queries
 
 - [What remains unverified about Google Antigravity?](queries/antigravity-open-verification-gaps.md): the four open gaps, the evidence behind each, and which one gates a design decision.
+- [Will a context-metrics or self-compaction plugin make OpenCode faster or better?](queries/opencode-context-metrics-plugin.md): the measured answer (no), why prefill is not the bottleneck and a near-97% cache makes rewriting harmful, the rejected designs, and the one boundary that survives.
 
 ## Summaries
 
@@ -63,4 +65,5 @@
 - [Isolating OpenCode from foreign harness config](procedures/isolating-opencode-from-foreign-config.md): picking the narrowest variable, and the escalating placements that reach a GUI application when a shell profile cannot.
 - [Install a local OpenCode plugin](procedures/install-a-local-opencode-plugin.md): deploying a plugin package into the OpenCode plugin discovery root, the config-file channel a deployed directory needs, the restart requirement, and the manual `.ts` entry fallback.
 - [Isolating VS Code from foreign harness config](procedures/isolating-vs-code-from-foreign-config.md): per-path location maps, the agent switch, and the separate lever for the aggregated session list.
+- [Measure OpenCode session latency from its database](procedures/measure-opencode-session-latency.md): reading per-step tokens and timing from the existing session database to attribute wall-clock to queue/prefill, generation, or tools, with the cache-aggregation pitfall.
 - [Splitting a shipped skill](procedures/splitting-a-shipped-skill.md): move the reference material out, audit the split in three directions, and repair the inbound references.

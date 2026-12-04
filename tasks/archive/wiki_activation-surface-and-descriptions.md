@@ -62,7 +62,7 @@ fixtures score non-zero, so that measurement is available to check the wording
 changes here rather than blocked on a runner repair.
 
 Co-edit:
-[ai-dev_skill-doctor-typographic-punctuation-finding.md](ai-dev_skill-doctor-typographic-punctuation-finding.md)
+[skill-doctor_typographic-punctuation-finding.md](skill-doctor_typographic-punctuation-finding.md)
 renamed the `discovery_safety.py` finding codes and narrowed both findings from
 the ASCII boundary to a typographic punctuation set. The Acceptance check that
 runs `scripts/discovery_safety.py` names the two shipped codes,

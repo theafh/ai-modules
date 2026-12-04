@@ -3526,7 +3526,7 @@ case "$eval_id" in
     # Test Integrity: superseded behaviour. The archived agent_spinner task's
     # "no second verification loop" rule was reversed by the owner's re-check
     # decision of 2026-10-03, recorded in
-    # tasks/ai-dev_agent-spinner-checking-doctrine.md: one re-check per repaired
+    # tasks/agent-spinner_checking-doctrine.md: one re-check per repaired
     # item at no lower depth than its first check, and no second repair round.
     check "exactly one re-check row at no lower depth than the first check" \
       exactly_one_deep_recheck "docs/verify.md" 3 "check:verify"

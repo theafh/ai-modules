@@ -1868,3 +1868,17 @@ retention cases.
 - concepts/macro-loop-lane-isolation.md: new concept page
 - concepts/macro-loop-bounds-and-retry-budget.md: Related-concepts link to `concepts/macro-loop-lane-isolation.md` added
 - index.md: the new page listed under Concepts; page total bumped
+
+## [2026-12-04 16:59] session-wrapup | 3 new, 1 extended, 0 contested
+
+The wiki now records the harness-presets research, the measured answer to the
+OpenCode context-plugin question, and the read-only measurement procedure, plus
+the OpenCode step-timing and hook surfaces they rely on.
+
+- raw/papers/freehand-bitter-lesson-agent-harnesses.md: the paper's thesis, design, ablation numbers, and verbatim excerpts
+- raw/notes/opencode-session-latency-2026-12-04.md: the dated read-only measurement and its aggregation pitfall
+- concepts/harness-presets-and-model-agency.md: new concept page
+- queries/opencode-context-metrics-plugin.md: new query page
+- procedures/measure-opencode-session-latency.md: new procedure page
+- entities/sst-opencode.md: session step timing and the context, HTTP, and tool-transform hook surfaces added; `updated` bumped
+- index.md: three pages listed; page total and last-updated bumped
