@@ -2,8 +2,8 @@
 description: "Close the request-concurrency-queue breaker when a 2xx response body is cancelled after the runtime consumed it, so a half-open circuit stops cycling probes forever."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T09:22:20Z
-updated: 2026-12-04T09:22:20Z
-status: open
+updated: 2026-12-04T10:05:04Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -42,7 +42,7 @@ Extend the package `README.md` breaker bullet to state that a 2xx body the clien
 ## Acceptance
 
 - A plugin test passes: with the breaker open and the cooldown elapsed, a primary request returns status 200, one body chunk is read, and the body is then cancelled; the circuit reports `closed`, `stalls` resets to 0, and a request queued behind the probe is admitted.
-- A plugin test passes: a 200 response whose body is cancelled before any chunk leaves the circuit `half-open` and keeps the next request queued on the `breaker` gate.
+- A plugin test passes: a 200 response whose body is cancelled before any chunk leaves the circuit `half-open` with `stalls` unreset, and a request queued behind that probe is admitted as the new half-open probe while the circuit stays `half-open`.
 - The existing `response-end` success path still closes the circuit, and the 5xx/transport paths still open it.
 - The package `README.md` breaker bullet states that a 2xx body cancelled after data counts as recovery, and no duplicate success statement remains.
 - The package test suite and `tsc --noEmit` pass.
