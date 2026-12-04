@@ -1,10 +1,12 @@
-# Drive the three wiki evidence-propagation tasks in dependency order.
+# Drive the two remaining wiki evidence-propagation tasks in dependency order.
 #
-# The order is the delivery order the tasks themselves declare: the closure
-# protocol ships first, the import/wrapup/audit wiring builds on it, and the
-# closure script builds on the reference the closure task adds. Three sequential
-# `foreach` blocks pin that order; a single glob would sort them alphabetically
-# (closure, script, wiring) and run the script before the wiring.
+# The closure task that shipped the protocol reference and the hub rule is
+# finished and archived under `tasks/archive/`, so it is no longer driven here.
+# The order of what remains is the delivery order the tasks themselves declare:
+# the import/wrapup/audit wiring builds on the closure protocol, and the closure
+# script builds on the reference the closure task adds. Two sequential `foreach`
+# blocks pin that order; a single glob would sort them alphabetically (script,
+# wiring) and run the script before the wiring.
 #
 # Each task runs implement/audit until an audit's one-line summary begins with
 # "audited", is finished (task_finish archives it), committed, then run through
@@ -18,22 +20,7 @@
 macro wiki-propagation-tasks
 budget iterations=120 wallclock=48h consecutive_errors=3
 
-# 1. The protocol reference and the hub rule.
-foreach files(glob=tasks/wiki_propagation-closure.md) as task
-  repeat max_rounds=3 on_unmet stop
-    step implement bound=3h on_error retry(2)
-    step audit bound=90m on_error retry(2)
-  until audit_stamped
-  step finish bound=30m on_error stop
-  step commit bound=20m on_error stop
-  repeat max_rounds=4 on_unmet stop
-    step review "ignore changes to task files" bound=4h on_error retry(1)
-    step commit bound=20m on_error stop
-  until review_clean
-  step commit bound=20m on_error stop
-end
-
-# 2. The front-end and audit-agent wiring.
+# 1. The front-end and audit-agent wiring.
 foreach files(glob=tasks/wiki_propagation-wiring.md) as task
   repeat max_rounds=3 on_unmet stop
     step implement bound=3h on_error retry(2)
@@ -48,7 +35,7 @@ foreach files(glob=tasks/wiki_propagation-wiring.md) as task
   step commit bound=20m on_error stop
 end
 
-# 3. The closure script and its deterministic tests.
+# 2. The closure script and its deterministic tests.
 foreach files(glob=tasks/wiki_propagation-script.md) as task
   repeat max_rounds=3 on_unmet stop
     step implement bound=3h on_error retry(2)
