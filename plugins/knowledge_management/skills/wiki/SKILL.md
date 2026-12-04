@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.24.29
+version: 1.24.30
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -553,7 +553,7 @@ Run the closure on every change event:
 - A declared-root source changes.
 - A page claim is corrected, or a page is split, merged, renamed, or archived; record the old path and slug of the page that moved, merged away, or was archived.
 
-`<ingest>`, the split path in `<write_or_update_pages>`, and `<archive>` each run it as their closing step. Report the closure through `<propagation_report>` in `<output_contract>`: the depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, and the second pass. A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope, recorded as a declared gap in the report.
+`<ingest>`, the ordinary-update path and the split path in `<write_or_update_pages>`, and `<archive>` each run it as their closing step. Report the closure through `<propagation_report>` in `<output_contract>`: the depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, and the second pass. A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope, recorded as a declared gap in the report.
 </evidence_change_propagation>
 
 <ingest>
@@ -679,6 +679,7 @@ difference between a growing wiki and a pile of duplicates.
   3. Mark the contradiction in frontmatter: `contradictions: [other-page-slug]` and `contested: true`.
   4. Rely on lint to surface contested pages for user review; leave the resolution to the human.
 - **Updating existing pages**: always bump the `updated` date.
+- **Claim-correcting updates close over the wiki.** When an update to an existing page corrects or restates a claim another page may depend on — a fact, number, quote, date, link target, or summary — snapshot the page's pre-edit body and quote fingerprints before the write, then run the closure that `<evidence_change_propagation>` defines as the update's closing step, seeded from the changed spans and those pre-edit fingerprints. A typo, link repair, or formatting fix runs no closure.
 - **Cross-reference**: every new/updated page links to ≥2 others.
 - **Content language**: write the body, headings, and `title:` in the language of the content; keep the slug pure ASCII per `<folder_layout>`, so the readable title keeps its native characters while the filename is folded (`Künstliche Evolution` → `kuenstliche-evolution.md`).
 - **Tags**: only from `SCHEMA.md`'s taxonomy. Add new tags to `SCHEMA.md` *before* using them on a page. A tag is a content-language topic word written ASCII-folded, because the linter byte-matches it against the taxonomy: a German wiki writes `koerper`, not `körper`.
