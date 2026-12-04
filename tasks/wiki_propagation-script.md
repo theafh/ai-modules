@@ -37,7 +37,7 @@ The skill bundles helper scripts at `plugins/knowledge_management/skills/wiki/sc
 6. Reference the script from the hub's `<evidence_change_propagation>` block and the reference by `scripts/propagation.py`, and add deterministic propagation scenarios to `tests/wiki/layer1/run.sh` (each a scenario function plus its `scenario` registration line), which `tests/wiki/run_all.sh` runs as layer 1.
 7. Bump the `wiki` skill and `knowledge_management` plugin versions at commit time under the repo versioning rules.
 
-**Ordering:** step 6 edits the hub's `<evidence_change_propagation>` block and `references/propagation.md`, both created by [the closure task](wiki_propagation-closure.md); run this task after that one ships.
+**Ordering:** step 6 edits the hub's `<evidence_change_propagation>` block and `references/propagation.md`, both created by [the closure task](archive/wiki_propagation-closure.md); run this task after that one ships.
 
 **Out of scope:** semantic stale-artifact judgement, which stays with the agent; writing any wiki file, because the script is read-only; cross-wiki and cross-repo traversal.
 

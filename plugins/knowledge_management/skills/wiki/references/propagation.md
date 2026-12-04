@@ -1,0 +1,83 @@
+# Evidence-Change Propagation
+
+Reference for `<evidence_change_propagation>` in the hub. It defines how a source or claim change closes over the wiki that holds it: which events start a run, which edges carry staleness, how the closure is computed, what counts as coverage, and what the run records before it reports done.
+
+The rule: a source or claim change is done when the dependency frontier inside the same wiki is empty, not when the page that changed is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale.
+
+## Change events
+
+A run starts on any event below. Record the event, the old and new values that changed, and the wiki-relative path or page slug it touches.
+
+- A `raw/` sidecar is created.
+- A re-ingest returns `update`, as the **Re-ingest compares before it writes** rule in `<capture_raw_source>` reports.
+- A sidecar body is edited, including a transcript fixed, corrected, or re-captured.
+- A declared-root source changes, where `SCHEMA.md`'s `## Lint` section declares the root with a `- Declared source root:` bullet.
+- A page claim is corrected.
+- A page is split, merged, renamed, or archived. Record the old path and slug of the page that moved, merged away, or was archived, because dependents still point at the old one.
+
+## Dependency edges
+
+An edge runs from the changed evidence to a wiki artifact that could still carry the old version. Expand along every edge type:
+
+- A `sources:` frontmatter entry naming the changed sidecar or declared-root source.
+- An inline link to the changed source or page.
+- A `## Derived from` bullet naming the changed source.
+- A verbatim quote of the changed passage, found by a distinctive quote fingerprint.
+- A page that summarizes or links to a dependent page, which carries the staleness one hop further.
+- An `index.md` line or `log.md` entry that names the changed page or source.
+
+The `log.md` dependent is the work unit's own open entry, which the run folds or repairs under `<appending_to_log>`. A settled entry is read in full and disposed as `not-stale` with the span that shows it, never rewritten for content. The hub's structural or lint repair carve-out in `<appending_to_log>` stays the one permitted edit to a settled entry.
+
+## Closure algorithm
+
+1. Record the change evidence: the old and new quote fingerprints for every changed passage, and for a split, merge, rename, or archive the old path and slug of the affected page.
+2. Seed the frontier mechanically by both old and new path, slug, and fingerprint, so a page that still holds the old path or the old wording is found alongside one already updated to the new form.
+3. Expand to a fixed point. For each dependent, re-seed its own distinctive phrases, so a paraphrase that carries no link to the change still enters the frontier. Repeat until no dependent adds a new artifact.
+4. Read every dependent in full and diff it against the change.
+5. Dispose each stale artifact as `updated`, `narrowed`, `removed`, `contested`, or `not-stale`, recording the evidence span that decided it.
+6. Run a second pass over every page visited. A page repaired in step 5 can still carry the stale version elsewhere on itself, and a page that summarizes a dependent inherits the same risk.
+
+The run reaches an empty frontier when step 3 adds no new artifact. A run that stops before the fixed point reports an open frontier, not completion.
+
+## Coverage
+
+- `full`: the page was read end to end, every line, in one read or in chunks that together cover the whole file.
+- `searched`: the page was found by a search hit or read in part; record what was searched and why the rest was not read.
+- `unreachable`: the page could not be read at all; record why.
+
+`searched` and `unreachable` are surfaced narrowings, never coverage. A dependent in either state keeps the frontier non-empty.
+
+## Completion contract
+
+The run is complete only when the frontier is empty and the report records an answer to each completion question:
+
+1. Which change event started the run, with its old and new quote fingerprints, and its old path and old slug when a page moved, merged, or was archived?
+2. Which artifacts did the closure visit, and at what depth?
+3. Which did it read in full, and which did it only search or leave unreachable?
+4. Which stale artifacts did it repair, and by which class (`updated`, `narrowed`, `removed`, `contested`)?
+5. Which did it prove `not-stale`, with the span that shows the old version is absent or still correct?
+6. What did the second pass find?
+7. Is the frontier empty? If not, which dependent keeps it open, and has the user explicitly narrowed the scope, with that narrowing recorded here as a declared gap?
+
+A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope. That narrowing is recorded in the report as a declared gap, and this rule is completion question 7.
+
+## Agent-fleet rules
+
+When several agents run the closure:
+
+- Partition by dependent page, so no two agents write the same page.
+- Union the returns before declaring anything done.
+- Recompute the closure over the union, because one agent's repair can reveal a dependent no single partition saw.
+- Have a verifier re-run the closure from scratch; a verifier that only re-reads the finders' lists is not a second computation.
+- Let no finder declare completion. Only the recomputed union with an empty frontier does.
+
+## Scope
+
+The closure covers one wiki and the declared source roots of the repository that holds it. Sibling wikis, other repositories, and sources outside both the wiki and its declared roots are out of scope. No closure step searches outside that boundary.
+
+## Related
+
+- `<evidence_change_propagation>` in the hub states the rule and the triggers.
+- `<appending_to_log>` owns the open-entry test and the settled-entry repair carve-out.
+- `<capture_raw_source>` owns re-ingest drift detection.
+- `<write_or_update_pages>` owns fact ownership and the split, merge, rename, and archive actions.
