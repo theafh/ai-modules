@@ -2,16 +2,18 @@
 description: "Run the in-wiki propagation closure after every change in wiki_import, wiki_wrapup, and auto_shaper_wiki, and re-lint the repaired pages."
 scope: plugins/knowledge_management
 created: 2026-12-03T15:21:01Z
-updated: 2026-12-03T15:52:12Z
-status: ready
+updated: 2026-12-04T01:44:02Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Wire the propagation closure into the import, wrapup, and audit flows
 
 ## Goal
 
-Every wiki write path runs the closure that [the closure task](archive/wiki_propagation-closure.md) defines after its change lands: `wiki_import` after an approved import, `wiki_wrapup` after a corrected claim, and `auto_shaper_wiki` after an audit edits a page. A run is not complete while a dependent page still carries a superseded quote, number, link, or summary.
+Every wiki write path runs the closure that [the closure task](wiki_propagation-closure.md) defines after its change lands: `wiki_import` after an approved import, `wiki_wrapup` after a corrected claim, and `auto_shaper_wiki` after an audit edits a page. A run is not complete while a dependent page still carries a superseded quote, number, link, or summary.
 
 ## Context
 
@@ -26,7 +28,7 @@ The three write paths currently stop at the write. `wiki_import`'s steps open a 
 3. **`auto_shaper_wiki`:** seed and size the closure in `<assess>` from the planned edit set; execute it in `<remediate>` after the fixes, before `<advance_checked_dates>`; gate it in `<verify>` with a second pass over every page visited, not only the edited pages. Add `references/propagation.md` to `<read_canonical_references>`. Qualify the scoped-run carve-out: a scoped run computes the closure graph without reading dependent page bodies and lists each dependent path outside the listed set in *findings left unfixed*; it repairs only the listed pages. Fold the closure-repaired pages into `<append_audit_log_entry>`'s file list and into `<report_changes>`, so the run's record names every page it changed, not only the lint-fix pages.
 4. Bump the `wiki_import`, `wiki_wrapup`, and `knowledge_management` versions at commit time under the repo versioning rules.
 
-**Out of scope:** the closure rule and reference, owned by the closure task; the closure script, owned by [the script task](wiki_propagation-script.md); cross-wiki and cross-repo propagation.
+**Out of scope:** the closure rule and reference, owned by the closure task; the closure script, owned by [the script task](../wiki_propagation-script.md); cross-wiki and cross-repo propagation.
 
 ## Acceptance
 
