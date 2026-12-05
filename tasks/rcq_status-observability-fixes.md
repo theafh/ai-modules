@@ -2,8 +2,8 @@
 description: "Fix request-concurrency-queue status and dialog defects: a stale token-pause value, unbounded session-detail lookups, lost config edits on tab switch, and the status/gui minor bugs."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-04T16:08:41Z
-status: open
+updated: 2026-12-05T20:35:55Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -25,19 +25,19 @@ The status surface reports truthful values and survives a slow runtime: an expir
 
 ## Approach
 
-- **Clamp the pause value.** In `TokenBudget.snapshot`, return `pausedUntil` only while `now < pausedUntil`, else `0`, matching the `breakerRetryAfterMs` pattern in `scheduler.status()`. Add a test that a paused bucket reports a future value and an expired pause reports 0.
-- **Single-flight and time-bound session lookups.** In `createSessionDescriber`, keep one in-flight promise per session ID so overlapping rounds share a lookup, and race each lookup against a timeout that falls back to the bare session ID. Remove the in-flight entry on rejection so a later round retries. Add tests for overlapping rounds sharing one `get`, and for a hung `get` resolving to the bare ID.
+- **Clamp the pause value.** In `TokenBudget.snapshot`, return the epoch `pausedUntil` only while `now < pausedUntil`, else `0`, keeping the field's epoch contract (`rpc.ts` `tokensPausedUntil`) rather than a relative countdown. Add a test that a paused bucket reports a future value and an expired pause reports exactly 0.
+- **Single-flight and time-bound session lookups.** In `createSessionDescriber`, keep one in-flight promise per session ID so overlapping rounds share a lookup, and race each lookup against a timeout that falls back to the bare session ID. Export `DEFAULT_SESSION_LOOKUP_TIMEOUT_MS = 2000` and expose it as a `timeoutMs` option on `SessionDescriberOptions` so a test can shrink it; keep the default below `status.ts`'s `DEFAULT_REFETCH_INTERVAL_MS` (5000 ms) so a round clears before the next `publish()` starts. Clear the in-flight entry whenever that shared promise settles: a resolution caches the detail for the TTL, while a rejection and a timeout both remove the entry so the next round starts a fresh `get`, and a timeout's bare-ID fallback is returned for that round only without being written to the TTL cache. Add tests for overlapping rounds sharing one `get`, for a hung `get` resolving to the bare ID, and for a `get` that times out on one round and succeeds on the next returning the resolved detail rather than the bare-ID fallback.
 - **Preserve the config form across tabs.** Keep both tab panels mounted and hide the inactive one, so `ConfigForm`'s signal state survives a tab switch. Add a test that an edited field survives a switch to the Queue tab and back.
-- **Fix the small defects.** Render values at or above 999,500 as `1m` so `1000k` never appears; guard `limit <= 0` in `transitionRows` and the describer to return an empty window; clear `providerError` in `set` and `save`; add a retry control to the config-load fallback; remove the inert `request-concurrency-provider-add-max` class or add its rule; raise the left-align rule's specificity or move it after `.request-concurrency-input`.
+- **Fix the small defects.** Render values at or above 999,500 as `1m` so `1000k` never appears; guard `limit <= 0` in `transitionRows` and the describer to return an empty window; clear `providerError` in `set` and `save` through one exported `clearedMessages` helper both call; add a retry control to the config-load fallback; remove the inert `request-concurrency-provider-add-max` class from the add-row maximum input so it inherits the right-aligned `.request-concurrency-input`; change `.request-concurrency-provider-add-id` to the compound selector `.request-concurrency-input.request-concurrency-provider-add-id` so its left alignment wins over the later `.request-concurrency-input` rule.
 
 **Out of scope:** Redesigning the dialog layout or the activity feed.
 
 ## Acceptance
 
 - A budget test passes: `snapshot().pausedUntil` is a future epoch while paused and exactly 0 after the pause expires.
-- A sessions test passes: two overlapping describer calls share one `ctx.session.get` per session ID, and a lookup that never settles resolves to the bare session ID instead of leaving the handler pending.
+- A sessions test passes: two overlapping describer calls share one `ctx.session.get` per session ID, a lookup that never settles resolves to the bare session ID instead of leaving the handler pending, a `get` that times out on one round and succeeds on the next returns the resolved detail rather than the bare-ID fallback, and `DEFAULT_SESSION_LOOKUP_TIMEOUT_MS` is 2000, below `DEFAULT_REFETCH_INTERVAL_MS`.
 - A panel test passes: an edited config field survives switching to the Queue tab and back (or, if the harness cannot render, a structural assertion shows both panels stay mounted and the inactive one is hidden).
-- A status test passes: `formatTokens(999_999)` is `1m`, and `transitionRows(snapshot, 0)` returns an empty list.
-- A gui test passes: a refused add message is cleared by a field edit and by a successful save, and the config-load fallback offers a retry.
+- A status test passes: `formatTokens(999_999)` is `1m`, and `transitionRows(snapshot, 0)` returns an empty list. A sessions test passes: `createSessionDescriber(get, { limit: 0 })` resolves a snapshot whose `sessionDetails` is empty and calls `get` zero times.
+- A gui test passes: `clearedMessages({ providerError: "Provider \"acme\" is already configured.", notice: "Saved." })` returns both messages empty, the `ConfigForm` source calls `clearedMessages` in both `set` and `save`, and the `ConfigForm` source renders a `Retry` control in its config-load fallback.
 - A panel-style test passes: every class used by `gui.tsx` has a matching selector, and the provider-ID input's left alignment is not overridden.
 - The package `bun test` and `tsc --noEmit` pass.
