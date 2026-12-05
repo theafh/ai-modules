@@ -86,7 +86,8 @@ export interface RequestSchedulerOptions {
    * Longest an auxiliary request may hold its slot with no response before its
    * admission lease frees it. Kept above the client's own header timeout, so
    * the shipped value never frees a request the client still considers alive.
-   * 0 disables the lease.
+   * The config path rejects a value below 300000 ms; the scheduler keeps the
+   * value it is given so tests can drive a short lease.
    */
   auxiliaryLeaseMs?: number
   /** Stalled-attempt circuit breaker, per provider. */
@@ -291,7 +292,7 @@ export class RequestScheduler {
     return this.deadline
   }
 
-  /** Longest an auxiliary request may hold a slot with no response; 0 disables it. */
+  /** Longest an auxiliary request may hold a slot with no response; the config path rejects a value below the client's header timeout. */
   get auxiliaryLeaseMs(): number {
     return this.auxiliaryLease
   }
@@ -872,9 +873,8 @@ const PROBE_LEASE_MS = 330_000
 /**
  * How long an auxiliary request may hold its slot with no response before the
  * admission lease frees it. Above the client's 300000 ms header timeout, so the
- * shipped value never frees a request the client still considers alive; a
- * shorter configured value trades that guarantee for faster recovery from a
- * dead auxiliary request.
+ * shipped value never frees a request the client still considers alive; the
+ * config path rejects a shorter configured value.
  */
 const AUXILIARY_LEASE_MS = 330_000
 

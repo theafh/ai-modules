@@ -274,6 +274,23 @@ describe("saveConfig", () => {
     }
   })
 
+  test("rejects an auxiliary lease below the client header timeout", () => {
+    const file = tempFile()
+    const store = storeWith()
+    try {
+      const snapshot = validSnapshot()
+      snapshot.scheduler.auxiliaryLeaseMs = 299_999
+      const result = saveConfig(store, snapshot, file.path)
+      expect(result.ok).toBe(false)
+      expect(result.errors.join(" ")).toContain(
+        "auxiliaryLeaseMs must be an integer of at least 300000",
+      )
+      expect(existsSync(file.path)).toBe(false)
+    } finally {
+      file.cleanup()
+    }
+  })
+
   test("writes the file and applies the settings to the running store", () => {
     const file = tempFile()
     const store = storeWith(8)

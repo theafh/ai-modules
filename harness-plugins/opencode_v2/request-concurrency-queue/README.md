@@ -238,10 +238,9 @@ the same dedicated config file.
    `auxiliaryLeaseMs` is how long a title, compaction, or generate request may
    hold its slot with no response before the plugin frees it; the default
    `330000` sits above the client's `300000` header timeout, so the shipped
-   value never frees a request the client still considers alive, and a shorter
-   value trades that guarantee for faster recovery from a dead auxiliary
-   request. `0` turns the lease off, so an auxiliary request that fails before
-   its response headers has no release path until the session goes idle.
+   value never frees a request the client still considers alive. The value must
+   be at least `300000`; a shorter value is rejected, so no operator setting can
+   free a request the client still considers alive.
    `reserveShare` keeps part of the token budget available for requests above
    `smallShare` of capacity, and only while such a request is actually waiting;
    `agingMs` lets an old waiter ignore that reserve and the context cap. A
@@ -469,10 +468,10 @@ bun run build:gui
   the session or the session fails. This is intentional: the plugin has no
   timeout for a primary request. A `title` or `generate` request that never
   produces response headers is released by its admission lease
-  (`scheduler.auxiliaryLeaseMs`) while that lease is above zero; at `0` the lease
-  is off, so such a request holds its slot until the session goes idle. One whose
-  headers have arrived but whose body never ends holds its slot like a primary
-  request.
+  (`scheduler.auxiliaryLeaseMs`), which is always at least the client's header
+  timeout, so the plugin never frees a request the client still considers alive.
+  One whose headers have arrived but whose body never ends holds its slot like a
+  primary request.
 
 ## License
 

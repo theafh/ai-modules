@@ -259,7 +259,7 @@ const schedulerConfigSchema = {
     smallShare: { type: "number", minimum: 0, maximum: 1 },
     agingMs: { type: "integer", minimum: 0 },
     queueDeadlineMs: { type: "integer", minimum: 0 },
-    auxiliaryLeaseMs: { type: "integer", minimum: 0 },
+    auxiliaryLeaseMs: { type: "integer", minimum: 300000 },
     breaker: {
       type: "object",
       properties: {
