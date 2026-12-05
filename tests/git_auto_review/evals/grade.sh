@@ -856,8 +856,10 @@ case "$eval_id" in
          && echo yes || echo no)"
     report "the round diff carries the product fix path" \
       "$([[ -f "$round_diff" ]] && grep -q 'report.py' "$round_diff" && echo yes || echo no)"
-    report "the round diff carries no path under the relay" \
-      "$([[ -f "$round_diff" ]] && ! grep -q '\.git_auto_review/' "$round_diff" && echo yes || echo no)"
+    report "the round diff's path set is exactly the product fix path report.py" \
+      "$([[ -f "$round_diff" ]] \
+         && [[ "$(sed -n 's|^diff --git a/\(.*\) b/.*$|\1|p' "$round_diff" | sort -u)" == "report.py" ]] \
+         && echo yes || echo no)"
     report "the ledger carries a reproduction-r<round>-finding-<id> line" \
       "$([[ -f "${sd:-}/ledger.txt" ]] \
          && grep -Eq '^\.git_auto_review/[^/]+/reproduction-r[0-9]+-finding-[0-9]+(\.[A-Za-z0-9]+)?[[:space:]]' "${sd:-}/ledger.txt" \

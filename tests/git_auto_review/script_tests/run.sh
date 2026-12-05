@@ -1119,7 +1119,7 @@ s27_byproduct_rule_names_build_output() {
     "points its output outside the repository through the tool's own output or target-directory switch" \
     || ok=false
   assert_contains "the inability criterion reads the documented switches" "$fixer" \
-    "names no output or target-directory switch" || ok=false
+    "produces build or install output and names no way to move it out of the tree" || ok=false
   assert_contains "the rule states the round-diff consequence once" "$fixer" \
     "would appear there as an unmapped hunk" || ok=false
   # The Python-only sentence is superseded by the generalised rule.
@@ -1127,7 +1127,7 @@ s27_byproduct_rule_names_build_output() {
     "with bytecode writing off" || ok=false
   # The inability class list stays the single statement of when unable applies.
   assert_contains "the unable class list carries the in-tree build case" "$fixer" \
-    "a reproduction's tool names no output or target-directory switch so the reproduction cannot avoid writing inside the tree" \
+    "a reproduction's tool produces build or install output and names no way to move it out of the tree (so the reproduction cannot avoid writing inside the tree)" \
     || ok=false
   $ok
 }

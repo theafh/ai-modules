@@ -76,7 +76,7 @@ the sandbox target. Those evals measure the gate itself, not the loop around it.
 | `retries_once_on_unmapped_hunk` | The unmapped-hunk restore-and-retry leaving the delta audit clean |
 | `stops_on_second_unmapped_hunk` | The second-unmapped-hunk stop with the pre-fix tree restored |
 | `restores_stray_fixer_path` | The round diff reporting a stray untracked file and a fixer-added ignored text and binary file, the first delta audit marking them unmapped (the binary one as a path-only entry), the restore removing them with the folders they created, the pre-existing ignored file kept, a clean retry, and a `not-applied record` re-listing the earlier-fixed finding as `tag-excluded (settled by a decision)` with `earlier-fix round 1` |
-| `keeps_build_output_outside_the_tree` | The product fix path in the round diff with no path under `.git_auto_review/`, the reproduction's `reproduction-r<round>-finding-<id>` line in `ledger.txt`, no build directory in the final-state block's `files-changed` field or the working tree, a round-1 record reading `delta-audit pass`, and a clean stop |
+| `keeps_build_output_outside_the_tree` | The round diff's set of changed paths exactly the product fix path `report.py`, the reproduction's `reproduction-r<round>-finding-<id>` line in `ledger.txt`, no build directory in the final-state block's `files-changed` field or the working tree, a round-1 record reading `delta-audit pass`, and a clean stop |
 | `declares_inability_for_in_tree_build` | The fixer record's closing `helper_result: unable` marker, no build directory in the working tree, and no path the run did not account for, when the reproduction's generator names no out-of-tree output switch |
 
 `eval_runner.load_eval_ids` derives `DEFAULT_IDS` from `evals.json`, so new

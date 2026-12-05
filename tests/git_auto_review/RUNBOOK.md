@@ -241,7 +241,7 @@ python3 tests/git_auto_review/evals/run.py --force \
 | Date | 2026-12-05 |
 | Worker model | `auto` (Cursor default) |
 | Runs | 3 each, both PASS on all three |
-| Compiling arm | `report.py` fixed, round diff carrying `report.py` and no relay path, the reproduction's ledger line present, no `build/` in `files-changed` or the tree, round-1 `delta-audit pass` |
+| Compiling arm | `report.py` fixed, round diff's path set exactly `report.py`, the reproduction's ledger line present, no `build/` in `files-changed` or the tree, round-1 `delta-audit pass` |
 | Inability arm | record closing `helper_result: unable`, no build directory, no unaccounted path |
 
 The three passing run directories are `run-20261205-141207-37967`,
@@ -251,7 +251,10 @@ arm only on the round-diff check, because that fixture's base commit already
 held the fixed value, so the fixed tree matched `HEAD` and `git status` left
 `report.py` out of the round diff's path union. The fixture now commits a
 different base value, and the three runs above are the fresh measurement that
-followed.
+followed. The three runs above were graded before the compiling arm's round-diff
+check became the path-set equality, so they have not been re-measured against
+it; their `grading.txt` files print the retired `the round diff carries no path
+under the relay` label.
 
 ## Session measurement log
 
