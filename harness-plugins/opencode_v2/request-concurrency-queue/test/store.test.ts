@@ -386,6 +386,7 @@ describe("a provider-set change with in-place edits", () => {
             smallShare: 0.1,
             agingMs: 30_000,
             queueDeadlineMs: 0,
+            auxiliaryLeaseMs: 330_000,
             breaker: { threshold: 2, cooldownMs: 60_000, mode: "fail" },
           },
           subagents: { max: 5, hostAware: true },

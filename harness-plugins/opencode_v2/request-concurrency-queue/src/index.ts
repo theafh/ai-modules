@@ -114,6 +114,13 @@ interface Entry {
   readonly kind: RequestKind
   readonly slot: SchedulerSlot
   released: boolean
+  /**
+   * Frees an auxiliary request's slot if no response ever arrives. Armed when
+   * the slot is acquired and cleared by `http.response` or by the release, so a
+   * request whose headers arrived but whose body is still streaming keeps its
+   * slot until the body settles.
+   */
+  leaseTimer?: ReturnType<typeof setTimeout>
 }
 
 /**
@@ -128,7 +135,13 @@ interface Entry {
  */
 interface Attempt {
   readonly kind: RequestKind
-  /** The primary entry, when this attempt held a slot. */
+  /**
+   * The primary entry, when this attempt held a slot. An auxiliary attempt holds
+   * a slot too, but records no entry here: the `retry` event names no request
+   * identity, so a retry must never release an auxiliary slot and over-admit
+   * past the configured maximum. An auxiliary slot is freed by `http.response`
+   * or its admission lease.
+   */
   readonly entry?: Entry
   /** Monotonic record order, so a retry consumes the newest attempt. */
   readonly seq: number
@@ -238,6 +251,16 @@ export default Plugin.define({
       byRequest.set(request, entry)
 
       const limit = limits.get(providerID)
+      // An auxiliary request holds a slot but the runtime gives it no failure
+      // signal before its response headers. The admission lease is that release
+      // path: a request that dies with neither `http.response` nor `retry` frees
+      // its slot once the client has abandoned it.
+      if (kind !== "primary" && limit) {
+        const lease = limit.scheduler.auxiliaryLeaseMs
+        if (lease > 0) {
+          entry.leaseTimer = setTimeout(() => releaseEntry(entry, "admission-lease"), lease)
+        }
+      }
       log("acquired", {
         sessionID,
         providerID,
@@ -314,6 +337,10 @@ export default Plugin.define({
     const releaseEntry = (entry: Entry, reason: string): void => {
       if (entry.released) return
       entry.released = true
+      if (entry.leaseTimer) {
+        clearTimeout(entry.leaseTimer)
+        entry.leaseTimer = undefined
+      }
       entry.slot.release()
 
       const entries = bySession.get(entry.sessionID)
@@ -473,14 +500,15 @@ export default Plugin.define({
       const cost = estimate?.cost ?? { newTokens: 0, contextTokens: 0 }
 
       if (event.kind !== "primary") {
-        // Auxiliary requests (title, compaction, generate) take no slot: the
-        // runtime gives no per-request failure signal for one that dies before
-        // its response headers, so a held slot would have no release path. They
-        // are still charged to the provider's new-token budget, because a
-        // compaction resends the whole transcript and is the largest burst the
-        // provider meters.
-        await limit.scheduler.acquireBudget(event.sessionID, cost, event.request.signal)
+        // Auxiliary requests (title, compaction, generate) hold a concurrency
+        // slot like a primary request, so the provider never sees more than the
+        // configured maximum, and they are admitted ahead of a waiting primary.
+        // They are exempt from the context cap: a compaction resends the whole
+        // transcript as one large burst, and the scheduler applies that
+        // exemption by lane.
+        const slot = await limit.scheduler.acquire(event.sessionID, cost, event.request.signal, "auxiliary")
         estimate?.commit()
+        addEntry(event.sessionID, event.model.providerID, event.kind, slot, event.request)
         recordAttempt(event.sessionID, event.model.providerID, { kind: event.kind }, event.request)
         return
       }
@@ -553,58 +581,70 @@ export default Plugin.define({
         limit?.scheduler.recordStall()
       }
 
-      // An auxiliary response must not fall through to the session's primary
-      // entry while that primary body is still streaming. A 2xx completion
-      // spends the auxiliary's own record once its body has actually finished,
-      // mirroring the primary `finish` path, because a retry follows a 2xx
-      // whose body fails mid-stream. An error status, a failed body, or a
+      // An auxiliary response owns the entry keyed by its request and must not
+      // fall through to the session's primary entry while that primary body is
+      // still streaming. The slot is released on every terminal body event —
+      // response end, error, or cancel — and on a response that arrives with no
+      // body, mirroring the primary `finish` path. A 2xx completion is recovery
+      // evidence and spends the auxiliary's own record, because a retry follows
+      // a 2xx whose body fails mid-stream. An error status, a failed body, or a
       // cancelled body keeps the record: the retry that follows the failed
       // auxiliary request must consume its own record, not the primary's.
       if (event.kind !== "primary") {
-        if (response.status >= 200 && response.status < 300) {
-          const recorded = auxAttemptByRequest.get(event.request)
-          if (recorded) {
-            const auxBody = response.body
-            if (!auxBody) {
-              dropAttempt(event.sessionID, event.model.providerID, recorded)
-            } else {
-              const auxReader = auxBody.getReader()
-              let auxFinished = false
-              const finishAux = (reason: string) => {
-                if (auxFinished) return
-                auxFinished = true
-                if (reason === "response-end") {
-                  dropAttempt(event.sessionID, event.model.providerID, recorded)
-                }
-              }
-              const auxStream = new ReadableStream<Uint8Array>({
-                async pull(controller) {
-                  try {
-                    const result = await auxReader.read()
-                    if (result.done) {
-                      finishAux("response-end")
-                      controller.close()
-                      return
-                    }
-                    controller.enqueue(result.value)
-                  } catch (error) {
-                    finishAux("response-error")
-                    controller.error(error)
-                  }
-                },
-                async cancel(reason) {
-                  finishAux("response-cancel")
-                  await auxReader.cancel(reason)
-                },
-              })
-              event.response = new Response(auxStream, {
-                status: response.status,
-                statusText: response.statusText,
-                headers: response.headers,
-              })
-            }
-          }
+        const entry = byRequest.get(event.request)
+        // The response headers have arrived, so the admission lease has done its
+        // job: from here the body's own terminal event is the release path.
+        if (entry?.leaseTimer) {
+          clearTimeout(entry.leaseTimer)
+          entry.leaseTimer = undefined
         }
+        const recorded = auxAttemptByRequest.get(event.request)
+        const served = response.status >= 200 && response.status < 300
+        const body = response.body
+        if (!body) {
+          if (served && recorded) {
+            dropAttempt(event.sessionID, event.model.providerID, recorded)
+          }
+          if (entry) releaseEntry(entry, "response-without-body")
+          return
+        }
+        const auxReader = body.getReader()
+        let auxFinished = false
+        const finishAux = (reason: string) => {
+          if (auxFinished) return
+          auxFinished = true
+          if (served && reason === "response-end" && entry) {
+            if (recorded) dropAttempt(event.sessionID, event.model.providerID, recorded)
+            recordSuccess(limit)
+            limit?.scheduler.recordSuccess()
+          }
+          if (entry) releaseEntry(entry, reason)
+        }
+        const auxStream = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              const result = await auxReader.read()
+              if (result.done) {
+                finishAux("response-end")
+                controller.close()
+                return
+              }
+              controller.enqueue(result.value)
+            } catch (error) {
+              finishAux("response-error")
+              controller.error(error)
+            }
+          },
+          async cancel(reason) {
+            finishAux("response-cancel")
+            await auxReader.cancel(reason)
+          },
+        })
+        event.response = new Response(auxStream, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
         return
       }
       const entry = byRequest.get(event.request) ?? soleEntry(bySession.get(event.sessionID))
@@ -661,9 +701,10 @@ export default Plugin.define({
     await ctx.session.hook("retry", async (event) => {
       // The retry event names only the session and provider. The newest
       // recorded attempt says whether it was a primary request (whose slot
-      // must be released) or an auxiliary one (which holds no slot), so a
-      // background compaction retry can never free a primary request that is
-      // still streaming. A primary shadowed by a newer auxiliary record stays
+      // must be released) or an auxiliary one (which holds a slot but is never
+      // released here), so a background compaction retry can never free a
+      // primary request that is still streaming, nor over-admit past the
+      // configured maximum. A primary shadowed by a newer auxiliary record stays
       // recorded for the retry that later finds it newest, or for idle.
       const attempt = takeAttempt(event.sessionID, event.model.providerID)
       const entry = attempt?.kind === "primary" ? attempt.entry : undefined
@@ -847,6 +888,7 @@ export function configSnapshot(
         smallShare: liveScheduler.smallShare,
         agingMs: liveScheduler.agingMs,
         queueDeadlineMs: liveScheduler.queueDeadlineMs,
+        auxiliaryLeaseMs: liveScheduler.auxiliaryLeaseMs,
         breaker: liveScheduler.breakerConfig,
       }
     : {
@@ -856,6 +898,7 @@ export function configSnapshot(
         smallShare: 0.1,
         agingMs: 30_000,
         queueDeadlineMs: 0,
+        auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 3, cooldownMs: 60_000, mode: "fail" as const },
       }
 
@@ -945,7 +988,7 @@ export function saveConfig(
       errors.push(`scheduler.${key} must be between 0 and 1`)
     }
   }
-  for (const key of ["agingMs", "queueDeadlineMs"] as const) {
+  for (const key of ["agingMs", "queueDeadlineMs", "auxiliaryLeaseMs"] as const) {
     if (!Number.isInteger(scheduler[key]) || scheduler[key] < 0) {
       errors.push(`scheduler.${key} must be a non-negative integer`)
     }
@@ -1011,6 +1054,7 @@ export function saveConfig(
       smallShare: scheduler.smallShare,
       agingMs: scheduler.agingMs,
       queueDeadlineMs: scheduler.queueDeadlineMs,
+      auxiliaryLeaseMs: scheduler.auxiliaryLeaseMs,
       breaker: scheduler.breaker,
     },
     adaptive: input.adaptive,
@@ -1060,6 +1104,7 @@ export function saveConfig(
         smallShare: scheduler.smallShare,
         agingMs: scheduler.agingMs,
         queueDeadlineMs: scheduler.queueDeadlineMs,
+        auxiliaryLeaseMs: scheduler.auxiliaryLeaseMs,
         breaker: scheduler.breaker,
       },
       subagents:
@@ -1205,6 +1250,12 @@ export function resolveScheduler(
   if (aging !== undefined && (!Number.isInteger(aging) || aging < 0)) {
     throw new Error(`scheduler.agingMs must be a non-negative integer, got ${String(aging)}`)
   }
+  const auxiliaryLease = configured.auxiliaryLeaseMs
+  if (auxiliaryLease !== undefined && (!Number.isInteger(auxiliaryLease) || auxiliaryLease < 0)) {
+    throw new Error(
+      `scheduler.auxiliaryLeaseMs must be a non-negative integer, got ${String(auxiliaryLease)}`,
+    )
+  }
   const breaker = configured.breaker
   if (breaker) {
     if (breaker.threshold !== undefined && (!Number.isInteger(breaker.threshold) || breaker.threshold < 1)) {
@@ -1224,6 +1275,7 @@ export function resolveScheduler(
     smallShare: configured.smallShare,
     agingMs: configured.agingMs,
     queueDeadlineMs: deadline,
+    auxiliaryLeaseMs: auxiliaryLease,
     breaker,
   }
 }

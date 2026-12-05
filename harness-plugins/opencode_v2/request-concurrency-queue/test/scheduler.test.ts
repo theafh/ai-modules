@@ -412,7 +412,7 @@ describe("half-open probe recovery", () => {
 })
 
 describe("half-open probe assignment", () => {
-  test("a budget-only waiter is admitted and the slot waiter takes the probe", async () => {
+  test("an auxiliary waiter is admitted ahead of a queued primary and takes the probe", async () => {
     const now = { value: 0 }
     const scheduler = new RequestScheduler({
       maxSlots: 2,
@@ -421,36 +421,33 @@ describe("half-open probe assignment", () => {
     })
     scheduler.recordStall()
 
-    // The auxiliary request waits out the cooldown without taking a slot.
-    const auxiliary = scheduler.acquireBudget("aux", { newTokens: 0, contextTokens: 0 })
+    // Both lanes wait out the cooldown. Neither holds a slot while the circuit
+    // is open.
+    const auxiliary = scheduler.acquire("aux", { newTokens: 0, contextTokens: 0 }, undefined, "auxiliary")
+    const primary = scheduler.acquire("primary", { newTokens: 0, contextTokens: 0 })
     expect(await settled(auxiliary)).toBe(false)
-    expect(scheduler.queuedCount).toBe(1)
+    expect(await settled(primary)).toBe(false)
+    expect(scheduler.queuedCount).toBe(2)
 
-    // The cooldown ends and the budget-only waiter is admitted; it takes no
-    // slot and, with no probe in flight, must not become the probe.
+    // The cooldown ends. The auxiliary waiter is scanned first, holds a slot,
+    // and becomes the probe; the primary stays queued behind it.
     now.value = 1_000
     scheduler.reconfigure({})
     const auxiliarySlot = await auxiliary
-    expect(scheduler.activeCount).toBe(0)
-    expect(scheduler.queuedCount).toBe(0)
-
-    // The first slot-holding request therefore becomes the probe and is
-    // admitted. A second one queues behind it, which only happens when the
-    // slot waiter, not the auxiliary request, holds the probe.
-    const probe = await scheduler.acquire("probe", { newTokens: 0, contextTokens: 0 })
     expect(scheduler.activeCount).toBe(1)
-    const other = scheduler.acquire("other", { newTokens: 0, contextTokens: 0 })
-    expect(await settled(other)).toBe(false)
+    expect(await settled(primary)).toBe(false)
     expect(scheduler.queuedCount).toBe(1)
 
-    probe.release()
-    const otherSlot = await other
-    otherSlot.release()
+    // The auxiliary probe's release frees the circuit and the primary is
+    // admitted as an ordinary request.
     auxiliarySlot.release()
+    const primarySlot = await primary
+    expect(scheduler.activeCount).toBe(1)
+    primarySlot.release()
     scheduler.cancelAll()
   })
 
-  test("a budget-only waiter queues behind a slot probe in flight", async () => {
+  test("an auxiliary waiter queues behind a probe in flight and is admitted before a queued primary", async () => {
     const now = { value: 0 }
     const scheduler = new RequestScheduler({
       maxSlots: 2,
@@ -460,15 +457,32 @@ describe("half-open probe assignment", () => {
     scheduler.recordStall()
     now.value = 1_000
 
+    // The primary takes the probe, so both later waiters queue behind it.
     const probe = await scheduler.acquire("probe", { newTokens: 0, contextTokens: 0 })
-    const auxiliary = scheduler.acquireBudget("aux", { newTokens: 0, contextTokens: 0 })
+    const order: string[] = []
+    const auxiliary = scheduler
+      .acquire("aux", { newTokens: 0, contextTokens: 0 }, undefined, "auxiliary")
+      .then((slot) => {
+        order.push("auxiliary")
+        return slot
+      })
+    const primary = scheduler.acquire("primary", { newTokens: 0, contextTokens: 0 }).then((slot) => {
+      order.push("primary")
+      return slot
+    })
     expect(await settled(auxiliary)).toBe(false)
-    expect(scheduler.queuedCount).toBe(1)
+    expect(await settled(primary)).toBe(false)
+    expect(scheduler.queuedCount).toBe(2)
 
+    // The probe ends and its success closes the circuit; both waiters are then
+    // admitted, the auxiliary first even though the primary joined first.
     probe.release()
     const auxiliarySlot = await auxiliary
-    expect(auxiliarySlot).toBeDefined()
+    scheduler.recordSuccess()
+    const primarySlot = await primary
+    expect(order).toEqual(["auxiliary", "primary"])
     auxiliarySlot.release()
+    primarySlot.release()
     scheduler.cancelAll()
   })
 })
@@ -782,6 +796,150 @@ describe("RequestScheduler queue gate recording", () => {
     small.release()
     big.release()
     ;(await bigTwo).release()
+    scheduler.cancelAll()
+  })
+})
+
+describe("RequestScheduler auxiliary lane", () => {
+  const cost = { newTokens: 0, contextTokens: 0 }
+
+  test("admits a waiting auxiliary request ahead of a waiting primary", async () => {
+    const scheduler = new RequestScheduler({ maxSlots: 2 })
+    const first = await scheduler.acquire("first", cost)
+    const second = await scheduler.acquire("second", cost)
+
+    const order: string[] = []
+    const primary = scheduler.acquire("primary", cost).then((slot) => {
+      order.push("primary")
+      return slot
+    })
+    const auxiliary = scheduler
+      .acquire("auxiliary", cost, undefined, "auxiliary")
+      .then((slot) => {
+        order.push("auxiliary")
+        return slot
+      })
+    await Promise.resolve()
+    expect(order).toEqual([])
+    expect(scheduler.queuedCount).toBe(2)
+
+    // One slot frees and the auxiliary waiter takes it, even though the primary
+    // joined the queue first.
+    first.release()
+    const auxiliarySlot = await auxiliary
+    expect(order).toEqual(["auxiliary"])
+    expect(scheduler.activeCount).toBe(2)
+
+    // The primary follows only when another slot frees.
+    second.release()
+    const primarySlot = await primary
+    expect(order).toEqual(["auxiliary", "primary"])
+    auxiliarySlot.release()
+    primarySlot.release()
+    scheduler.cancelAll()
+  })
+
+  test("the total in flight never exceeds the maximum while the lanes interleave", async () => {
+    const scheduler = new RequestScheduler({ maxSlots: 2 })
+    const first = await scheduler.acquire("p0", cost)
+    const second = await scheduler.acquire("p1", cost)
+
+    // A burst arrives while every slot is held: two auxiliary and two primary.
+    const auxiliaryZero = scheduler.acquire("aux0", cost, undefined, "auxiliary")
+    const primaryTwo = scheduler.acquire("p2", cost)
+    const auxiliaryOne = scheduler.acquire("aux1", cost, undefined, "auxiliary")
+    const primaryThree = scheduler.acquire("p3", cost)
+    expect(scheduler.activeCount).toBe(2)
+    expect(scheduler.queuedCount).toBe(4)
+
+    first.release()
+    const auxZeroSlot = await auxiliaryZero
+    expect(scheduler.activeCount).toBe(2)
+
+    second.release()
+    const auxOneSlot = await auxiliaryOne
+    expect(scheduler.activeCount).toBe(2)
+
+    auxZeroSlot.release()
+    const primaryTwoSlot = await primaryTwo
+    expect(scheduler.activeCount).toBe(2)
+
+    auxOneSlot.release()
+    const primaryThreeSlot = await primaryThree
+    expect(scheduler.activeCount).toBe(2)
+    expect(scheduler.queuedCount).toBe(0)
+
+    primaryTwoSlot.release()
+    primaryThreeSlot.release()
+    expect(scheduler.activeCount).toBe(0)
+    scheduler.cancelAll()
+  })
+
+  test("no permanent reservation: primary admissions reach the maximum after an auxiliary completes", async () => {
+    const scheduler = new RequestScheduler({ maxSlots: 2 })
+    const auxiliary = await scheduler.acquire("aux", cost, undefined, "auxiliary")
+    const first = await scheduler.acquire("first", cost)
+    expect(scheduler.activeCount).toBe(2)
+
+    let secondAdmitted = false
+    const second = scheduler.acquire("second", cost).then((slot) => {
+      secondAdmitted = true
+      return slot
+    })
+    await Promise.resolve()
+    expect(secondAdmitted).toBe(false)
+
+    // The auxiliary request finishing frees its slot for a primary, so the
+    // configured maximum is reachable by primaries alone.
+    auxiliary.release()
+    const secondSlot = await second
+    expect(secondAdmitted).toBe(true)
+    expect(scheduler.activeCount).toBe(2)
+
+    first.release()
+    secondSlot.release()
+    scheduler.cancelAll()
+  })
+
+  test("an auxiliary request is exempt from the context cap and leaves contextInFlight unchanged", async () => {
+    const scheduler = new RequestScheduler({ maxSlots: 3, contextCapacity: 100 })
+    const primary = await scheduler.acquire("primary", { newTokens: 0, contextTokens: 100 })
+    expect(scheduler.status().contextInFlight).toBe(100)
+
+    // The context cap is full, so the second primary waits even though a slot
+    // is free.
+    let secondAdmitted = false
+    const second = scheduler.acquire("second", { newTokens: 0, contextTokens: 100 }).then((slot) => {
+      secondAdmitted = true
+      return slot
+    })
+    await Promise.resolve()
+    expect(secondAdmitted).toBe(false)
+
+    // The auxiliary request takes the free slot without taking context room.
+    const auxiliary = await scheduler.acquire(
+      "aux",
+      { newTokens: 0, contextTokens: 100 },
+      undefined,
+      "auxiliary",
+    )
+    expect(scheduler.activeCount).toBe(2)
+    expect(scheduler.status().contextInFlight).toBe(100)
+    expect(secondAdmitted).toBe(false)
+    expect(scheduler.queuedCount).toBe(1)
+
+    auxiliary.release()
+    primary.release()
+    const secondSlot = await second
+    expect(secondAdmitted).toBe(true)
+    secondSlot.release()
+    scheduler.cancelAll()
+  })
+
+  test("the shipped auxiliary lease default exceeds the client header timeout", () => {
+    const scheduler = new RequestScheduler({ maxSlots: 1 })
+    expect(scheduler.auxiliaryLeaseMs).toBe(330_000)
+    expect(scheduler.auxiliaryLeaseMs).toBeGreaterThan(300_000)
     scheduler.cancelAll()
   })
 })

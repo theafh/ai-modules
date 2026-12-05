@@ -15,22 +15,24 @@ request.
   location (project), not once per location.
 - Primary model requests (the agent loop) to a configured provider acquire a
   slot before they are sent. Auxiliary model requests (title, compaction, and
-  generate) acquire no slot and are outside the provider cap: the runtime gives
-  no per-request failure signal for them, so a slot held by an auxiliary request
-  that failed before its response headers would have no release path. They are
-  still charged to the provider's new-token budget, because a compaction sends
-  the transcript as a fresh prompt and is the largest burst a provider meters.
-- The slot is released when the response body finishes, when the attempt fails
-  and is retried, when the session goes idle, or when the session is deleted or
-  interrupted.
+  generate) also acquire a slot, so the provider never sees more than the
+  configured maximum, and a waiting auxiliary request is admitted ahead of a
+  waiting primary. An auxiliary request is exempt from the context-in-flight
+  cap, because a compaction sends the transcript as a fresh prompt and is the
+  largest burst a provider meters; it is charged to the provider's new-token
+  budget.
+- The slot is released when its response body finishes, when a primary attempt
+  fails and is retried, when an auxiliary request's admission lease expires,
+  when the session goes idle, or when the session is deleted or interrupted.
 - A retry releases the newest attempt recorded for that session and provider. A
   primary entry survives an auxiliary attempt's record, so an auxiliary retry
   releases nothing and a shadowed primary is released by the session going idle,
   not by that auxiliary retry.
-- When no slot is free, the request waits in a queue. The scheduler admits the
-  first waiting request that fits the concurrency, token-budget, and
-  context-in-flight gates, so a smaller request can start ahead of an older one
-  that does not yet fit.
+- When no slot is free, the request waits in a queue. The scheduler considers
+  waiting auxiliary requests before waiting primary requests, and each tier
+  keeps its own fit order, so a smaller request can start ahead of an older one
+  in the same tier that does not yet fit. The context-in-flight gate holds the
+  primary lane only.
 - The queue itself has no timeout. A request waits until it is admitted or the
   request is aborted. `scheduler.queueDeadlineMs` is an optional aid, off by
   default: when the client's own header timeout counts time spent waiting in
@@ -212,6 +214,7 @@ the same dedicated config file.
        "contextCapacity": 0,
        "contextCeiling": 0,
        "queueDeadlineMs": 240000,
+       "auxiliaryLeaseMs": 330000,
        "breaker": { "threshold": 3, "cooldownMs": 60000, "mode": "wait" }
      },
      "subagents": {
@@ -232,6 +235,12 @@ the same dedicated config file.
    the breaker opens; `0` keeps the cap fixed.
    `queueDeadlineMs` bounds how long a request may wait for admission, and
    `breaker` decides how a provider that stops answering is handled.
+   `auxiliaryLeaseMs` is how long a title, compaction, or generate request may
+   hold its slot with no response before the plugin frees it; the default
+   `330000` sits above the client's `300000` header timeout, so the shipped
+   value never frees a request the client still considers alive, and a shorter
+   value trades that guarantee for faster recovery from a dead auxiliary
+   request.
    `reserveShare` keeps part of the token budget available for requests above
    `smallShare` of capacity, and only while such a request is actually waiting;
    `agingMs` lets an old waiter ignore that reserve and the context cap. A
@@ -336,8 +345,8 @@ demand (`(active + queued) / max`). Providers with no configured limit do not
 appear.
 Each provider also carries `blocked`, the number of waiting requests held by each
 gate (`slots`, `context`, `budget`, `breaker`, `draining`), so a queue that does
-not drain says which dimension is short. `queued` includes auxiliary requests
-waiting for the token budget, while `active` counts only slot-holding requests.
+not drain says which dimension is short. Auxiliary requests hold a slot and are
+counted in `active` while they stream.
 The snapshot also carries the most recent 100 transitions, oldest first, each
 with a timestamp, provider ID, kind (`acquired`, `queued`, `released`,
 `dequeued`), session ID, the active and queued counts immediately after that
@@ -457,7 +466,10 @@ bun run build:gui
 - The queue is in memory. A server restart clears it.
 - A primary request that never completes holds its slot until the user aborts
   the session or the session fails. This is intentional: the plugin has no
-  timeout.
+  timeout for a primary request. A `title` or `generate` request that never
+  produces response headers is released by its admission lease
+  (`scheduler.auxiliaryLeaseMs`), while one whose headers have arrived but whose
+  body never ends holds its slot like a primary request.
 
 ## License
 

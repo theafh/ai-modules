@@ -55,6 +55,8 @@ export interface SchedulerConfig {
   agingMs?: number
   /** Longest a request may wait for admission before it is rejected. */
   queueDeadlineMs?: number
+  /** Longest an auxiliary request may hold a slot with no response. */
+  auxiliaryLeaseMs?: number
   /** Stalled-attempt circuit breaker. */
   breaker?: {
     threshold?: number
@@ -127,6 +129,7 @@ export function createStore(
         smallShare: schedulerConfig?.smallShare,
         agingMs: schedulerConfig?.agingMs,
         queueDeadlineMs: schedulerConfig?.queueDeadlineMs,
+        auxiliaryLeaseMs: schedulerConfig?.auxiliaryLeaseMs,
         breaker: schedulerConfig?.breaker,
       },
       (changes) => {
@@ -217,6 +220,7 @@ export function applyConfig(store: Store, config: LiveConfig): { restartRequired
       smallShare: config.scheduler?.smallShare,
       agingMs: config.scheduler?.agingMs,
       queueDeadlineMs: config.scheduler?.queueDeadlineMs,
+      auxiliaryLeaseMs: config.scheduler?.auxiliaryLeaseMs,
       breaker: config.scheduler?.breaker,
     })
     // The ceiling is recorded here and written once every reconfigure returned:

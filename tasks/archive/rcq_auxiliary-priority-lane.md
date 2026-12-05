@@ -2,9 +2,11 @@
 description: "Gate title/compaction/generate on the provider slots and admit them ahead of queued primaries, capping total concurrency without a permanent reserved lane."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T14:10:19Z
-updated: 2026-12-04T21:49:16Z
-status: ready
+updated: 2026-12-05T02:00:42Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Two-tier priority admission for auxiliary model requests
@@ -19,7 +21,7 @@ The plugin is `harness-plugins/opencode_v2/request-concurrency-queue/`. Its `htt
 
 The runtime classifies every session model request as one of exactly four kinds, declared as `SessionRequestKind` in `@opencode/plugin` `dist/promise/session.d.ts`: `primary`, `compaction`, `title`, `generate`. Tool calls ride the `primary` request, so they are already gated; the three auxiliary kinds are the ones that bypass the slot cap today.
 
-The bypass was a deliberate safety decision, not an oversight. [The release-gap probe](archive/rcq_retry-slot-release.md) established on 2026-11-05 that a connection reset before response headers on a `title` request fired neither `http.response` nor `retry`, so a held slot had no release path and stalled the primary behind it at `maxConcurrency: 1`; gating only `primary` removed the stall. [The retry-attempt-identity work](archive/rcq_retry-attempt-identity.md) then established that the `retry` event carries no request kind, so a release must be attributed through the recorded attempt rather than the event.
+The bypass was a deliberate safety decision, not an oversight. [The release-gap probe](rcq_retry-slot-release.md) established on 2026-11-05 that a connection reset before response headers on a `title` request fired neither `http.response` nor `retry`, so a held slot had no release path and stalled the primary behind it at `maxConcurrency: 1`; gating only `primary` removed the stall. [The retry-attempt-identity work](rcq_retry-attempt-identity.md) then established that the `retry` event carries no request kind, so a release must be attributed through the recorded attempt rather than the event.
 
 The live symptom this task fixes: with the provider plan at four concurrent requests and the plugin's provider maximum set to four, auxiliary requests that fire while four primaries are in flight put five or more requests on the wire, and the provider rejects the extras. The deployed provider maximum is configured in `~/.config/opencode/request-concurrency-queue.json`, not in this repository.
 

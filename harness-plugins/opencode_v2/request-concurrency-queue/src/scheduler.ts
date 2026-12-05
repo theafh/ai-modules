@@ -13,6 +13,12 @@ export interface SchedulerSlot {
   release(): void
 }
 
+/**
+ * The admission tier a request belongs to. `primary` is the agent loop;
+ * `auxiliary` is a title, compaction, or generate request.
+ */
+export type RequestLane = "primary" | "auxiliary"
+
 export interface SchedulerTransition {
   readonly kind: TransitionKind
   readonly sessionID: string
@@ -76,6 +82,13 @@ export interface RequestSchedulerOptions {
    * while it is still queued. 0 disables the deadline.
    */
   queueDeadlineMs?: number
+  /**
+   * Longest an auxiliary request may hold its slot with no response before its
+   * admission lease frees it. Kept above the client's own header timeout, so
+   * the shipped value never frees a request the client still considers alive.
+   * 0 disables the lease.
+   */
+  auxiliaryLeaseMs?: number
   /** Stalled-attempt circuit breaker, per provider. */
   breaker?: BreakerOptions
   now?: () => number
@@ -97,11 +110,12 @@ interface Waiter {
   readonly cost: RequestCost
   readonly enqueuedAt: number
   /**
-   * True for an auxiliary request: it waits for the provider's token budget but
-   * takes no concurrency slot and no context room, because the runtime offers no
-   * release path for one that dies before its response headers.
+   * The admission tier this request belongs to. An auxiliary request (title,
+   * compaction, generate) holds a concurrency slot like a primary one and is
+   * admitted ahead of a waiting primary, but it is exempt from the context cap
+   * because a compaction resends the whole transcript as one large burst.
    */
-  readonly budgetOnly?: boolean
+  readonly lane: RequestLane
   /** True when this admission is the single half-open test request. */
   isProbe?: boolean
   /** Identifies which probe this is, so a stale release cannot clear a newer one. */
@@ -138,6 +152,7 @@ export class RequestScheduler {
   private small: number
   private aging: number
   private deadline: number
+  private auxiliaryLease: number
   private breakerThreshold: number
   private breakerCooldownMs: number
   private breakerMode: BreakerMode
@@ -169,6 +184,7 @@ export class RequestScheduler {
     this.small = options.smallShare ?? 0.1
     this.aging = options.agingMs ?? 30_000
     this.deadline = Math.max(0, options.queueDeadlineMs ?? 0)
+    this.auxiliaryLease = Math.max(0, options.auxiliaryLeaseMs ?? AUXILIARY_LEASE_MS)
     this.breakerThreshold = Math.max(1, options.breaker?.threshold ?? 3)
     this.breakerCooldownMs = Math.max(0, options.breaker?.cooldownMs ?? 60_000)
     this.breakerMode = options.breaker?.mode ?? "fail"
@@ -275,6 +291,11 @@ export class RequestScheduler {
     return this.deadline
   }
 
+  /** Longest an auxiliary request may hold a slot with no response; 0 disables it. */
+  get auxiliaryLeaseMs(): number {
+    return this.auxiliaryLease
+  }
+
   /** The stalled-attempt circuit breaker's configured settings. */
   get breakerConfig(): { threshold: number; cooldownMs: number; mode: BreakerMode } {
     return {
@@ -298,6 +319,7 @@ export class RequestScheduler {
     smallShare?: number
     agingMs?: number
     queueDeadlineMs?: number
+    auxiliaryLeaseMs?: number
     breaker?: BreakerOptions
   }): void {
     if (options.maxSlots !== undefined) {
@@ -314,6 +336,9 @@ export class RequestScheduler {
     if (options.smallShare !== undefined) this.small = options.smallShare
     if (options.agingMs !== undefined) this.aging = Math.max(0, options.agingMs)
     if (options.queueDeadlineMs !== undefined) this.deadline = Math.max(0, options.queueDeadlineMs)
+    if (options.auxiliaryLeaseMs !== undefined) {
+      this.auxiliaryLease = Math.max(0, options.auxiliaryLeaseMs)
+    }
     if (options.breaker) {
       if (options.breaker.threshold !== undefined) this.breakerThreshold = Math.max(1, options.breaker.threshold)
       if (options.breaker.cooldownMs !== undefined) this.breakerCooldownMs = Math.max(0, options.breaker.cooldownMs)
@@ -357,8 +382,8 @@ export class RequestScheduler {
   private gateFor(waiter: Waiter, now: number): QueueGate | undefined {
     if (this.draining) return "draining"
     if (!this.breakerAllows(now)) return "breaker"
-    if (!waiter.budgetOnly && this.active >= this.maxSlots) return "slots"
-    if (!waiter.budgetOnly && !this.fitsContext(waiter, now)) return "context"
+    if (this.active >= this.maxSlots) return "slots"
+    if (waiter.lane === "primary" && !this.fitsContext(waiter, now)) return "context"
     if (this.budget && (this.budget.waitFor(waiter.cost.newTokens) > 0 || this.holdsReserve(waiter, now))) {
       return "budget"
     }
@@ -369,39 +394,24 @@ export class RequestScheduler {
     sessionID: string,
     cost: RequestCost = { newTokens: 0, contextTokens: 0 },
     signal?: AbortSignal,
+    lane: RequestLane = "primary",
   ): Promise<SchedulerSlot> {
-    return this.enqueue(sessionID, cost, signal, false)
-  }
-
-  /**
-   * Waits for the provider's new-token budget without taking a concurrency slot
-   * or context room, for an auxiliary request such as compaction. The spend is
-   * not refunded: a request that never reaches the provider only under-uses the
-   * budget, which is the safe side.
-   */
-  acquireBudget(
-    sessionID: string,
-    cost: RequestCost = { newTokens: 0, contextTokens: 0 },
-    signal?: AbortSignal,
-  ): Promise<SchedulerSlot> {
-    return this.enqueue(sessionID, cost, signal, true)
+    return this.enqueue(sessionID, cost, signal, lane)
   }
 
   private enqueue(
     sessionID: string,
     cost: RequestCost,
     signal: AbortSignal | undefined,
-    budgetOnly: boolean,
+    lane: RequestLane,
   ): Promise<SchedulerSlot> {
     if (signal?.aborted) return Promise.reject(cancelledError())
 
     const now = this.now()
     const state = this.breakerState(now)
     // While open, `fail` rejects at once so a dead provider cannot grow the
-    // queue. Half-open does not reject: a slot-holding request queues behind
-    // the single probe and is admitted when the probe settles or its lease runs
-    // out, while a budget-only request is admitted at once when no probe is in
-    // flight and queues behind one when a probe is running.
+    // queue. Half-open does not reject: a request queues behind the single probe
+    // and is admitted when the probe settles or its lease runs out.
     if (this.breakerMode === "fail" && state === "open") {
       return Promise.reject(circuitOpenError(this.openUntil - now))
     }
@@ -414,7 +424,7 @@ export class RequestScheduler {
           contextTokens: Math.max(0, Math.floor(cost.contextTokens)),
         },
         enqueuedAt: now,
-        budgetOnly,
+        lane,
         resolve,
         reject,
         signal,
@@ -570,10 +580,10 @@ export class RequestScheduler {
   private applyAdmission(waiter: Waiter, now = this.now()): SchedulerTransition {
     if (waiter.signal && waiter.onAbort) waiter.signal.removeEventListener("abort", waiter.onAbort)
     this.clearDeadline(waiter)
-    // Only a slot-holding request can be the probe: it has a release path, so a
-    // probe that never reports back still frees the circuit. A budget-only
-    // request admitted at half-open leaves the probe to the first slot waiter.
-    if (!waiter.budgetOnly && this.openUntil > 0 && now >= this.openUntil) {
+    // Both lanes hold a slot, so either can be the probe: a probe that never
+    // reports back still frees the circuit through its release or its admission
+    // lease.
+    if (this.openUntil > 0 && now >= this.openUntil) {
       this.probeSeq += 1
       this.probeInFlight = true
       this.probeStartedAt = now
@@ -581,12 +591,13 @@ export class RequestScheduler {
       waiter.probeSeq = this.probeSeq
     }
     this.budget?.spend(waiter.cost.newTokens)
-    if (!waiter.budgetOnly) {
-      this.active += 1
-      this.contextInFlight += waiter.cost.contextTokens
-      this.activeSessions.set(waiter.sessionID, (this.activeSessions.get(waiter.sessionID) ?? 0) + 1)
-    }
-    waiter.resolve(waiter.budgetOnly ? { release() {} } : this.createSlot(waiter))
+    this.active += 1
+    // An auxiliary request takes a slot but not context room: a compaction
+    // resends the whole transcript as one large burst that the context cap would
+    // otherwise hold back forever.
+    if (waiter.lane === "primary") this.contextInFlight += waiter.cost.contextTokens
+    this.activeSessions.set(waiter.sessionID, (this.activeSessions.get(waiter.sessionID) ?? 0) + 1)
+    waiter.resolve(this.createSlot(waiter))
     return this.transition("acquired", waiter.sessionID)
   }
 
@@ -597,7 +608,9 @@ export class RequestScheduler {
         if (released) return
         released = true
         this.active -= 1
-        this.contextInFlight = Math.max(0, this.contextInFlight - waiter.cost.contextTokens)
+        if (waiter.lane === "primary") {
+          this.contextInFlight = Math.max(0, this.contextInFlight - waiter.cost.contextTokens)
+        }
         const held = this.activeSessions.get(waiter.sessionID) ?? 0
         if (held <= 1) this.activeSessions.delete(waiter.sessionID)
         else this.activeSessions.set(waiter.sessionID, held - 1)
@@ -614,8 +627,10 @@ export class RequestScheduler {
   }
 
   /**
-   * Admits every waiter that fits, oldest first. `initial` carries transitions
-   * from the caller so a release-and-handoff reaches subscribers as one change.
+   * Admits every waiter that fits. Auxiliary waiters are scanned before
+   * primary waiters, and each tier keeps its own oldest-first fit order.
+   * `initial` carries transitions from the caller so a release-and-handoff
+   * reaches subscribers as one change.
    */
   private schedule(initial: SchedulerTransition[] = []): void {
     if (this.scheduling) {
@@ -627,9 +642,16 @@ export class RequestScheduler {
     try {
       for (;;) {
         const now = this.now()
-        // A budget-only waiter fits beside a full slot set, so the loop cannot
-        // stop at the concurrency ceiling; `canAdmit` applies each gate.
-        const index = this.waiters.findIndex((waiter) => this.canAdmit(waiter, now))
+        // Auxiliary requests are considered first, then primary ones. Both
+        // lanes hold a slot, so `canAdmit` applies every gate that lane uses.
+        let index = this.waiters.findIndex(
+          (waiter) => waiter.lane === "auxiliary" && this.canAdmit(waiter, now),
+        )
+        if (index === -1) {
+          index = this.waiters.findIndex(
+            (waiter) => waiter.lane === "primary" && this.canAdmit(waiter, now),
+          )
+        }
         if (index === -1) break
         const [waiter] = this.waiters.splice(index, 1)
         transitions.push(this.applyAdmission(waiter, now))
@@ -663,7 +685,7 @@ export class RequestScheduler {
     let soonest = RECHECK_MS
     if (this.openUntil > now) soonest = Math.min(soonest, this.openUntil - now)
     for (const waiter of this.waiters) {
-      if (!waiter.budgetOnly && !this.fitsContext(waiter, now) && this.contextInFlight > 0) {
+      if (waiter.lane === "primary" && !this.fitsContext(waiter, now) && this.contextInFlight > 0) {
         const aging = waiter.enqueuedAt + this.aging - now
         if (aging > 0) soonest = Math.min(soonest, aging)
         continue
@@ -691,10 +713,8 @@ export class RequestScheduler {
   private canAdmit(waiter: Waiter, now: number): boolean {
     if (this.draining) return false
     if (!this.breakerAllows(now)) return false
-    if (!waiter.budgetOnly) {
-      if (this.active >= this.maxSlots) return false
-      if (!this.fitsContext(waiter, now)) return false
-    }
+    if (this.active >= this.maxSlots) return false
+    if (waiter.lane === "primary" && !this.fitsContext(waiter, now)) return false
     if (!this.budget) return true
     if (this.budget.waitFor(waiter.cost.newTokens) > 0) return false
     return !this.holdsReserve(waiter, now)
@@ -754,8 +774,8 @@ export class RequestScheduler {
   }
 
   /**
-   * Open blocks everything. Half-open admits one slot-holding probe, and
-   * budget-only work while no probe is in flight.
+   * Open blocks everything. Half-open admits one slot-holding probe, from
+   * either lane.
    */
   private breakerAllows(now: number): boolean {
     if (this.openUntil === 0) return true
@@ -848,6 +868,15 @@ function queueTimeoutError(deadlineMs: number): Error {
 
 /** How long a half-open probe may run before it is treated as inconclusive. */
 const PROBE_LEASE_MS = 330_000
+
+/**
+ * How long an auxiliary request may hold its slot with no response before the
+ * admission lease frees it. Above the client's 300000 ms header timeout, so the
+ * shipped value never frees a request the client still considers alive; a
+ * shorter configured value trades that guarantee for faster recovery from a
+ * dead auxiliary request.
+ */
+const AUXILIARY_LEASE_MS = 330_000
 
 /**
  * Longest a queued request goes without being checked again. It covers the

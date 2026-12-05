@@ -1,11 +1,11 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-01
+updated: 2026-12-04
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
-checked: 2026-11-23
+checked: 2026-12-04
 ---
 
 # Request concurrency queue
@@ -25,16 +25,22 @@ concurrent requests across the process instead of once per location.
 Primary model requests (the agent loop) acquire a slot before they are sent and
 release it when the response body ends, when the attempt fails and is retried,
 or when the session becomes idle, fails, or is deleted. Auxiliary model requests
-— title, compaction, and generate — acquire no slot and sit outside the provider
-cap: the runtime gives no per-request failure signal for them, so a slot held by
-an auxiliary request that failed before its response headers would have no
-release path and could stall the session's primary request. A request that finds
-every slot taken waits in the queue. The scheduler admits the first waiting
-request that fits the concurrency, token-budget, and context-in-flight gates, so
-a smaller request can start ahead of an older one that does not yet fit. The
-queue has no timeout by default: a request waits until it is admitted or the
-request is aborted, and `scheduler.queueDeadlineMs` optionally rejects a waiter
-with a `QueueTimeoutError` that names the queue.
+— title, compaction, and generate — also acquire a slot, so the provider never
+sees more than the configured maximum, and a waiting auxiliary request is
+admitted ahead of a waiting primary. Auxiliary requests are exempt from the
+context-in-flight cap: they take a slot but not context room, because a
+compaction resends the whole transcript as one large burst. A title or generate
+request whose response headers never arrive is freed by its admission lease
+(`scheduler.auxiliaryLeaseMs`, default 330000 ms, above the client's 300000 ms
+header timeout), and a compaction takes the same lease as its pre-header release
+path. A request that finds every slot taken waits in the queue. The scheduler
+considers waiting auxiliary requests before waiting primary requests, and each
+tier keeps its existing fit order, so a smaller request can start ahead of an
+older one in the same tier that does not yet fit; the context-in-flight gate
+holds the primary lane only. The queue has no timeout by default: a request
+waits until it is admitted or the request is aborted, and
+`scheduler.queueDeadlineMs` optionally rejects a waiter with a
+`QueueTimeoutError` that names the queue.
 
 The queue counts in-flight requests, not sessions. A session that is running a
 tool or waiting for a subagent is not consuming a provider slot. This matters
@@ -47,7 +53,8 @@ The V2 implementation uses the `http.request` and `http.response` hooks. The
 response hook replaces the response body with a wrapped stream so the slot is
 released only when the stream ends. A retry releases the newest recorded attempt
 for the retrying session and provider: the primary entry it recorded, or nothing
-when that attempt was an auxiliary request that held no slot. An auxiliary
+when that attempt was an auxiliary request, whose slot a retry never releases
+because the `retry` event names no request identity. An auxiliary
 attempt is recorded beside the primary rather than over it, so the primary's
 record survives until a later retry finds it newest or the session goes idle; a
 primary shadowed by an auxiliary attempt is released by the idle path, never by

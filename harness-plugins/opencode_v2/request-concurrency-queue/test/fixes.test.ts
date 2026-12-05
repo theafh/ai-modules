@@ -335,6 +335,7 @@ describe("the settings form reports the live settings after a save", () => {
         smallShare: 0.1,
         agingMs: 30_000,
         queueDeadlineMs: 0,
+        auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 3, cooldownMs: 60_000, mode: "fail" },
       },
       adaptive: false,
