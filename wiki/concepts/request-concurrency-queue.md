@@ -33,15 +33,16 @@ compaction resends the whole transcript as one large burst. A title or generate
 request whose response headers never arrive is freed by its admission lease
 (`scheduler.auxiliaryLeaseMs`, default 330000 ms; the settings save rejects a
 value below the client's 300000 ms header timeout, so the lease never frees a
-request the client still considers alive), and a compaction takes the same lease
-as its pre-header release path. A request that finds every slot taken waits in the queue. The scheduler
-considers waiting auxiliary requests before waiting primary requests, and each
-tier keeps its existing fit order, so a smaller request can start ahead of an
-older one in the same tier that does not yet fit; the context-in-flight gate
-holds the primary lane only. The queue has no timeout by default: a request
-waits until it is admitted or the request is aborted, and
-`scheduler.queueDeadlineMs` optionally rejects a waiter with a
-`QueueTimeoutError` that names the queue.
+request the client still considers alive, and a below-floor `auxiliaryLeaseMs`
+in the config file or in plugin options also prevents the plugin from loading),
+and a compaction takes the same lease as its pre-header release path. A request
+that finds every slot taken waits in the queue. The scheduler considers waiting
+auxiliary requests before waiting primary requests, and each tier keeps its
+existing fit order, so a smaller request can start ahead of an older one in the
+same tier that does not yet fit; the context-in-flight gate holds the primary
+lane only. The queue has no timeout by default: a request waits until it is
+admitted or the request is aborted, and `scheduler.queueDeadlineMs` optionally
+rejects a waiter with a `QueueTimeoutError` that names the queue.
 
 The queue counts in-flight requests, not sessions. A session that is running a
 tool or waiting for a subagent is not consuming a provider slot. This matters

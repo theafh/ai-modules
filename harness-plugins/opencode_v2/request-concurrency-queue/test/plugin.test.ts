@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin, { configSnapshot, loadConfigFile, resolveProviderLimits, saveConfig } from "../src/index.js"
 import type { StatusSnapshot, Summary, TransitionRecord } from "../src/rpc.js"
-import { clearGlobalStore, globalStore } from "../src/store.js"
+import { adoptStore, clearGlobalStore, globalStore } from "../src/store.js"
 import { PANEL_TRANSITION_LIMIT } from "../src/status.js"
 
 process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = "/nonexistent/request-concurrency-queue.json"
@@ -201,6 +201,20 @@ async function setup(
 
 function request(url: string, signal?: AbortSignal): Request {
   return new Request(url, { signal })
+}
+
+/**
+ * Adopts the process-wide store with a scheduler lease shorter than the
+ * operator floor, so a test can watch the admission lease fire. The plugin's
+ * `resolveScheduler` rejects a below-floor lease from the config file and the
+ * plugin options alike, so a release-path test builds the store directly and
+ * `setup` then adopts it.
+ */
+function adoptShortLease(leaseMs: number, maxConcurrency = 1, providerID = "acme"): void {
+  adoptStore(new Map([[providerID, maxConcurrency]]), new Map(), {
+    contextCapacity: 0,
+    auxiliaryLeaseMs: leaseMs,
+  })
 }
 
 async function requestHook(
@@ -1074,11 +1088,8 @@ describe("request-concurrency-queue plugin", () => {
   })
 
   test("a title request that fails before its response headers frees its slot when the admission lease expires", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 20 },
-    })
+    adoptShortLease(20)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
     // A title request that dies before its response headers fires neither
     // `http.response` nor `retry`, so its slot is held until the lease expires.
@@ -2619,11 +2630,8 @@ describe("auxiliary slot release paths", () => {
   })
 
   test("an auxiliary response body that errors after its headers releases its slot through http.response", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
-    })
+    adoptShortLease(5_000)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
     const title = request("https://example.test/title")
     await requestHook(hooks, "a", title, "acme", "title")
@@ -2669,11 +2677,8 @@ describe("auxiliary slot release paths", () => {
   })
 
   test("an auxiliary response body that is cancelled after its headers releases its slot through http.response", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
-    })
+    adoptShortLease(5_000)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
     const title = request("https://example.test/title")
     await requestHook(hooks, "a", title, "acme", "title")
@@ -2709,11 +2714,8 @@ describe("auxiliary slot release paths", () => {
   })
 
   test("an auxiliary response that arrives with no body releases its slot through http.response", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
-    })
+    adoptShortLease(5_000)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
     const title = request("https://example.test/title")
     await requestHook(hooks, "a", title, "acme", "title")
@@ -2736,11 +2738,8 @@ describe("auxiliary slot release paths", () => {
   })
 
   test("a compaction that receives no response and no retry frees its slot when the admission lease expires", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 20 },
-    })
+    adoptShortLease(20)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
     await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
     expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1 })
@@ -2761,11 +2760,8 @@ describe("auxiliary slot release paths", () => {
 
 describe("auxiliary admission lease bounds", () => {
   test("the lease never frees a slot whose response headers have arrived", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 2,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 50 },
-    })
+    adoptShortLease(50, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     // Two auxiliary requests receive their headers with a body that never ends.
     const openBody = () =>
@@ -2808,11 +2804,8 @@ describe("auxiliary admission lease bounds", () => {
   })
 
   test("a title whose headers have arrived and whose body then ends releases at body end", async () => {
-    const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
-    })
+    adoptShortLease(5_000)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
     const title = request("https://example.test/title")
     await requestHook(hooks, "a", title, "acme", "title")

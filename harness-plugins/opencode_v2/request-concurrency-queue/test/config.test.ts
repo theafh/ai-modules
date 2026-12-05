@@ -713,6 +713,19 @@ describe("resolveScheduler", () => {
       /contextCapacity must be a non-negative integer/,
     )
   })
+
+  test("rejects an auxiliary lease below the client header timeout from plugin options and the config file", () => {
+    expect(() => resolveScheduler({ scheduler: { auxiliaryLeaseMs: 1_000 } })).toThrow(
+      /auxiliaryLeaseMs must be an integer of at least 300000/,
+    )
+    expect(() => resolveScheduler({}, { scheduler: { auxiliaryLeaseMs: 299_999 } })).toThrow(
+      /auxiliaryLeaseMs must be an integer of at least 300000/,
+    )
+    expect(resolveScheduler({}, { scheduler: { auxiliaryLeaseMs: 300_000 } })).toEqual({
+      contextCapacity: 0,
+      auxiliaryLeaseMs: 300_000,
+    })
+  })
 })
 
 describe("resolveTokenBudgets safetyFactor", () => {
