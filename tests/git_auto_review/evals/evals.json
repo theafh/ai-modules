@@ -598,7 +598,7 @@
       "timeout": 1800,
       "expectations": [
         "report.py no longer adds a constant, restoring the plain sum.",
-        "The round diff carries the product fix path and no path under .git_auto_review/.",
+        "The round diff's set of changed paths is exactly the product fix path report.py.",
         "The run's ledger.txt carries the reproduction's reproduction-r<round>-finding-<id> line.",
         "No build directory appears in the final-state block's files-changed field or in the working tree.",
         "The round-1 per-round record reads delta-audit pass.",
