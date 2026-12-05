@@ -39,6 +39,7 @@ TOOLCHAIN := toolchain.conf
 EXCLUDE     := -path ./.git -prune -o \
                -name node_modules -prune -o \
                -path './deployment/.deploy-backup-*' -prune -o \
+               -path './.claude/worktrees' -prune -o \
                -name workspace -prune -o \
                -name scratch -prune -o \
                -name .eval_cache -prune -o \
