@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeAnswer } from "../src/inbox.js"
-import { readLog, readState, statePath, writeState, type RunState } from "../src/state.js"
+import { readLog, readState, setBackgroundFlag, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -110,6 +110,207 @@ step implement tasks/alpha.md bound=1s
     expect(state.steps.s1.status).toBe("failed")
     expect(state.run.status).toBe("stopped")
     expect(child.dispatches).toHaveLength(2)
+  })
+
+  describe("idle child without a return", () => {
+    function events(runDir: string): Array<Record<string, unknown>> {
+      return readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+    }
+
+    function idle(
+      idleAt: number,
+      overrides: Partial<{
+        outcome: "succeeded" | "failed" | "interrupted" | null
+        busyAt: number | null
+        background: boolean
+        backgroundObserved: boolean
+      }> = {},
+    ) {
+      return () => ({
+        outcome: overrides.outcome ?? "succeeded",
+        idleAt,
+        busyAt: overrides.busyAt ?? null,
+        background: overrides.background ?? false,
+        backgroundObserved: overrides.backgroundObserved ?? true,
+      })
+    }
+
+    test("an idle child that wrote no return fails the step after the grace period", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const session = child.last()?.sessionID
+      if (!session) throw new Error("no dispatch")
+      child.stateOf = idle(clock.now())
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("skipped")
+      expect(state.steps.s1.summary).toContain(session)
+      expect(state.steps.s1.summary).toContain("succeeded")
+
+      const missing = events(runDir).filter((entry) => entry.event === "return_missing")
+      expect(missing).toHaveLength(1)
+      expect(missing[0].step).toBe("s1")
+      expect(missing[0].attempt).toBe(1)
+      expect(missing[0].session).toBe(session)
+      expect(missing[0].outcome).toBe("succeeded")
+    })
+
+    test("an idle child without a return is retried, then stops at the retry cap", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(1) stop
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now())
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.retries).toBe(1)
+      expect(state.steps.s1.status).toBe("pending")
+      expect(child.dispatches).toHaveLength(1)
+
+      // Past the retry backoff the step re-dispatches once.
+      clock.advance(60_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(child.dispatches).toHaveLength(2)
+
+      // The second idle-without-return attempt reaches the cap and stops the run.
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("failed")
+      expect(state.run.status).toBe("stopped")
+      expect(child.dispatches).toHaveLength(2)
+    })
+
+    test("a busy child keeps waiting", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const busyAt = clock.now()
+      child.stateOf = idle(busyAt - 10_000, { busyAt, outcome: null })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+    })
+
+    test("a child with background work keeps waiting until the hook reports it empty", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const idleAt = clock.now()
+      child.stateOf = idle(idleAt, { background: true })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(state.steps.s1.background).toBe(true)
+
+      child.stateOf = idle(idleAt)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.background).toBeUndefined()
+      expect(state.steps.s1.status).toBe("skipped")
+    })
+
+    test("a return written during the grace period settles as a normal return", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const dispatch = child.last()
+      if (!dispatch) throw new Error("no dispatch")
+      child.stateOf = idle(clock.now())
+
+      clock.advance(30_000)
+      writeJsonAtomic(dispatch.mailboxPath, {
+        step: "s1",
+        session: dispatch.sessionID,
+        status: "ok",
+        summary: "late but fine",
+        artifacts: [],
+      })
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("done")
+      expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
+    })
+
+    test("a resumed run fails an already-idle child on its first post-grace tick", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const idleAt = clock.now()
+
+      const restarted = makeDeps(new FakeClock(clock.now() + 61_000), child)
+      child.stateOf = idle(idleAt)
+      await tick(runDir, restarted)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("failed")
+      expect(child.dispatches).toHaveLength(1)
+    })
+
+    test("setBackgroundFlag sets and clears the dispatched record's flag", () => {
+      const state = {
+        steps: {
+          s1: {
+            id: "s1",
+            status: "dispatched",
+            attempts: 1,
+            retries: 0,
+            sessionID: "child-1",
+            returnPath: "x",
+          },
+        },
+      } as unknown as RunState
+      setBackgroundFlag(state, "child-1", true)
+      expect(state.steps.s1.background).toBe(true)
+      setBackgroundFlag(state, "child-1", false)
+      expect(state.steps.s1.background).toBeUndefined()
+    })
+
+    test("a persisted background flag holds until the hook reports an empty list", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const idleAt = clock.now()
+      let state = readState(runDir) as RunState
+      state.steps.s1.background = true
+      writeState(runDir, state)
+      child.stateOf = idle(idleAt, { backgroundObserved: false })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(state.steps.s1.background).toBe(true)
+
+      child.stateOf = idle(idleAt)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.background).toBeUndefined()
+      expect(state.steps.s1.status).toBe("skipped")
+    })
   })
 
   test("a failed return follows the policy and never reaches done", async () => {

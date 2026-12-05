@@ -52,6 +52,7 @@ describe("live eval", () => {
             return null
           }
         },
+        state: async () => null,
       },
       runRoot: (repo: string) => join(repo, ".macro-loop"),
     }

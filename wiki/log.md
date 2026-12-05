@@ -1900,3 +1900,16 @@ client's 300000 ms header timeout; the settings save rejects a shorter value, so
 the lease never frees a request the client still considers alive.
 
 - concepts/request-concurrency-queue.md: the admission-lease passage states the minimum and the save rejection; `updated` and `checked` bumped
+
+## [2026-12-05 21:01] update | An idle child is a lost return
+
+The bounds page now records that the step bound is the last resort rather than the
+first test: a dispatched child that goes idle with no return fails at a 60-second
+grace period, through the spawner's `state` liveness seam and the
+`experimental.idle` background record, while a busy child, a retrying one, and one
+with background work still running keep waiting. It also states the restart
+behaviour: the tick persists the background flag, and a background child whose
+idle event was missed across plugin downtime is failed at the grace period.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the reconcile passage, the new idle-without-return section, and the derived-from list updated; `updated` bumped
+- index.md: the page summary widened; `updated` bumped
