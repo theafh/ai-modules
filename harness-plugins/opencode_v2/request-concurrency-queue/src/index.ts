@@ -988,10 +988,15 @@ export function saveConfig(
       errors.push(`scheduler.${key} must be between 0 and 1`)
     }
   }
-  for (const key of ["agingMs", "queueDeadlineMs", "auxiliaryLeaseMs"] as const) {
+  for (const key of ["agingMs", "queueDeadlineMs"] as const) {
     if (!Number.isInteger(scheduler[key]) || scheduler[key] < 0) {
       errors.push(`scheduler.${key} must be a non-negative integer`)
     }
+  }
+  if (!Number.isInteger(scheduler.auxiliaryLeaseMs) || scheduler.auxiliaryLeaseMs < 300_000) {
+    errors.push(
+      "scheduler.auxiliaryLeaseMs must be an integer of at least 300000 (the client's header timeout)",
+    )
   }
   if (!Number.isInteger(scheduler.breaker.threshold) || scheduler.breaker.threshold < 1) {
     errors.push("scheduler.breaker.threshold must be a positive integer")

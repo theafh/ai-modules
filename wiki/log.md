@@ -1892,3 +1892,11 @@ context-in-flight cap, and are freed before their headers by the
 retry never releases an auxiliary slot.
 
 - concepts/request-concurrency-queue.md: the auxiliary-request definition passage and the retry-attribution passage rewritten; `updated` and `checked` bumped
+
+## [2026-12-05 08:40] update | Auxiliary lease is default-only
+
+The queue page now records that `scheduler.auxiliaryLeaseMs` must be at least the
+client's 300000 ms header timeout; the settings save rejects a shorter value, so
+the lease never frees a request the client still considers alive.
+
+- concepts/request-concurrency-queue.md: the admission-lease passage states the minimum and the save rejection; `updated` and `checked` bumped

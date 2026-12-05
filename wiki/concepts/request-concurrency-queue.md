@@ -1,11 +1,11 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-04
+updated: 2026-12-05
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
-checked: 2026-12-04
+checked: 2026-12-05
 ---
 
 # Request concurrency queue
@@ -31,9 +31,10 @@ admitted ahead of a waiting primary. Auxiliary requests are exempt from the
 context-in-flight cap: they take a slot but not context room, because a
 compaction resends the whole transcript as one large burst. A title or generate
 request whose response headers never arrive is freed by its admission lease
-(`scheduler.auxiliaryLeaseMs`, default 330000 ms, above the client's 300000 ms
-header timeout), and a compaction takes the same lease as its pre-header release
-path. A request that finds every slot taken waits in the queue. The scheduler
+(`scheduler.auxiliaryLeaseMs`, default 330000 ms; the settings save rejects a
+value below the client's 300000 ms header timeout, so the lease never frees a
+request the client still considers alive), and a compaction takes the same lease
+as its pre-header release path. A request that finds every slot taken waits in the queue. The scheduler
 considers waiting auxiliary requests before waiting primary requests, and each
 tier keeps its existing fit order, so a smaller request can start ahead of an
 older one in the same tier that does not yet fit; the context-in-flight gate

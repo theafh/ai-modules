@@ -18,15 +18,26 @@
 # Each task commits inside its own lane, so the readiness edits reach the run
 # branch when the lane folds. The run then commits (a no-op when the folds
 # already carried everything) and pushes.
+#
+# The task_auto_check bound is 3h. The first run cut heavy readiness loops off at
+# 1h; the runtime then interrupted and re-dispatched them, and the interrupted
+# children kept editing the same lane, which produced concurrent-modification
+# questions. The 3h bound matches the shipped implement/audit bounds and lets a
+# readiness round finish.
+#
+# The rcq auxiliary-lease guarantee is default-only. The settings save rejects an
+# `auxiliaryLeaseMs` below the client's 300000 ms header timeout, so a readiness
+# pass must not reintroduce a shorter-lease opt-out or a bounded over-admission
+# window.
 macro git-rcq-readiness
 budget iterations=200 wallclock=8h consecutive_errors=3
 foreach files(glob=.opencode/macros/git-rcq-readiness.macro) as scope parallel 4
   foreach tasks(path=tasks/git-*.md) as task parallel 4
-    step custom task_auto_check on_error retry(2) skip bound=1h
+    step custom task_auto_check on_error retry(2) skip bound=3h
     step commit on_error stop bound=30m
   end
   foreach tasks(path=tasks/rcq_*.md) as task parallel 4
-    step custom task_auto_check on_error retry(2) skip bound=1h
+    step custom task_auto_check on_error retry(2) skip bound=3h
     step commit on_error stop bound=30m
   end
 end
