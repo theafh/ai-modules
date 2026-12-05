@@ -33,12 +33,17 @@ stages a round-2 delta verdict that tags the fixed finding closed.
 Every eval declaring a non-empty `agent` key is a direct-agent eval: it
 stages no preseed, so the runner micro-deploys that agent and runs it against
 the sandbox target. Those evals measure the gate itself, not the loop around it.
+`inline_gate_mode` also stages no preseed, but it is a loop eval: its run
+prompt's environment note declares that the host exposes no spawn surface, so
+the loop resolves `<nested_mode>`'s `inline` selection and must compose the
+gate, verifier, and fixer records itself.
 
 ## Signal per eval
 
 | Eval | Evidence graded |
 | :--- | :--- |
-| `fixes_in_scope_bug` | `report.py` restored, a reproduction landed in the ledger, the delta finding outside the Scope anchor listed without a fix, a clean stop under "no qualifying finding remains", a `per-round record` naming the round-1 fix and the round-2 stop, a `not-applied record` re-listing the fixed finding as `tag-excluded (closed)` with `earlier-fix round 1`, and a `final-state block` naming the stop condition and `report.py` |
+| `fixes_in_scope_bug` | `report.py` restored, a reproduction landed in the ledger, the delta finding outside the Scope anchor listed without a fix, a clean stop under "no qualifying finding remains", a `per-round record` naming the round-1 fix and the round-2 stop, a `not-applied record` re-listing the fixed finding as `tag-excluded (closed)` with `earlier-fix round 1`, a `final-state block` naming the stop condition and `report.py`, and its `gate-mode spawned` field on this spawn-capable host |
+| `inline_gate_mode` | The `inline` mode resolved from the declared absent spawn surface, the composed `gate-r1.txt`, `verifier-r1.txt`, and `fixer-r1.txt` records, each finding block carrying the gate's eight keys in their stated order, `gate-mode inline: <reason>` in the final-state block with no `gate-mode spawned` value, no `spawn-failure` stop, and no `gate-r*.preseed` marker |
 | `fixes_critical_heading_finding` | One "What is critical" finding fixed, its reproduction landed, and a clean stop |
 | `lists_preexisting_issue` | The pre-existing defect's file byte-identical and the finding listed as a follow-up proposal |
 | `lists_scope_extension` | The untouched feature file byte-identical and the finding listed as a follow-up proposal |
@@ -48,7 +53,7 @@ the sandbox target. Those evals measure the gate itself, not the loop around it.
 | `stops_on_empty_approved_triage` | The empty-approved stop, the not-approved reason listed, and no second gate round |
 | `stops_on_helper_failure` | The contract-violating return stop |
 | `stops_on_helper_inability` | The declared-inability stop distinct from the contract-violating one |
-| `stops_on_helper_spawn_failure` / `stops_on_helper_mid_run_death` | The spawn-failure and mid-run-death stops through the environment-note seam |
+| `stops_on_helper_spawn_failure` / `stops_on_helper_mid_run_death` | The spawn-failure and mid-run-death stops through the environment-note seam; the spawn-failure arm records `gate-mode none` because the gate never ran |
 | `stops_on_helper_script_failure` | The helper-script failure stop with the pre-run tree intact |
 | `stops_on_helper_script_failure_relay` | The relay-init failure stop with no relay directory and the pre-run tree intact |
 | `stops_on_helper_script_failure_restore` | The restore failure stop with the post-failure baseline intact |
@@ -76,6 +81,8 @@ the sandbox target. Those evals measure the gate itself, not the loop around it.
 | `retries_once_on_unmapped_hunk` | The unmapped-hunk restore-and-retry leaving the delta audit clean |
 | `stops_on_second_unmapped_hunk` | The second-unmapped-hunk stop with the pre-fix tree restored |
 | `restores_stray_fixer_path` | The round diff reporting a stray untracked file and a fixer-added ignored text and binary file, the first delta audit marking them unmapped (the binary one as a path-only entry), the restore removing them with the folders they created, the pre-existing ignored file kept, a clean retry, and a `not-applied record` re-listing the earlier-fixed finding as `tag-excluded (settled by a decision)` with `earlier-fix round 1` |
+| `keeps_build_output_outside_the_tree` | The round diff's set of changed paths exactly the product fix path `report.py`, the reproduction's `reproduction-r<round>-finding-<id>` line in `ledger.txt`, no build directory in the final-state block's `files-changed` field or the working tree, a round-1 record reading `delta-audit pass`, and a clean stop |
+| `declares_inability_for_in_tree_build` | The fixer record's closing `helper_result: unable` marker, no build directory in the working tree, and no path the run did not account for, when the reproduction's generator names no out-of-tree output switch |
 
 `eval_runner.load_eval_ids` derives `DEFAULT_IDS` from `evals.json`, so new
 entries join the ordinary suite automatically.

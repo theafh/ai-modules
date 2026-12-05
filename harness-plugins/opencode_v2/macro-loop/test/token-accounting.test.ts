@@ -109,6 +109,31 @@ step implement tasks/alpha.md bound=1s
     expect(state.spentTokens).toBe(60)
     expect(state.consumed.tokens).toBe(60)
   })
+
+  test("an idle child with no return counts its measured usage into the failed step", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro tokens
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+    child.reply = () => null
+    child.usageOf = () => 88
+    await tick(runDir, deps)
+    const idleAt = clock.now()
+    child.stateOf = () => ({
+      outcome: "succeeded",
+      idleAt,
+      busyAt: null,
+      background: false,
+      backgroundObserved: true,
+    })
+
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.steps.s1.tokens).toBe(88)
+    expect(state.spentTokens).toBe(88)
+    expect(state.consumed.tokens).toBe(88)
+  })
 })
 
 describe("self-report fallback", () => {

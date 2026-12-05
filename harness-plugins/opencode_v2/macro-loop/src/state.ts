@@ -196,6 +196,12 @@ export interface StepRecord {
   pushed?: boolean
   /** The outcome of the fold this step's settle ran, when it was a folding step. */
   foldStatus?: "clean" | "folded" | "failed"
+  /**
+   * True while the child's own shells or subagents were still running at its
+   * last idle. The tick persists it so a restart keeps holding a child whose
+   * background work outlives the in-process hook's record.
+   */
+  background?: boolean
 }
 
 /**
@@ -470,6 +476,20 @@ export function newStepRecord(runDir: string, id: string): StepRecord {
     attempts: 0,
     retries: 0,
     returnPath: mailboxPath(runDir, id),
+  }
+}
+
+/**
+ * Set or clear the background flag on the dispatched record for one session.
+ * The tick calls it from the state it already loaded, so its own final
+ * `writeState` persists the flag; a restart then keeps holding a child whose
+ * background work the hook has not reported yet.
+ */
+export function setBackgroundFlag(state: RunState, sessionID: string, background: boolean): void {
+  for (const record of Object.values(state.steps)) {
+    if (record.status !== "dispatched" || record.sessionID !== sessionID) continue
+    if (background) record.background = true
+    else delete record.background
   }
 }
 

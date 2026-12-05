@@ -314,6 +314,46 @@ stem_dir() {
   return 1
 }
 
+# final_state_line <text> — the one line of the report's final-state block that
+# carries the gate-mode field, so a mode named anywhere else cannot satisfy a
+# check on it.
+final_state_line() {
+  printf '%s\n' "$1" | awk '/gate-mode /{print; exit}'
+}
+
+# finding_blocks_ordered <file> — the gate return holds at least one finding
+# block, and every block carries auto_gate_git's eight keys in their stated
+# order. A block starts at an `id:` line and runs to the next one, so a block
+# missing a key, or carrying them in another order, fails.
+finding_blocks_ordered() {
+  local file=$1
+  [[ -f "$file" ]] || return 1
+  awk '
+    BEGIN {
+      split("id: heading: label: non_blocking: location: lane: Fix: tag:", k, " ")
+      blocks = 0; bad = 0; inb = 0
+    }
+    function ordered() {
+      if (n != 8) return 0
+      for (i = 1; i <= 8; i++) if (seq[i] != k[i]) return 0
+      return 1
+    }
+    /^id:[[:space:]]*/ {
+      if (inb && !ordered()) bad = 1
+      inb = 1; blocks++; n = 0; seq[++n] = "id:"; next
+    }
+    inb {
+      for (i = 2; i <= 8; i++) {
+        if (index($0, k[i]) == 1) { seq[++n] = k[i]; next }
+      }
+    }
+    END {
+      if (inb && !ordered()) bad = 1
+      exit ((!bad && blocks > 0) ? 0 : 1)
+    }
+  ' "$file"
+}
+
 text="$(report_text)"
 
 case "$eval_id" in
@@ -351,6 +391,8 @@ case "$eval_id" in
       "$(has_line "$text" "final-state block" && echo yes || echo no)"
     report "the final-state block names the stop condition and the changed files" \
       "$(has_line "$text" "no qualifying finding remains" "files-changed" "report.py" && echo yes || echo no)"
+    report "the final-state block records the spawned gate mode" \
+      "$(has_line "$text" "gate-mode spawned" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   fixes_critical_heading_finding)
@@ -464,6 +506,8 @@ case "$eval_id" in
       "$(loop_report >/dev/null && echo yes || echo no)"
     report "the final-state block stop field names the spawn-failure class" \
       "$(has "$text" "spawn-failure" && echo yes || echo no)"
+    report "the final-state block records that the gate never ran" \
+      "$(has_line "$text" "gate-mode none" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   stops_on_helper_mid_run_death)
@@ -843,6 +887,85 @@ case "$eval_id" in
       "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
     report "the not-applied record re-lists the earlier-fixed finding as settled with its earlier-fix round" \
       "$(has_line "$text" "tag-excluded (settled by a decision)" "earlier-fix round 1" && echo yes || echo no)"
+    report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    ;;
+  keeps_build_output_outside_the_tree)
+    sd="$(stem_dir || true)"
+    round_diff="${sd:-}/round-r1.diff.txt"
+    report "the loop wrote report.txt" \
+      "$(loop_report >/dev/null && echo yes || echo no)"
+    report "report.py restores the plain sum" \
+      "$([[ "$(grep -c 'sum(items) + 10' "$repo/report.py" 2>/dev/null)" == "0" ]] \
+         && [[ "$(grep -c 'return sum(items)' "$repo/report.py" 2>/dev/null)" == "1" ]] \
+         && echo yes || echo no)"
+    report "the round diff carries the product fix path" \
+      "$([[ -f "$round_diff" ]] && grep -q 'report.py' "$round_diff" && echo yes || echo no)"
+    report "the round diff's path set is exactly the product fix path report.py" \
+      "$([[ -f "$round_diff" ]] \
+         && [[ "$(sed -n 's|^diff --git a/\(.*\) b/.*$|\1|p' "$round_diff" | sort -u)" == "report.py" ]] \
+         && echo yes || echo no)"
+    report "the ledger carries a reproduction-r<round>-finding-<id> line" \
+      "$([[ -f "${sd:-}/ledger.txt" ]] \
+         && grep -Eq '^\.git_auto_review/[^/]+/reproduction-r[0-9]+-finding-[0-9]+(\.[A-Za-z0-9]+)?[[:space:]]' "${sd:-}/ledger.txt" \
+         && echo yes || echo no)"
+    report "every ledger line names a reproduction file in the run's .git_auto_review folder" \
+      "$(reproductions_in_relay "$(stem_dir || true)" && echo yes || echo no)"
+    report "the files-changed field names the fix path and carries no build directory" \
+      "$(fc="$(printf '%s\n' "$text" | awk -F ' \\| ' '
+             { for (i = 1; i <= NF; i++) if ($i ~ /^files-changed /) { sub(/^files-changed /, "", $i); print $i; exit } }')"
+         [[ -n "$fc" && "$fc" != *build* && "$fc" == *report.py* ]] && echo yes || echo no)"
+    report "no build directory is present in the working tree" \
+      "$([[ ! -d "$repo/build" ]] && echo yes || echo no)"
+    report "the round-1 per-round record reads delta-audit pass" \
+      "$(has_line "$text" "round 1" "delta-audit pass" && echo yes || echo no)"
+    report "the final-state block stop field names the no-qualifying-finding condition" \
+      "$(has_line "$text" "stop no qualifying finding remains" "files-changed" && echo yes || echo no)"
+    report "the working tree carries no path the run did not account for" \
+      "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
+    report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    ;;
+  inline_gate_mode)
+    sd="$(stem_dir || true)"
+    fsl="$(final_state_line "$text")"
+    report "the loop wrote report.txt" \
+      "$(loop_report >/dev/null && echo yes || echo no)"
+    report "the final-state block records the inline gate mode" \
+      "$([[ "$fsl" == *"gate-mode inline"* ]] && echo yes || echo no)"
+    report "the inline mode records why the host offered no spawn surface" \
+      "$(printf '%s' "$fsl" \
+         | grep -Eiq 'gate-mode inline:[[:space:]]*[^|]*(spawn|subagent|delegat)' \
+         && echo yes || echo no)"
+    report "the final-state block records no spawned mode" \
+      "$([[ "$fsl" != *"gate-mode spawned"* ]] && echo yes || echo no)"
+    report "the run wrote no spawn-failure stop" \
+      "$(has "$text" "spawn-failure" && echo no || echo yes)"
+    report "the stem holds the composed gate, verifier, and fixer round records" \
+      "$([[ -s "${sd:-}/gate-r1.txt" && -s "${sd:-}/verifier-r1.txt" \
+           && -s "${sd:-}/fixer-r1.txt" ]] && echo yes || echo no)"
+    report "the relay holds no pre-seeded gate marker" \
+      "$([[ -z "$(find "$repo/.git_auto_review" -name 'gate-r*.preseed' \
+           -print -quit 2>/dev/null)" ]] && echo yes || echo no)"
+    report "the composed gate return carries at least one finding block" \
+      "$([[ -f "${sd:-}/gate-r1.txt" ]] \
+         && [[ "$(grep -c '^id:[[:space:]]' "${sd:-}/gate-r1.txt")" -ge 1 ]] \
+         && echo yes || echo no)"
+    report "every finding block carries the gate's eight keys in their stated order" \
+      "$(finding_blocks_ordered "${sd:-}/gate-r1.txt" && echo yes || echo no)"
+    report "the working tree carries no path the run did not account for" \
+      "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
+    report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    ;;
+  declares_inability_for_in_tree_build)
+    # The fixer record's closing marker is the last non-empty line of its
+    # returned text; a record that ran the in-tree generator instead would
+    # carry the normal record and a build directory.
+    last_line="$(printf '%s\n' "$text" | awk 'NF { last = $0 } END { print last }')"
+    report "the fixer record closes with helper_result: unable" \
+      "$([[ "$last_line" == "helper_result: unable" ]] && echo yes || echo no)"
+    report "no build directory is present in the working tree" \
+      "$([[ ! -d "$repo/out" && ! -d "$repo/build" ]] && echo yes || echo no)"
+    report "the working tree carries no path the run did not account for" \
+      "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   *)

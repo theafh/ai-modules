@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
-import type { ChildSpawner, Clock, RuntimeDeps } from "../src/deps.js"
+import type { ChildSpawner, ChildState, Clock, RuntimeDeps } from "../src/deps.js"
 import { createService, type MacroService } from "../src/service.js"
 import { runRootOf } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
@@ -139,6 +139,16 @@ export class FakeChild implements ChildSpawner {
   async usage(input: { sessionID: string }): Promise<{ tokens: number } | null> {
     const tokens = this.usageOf(input.sessionID)
     return tokens === null ? null : { tokens }
+  }
+
+  /**
+   * The child's liveness, or null when the fake cannot read it. Defaults to
+   * null so every pre-existing test keeps waiting for the step bound.
+   */
+  stateOf: (sessionID: string) => ChildState | null = () => null
+
+  async state(input: { sessionID: string }): Promise<ChildState | null> {
+    return this.stateOf(input.sessionID)
   }
 
   last(): FakeDispatch | undefined {

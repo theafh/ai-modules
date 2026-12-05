@@ -95,6 +95,18 @@ export default Plugin.define({
   async setup(ctx) {
     const repo = ctx.location.directory
     const commandRepo = repoOf(repo)
+    // The idle hook is the only place a child's background work is visible, so
+    // the plugin keeps its own record: the sessions whose own shells or
+    // subagents were still running at their last idle, and every session the
+    // hook has reported. `state()` reads both, and the tick persists the flag.
+    const background = new Set<string>()
+    const backgroundObserved = new Set<string>()
+    const idleHook = await ctx.session.hook("experimental.idle", (event) => {
+      const sessionID = String(event.sessionID)
+      backgroundObserved.add(sessionID)
+      if (event.background.length > 0) background.add(sessionID)
+      else background.delete(sessionID)
+    })
     const deps: RuntimeDeps = {
       clock: { now: () => Date.now() },
       spawner: {
@@ -115,6 +127,24 @@ export default Plugin.define({
           try {
             const session = await ctx.session.get({ sessionID })
             return { tokens: usageTokens(session.tokens) }
+          } catch {
+            return null
+          }
+        },
+        // A child that finished its turn and wrote no return is a lost return,
+        // not work still in progress. The session reports its own outcome and
+        // busy/idle times; the hook reports the background work those times
+        // cannot see.
+        state: async ({ sessionID }) => {
+          try {
+            const session = await ctx.session.get({ sessionID })
+            return {
+              outcome: session.outcome ?? null,
+              idleAt: session.time.idle ?? null,
+              busyAt: session.time.busy ?? null,
+              background: background.has(sessionID),
+              backgroundObserved: backgroundObserved.has(sessionID),
+            }
           } catch {
             return null
           }
@@ -214,6 +244,7 @@ export default Plugin.define({
 
     return async () => {
       clearInterval(timer)
+      await idleHook.dispose()
       await toolRegistration.dispose()
       await commandRegistration?.dispose()
       await registration.dispose()

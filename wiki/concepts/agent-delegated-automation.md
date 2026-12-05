@@ -1,7 +1,7 @@
 ---
 title: Agent-delegated automation
 created: 2026-08-29
-updated: 2026-11-21
+updated: 2026-12-05
 type: concept
 tags: [skill, agent, authoring, repo-structure]
 sources: [raw/notes/agent-spinner-run-evidence-2026-09.md]
@@ -41,7 +41,12 @@ tree is large enough to need it. `git_auto_review` drives a checked-out branch's
 change since the default branch, or a finished uncommitted change, to a clean
 exit the same way: `git_review` is the only gate, one writer
 fixes the findings that qualify, and each round is verified refute-by-default and
-re-reviewed on its delta until the convergence rules stop the loop.
+re-reviewed on its delta until the convergence rules stop the loop. A host with
+no spawn surface does not change that shape: the run composes the same gate,
+verifier, and fixer prompts in its own context, writes each role's record to its
+relay file, and records `gate-mode inline` in its final-state block, while a
+helper that fails to spawn on a spawn-capable host still stops under the
+`spawn-failure` class instead of falling back to the inline mode.
 
 The agents share one loop shape. They orient on the rules and the target, assess
 what is wrong, remediate it, then verify the result. The roles carry stable
