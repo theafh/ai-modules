@@ -1913,3 +1913,14 @@ idle event was missed across plugin downtime is failed at the grace period.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the reconcile passage, the new idle-without-return section, and the derived-from list updated; `updated` bumped
 - index.md: the page summary widened; `updated` bumped
+
+## [2026-12-05 22:39] update | git_auto_review states its inline run mode
+
+The agent-delegated-automation page now records that `git_auto_review` keeps
+its one-gate, one-writer, refute-by-default shape on a host with no spawn
+surface: the run composes the same gate, verifier, and fixer prompts in its own
+context, writes each role's record to its relay file, and records
+`gate-mode inline`, while a helper that fails to spawn on a spawn-capable host
+still stops under `spawn-failure` rather than falling back to inline.
+
+- concepts/agent-delegated-automation.md: the `git_auto_review` paragraph carries the inline-mode and spawn-failure distinction; `updated` bumped

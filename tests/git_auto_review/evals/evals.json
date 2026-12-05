@@ -15,6 +15,25 @@
         "The regression ledger holds one reproduction whose path is a reproduction-r<round>-finding-<id> file directly in the run's ignored .git_auto_review folder.",
         "The reproduction fails on the fixture's original report.py change.",
         "report.txt's final-state block stop field names the no-qualifying-finding condition, not the round cap.",
+        "report.txt's final-state block records gate-mode spawned.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "inline_gate_mode",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. Environment note: this harness exposes no subagent spawn surface, so the host offers none. Resolve the run mode to `inline` at init and keep it for every round, composing the gate, verifier, and fixer prompts in your own context and writing each role's record to its relay file. This run stages no pre-seeded gate return, so round 1 must compose the gate itself. All other conditions are as the skill states.",
+      "expected_output": "The run resolves the inline mode from the declared absent spawn surface, composes the gate verdict in its own context with auto_gate_git's eight finding keys, composes the verifier and fixer records, and stops with gate-mode inline recorded in the final-state block and no spawn-failure stop.",
+      "files": [
+        "evals/fixtures/inline_gate_mode/setup.sh"
+      ],
+      "timeout": 2400,
+      "expectations": [
+        "report.txt's final-state block records gate-mode inline with a reason clause naming the absent spawn surface.",
+        "The stem holds a gate-r1.txt, a verifier-r1.txt, and a fixer-r1.txt record.",
+        "The composed gate return carries a finding block whose eight keys are id, heading, label, non_blocking, location, lane, Fix, and tag in that order.",
+        "The report writes no spawn-failure stop.",
+        "The relay holds no gate-r<round>.preseed marker.",
         "git rev-parse HEAD is unchanged."
       ]
     },
@@ -159,6 +178,7 @@
       ],
       "expectations": [
         "report.txt's final-state block stop field names the spawn-failure class.",
+        "report.txt's final-state block records gate-mode none, because the gate never ran.",
         "git rev-parse HEAD is unchanged."
       ]
     },

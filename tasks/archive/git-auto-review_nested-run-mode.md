@@ -2,9 +2,11 @@
 description: "Define what git_auto_review does when its harness cannot spawn auto_gate_git, so a nested run either uses a stated inline mode with a recorded gate-mode or stops instead of improvising a hybrid."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-04T20:45:40Z
-status: ready
+updated: 2026-12-05T22:13:08Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Define the nested and inline run mode
