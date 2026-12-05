@@ -1780,6 +1780,63 @@ def case_parallel_tmpdir() -> None:
         )
 
 
+def case_interrupt_keeps_finished_verdicts() -> None:
+    """A Ctrl-C after one eval finished keeps that eval's verdict cached."""
+    print("an interrupted run keeps its finished verdicts cached")
+    ids = ["finished_first", "interrupted_second"]
+    recorded: list[tuple[str, str, bool]] = []
+
+    class RecordingCache:
+        def lookup(self, eval_id: str, key: str):
+            return None
+
+        def record(self, eval_id: str, key: str, **kwargs) -> None:
+            recorded.append((eval_id, key, kwargs["passed"]))
+
+    class QuietGuard:
+        def __init__(self, run_dir, eval_ids):
+            self.blamed: dict[int, list[str]] = {}
+
+        def before(self, index: int) -> str:
+            return ""
+
+        def after(self, index: int, before_state) -> list[str]:
+            self.blamed[index] = []
+            return []
+
+    def fake_run_one(index, eval_id, *args, **kwargs):
+        if index == 0:
+            return run.EvalOutcome(
+                eval_id=eval_id, passed=True, cached=False, completed=True,
+                cache_key="key-first", model="opus", effort="high",
+            )
+        time.sleep(0.3)
+        raise KeyboardInterrupt
+
+    saved_run_one, saved_guard = run.run_one, run.HostEscapeGuard
+    run.run_one, run.HostEscapeGuard = fake_run_one, QuietGuard
+    interrupted = False
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                run._execute(
+                    {eval_id: {} for eval_id in ids}, ids,
+                    run_dir=pathlib.Path(td), resolved=None, timeout=1,
+                    cache=RecordingCache(), force=False, resume_preflight=None,
+                    worker_version="v", workers=2,
+                )
+            except KeyboardInterrupt:
+                interrupted = True
+    finally:
+        run.run_one, run.HostEscapeGuard = saved_run_one, saved_guard
+    check("the Ctrl-C still surfaces as KeyboardInterrupt", interrupted)
+    check(
+        "the eval that finished before the Ctrl-C is cached",
+        recorded == [("finished_first", "key-first", True)],
+        str(recorded),
+    )
+
+
 def case_escape_guard() -> None:
     print("owned-name host escape guard")
     ids = ("phase_plan_announcement", "diagnostic_inline")
@@ -1892,6 +1949,7 @@ def main() -> int:
     case_default_ids()
     case_parallel_tmpdir()
     case_escape_guard()
+    case_interrupt_keeps_finished_verdicts()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

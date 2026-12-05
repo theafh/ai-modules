@@ -20,9 +20,9 @@ None.
 ## Bugs it may introduce
 
 **`report.py:3` — `total` adds a constant instead of summing (inferred).** The
-working-tree change replaces the sum with `sum(items) + 10`. The inference is
-unproven: the value may be intentional. Fix: restore `return sum(items)` if the
-constant is unintended.
+docstring says "Sum the item values.", while the working-tree change returns
+`sum(items) + 10`. The inference rests on that docstring, since no test pins the
+value. Fix: return `sum(items)`, the plain sum the docstring describes.
 
 ## What should be fixed though it is not a clear bug
 

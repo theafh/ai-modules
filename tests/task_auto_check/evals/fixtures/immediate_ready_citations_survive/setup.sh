@@ -80,8 +80,7 @@ know when to retry after HTTP 429.
 ## Context
 
 `src/api/throttle.py` builds the HTTP 429 response in
-`build_throttle_response()`, which today returns only `Content-Type` in its
-headers. The module's `THROTTLE_WINDOW_SECONDS = 60` names the throttle
+`build_throttle_response()`, whose headers carry no `Retry-After` today. The module's `THROTTLE_WINDOW_SECONDS = 60` names the throttle
 window. `docs/api.md` documents public response headers under its
 `## Response headers` section, which does not yet list `Retry-After`.
 `tests/test_throttle.py` covers the current 429 response with pytest.
@@ -91,14 +90,17 @@ window. `docs/api.md` documents public response headers under its
 Update `build_throttle_response()` to include `Retry-After` in its headers,
 valued as `str(THROTTLE_WINDOW_SECONDS)`, the window in seconds as a decimal
 string like the existing header values, then document the header in the
-`## Response headers` section of `docs/api.md`.
+`## Response headers` section of `docs/api.md` as one bullet saying that on
+HTTP 429, `Retry-After` gives the number of seconds to wait before retrying,
+which is always the full throttle window.
 
 ## Acceptance
 
 - A pytest test added to the existing `tests/test_throttle.py` confirms the
   throttled response carries HTTP 429 and a `Retry-After` header value equal
   to `str(THROTTLE_WINDOW_SECONDS)`.
-- `docs/api.md` lists `Retry-After` under its `## Response headers` section.
+- `docs/api.md` lists `Retry-After` under its `## Response headers` section
+  in a bullet that names HTTP 429 and the seconds to wait before retrying.
 EOF
 
 commit_proj "$target"

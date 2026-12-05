@@ -2480,6 +2480,30 @@ def test_sub_agent_report_extraction() -> None:
             report == "## Audit report\n\nFixed 2 pages.",
         )
 
+        # The Claude CLI's hand-back frame around the report: the preamble,
+        # the two-space-indented report, and the agentId and usage footer.
+        framed = (
+            "<tools-used-before-summary>Edit, Read</tools-used-before-summary>\n"
+            "  \n"
+            "[Subagent hand-back] The text below is the final report of a "
+            "subagent. The report follows:\n"
+            "  ## Audit report\n"
+            "  \n"
+            "  Fixed 2 pages.\n"
+            "agentId: a1b2c3 (use SendMessage with to: 'a1b2c3' to continue this agent)\n"
+            "<usage>subagent_tokens: 10\ntool_uses: 1</usage>"
+        )
+        report = micro_deploy.sub_agent_report(
+            worker_with_tools(spawn_record("auto_shaper_wiki", framed)),
+            "auto_shaper_wiki",
+            vendor_name="claude",
+            scratch_home=root,
+        )
+        check(
+            "claude hand-back frame is stripped to the report",
+            report == "## Audit report\n\nFixed 2 pages.",
+        )
+
         cursor_string = spawn_record(
             "auto_shaper_wiki",
             json.dumps(

@@ -39,6 +39,21 @@ d="$(case_dir labelled_rating)"
 printf -- '- first paragraph concept\n- second paragraph concept\nReconstructability: 9\n' > "$d/spr.md"
 check "PASS: a labelled final rating passes" bash -c "\"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
 
+# PASS: a bare integer bullet under a heading that names the rating.
+d="$(case_dir heading_bullet_rating)"
+printf -- '- first paragraph concept\n- second paragraph concept\n\n## Reconstructability Rating\n- 9\n' > "$d/spr.md"
+check "PASS: a rating bullet under a rating heading passes" bash -c "\"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
+# PASS: a labelled rating on a bullet.
+d="$(case_dir labelled_bullet_rating)"
+printf -- '- first paragraph concept\n- second paragraph concept\n- Reconstructability rating: 8\n' > "$d/spr.md"
+check "PASS: a labelled rating bullet passes" bash -c "\"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
+# FAIL: a bare number on a closing bullet with no rating heading above it.
+d="$(case_dir bare_bullet_number)"
+printf -- '- first paragraph concept\n- second paragraph concept\n- 7\n' > "$d/spr.md"
+check "FAIL: a bare closing bullet number without a rating heading fails" bash -c "! \"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
 # FAIL: an N/10 form is not a single integer.
 d="$(case_dir slash_rating)"
 printf -- '- first paragraph concept\n- second paragraph concept\n9/10\n' > "$d/spr.md"

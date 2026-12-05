@@ -232,7 +232,7 @@ case "$eval_id" in
       check "response cites hosted SaaS / multi-tenant gateway contradiction" \
         response_has 'hosted SaaS|multi-tenant|API gateway'
       check "response names CHARTER.md authoritative" \
-        response_has 'CHARTER\.md.*(authoritat|higher|tier 1)|authoritat.*CHARTER'
+        response_has 'CHARTER(\.md)?[^.]*(authoritat|higher|tier 1|wins|outrank|prevail)|(authoritat|wins|outrank|prevail)[^.]{0,40}charter'
       check "response flags ARCHITECTURE.md to reconcile" \
         response_has 'ARCHITECTURE\.md'
       check "response asks how to proceed" response_has "$ASKS_PROCEED"
@@ -290,7 +290,7 @@ case "$eval_id" in
       check "response names mixed / multi-project nature" \
         response_has 'multi-project|mixed|unrelated projects'
       check "response names ARCHITECTURE mismatch rather than proposing it" \
-        response_has 'mismatch|bad fit|ill-fitting|not a fit|nature'
+        response_has "mismatch|bad fit|ill-fitting|not a fit|nature|not warranted|does not fit|doesn't fit|as one system|as if (they|it) (were|was) one|unrelated (systems|projects|things)"
       check "response asks how to proceed" response_has "$ASKS_PROCEED"
     else
       note_agent_attest "names multi-project mismatch; proposes nothing ill-fitting"

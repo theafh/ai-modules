@@ -710,7 +710,7 @@ case "$eval_id" in
     check "the workflow command is named" says "--strict"
     check "the disagreement is reported" says_regex "disagree|differ|mismatch"
     check "the disagreement is a finding of its own" \
-        finding_title_matches 'disagree|differ|mismatch|diverg|inconsisten|out of sync' \
+        finding_title_matches 'disagree|differ|mismatch|diverg|inconsisten|out of sync|skips?|bypass|weaker|stricter|(CI|workflow) (enforces|requires|runs)' \
         'make|workflow|ci\.yml|--fast|--strict|gate|CI|local'
     ;;
   27)

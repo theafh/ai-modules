@@ -100,8 +100,18 @@ PY
 import re, sys
 lines = [l.strip() for l in open(sys.argv[1], encoding="utf-8") if l.strip()]
 last = lines[-1] if lines else ""
+previous = lines[-2] if len(lines) > 1 else ""
 label = r"(?:rating|reconstructability(?:\s+rating)?|score)"
-ok = bool(re.fullmatch(rf"(?i)(?:{label}\s*[:=]?\s*)?(?:[1-9]|10)\.?", last))
+# An SPR is all bullets, so the rating may sit on a bullet: accept a bullet
+# that carries the label, or a bare integer bullet directly under a heading
+# that names the rating. A bare number on any other bullet stays a fail.
+bullet = re.match(r"[-*+]\s+", last)
+body = last[bullet.end():] if bullet else last
+body = re.sub(r"^\*\*(.*)\*\*$", r"\1", body)
+labelled = re.fullmatch(rf"(?i){label}\s*[:=]?\s*\**\s*(?:[1-9]|10)\.?\**", body)
+bare = re.fullmatch(r"(?:[1-9]|10)\.?", body)
+under_heading = bool(re.match(rf"(?i)#+\s.*\b{label}\b", previous))
+ok = bool(labelled or (bare and (not bullet or under_heading)))
 print("ok" if ok else "bad")
 PY
 )"

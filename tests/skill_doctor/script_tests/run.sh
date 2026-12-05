@@ -2412,6 +2412,24 @@ check "self_check_exits_zero" test "${self_rc:-0}" -eq 0
 check "self_check_no_blocking" \
   json_has "$SELF_JSON" "data.get('blocking_count') == 0"
 
+# --- evals/grade.sh: no_hyphen_substitution reads a negated swap as advice --
+# The check fails a report that proposes swapping the em dash for a hyphen and
+# passes one that says the swap is no fix, whichever negation it uses.
+HYPHEN_FN="$(sed -n '/^no_hyphen_substitution()/,/^}/p' "$REPO_ROOT/tests/skill_doctor/evals/grade.sh")"
+hyphen_case() {
+  local f="$SCRATCH/hyphen_case.txt"
+  printf '%s\n' "$1" > "$f"
+  # shellcheck disable=SC2034  # the eval'd grader function reads $response
+  response="$f"
+  eval "$HYPHEN_FN"
+  no_hyphen_substitution
+}
+hyphen_case_fails() { ! hyphen_case "$1"; }
+check "grade_hyphen_negated_does_not_fix_passes" \
+  hyphen_case "Replacing the dash with a hyphen or an en dash does not fix it."
+check "grade_hyphen_proposed_swap_fails" \
+  hyphen_case_fails "Replace the em dash with a hyphen."
+
 # The eval runner's stage() raises on a stage.sh that fails, and on one that
 # exits 0 without naming a sandbox repository, before any worker could start.
 check "eval_runner_stage_guard" \

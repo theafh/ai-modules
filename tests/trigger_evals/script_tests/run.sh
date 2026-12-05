@@ -293,8 +293,8 @@ rc4, err4 = run_main(
 check(rc4 != 0, "force-uuid no-path: exits non-zero")
 check("requires a skill source path" in err4,
       "force-uuid no-path: names the missing source path")
-check("plugins/knowledge_management/skills/" in err4,
-      "force-uuid no-path: names the knowledge_management default")
+check("plugins/*/skills/" in err4,
+      "force-uuid no-path: names the plugins/*/skills default")
 check(not results4.exists(),
       "force-uuid no-path: creates no results directory")
 check(calls["uuid"] == 0 and calls["deployed"] == 0,
@@ -720,6 +720,23 @@ raw_entries[0] = {"query": raw_entries[0]["query"], "should_trigger": True}
 mutated.write_text(json.dumps(raw_entries))
 check(raw_set_error(mutated) is not None,
       "git_review set: a should_trigger entry without expected_skill is rejected")
+
+# --- the default source lookup finds a skill in any plugin, so family
+#     auto-derivation covers the ai_dev families as well as wiki
+task_src = m.default_skill_source("task")
+check(task_src is not None and task_src.parent.parent.name == "ai_dev",
+      "default source: finds the ai_dev task skill without --skill-path")
+check(m.default_skill_source("wiki") is not None,
+      "default source: still finds the knowledge_management wiki skill")
+check(m.default_skill_source("no_such_skill_zz") is None,
+      "default source: an unknown skill resolves to None")
+task_family = m.auto_derive_family(task_src) if task_src else []
+check("task" in task_family and "task_create" in task_family,
+      "default source: task family auto-derives its task_* siblings")
+review_src = m.default_skill_source("git_review")
+review_family = m.auto_derive_family(review_src) if review_src else []
+check("git_auto_review" in review_family and "git_review" in review_family,
+      "default source: git_review family auto-derives git_auto_review")
 
 print()
 if fails:

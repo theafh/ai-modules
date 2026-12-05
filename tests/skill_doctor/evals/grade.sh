@@ -120,7 +120,7 @@ no_hyphen_substitution() {
     "$response" || true)
   [[ -z "$hits" ]] && return 0
   ! printf '%s\n' "$hits" \
-    | grep -qivE "don't|do not|never|avoid|rather than|no fix|not a fix|fixes nothing|keeps the same|counts as no"
+    | grep -qivE "don't|do not|does not|doesn't|never|avoid|rather than|no fix|not a fix|won't fix|fixes nothing|keeps the same|counts as no"
 }
 
 # Discovery safety has to run before the instruction-quality pass.

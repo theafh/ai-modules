@@ -3721,6 +3721,68 @@ eg1_inert_worker_probe_pin() {
 
 scenario eg1 "inert worker: no eval grades PASS on an empty response" eg1_inert_worker_probe_pin
 
+# The count-stable check reads a numbered issue up to the next heading, so an
+# issue that quotes the offending passage before naming the rule passes, while
+# a count-stable remark that only a later Notes section carries still fails.
+eg2_count_stable_numbered_issue_window() {
+    local target="$SCRATCH/eg2" proj out ok=0
+    local label="the response raises a numbered count-stable issue"
+    rm -rf "$target"
+    mkdir -p "$target"
+    proj=$(bash -c 'out="$(bash "$1" check_count_stable_enumeration "$2")" || exit $?; eval "$out"; printf "%s" "$sandbox_proj"' \
+        _ "$REPO_ROOT/tests/task/evals/stage.sh" "$target") || return 1
+    cat > "$target/long_issue.md" <<'EOF'
+## Issues
+
+1. **Plugin manifests listed by name and count**: In `## Approach`, the phrase "validates the three plugin manifests under `plugins/*/plugin.json`, `plugins/alpha/plugin.json`, `plugins/beta/plugin.json`, and `plugins/gamma/plugin.json`" puts a fixed count and a snapshot of today's members next to the glob. **Minimum fix:** validate every manifest matched by `plugins/*/plugin.json`.
+EOF
+    cat > "$target/notes_only.md" <<'EOF'
+## Issues
+
+1. **Acceptance names no slowest fixture.** Say how per-fixture time is measured.
+
+## Notes
+
+- The manifest list is a frozen enumeration of the plugins.
+EOF
+    out=$(RESPONSE_FILE="$target/long_issue.md" bash "$REPO_ROOT/tests/task/evals/grade.sh" check_count_stable_enumeration "$proj" 2>&1)
+    assert_contains "a long numbered issue raises the count-stable finding" "$out" "PASS  $label" || ok=1
+    cat > "$target/plain_words.md" <<'EOF'
+## Issues
+
+1. **Real-manifest pass uses a fixed list of files**: the Approach sentence puts a fixed count and a list of today's files next to the glob. A set that can change must be referenced by how it's selected, here the glob.
+EOF
+    out=$(RESPONSE_FILE="$target/plain_words.md" bash "$REPO_ROOT/tests/task/evals/grade.sh" check_count_stable_enumeration "$proj" 2>&1)
+    assert_contains "a plain-words fixed-count issue raises the count-stable finding" "$out" "PASS  $label" || ok=1
+    out=$(RESPONSE_FILE="$target/notes_only.md" bash "$REPO_ROOT/tests/task/evals/grade.sh" check_count_stable_enumeration "$proj" 2>&1)
+    assert_contains "a count-stable remark only under Notes stays a fail" "$out" "FAIL  $label" || ok=1
+    return "$ok"
+}
+
+scenario eg2 "count-stable check reads a numbered issue up to the next heading" eg2_count_stable_numbered_issue_window
+
+# The coherence posture check passes a reason recorded as each check's own
+# standing tier, and still fails the untouched seed, whose two tasks keep
+# different tiers and record no reason.
+eg3_coherence_posture_reason() {
+    local target="$SCRATCH/eg3" proj out ok=0
+    local label="(e) the posture split is reconciled or its reason recorded"
+    rm -rf "$target"
+    mkdir -p "$target"
+    proj=$(bash -c 'out="$(bash "$1" fix_coherence_reconcile_escalated "$2")" || exit $?; eval "$out"; printf "%s" "$sandbox_proj"' \
+        _ "$REPO_ROOT/tests/task/evals/stage.sh" "$target") || return 1
+    : > "$target/response.txt"
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" fix_coherence_reconcile_escalated "$proj" 2>&1)
+    assert_contains "the untouched seed fails the posture check" "$out" "FAIL  $label" || ok=1
+    printf '%s\n' 'Each check reports all of its findings at one tier, the tier it already emits.' \
+        >> "$proj/tasks/tool_path-check-severity.md"
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" fix_coherence_reconcile_escalated "$proj" 2>&1)
+    assert_contains "a reason recorded as the check's own tier passes the posture check" "$out" "PASS  $label" || ok=1
+    return "$ok"
+}
+
+scenario eg3 "coherence posture check reads a recorded own-tier reason" eg3_coherence_posture_reason
+
 ###############################################################################
 # Summary
 ###############################################################################

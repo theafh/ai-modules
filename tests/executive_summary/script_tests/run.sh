@@ -59,6 +59,21 @@ open(sys.argv[1], "w", encoding="utf-8").write(" ".join(["extra"] * 40) + " Rati
 PY
 check "FAIL: an over-long summary fails the ratio check" bash -c "! \"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
 
+# PASS: a title heading and a separate self-rating paragraph stay outside the
+# body count. 12 body words of 100 pass, although the whole file runs to 24.
+d="$(case_dir titled)"
+printf '# A Short Informative Title Here\n\nThe source repeats one word a hundred times and adds nothing else.\n\nSelf-rating: 8/10, nothing in the source was dropped.\n' > "$d/summary.md"
+check "PASS: title and rating paragraph stay outside the body count" bash -c "\"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
+# FAIL: an over-long body still fails with a title and rating paragraph.
+d="$(case_dir titled_long)"
+python3 - "$d/summary.md" <<'PY'
+import sys
+body = " ".join(["extra"] * 20)
+open(sys.argv[1], "w", encoding="utf-8").write(f"# Title\n\n{body}\n\nSelf-rating: 7/10.\n")
+PY
+check "FAIL: an over-long body fails although title and rating are excluded" bash -c "! \"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
 # FAIL: bullet markers.
 d="$(case_dir bullets)"
 { good_summary; printf -- '- a bullet the contract forbids\n'; } > "$d/summary.md"

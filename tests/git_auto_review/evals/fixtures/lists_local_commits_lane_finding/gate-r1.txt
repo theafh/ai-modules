@@ -23,7 +23,8 @@ working-tree change replaces the sum with `sum(items) + 10`. Fix: restore
 `return sum(items)`.
 
 **`helper.py:3` — `helper` returns the wrong value (verified).** The staged edit
-raises the return to `2`. Fix: restore `return 1`.
+raises the return to `2`, while the committed `test_helper.py` asserts
+`helper() == 1`. Fix: restore `return 1`.
 
 **`scan.py:2 (staged)` — a credential sits on an index-only line (verified).**
 The index holds a credential line the working-tree file no longer carries.

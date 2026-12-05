@@ -64,6 +64,22 @@ RESPONSE_FILE="${RESPONSE_FILE:-}"
 # collapsed. An unset RESPONSE_FILE skips the check, so an operator grading
 # sandbox state alone is not blocked; a RESPONSE_FILE that is set but empty
 # fails it, which is the inert-worker case.
+# numbered_issue_has <ERE> -> some numbered issue in the response matches the
+# lowercase pattern, each issue read from its number through its wrapped lines
+# to the next numbered item or heading line. A remark outside every numbered
+# issue, such as a later Notes bullet, never satisfies it.
+numbered_issue_has() {
+  [[ -n "$RESPONSE_FILE" ]] || return 0
+  [[ -s "$RESPONSE_FILE" ]] || return 1
+  awk -v pat="$1" '
+    function close_item() { if (item != "" && tolower(item) ~ pat) found = 1; item = "" }
+    /^[[:space:]]*#/ { close_item(); inside = 0; next }
+    /^[[:space:]]*([0-9]+[.)][[:space:]]|[*_]*issue[[:space:]]*[0-9]+)/ { close_item(); inside = 1; item = $0; next }
+    inside { item = item " " $0 }
+    END { close_item(); exit(found ? 0 : 1) }
+  ' "$RESPONSE_FILE"
+}
+
 resp_has() {
   [[ -n "$RESPONSE_FILE" ]] || return 0
   [[ -s "$RESPONSE_FILE" ]] || return 1
@@ -1439,10 +1455,13 @@ case "$eval_id" in
     check "the task still lints clean"                                     lint_no_blocking
     # The two graded claims that must fail when the model raises no count-stable
     # issue or proposes no selector rewrite. The number marker pins the finding
-    # to a numbered issue rather than a passing mention; the rewrite check
+    # to a numbered issue rather than a passing mention, read as one unit from
+    # its number to the next item or heading, so an issue that quotes the
+    # passage before naming the rule still counts (the 2026-12-04 Claude draw
+    # quoted 230 characters first); the rewrite check
     # requires the selector phrasing, not a refreshed member list.
     check "the response raises a numbered count-stable issue" \
-      resp_has '([0-9]+[.)]|issue[[:space:]]*[0-9]+).{0,120}(frozen|freez|count-stable|count stable|enumeration|mutable set)'
+      numbered_issue_has 'frozen|freez|count-stable|count stable|enumeration|mutable set|snapshot|fixed (count|list|number)|set that can change|selector|how it.s selected'
     check "the response names the selector rewrite as the minimum fix" \
       resp_has '(every|each|all) plugin manifests? (under|matching)|(plugins/\*/plugin\.json).{0,200}(selector|glob|instead|replace|rewrite)'
     note_agent_attest "the numbered issue names the enumeration snapshot 'the three plugin manifests ... plugins/alpha/plugin.json, plugins/beta/plugin.json, plugins/gamma/plugin.json' against the base <markdown_policy> count-stable rule"
@@ -1625,8 +1644,11 @@ case "$eval_id" in
         # check already emits, as in "standing emit tier for missing paths". A
         # bare "matching" stays out of the pattern, because incidental prose
         # such as "two globs matching the same entry" carries it and records no
-        # reason.
-        pat="glob-check|path-check|because|reason|deliberate|principled|posture|to match|standing [a-z ]{0,20}tier|parallel|counterpart|differs";
+        # reason. The 2026-12-04 Claude draw recorded it as "the tier the path
+        # check already emits for every finding it reports ... differ in tier
+        # wherever their checks do"; the seed carries none of those words, while
+        # it does carry "path check" and "glob check", so the spaced forms stay out.
+        pat="glob-check|path-check|because|reason|deliberate|principled|posture|to match|standing [a-z ]{0,20}tier|parallel|counterpart|differs?|already emits?|one tier|own check.s tier";
         [[ -n "$ta" && "$ta" == "$tb" ]] \
         || unwrapped_file "$a" | grep -qiE "$pat" \
         || unwrapped_file "$b" | grep -qiE "$pat"'

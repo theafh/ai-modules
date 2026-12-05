@@ -1021,22 +1021,58 @@ def _execute(
 
     The escape guard brackets every job, so an eval whose sandbox names reach
     the host checkout is blamed after its job returns and before its verdict
-    is printed or cached.
+    is printed or cached. Each verdict is cached inside the guard's after hook,
+    as soon as its blame is settled, so a run stopped by a Ctrl-C keeps every
+    verdict it finished and a re-run of the same command replays them.
     """
 
     if not eval_ids:
         return []
 
     guard = HostEscapeGuard(run_dir, eval_ids)
+    finished: dict[int, EvalOutcome] = {}
+    recorded: set[int] = set()
+
+    def settle(index: int, outcome: EvalOutcome) -> None:
+        """Apply the guard's blame to one outcome and cache it once."""
+        blamed = guard.blamed.get(index) or []
+        if blamed:
+            outcome.escape = list(blamed)
+            outcome.passed = False
+        if index in recorded:
+            return
+        recorded.add(index)
+        if outcome.completed and outcome.cache_key is not None:
+            eval_runner.cache_record(
+                cache,
+                eval_ids[index],
+                outcome.cache_key,
+                passed=outcome.passed,
+                model=outcome.model,
+                effort=outcome.effort,
+                duration_s=outcome.duration_s,
+                worker_rc=outcome.worker_rc,
+                grading_output=outcome.grading_output,
+                response_excerpt=outcome.response_excerpt,
+            )
 
     def make_job(index: int, eval_id: str) -> eval_runner.JobFn:
         def job(env: Mapping[str, str]) -> EvalOutcome:
-            return run_one(
+            outcome = run_one(
                 index, eval_id, specs[eval_id], run_dir, resolved, timeout,
                 cache, force, resume_preflight, worker_version, env,
             )
+            finished[index] = outcome
+            return outcome
 
         return job
+
+    def after(index: int, before_state: str | None) -> list[str]:
+        blamed = guard.after(index, before_state)
+        outcome = finished.get(index)
+        if outcome is not None:
+            settle(index, outcome)
+        return blamed
 
     jobs = [make_job(index, eval_id) for index, eval_id in enumerate(eval_ids)]
 
@@ -1055,30 +1091,14 @@ def _execute(
         workers=workers,
         on_error=on_error,
         before=guard.before,
-        after=guard.after,
+        after=after,
     )
 
     rows: list[tuple[str, bool, bool]] = []
     for index, eval_id in enumerate(eval_ids):
         outcome = raw[index]
-        blamed = guard.blamed.get(index) or []
-        if blamed:
-            outcome.escape = list(blamed)
-            outcome.passed = False
+        settle(index, outcome)
         _print_outcome(outcome)
-        if outcome.completed and outcome.cache_key is not None:
-            eval_runner.cache_record(
-                cache,
-                eval_id,
-                outcome.cache_key,
-                passed=outcome.passed,
-                model=outcome.model,
-                effort=outcome.effort,
-                duration_s=outcome.duration_s,
-                worker_rc=outcome.worker_rc,
-                grading_output=outcome.grading_output,
-                response_excerpt=outcome.response_excerpt,
-            )
         if verdicts is not None:
             verdicts[eval_id] = {
                 "completed": bool(outcome.completed or outcome.cached),

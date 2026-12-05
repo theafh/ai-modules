@@ -893,6 +893,32 @@ def cursor_transcript_tools(scratch_home: pathlib.Path) -> list[ToolRecord]:
 _UNUSABLE_REPORT_MARKERS = {"success", "true", "ok", "error"}
 
 
+_HAND_BACK_MARKER = "[Subagent hand-back]"
+_HAND_BACK_START = "The report follows:"
+
+
+def _claude_hand_back_report(text: str | None) -> str | None:
+    """The report inside a Claude spawn result's hand-back frame.
+
+    The Claude CLI wraps a helper's final report in a frame: a
+    ``<tools-used-before-summary>`` line, a ``[Subagent hand-back]`` preamble
+    that ends "The report follows:", the report with every line indented by
+    two spaces, and an ``agentId:`` and ``<usage>`` footer at column zero. The
+    report is the indented block, read until the first non-blank line at
+    column zero and dedented. Text without the frame passes through as it is.
+    """
+
+    if not text or _HAND_BACK_MARKER not in text or _HAND_BACK_START not in text:
+        return text
+    body = text.split(_HAND_BACK_START, 1)[1]
+    kept: list[str] = []
+    for line in body.splitlines()[1:]:
+        if line.strip() and not line.startswith("  "):
+            break
+        kept.append(line[2:] if line.startswith("  ") else line)
+    return "\n".join(kept)
+
+
 def _usable_report(text: str | None) -> str | None:
     """A report string, or ``None`` when the text carries no report.
 
@@ -1091,7 +1117,8 @@ def sub_agent_report(
     """The named helper's final report from one worker turn, or ``None``.
 
     Reads the spawn ``ToolRecord`` whose ``helper`` is ``helper_name``. On
-    Claude its ``result_text`` is the report as written. On Cursor that text is
+    Claude its ``result_text`` carries the report inside the CLI's hand-back
+    frame, which ``_claude_hand_back_report`` strips. On Cursor that text is
     the rendering of the spawn's ``success`` object, so the report is its
     ``conversationSteps`` field, taken as a string or joined from a list. When
     a Cursor record carries no usable report — an empty field, a refusal, a
@@ -1107,7 +1134,7 @@ def sub_agent_report(
         if vendor_name != "cursor":
             if record.failed:
                 continue
-            report = _usable_report(record.result_text)
+            report = _usable_report(_claude_hand_back_report(record.result_text))
             if report:
                 return report
             continue

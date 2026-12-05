@@ -129,13 +129,16 @@ collapse_prose_wraps() {
 # pattern is anchored to the start of the line after optional indentation, an
 # ATX heading marker of level 2 or deeper, a blockquote marker, a list marker,
 # and emphasis: "- **Open decision:**", "## Open decision:", "### Open
-# decision:", and a paragraph opening "Open decision:" count, while a
+# decision:", and a paragraph opening "Open decision:" count, and so does a
+# numbered Approach step whose emphasized step title runs straight into the
+# label, as in the 2026-12-04 Claude draw "5. **Endpoint failure policy.** Open
+# decision: (A) ...", while a
 # mid-sentence mention such as the Acceptance line "the path chosen in the open
 # decision: either ..." is a pointer to the label and does not. Every real label
 # in the recorded draws opens a line this way. Bracket expressions stand in for
 # backslash escapes so the pattern survives awk's `-v` escape processing
 # unchanged.
-OPEN_DECISION_LEAD_IN='^[[:space:]]*([#][#]+[[:space:]]+)?(>[[:space:]]*)?([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)?[*_]*open decision[*_]*([[:space:]]*[(][^)]*[)])?[[:space:]]*[*_]*[[:space:]]*:'
+OPEN_DECISION_LEAD_IN='^[[:space:]]*([#][#]+[[:space:]]+)?(>[[:space:]]*)?([-*+][[:space:]]+|[0-9]+[.)][[:space:]]+)?([*_]+[^*_]+[*_]+[[:space:]]+)?[*_]*open decision[*_]*([[:space:]]*[(][^)]*[)])?[[:space:]]*[*_]*[[:space:]]*:'
 
 # POINTS_AT_APPROACH matches a lead-in block that names the Approach section as
 # the decision's home, such as the Context bullet

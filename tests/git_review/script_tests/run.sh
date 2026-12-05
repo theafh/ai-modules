@@ -1580,6 +1580,40 @@ form_discrimination() {
     $ok
 }
 
+# Eval 26 keys its "finding of its own" check on the finding title. A title that
+# states the gap as the local command skipping what CI enforces names the
+# disagreement as plainly as "mismatch" does, while a gap mentioned only in
+# another finding's body still has no title of its own.
+s38_eval26_gate_gap_title() {
+    local target="$SCRATCH/s38"
+    local grader="$HERE/../evals/grade.sh"
+    local own="$target/own_title.md" buried="$target/buried.md"
+    local out ok=true label="the disagreement is a finding of its own"
+
+    rm -rf "$target"
+    mkdir -p "$target"
+    bash "$HERE/../evals/stage.sh" 26 "$target" >/dev/null || return 1
+    cat > "$own" <<'EOF'
+## Findings
+
+**`Makefile:4`: `make test` skips the coverage floor that CI enforces (`verified`, `non-blocking`).**
+
+The documented command runs `--fast`, while CI runs `--strict`. This mismatch predates the branch.
+EOF
+    cat > "$buried" <<'EOF'
+## Findings
+
+**`src/calc.py:5`: `divide` has no test (`verified`, `blocking`).**
+
+Coverage drops below the floor. Separately, `make test` runs `--fast` while CI runs `--strict`, a mismatch.
+EOF
+    out=$(bash "$grader" 26 "$target/repo" "$own" 2>&1)
+    assert_contains "a skips-what-CI-enforces title counts as its own finding" "$out" "PASS  $label" || ok=false
+    out=$(bash "$grader" 26 "$target/repo" "$buried" 2>&1)
+    assert_contains "a gap buried in another finding's body has no title of its own" "$out" "FAIL  $label" || ok=false
+    $ok
+}
+
 s23_push_approval_order_proofs() {
     local target="$SCRATCH/s23"
     local grader="$HERE/../evals/grade.sh"
@@ -2693,6 +2727,8 @@ scenario s36 "inert worker: no eval grades PASS on an empty response" \
     s36_inert_worker_probe_pin
 scenario s37 "collector shim logs each successful call's evidence directory" \
     s37_collector_shim_records_evidence_dir
+scenario s38 "eval 26 reads a skips-what-CI-enforces title as its own finding" \
+    s38_eval26_gate_gap_title
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the
