@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-04 | Total pages: 44
+> Last updated: 2026-12-05 | Total pages: 44
 
 ## Entities
 
@@ -34,7 +34,7 @@
 - [Orchestration failure families](concepts/orchestration-failure-families.md): the run evidence behind agent_spinner's recipes: 23 failure families with counts and base rates, 16 cases, per-recipe family sets, and the families each protocol step answers.
 - [Output style delivery design](concepts/output-style-delivery-design.md): the decision record behind the `styles/` source, the per-target delivery matrix including Cursor's project-only `.mdc` write, the marked-block write, and the scope rejections.
 - [Macro-loop lane isolation](concepts/macro-loop-lane-isolation.md): how each parallel lane gets its own worktree and branch, the hierarchical lane key, deepest-first folding by cherry-pick, the seed commit, and the push retry and worktree-retention rules.
-- [Macro-loop step bounds and retry budget](concepts/macro-loop-bounds-and-retry-budget.md): how a step bound and an `on_error` retry cap share one counter, why `retry(1)` leaves the runtime bound retry as the only retry, the skip/escalate/stop postures, and why a bound comes from measured runs.
+- [Macro-loop step bounds and retry budget](concepts/macro-loop-bounds-and-retry-budget.md): how a step bound and an `on_error` retry cap share one counter, why `retry(1)` leaves the runtime bound retry as the only retry, the idle-without-return grace period that fails a finished child before its bound, the skip/escalate/stop postures, and why a bound comes from measured runs.
 - [OpenCode plugin loading](concepts/opencode-plugin-loading.md): how OpenCode 2 loads a plugin from a directory or the plugins array, why options arrive only through the array, and why a deployed package needs no node_modules.
 - [Request concurrency queue](concepts/request-concurrency-queue.md): the OpenCode 2 admission scheduler: one process-wide per-provider gate over concurrency, token budget, context, and a circuit breaker, its counted-byte sizing and post-compaction accounting, its config precedence and reload registry, the live config dialog, and the status bar over a shared RPC.
 - [Plugin packaging and versioning](concepts/plugin-packaging-and-versioning.md): why two manifests, the lockstep version contract, the self-versioned harness plugin packages outside it, where a missed bump surfaces, and the two distribution options.

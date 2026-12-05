@@ -25,7 +25,7 @@ import {
 } from "./budget.js"
 import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
-import type { RuntimeDeps } from "./deps.js"
+import type { ChildState, RuntimeDeps } from "./deps.js"
 import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
 import {
   currentBranch,
@@ -61,6 +61,7 @@ import {
   positionOf,
   readState,
   writeState,
+  setBackgroundFlag,
   type DoFrame,
   type DoIteration,
   type DoLoopRecord,
@@ -74,6 +75,13 @@ import {
   type StepStatus,
 } from "./state.js"
 import { controlPath } from "./state.js"
+
+/**
+ * How long a dispatched child may sit idle with no return before its step is
+ * failed. A child that finished its turn at 07:00 is a lost return, not work
+ * still in progress, so the step must not wait for an hours-long bound.
+ */
+const RETURN_GRACE_MS = 60_000
 
 /** The mailbox return a child writes as its last act. */
 interface MailboxReturn {
@@ -220,6 +228,19 @@ function readReturn(runDir: string, record: StepRecord): MailboxReturn | null {
   if (!value) return null
   if (record.sessionID === undefined || value.session !== record.sessionID) return null
   return value
+}
+
+/** The dispatched child's liveness, or null when the read is unavailable. */
+async function childStateOf(
+  deps: RuntimeDeps,
+  sessionID: string | undefined,
+): Promise<ChildState | null> {
+  if (sessionID === undefined) return null
+  try {
+    return await deps.spawner.state({ sessionID })
+  } catch {
+    return null
+  }
 }
 
 /** Apply the single verb a control file holds, then delete it. */
@@ -537,6 +558,51 @@ async function reconcile(
     }
     if (!instance) continue
     const dispatchedAt = record.dispatchedAt ?? now
+    // A child that finished its turn and wrote no return is a lost return, not
+    // work still in progress. Its session reports the outcome and busy/idle
+    // times; the idle hook reports the background work those times cannot see.
+    // A busy child, a retrying one, or one whose own shells or subagents still
+    // run keeps waiting, and the step bound stays the last resort below. A
+    // bound shorter than the grace period keeps its own branch, so a lost child
+    // under a tight bound is still retried before this check can see it.
+    if (now - dispatchedAt >= RETURN_GRACE_MS && now <= dispatchedAt + instance.boundMs) {
+      const childState = await childStateOf(deps, record.sessionID)
+      if (childState !== null) {
+        if (childState.background) {
+          if (record.sessionID !== undefined) setBackgroundFlag(state, record.sessionID, true)
+        } else if (childState.backgroundObserved && record.sessionID !== undefined) {
+          setBackgroundFlag(state, record.sessionID, false)
+        }
+        const backgroundHeld = childState.background || record.background === true
+        const idle =
+          childState.idleAt !== null &&
+          (childState.busyAt === null || childState.idleAt >= childState.busyAt)
+        if (!backgroundHeld && idle && now - (childState.idleAt ?? now) >= RETURN_GRACE_MS) {
+          const measured = await measuredUsage(deps, record.sessionID)
+          if (measured !== null) countAttempt(state, record.sessionID, measured)
+          record.tokens = measured ?? 0
+          record.status = "failed"
+          record.returnStatus = "failed"
+          record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
+          record.owedAction = "failure"
+          appendLog(
+            runDir,
+            {
+              event: "return_missing",
+              step: record.id,
+              verb: instance.verb,
+              attempt: record.attempts,
+              session: record.sessionID,
+              outcome: childState.outcome,
+              idleAt: childState.idleAt,
+              durationMs: now - dispatchedAt,
+            },
+            now,
+          )
+          continue
+        }
+      }
+    }
     if (now <= dispatchedAt + instance.boundMs) continue
 
     // An attempt killed at its bound is counted here, before the record is
@@ -911,6 +977,7 @@ async function dispatch(
   record.settledActionApplied = false
   record.settleAs = undefined
   record.owedAction = undefined
+  delete record.background
   appendLog(
     runDir,
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },

@@ -45,6 +45,23 @@ export function usageTokens(usage: SessionUsage | null | undefined): number {
   )
 }
 
+/**
+ * A child session's liveness, as its own session record reports it. `idleAt` is
+ * the end of the session's previous execution and keeps that value while a new
+ * execution runs, so a session is currently idle only when `idleAt` is set and
+ * is not older than `busyAt`. `background` reports the child's own shells and
+ * subagents that were still running at its last idle, and `backgroundObserved`
+ * says whether the idle hook has reported that session at all: a session the
+ * hook never saw cannot be cleared by a definite-empty observation.
+ */
+export interface ChildState {
+  readonly outcome: "succeeded" | "failed" | "interrupted" | null
+  readonly idleAt: number | null
+  readonly busyAt: number | null
+  readonly background: boolean
+  readonly backgroundObserved: boolean
+}
+
 /** The child-session operations the runtime drives. */
 export interface ChildSpawner {
   create(input: { agent: string; directory: string }): Promise<string>
@@ -55,6 +72,11 @@ export interface ChildSpawner {
    * runtime falls back to the child's self-reported count on `null`.
    */
   usage(input: { sessionID: string }): Promise<{ tokens: number } | null>
+  /**
+   * The session's liveness, or `null` when it is unreadable. A `null` read
+   * leaves the step bound as the only limit on a child that never returns.
+   */
+  state(input: { sessionID: string }): Promise<ChildState | null>
 }
 
 /** Everything the tick needs, injected so tests replace each part. */
