@@ -241,7 +241,7 @@ python3 tests/git_auto_review/evals/run.py --force \
 | Date | 2026-12-05 |
 | Worker model | `auto` (Cursor default) |
 | Runs | 3 each, both PASS on all three |
-| Compiling arm | `report.py` fixed, round diff's path set exactly `report.py`, the reproduction's ledger line present, no `build/` in `files-changed` or the tree, round-1 `delta-audit pass` |
+| Compiling arm | `report.py` fixed, the round diff carries the product fix path and no path under the relay, the reproduction's ledger line present, no `build/` in `files-changed` or the tree, round-1 `delta-audit pass` |
 | Inability arm | record closing `helper_result: unable`, no build directory, no unaccounted path |
 
 The three passing run directories are `run-20261205-141207-37967`,
