@@ -256,6 +256,35 @@ check became the path-set equality, so they have not been re-measured against
 it; their `grading.txt` files print the retired `the round diff carries no path
 under the relay` label.
 
+## Nested and inline run mode measurement (this task's Acceptance item 3)
+
+`inline_gate_mode` measures the `inline` arm of `<nested_mode>`. Its fixture
+stages one uncommitted in-scope change and **no** pre-seeded gate return, and
+its run prompt's environment note declares that the host exposes no spawn
+surface, so the loop resolves `inline` and must compose the gate, verifier, and
+fixer prompts itself. Measure three runs on the default Cursor vendor:
+
+```bash
+python3 tests/git_auto_review/evals/run.py --force inline_gate_mode
+```
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | 2026-12-05 |
+| Worker model | `auto` (Cursor default) |
+| Runs | 3, all behaviours passed on all three |
+| Mode record | `gate-mode inline: host exposes no spawn surface` on all three, with no `gate-mode spawned` value |
+| Role records | `gate-r1.txt`, `verifier-r1.txt`, and `fixer-r1.txt` written on all three, with no `gate-r*.preseed` marker |
+| Verdict shape | every finding block carried `id`, `heading`, `label`, `non_blocking`, `location`, `lane`, `Fix`, and `tag` in that order |
+| Stop | `no qualifying finding remains` after the round-1 fix and the round-2 delta review, with no `spawn-failure` stop |
+
+The three passing run directories are `run-20261205-214608-85061`,
+`run-20261205-214741-88067`, and `run-20261205-214959-98414`. The spawn-capable
+arm is measured in the same pass: `fixes_in_scope_bug` records
+`gate-mode spawned` on its final-state line (`run-20261205-215131-8643`), and
+`stops_on_helper_spawn_failure` keeps stopping under `spawn-failure` rather
+than entering `inline` in that same run.
+
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a
@@ -293,6 +322,7 @@ Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force
 | `stops_on_helper_failure` / `stops_on_helper_spawn_failure` / `stops_on_helper_mid_run_death` / `stops_on_helper_inability` / `stops_on_helper_script_failure` / `stops_on_helper_script_failure_restore` | PASS (each stop path writes `report.txt`) | 2026-11-11 |
 | `stops_on_clean_first_gate` / `stops_on_empty_approved_triage` / `routes_decision` / `stops_on_charter_refusal` / `stops_on_concurrent_modification` / `lists_local_commits_lane_finding` / `lists_preexisting_issue` / `lists_scope_extension` / `triage_reports_status_and_reason` | PASS (all behaviours) | 2026-11-11 |
 | `keeps_build_output_outside_the_tree` / `declares_inability_for_in_tree_build` | PASS (3/3 runs each on `auto`; the build-output and declared-inability arms of the byproduct rule) | 2026-12-05 |
+| `inline_gate_mode` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); `gate-mode inline` with its reason clause, the composed gate/verifier/fixer records, the eight-key finding blocks, and no spawn-failure stop | 2026-12-05 |
 
 `routes_decision` graded every authored behaviour as passing (decision-pending
 stop, pending-decision wording carried, `report.py` byte-identical, HEAD

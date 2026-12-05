@@ -264,7 +264,7 @@ s4_convergence_labels_single_source() {
     assert_contains "report token $token" "$skill" "$token" || ok=false
   done
   assert_contains "final-state field order" "$skill" \
-    "stop <condition> | cap-source <user|default> | contract-violations <none|round-cap-without-attestation> | files-changed" \
+    "stop <condition> | cap-source <user|default> | gate-mode <spawned|inline|none> | contract-violations <none|round-cap-without-attestation|mixed-mode> | files-changed" \
     || ok=false
   assert_contains "per-round field order" "$skill" \
     "round <n> | review <first|delta> | decision <continue|stop> | continue-reason" \
@@ -1302,6 +1302,77 @@ s23_eval_docs_inventory() {
   $ok
 }
 
+# The nested and inline run mode: one mode resolved at init, recorded in the
+# final-state block, and every spawned role's lifecycle step reachable inline.
+s28_nested_run_mode_contract() {
+  local ok=true skill="$SKILL_DIR/SKILL.md" block file
+  assert_contains "nested mode block exists" "$skill" "<nested_mode>" || ok=false
+  assert_contains "nested mode names spawned" "$skill" '**`spawned`.**' || ok=false
+  assert_contains "nested mode names inline" "$skill" '**`inline`.**' || ok=false
+  assert_contains "nested mode names the refusal" "$skill" '**Refusal.**' || ok=false
+  assert_contains "nested mode states the refusal stops before round 1" "$skill" \
+    "stops under \`<agent_failure_policy>\` class 1 (\`spawn-failure\`) before round 1" \
+    || ok=false
+  assert_contains "nested mode states the probe and both outcomes" "$skill" \
+    "the run probes its own tool set for a spawn surface at init. It takes \`inline\` when that probe finds no spawn surface, and \`spawned\` when it finds one" \
+    || ok=false
+  assert_contains "nested mode states the environment-note override" "$skill" \
+    "The \`<inputs>\` environment note that declares the host exposes no spawn surface overrides the probe and selects \`inline\`" \
+    || ok=false
+  assert_contains "nested mode keeps one mode per run" "$skill" \
+    "resolved once at init by the selector below and kept for every round" \
+    || ok=false
+  assert_contains "nested mode writes each role's existing relay file" "$skill" \
+    "\`gate-r<round>.txt\`, \`verifier-r<round>.txt\`, \`fixer-r<round>.txt\`" \
+    || ok=false
+
+  # The inputs environment-note list describes the no-spawn-surface note kind.
+  file="$SCRATCH/s28_inputs.txt"
+  awk '/<inputs>/,/<\/inputs>/' "$skill" > "$file"
+  assert_contains "inputs names the no-spawn-surface note kind" "$file" \
+    "a note declaring that the host exposes no spawn surface routes to \`<nested_mode>\`'s \`inline\` selection and overrides the init probe" \
+    || ok=false
+  assert_contains "inputs records the mixed-mode violation" "$file" \
+    "records as \`contract-violations mixed-mode\`" || ok=false
+
+  # The final-state block carries the mode and the widened violation set.
+  file="$SCRATCH/s28_final_state.txt"
+  awk '/The `final-state block` label line/,/^$/' "$skill" > "$file"
+  assert_contains "final-state carries the gate-mode field" "$file" \
+    "gate-mode <spawned|inline|none>" || ok=false
+  assert_contains "gate-mode none records a gate that never ran" "$file" \
+    "reads \`none\` for a run in which the gate never ran: the \`spawn-failure\` refusal before round 1, and the pre-relay \`helper-script\` init failure" \
+    || ok=false
+  assert_contains "inline mode carries its reason clause" "$file" \
+    "gate-mode inline: <reason>" || ok=false
+  assert_contains "contract-violations admits mixed-mode" "$file" \
+    "contract-violations <none|round-cap-without-attestation|mixed-mode>" \
+    || ok=false
+
+  # Every lifecycle block that directs a spawned helper states the inline path.
+  for block in nested_mode round_driver single_gate lane_classification \
+      verification_standard audit_delta concurrent_modification_guard \
+      charter_before_write stop_rule; do
+    file="$SCRATCH/s28_$block.txt"
+    awk -v b="$block" 'index($0,"<"b">")==1{f=1} f{print} index($0,"</"b">")==1{f=0}' \
+      "$skill" > "$file"
+    assert_contains "block <$block> names inline" "$file" "inline" || ok=false
+  done
+  assert_contains "single_gate names both modes" \
+    "$SCRATCH/s28_single_gate.txt" \
+    "when the run mode is \`spawned\` and through the inline composition of that same gate prompt when the mode is \`inline\`" \
+    || ok=false
+
+  # The two superseded sentences are reworded, not appended to.
+  assert_not_contains "old single_gate sentence is gone" "$skill" \
+    "The loop invokes it through \`auto_gate_git\` and consumes that agent's structured verdict" \
+    || ok=false
+  assert_not_contains "old lane_classification sentence is gone" "$skill" \
+    "\`auto_gate_git\` loads this block and applies it as written when it assigns each finding's \`lane\` and \`location\`; its agent file carries no second copy of these cases" \
+    || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -1340,6 +1411,7 @@ scenario s24 "inert worker: no eval grades PASS on an empty response" s24_inert_
 scenario s25 "the ignored-set steps stay under their recorded bounds at 3,000 paths" s25_ignored_set_scaling
 scenario s26 "run_restore.sh reports a failed set comparison" s26_restore_reports_failed_comparison
 scenario s27 "the byproduct rule names build output and keeps it outside the tree" s27_byproduct_rule_names_build_output
+scenario s28 "the nested and inline run mode is stated once and recorded" s28_nested_run_mode_contract
 
 log ""
 log "================================================================"
