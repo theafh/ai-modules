@@ -1711,12 +1711,17 @@ function laneOrdered(state: RunState, index: number, instance: StepInstance): bo
  * its declared width, and hold a `do` placeholder until its current iteration
  * has finished.
  */
-function eligible(state: RunState, index: number, now: number): boolean {
+function eligible(state: RunState, index: number, now: number, blockedFrom: number): boolean {
   const instance = state.instances[index]
   const record = state.steps[instance.id]
   if (!record || record.status !== "pending") return false
   if (state.run.status !== "running") return false
   if (record.backoffUntil !== undefined && now < record.backoffUntil) return false
+  // A pending stop, fail_fast, or escalate holds back every later instance but
+  // never an earlier one. A lower pending step must still dispatch so the
+  // failure's gate can open; blocking it too would deadlock the stop behind the
+  // very step it is waiting for.
+  if (blockedFrom >= 0 && index > blockedFrom) return false
 
   for (const frame of framesOf(instance)) {
     if (!earlierRoundsTerminal(state, frame)) return false
@@ -1796,29 +1801,32 @@ function eligible(state: RunState, index: number, now: number): boolean {
 
 /** The first eligible, not-yet-processed instance index, or -1. */
 function firstEligible(state: RunState, processed: ReadonlySet<string>, now: number): number {
+  const blockedFrom = firstOwedBlockingIndex(state)
   for (let index = 0; index < state.instances.length; index++) {
     const instance = state.instances[index]
     if (processed.has(instance.id)) continue
-    if (eligible(state, index, now)) return index
+    if (eligible(state, index, now, blockedFrom)) return index
   }
   return -1
 }
 
 /**
- * Whether a terminal record still owes a `stop` or `fail_fast` policy that a
- * lower-index in-flight sibling holds back, so `schedule` dispatches nothing.
+ * The lowest index of a failed record that still owes a `stop`, `fail_fast`, or
+ * `escalate` action, or -1. Every later instance waits for it; earlier ones stay
+ * eligible so a stop whose gate a lower pending step holds can still settle.
  */
-function owesBlockingPolicy(state: RunState): boolean {
-  for (const instance of state.instances) {
+function firstOwedBlockingIndex(state: RunState): number {
+  for (let index = 0; index < state.instances.length; index++) {
+    const instance = state.instances[index]
     const record = state.steps[instance.id]
     if (!record || record.status !== "failed" || record.settledActionApplied) continue
     const classification = classify(record.summary ?? "")
     if (classification.response === "fail_fast" || classification.response === "escalate") {
-      return true
+      return index
     }
-    if (basePolicy(instance.onError) === "stop") return true
+    if (basePolicy(instance.onError) === "stop") return index
   }
-  return false
+  return -1
 }
 
 /**
@@ -1834,7 +1842,6 @@ async function schedule(
   deps: RuntimeDeps,
 ): Promise<void> {
   if (state.run.status !== "running") return
-  if (owesBlockingPolicy(state)) return
   const processed = new Set<string>()
   let guard = 0
   while (guard++ < 10_000) {
