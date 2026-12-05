@@ -2,8 +2,10 @@
 description: "Keep build output out of the repository during a git_auto_review fix round, so a compiling reproduction stops being attributed to the fixer and stops truncating or polluting the round diff."
 scope: plugins/ai_dev/agents
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-04T18:45:20Z
-status: ready
+updated: 2026-12-05T13:55:36Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 

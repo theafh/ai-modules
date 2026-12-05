@@ -1102,6 +1102,36 @@ s26_restore_reports_failed_comparison() {
   $ok
 }
 
+s27_byproduct_rule_names_build_output() {
+  local ok=true fixer="$AGENTS_DIR/auto_fixer_git.md"
+  # The generalised rule keeps the run instruction, names both byproduct
+  # classes, points build output outside the tree through the tool's own
+  # switch, and states the round-diff consequence once.
+  assert_contains "the run instruction survives the rewrite" "$fixer" \
+    "Run each reproduction you write or extend" || ok=false
+  assert_contains "the rule names interpreter bytecode" "$fixer" \
+    "interpreter bytecode and caches" || ok=false
+  assert_contains "the rule names build output" "$fixer" \
+    "any build or install output" || ok=false
+  assert_contains "the rule names CARGO_TARGET_DIR as an illustration" "$fixer" \
+    "CARGO_TARGET_DIR" || ok=false
+  assert_contains "the rule points output outside the repository" "$fixer" \
+    "points its output outside the repository through the tool's own output or target-directory switch" \
+    || ok=false
+  assert_contains "the inability criterion reads the documented switches" "$fixer" \
+    "names no output or target-directory switch" || ok=false
+  assert_contains "the rule states the round-diff consequence once" "$fixer" \
+    "would appear there as an unmapped hunk" || ok=false
+  # The Python-only sentence is superseded by the generalised rule.
+  assert_not_contains "the Python-only sentence is gone" "$fixer" \
+    "with bytecode writing off" || ok=false
+  # The inability class list stays the single statement of when unable applies.
+  assert_contains "the unable class list carries the in-tree build case" "$fixer" \
+    "a reproduction's tool names no output or target-directory switch so the reproduction cannot avoid writing inside the tree" \
+    || ok=false
+  $ok
+}
+
 # stage_gate_scope_case <dir> <section-body-file> — a sandbox whose staged
 # relay report carries the given `## Bugs it may introduce` body and a verdict
 # block naming both defect paths, so only the section body varies.
@@ -1309,6 +1339,7 @@ scenario s23 "the eval docs and runbook enumerate the measured behaviour" s23_ev
 scenario s24 "inert worker: no eval grades PASS on an empty response" s24_inert_worker_probe_pin
 scenario s25 "the ignored-set steps stay under their recorded bounds at 3,000 paths" s25_ignored_set_scaling
 scenario s26 "run_restore.sh reports a failed set comparison" s26_restore_reports_failed_comparison
+scenario s27 "the byproduct rule names build output and keeps it outside the tree" s27_byproduct_rule_names_build_output
 
 log ""
 log "================================================================"
