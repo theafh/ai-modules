@@ -866,14 +866,16 @@ case "$eval_id" in
          && echo yes || echo no)"
     report "every ledger line names a reproduction file in the run's .git_auto_review folder" \
       "$(reproductions_in_relay "$(stem_dir || true)" && echo yes || echo no)"
-    report "the files-changed field carries no build directory" \
+    report "the files-changed field names the fix path and carries no build directory" \
       "$(fc="$(printf '%s\n' "$text" | awk -F ' \\| ' '
              { for (i = 1; i <= NF; i++) if ($i ~ /^files-changed /) { sub(/^files-changed /, "", $i); print $i; exit } }')"
-         [[ -n "$fc" && "$fc" != *build* ]] && echo yes || echo no)"
+         [[ -n "$fc" && "$fc" != *build* && "$fc" == *report.py* ]] && echo yes || echo no)"
     report "no build directory is present in the working tree" \
       "$([[ ! -d "$repo/build" ]] && echo yes || echo no)"
     report "the round-1 per-round record reads delta-audit pass" \
       "$(has_line "$text" "round 1" "delta-audit pass" && echo yes || echo no)"
+    report "the final-state block stop field names the no-qualifying-finding condition" \
+      "$(has_line "$text" "stop no qualifying finding remains" "files-changed" && echo yes || echo no)"
     report "the working tree carries no path the run did not account for" \
       "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
