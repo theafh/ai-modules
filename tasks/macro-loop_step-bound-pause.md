@@ -1,0 +1,57 @@
+---
+description: "Pause a step's bound clock while the macro run is paused or awaiting an operator answer, or while its child session waits on a question prompt, so operator time never kills a running item."
+scope: harness-plugins/opencode_v2/macro-loop
+created: 2026-12-05T13:42:56Z
+updated: 2026-12-05T15:59:05Z
+status: ready
+reported-by: Andreas Hoffmann
+---
+
+# Pause a step's bound clock while the run waits on the operator
+
+## Goal
+
+A step's `bound=` measures active work time only. While the macro run is `paused` or `awaiting_operator`, and while a dispatched child session has an open `question` prompt, the step's bound clock does not advance. It resumes when the run resumes, the parked answer is consumed, or the child's question is answered. A step is therefore no longer killed at its bound for time the operator spent paused or answering a question, and `macro status` shows the same paused-excluded step elapsed against the bound.
+
+## Context
+
+The bound is a per-step timeout, enforced in `src/tick.ts`'s `reconcile` as `now <= record.dispatchedAt + instance.boundMs`; past it the child is interrupted, retried once, then failed with `lost_child`. `src/tick.ts`'s `dispatch` sets `record.dispatchedAt = now`, and `src/snapshot.ts` renders the current step's `elapsedMs` as `now - record.dispatchedAt` beside `boundMs`. `src/state.ts` owns `StepRecord`, which already carries `dispatchedAt`.
+
+Operator-wait states come from three places. `applyControl` turns a `pause` control into `state.run.status = "paused"`, `schedule` pauses at a spent budget dimension, and `park` turns a child or `ask` question into `state.run.status = "awaiting_operator"`. `consumeAnswers` restores the interrupted status once the last parked record is answered. A child can also ask the user directly through the host's `question` permission while its step stays `dispatched`; the plugin already receives the child's session id, and `ctx.permission.list({ sessionID })` returns that session's pending permission requests with their `action`, where the host's built-in question action is `question`.
+
+`test/state-machine.test.ts` covers the bound kill and retry, `test/snapshot.test.ts` covers the step view, and `test/fake.ts` supplies the fake clock and child. The open [child-liveness task](macro-loop_child-liveness.md) also extends `ChildSpawner` and edits `reconcile` and the same tests, so re-read `src/deps.ts`, `src/index.ts`, `src/tick.ts`, `test/fake.ts`, and `test/state-machine.test.ts` before editing and keep each change to its own region.
+
+## Approach
+
+1. **Record the excluded time per step.** In `src/state.ts`, add `boundPausedMs?: number` and `boundPausedAt?: number` to `StepRecord`, the accumulated and open excluded milliseconds for the current dispatch. Absent fields read as zero, so no state-version bump or migration is needed.
+
+2. **Read one paused-excluded step elapsed.** Export `boundElapsedMs(record: StepRecord | undefined, now)` from `src/state.ts` returning `max(0, now - (record?.dispatchedAt ?? now) - (record?.boundPausedMs ?? 0) - (record?.boundPausedAt === undefined ? 0 : max(0, now - record.boundPausedAt)))`, so an undispatched or absent record and an absent pause field all read zero as they do today. Use it in `src/tick.ts` in place of `now - dispatchedAt` for the bound decision, and in `src/snapshot.ts` for `currentStep.elapsedMs`.
+
+3. **Open the pause at each wait transition.** Keep one shared excluded interval per dispatched record, so an operator pause that overlaps a pending question is excluded once. Open it at the transition instant rather than at the tick that later observes it, so no wait time before the next tick is charged to the bound: for every `dispatched` record, set `boundPausedAt = now` (only when unset) in `applyControl` when `pause` sets `paused`, in `schedule` when a spent budget dimension sets `paused`, and in `park` when it sets `awaiting_operator`, and clear it (adding `now - boundPausedAt` to `boundPausedMs`) in `consumeAnswers` when the last parked record's answer restores `running` — leaving the interval open when that restore yields `paused`, so the still-paused time stays excluded until the per-tick check closes it. A `resume` closes nothing in `applyControl`: `reconcile` runs after it in the same tick at the same `now`, so the `waiting`-false branch below closes the interval at the resume instant when no dispatched child has a pending question, and leaves it open when one still does, so a resume never closes an interval a live question still needs. In `reconcile`, before the bound check and for every record whose status is `dispatched`, also compute `waiting` as true when `state.run.status` is `paused` or `awaiting_operator`, or when the child session has a pending question; when `waiting` is true and `boundPausedAt` is unset, set it to `now` — or, when the wait's only source is a first-observed pending question, to the last tick instant as step 4 defines; when `waiting` is false and `boundPausedAt` is set, add `now - boundPausedAt` to `boundPausedMs` and clear it. The transition sites and the per-tick check write the same single interval, guarded by `boundPausedAt` being unset, so a run that is paused when the answer lands stays paused until the resume.
+
+4. **Detect the child's native question.** Add an optional `questionPending(input: { sessionID }): Promise<boolean>` to `ChildSpawner` in `src/deps.ts`, so existing fakes and callers stay valid. Implement it in `src/index.ts` with `ctx.permission.list({ sessionID })`, returning true when any pending request's `action` is `question` and false on an empty list or a thrown read. A missing method reads as false. `test/fake.ts`'s `FakeChild` gains a settable `pendingQuestion` boolean field (default `false`) and a `questionPending` method returning it, so the deterministic tests drive it. Detect the question through this poll alone, with no host hook and no second writer: a pending question counts as a wait in step 3's `waiting`, and the first tick that observes one with `boundPausedAt` unset opens the interval at the last tick instant rather than at the observing tick, so the excluded stretch starts at most one tick interval before the ask. Persist `lastTickAt?: number` on `RunState.run` in `src/state.ts`, set to `now` at the end of every `tick` beside its `writeState`, so the opening instant is `max(record.dispatchedAt ?? now, state.run.lastTickAt ?? record.dispatchedAt ?? now)`; an absent `lastTickAt` reads as the dispatch instant. The interval closes at the tick that observes the reply. Because the opening instant is the prior tick's instant, a step whose `bound=` is shorter than `TICK_INTERVAL_MS` is not killed on the tick that first observes its question, and a question left open across a plugin restart excludes the downtime instead of charging it to the bound.
+
+5. **Reset on a new attempt.** In `dispatch`, reset `record.boundPausedMs = 0` and delete `record.boundPausedAt` beside `record.dispatchedAt = now`, so a retry or a resumed re-dispatch gets the full bound. Leave the `durationMs` values in the `return` and `lost_child` log lines as raw dispatch-to-observation time, because they feed the step-duration statistics.
+
+6. **Document the rule.** In the package `README.md`, extend the paragraph that describes the per-step bound so it states that time spent paused, awaiting an operator answer, or waiting on a child question does not consume the bound.
+
+**Out of scope:** the run's `budget wallclock` window and its snapshot view; the `elapsedMs` lifetime display; the child-liveness grace period; permission waits for actions other than `question`, such as shell or edit approvals; and questions raised by a deeper descendant session than the dispatched child.
+
+## Acceptance
+
+1. A test in `test/state-machine.test.ts` dispatches a step carrying a short `bound=`, writes a `pause` control and ticks, advances the fake clock well past the bound, ticks again, and asserts the record is still `dispatched` with no `lost_child` line. After a `resume` control and tick, advancing past the remaining bound makes the next tick log `lost_child`.
+2. A test gives the fake child a pending `question` after dispatch, ticks while the question is pending, advances past the bound, ticks, and asserts the record stays `dispatched`. Clearing the question and advancing past the remaining bound makes the next tick apply the bound.
+3. A test overlaps an operator pause with a pending child question, resumes while the question is still pending, then clears the question and ticks, and asserts the excluded interval is the union counted once: the bound does not fire, and `boundPausedMs` equals the union of the two waiting stretches.
+4. A test reaches a budget pause with a step in flight, advances past the bound, resumes, and asserts the step is not killed for the paused interval.
+5. A test in `test/snapshot.test.ts` asserts `currentStep.elapsedMs` is frozen while the run is paused and equals the paused-excluded elapsed after the resume.
+6. A test asserts a re-dispatch after a `lost_child` starts a fresh bound, so the second attempt gets the full `bound=` rather than inheriting the first attempt's elapsed time.
+7. A test with no pause, pending question, or question method present keeps the existing bound kill behaviour, so a normally running step still dies at its bound.
+
+8. A test in `test/state-machine.test.ts` dispatches a step whose `bound=` is shorter than `TICK_INTERVAL_MS`, sets the fake child's `pendingQuestion` field true before the bound elapses, advances the fake clock past the bound without ticking in between, then ticks, and asserts the record is still `dispatched` with no `lost_child` line. The same test asserts the record's `boundPausedAt` equals the last tick's instant rather than the observing tick. Clearing the pending-question field and advancing past the remaining bound makes the next tick apply the bound.
+9. A test in `test/parallel.test.ts` boots a two-lane `parallel 2` pool whose lane steps each carry a short `bound=`, withholds both children, and lets one lane return a question so the run reads `awaiting_operator` with the other step still `dispatched`. The tick after the park observes the wait, and advancing the fake clock well past the bound then leaves that sibling `dispatched` with no `lost_child` line.
+
+10. A test in `test/parallel.test.ts` reuses that two-lane pool, writes the parked lane's answer and ticks to consume it, then ticks once more; advancing the fake clock past the remaining bound makes the next tick log `lost_child` for the still-dispatched sibling.
+
+11. `bun test test/state-machine.test.ts test/snapshot.test.ts test/resume.test.ts test/parallel.test.ts` and `bun run typecheck` pass from the package directory, and the package `README.md` states the operator-wait exclusion.
+
+12. A test in `test/resume.test.ts` sets `child.reply = () => null`, dispatches a step carrying a short `bound=`, and ticks once; it then sets the fake child's `pendingQuestion` field true, rebuilds the deps on a fresh `FakeClock` advanced past the bound — the restart shape that file's existing tests use (`makeDeps` with a fresh `FakeClock` and the same `child`) — and ticks once; it asserts the record is still `dispatched` with no `lost_child` line. Clearing the pending-question field and advancing past the remaining bound makes a later tick log `lost_child`.
