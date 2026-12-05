@@ -586,6 +586,7 @@ describe("the settings form's Providers section", () => {
         smallShare: 0.1,
         agingMs: 30_000,
         queueDeadlineMs: 0,
+        auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 3, cooldownMs: 60_000, mode: "fail" },
       },
       subagents: { max: 0, hostAware: false },
@@ -958,16 +959,22 @@ describe("the status split's shipped description", () => {
       "utf8",
     ).match(/^updated: (\d{4}-\d{2}-\d{2})$/m)?.[1]
 
-    const entry = log
-      .split(/^## /m)
-      .slice(1)
-      .find(
-        (section) =>
-          section.startsWith(`[${updated} `) &&
-          section.includes("request-concurrency-queue.md") &&
-          section.includes("Split the concurrency bar's summary"),
-      )
-    expect(entry).toBeDefined()
+    const entries = log.split(/^## /m).slice(1)
+    // The status-split change keeps the entry it shipped under, independent of
+    // later updates to the page's `updated` date.
+    const split = entries.find(
+      (section) =>
+        section.includes("request-concurrency-queue.md") &&
+        section.includes("Split the concurrency bar's summary"),
+    )
+    expect(split).toBeDefined()
+
+    // The page's current update is itself logged on its own date.
+    const current = entries.find(
+      (section) =>
+        section.startsWith(`[${updated} `) && section.includes("request-concurrency-queue.md"),
+    )
+    expect(current).toBeDefined()
   })
 })
 

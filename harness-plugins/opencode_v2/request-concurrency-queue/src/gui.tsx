@@ -763,6 +763,12 @@ export function ConfigForm(props: { client: ConfigClient }) {
               value={current().scheduler.queueDeadlineMs}
               onChange={(value) => set(["scheduler", "queueDeadlineMs"], value)}
             />
+            <NumberField
+              label="Auxiliary lease (ms)"
+              help="How long a title, compaction, or generate request may hold a slot with no response before the plugin frees it. Keep it above the client's 300000 ms header timeout so a request the client still considers alive is never freed; a shorter value recovers faster from a dead auxiliary request."
+              value={current().scheduler.auxiliaryLeaseMs}
+              onChange={(value) => set(["scheduler", "auxiliaryLeaseMs"], value)}
+            />
 
             <div class="request-concurrency-config-title">Circuit breaker</div>
             <p class="request-concurrency-config-help">

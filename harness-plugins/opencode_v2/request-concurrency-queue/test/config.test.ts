@@ -43,6 +43,7 @@ function validSnapshot(overrides: Partial<ConfigSnapshot> = {}): ConfigSnapshot 
       smallShare: 0.1,
       agingMs: 30_000,
       queueDeadlineMs: 0,
+      auxiliaryLeaseMs: 330_000,
       breaker: { threshold: 2, cooldownMs: 60_000, mode: "fail" },
     },
     subagents: { max: 8, hostAware: false },
@@ -78,6 +79,7 @@ describe("configSnapshot", () => {
         smallShare: 0.15,
         agingMs: 45_000,
         queueDeadlineMs: 240_000,
+        auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
       },
       undefined,
@@ -97,6 +99,7 @@ describe("configSnapshot", () => {
       smallShare: 0.15,
       agingMs: 45_000,
       queueDeadlineMs: 240_000,
+      auxiliaryLeaseMs: 330_000,
       breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
     })
   })
@@ -137,6 +140,7 @@ describe("configSnapshot", () => {
       smallShare: 0.1,
       agingMs: 30_000,
       queueDeadlineMs: 0,
+      auxiliaryLeaseMs: 330_000,
       breaker: { threshold: 3, cooldownMs: 60_000, mode: "fail" },
     })
   })
@@ -336,6 +340,7 @@ describe("saving the reported live settings", () => {
         smallShare: 0.15,
         agingMs: 45_000,
         queueDeadlineMs: 240_000,
+        auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
       },
       undefined,
@@ -363,6 +368,7 @@ describe("saving the reported live settings", () => {
         smallShare: 0.15,
         agingMs: 45_000,
         queueDeadlineMs: 240_000,
+        auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
       })
 

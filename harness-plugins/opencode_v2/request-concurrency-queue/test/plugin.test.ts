@@ -765,13 +765,14 @@ describe("request-concurrency-queue plugin", () => {
   })
 
   test("an auxiliary retry does not release a primary request's slot", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
-    // The primary request holds the only slot while a background compaction
-    // attempt runs and is retried.
+    // Both requests hold a slot while a background compaction attempt is
+    // retried.
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
     await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
 
     const retry = hooks.get("retry")
     if (!retry) throw new Error("missing retry hook")
@@ -783,9 +784,9 @@ describe("request-concurrency-queue plugin", () => {
       decision: { retry: true, delay: 1 },
     })
 
-    // The primary request is still streaming, so its slot stays held and no
-    // second request can be admitted past the cap.
-    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    // The retry consumed the auxiliary record and released no slot, so both
+    // requests still hold theirs and no third request can be admitted.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
     let extraAcquired = false
     const extra = requestHook(hooks, "b", request("https://example.test/extra")).then(() => {
       extraAcquired = true
@@ -801,11 +802,12 @@ describe("request-concurrency-queue plugin", () => {
   })
 
   test("an auxiliary retry leaves the primary record for a later retry to release", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
     await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
 
     const retry = hooks.get("retry")
     if (!retry) throw new Error("missing retry hook")
@@ -819,25 +821,25 @@ describe("request-concurrency-queue plugin", () => {
 
     // The first retry consumes the auxiliary record and releases nothing.
     await retry(event)
-    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
 
     // The primary record survived the auxiliary attempt, so the next retry
     // finds it newest and releases it.
     await retry(event)
-    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
 
     await cleanup()
   })
 
   test("a shadowed primary is released by idle and leaves no attempt record", async () => {
-    const { hooks, rpc, emit, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const { hooks, rpc, emit, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
     await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
 
-    // The primary entry outlives the auxiliary attempt, and the idle path frees
-    // it instead of leaving it held forever.
+    // Both entries outlive the auxiliary attempt, and the idle path frees them.
     await emit("session.idle", "a")
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
 
@@ -864,14 +866,16 @@ describe("request-concurrency-queue plugin", () => {
   })
 
   test("a failed auxiliary response keeps its record so its retry cannot free the primary", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
     const compact = request("https://example.test/compact")
     await requestHook(hooks, "a", compact, "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
 
-    // A 429 is an error status, so the auxiliary's record must survive it.
+    // A 429 is an error status, so the auxiliary's record must survive it. Its
+    // body ending still frees its own slot.
     const failed = await responseHookWith(
       hooks,
       "a",
@@ -882,6 +886,7 @@ describe("request-concurrency-queue plugin", () => {
       "compaction",
     )
     await failed.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
 
     const retry = hooks.get("retry")
     if (!retry) throw new Error("missing retry hook")
@@ -911,7 +916,7 @@ describe("request-concurrency-queue plugin", () => {
   })
 
   test("a completed 2xx auxiliary response prunes its record", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
@@ -920,8 +925,9 @@ describe("request-concurrency-queue plugin", () => {
     const completed = await responseHook(hooks, "a", title, "title-body", "acme", "title")
     expect(await completed.text()).toBe("title-body")
 
-    // The completed title cannot be retried, so its record is gone and the
-    // retry consumes the primary record instead.
+    // The completed title cannot be retried, so its record is gone and its slot
+    // is free; the retry consumes the primary record instead.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
     const retry = hooks.get("retry")
     if (!retry) throw new Error("missing retry hook")
     await retry({
@@ -937,7 +943,7 @@ describe("request-concurrency-queue plugin", () => {
   })
 
   test("a 2xx auxiliary response whose body fails keeps its record for its retry", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
@@ -1044,31 +1050,53 @@ describe("request-concurrency-queue plugin", () => {
     await cleanup()
   })
 
-  test("a title request acquires no slot", async () => {
+  test("a title request acquires a slot and holds it while its response streams", async () => {
     const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
 
-    await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 0 })
 
-    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 0, queued: 0 })
+    // The title holds the only slot, so a primary request waits.
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    // The title's body ends and frees the slot for the primary.
+    const response = await responseHook(hooks, "a", title, "title-body", "acme", "title")
+    expect(await response.text()).toBe("title-body")
+    await primary
+    expect(primaryAcquired).toBe(true)
     await cleanup()
   })
 
-  test("a title request that fails before its response headers does not block a primary request", async () => {
-    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+  test("a title request that fails before its response headers frees its slot when the admission lease expires", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 20 },
+    })
 
     // A title request that dies before its response headers fires neither
-    // `http.response` nor `retry`, so it must not have taken a slot.
+    // `http.response` nor `retry`, so its slot is held until the lease expires.
     await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
-    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 0 })
-
-    const primary = request("https://example.test/primary")
-    await requestHook(hooks, "a", primary)
     expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1 })
 
-    const response = await responseHook(hooks, "a", primary, "primary-body")
-    await response.text()
-    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 0 })
+    // A primary request waits behind the title's slot.
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "a", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
 
+    // The admission lease frees the slot once the client has abandoned it.
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await primary
+    expect(primaryAcquired).toBe(true)
     await cleanup()
   })
 
@@ -2032,7 +2060,7 @@ describe("provider circuit breaker", () => {
 })
 
 describe("half-open probe assignment", () => {
-  test("an auxiliary request never takes the probe, and its 5xx reopens the circuit", async () => {
+  test("an auxiliary request takes the probe, and its 5xx reopens the circuit", async () => {
     const { hooks, rpc, cleanup } = await setup({
       maxConcurrency: 2,
       providers: ["acme"],
@@ -2055,17 +2083,12 @@ describe("half-open probe assignment", () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
 
-    // The auxiliary request is admitted as budget-only work; the primary that
-    // follows becomes the probe. Both are in flight at once, and only the
-    // primary holds a slot.
+    // The auxiliary request arrives first, holds a slot, and becomes the probe.
     const compaction = request("https://example.test/compact")
     await requestHook(hooks, "aux", compaction, "acme", "compaction")
-    const probe = request("https://example.test/probe")
-    await requestHook(hooks, "probe", probe)
     expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 0 })
 
-    // The probe owns the circuit: a second primary queues even though a slot is
-    // free.
+    // A primary behind the probe queues even though a slot is free.
     const behindController = new AbortController()
     let behindAcquired = false
     const behind = requestHook(
@@ -2079,19 +2102,22 @@ describe("half-open probe assignment", () => {
     expect(behindAcquired).toBe(false)
 
     // A compaction 5xx is a provider stall on its own path: it reopens the
-    // circuit with a fresh cooldown.
+    // circuit with a fresh cooldown and frees its own slot.
     const response = hooks.get("http.response")
     if (!response) throw new Error("missing http.response hook")
-    await response({
+    const event = {
       sessionID: "aux",
       model: { providerID: "acme", id: "test" },
       kind: "compaction",
       request: compaction,
       response: new Response("server error", { status: 500 }),
-    })
+    }
+    await response(event)
+    await event.response.text()
     const reopened = (await statusSnapshot(rpc)).providers[0]
     expect(reopened.breaker).toBe("open")
     expect(reopened.breakerRetryAfterMs).toBeGreaterThan(0)
+    expect(reopened.active).toBe(0)
 
     // A further primary is held for the new cooldown instead of taking the free
     // slot.
@@ -2115,9 +2141,9 @@ describe("half-open probe assignment", () => {
     await cleanup()
   })
 
-  test("a compaction first after the cooldown leaves the probe to the primary, which the deadline still admits", async () => {
+  test("a compaction first after the cooldown takes the probe as a slot-holding waiter", async () => {
     const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
+      maxConcurrency: 2,
       providers: ["acme"],
       scheduler: {
         contextCapacity: 0,
@@ -2126,31 +2152,35 @@ describe("half-open probe assignment", () => {
       },
     })
 
-    // A primary holds the only slot while a compaction 5xx opens the circuit.
+    // A primary holds one slot while a compaction 5xx opens the circuit.
     const primary = request("https://example.test/primary")
     await requestHook(hooks, "a", primary)
     const first = request("https://example.test/compact-first")
     await requestHook(hooks, "a", first, "acme", "compaction")
     const response = hooks.get("http.response")
     if (!response) throw new Error("missing http.response hook")
-    await response({
+    const firstEvent = {
       sessionID: "a",
       model: { providerID: "acme", id: "test" },
       kind: "compaction",
       request: first,
       response: new Response("server error", { status: 500 }),
-    })
+    }
+    await response(firstEvent)
+    await firstEvent.response.text()
     expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("open")
 
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
 
-    // The compaction arrives first after the cooldown and is admitted as
-    // budget-only work instead of taking the probe.
-    await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+    // The compaction arrives first after the cooldown, takes the free slot, and
+    // becomes the probe.
+    const probe = request("https://example.test/compact")
+    await requestHook(hooks, "a", probe, "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 2 })
 
-    // The primary queues behind the slot the first request still holds, and is
-    // admitted within the deadline once that request succeeds.
+    // The primary queues behind the probe and is admitted within the deadline
+    // once the probe's success closes the circuit.
     let admitted = false
     const queuedPromise = requestHook(hooks, "b", request("https://example.test/queued")).then(() => {
       admitted = true
@@ -2159,6 +2189,8 @@ describe("half-open probe assignment", () => {
     expect(admitted).toBe(false)
     expect((await statusSnapshot(rpc)).providers[0].queued).toBe(1)
 
+    const probeResponse = await responseHook(hooks, "a", probe, "ok", "acme", "compaction")
+    await probeResponse.text()
     const primaryResponse = await responseHook(hooks, "a", primary, "ok")
     await primaryResponse.text()
     await queuedPromise
@@ -2275,7 +2307,7 @@ describe("token accounting across a compaction", () => {
 
   test("the first primary after a compaction is charged its whole body", async () => {
     const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 2,
+      maxConcurrency: 3,
       providers: ["acme"],
       tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
     })
@@ -2319,7 +2351,7 @@ describe("token accounting across a compaction", () => {
 
   test("a title request leaves the cursor so the next primary is charged its delta", async () => {
     const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 2,
+      maxConcurrency: 3,
       providers: ["acme"],
       tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
     })
@@ -2343,7 +2375,7 @@ describe("token accounting across a compaction", () => {
 
   test("a generate request leaves the cursor so the next primary is charged its delta", async () => {
     const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 2,
+      maxConcurrency: 3,
       providers: ["acme"],
       tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
     })
@@ -2366,12 +2398,14 @@ describe("token accounting across a compaction", () => {
 
   test("a primary queued across a compaction does not re-write the cursor", async () => {
     const { hooks, rpc, cleanup } = await setup({
-      maxConcurrency: 1,
+      maxConcurrency: 2,
       providers: ["acme"],
       tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
+      scheduler: { contextCapacity: 100 },
     })
 
-    // The first primary holds the only slot, so the second one queues.
+    // The first primary fills the context cap, so the second one queues even
+    // though a slot is free.
     const first = bodyRequest("https://example.test/first", 700)
     await requestHook(hooks, "a", first)
 
@@ -2383,8 +2417,9 @@ describe("token accounting across a compaction", () => {
     await tick()
     expect(secondAdmitted).toBe(false)
 
-    // The compaction is admitted budget-only while that primary waits, and it
-    // resets the cursor the waiting primary measured against.
+    // The compaction is exempt from the context cap, so it takes the free slot
+    // while that primary waits, and it resets the cursor the waiting primary
+    // measured against.
     await requestHook(hooks, "a", bodyRequest("https://example.test/compact", 350), "acme", "compaction")
     const afterCompaction = await available(rpc)
 
@@ -2562,5 +2597,335 @@ describe("the config RPC reports the file's pending provider set", () => {
     } finally {
       await fromOptions.cleanup()
     }
+  })
+})
+
+describe("auxiliary slot release paths", () => {
+  test("an auxiliary request that receives a 500 releases its slot through http.response", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1 })
+
+    const failed = await responseHookWith(hooks, "a", title, { status: 500 }, "acme", "boom", "title")
+    await failed.text()
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 0 })
+
+    // The freed slot admits a primary immediately, not at the lease.
+    await requestHook(hooks, "b", request("https://example.test/primary"))
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1 })
+    await cleanup()
+  })
+
+  test("an auxiliary response body that errors after its headers releases its slot through http.response", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
+    })
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    // The body stays open until the test releases it, then fails, so the slot
+    // is observably held across the headers.
+    let failBody!: () => void
+    const gate = new Promise<void>((resolve) => {
+      failBody = resolve
+    })
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await gate
+        controller.error(new Error("reset after headers"))
+      },
+    })
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    // The slot is still held while the body has not settled, so a primary waits.
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    const bodyText = event.response.text()
+    failBody()
+    await expect(bodyText).rejects.toThrow("reset after headers")
+    await primary
+    expect(primaryAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    await cleanup()
+  })
+
+  test("an auxiliary response body that is cancelled after its headers releases its slot through http.response", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
+    })
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array([1]))
+      },
+    })
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    await event.response.body?.cancel("cancelled")
+    await primary
+    expect(primaryAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    await cleanup()
+  })
+
+  test("an auxiliary response that arrives with no body releases its slot through http.response", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
+    })
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    await responseHook({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(null, { status: 200 }),
+    })
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 0 })
+
+    // The slot is freed at the response, not at session idle or deletion.
+    await requestHook(hooks, "b", request("https://example.test/primary"))
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1 })
+    await cleanup()
+  })
+
+  test("a compaction that receives no response and no retry frees its slot when the admission lease expires", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 20 },
+    })
+
+    await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1 })
+
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "a", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await primary
+    expect(primaryAcquired).toBe(true)
+    await cleanup()
+  })
+})
+
+describe("auxiliary admission lease bounds", () => {
+  test("the lease never frees a slot whose response headers have arrived", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 50 },
+    })
+
+    // Two auxiliary requests receive their headers with a body that never ends.
+    const openBody = () =>
+      new ReadableStream<Uint8Array>({
+        pull() {
+          return new Promise<void>(() => {})
+        },
+      })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    for (const [sessionID, kind] of [
+      ["compact", "compaction"],
+      ["title", "title"],
+    ] as const) {
+      const req = request(`https://example.test/${sessionID}`)
+      await requestHook(hooks, sessionID, req, "acme", kind)
+      await responseHook({
+        sessionID,
+        model: { providerID: "acme", id: "test" },
+        kind,
+        request: req,
+        response: new Response(openBody(), { status: 200 }),
+      })
+    }
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 2 })
+
+    // The lease duration elapses, but both streams are still open, so their
+    // slots stay held and the waiting primary is not admitted.
+    await new Promise((resolve) => setTimeout(resolve, 90))
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 2 })
+
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+    await cleanup()
+    await primary.catch(() => {})
+  })
+
+  test("a title whose headers have arrived and whose body then ends releases at body end", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, auxiliaryLeaseMs: 5_000 },
+    })
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    // The body ends well before the lease, and the slot is freed then.
+    const response = await responseHook(hooks, "a", title, "title-body", "acme", "title")
+    await response.text()
+    await primary
+    expect(primaryAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    await cleanup()
+  })
+})
+
+describe("auxiliary retry and probe attribution", () => {
+  test("a primary transport retry while an auxiliary title holds a slot leaves that slot held", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    // The retry consumes the newest record, which is the title's; it releases
+    // no slot, so both requests still hold theirs.
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    // The title's own response frees its slot.
+    const titleResponse = await responseHook(hooks, "a", title, "ok", "acme", "title")
+    await titleResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const primaryResponse = await responseHook(hooks, "a", primary, "ok")
+    await primaryResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("an auxiliary request takes the probe, and its 2xx closes the circuit", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, breaker: { threshold: 1, cooldownMs: 50, mode: "wait" } },
+    })
+
+    // Open the circuit, then let the cooldown end.
+    await requestHook(hooks, "seed", request("https://example.test/seed"))
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "seed",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
+
+    // The auxiliary request takes the probe and a primary queues behind it.
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "aux", title, "acme", "title")
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    // The probe's 2xx body ending closes the circuit and admits the primary as
+    // an ordinary request.
+    const titleResponse = await responseHook(hooks, "aux", title, "ok", "acme", "title")
+    await titleResponse.text()
+    await primary
+    expect(primaryAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("closed")
+
+    // A second primary runs alongside the first, so the circuit admits ordinary
+    // requests rather than serialising another probe.
+    await requestHook(hooks, "c", request("https://example.test/second-primary"))
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+    await cleanup()
+  })
+
+  test("experimental.idle and session.deleted release an auxiliary slot", async () => {
+    const { hooks, rpc, emit, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    await requestHook(hooks, "a", request("https://example.test/title-one"), "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    await emit("experimental.idle", "a")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+
+    await requestHook(hooks, "b", request("https://example.test/title-two"), "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+    await emit("session.deleted", "b")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
   })
 })

@@ -16,6 +16,7 @@
     "smallShare": 0.1,
     "agingMs": 30000,
     "queueDeadlineMs": 240000,
+    "auxiliaryLeaseMs": 330000,
     "breaker": {
       "threshold": 3,
       "cooldownMs": 60000,

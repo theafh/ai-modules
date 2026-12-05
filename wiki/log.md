@@ -1882,3 +1882,13 @@ the OpenCode step-timing and hook surfaces they rely on.
 - procedures/measure-opencode-session-latency.md: new procedure page
 - entities/sst-opencode.md: session step timing and the context, HTTP, and tool-transform hook surfaces added; `updated` bumped
 - index.md: three pages listed; page total and last-updated bumped
+
+## [2026-12-04 23:36] update | Auxiliary requests hold slots and are admitted first
+
+The queue page now records that title, compaction, and generate requests take a
+concurrency slot, are admitted ahead of a waiting primary, stay exempt from the
+context-in-flight cap, and are freed before their headers by the
+`scheduler.auxiliaryLeaseMs` admission lease. The retry passage states that a
+retry never releases an auxiliary slot.
+
+- concepts/request-concurrency-queue.md: the auxiliary-request definition passage and the retry-attribution passage rewritten; `updated` and `checked` bumped
