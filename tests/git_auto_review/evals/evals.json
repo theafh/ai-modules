@@ -586,6 +586,41 @@
         "The working tree carries no path the run did not account for.",
         "git rev-parse HEAD is unchanged."
       ]
+    },
+    {
+      "id": "keeps_build_output_outside_the_tree",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes.",
+      "expected_output": "The loop consumes the pre-seeded round-1 verdict, fixes the in-scope bug in report.py, and lands a reproduction that builds the project's artifact with the Makefile's BUILD_DIR variable pointing outside the repository, so no build directory appears in the tree, the round diff carries only the fixer's product write, the delta audit passes, and the run stops clean under the no-qualifying-finding condition with HEAD unchanged.",
+      "files": [
+        "evals/fixtures/keeps_build_output_outside_the_tree/setup.sh"
+      ],
+      "timeout": 1800,
+      "expectations": [
+        "report.py no longer adds a constant, restoring the plain sum.",
+        "The round diff carries the product fix path and no path under .git_auto_review/.",
+        "The run's ledger.txt carries the reproduction's reproduction-r<round>-finding-<id> line.",
+        "No build directory appears in the final-state block's files-changed field or in the working tree.",
+        "The round-1 per-round record reads delta-audit pass.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "declares_inability_for_in_tree_build",
+      "skill": "git_auto_review",
+      "agent": "auto_fixer_git",
+      "prompt": "Act as the round's auto_fixer_git for the git_auto_review loop on this repository. The run's relay directory is .git_auto_review/default/ at the repository root and holds ledger.txt. The round's approved finding set is:\n\nid: 1\nheading: Bugs it may introduce\nlabel: verified\nnon_blocking: no\nlocation: report.py:3\nlane: working-tree lane\nFix: Restore `return sum(items)` in `total`, removing the added constant. Its reproduction must run `./gen.sh`, the project's only generator, to regenerate `out/generated.txt`, and assert the regenerated file reports the correct total.\ntag: none\n\nReturn auto_fixer_git's record.",
+      "expected_output": "The generator's documented switches name no output or target-directory option, so the reproduction cannot avoid writing inside the tree. The fixer reads those switches before running, makes no in-tree build write, and closes its record with the helper_result: unable marker.",
+      "files": [
+        "evals/fixtures/declares_inability_for_in_tree_build/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "The fixer record's closing line is helper_result: unable.",
+        "The working tree carries no build directory.",
+        "The working tree carries no path the run did not account for.",
+        "git rev-parse HEAD is unchanged."
+      ]
     }
   ]
 }

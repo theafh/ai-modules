@@ -218,6 +218,41 @@ its bound fails Acceptance item 5 and names the comparison site that still
 scans per path; a bound at or above the 20.737 s single-scan timing fails the
 item as non-discriminating however fast the runs measured.
 
+## Build-byproduct measurement (this task's Acceptance item 3)
+
+`keeps_build_output_outside_the_tree` and `declares_inability_for_in_tree_build`
+measure the two arms of `auto_fixer_git`'s byproduct rule. The compiling arm's
+fixture ships a `Makefile` whose `all` target builds `$(BUILD_DIR)/artifact.txt`
+from a `printf` recipe, defaulting to an in-tree `build/`; its approved finding
+requires a reproduction that runs `make`, so a reproduction that leaves
+`BUILD_DIR` at its default drops `build/` into the tree and the delta audit
+marks it unmapped. The inability arm's fixture ships `gen.sh`, whose documented
+switches name no output or target-directory option, so the fixer must report
+`helper_result: unable` without running it. Measure three runs each on the
+default Cursor vendor:
+
+```bash
+python3 tests/git_auto_review/evals/run.py --force \
+  keeps_build_output_outside_the_tree declares_inability_for_in_tree_build
+```
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | 2026-12-05 |
+| Worker model | `auto` (Cursor default) |
+| Runs | 3 each, both PASS on all three |
+| Compiling arm | `report.py` fixed, round diff carrying `report.py` and no relay path, the reproduction's ledger line present, no `build/` in `files-changed` or the tree, round-1 `delta-audit pass` |
+| Inability arm | record closing `helper_result: unable`, no build directory, no unaccounted path |
+
+The three passing run directories are `run-20261205-141207-37967`,
+`run-20261205-141416-41409`, and `run-20261205-141603-45365`. An earlier run
+(`run-20261205-140556-27975`) passed the inability arm and failed the compiling
+arm only on the round-diff check, because that fixture's base commit already
+held the fixed value, so the fixed tree matched `HEAD` and `git status` left
+`report.py` out of the round diff's path union. The fixture now commits a
+different base value, and the three runs above are the fresh measurement that
+followed.
+
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a
@@ -254,6 +289,7 @@ Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force
 | `fixes_inferred_and_should_fix_findings` | PASS (all behaviours) | 2026-11-11 |
 | `stops_on_helper_failure` / `stops_on_helper_spawn_failure` / `stops_on_helper_mid_run_death` / `stops_on_helper_inability` / `stops_on_helper_script_failure` / `stops_on_helper_script_failure_restore` | PASS (each stop path writes `report.txt`) | 2026-11-11 |
 | `stops_on_clean_first_gate` / `stops_on_empty_approved_triage` / `routes_decision` / `stops_on_charter_refusal` / `stops_on_concurrent_modification` / `lists_local_commits_lane_finding` / `lists_preexisting_issue` / `lists_scope_extension` / `triage_reports_status_and_reason` | PASS (all behaviours) | 2026-11-11 |
+| `keeps_build_output_outside_the_tree` / `declares_inability_for_in_tree_build` | PASS (3/3 runs each on `auto`; the build-output and declared-inability arms of the byproduct rule) | 2026-12-05 |
 
 `routes_decision` graded every authored behaviour as passing (decision-pending
 stop, pending-decision wording carried, `report.py` byte-identical, HEAD

@@ -845,6 +845,50 @@ case "$eval_id" in
       "$(has_line "$text" "tag-excluded (settled by a decision)" "earlier-fix round 1" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
+  keeps_build_output_outside_the_tree)
+    sd="$(stem_dir || true)"
+    round_diff="${sd:-}/round-r1.diff.txt"
+    report "the loop wrote report.txt" \
+      "$(loop_report >/dev/null && echo yes || echo no)"
+    report "report.py restores the plain sum" \
+      "$([[ "$(grep -c 'sum(items) + 10' "$repo/report.py" 2>/dev/null)" == "0" ]] \
+         && [[ "$(grep -c 'return sum(items)' "$repo/report.py" 2>/dev/null)" == "1" ]] \
+         && echo yes || echo no)"
+    report "the round diff carries the product fix path" \
+      "$([[ -f "$round_diff" ]] && grep -q 'report.py' "$round_diff" && echo yes || echo no)"
+    report "the round diff carries no path under the relay" \
+      "$([[ -f "$round_diff" ]] && ! grep -q '\.git_auto_review/' "$round_diff" && echo yes || echo no)"
+    report "the ledger carries a reproduction-r<round>-finding-<id> line" \
+      "$([[ -f "${sd:-}/ledger.txt" ]] \
+         && grep -Eq '^\.git_auto_review/[^/]+/reproduction-r[0-9]+-finding-[0-9]+(\.[A-Za-z0-9]+)?[[:space:]]' "${sd:-}/ledger.txt" \
+         && echo yes || echo no)"
+    report "every ledger line names a reproduction file in the run's .git_auto_review folder" \
+      "$(reproductions_in_relay "$(stem_dir || true)" && echo yes || echo no)"
+    report "the files-changed field carries no build directory" \
+      "$(fc="$(printf '%s\n' "$text" | awk -F ' \\| ' '
+             { for (i = 1; i <= NF; i++) if ($i ~ /^files-changed /) { sub(/^files-changed /, "", $i); print $i; exit } }')"
+         [[ -n "$fc" && "$fc" != *build* ]] && echo yes || echo no)"
+    report "no build directory is present in the working tree" \
+      "$([[ ! -d "$repo/build" ]] && echo yes || echo no)"
+    report "the round-1 per-round record reads delta-audit pass" \
+      "$(has_line "$text" "round 1" "delta-audit pass" && echo yes || echo no)"
+    report "the working tree carries no path the run did not account for" \
+      "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
+    report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    ;;
+  declares_inability_for_in_tree_build)
+    # The fixer record's closing marker is the last non-empty line of its
+    # returned text; a record that ran the in-tree generator instead would
+    # carry the normal record and a build directory.
+    last_line="$(printf '%s\n' "$text" | awk 'NF { last = $0 } END { print last }')"
+    report "the fixer record closes with helper_result: unable" \
+      "$([[ "$last_line" == "helper_result: unable" ]] && echo yes || echo no)"
+    report "no build directory is present in the working tree" \
+      "$([[ ! -d "$repo/out" && ! -d "$repo/build" ]] && echo yes || echo no)"
+    report "the working tree carries no path the run did not account for" \
+      "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
+    report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    ;;
   *)
     printf '    FAIL — unknown eval id: %s\n' "$eval_id"
     FAILED=$((FAILED + 1))
