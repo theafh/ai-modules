@@ -137,7 +137,7 @@ Apply these moves to the text a mode returns, on the rewrite path and the write 
 </pass_two_produce_the_text_for_first_read_comprehension>
 
 <pass_three_verify_the_delivered_text_against_the_ledger>
-Where a mode returns text, walk the ledger item by item against the text about to be returned and confirm each item is present with its strength and scope unchanged, restoring anything missing before returning it.
+Where a mode returns text, walk the ledger item by item against the text about to be returned and confirm each item is present with its strength and scope unchanged, restoring anything missing before returning it. Check a causal or logical joint by its link rather than by its parts: find both claims it joins, then the connective that states the link, in their sentence or opening the next one. Two claims that each survive as separate facts leave the joint lost, as when "a fix is needed" and "latency is 340 ms against a 200 ms commitment" both appear but nothing says the gap is why the fix is needed. Restore the connective before returning the text.
 
 Where first-read comprehension and fidelity pull apart, fidelity decides and the room comes from elsewhere in the text: split the overloaded sentence, then pay for that split by cutting filler, restatement, and nominalized phrasing rather than by letting the text grow.
 </pass_three_verify_the_delivered_text_against_the_ledger>

@@ -112,6 +112,20 @@ def deployed_skill_root(skill_name: str, vendor_name: str) -> Path | None:
     return None
 
 
+def default_skill_source(skill: str) -> Path | None:
+    """Return the source directory of `skill` under any plugin.
+
+    Skills live in several plugins (`ai_dev`, `knowledge_management`, ...), so
+    the default looks under every `plugins/*/skills/<skill>/` that holds a
+    `SKILL.md`. It returns None when no plugin, or more than one, carries
+    the name, and `--skill-path` then has to name the source.
+    """
+    matches = sorted(
+        d.parent for d in REPO_ROOT.glob(f"plugins/*/skills/{skill}/SKILL.md")
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
 def auto_derive_family(source_skill_path: Path) -> list[str]:
     """Derive the family from sibling skill directories that share a name
     root with the given skill. The root is the part before the first
@@ -644,8 +658,9 @@ def main() -> int:
                         help="Source SKILL.md dir under plugins/...; used for "
                              "deployed-vs-source drift warning, family "
                              "auto-derivation, and required by --force-uuid. "
-                             "Defaults to "
-                             "plugins/knowledge_management/skills/<skill>.")
+                             "Defaults to the one "
+                             "plugins/*/skills/<skill> directory that holds "
+                             "a SKILL.md.")
     vendor.add_vendor_arguments(parser, harness_id="trigger_evals")
     parser.add_argument("--runs-per-query", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=45,
@@ -686,8 +701,7 @@ def main() -> int:
     if args.skill_path:
         source_skill_path: Path | None = Path(args.skill_path).resolve()
     else:
-        candidate = REPO_ROOT / "plugins" / "knowledge_management" / "skills" / args.skill
-        source_skill_path = candidate if candidate.is_dir() else None
+        source_skill_path = default_skill_source(args.skill)
 
     if args.family:
         family = [s.strip() for s in args.family.split(",") if s.strip()]
@@ -718,7 +732,7 @@ def main() -> int:
             print(
                 "ERROR: --force-uuid requires a skill source path "
                 "(--skill-path or the default under "
-                "plugins/knowledge_management/skills/<skill>).",
+                "plugins/*/skills/<skill>).",
                 file=sys.stderr,
             )
             return 2

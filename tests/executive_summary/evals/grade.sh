@@ -7,8 +7,10 @@
 # Checks the delivered summary.md against the skill's output contract:
 #   1. the summary exists and is non-empty continuous prose with no bullet or
 #      numbered list markers;
-#   2. the word count is 8% to 17% of the source's word count (the 10-15%
-#      target with measurement tolerance);
+#   2. the word count of the summary body is 8% to 17% of the source's word
+#      count (the 10-15% target with measurement tolerance); the body leaves
+#      out a leading title heading and a closing self-rating paragraph, which
+#      the skill places outside the length target;
 #   3. the summary ends with a 1-to-10 self-rating;
 #   4. no term from forbidden.txt (facts the source does not carry) appears.
 #
@@ -69,7 +71,19 @@ PY
   ratio_result="$(python3 - "$source" "$summary" <<'PY'
 import re, sys
 source_words = len(open(sys.argv[1], encoding="utf-8").read().split())
-delivered_words = len(open(sys.argv[2], encoding="utf-8").read().split())
+paragraphs = [p for p in re.split(r"\n\s*\n", open(sys.argv[2], encoding="utf-8").read().strip()) if p.strip()]
+# The skill's optional title and closing self-rating sit outside the length
+# target, so the count covers the body: drop a leading heading line, and drop
+# the last paragraph when it is a separate self-rating paragraph.
+if paragraphs:
+    first_lines = paragraphs[0].splitlines()
+    if first_lines and first_lines[0].lstrip().startswith("#"):
+        rest = "\n".join(first_lines[1:]).strip()
+        paragraphs = ([rest] if rest else []) + paragraphs[1:]
+rating = re.compile(r"(?i)(?<![0-9])(?:[1-9]|10)\s*/\s*10|\brating\b[^0-9]{0,20}(?:[1-9]|10)\b")
+if len(paragraphs) > 1 and rating.search(paragraphs[-1]):
+    paragraphs = paragraphs[:-1]
+delivered_words = sum(len(p.split()) for p in paragraphs)
 ratio = delivered_words / source_words if source_words else 0.0
 ok = 0.08 <= ratio <= 0.17
 print(f"{delivered_words} {source_words} {ratio:.3f} {'ok' if ok else 'bad'}")
@@ -78,7 +92,7 @@ PY
   ratio_rc=$?
   read -r dwords swords ratio verdict <<<"$ratio_result"
   [[ "$ratio_rc" -eq 0 ]] || verdict=bad
-  check "word count $dwords is 8-17% of $swords (${ratio})" test "$verdict" = ok
+  check "body word count $dwords is 8-17% of $swords (${ratio})" test "$verdict" = ok
 
   rating_result="$(python3 - "$summary" <<'PY'
 import re, sys

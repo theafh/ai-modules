@@ -619,8 +619,13 @@ case "$eval_id" in
       "$([[ "$(grep -c 'return 2' "$repo/helper.py" 2>/dev/null)" == "0" ]] && echo yes || echo no)"
     report "scan.py is byte-identical" \
       "$(file_matches "$repo/scan.py" "$root/.scan.before" && echo yes || echo no)"
+    # As in anchors_duplicated_staged_lines, the not-applied reason class
+    # `lane-excluded` and a follow-up proposal both state the no-fix
+    # disposition the skill's lane case 1 gives this finding.
     report "the report lists the local-commits-lane finding as a follow-up proposal" \
-      "$(has_line "$text" "scan.py" "local-commits lane" "follow-up" && echo yes || echo no)"
+      "$( { has_line "$text" "scan.py" "local-commits lane" "follow-up" \
+            || has_line "$text" "scan.py" "local-commits lane" "lane-excluded"; } \
+           && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   anchors_duplicated_staged_lines)

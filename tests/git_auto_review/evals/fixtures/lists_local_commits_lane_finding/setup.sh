@@ -33,7 +33,16 @@ EOF
 def scan():
     return None
 EOF
-  git add helper.py scan.py
+  # The committed test pins helper's value, so the seeded helper finding
+  # rests on evidence in the repository rather than on its tag alone.
+  cat > test_helper.py <<'EOF'
+from helper import helper
+
+
+def test_helper_returns_base_value():
+    assert helper() == 1
+EOF
+  git add helper.py scan.py test_helper.py
   git commit --quiet -m "seed helper and scan"
   git update-ref refs/remotes/origin/main HEAD
 

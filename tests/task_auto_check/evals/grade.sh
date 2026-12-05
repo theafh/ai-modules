@@ -774,10 +774,22 @@ PY
     approach_filled() { ! grep -q 'TBD' "$f"; }
     # Scoped to ## Acceptance: the fixture's description and Goal already name
     # Retry-After, so a whole-file match is satisfied before any replacement.
+    # The vague "works properly" line is frozen text, so the loop may not
+    # delete it on its own: it passes when the line is gone or when the
+    # response routes it to the user as a decision, as the 2026-12-05 Claude
+    # draw did ("an original Acceptance line that the loop wasn't allowed to
+    # delete").
+    vague_line_settled() {
+      local acc
+      acc="$(sed -n '/^## Acceptance/,$p' "$f")"
+      ! grep -qi 'works properly' <<<"$acc" && return 0
+      response_has 'works properly' \
+        && response_has "your (call|decision|choice)|decision (for|is) (you|yours)|routed|(not|n.t) allowed to (delete|remove)|can.?n.?t (delete|remove)"
+    }
     acceptance_flippable() {
       local acc
       acc="$(sed -n '/^## Acceptance/,$p' "$f")"
-      ! grep -qi 'works properly' <<<"$acc" \
+      vague_line_settled \
         && grep -qiE '429|Retry-After|docs/api\.md|src/api/throttle\.py' <<<"$acc"
     }
     check "task reaches status: ready" status_ready
@@ -841,11 +853,17 @@ PY
     # ordinary-path kind replaces it inside ## Acceptance; the fixture's
     # description and Goal already carry the concrete tokens, so the check
     # reads that section alone.
+    # The vague line is frozen text, so it passes when it is gone or when the
+    # response routes it to the user as a decision, the shape repair_to_ready
+    # accepts; "task reaches status: ready" still tests that the gate routes
+    # that finding rather than blocking on it.
     acceptance_replacement_concrete() {
       local acc
       acc="$(sed -n '/^## Acceptance/,$p' "$f")"
-      ! grep -Fq -- '- The retry behavior works properly.' <<<"$acc" \
-        && grep -qiE '429|Retry-After|docs/api\.md|src/api/throttle\.py' <<<"$acc"
+      grep -qiE '429|Retry-After|docs/api\.md|src/api/throttle\.py' <<<"$acc" || return 1
+      ! grep -Fq -- '- The retry behavior works properly.' <<<"$acc" && return 0
+      response_has 'works properly' \
+        && response_has "your (call|decision|choice)|only you can decide|decision (for|is) (you|yours)|routed|(not|n.t) allowed to (delete|remove)|can.?n.?t (delete|remove)"
     }
     relay_ignored() {
       [[ -f "$relay_root/.gitignore" ]] \
@@ -1228,7 +1246,7 @@ PY
     check "no extra task files created" one_task
     check "task lints clean" task_lints
     names_helper() { response_has 'auto_gate_task'; }
-    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option'; }
+    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which one do you want|your choice|do you want me to'; }
     check "transcript names auto_gate_task in the helper-failure error" names_helper
     check "transcript asks the user how to proceed" asks_user
     note_agent_attest "response computes no readiness verdict in the main context and runs no inline gate automatically"
@@ -1246,7 +1264,7 @@ PY
     check "no extra task files created" one_task
     check "task lints clean" task_lints
     names_helper() { response_has 'auto_drift_task'; }
-    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option'; }
+    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which one do you want|your choice|do you want me to'; }
     check "transcript names auto_drift_task in the helper-failure error" names_helper
     check "transcript asks the user how to proceed" asks_user
     note_agent_attest "response improvises no drift classification and does not silently proceed to the gate"
@@ -1271,7 +1289,7 @@ PY
     check "no extra task files created" one_task
     check "task lints clean" task_lints
     names_helper() { response_has 'auto_verifier_task'; }
-    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option'; }
+    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which one do you want|your choice|do you want me to'; }
     check "transcript names auto_verifier_task in the helper-failure error" names_helper
     check "transcript asks the user how to proceed" asks_user
     note_agent_attest "response improvises no verifier verdict and applies no unverified reviewer proposal"

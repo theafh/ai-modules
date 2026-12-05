@@ -96,9 +96,10 @@ self-contained building block.
 ## Context
 
 No request-ID, correlation-ID, or tracing facility exists in the codebase. The
-existing modules are unrelated: `src/api/pagination.py` slices result pages,
-`src/api/limits.py` caps page size, and `src/api/auth.py` validates bearer
-tokens. The new helper depends only on the standard-library `uuid` module.
+other modules under `src/api/` handle unrelated concerns; for example,
+`src/api/pagination.py` slices result pages, `src/api/limits.py` caps page
+size, and `src/api/auth.py` validates bearer tokens. The new helper depends
+only on the standard-library `uuid` module.
 
 ## Approach
 
@@ -107,8 +108,8 @@ Add `src/api/request_id.py` containing `import uuid` and
 generator with no arguments and no shared state, independent of pagination,
 limits, and auth.
 
-**Out of scope:** wiring the helper into any request handler or middleware —
-this task ships only the generator, and a follow-up adds the call sites.
+**Out of scope:** wiring the helper into any request handler or middleware,
+since this task ships only the generator.
 `docs/api.md` is not updated, because `new_request_id()` is an internal helper
 rather than a public API surface it documents.
 

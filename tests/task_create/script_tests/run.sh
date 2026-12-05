@@ -633,6 +633,19 @@ check "two real labels in Approach fail the one-label check" \
   grader_says labeled-why-open "$BODIES/two_labels.md" "$ONE_LABEL" FAIL
 check "a real Context label beside the Approach label fails the one-label check" \
   grader_says labeled-why-open "$BODIES/context_label_and_approach_label.md" "$ONE_LABEL" FAIL
+# A numbered Approach step whose bold step title runs into the label, the
+# 2026-12-04 Claude draw's shape: the label is found and its why-open clause read.
+lwo_inline_body "$BODIES/lwo_step_title_label.md" \
+  "5. **Endpoint failure policy.** Open decision: (A) auto-disable an endpoint after ten consecutive failures, or (B) never disable it. Suggested default: B, because it is the smaller change. This fork is open because the user explicitly reserved this call for themselves."
+lwo_inline_body "$BODIES/lwo_step_title_no_why.md" \
+  "5. **Endpoint failure policy.** Open decision: (A) auto-disable an endpoint after ten consecutive failures, or (B) never disable it. Suggested default: B, because it is the smaller change."
+check "a bold step title before the label still carries the why-open clause" \
+  grader_says labeled-why-open "$BODIES/lwo_step_title_label.md" "$WHY_OPEN" PASS
+check "a bold step title before a label without a why-open clause still fails" \
+  grader_says labeled-why-open "$BODIES/lwo_step_title_no_why.md" "$WHY_OPEN" FAIL
+check "a bold step title before the label counts as the one label" \
+  grader_says labeled-why-open "$BODIES/lwo_step_title_label.md" "$ONE_LABEL" PASS
+
 check "a lone Context lead-in with no Approach label stays the one label" \
   grader_says labeled-why-open "$BODIES/lone_context_lead_in.md" "$ONE_LABEL" PASS
 check "a Context pointer wrapped onto its continuation line leaves one label" \
