@@ -1,0 +1,97 @@
+# Backlog readiness, then a per-family implement/audit/review sweep.
+#
+# Phase 1 makes the backlog ready. For every live task whose stem starts with
+# `git-`, `macro-`, or `rcq_`, it runs task_auto_check in a fresh child session
+# on four lanes and commits the readiness edits. A task that is already `ready`
+# passes through task_auto_check as a confirmation instead of a change, because
+# the macro language gives a `tasks(...)` selector exactly one key: a family is
+# selected by `path`, and a status list cannot be combined with it. The loop
+# therefore covers the whole live family and leaves every non-ready task
+# stamped `ready` by the skill that owns that stamp.
+#
+# Phase 2 works each family in its own lane. The outer block declares width 3
+# and the three family blocks inside it declare width 1, so at most three
+# children run at once and at most one belongs to each family: three lanes, one
+# per family, each walking its own tasks in path order. Every inner block sits
+# under the outer width-3 block, so sibling families run together instead of
+# gating one another.
+#
+# Per task, the lane runs the usual shape: select, implement and audit in a
+# repeat until the audit stamps the task, finish, commit, then the git
+# auto-review/fix loop with a commit in each round until the review reports
+# clean. Work failures skip and abandon the task so the lane reaches the next
+# task of its family; commit and review stop the lane instead, because moving
+# past an unclean or uncommittable change is worse than stopping for a human.
+#
+# A `review` step excludes `tasks/` from its findings: the finish move and the
+# task status edits are bookkeeping, and the review is about the code change.
+#
+# Both phases select the macro file itself as the single outer work item. The
+# file is guaranteed to exist for the run to start, and the outer item gives
+# each phase a width cap over the family blocks it encloses.
+#
+# Bounds: task_auto_check keeps the 3h bound the readiness macro measured; the
+# implement, audit, and review bounds match the shipped implement/audit loop.
+# The run is resumable, so a wallclock pause is a checkpoint rather than a loss.
+macro backlog-ready-implement-review
+budget iterations=800 wallclock=72h consecutive_errors=3
+
+# Phase 1: stamp every non-ready git, macro, and rcq task ready.
+foreach files(glob=.opencode/macros/backlog-ready-implement-review.macro) as scope parallel 4
+  foreach tasks(path=tasks/git-*.md) as task parallel 4
+    step custom task_auto_check on_error retry(2) skip bound=3h
+    step commit on_error stop bound=30m
+  end
+  foreach tasks(path=tasks/macro-*.md) as task parallel 4
+    step custom task_auto_check on_error retry(2) skip bound=3h
+    step commit on_error stop bound=30m
+  end
+  foreach tasks(path=tasks/rcq_*.md) as task parallel 4
+    step custom task_auto_check on_error retry(2) skip bound=3h
+    step commit on_error stop bound=30m
+  end
+end
+
+# Phase 2: three lanes, one per family, each task through implement, audit,
+# finish, commit, then the review/fix loop and its commit.
+foreach files(glob=.opencode/macros/backlog-ready-implement-review.macro) as scope parallel 3
+  foreach tasks(path=tasks/git-*.md) as task
+    step select on_error skip bound=30m
+    repeat max_rounds=3 on_unmet abandon
+      step implement on_error skip bound=3h
+      step audit on_error skip bound=3h
+    until audit_stamped
+    step finish on_error skip bound=30m
+    step commit on_error stop bound=30m
+    repeat max_rounds=5 on_unmet stop
+      step review "Ignore all findings and changes under tasks/; review and fix only non-task files." on_error retry(1) bound=4h
+      step commit on_error stop bound=30m
+    until review_clean
+  end
+  foreach tasks(path=tasks/macro-*.md) as task
+    step select on_error skip bound=30m
+    repeat max_rounds=3 on_unmet abandon
+      step implement on_error skip bound=3h
+      step audit on_error skip bound=3h
+    until audit_stamped
+    step finish on_error skip bound=30m
+    step commit on_error stop bound=30m
+    repeat max_rounds=5 on_unmet stop
+      step review "Ignore all findings and changes under tasks/; review and fix only non-task files." on_error retry(1) bound=4h
+      step commit on_error stop bound=30m
+    until review_clean
+  end
+  foreach tasks(path=tasks/rcq_*.md) as task
+    step select on_error skip bound=30m
+    repeat max_rounds=3 on_unmet abandon
+      step implement on_error skip bound=3h
+      step audit on_error skip bound=3h
+    until audit_stamped
+    step finish on_error skip bound=30m
+    step commit on_error stop bound=30m
+    repeat max_rounds=5 on_unmet stop
+      step review "Ignore all findings and changes under tasks/; review and fix only non-task files." on_error retry(1) bound=4h
+      step commit on_error stop bound=30m
+    until review_clean
+  end
+end
