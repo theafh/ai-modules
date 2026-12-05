@@ -2,7 +2,7 @@
 description: "Let a macro child record its step return through a macro_return tool that writes the canonical mailbox path, so a mis-typed filename can no longer stall a run."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T09:34:52Z
-updated: 2026-12-05T09:34:52Z
+updated: 2026-12-05T22:04:29Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -19,7 +19,7 @@ A macro child records its step return by calling a `macro_return` tool instead o
 
 `src/tool.ts`'s `macroTools` already registers the agent-callable `macro_*` tools, and `src/index.ts` wires them through `ctx.tool.transform` with the calling `sessionID`. The same `setup` closure can resolve a run directory from `activeRuns(repo)` and `service.runDirs()`, read its `state.json`, and find the record whose `sessionID` matches the caller and whose status is `dispatched`.
 
-The sibling tasks are [the return-adoption task](macro-loop_return-adoption.md) and [the child-liveness task](macro-loop_child-liveness.md). This task shares `src/index.ts` and `test/fake.ts` with them; re-read both files before editing and keep each task's edit to its own region. The [core runtime](archive/macro-loop_core-runtime.md) established the mailbox contract, the [operator-inbox task](archive/macro-loop_operator-inbox.md) fixed the `question` shape, the [token-accounting task](archive/macro-loop_token-accounting.md) added the spawner's measured usage read, and the [test-harness task](archive/macro-loop_test-harness.md) established the fake spawner.
+The sibling tasks are [the return-adoption task](macro-loop_return-adoption.md) and [the child-liveness task](archive/macro-loop_child-liveness.md). This task shares `src/index.ts` and `test/fake.ts` with them; re-read both files before editing and keep each task's edit to its own region. The [core runtime](archive/macro-loop_core-runtime.md) established the mailbox contract, the [operator-inbox task](archive/macro-loop_operator-inbox.md) fixed the `question` shape, the [token-accounting task](archive/macro-loop_token-accounting.md) added the spawner's measured usage read, and the [test-harness task](archive/macro-loop_test-harness.md) established the fake spawner.
 
 ## Approach
 

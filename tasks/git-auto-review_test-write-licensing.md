@@ -2,7 +2,7 @@
 description: "License a project-tree test write in the delta audit when the approved Fix names its path, and have the fixer name every path it writes, so a correct fix stops being restored as an unmapped hunk."
 scope: plugins/ai_dev/agents
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-04T21:49:38Z
+updated: 2026-12-05T13:56:37Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -31,7 +31,7 @@ The stop is contingent rather than mechanical: two of the four delta-unmapped re
 **Out of scope:**
 
 - Excluding new ignored build paths from the round diff; the stray-path guard deliberately surfaces those, and a separate rule keeps the fixer from building in the repository.
-- The byproduct-suppression rule for compiled output; [the build-byproduct task](git-auto-review_git-auto-fixer-build-byproducts.md) owns it.
+- The byproduct-suppression rule for compiled output; [the build-byproduct task](archive/git-auto-review_git-auto-fixer-build-byproducts.md) owns it.
 
 ## Acceptance
 

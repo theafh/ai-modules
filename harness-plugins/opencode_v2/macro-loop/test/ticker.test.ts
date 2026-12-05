@@ -178,6 +178,7 @@ describe("plugin setup and cleanup", () => {
         create: async () => ({ id: "session-1" }),
         prompt: async () => {},
         interrupt: async () => {},
+        hook: async () => ({ dispose: async () => {} }),
       },
       agent: { get: async () => ({ data: { id: "build" } }) },
       command: {
@@ -241,6 +242,7 @@ describe("macro command registration", () => {
           state.prompt.push(input)
         },
         interrupt: async () => {},
+        hook: async () => ({ dispose: async () => {} }),
         synthetic: async (input: { sessionID: string; text: string; resume?: boolean }) => {
           state.synthetic.push(input)
           return { data: {} }

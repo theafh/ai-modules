@@ -110,6 +110,7 @@ function nullDeps(now: () => number): RuntimeDeps {
       prompt: async () => {},
       interrupt: async () => {},
       usage: async () => null,
+      state: async () => null,
     },
     runRoot: (repo) => runRootOf(repo),
   }

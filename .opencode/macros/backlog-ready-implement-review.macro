@@ -9,12 +9,15 @@
 # therefore covers the whole live family and leaves every non-ready task
 # stamped `ready` by the skill that owns that stamp.
 #
-# Phase 2 works each family in its own lane. The outer block declares width 3
-# and the three family blocks inside it declare width 1, so at most three
-# children run at once and at most one belongs to each family: three lanes, one
-# per family, each walking its own tasks in path order. Every inner block sits
-# under the outer width-3 block, so sibling families run together instead of
-# gating one another.
+# Phase 2 works each family in its own lane, and starts only after Phase 1 has
+# settled: a non-parallel barrier step sits between the two phases, and a step
+# outside every parallel block waits for each lower instance, so every
+# readiness lane folds and commits first. The outer block declares width 3 and
+# the three family blocks inside it keep the default one-child-at-a-time order,
+# so at most three children run at once and at most one belongs to each family:
+# three lanes, one per family, each walking its own tasks in path order. Every
+# inner block sits under the outer width-3 block, so sibling families run
+# together instead of gating one another.
 #
 # Per task, the lane runs the usual shape: select, implement and audit in a
 # repeat until the audit stamps the task, finish, commit, then the git
@@ -51,6 +54,10 @@ foreach files(glob=.opencode/macros/backlog-ready-implement-review.macro) as sco
     step commit on_error stop bound=30m
   end
 end
+
+# Barrier: a step outside every parallel block waits for each lower instance, so
+# Phase 2 dispatches only after every Phase 1 lane has folded and committed.
+step commit on_error stop bound=30m
 
 # Phase 2: three lanes, one per family, each task through implement, audit,
 # finish, commit, then the review/fix loop and its commit.
