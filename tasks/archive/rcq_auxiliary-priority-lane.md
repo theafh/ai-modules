@@ -2,7 +2,7 @@
 description: "Gate title/compaction/generate on the provider slots and admit them ahead of queued primaries, capping total concurrency without a permanent reserved lane."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T14:10:19Z
-updated: 2026-12-05T02:00:42Z
+updated: 2026-12-05T09:48:06Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann

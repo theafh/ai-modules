@@ -1256,9 +1256,9 @@ export function resolveScheduler(
     throw new Error(`scheduler.agingMs must be a non-negative integer, got ${String(aging)}`)
   }
   const auxiliaryLease = configured.auxiliaryLeaseMs
-  if (auxiliaryLease !== undefined && (!Number.isInteger(auxiliaryLease) || auxiliaryLease < 0)) {
+  if (auxiliaryLease !== undefined && (!Number.isInteger(auxiliaryLease) || auxiliaryLease < 300_000)) {
     throw new Error(
-      `scheduler.auxiliaryLeaseMs must be a non-negative integer, got ${String(auxiliaryLease)}`,
+      `scheduler.auxiliaryLeaseMs must be an integer of at least 300000 (the client's header timeout), got ${String(auxiliaryLease)}`,
     )
   }
   const breaker = configured.breaker

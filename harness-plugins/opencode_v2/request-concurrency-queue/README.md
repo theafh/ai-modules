@@ -240,7 +240,9 @@ the same dedicated config file.
    `330000` sits above the client's `300000` header timeout, so the shipped
    value never frees a request the client still considers alive. The value must
    be at least `300000`; a shorter value is rejected, so no operator setting can
-   free a request the client still considers alive.
+   free a request the client still considers alive. A below-floor
+   `auxiliaryLeaseMs` in the config file or in plugin options prevents the plugin
+   from loading.
    `reserveShare` keeps part of the token budget available for requests above
    `smallShare` of capacity, and only while such a request is actually waiting;
    `agingMs` lets an old waiter ignore that reserve and the context cap. A

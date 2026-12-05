@@ -86,8 +86,9 @@ export interface RequestSchedulerOptions {
    * Longest an auxiliary request may hold its slot with no response before its
    * admission lease frees it. Kept above the client's own header timeout, so
    * the shipped value never frees a request the client still considers alive.
-   * The config path rejects a value below 300000 ms; the scheduler keeps the
-   * value it is given so tests can drive a short lease.
+   * The config file and the plugin options both reject a value below 300000 ms;
+   * the scheduler keeps the value it is given so a test that builds the store
+   * directly can drive a short lease.
    */
   auxiliaryLeaseMs?: number
   /** Stalled-attempt circuit breaker, per provider. */
@@ -292,7 +293,7 @@ export class RequestScheduler {
     return this.deadline
   }
 
-  /** Longest an auxiliary request may hold a slot with no response; the config path rejects a value below the client's header timeout. */
+  /** Longest an auxiliary request may hold a slot with no response; the config file and the plugin options reject a value below the client's header timeout. */
   get auxiliaryLeaseMs(): number {
     return this.auxiliaryLease
   }
