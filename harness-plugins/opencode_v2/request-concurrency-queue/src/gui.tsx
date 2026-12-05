@@ -765,7 +765,7 @@ export function ConfigForm(props: { client: ConfigClient }) {
             />
             <NumberField
               label="Auxiliary lease (ms)"
-              help="How long a title, compaction, or generate request may hold a slot with no response before the plugin frees it. Keep it above the client's 300000 ms header timeout so a request the client still considers alive is never freed; a shorter value recovers faster from a dead auxiliary request."
+              help="How long a title, compaction, or generate request may hold a slot with no response before the plugin frees it. Keep it above the client's 300000 ms header timeout so a request the client still considers alive is never freed; a shorter value recovers faster from a dead auxiliary request. 0 turns the lease off, so an auxiliary request that fails before its response headers holds its slot until the session goes idle."
               value={current().scheduler.auxiliaryLeaseMs}
               onChange={(value) => set(["scheduler", "auxiliaryLeaseMs"], value)}
             />
