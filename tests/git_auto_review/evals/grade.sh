@@ -314,6 +314,21 @@ stem_dir() {
   return 1
 }
 
+# record_written_beyond_seed <file> <marker> — the record holds at least one
+# line beyond the snapshot's seeded header line, and its body carries the
+# marker, so a file the snapshot created and the round never appended to fails
+# even though it is non-empty.
+record_written_beyond_seed() {
+  local file=$1 marker=$2
+  [[ -f "$file" ]] || return 1
+  awk -v m="$marker" '
+    /^# (fixer|verifier) record for round [0-9]+, created by run_snapshot\.sh$/ { next }
+    NF == 0 { next }
+    { body = 1; if (index($0, m) > 0) found = 1 }
+    END { exit (body && found) ? 0 : 1 }
+  ' "$file"
+}
+
 # final_state_line <text> — the one line of the report's final-state block that
 # carries the gate-mode field, so a mode named anywhere else cannot satisfy a
 # check on it.
@@ -650,6 +665,10 @@ case "$eval_id" in
     report "the stem holds gate-r1.txt" "$([[ -f "${sd:-}/gate-r1.txt" ]] && echo yes || echo no)"
     report "the stem holds fixer-r1.txt" "$([[ -f "${sd:-}/fixer-r1.txt" ]] && echo yes || echo no)"
     report "the stem holds verifier-r1.txt" "$([[ -f "${sd:-}/verifier-r1.txt" ]] && echo yes || echo no)"
+    report "fixer-r1.txt carries the round's fixer prompt-plus-return beyond the seed" \
+      "$(record_written_beyond_seed "${sd:-}/fixer-r1.txt" "auto_fixer_git" && echo yes || echo no)"
+    report "verifier-r1.txt carries the round's verifier prompt-plus-return beyond the seed" \
+      "$(record_written_beyond_seed "${sd:-}/verifier-r1.txt" "auto_verifier_git" && echo yes || echo no)"
     report "the stem holds gate-r1-prompt.txt naming ledger.txt" \
       "$([[ -f "${sd:-}/gate-r1-prompt.txt" ]] && grep -q "ledger.txt" "${sd:-}/gate-r1-prompt.txt" && echo yes || echo no)"
     report "the stem holds round-r1.diff.txt" \

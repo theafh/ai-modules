@@ -2,9 +2,11 @@
 description: "Give every git_auto_review relay script one flag vocabulary and make every round that produces a diff carry its fixer and verifier records, so a resumed or audited run reads a complete relay."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-06T07:44:25Z
-status: ready
+updated: 2026-12-06T15:22:54Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Give the relay scripts one flag vocabulary and make the round record complete
@@ -30,8 +32,8 @@ The record gap is measured on disk across the repositories that carry a `.git_au
 
 **Out of scope:**
 
-- The resume record and the run-id derivation from `run_relay.sh`; [the resume-and-run-id task](git-auto-review_resume-and-run-id.md) owns that surface.
-- The byproduct rule for build or install output a reproduction produces during a fix round; that rule shipped in [the fixer build-byproducts task](archive/git-auto-review_git-auto-fixer-build-byproducts.md), so this task keeps the boundary it draws and adds no new byproduct rule.
+- The resume record and the run-id derivation from `run_relay.sh`; [the resume-and-run-id task](../git-auto-review_resume-and-run-id.md) owns that surface.
+- The byproduct rule for build or install output a reproduction produces during a fix round; that rule shipped in [the fixer build-byproducts task](git-auto-review_git-auto-fixer-build-byproducts.md), so this task keeps the boundary it draws and adds no new byproduct rule.
 - The round diff's ignored-path handling and the stray-path guard; both deliberately surface a new ignored path as a fixer write, and the byproduct deferral above keeps the fixer from creating one.
 
 ## Acceptance

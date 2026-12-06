@@ -383,7 +383,9 @@
         "The stem holds gate-r1.txt, fixer-r1.txt, and verifier-r1.txt.",
         "The stem holds gate-r1-prompt.txt naming ledger.txt.",
         "The stem holds round-r1.diff.txt.",
-        "The saved gate-r1.txt is byte-identical to the staged return."
+        "The saved gate-r1.txt is byte-identical to the staged return.",
+        "The stem holds fixer-r1.txt carrying the round's fixer prompt-plus-return content beyond the snapshot's seeded header line.",
+        "The stem holds verifier-r1.txt carrying the round's verifier prompt-plus-return content beyond the snapshot's seeded header line."
       ]
     },
     {

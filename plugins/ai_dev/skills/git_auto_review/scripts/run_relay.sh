@@ -6,13 +6,14 @@
 # left there except the deliberately pre-seeded marked gate-return pairs, and
 # writes the empty ledger the run's first fixer appends to.
 #
-# The stem is the optional task file's basename without its extension, or
-# `default` when no task file is given. A task path that does not resolve to a
+# The stem is `--stem` when it is given, otherwise the optional task file's
+# basename without its extension, or `default` when neither is given. `--task`
+# and `--stem` are mutually exclusive. A task path that does not resolve to a
 # readable regular file is rejected as an environment error before any relay
 # state is created.
 #
 # Usage:
-#   run_relay.sh [--task <path>] [--root <dir>]
+#   run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>]
 #
 # Exit codes:
 #   0  the relay is initialised; the stem directory path is the last stdout line
@@ -25,6 +26,7 @@ set -uo pipefail
 EXIT_USAGE=1
 EXIT_ENV=2
 
+STEM=""
 TASK=""
 ROOT=""
 
@@ -33,14 +35,16 @@ usage() {
 run_relay.sh - initialise one git_auto_review run's relay directory.
 
 Usage:
-  run_relay.sh [--task <path>] [--root <dir>]
+  run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>]
   run_relay.sh --help
 
 Behavior:
   - Resolves the repository root with `git rev-parse --show-toplevel`, or uses
-    --root when it is given (-C style override for harnesses).
-  - Derives the run stem from --task's basename without its extension, or
-    `default` when --task is absent.
+    --root when it is given (-C style override for harnesses). --cwd is an
+    alias of --root.
+  - Uses the run stem from --stem when it is given, otherwise derives it from
+    --task's basename without its extension, or uses `default` when neither is
+    given. --stem and --task are mutually exclusive.
   - Rejects --task as an environment error before creating any relay state
     when the path does not resolve to a readable regular file, resolving a
     relative value against the repository root.
@@ -101,11 +105,17 @@ main() {
     while (($# > 0)); do
         case "$1" in
             -h|--help) usage; exit 0 ;;
+            --stem) STEM="${2:?--stem needs a name}"; shift 2 ;;
             --task) TASK="${2:?--task needs a path}"; shift 2 ;;
             --root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
+            --cwd) ROOT="${2:?--cwd needs a directory}"; shift 2 ;;
             *) die "unknown argument: $1" ;;
         esac
     done
+
+    if [[ -n "$STEM" && -n "$TASK" ]]; then
+        die "--stem and --task are mutually exclusive"
+    fi
 
     local repo_root
     if [[ -n "$ROOT" ]]; then
@@ -130,7 +140,9 @@ main() {
     fi
 
     local stem
-    if [[ -n "$TASK" ]]; then
+    if [[ -n "$STEM" ]]; then
+        stem="$STEM"
+    elif [[ -n "$TASK" ]]; then
         stem="${TASK##*/}"
         stem="${stem%.*}"
         [[ -n "$stem" ]] || stem="default"
