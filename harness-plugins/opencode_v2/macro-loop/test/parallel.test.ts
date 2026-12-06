@@ -1300,6 +1300,34 @@ end
     expect(ids.some((id) => id.startsWith("s3@t1"))).toBe(true)
     expect(ids.some((id) => id.startsWith("s5@t1"))).toBe(true)
   })
+
+  test("a sibling inner block dispatches when its item name matches a repeat-bearing sibling", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "run.md"), "# s\n")
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach files(glob=specs/*.md) as scope parallel 3
+  foreach tasks(status=open) as task
+    repeat max_rounds=2 on_unmet abandon
+      step implement $task
+    until audit_stamped
+  end
+  foreach tasks(status=open) as task
+    step review $task
+  end
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    // Both inner blocks hold the same task `a`; the repeat-bearing block's
+    // round frame must not make the second block look nested inside it.
+    expect(ids.some((id) => id.startsWith("s4@t1"))).toBe(true)
+    expect(ids.some((id) => id.startsWith("s6@t1"))).toBe(true)
+  })
 })
 
 describe("document-order error streak", () => {

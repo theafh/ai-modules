@@ -1763,6 +1763,22 @@ function isStrictPrefix(a: readonly string[], b: readonly string[]): boolean {
   return a.every((value, index) => value === b[index])
 }
 
+/**
+ * The frame identity from `from` on. A foreach or `do` frame carries its block's
+ * node id beside the item value, so two sibling blocks that both hold `t1` stay
+ * distinct; a repeat round has no block and carries its round marker alone.
+ */
+function frameKeys(instance: StepInstance, from: number): string[] {
+  const keys: string[] = []
+  const blocks = instance.blocks ?? []
+  for (let index = from; index < instance.frames.length; index++) {
+    const frame = instance.frames[index]
+    const enclosing = blocks.find((candidate) => candidate.frameDepth === index + 1)
+    keys.push(enclosing ? `${enclosing.nodeId}:${frame}` : frame)
+  }
+  return keys
+}
+
 /** Every instance of each enclosing repeat's earlier round must be terminal. */
 function earlierRoundsTerminal(state: RunState, frame: EnclosingRepeat): boolean {
   for (const other of state.instances) {
@@ -1833,10 +1849,12 @@ function eligible(state: RunState, index: number, now: number, blockedFrom: numb
         (candidate) => candidate.nodeId === block.nodeId && candidate.instKey === block.instKey,
       )
       if (!otherBlock) continue
-      // Compare from the block's own item/iteration frame on, so two sibling
-      // items stay independent while a nested block and the step around it order.
-      const mine = instance.frames.slice(block.frameDepth - 1)
-      const theirs = other.frames.slice(block.frameDepth - 1)
+      // Compare from the block's own item on by block identity plus the frame
+      // value: two sibling inner blocks can both hold an item named `t1`, and
+      // comparing the values alone would mistake one for a nested block of the
+      // other, while block identity alone would lose a `do` iteration marker.
+      const mine = frameKeys(instance, block.frameDepth - 1)
+      const theirs = frameKeys(other, block.frameDepth - 1)
       if (!isStrictPrefix(mine, theirs) && !isStrictPrefix(theirs, mine)) continue
       if (!isTerminalStatus(state.steps[other.id]?.status ?? "pending")) return false
     }
