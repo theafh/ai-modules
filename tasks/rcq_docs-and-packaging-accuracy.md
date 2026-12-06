@@ -2,7 +2,7 @@
 description: "Correct the request-concurrency-queue README claims that drift from the code, and bring the package root entry under the typecheck and test gates."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-05T20:07:03Z
+updated: 2026-12-06T12:09:49Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -25,7 +25,7 @@ The package README states what the code does for the footer bar, the plugin opti
 ## Approach
 
 - **Footer bar.** "The names are dialog-only" means provider names, not session names: the bar renders each provider's ID (`request-concurrency-bar-provider`) beside its count, so the sentence is false as written. Rewrite it to say the bar shows each provider's ID and count, and the dialog carries the session names; the adjacent session-name sentence in the provider-table passage already reads that way and stays as written.
-- **Options.** Extend the Options table and the precedence list's first tier to name every option `src/index.ts` reads from `ctx.options`, and document the file-level `maxConcurrency` in the Configuration section. The Options table is the one place that carries each option's type, default, and meaning; the precedence tier names only the keys.
+- **Options.** Extend the Options table and the precedence list's first tier to name every option `src/index.ts` reads from `ctx.options`. The Options table owns each option's name, type, and default, with a one-line meaning in its Meaning column; the Configuration section keeps the per-key detail and JSON example it already carries and gains the file-level `maxConcurrency` meaning. The precedence tier names only the keys.
 - **Provider row maximum.** Rewrite the sentence to say the row shows the effective maximum, noting the configured ceiling is what adaptive control grows back to.
 - **429 width.** Qualify the sentence: a non-burst 429 narrows the width only when `adaptive` is enabled; otherwise it is a slot shortage with no width change.
 - **Package entry.** Add `index.ts` to `tsconfig.json`'s `include`, and add a test that imports the root entry and asserts its default is the defined plugin.
@@ -35,6 +35,6 @@ The package README states what the code does for the footer bar, the plugin opti
 ## Acceptance
 
 - `README.md` states that the footer bar shows each provider's ID, that the row's maximum is the effective maximum, and that a non-burst 429 narrows the width only with `adaptive` enabled; no sentence carries the old wording.
-- `README.md`'s Options table and precedence list name every option `src/index.ts` reads from `ctx.options`, the precedence list naming them without restating their types, defaults, or meanings, and the Configuration section documents the file-level `maxConcurrency`.
+- `README.md`'s Options table gives every option `src/index.ts` reads from `ctx.options` a row with a non-empty Type cell, a non-empty Default cell, and a one-line Meaning; the precedence list's first tier names those same options without restating their types, defaults, or meanings; and the Configuration section documents the file-level `maxConcurrency`.
 - `tsconfig.json`'s `include` lists `index.ts`, and a test imports the root entry and asserts its default is strictly equal to the default exported by `src/index.ts`.
 - `bun run typecheck` and `bun test` both pass.
