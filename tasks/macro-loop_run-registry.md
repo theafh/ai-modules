@@ -2,7 +2,7 @@
 description: "A central cross-repo run registry fed by every macro tick, plus a `macro_registry` tool, command, and CLI listing live, stalled, and worktree runs filtered by repo path."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T12:28:01Z
-updated: 2026-12-06T11:40:25Z
+updated: 2026-12-06T21:25:14Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -21,7 +21,7 @@ The observed cost is an agent that answers a simple question by scraping: in a r
 
 The run's snapshot already carries the fields the registry needs: `snapshotOf` in `src/snapshot.ts` derives the position, current step, elapsed time against the bound, budgets, and open questions from `state.json`. The registry reuses that rather than inventing a second status model.
 
-This task extends the surfaces added by [the OpenCode tool surface](archive/macro-loop_opencode-tool-surface.md): the tool, command, CLI, and RPC stay one path over the shared service, so the new surface adds no second implementation. It shares `src/tick.ts`, `src/index.ts`, and `test/fake.ts` with [the child-liveness task](archive/macro-loop_child-liveness.md) and [the lane-cleanup task](macro-loop_lane-cleanup-failure.md); this task adds the registry publish at the end of `tick` and the registry dependency in the setup, and touches neither the reconcile path nor `finalizeLanes`. Re-read those files before editing and keep each change to its own region.
+This task extends the surfaces added by [the OpenCode tool surface](archive/macro-loop_opencode-tool-surface.md): the tool, command, CLI, and RPC stay one path over the shared service, so the new surface adds no second implementation. It shares `src/tick.ts`, `src/index.ts`, and `test/fake.ts` with [the child-liveness task](archive/macro-loop_child-liveness.md) and [the lane-cleanup task](archive/macro-loop_lane-cleanup-failure.md); this task adds the registry publish at the end of `tick` and the registry dependency in the setup, and touches neither the reconcile path nor `finalizeLanes`. Re-read those files before editing and keep each change to its own region.
 
 ## Approach
 

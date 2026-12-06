@@ -36,6 +36,7 @@ import {
   foldLane,
   inLaneSubtree,
   isGitRepo,
+  laneBranch,
   laneDirty,
   laneKeysOf,
   laneWorktreePath,
@@ -61,6 +62,7 @@ import {
   newStepRecord,
   pickedStatusFilter,
   positionOf,
+  readLog,
   readState,
   writeState,
   setBackgroundFlag,
@@ -1685,6 +1687,24 @@ async function completeRun(state: RunState, runDir: string, now: number): Promis
   }
   state.run.status = "done"
   state.run.result = "done"
+  // Name every worktree that survived the run, and why: a failed removal is a
+  // cleanup fault the operator must know about, while a retained worktree is
+  // the lane retention policy keeping evidence on purpose.
+  const failedRemovals = lanesWithFailedRemoval(runDir)
+  for (const key of laneKeysOfRun(state)) {
+    const path = laneWorktreePath(runDir, key)
+    if (!existsSync(join(path, ".git"))) continue
+    appendLog(
+      runDir,
+      {
+        event: "lane_cleanup_pending",
+        lane: key,
+        path,
+        reason: failedRemovals.has(key) ? "removal_failed" : "retained",
+      },
+      now,
+    )
+  }
   const outcomes = new Map<string, string>()
   for (const instance of state.instances) {
     const record = state.steps[instance.id]
@@ -2117,18 +2137,45 @@ function foldSettled(state: RunState, runDir: string, now: number): void {
 }
 
 /**
- * Complete and clean up lanes. A lane completes once every instance in its
- * subtree is terminal; a lane with no folding step folds at completion. A lane
- * keeps its worktree when its tree is dirty, a folding step settled skipped or
- * abandoned, or an instance was abandoned, so the operator can inspect it.
+ * Every lane key in the run, deepest first, so a nested lane finalizes before
+ * its enclosing lane.
  */
-function finalizeLanes(state: RunState, runDir: string, now: number): void {
-  if (!lanesActive(state)) return
+function laneKeysOfRun(state: RunState): string[] {
   const keys = new Set<string>()
   for (const instance of state.instances) {
     for (const key of laneKeysOf(instance)) keys.add(key)
   }
-  const ordered = [...keys].sort((a, b) => b.split("/").length - a.split("/").length)
+  return [...keys].sort((a, b) => b.split("/").length - a.split("/").length)
+}
+
+/** Lane keys whose worktree removal logged a failure this run. */
+function lanesWithFailedRemoval(runDir: string): Set<string> {
+  const failed = new Set<string>()
+  for (const line of readLog(runDir, 0)) {
+    let entry: { event?: unknown; lane?: unknown }
+    try {
+      entry = JSON.parse(line) as { event?: unknown; lane?: unknown }
+    } catch {
+      continue
+    }
+    if (entry.event === "lane_remove_failed" && typeof entry.lane === "string") {
+      failed.add(entry.lane)
+    }
+  }
+  return failed
+}
+
+/**
+ * Complete and clean up lanes. A lane completes once every instance in its
+ * subtree is terminal; a lane with no folding step folds at completion. A lane
+ * keeps its worktree when its tree is dirty, a folding step settled skipped or
+ * abandoned, or an instance was abandoned, so the operator can inspect it. A
+ * removal or branch deletion that fails is logged with its git error instead of
+ * disappearing, and the next tick retries it.
+ */
+function finalizeLanes(state: RunState, runDir: string, now: number): void {
+  if (!lanesActive(state)) return
+  const ordered = laneKeysOfRun(state)
   for (const key of ordered) {
     const members = state.instances.filter((instance) => inLaneSubtree(instance, key))
     if (members.length === 0) continue
@@ -2197,8 +2244,22 @@ function finalizeLanes(state: RunState, runDir: string, now: number): void {
       runDir,
       key,
     })
-    if (!removal.removed) continue
-    appendLog(runDir, { event: "lane_removed", lane: key }, now)
+    if (removal.removed) {
+      appendLog(runDir, { event: "lane_removed", lane: key }, now)
+    } else {
+      appendLog(
+        runDir,
+        { event: "lane_remove_failed", lane: key, path, error: removal.error ?? "" },
+        now,
+      )
+    }
+    if (!removal.branchDeleted) {
+      appendLog(
+        runDir,
+        { event: "lane_branch_delete_failed", lane: key, branch: laneBranch(state.run.id, key) },
+        now,
+      )
+    }
     if (!removal.remoteDeleted) {
       appendLog(runDir, { event: "lane_remote_delete_failed", lane: key }, now)
     }

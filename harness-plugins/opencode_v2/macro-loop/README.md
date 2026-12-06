@@ -221,10 +221,18 @@ an append-only `log.jsonl`. A parallel lane runs in its own git worktree under
 `.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
 `macro-lane/<run-id>/<sanitized-lane-key>`; a lane's commits are cherry-picked back
 into the run repository (or into its enclosing lane's worktree) as the lane folds,
-and the folded run branch is pushed to `origin`. Every log line carries an ISO 8601
-UTC `at` stamped from
-the run's clock, and each duration-bearing event also carries `step`, `attempt`, and
-`durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
+and the folded run branch is pushed to `origin`. A completed lane's worktree and
+branch are then removed: `lane_removed` records the removal, `lane_remove_failed`
+records a failed removal with the lane, its path, and the git error, a failed
+local branch deletion logs `lane_branch_delete_failed` with the lane and branch,
+and a failed remote deletion logs `lane_remote_delete_failed`; a failed removal
+retries on the next tick while the run is still tickable. A lane the retention
+policy keeps as evidence logs `lane_dirty` for a dirty tree and `lane_fold_failed`
+for a failed fold, and a completed run that still holds a worktree appends one
+`lane_cleanup_pending` line per survivor with its lane, path, and a `reason` of
+`removal_failed` or `retained`. Every log line carries an ISO 8601 UTC `at`
+stamped from the run's clock, and each duration-bearing event also carries `step`,
+`attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
 `macro status` prints the run's elapsed time and the current step's elapsed time
 against its bound, and `macro stats <run>` reports each verb's completed step
 durations as count, p50, p95, and max in minutes, with a `lost` count and the

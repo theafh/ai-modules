@@ -1978,6 +1978,19 @@ closes both gaps.
 
 - concepts/opencode-plugin-loading.md: new **Package entry coverage** paragraph with the verified packaging rule; `updated` and `checked` bumped
 
+## [2026-12-06 20:58] update | Lane cleanup records its failures
+
+The push-and-cleanup section now states what a lane cleanup logs on each
+outcome: `lane_removed` for a successful removal, `lane_remove_failed` with the
+lane, worktree path, and git error for a failed one, `lane_branch_delete_failed`
+with the lane and branch for a failed local deletion, and
+`lane_remote_delete_failed` for a failed remote deletion. It also records that a
+completed run with a surviving worktree appends one `lane_cleanup_pending` line
+per lane with a `reason` of `removal_failed` or `retained`, so a failed cleanup
+no longer outlives the run silently.
+
+- concepts/macro-loop-lane-isolation.md: the push-and-cleanup section names the cleanup events and the completed-run leftover line
+
 ## [2026-12-06 21:48] update | The request queue's reload and dispose lifecycle
 
 The queue concept page now records the hardened reload lifecycle: the
