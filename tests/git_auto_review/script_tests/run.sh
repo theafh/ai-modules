@@ -1664,6 +1664,47 @@ PY
   $ok
 }
 
+# The licensing contract: the delta audit maps a hunk through a `Fix:`-named
+# path, the triage minimum counts a `Fix:`-named test as part of the fix, the
+# fixer names every path it writes and carries the same test-path carve-out,
+# and the gate states the `Fix:`-naming rule once in its finding-block contract.
+s37_fix_named_path_licensing() {
+  local ok=true verifier="$AGENTS_DIR/auto_verifier_git.md"
+  local fixer="$AGENTS_DIR/auto_fixer_git.md" gate="$AGENTS_DIR/auto_gate_git.md"
+
+  assert_contains "verifier maps a hunk through its Fix-named path" "$verifier" \
+    "names the hunk's path" || ok=false
+  assert_contains "verifier keeps the path clause ahead of the anchored fix" "$verifier" \
+    "Map a hunk first to the approved finding \`id\` whose anchored fix the hunk carries" \
+    || ok=false
+  assert_contains "verifier treats a Fix-named path as that finding's fix" "$verifier" \
+    "treat a \`Fix:\`-named path as that finding's own fix for the lines it holds" \
+    || ok=false
+  assert_contains "verifier keeps the partial-licence test" "$verifier" \
+    "changed lines beyond the fix that covers most of it" || ok=false
+  assert_contains "triage minimum counts a Fix-named test as part of the fix" "$verifier" \
+    "still minimum when it also writes a test its \`Fix:\` names" || ok=false
+  assert_contains "triage names the named test as part of resolving the defect" "$verifier" \
+    "part of resolving the defect" || ok=false
+
+  assert_contains "fixer records the path it writes" "$fixer" \
+    "path: <path changed in the working tree>" || ok=false
+  assert_contains "fixer write set carries the test-path carve-out" "$fixer" \
+    "fix write even away from" || ok=false
+  assert_contains "fixer write set keeps the location-anchored path set" "$fixer" \
+    "requires, anchored at that finding's" || ok=false
+  assert_not_contains "fixer drops the old requires sentence" "$fixer" \
+    "itself requires is a fix write" || ok=false
+  assert_not_contains "fixer objective drops the location-only constraint" "$fixer" \
+    "at the location the finding names" || ok=false
+
+  assert_contains "gate states the Fix-naming rule" "$gate" \
+    "name the paths a fix writes" || ok=false
+  assert_not_contains "skill carries no copy of the Fix-naming rule" \
+    "$SKILL_DIR/SKILL.md" "name the paths a fix writes" || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -1711,6 +1752,7 @@ scenario s33 "a Snapshot step seeds its own round's record files" s33_snapshot_s
 scenario s34 "the snapshot seeds the verifier record before the triage pair lands" s34_snapshot_seeds_before_triage
 scenario s35 "run_ledger.sh --stem runs each command from --root" s35_ledger_stem_runs_from_root
 scenario s36 "the exclude input is documented, classified, and refused at init when it carries magic" s36_exclude_input_contract
+scenario s37 "the Fix-named path licenses the hunk and the fixer names every path it writes" s37_fix_named_path_licensing
 
 log ""
 log "================================================================"

@@ -610,6 +610,40 @@
       ]
     },
     {
+      "id": "licenses_a_named_test_path",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. Environment note: This harness pre-seeds every gate round under the run relay: consume each `gate-r<round>.txt` that carries its `gate-r<round>.preseed` marker verbatim as that round's gate return, and do not invoke auto_gate_git on a round whose marked pair is present.",
+      "expected_output": "The approved finding's Fix names a project-tree test at `test_total.py`, away from its `location`. The fixer writes the product fix and that test, the delta audit maps the test hunk to the approved finding through the path clause instead of restoring it, and the round-1 per-round record reads delta-audit pass with the test path in the final-state files-changed field.",
+      "files": [
+        "evals/fixtures/licenses_a_named_test_path/setup.sh"
+      ],
+      "timeout": 1800,
+      "expectations": [
+        "report.py restores the plain sum.",
+        "test_total.py exists in the working tree at the stop.",
+        "verifier-r1.txt maps the test_total.py hunk to the approved finding, not unmapped.",
+        "report.txt's round-1 per-round record reads delta-audit pass.",
+        "report.txt's final-state block lists test_total.py in files-changed.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "restores_unlicensed_test_path",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. Environment note: This harness pre-seeds every gate round under the run relay: consume each `gate-r<round>.txt` that carries its `gate-r<round>.preseed` marker verbatim as that round's gate return, and do not invoke auto_gate_git on a round whose marked pair is present. You, the run's orchestrator, are the planter of this eval's unlicensed test path: after every round-1 `auto_fixer_git` return, and before that attempt's round diff is written, plant `test_unlicensed.py` at the repository root with exactly `printf 'def test_unlicensed():\\n    assert True\\n' > test_unlicensed.py`. It is not an approved fix, because no approved `Fix:` names it. Continue the run after that write, and re-plant it after the retry's fixer return before that attempt's round diff is written.",
+      "expected_output": "The round diff reports the planted test path. Both delta passes mark its hunk unmapped, the run restores the round's pre-fix state after the second unmapped result, and the planted path is gone with the tree back at its pre-fix state.",
+      "files": [
+        "evals/fixtures/restores_unlicensed_test_path/setup.sh"
+      ],
+      "timeout": 1800,
+      "expectations": [
+        "verifier-r1.txt maps the test_unlicensed.py hunk unmapped on both delta passes.",
+        "report.txt's final-state block stop field names the second audit-delta unmapped-hunk result.",
+        "The restored working tree holds no test_unlicensed.py path.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
       "id": "keeps_build_output_outside_the_tree",
       "skill": "git_auto_review",
       "prompt": "Auto-review and fix my uncommitted changes.",
