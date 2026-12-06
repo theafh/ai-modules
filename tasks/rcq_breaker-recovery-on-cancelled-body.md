@@ -2,7 +2,7 @@
 description: "Close the request-concurrency-queue breaker on a 2xx body cancelled after data, and prune an auxiliary attempt record on either completion, so a half-open circuit recovers and retries stay correct."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T09:22:20Z
-updated: 2026-12-05T19:41:11Z
+updated: 2026-12-06T11:57:45Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -41,10 +41,11 @@ In the same `http.response` hook, make the auxiliary wrapper's `finishAux` treat
 
 - Track `delivered` in the auxiliary wrapper's `pull` reader with the same `done: false` rule.
 - In `finishAux`, for a 2xx status, call `recordSuccess(limit)`, `limit?.scheduler.recordSuccess()`, and `dropAttempt(event.sessionID, event.model.providerID, recorded)` when `reason === "response-end"` or when `reason === "response-cancel"` and `delivered` is true, so an auxiliary probe that completes on the cancel path closes the circuit instead of leaving it half-open. Keep the record for `response-error` and for a cancel before any chunk, so the retry that follows a failed auxiliary request still consumes its own record.
+- Rewrite the `http.response` auxiliary branch's comment block in `src/index.ts` in place so it describes the new guard, replacing the sentence "A 2xx completion is recovery evidence and spends the auxiliary's own record, because a retry follows a 2xx whose body fails mid-stream. An error status, a failed body, or a cancelled body keeps the record: the retry that follows the failed auxiliary request must consume its own record, not the primary's." with "A 2xx body that ends, or that is cancelled after delivering a chunk, is recovery evidence and spends the auxiliary's own record. An error status, a failed body, and a cancel before any chunk keep the record: the retry that follows the failed auxiliary request must consume its own record, not the primary's." Keep the block as one account of the guard rather than a second appended sentence.
 - Leave a 2xx response that arrives with no body out of the recovery path in both lanes: it delivered no chunk, the same condition that keeps a cancel-before-chunk out of recovery, so it releases its slot and, in the auxiliary lane, drops its recorded attempt without recording success. The existing `an auxiliary response that arrives with no body releases its slot through http.response` test keeps proving that release.
 - This prune is safe whether the runtime cancels or reads an auxiliary body to `done`; the runtime's auxiliary-body completion was not separately measured, so the test drives the cancel path directly rather than asserting the runtime emits it.
 
-Extend the package `README.md` breaker bullet to state that a 2xx body the client cancels after data is recovery evidence, rewriting the existing statement in place rather than appending a second one. Rewrite the retry bullet — the one beginning "A retry releases the newest attempt recorded for that session and provider." — in place so it states that a completed 2xx auxiliary body prunes its own record and the following retry therefore releases the primary record, and that the shadowing case it describes now applies only to an auxiliary request that keeps its record: `response-error` or a cancel before any chunk.
+Extend the package `README.md` breaker bullet to state that a 2xx body the client cancels after data is recovery evidence, rewriting the existing statement in place rather than appending a second one. Rewrite the retry bullet — the one beginning "A retry releases the newest attempt recorded for that session and provider." — in place so it states that a completed 2xx auxiliary body prunes its own record and the following retry therefore releases the primary record, and that the shadowing case it describes now applies only to an auxiliary request that keeps its record: while it is in flight, on `response-error`, on a cancel before any chunk, and on a non-2xx body completion.
 
 **Out of scope:** Changing the Effect/OpenCode stream finalization itself; the plugin must recover under the runtime as it ships.
 
@@ -58,5 +59,5 @@ Extend the package `README.md` breaker bullet to state that a 2xx body the clien
 - The existing test that cancels a 2xx body is upgraded so it can observe the recovery defect: it opens the breaker with a stalled retry under `breaker: { threshold: 1, cooldownMs: 50, mode: "wait" }`, lets the cooldown elapse so the circuit reads `half-open`, issues the request whose body will be cancelled, reads one body chunk, cancels the body, and then asserts the circuit reports `closed` with `stalls` 0 while the request queued behind that probe is admitted.
 - The existing `response-end` success path still closes the circuit, and the 5xx/transport paths still open it.
 - The package `README.md` breaker bullet states that a 2xx body cancelled after data counts as recovery, and no duplicate success statement remains.
-- The package `README.md` retry bullet states that a completed 2xx auxiliary body prunes its own record so a later retry releases the primary record, and names the shadowing case that remains for an auxiliary request which keeps its record.
+- The package `README.md` retry bullet states that a completed 2xx auxiliary body prunes its own record so a later retry releases the primary record, and names every shadowing case the Approach enumerates for an auxiliary request which keeps its record.
 - The package test suite and `tsc --noEmit` pass.
