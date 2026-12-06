@@ -49,7 +49,7 @@ The reloaded budget replaces `state.budget` without resetting `state.consumed` o
 
 A refused swap writes no state and no hash, so the next tick retries it and the run keeps executing its old plan until the file is corrected. The three refusals are a frozen-work rewrite (logged with the offending step id), a spec that does not parse, and a newly declared parameter with no default and no stored value. An unreadable spec file is logged separately and leaves the plan and hash untouched, so a temporarily missing file never discards the run.
 
-The manual `macro reload` verb, editing `spec.json` directly, changing a run's repo or child agent, re-resolving a `git()` selector against a different HEAD, and propagating an edit to other runs of the same macro all stay out of scope: the first two duplicate what the file edit already does, and the rest would change the run's identity rather than its plan.
+Two deliberate mechanisms stay out of scope: the manual `macro reload` verb and a direct `spec.json` edit, both of which duplicate what the file edit already does. Changing a run's repo or child agent and re-resolving a `git()` selector against a different HEAD stay out of scope too, because they would change the run's identity rather than its plan. The spec file is the run's plan source, so every live run reading that path adopts the edit or refuses it and a shared spec file changes every run of it.
 
 ## Related concepts
 
