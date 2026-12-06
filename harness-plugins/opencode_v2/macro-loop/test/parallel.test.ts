@@ -352,6 +352,128 @@ until audit_stamped
     expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@r2.t1")
   })
 
+  test("a met repeat round exits before its sibling dispatches the next round", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  repeat max_rounds=3 on_unmet stop
+    step audit $task
+  until audit_stamped
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.r1", "s3@t2.r1"])
+    settle(runDir, child, "s3@t1.r1", "audited")
+    settle(runDir, child, "s3@t2.r1", "audited")
+    await tick(runDir, deps)
+    // t2's reset waits on the ordered-action gate that t1's just-exited repeat
+    // opened; its met round must be decided anyway, so round two never runs.
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.r1", "s3@t2.r1"])
+    const state = readState(runDir) as RunState
+    expect(state.decidedRounds).toContain("s2|t1#1")
+    expect(state.decidedRounds).toContain("s2|t2#1")
+  })
+
+  test("a sibling's pending round never releases a met round's successor", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  repeat max_rounds=3 on_unmet stop
+    step audit $task
+  until audit_stamped
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.r1", "s3@t2.r1"])
+    // The earlier item stays in flight across several ticks and keeps the
+    // ordered-action gate closed while the later item's round already met.
+    settle(runDir, child, "s3@t2.r1", "audited")
+    for (let i = 0; i < 3; i++) await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.r1", "s3@t2.r1"])
+    const state = readState(runDir) as RunState
+    expect(state.decidedRounds).toContain("s2|t2#1")
+    expect(state.steps["s3@t2.r2"].status).toBe("skipped")
+    expect(state.steps["s3@t2.r3"].status).toBe("skipped")
+  })
+
+  test("a retrying failure holds its repeat round undecided and runs no next round", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child, clock } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  repeat max_rounds=2 on_unmet stop
+    step audit $task on_error retry(1)
+  until audit_stamped
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.r1", "s3@t2.r1"])
+    // t1 stays in flight, so t2's failure action waits on the ordered gate and
+    // its record keeps `owedAction: "failure"` unsettled.
+    settle(runDir, child, "s3@t2.r1", "boom", "failed")
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s3@t2.r1"].owedAction).toBe("failure")
+    expect(state.steps["s3@t2.r1"].settledActionApplied).toBe(false)
+    expect(state.decidedRounds ?? []).not.toContain("s2|t2#1")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2.r2")
+
+    // Opening the gate applies the retry, which re-runs the same round's step
+    // instead of releasing the next round.
+    settle(runDir, child, "s3@t1.r1", "audited")
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    expect(ids.filter((id) => id === "s3@t2.r1")).toHaveLength(2)
+    expect(ids).not.toContain("s3@t2.r2")
+  })
+
+  test("an undecided round never dispatches its successor beside a gated skip", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  repeat max_rounds=2 on_unmet stop
+    step audit $task on_error skip
+  until audit_stamped
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@t1.r1", "s3@t2.r1"])
+    // t1 stays in flight, so t2's skip waits on the ordered gate: its round is
+    // not decided, and round two must not dispatch ahead of the skip that will
+    // abandon the rest of t2's work item.
+    settle(runDir, child, "s3@t2.r1", "boom", "failed")
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s3@t2.r1"].owedAction).toBe("failure")
+    expect(state.decidedRounds ?? []).not.toContain("s2|t2#1")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2.r2")
+
+    // Opening the gate applies the skip, which abandons t2's round two.
+    settle(runDir, child, "s3@t1.r1", "audited")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s3@t2.r1"].status).toBe("skipped")
+    expect(state.steps["s3@t2.r2"].status).toBe("skipped")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2.r2")
+  })
+
   test("a top-level repeat runs its rounds one at a time", async () => {
     const { runDir, deps, child } = await boot(`macro pool
 repeat max_rounds=3 on_unmet stop

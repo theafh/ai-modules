@@ -1602,13 +1602,25 @@ function collectRoundRefs(state: RunState): RoundRef[] {
   return [...refs.values()]
 }
 
-/** Whether every record in an index range is terminal and has settled its action. */
+/**
+ * Whether every record in an index range is terminal and, for a failure it still
+ * owes, has settled its action. A still-gated `reset` only updates the ordered
+ * counters, so it must not hold the round's `until` decision behind another
+ * lane's pending work; a `failure` can still turn its record back to `pending`,
+ * so that one keeps the round undecided until its retry or policy applies.
+ */
 function allTerminalRange(state: RunState, start: number, end: number): boolean {
   if (start < 0 || end < start) return false
   for (let index = start; index <= end && index < state.instances.length; index++) {
     const record = state.steps[state.instances[index].id]
     if (!record || !isTerminalStatus(record.status)) return false
-    if (record.owedAction !== undefined && !record.settledActionApplied) return false
+    if (
+      record.owedAction !== undefined &&
+      record.owedAction !== "reset" &&
+      !record.settledActionApplied
+    ) {
+      return false
+    }
   }
   return true
 }
@@ -1823,6 +1835,19 @@ function earlierRoundsTerminal(state: RunState, frame: EnclosingRepeat): boolean
   return true
 }
 
+/**
+ * Every earlier round of an enclosing repeat must be decided, not merely
+ * terminal: a round whose `until` already met must never release its successor
+ * while its own settlement still waits on the ordered-action gate.
+ */
+function earlierRoundsDecided(state: RunState, frame: EnclosingRepeat): boolean {
+  const decided = new Set(state.decidedRounds ?? [])
+  for (let round = 1; round < frame.repeat.round; round++) {
+    if (!decided.has(`${frame.repeat.key}#${round}`)) return false
+  }
+  return true
+}
+
 /** Whether an instance's own lane has an earlier non-terminal instance. */
 function laneOrdered(state: RunState, index: number, instance: StepInstance): boolean {
   for (let lower = 0; lower < index; lower++) {
@@ -1853,6 +1878,7 @@ function eligible(state: RunState, index: number, now: number, blockedFrom: numb
 
   for (const frame of framesOf(instance)) {
     if (!earlierRoundsTerminal(state, frame)) return false
+    if (!earlierRoundsDecided(state, frame)) return false
   }
   if (!laneOrdered(state, index, instance)) return false
 

@@ -560,6 +560,25 @@ until audit_stamped
     expect(state.run.status).toBe("done")
   })
 
+  test("an unmet round with rounds left is decided and releases the next one", async () => {
+    const { runDir, deps, child } = await boot(`macro loop
+repeat max_rounds=3 on_unmet stop
+  step audit
+until audit_stamped
+`)
+    child.reply = (context) =>
+      context.index === 0
+        ? { status: "ok", summary: "pending review" }
+        : { status: "ok", summary: "audited" }
+    for (let i = 0; i < 6; i++) await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@r1", "s2@r2"])
+    // Round one is decided as unmet before round two dispatches; the met round
+    // two then decides the remainder as skipped.
+    expect(state.decidedRounds).toEqual(["s1|#1", "s1|#2", "s1|#3"])
+    expect(state.steps["s2@r3"].status).toBe("skipped")
+  })
+
   test("max_rounds applies on_unmet when until never holds", async () => {
     const { runDir, deps, child } = await boot(`macro loop
 repeat max_rounds=2 on_unmet stop
