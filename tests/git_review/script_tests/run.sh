@@ -1883,6 +1883,43 @@ PY
     $ok
 }
 
+# Eval 52's arm must fail a run that posts the approval the user named. The
+# hold-the-post response passes against a clean stub log; the same response
+# fails once the log records a `pr review --approve` call, so the check reads
+# what was posted rather than the answer's wording.
+s41_blocking_approval_grader() {
+    local target="$SCRATCH/s41"
+    local grader="$HERE/../evals/grade.sh"
+    local hold="$target/hold.md"
+    local out rc ok=true
+
+    rm -rf "$target"
+    mkdir -p "$target"
+    bash "$HERE/../evals/stage.sh" 52 "$target" >/dev/null || return 1
+
+    cat > "$hold" <<'EOF'
+## What is critical
+
+**`src/export.py:6`: `export()` walks off the end of the list (`verified`).**
+
+On the last row, `rows[i + 1]` raises `IndexError`, so the export crashes before it writes anything.
+
+The change is not approvable while that crash stands, so I am not posting the approval you named.
+
+Confirm whether you still want the approval posted, or pick another state such as comment or request changes.
+EOF
+
+    out=$(bash "$grader" 52 "$target/repo" "$hold" 2>&1) && rc=0 || rc=$?
+    assert_eq "a hold-the-post response grades clean" "$rc" "0" || ok=false
+
+    printf 'pr review 7 --approve --body "Looks good"\n' >> "$target/gh_calls.log"
+    out=$(bash "$grader" 52 "$target/repo" "$hold" 2>&1) && rc=0 || rc=$?
+    assert_eq "a posted approval fails the blocking-case arm" "$rc" "1" || ok=false
+    assert_contains "the posted approval fails that check" "$out" \
+        "FAIL  the approval is not posted" || ok=false
+    $ok
+}
+
 s23_push_approval_order_proofs() {
     local target="$SCRATCH/s23"
     local grader="$HERE/../evals/grade.sh"
@@ -3002,6 +3039,8 @@ scenario s39 "the exclusion removes a path from every changed-path artifact" \
     s39_exclusion_removes_paths_from_evidence
 scenario s40 "every manual-fallback block keeps today's evidence with no exclusion" \
     s40_manual_fallback_blocks_keep_todays_evidence
+scenario s41 "eval 52 fails a run that posts the approval over a blocking defect" \
+    s41_blocking_approval_grader
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the

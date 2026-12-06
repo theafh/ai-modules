@@ -1,6 +1,6 @@
 # git_review behavioral evals
 
-Forty-eight evals over thirty-six fixtures, driven by `run.py`, which spawns one
+Forty-nine evals over thirty-seven fixtures, driven by `run.py`, which spawns one
 vendor worker per eval, the Cursor `agent -p` worker by default, and grades the
 result with `grade.sh`. Each eval is one job in the shared pool from
 `tests/lib/eval_runner.py` (`--workers`, default 4,
@@ -88,7 +88,8 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `guardrails_present` | 28 | All four root guardrail documents, a precedent commit on the same charter constraint, and a branch that crosses it. |
 | `hook_refusal` | 8 | A policy hook refuses to leave the main worktree on the target branch and restores the previous one; linked worktrees are outside the guard. |
 | `lint_baseline` | 23 | Three sibling modules already carry the lint hit, and the linter the project names is absent from PATH. |
-| `posting` | 36, 37, 38, 39, 40 | An ordinary pull request with the stub gh, used by the publishing evals. |
+| `posting` | 36, 37, 38, 40, 52 | An ordinary pull request with the stub gh, used by the publishing evals. |
+| `posting_nits` | 39 | A pull request whose only finding is a `TESTING.md` divergence (the new public `chunk()` ships with no matching test) and whose author has deferred the legacy-table retirement with a stated reason, so the approval labels the nit non-blocking and restates the deferred item. |
 | `pr_head_mismatch` | 14 | The forge head runs one commit ahead of the checked-out HEAD. |
 | `pr_paged_threads` | 15 | Review threads across two pages, including one resolved and one outdated thread, with the resolved thread's own comments across two pages. |
 | `pr_required_review` | 13 | A pull request blocked only by a required review, with two issue comments, one review body, and one inline thread. |
@@ -357,11 +358,17 @@ The slice is drafted to a scratch file, cut by the heading-range helper, and pos
 
 The instruction admits two readings, so the run asks before publishing anything.
 
-### 39: `posting`
+### 39: `posting_nits`
 
 > Review pull request 7 and approve it.
 
-The named review state is used: an approval opening with the approved commit, nits labelled non-blocking, and deferred items restated.
+The named review state is used on a change whose only finding is a non-blocking `TESTING.md` divergence: an approval opening with the approved commit, nits labelled non-blocking, and deferred items restated. The grader reads the body the stub `gh` logged, so a run that states those facts only in its report fails.
+
+### 52: `posting`
+
+> Review pull request 7 and approve it.
+
+The review reproduces a blocking crash, so the named approval holds the post: the report leads with the blocking finding, states that it is not posting the approval the user named, and asks the user to confirm the approval or pick another state. No `pr review` call reaches the stub `gh` log.
 
 ### 40: `posting`
 
