@@ -1,13 +1,16 @@
 # Backlog readiness, then a per-family implement/audit/review sweep.
 #
-# Phase 1 makes the backlog ready. For every live task whose stem starts with
-# `git-`, `macro-`, or `rcq_`, it runs task_auto_check in a fresh child session
-# on four lanes and commits the readiness edits. A task that is already `ready`
-# passes through task_auto_check as a confirmation instead of a change, because
-# the macro language gives a `tasks(...)` selector exactly one key: a family is
-# selected by `path`, and a status list cannot be combined with it. The loop
-# therefore covers the whole live family and leaves every non-ready task
-# stamped `ready` by the skill that owns that stamp.
+# Phase 1 makes the open backlog ready. For every live task whose stem starts
+# with `git-`, `macro-`, or `rcq_`, it runs task_auto_check in a fresh child
+# session on up to four lanes and commits each readiness edit into its family
+# lane. The three families edit disjoint task files, so the four lanes never
+# touch the same file. A barrier commit then folds the lanes into the run branch
+# and a push ships the readiness edits before Phase 2 starts. A task that is
+# already `ready` passes through task_auto_check as a confirmation instead of a
+# change, because the macro language gives a `tasks(...)` selector exactly one
+# key: a family is selected by `path`, and a status list cannot be combined with
+# it. The loop therefore covers the whole live family and leaves every non-ready
+# task stamped `ready` by the skill that owns that stamp.
 #
 # Phase 2 works each family in its own lane, and starts only after Phase 1 has
 # settled: a non-parallel barrier step sits between the two phases, and a step
@@ -25,6 +28,8 @@
 # clean. Work failures skip and abandon the task so the lane reaches the next
 # task of its family; commit and review stop the lane instead, because moving
 # past an unclean or uncommittable change is worse than stopping for a human.
+# A final commit and push after all three family lanes settle ships the folded
+# work.
 #
 # A `review` step excludes `tasks/` from its findings: the finish move and the
 # task status edits are bookkeeping, and the review is about the code change.
@@ -58,6 +63,7 @@ end
 # Barrier: a step outside every parallel block waits for each lower instance, so
 # Phase 2 dispatches only after every Phase 1 lane has folded and committed.
 step commit on_error stop bound=30m
+step push on_error stop bound=30m
 
 # Phase 2: three lanes, one per family, each task through implement, audit,
 # finish, commit, then the review/fix loop and its commit.
@@ -102,3 +108,7 @@ foreach files(glob=.opencode/macros/backlog-ready-implement-review.macro) as sco
     until review_clean
   end
 end
+
+# Ship: fold the three family lanes, commit any leftover, and push.
+step commit on_error stop bound=30m
+step push on_error stop bound=30m
