@@ -2,8 +2,10 @@
 description: "Decide what git_review does when the user asks it to approve a pull request its review finds blocking, state it in <default_post_shape>, and split eval 39 so each case has its own fixture."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-04T20:55:13Z
-updated: 2026-12-06T12:23:17Z
-status: ready
+updated: 2026-12-06T22:18:10Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 

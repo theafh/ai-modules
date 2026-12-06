@@ -14,6 +14,10 @@ import {
   snapshotOf,
   subscribeStore,
   summaryOf,
+  type Attempt,
+  type BodyMeasure,
+  type Entry,
+  type RequestKind,
   type SchedulerConfig,
   type ProviderLimit,
   type Store,
@@ -55,12 +59,6 @@ const BASE64_RUN_BYTES = 2_048
  * replaces a byte count that would overstate it by orders of magnitude.
  */
 const IMAGE_TOKENS = 1_200
-
-/** The bytes and images one request body carries. */
-interface BodyMeasure {
-  readonly textBytes: number
-  readonly images: number
-}
 
 /** A measured request and the cursor update that belongs with its admission. */
 interface CostEstimate {
@@ -104,47 +102,6 @@ export interface RequestConcurrencyQueueFileConfig {
   /** How long a disposed store stays adoptable by a reload, in milliseconds. */
   reloadGraceMs?: number
   log?: boolean
-}
-
-type RequestKind = "primary" | "compaction" | "title" | "generate"
-
-interface Entry {
-  readonly sessionID: string
-  readonly providerID: string
-  readonly kind: RequestKind
-  readonly slot: SchedulerSlot
-  released: boolean
-  /**
-   * Frees an auxiliary request's slot if no response ever arrives. Armed when
-   * the slot is acquired and cleared by `http.response` or by the release, so a
-   * request whose headers arrived but whose body is still streaming keeps its
-   * slot until the body settles.
-   */
-  leaseTimer?: ReturnType<typeof setTimeout>
-}
-
-/**
- * One recorded attempt a retry may replace. The retry event carries no request
- * kind, so the plugin records every attempt per session and provider in the
- * order it was admitted and consumes the newest one here.
- *
- * An auxiliary attempt is recorded beside the primary rather than over it. The
- * primary's record therefore survives until a retry finds it newest or the
- * session ends, and a background compaction retry cannot release the slot of
- * the primary request that is still streaming.
- */
-interface Attempt {
-  readonly kind: RequestKind
-  /**
-   * The primary entry, when this attempt held a slot. An auxiliary attempt holds
-   * a slot too, but records no entry here: the `retry` event names no request
-   * identity, so a retry must never release an auxiliary slot and over-admit
-   * past the configured maximum. An auxiliary slot is freed by `http.response`
-   * or its admission lease.
-   */
-  readonly entry?: Entry
-  /** Monotonic record order, so a retry consumes the newest attempt. */
-  readonly seq: number
 }
 
 const DEFAULT_MAX_CONCURRENCY = 1
@@ -207,25 +164,26 @@ export default Plugin.define({
       void Promise.resolve(registration.events.emit("changed", {})).catch(() => {})
     })
 
-    const bySession = new Map<string, Set<Entry>>()
+    // One identity token per instance, recorded on the store so a reload's
+    // adopting instance can tell which entries belong to an instance that has
+    // already disposed. It is added only after `adoptStore` returns, because a
+    // replacement store is a different object.
+    const instanceToken = Symbol("request-concurrency-queue instance")
+    store.liveInstances.add(instanceToken)
+
+    // The per-session entry bookkeeping lives on the shared store, so the
+    // instance that adopts the store after a reload reaches the entries and
+    // attempts the disposing instance's hook frame creates.
+    const bySession = store.bySession
+    const attempts = store.attempts
+    const bodyMeasure = store.bodyMeasure
+    const resetGeneration = store.resetGeneration
+    // A request object is only ever seen by the instance whose hook frame
+    // handled it, so these two maps stay per instance.
     const byRequest = new WeakMap<Request, Entry>()
-    // The body each session's last admitted request carried. The delta between
-    // two requests is that turn's new context, which is what a provider's token
-    // budget meters. Counting bytes while streaming the body avoids buffering a
-    // multi-megabyte request just to size it.
-    const bodyMeasure = new Map<string, BodyMeasure>()
-    // How many times a compaction has rewritten each session's transcript. A
-    // primary captures this number when it estimates and compares it when it is
-    // admitted: a mismatch means a compaction reset the cursor while the primary
-    // waited, so its pre-compaction body must not be written back over the reset.
-    const resetGeneration = new Map<string, number>()
-    // Every attempt recorded per session and provider, oldest first, consumed
-    // newest-first by the retry hook.
-    const attempts = new Map<string, Map<string, Attempt[]>>()
     // The auxiliary attempt each request recorded, so a completed 2xx response
     // prunes its own record instead of another in-flight auxiliary's.
     const auxAttemptByRequest = new WeakMap<Request, Attempt>()
-    let attemptSeq = 0
 
     log("initialized", {
       providers: Object.fromEntries([...limits].map(([providerID, limit]) => [providerID, limit.maxConcurrency])),
@@ -241,7 +199,7 @@ export default Plugin.define({
       slot: SchedulerSlot,
       request: Request,
     ): Entry => {
-      const entry: Entry = { sessionID, providerID, kind, slot, released: false }
+      const entry: Entry = { sessionID, providerID, kind, slot, owner: instanceToken, released: false }
       let entries = bySession.get(sessionID)
       if (!entries) {
         entries = new Set()
@@ -290,7 +248,7 @@ export default Plugin.define({
         records = []
         byProvider.set(providerID, records)
       }
-      const recorded: Attempt = { ...attempt, seq: ++attemptSeq }
+      const recorded: Attempt = { ...attempt, seq: ++store.attemptSeq }
       records.push(recorded)
       if (request) auxAttemptByRequest.set(request, recorded)
       return recorded
@@ -361,22 +319,19 @@ export default Plugin.define({
       })
     }
 
-    const releaseSession = (
-      sessionID: string,
-      reason: string,
-      options: { permits?: boolean } = {},
-    ): void => {
-      // A child session going idle frees the fan-out permit it held. A disposing
-      // instance skips this: the children keep running, and the instance that
-      // adopts the store releases each permit when its own idle event arrives.
-      if (options.permits !== false) store.subagents?.releaseSession(sessionID)
+    const releaseSession = (sessionID: string, reason: string): void => {
+      // A child session going idle frees the fan-out permit it held. The dispose
+      // path does not come through here: the children keep running, and the
+      // instance that adopts the store releases each permit when its own idle
+      // event arrives.
+      store.subagents?.releaseSession(sessionID)
       // An attempt belongs to a live session's in-flight retry, so it never
       // outlives the session that recorded it.
       attempts.delete(sessionID)
       // The body cursor must survive a turn boundary. Deleting it on idle made
       // the next request charge its whole body as new tokens instead of the
       // delta, draining the budget every turn.
-      if (reason === "session.deleted" || reason === "dispose") {
+      if (reason === "session.deleted") {
         bodyMeasure.delete(sessionID)
         resetGeneration.delete(sessionID)
       }
@@ -585,10 +540,10 @@ export default Plugin.define({
       // fall through to the session's primary entry while that primary body is
       // still streaming. The slot is released on every terminal body event —
       // response end, error, or cancel — and on a response that arrives with no
-      // body, mirroring the primary `finish` path. A 2xx completion is recovery
-      // evidence and spends the auxiliary's own record, because a retry follows
-      // a 2xx whose body fails mid-stream. An error status, a failed body, or a
-      // cancelled body keeps the record: the retry that follows the failed
+      // body, mirroring the primary `finish` path. A 2xx body that ends, or that
+      // is cancelled after delivering a chunk, is recovery evidence and spends
+      // the auxiliary's own record. An error status, a failed body, and a cancel
+      // before any chunk keep the record: the retry that follows the failed
       // auxiliary request must consume its own record, not the primary's.
       if (event.kind !== "primary") {
         const entry = byRequest.get(event.request)
@@ -610,10 +565,18 @@ export default Plugin.define({
         }
         const auxReader = body.getReader()
         let auxFinished = false
+        // Whether the provider body produced output. A body the runtime cancels
+        // before any chunk is an aborted request, not a served one; one it
+        // cancels after a chunk is the healthy completion signal, because the
+        // runtime cancels a completed provider stream instead of reading it to
+        // `done`.
+        let auxDelivered = false
         const finishAux = (reason: string) => {
           if (auxFinished) return
           auxFinished = true
-          if (served && reason === "response-end" && entry) {
+          const completed =
+            reason === "response-end" || (reason === "response-cancel" && auxDelivered)
+          if (served && completed) {
             if (recorded) dropAttempt(event.sessionID, event.model.providerID, recorded)
             recordSuccess(limit)
             limit?.scheduler.recordSuccess()
@@ -629,6 +592,7 @@ export default Plugin.define({
                 controller.close()
                 return
               }
+              if (result.value.byteLength > 0) auxDelivered = true
               controller.enqueue(result.value)
             } catch (error) {
               finishAux("response-error")
@@ -658,12 +622,19 @@ export default Plugin.define({
 
       const reader = body.getReader()
       let finished = false
+      // Whether the provider body produced output. A body cancelled before any
+      // chunk is an aborted request, not a served one; a body cancelled after a
+      // chunk is a served response, because the runtime cancels a completed
+      // provider stream instead of reading it to `done`.
+      let delivered = false
       const finish = (reason: string) => {
         if (finished) return
         finished = true
         // Only a served request counts as recovery evidence; a 429 or 5xx
-        // response that ends its body is still a failure.
-        if (reason === "response-end" && response.status >= 200 && response.status < 300) {
+        // response that ends its body is still a failure. A 2xx body the client
+        // cancels after delivering a chunk is a served response too.
+        const served = response.status >= 200 && response.status < 300
+        if (served && (reason === "response-end" || (reason === "response-cancel" && delivered))) {
           recordSuccess(limit)
           limit?.scheduler.recordSuccess()
         }
@@ -679,6 +650,7 @@ export default Plugin.define({
               controller.close()
               return
             }
+            if (result.value.byteLength > 0) delivered = true
             controller.enqueue(result.value)
           } catch (error) {
             finish("response-error")
@@ -791,13 +763,14 @@ export default Plugin.define({
 
     return async () => {
       controller.abort()
+      // This instance is no longer live. Dropping its token first makes every
+      // entry it created releasable, including one a queued waiter creates in
+      // this hook frame after the dispose has finished.
+      store.liveInstances.delete(instanceToken)
       // Running entries release their slots, but admission stops first so a
       // freed slot cannot be handed to a waiter this instance can no longer
-      // gate. A queued waiter is cancelled with its session: its promise lives
-      // in this instance's hook frame, so handing it to the next instance would
-      // dispatch a request whose response nobody here can observe.
-      // Only the last instance drains: while another location still holds the
-      // store, its freed slots must keep being handed out.
+      // gate. Only the last instance drains: while another location still holds
+      // the store, its freed slots must keep being handed out.
       if (store.refcount <= 1) {
         for (const limit of limits.values()) limit.scheduler.beginDrain()
         store.subagents?.beginDrain()
@@ -807,7 +780,27 @@ export default Plugin.define({
       // event arrives. Releasing them here would let a reload admit a full new
       // fan-out on top of the children it just forgot.
       for (const sessionID of [...bySession.keys()]) {
-        releaseSession(sessionID, "dispose", { permits: false })
+        const entries = bySession.get(sessionID)
+        if (!entries) continue
+        // Release every entry whose owner is no longer live: the entries this
+        // instance created and those an already-disposed instance left behind.
+        // An entry a live instance created is left untouched, so a second live
+        // location keeps its entry, its attempt record, and its slot.
+        for (const entry of [...entries]) {
+          if (store.liveInstances.has(entry.owner)) continue
+          releaseEntry(entry, "dispose")
+        }
+        // Only when no live instance's entry survives in the session may its
+        // queued waiters be cancelled and its records dropped. A session that
+        // still holds a live instance's entry keeps that instance's waiter and
+        // attempt record. A session holding no entry at all is never visited
+        // here, so its waiters stay in the store through the grace period.
+        const survivors = bySession.get(sessionID)
+        if (survivors && survivors.size > 0) continue
+        for (const limit of limits.values()) limit.scheduler.cancelSession(sessionID)
+        attempts.delete(sessionID)
+        bodyMeasure.delete(sessionID)
+        resetGeneration.delete(sessionID)
       }
       await eventLoop.catch(() => {})
       unsubscribeStore()

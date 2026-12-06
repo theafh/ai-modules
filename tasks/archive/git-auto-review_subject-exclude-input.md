@@ -2,9 +2,11 @@
 description: "Add an exclude <pathspec> input to git_auto_review that removes a path from the review subject, the gate prompt, and the qualification set, and records it in the final-state block."
 scope: plugins/ai_dev
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-06T07:52:58Z
-status: ready
+updated: 2026-12-06T17:11:34Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add an exclude input to git_auto_review
@@ -19,7 +21,7 @@ The skill's `<inputs>` block defines one target and three optional inputs: a nam
 
 The exclusion is nevertheless composed by every driver. Machine-composed briefs carry "ignore changes to task files", and operator messages ask for it repeatedly, in forms such as "repeat the git auto review and exclude the task tasks/smart-compacting_plugin.md from it". The drivers implement it by rewriting the diff command themselves, so the gate prompt, the subject the orchestrator names, and the qualification filter can disagree, and `report.txt` cannot say what was excluded.
 
-The sibling [git-review_delta-open-only-default.md](git-review_delta-open-only-default.md) owns the delta re-review report default; this task leaves the report's heading rendering alone.
+The sibling [git-review_delta-open-only-default.md](../git-review_delta-open-only-default.md) owns the delta re-review report default; this task leaves the report's heading rendering alone.
 
 ## Approach
 
@@ -31,6 +33,8 @@ The sibling [git-review_delta-open-only-default.md](git-review_delta-open-only-d
 **Out of scope:**
 
 - A repository-level default exclusion file; the input is per run.
+
+**Implementation record (2026-12-06).** `git-review_delta-open-only-default` owns `<qualification>`'s rendering paragraph and declares that it ships first. It was still `ready` when this task was built, so this run left that paragraph's opening span untouched for the sibling's rewrite and placed the `excluded-path` rule as the paragraph's final sentence, outside the span the sibling replaces. The rule therefore composes with the sibling's replacement text when it lands instead of being lost with the span it replaces. The same run kept `<inputs>`' count-free opening line, the surviving form the sibling `git-auto-review_resume-and-run-id`'s step 4 yields to.
 
 ## Acceptance
 

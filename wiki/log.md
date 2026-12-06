@@ -1924,3 +1924,80 @@ context, writes each role's record to its relay file, and records
 still stops under `spawn-failure` rather than falling back to inline.
 
 - concepts/agent-delegated-automation.md: the `git_auto_review` paragraph carries the inline-mode and spawn-failure distinction; `updated` bumped
+
+## [2026-12-06 15:12] create | Macro-loop hot swap
+
+Records how a running macro adopts an edited spec at the next tick: the
+hash trigger and its reload point between reconcile and answer consumption,
+the frozen definition that refuses any rewrite of executed or in-flight work
+(node id included, because a renumber is the signal that work was inserted
+before executed work), the merge and re-index of carried `do` iterations, the
+re-deciding of repeat rounds from `decidedRounds` alone, the budget copy that
+lifts a budget pause without re-arming the counters, and the three refusals
+that are retried every tick. It also records why the trigger is the spec text
+rather than the resolved work set, and which surfaces stay out of scope.
+
+- concepts/macro-loop-hot-swap.md
+- concepts/macro-loop-lane-isolation.md: inbound link to the new page; `updated` bumped
+- index.md: the page listed; `Last updated` bumped
+
+## [2026-12-06 17:23] update | Breaker recovery on a cancelled 2xx body
+
+The queue page now records what closes a half-open circuit: a probe's `2xx`
+closes it, and a `2xx` body counts as a success whether it is read to the end or
+cancelled by the client after it delivered a chunk, because the runtime cancels
+a completed provider stream instead of reading it to `done`, while a body
+cancelled before any chunk is not a success. The retry-attribution passage now
+states that a completed `2xx` auxiliary body prunes its own attempt record, so
+the retry that follows it releases the primary record instead of nothing, and
+scopes the shadowing case to an auxiliary request that keeps its record: while
+it is in flight, on a response error, on a cancel before any chunk, and on a
+non-`2xx` body completion. The same re-check corrected the breaker's opening
+rule: the page said two consecutive stalled attempts, where the shipped default
+`threshold` is 3.
+
+- concepts/request-concurrency-queue.md: the breaker passage names what counts as recovery evidence and the shipped `scheduler.breaker.threshold` default, and the retry-attribution passage names the completed-`2xx` record prune and the narrowed shadowing cases; `updated` and `checked` bumped
+
+## [2026-12-06 19:15] update | Hot swap states what the spec file is
+
+The out-of-scope paragraph now separates the two mechanisms that duplicate the
+file edit from the two that would change a run's identity, and states that the
+spec file is the run's plan source, so every live run reading that path adopts
+the edit or refuses it and a shared spec file changes every run of it.
+
+- concepts/macro-loop-hot-swap.md: the out-of-scope paragraph rewritten
+
+## [2026-12-06 20:16] update | The package root entry needs its own gate
+
+The loading page now records why a package root `index.ts` needs explicit
+coverage: it is the `exports["."]` target the loader evaluates, yet a `tsconfig`
+`include` that names only `src`, `test`, and the build config leaves it
+untypechecked, and an existence-only test lets a drifted re-export ship. Listing
+the root entry in `include` plus a strict-equality test against `src/index.ts`
+closes both gaps.
+
+- concepts/opencode-plugin-loading.md: new **Package entry coverage** paragraph with the verified packaging rule; `updated` and `checked` bumped
+
+## [2026-12-06 20:58] update | Lane cleanup records its failures
+
+The push-and-cleanup section now states what a lane cleanup logs on each
+outcome: `lane_removed` for a successful removal, `lane_remove_failed` with the
+lane, worktree path, and git error for a failed one, `lane_branch_delete_failed`
+with the lane and branch for a failed local deletion, and
+`lane_remote_delete_failed` for a failed remote deletion. It also records that a
+completed run with a surviving worktree appends one `lane_cleanup_pending` line
+per lane with a `reason` of `removal_failed` or `retained`, so a failed cleanup
+no longer outlives the run silently.
+
+- concepts/macro-loop-lane-isolation.md: the push-and-cleanup section names the cleanup events and the completed-run leftover line
+
+## [2026-12-06 21:48] update | The request queue's reload and dispose lifecycle
+
+The queue concept page now records the hardened reload lifecycle: the
+per-session entry bookkeeping and one attempt counter live on the shared store,
+each instance tags its entries with an identity token, and a dispose releases
+only entries whose token is no longer live. It also records that a failed
+adoption keeps one limiter set and that a genuine reload applies the config
+file's budgets and scheduler settings.
+
+- concepts/request-concurrency-queue.md: the shared-store paragraph rewritten with the live-token, one-limiter-set, and genuine-reload rules, plus a 2026-12-06 verification line

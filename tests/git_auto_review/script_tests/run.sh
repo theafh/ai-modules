@@ -1373,6 +1373,338 @@ s28_nested_run_mode_contract() {
   $ok
 }
 
+# Every script takes one flag vocabulary: --stem, --root, and --cwd on all of
+# them, --round on run_snapshot.sh and run_round_diff.sh, --task on
+# run_relay.sh, and --ledger only on run_ledger.sh.
+s29_flag_vocabulary_parity() {
+  local ok=true dir stem out
+  dir="$(new_sandbox flag_parity)"
+  out="$SCRATCH/flag_parity_out"
+  rm -rf "$out"
+  mkdir -p "$out"
+  stage_five_change_repo "$dir"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_relay.sh" --stem default --root "$dir" \
+    >"$out/relay.out" 2>&1 \
+    || { log "    run_relay.sh --stem/--root exited non-zero"; ok=false; }
+  assert_eq "run_relay.sh prints its stem directory" \
+    "$(tail -n 1 "$out/relay.out")" "$stem" || ok=false
+
+  bash "$SCRIPTS/run_snapshot.sh" --stem default --round 1 --root "$dir" \
+    >"$out/snapshot.out" 2>&1 \
+    || { log "    run_snapshot.sh --stem/--round/--root exited non-zero"; ok=false; }
+  assert_eq "run_snapshot.sh prints its stem directory" \
+    "$(tail -n 1 "$out/snapshot.out")" "$stem" || ok=false
+
+  bash "$SCRIPTS/run_ledger.sh" --stem default --root "$dir" \
+    >"$out/ledger.out" 2>&1 \
+    || { log "    run_ledger.sh --stem/--root exited non-zero"; ok=false; }
+  assert_eq "run_ledger.sh prints its relay directory" \
+    "$(tail -n 1 "$out/ledger.out")" "$stem" || ok=false
+
+  bash "$SCRIPTS/run_round_diff.sh" --stem default --round 1 --root "$dir" \
+    >"$out/diff.out" 2>&1 \
+    || { log "    run_round_diff.sh --stem/--round/--root exited non-zero"; ok=false; }
+  assert_eq "run_round_diff.sh prints its diff path last" \
+    "$(tail -n 1 "$out/diff.out")" "$stem/round-r1.diff.txt" || ok=false
+  assert_eq "run_round_diff.sh prints its relay directory on its own line" \
+    "$(tail -n 2 "$out/diff.out" | head -n 1)" "$stem" || ok=false
+
+  bash "$SCRIPTS/run_restore.sh" --stem default --root "$dir" \
+    >"$out/restore.out" 2>&1 \
+    || { log "    run_restore.sh --stem/--root exited non-zero"; ok=false; }
+  assert_eq "run_restore.sh prints its stem directory" \
+    "$(tail -n 1 "$out/restore.out")" "$stem" || ok=false
+  $ok
+}
+
+# Each script's --help and its header Usage line state the flag set its parser
+# accepts, so a help block still advertising the pre-change flags fails.
+s30_help_states_each_flag_set() {
+  local ok=true dir name out
+  dir="$(new_sandbox help_flags)"
+  for name in run_snapshot run_restore run_round_diff run_relay; do
+    out="$dir/$name.help"
+    bash "$SCRIPTS/$name.sh" --help > "$out" 2>&1 \
+      || { log "    $name --help exited non-zero"; ok=false; }
+    assert_contains "$name help names --stem" "$out" "--stem" || ok=false
+    assert_contains "$name help names --root" "$out" "--root" || ok=false
+    assert_contains "$name help names the --cwd alias" "$out" "--cwd" || ok=false
+    assert_contains "$name header usage shows the --cwd alias" \
+      "$SCRIPTS/$name.sh" "--cwd <dir>" || ok=false
+  done
+  assert_contains "run_snapshot help names --round" \
+    "$dir/run_snapshot.help" "--round" || ok=false
+  assert_contains "run_round_diff help names --round" \
+    "$dir/run_round_diff.help" "--round" || ok=false
+  assert_contains "run_relay help names --task" \
+    "$dir/run_relay.help" "--task" || ok=false
+  $ok
+}
+
+# The pre-change spellings stay covered: run_ledger.sh keeps --ledger and
+# --cwd, and run_relay.sh keeps --task, so a future edit cannot drop them.
+s31_legacy_flag_aliases() {
+  local ok=true dir stem
+  dir="$(new_sandbox legacy_flags)"
+  stage_five_change_repo "$dir"
+  mkdir -p "$dir/tasks"
+  printf '# Anchor task\n' > "$dir/tasks/demo_scale.md"
+  stem="$dir/.git_auto_review/demo_scale"
+
+  bash "$SCRIPTS/run_relay.sh" --task tasks/demo_scale.md --root "$dir" \
+    >"$dir/relay.out" 2>&1 \
+    || { log "    run_relay.sh --task/--root exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_snapshot.sh" --stem demo_scale --root "$dir" \
+    >"$dir/snapshot.out" 2>&1 \
+    || { log "    run_snapshot.sh --stem/--root exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_round_diff.sh" --stem demo_scale --round 1 --root "$dir" \
+    >"$dir/diff.out" 2>&1 \
+    || { log "    run_round_diff.sh --stem/--round/--root exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_restore.sh" --stem demo_scale --root "$dir" \
+    >"$dir/restore.out" 2>&1 \
+    || { log "    run_restore.sh --stem/--root exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_ledger.sh" --ledger "$stem/ledger.txt" --cwd "$dir" \
+    >"$dir/ledger.out" 2>&1 \
+    || { log "    run_ledger.sh --ledger/--cwd exited non-zero"; ok=false; }
+  assert_eq "the legacy spellings print the relay directory" \
+    "$(tail -n 1 "$dir/ledger.out")" "$stem" || ok=false
+  $ok
+}
+
+# run_ledger.sh --ledger with no --stem prints the ledger's parent directory
+# as its relay directory.
+s32_ledger_explicit_path_only() {
+  local ok=true dir stem
+  dir="$(new_sandbox ledger_ledger_only)"
+  stage_ignore_repo "$dir" '' || return 1
+  stem="$dir/.git_auto_review/run1"
+  mkdir -p "$stem"
+  printf 'x\ttrue\n' > "$stem/ledger.txt"
+  bash "$SCRIPTS/run_ledger.sh" --ledger "$stem/ledger.txt" \
+    >"$dir/out.txt" 2>&1 \
+    || { log "    run_ledger.sh --ledger alone exited non-zero"; ok=false; }
+  assert_eq "the ledger's parent directory is the relay directory" \
+    "$(tail -n 1 "$dir/out.txt")" "$stem" || ok=false
+  $ok
+}
+
+# A Snapshot step seeds both record files for its own round, so a later round
+# writes its own records instead of round 1's.
+s33_snapshot_seeds_round_records() {
+  local ok=true dir stem
+  dir="$(new_sandbox snapshot_records)"
+  stage_ignore_repo "$dir" '' || return 1
+  bash "$SCRIPTS/run_relay.sh" --stem default --root "$dir" \
+    >/dev/null 2>&1 || ok=false
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_snapshot.sh" --stem default --round 1 --root "$dir" \
+    >/dev/null 2>&1 || ok=false
+  assert_file "round-1 fixer record" "$stem/fixer-r1.txt" || ok=false
+  assert_file "round-1 verifier record" "$stem/verifier-r1.txt" || ok=false
+  assert_contains "round-1 fixer header names the round" \
+    "$stem/fixer-r1.txt" "round 1" || ok=false
+  assert_contains "round-1 verifier header names the round" \
+    "$stem/verifier-r1.txt" "round 1" || ok=false
+
+  bash "$SCRIPTS/run_snapshot.sh" --stem default --round 2 --root "$dir" \
+    >/dev/null 2>&1 || ok=false
+  assert_file "round-2 fixer record" "$stem/fixer-r2.txt" || ok=false
+  assert_file "round-2 verifier record" "$stem/verifier-r2.txt" || ok=false
+  assert_contains "round-2 verifier header names the round" \
+    "$stem/verifier-r2.txt" "round 2" || ok=false
+  $ok
+}
+
+# The snapshot's creation of the verifier record precedes the triage pair it
+# receives: the file holds only the snapshot's header immediately after the
+# call, and the held pair lands after it.
+s34_snapshot_seeds_before_triage() {
+  local ok=true dir stem pair
+  dir="$(new_sandbox snapshot_triage_order)"
+  stage_ignore_repo "$dir" '' || return 1
+  bash "$SCRIPTS/run_relay.sh" --stem default --root "$dir" \
+    >/dev/null 2>&1 || ok=false
+  stem="$dir/.git_auto_review/default"
+  pair="$dir/triage.pair"
+  printf 'TRIAGE PROMPT\nstatus: approved\n' > "$pair"
+
+  bash "$SCRIPTS/run_snapshot.sh" --stem default --round 1 --root "$dir" \
+    >/dev/null 2>&1 || ok=false
+  assert_file "the snapshot seeds the verifier record" \
+    "$stem/verifier-r1.txt" || ok=false
+  assert_eq "the seeded verifier record holds one header line" \
+    "$(wc -l < "$stem/verifier-r1.txt" | tr -d ' ')" "1" || ok=false
+  assert_contains "the seeded header names the creating script" \
+    "$stem/verifier-r1.txt" "created by run_snapshot.sh" || ok=false
+  assert_not_contains "the triage pair is absent before the append" \
+    "$stem/verifier-r1.txt" "TRIAGE PROMPT" || ok=false
+
+  cat "$pair" >> "$stem/verifier-r1.txt"
+  assert_eq "the record ends with the held triage pair" \
+    "$(tail -n 2 "$stem/verifier-r1.txt")" "$(cat "$pair")" || ok=false
+  $ok
+}
+
+# run_ledger.sh --stem resolves the ledger under the stem and runs each command
+# from --root, so a reproduction finds the repository through its directory.
+s35_ledger_stem_runs_from_root() {
+  local ok=true dir stem
+  dir="$(new_sandbox ledger_stem_cwd)"
+  stage_ignore_repo "$dir" '' || return 1
+  bash "$SCRIPTS/run_relay.sh" --stem default --root "$dir" \
+    >/dev/null 2>&1 || ok=false
+  stem="$dir/.git_auto_review/default"
+  printf 'x\ttest "$(pwd)" = "%s"\n' "$dir" > "$stem/ledger.txt"
+
+  bash "$SCRIPTS/run_ledger.sh" --stem default --root "$dir" \
+    >"$dir/out.txt" 2>&1 \
+    || { log "    run_ledger.sh --stem/--root exited non-zero"; ok=false; }
+  assert_contains "the ledger command runs from --root" \
+    "$dir/out.txt" "line 1: PASS" || ok=false
+  assert_eq "the stem run prints its relay directory" \
+    "$(tail -n 1 "$dir/out.txt")" "$stem" || ok=false
+  $ok
+}
+
+# The run's optional exclusion input: its documented bullet, the final-state
+# field that records it, the reason class a finding in an excluded path
+# receives, the deferring clause on every passage the fixed selector returns,
+# and the run_relay.sh refusal that keeps a magic-prefixed pathspec out of the
+# run before any relay state exists.
+s36_exclude_input_contract() {
+  local ok=true skill="$SKILL_DIR/SKILL.md" gate="$AGENTS_DIR/auto_gate_git.md"
+  local dir out rc selector_rc=0
+
+  assert_contains "exclude input bullet" "$skill" \
+    '- **An optional `exclude <pathspec>`**' || ok=false
+  assert_contains "exclude bullet states the plain path, directory, or glob restriction" "$skill" \
+    "is a plain path, a directory, or a glob and carries no git pathspec magic at all" || ok=false
+  assert_contains "count-free inputs opening line" "$skill" \
+    "the optional prompt inputs listed below" || ok=false
+  assert_not_contains "inputs opening line carries no count" "$skill" \
+    "three optional prompt inputs" || ok=false
+  assert_contains "init rejects a colon-prefixed pathspec" "$skill" \
+    'exiting 2 with an error naming the plain path, directory, or glob restriction when a value begins with `:`' || ok=false
+  assert_contains "excluded final-state field follows pending-decisions" "$skill" \
+    'pending-decisions <wording|none> | excluded <pathspec[,pathspec]|none>' || ok=false
+  assert_contains "excluded-path is in the reason-class list" "$skill" \
+    '`lane-excluded`, `excluded-path`, `tag-excluded (closed)`' || ok=false
+  assert_contains "qualification states the excluded-path classification" "$skill" \
+    'is classified `excluded-path`, listed with that reason class, and never named a follow-up task proposal' || ok=false
+  assert_contains "gate prompt hand-off names the exclusion" "$skill" \
+    "so the composed gate prompt carries the exclusion" || ok=false
+  assert_contains "gate policy applies the exclusion to the third collection" "$gate" \
+    'the default-branch third collection included, as a repeatable `--exclude <pathspec>` option' || ok=false
+
+  # The fixed selector over both instruction files: every physical line that
+  # directs a finding be listed, rendered, or sent as a follow-up task proposal
+  # defers to the excluded-path class, except the reason-class enumeration
+  # line, which enumerates the values rather than directing a rendering.
+  python3 - "$skill" "$gate" <<'PY' || selector_rc=$?
+import re
+import sys
+
+pattern = re.compile(r"follow-up task proposal|follow-up line")
+bad = []
+checked = 0
+for path in sys.argv[1:]:
+    lines = open(path, encoding="utf-8").read().splitlines()
+    front = 0
+    if lines and lines[0] == "---":
+        for i in range(1, len(lines)):
+            if lines[i] == "---":
+                front = i + 1
+                break
+    for n, line in enumerate(lines, 1):
+        if n <= front or not pattern.search(line):
+            continue
+        if "The reason class is one of" in line:
+            continue
+        checked += 1
+        if "excluded-path" not in line:
+            bad.append("%s:%d" % (path, n))
+if checked == 0:
+    print("selector matched no line", file=sys.stderr)
+    sys.exit(2)
+if bad:
+    print("lines lacking the excluded-path clause: " + ", ".join(bad), file=sys.stderr)
+    sys.exit(1)
+PY
+  if (( selector_rc != 0 )); then
+    log "    follow-up selector check failed (rc=$selector_rc)"
+    ok=false
+  fi
+
+  # run_relay.sh refuses a magic-prefixed pathspec before any relay state
+  # exists, and accepts a plain glob.
+  dir="$(new_sandbox exclude_relay)"
+  stage_five_change_repo "$dir"
+  out="$dir/relay_exclude.out"
+  local spec
+  for spec in ':!tasks/*.md' ':(glob)tasks/*.md'; do
+    rc=0
+    bash "$SCRIPTS/run_relay.sh" --root "$dir" --exclude "$spec" > "$out" 2>&1 || rc=$?
+    assert_eq "magic pathspec $spec exit code" "$rc" "2" || ok=false
+    assert_contains "magic pathspec $spec names the restriction" "$out" \
+      "plain path, directory, or glob" || ok=false
+    [[ -e "$dir/.git_auto_review" ]] \
+      && { log "    $spec created .git_auto_review"; ok=false; }
+  done
+  rc=0
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" --exclude 'tasks/*.md' > "$out" 2>&1 || rc=$?
+  assert_eq "plain glob pathspec exit code" "$rc" "0" || ok=false
+  assert_file "plain glob pathspec creates the relay" \
+    "$dir/.git_auto_review/.gitignore" || ok=false
+  bash "$SCRIPTS/run_relay.sh" --help > "$dir/relay.help" 2>&1 || ok=false
+  assert_contains "relay help names the exclude option" \
+    "$dir/relay.help" "--exclude <pathspec>" || ok=false
+  $ok
+}
+
+# The licensing contract: the delta audit maps a hunk through a `Fix:`-named
+# path, the triage minimum counts a `Fix:`-named test as part of the fix, the
+# fixer names every path it writes and carries the same test-path carve-out,
+# and the gate states the `Fix:`-naming rule once in its finding-block contract.
+s37_fix_named_path_licensing() {
+  local ok=true verifier="$AGENTS_DIR/auto_verifier_git.md"
+  local fixer="$AGENTS_DIR/auto_fixer_git.md" gate="$AGENTS_DIR/auto_gate_git.md"
+
+  assert_contains "verifier maps a hunk through its Fix-named path" "$verifier" \
+    "names the hunk's path" || ok=false
+  assert_contains "verifier keeps the path clause ahead of the anchored fix" "$verifier" \
+    "Map a hunk first to the approved finding \`id\` whose anchored fix the hunk carries" \
+    || ok=false
+  assert_contains "verifier treats a Fix-named path as that finding's fix" "$verifier" \
+    "treat a \`Fix:\`-named path as that finding's own fix for the lines it holds" \
+    || ok=false
+  assert_contains "verifier keeps the partial-licence test" "$verifier" \
+    "changed lines beyond the fix that covers most of it" || ok=false
+  assert_contains "triage minimum counts a Fix-named test as part of the fix" "$verifier" \
+    "still minimum when it also writes a test its \`Fix:\` names" || ok=false
+  assert_contains "triage names the named test as part of resolving the defect" "$verifier" \
+    "part of resolving the defect" || ok=false
+
+  assert_contains "fixer records the path it writes" "$fixer" \
+    "path: <path changed in the working tree>" || ok=false
+  assert_contains "fixer write set carries the test-path carve-out" "$fixer" \
+    "fix write even away from" || ok=false
+  assert_contains "fixer write set keeps the location-anchored path set" "$fixer" \
+    "requires, anchored at that finding's" || ok=false
+  assert_not_contains "fixer drops the old requires sentence" "$fixer" \
+    "itself requires is a fix write" || ok=false
+  assert_not_contains "fixer objective drops the location-only constraint" "$fixer" \
+    "at the location the finding names" || ok=false
+
+  assert_contains "gate states the Fix-naming rule" "$gate" \
+    "name the paths a fix writes" || ok=false
+  assert_not_contains "skill carries no copy of the Fix-naming rule" \
+    "$SKILL_DIR/SKILL.md" "name the paths a fix writes" || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -1412,6 +1744,15 @@ scenario s25 "the ignored-set steps stay under their recorded bounds at 3,000 pa
 scenario s26 "run_restore.sh reports a failed set comparison" s26_restore_reports_failed_comparison
 scenario s27 "the byproduct rule names build output and keeps it outside the tree" s27_byproduct_rule_names_build_output
 scenario s28 "the nested and inline run mode is stated once and recorded" s28_nested_run_mode_contract
+scenario s29 "every script takes one flag vocabulary and prints its relay directory" s29_flag_vocabulary_parity
+scenario s30 "each script's help and header state its flag set" s30_help_states_each_flag_set
+scenario s31 "the pre-change flag spellings stay as aliases" s31_legacy_flag_aliases
+scenario s32 "run_ledger.sh --ledger alone prints the ledger's parent as its relay directory" s32_ledger_explicit_path_only
+scenario s33 "a Snapshot step seeds its own round's record files" s33_snapshot_seeds_round_records
+scenario s34 "the snapshot seeds the verifier record before the triage pair lands" s34_snapshot_seeds_before_triage
+scenario s35 "run_ledger.sh --stem runs each command from --root" s35_ledger_stem_runs_from_root
+scenario s36 "the exclude input is documented, classified, and refused at init when it carries magic" s36_exclude_input_contract
+scenario s37 "the Fix-named path licenses the hunk and the fixer names every path it writes" s37_fix_named_path_licensing
 
 log ""
 log "================================================================"

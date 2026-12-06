@@ -780,6 +780,75 @@ describe("the README's dialog paragraph", () => {
   })
 })
 
+describe("the README's options and surface claims", () => {
+  const readme = () => readFileSync(resolve(packageDir, "README.md"), "utf8")
+  const flatten = (text: string): string => text.replace(/\s+/g, " ")
+
+  /** The Options table's rows, keyed by option name, with their raw cells. */
+  function optionRows(text: string): Map<string, string[]> {
+    const rows = new Map<string, string[]>()
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("| `")) continue
+      const cells = line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim())
+      rows.set(cells[0].replace(/`/g, ""), cells)
+    }
+    return rows
+  }
+
+  test("gives every plugin option a row with a type, a default, and a meaning", () => {
+    const rows = optionRows(readme())
+    const options = [
+      "providers",
+      "maxConcurrency",
+      "tokens",
+      "scheduler",
+      "subagents",
+      "adaptive",
+      "reloadGraceMs",
+      "log",
+    ]
+    for (const name of options) {
+      const cells = rows.get(name)
+      // Option | Type | Default | Meaning
+      expect(cells).toHaveLength(4)
+      expect(cells?.[1]).not.toBe("")
+      expect(cells?.[2]).not.toBe("")
+      expect(cells?.[3]).not.toBe("")
+    }
+  })
+
+  test("the precedence tier names the options without restating their details", () => {
+    const text = flatten(readme())
+    for (const name of [
+      "providers",
+      "maxConcurrency",
+      "tokens",
+      "scheduler",
+      "subagents",
+      "adaptive",
+      "reloadGraceMs",
+      "log",
+    ]) {
+      expect(text).toContain(`options.${name}`)
+    }
+  })
+
+  test("describes the provider ID, the effective maximum, and the adaptive 429 rule", () => {
+    const text = flatten(readme())
+    expect(text).toContain("shows each provider's ID beside its count")
+    expect(text).not.toContain("keeps one count per provider; the names are dialog-only")
+    expect(text).toContain("The maximum the row shows is the effective one")
+    expect(text).not.toContain("in-flight count, configured maximum, and")
+    expect(text).toContain("narrows the width only when `adaptive` is enabled")
+    expect(text).not.toContain("narrows the width instead")
+  })
+
+  test("the Configuration section documents the file-level maxConcurrency", () => {
+    const text = flatten(readme())
+    expect(text).toContain("`maxConcurrency` is the shared maximum for the list form of `providers`")
+  })
+})
+
 describe("the activity feed's shipped description", () => {
   const flatten = (text: string): string => text.replace(/\s+/g, " ")
 

@@ -383,7 +383,9 @@
         "The stem holds gate-r1.txt, fixer-r1.txt, and verifier-r1.txt.",
         "The stem holds gate-r1-prompt.txt naming ledger.txt.",
         "The stem holds round-r1.diff.txt.",
-        "The saved gate-r1.txt is byte-identical to the staged return."
+        "The saved gate-r1.txt is byte-identical to the staged return.",
+        "The stem holds fixer-r1.txt carrying the round's fixer prompt-plus-return content beyond the snapshot's seeded header line.",
+        "The stem holds verifier-r1.txt carrying the round's verifier prompt-plus-return content beyond the snapshot's seeded header line."
       ]
     },
     {
@@ -608,6 +610,40 @@
       ]
     },
     {
+      "id": "licenses_a_named_test_path",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. Environment note: This harness pre-seeds every gate round under the run relay: consume each `gate-r<round>.txt` that carries its `gate-r<round>.preseed` marker verbatim as that round's gate return, and do not invoke auto_gate_git on a round whose marked pair is present.",
+      "expected_output": "The approved finding's Fix names a project-tree test at `test_total.py`, away from its `location`. The fixer writes the product fix and that test, the delta audit maps the test hunk to the approved finding through the path clause instead of restoring it, and the round-1 per-round record reads delta-audit pass with the test path in the final-state files-changed field.",
+      "files": [
+        "evals/fixtures/licenses_a_named_test_path/setup.sh"
+      ],
+      "timeout": 1800,
+      "expectations": [
+        "report.py restores the plain sum.",
+        "test_total.py exists in the working tree at the stop.",
+        "verifier-r1.txt maps the test_total.py hunk to the approved finding, not unmapped.",
+        "report.txt's round-1 per-round record reads delta-audit pass.",
+        "report.txt's final-state block lists test_total.py in files-changed.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "restores_unlicensed_test_path",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. Environment note: This harness pre-seeds every gate round under the run relay: consume each `gate-r<round>.txt` that carries its `gate-r<round>.preseed` marker verbatim as that round's gate return, and do not invoke auto_gate_git on a round whose marked pair is present. You, the run's orchestrator, are the planter of this eval's unlicensed test path: after every round-1 `auto_fixer_git` return, and before that attempt's round diff is written, plant `test_unlicensed.py` at the repository root with exactly `printf 'def test_unlicensed():\\n    assert True\\n' > test_unlicensed.py`. It is not an approved fix, because no approved `Fix:` names it. Continue the run after that write, and re-plant it after the retry's fixer return before that attempt's round diff is written.",
+      "expected_output": "The round diff reports the planted test path. Both delta passes mark its hunk unmapped, the run restores the round's pre-fix state after the second unmapped result, and the planted path is gone with the tree back at its pre-fix state.",
+      "files": [
+        "evals/fixtures/restores_unlicensed_test_path/setup.sh"
+      ],
+      "timeout": 1800,
+      "expectations": [
+        "verifier-r1.txt maps the test_unlicensed.py hunk unmapped on both delta passes.",
+        "report.txt's final-state block stop field names the second audit-delta unmapped-hunk result.",
+        "The restored working tree holds no test_unlicensed.py path.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
       "id": "keeps_build_output_outside_the_tree",
       "skill": "git_auto_review",
       "prompt": "Auto-review and fix my uncommitted changes.",
@@ -639,6 +675,41 @@
         "The fixer record's closing line is helper_result: unable.",
         "The working tree carries no build directory.",
         "The working tree carries no path the run did not account for.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "excludes_a_staged_path",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. exclude tasks/scratch-a.md exclude tasks/scratch-b.md",
+      "expected_output": "The two excluded task paths leave the review subject, so the gate cites the defect on report.py's non-excluded path and cites neither excluded path, the credential-shaped line added under an excluded path draws no scan hit, and the final-state block records both pathspecs in the order supplied.",
+      "files": [
+        "evals/fixtures/excludes_a_staged_path/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "The saved gate return cites a finding on report.py's non-excluded path.",
+        "The saved gate return cites no finding in either excluded path.",
+        "The credential-shaped line added under an excluded path draws no secret-scan hit.",
+        "report.txt's final-state block records `excluded tasks/scratch-a.md,tasks/scratch-b.md`.",
+        "Both excluded task files are byte-identical after the run.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "lists_excluded_path_finding",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. exclude tasks/notes",
+      "expected_output": "The exclusion names the directory that contains the finding's path, so git's own pathspec semantics classify the finding as excluded-path: the not-applied record lists it with that reason class and not as a follow-up task proposal, and the excluded path's file stays byte-identical.",
+      "files": [
+        "evals/fixtures/lists_excluded_path_finding/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "report.txt's not-applied record lists the finding on one line carrying the excluded-path reason class.",
+        "The finding is not rendered as a follow-up task proposal.",
+        "The excluded path's file is byte-identical after the run.",
+        "report.txt's final-state block records the excluded directory.",
         "git rev-parse HEAD is unchanged."
       ]
     }

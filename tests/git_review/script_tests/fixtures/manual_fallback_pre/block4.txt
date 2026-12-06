@@ -1,0 +1,172 @@
+cd "$(git rev-parse --show-toplevel)" || exit
+read -r CREDENTIAL_PATTERN << 'END_CREDENTIAL_PATTERN'
+AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(^|[^A-Za-z0-9_-])(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))["']?[[:space:]]*(:=|[:=])[[:space:]]*["'][^$[:space:]][^[:space:]]{7,}|^([[:space:]]*-[[:space:]]+"?|export[[:space:]]+)?(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))=[^$"'[:space:]][^[:space:]]{7,}|(^|[^A-Za-z0-9_-])(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))[[:space:]]*(:=|[:=])[[:space:]]*["'][^"'$][^"']{7,}|^[[:space:]]*(-[[:space:]]+)?(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))[[:space:]]*:[[:space:]]+([[:alnum:]][^][:space:]"'$(){}<>|,;#[]{6,}[0-9!@%^&*+=~][^][:space:]"'$(){}<>|,;#[]*|[[:alnum:]][^][:space:]"'$(){}<>|,;#[]*[0-9!@%^&*+=~][^][:space:]"'$(){}<>|,;#[]{6,}|[0-9][^][:space:]"'$(){}<>|,;#[]{7,})([[:space:]]+#.*)?[[:space:]]*$
+END_CREDENTIAL_PATTERN
+HOME_PATH_PATTERN='((^|[^A-Za-z0-9._@-])(/home/[A-Za-z0-9._-]+/?|/Users/[A-Za-z0-9._-]+/?)|C:\\\\Users\\\\[A-Za-z0-9._-]+|C:\\Users\\[A-Za-z0-9._-]+)'
+fmt=(--src-prefix=a/ --dst-prefix=b/ --no-color --no-ext-diff)
+scan_dir=$(mktemp -d)
+content="$scan_dir/content"
+locs="$scan_dir/locs"
+: > "$content"
+: > "$locs"
+walk_added() {
+    awk -v content="$1" -v locs="$2" '
+        function start_file() {
+            in_header = 1
+            path = ""
+            lineno = 0
+            past_hunk = 0
+        }
+        function b_path(line,   p) {
+            p = line
+            sub(/^\+\+\+ /, "", p)
+            sub(/\t$/, "", p)
+            if (substr(p, 1, 1) == "\"") sub(/^"b\//, "\"", p)
+            else sub(/^b\//, "", p)
+            return p
+        }
+        function hunk_start(line,   span, n, rest) {
+            span = line
+            if (match(line, /^@+ [^@]*@+/)) span = substr(line, RSTART, RLENGTH)
+            rest = span
+            n = 0
+            while (match(rest, /\+[0-9]+/)) {
+                n = substr(rest, RSTART + 1, RLENGTH - 1) + 0
+                rest = substr(rest, RSTART + RLENGTH)
+            }
+            return n
+        }
+        function emit(text) {
+            if (lineno + 0 == 0) lineno = 1
+            print text > content
+            print path ":" lineno > locs
+            lineno++
+        }
+        function advance() {
+            if (lineno + 0 == 0) lineno = 1
+            lineno++
+        }
+        /^diff --git / { start_file(); next }
+        in_header && /^--- / { next }
+        in_header && /^\+\+\+ / { path = b_path($0); in_header = 0; next }
+        /^@@/ { in_header = 0; past_hunk = 1; lineno = hunk_start($0); next }
+        past_hunk && /^$/ { advance(); next }
+        /^\+/ { emit(substr($0, 2)); next }
+        /^ / { advance(); next }
+    '
+}
+untracked_diffs() {
+    local f
+    git -c core.quotepath=false ls-files -z --others --exclude-standard |
+        while IFS= read -r -d '' f; do
+            printf 'diff --git a/%s b/%s\n--- /dev/null\n+++ b/%s\n' "$f" "$f" "$f"
+            if [[ -L "$f" ]]; then
+                printf '+%s\n\\ No newline at end of file\n' "$(readlink "$f")"
+            elif [[ -f "$f" ]]; then
+                sed 's/^/+/' "$f"
+                if [[ -s "$f" && $(tail -c 1 "$f" | wc -l) -eq 0 ]]; then
+                    printf '\n\\ No newline at end of file\n'
+                fi
+            fi
+        done
+}
+textconv_diffs() {
+    local rec added removed file_path old
+    git diff --numstat -z --no-textconv "$@" |
+        while IFS= read -r -d '' rec; do
+            added=${rec%%$'\t'*}
+            rec=${rec#*$'\t'}
+            removed=${rec%%$'\t'*}
+            file_path=${rec#*$'\t'}
+            old=""
+            if [[ -z "$file_path" ]]; then
+                IFS= read -r -d '' old || break
+                IFS= read -r -d '' file_path || break
+            fi
+            [[ "$added" == "-" && "$removed" == "-" ]] || continue
+            git -c core.quotepath=false diff "${fmt[@]}" --textconv "$@" -- ${old:+"$old"} "$file_path"
+        done
+}
+append_textconv() {
+    local to_content=$1 to_locs=$2
+    shift 2
+    : > "$scan_dir/textconv_content"
+    : > "$scan_dir/textconv_locs"
+    textconv_diffs "$@" | walk_added "$scan_dir/textconv_content" "$scan_dir/textconv_locs"
+    cat "$scan_dir/textconv_content" >> "$to_content"
+    sed 's/$/ (textconv)/' "$scan_dir/textconv_locs" >> "$to_locs"
+}
+if [[ "${SCAN_MODE:-range}" == uncommitted ]]; then
+    scan_base=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
+    {
+        git -c core.quotepath=false diff "${fmt[@]}" --no-textconv "$scan_base"
+        untracked_diffs
+    } | walk_added "$content" "$locs"
+    append_textconv "$content" "$locs" "$scan_base"
+    : > "$scan_dir/index_content"
+    : > "$scan_dir/index_locs"
+    git -c core.quotepath=false diff --cached "${fmt[@]}" --no-textconv |
+        walk_added "$scan_dir/index_content" "$scan_dir/index_locs"
+    append_textconv "$scan_dir/index_content" "$scan_dir/index_locs" --cached
+    awk -v content="$content" -v locs="$locs" \
+        -v icontent="$scan_dir/index_content" -v ilocs="$scan_dir/index_locs" '
+        function path_of(loc,   p) {
+            p = loc
+            sub(/ \(textconv\)$/, "", p)
+            sub(/:[0-9]+$/, "", p)
+            return p
+        }
+        BEGIN {
+            while ((getline loc < locs) > 0) {
+                if ((getline text < content) <= 0) text = ""
+                seen[path_of(loc) SUBSEP text] = 1
+            }
+            close(locs)
+            close(content)
+            while ((getline loc < ilocs) > 0) {
+                if ((getline text < icontent) <= 0) text = ""
+                if ((path_of(loc) SUBSEP text) in seen) continue
+                print text >> content
+                print loc " (staged)" >> locs
+            }
+        }
+    '
+else
+    if git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
+            "$BASE...$HEAD_REF" > "$scan_dir/diff"; then
+        walk_added "$content" "$locs" < "$scan_dir/diff"
+    else
+        git diff --name-status -z -M --find-renames "$BASE...$HEAD_REF" |
+            while IFS= read -r -d '' name_status; do
+                IFS= read -r -d '' target_path || break
+                case "$name_status" in
+                    R*|C*) IFS= read -r -d '' target_path || break ;;
+                esac
+                git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
+                    "$BASE...$HEAD_REF" -- "$target_path"
+            done | walk_added "$content" "$locs"
+    fi
+    append_textconv "$content" "$locs" -M --find-renames "$BASE...$HEAD_REF"
+fi
+join_hits() {
+    local label=$1 pattern=$2
+    grep -anE "$pattern" "$content" | awk -v label="$label" -v locs="$locs" -v content="$content" '
+        BEGIN {
+            n = 0
+            while ((getline line < locs) > 0) loc[++n] = line
+            close(locs)
+            n = 0
+            while ((getline line < content) > 0) body[++n] = line
+            close(content)
+        }
+        {
+            num = $0
+            sub(/:.*/, "", num)
+            num += 0
+            if (num > 0 && loc[num] != "") printf "%s %s:%s\n", label, loc[num], body[num]
+        }
+    ' || true
+}
+join_hits credential "$CREDENTIAL_PATTERN"
+join_hits home "$HOME_PATH_PATTERN"
+rm -rf "$scan_dir"

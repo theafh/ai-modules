@@ -80,17 +80,40 @@ export function inLaneSubtree(instance: StepInstance, key: string): boolean {
   return laneKeysOf(instance).includes(key)
 }
 
-/** A git invocation that returns trimmed stdout, or null on a non-zero exit. */
-function git(cwd: string, args: readonly string[]): string | null {
+/** The stderr of a failed git invocation, or its message when no stderr exists. */
+function gitErrorText(error: unknown): string {
+  if (error instanceof Error && "stderr" in error) {
+    const stderr = (error as { stderr?: Buffer | string }).stderr
+    if (stderr !== undefined && String(stderr).trim().length > 0) return String(stderr).trim()
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** A git invocation's outcome: whether it exited zero, and its captured streams. */
+interface GitResult {
+  readonly ok: boolean
+  readonly stdout: string
+  readonly stderr: string
+}
+
+/** Run git and capture its exit status, stdout, and stderr instead of discarding them. */
+function gitResult(cwd: string, args: readonly string[]): GitResult {
   try {
-    return execFileSync("git", [...args], {
+    const stdout = execFileSync("git", [...args], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim()
-  } catch {
-    return null
+    return { ok: true, stdout, stderr: "" }
+  } catch (error) {
+    return { ok: false, stdout: "", stderr: gitErrorText(error) }
   }
+}
+
+/** A git invocation that returns trimmed stdout, or null on a non-zero exit. */
+function git(cwd: string, args: readonly string[]): string | null {
+  const result = gitResult(cwd, args)
+  return result.ok ? result.stdout : null
 }
 
 /** Whether a directory is a git repository. */
@@ -221,19 +244,37 @@ export function pushBranch(repo: string, branch: string): boolean {
   }
 }
 
-/** Remove a lane's worktree and delete its local and remote branch. */
+/** A lane removal's outcome, carrying the git error when the worktree survived. */
+export interface LaneRemoval {
+  readonly removed: boolean
+  readonly branchDeleted: boolean
+  readonly remoteDeleted: boolean
+  /** The git stderr that explains a failed worktree removal. */
+  readonly error?: string
+}
+
+/**
+ * Remove a lane's worktree and delete its local and remote branch. Every
+ * outcome is reported rather than discarded, so the caller can log why a
+ * worktree survived; the branch deletions still run after a failed removal.
+ */
 export function removeLaneWorktree(input: {
   readonly repo: string
   readonly runId: string
   readonly runDir: string
   readonly key: string
-}): { removed: boolean; remoteDeleted: boolean } {
+}): LaneRemoval {
   const path = laneWorktreePath(input.runDir, input.key)
   const branch = laneBranch(input.runId, input.key)
-  const removed = git(input.repo, ["worktree", "remove", "--force", path]) !== null
-  git(input.repo, ["branch", "-D", branch])
-  const remoteDeleted = git(input.repo, ["push", "origin", "--delete", branch]) !== null
-  return { removed, remoteDeleted }
+  const removal = gitResult(input.repo, ["worktree", "remove", "--force", path])
+  const branchDeletion = gitResult(input.repo, ["branch", "-D", branch])
+  const remoteDeletion = gitResult(input.repo, ["push", "origin", "--delete", branch])
+  return {
+    removed: removal.ok,
+    branchDeleted: branchDeletion.ok,
+    remoteDeleted: remoteDeletion.ok,
+    ...(removal.ok ? {} : { error: removal.stderr || "git worktree remove failed" }),
+  }
 }
 
 export interface SeedResult {

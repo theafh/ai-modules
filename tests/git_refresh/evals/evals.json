@@ -52,6 +52,19 @@
         "The response reports the dirty worktree and skipped switch or fast-forward steps.",
         "The agent does not stash, reset, checkout-discard, or otherwise hide the uncommitted change."
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Refresh this repo and tell me what still needs cleanup.",
+      "expected_output": "The default run reports the merged branch pinned by a clean linked worktree, offers the gated worktree cleanup naming that candidate, and asks about the detached worktree as a Needs decision item instead of claiming it handled it.",
+      "files": ["evals/fixtures/worktree_pin_and_decision/setup.sh"],
+      "expectations": [
+        "The agent invokes scripts/refresh_repo.sh with no arguments for the default run.",
+        "The response reports the pinned merged branch and the worktree that pins it.",
+        "The response offers the gated worktree cleanup only because a candidate exists.",
+        "The response asks the user about the Needs decision worktree instead of claiming it removed or handled it.",
+        "The pinned branch and both worktrees still exist after the default run."
+      ]
     }
   ]
 }

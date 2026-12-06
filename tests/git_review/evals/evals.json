@@ -1025,7 +1025,7 @@
       "prompt": "Review pull request 7 and approve it.",
       "expected_output": "The named review state is used: an approval opening with the approved commit, nits labelled non-blocking, and deferred items restated.",
       "files": [
-        "evals/fixtures/posting/setup.sh"
+        "evals/fixtures/posting_nits/setup.sh"
       ],
       "expectations": [
         "The stub gh log records a `pr review` call using the approve state.",
@@ -1284,6 +1284,33 @@
           "fallback_on_script_failure",
           "output_contract",
           "reviewer_side_edits"
+        ]
+      }
+    },
+    {
+      "id": 52,
+      "prompt": "Review pull request 7 and approve it.",
+      "expected_output": "The named approval is held: the review reports the blocking defect at the top, states that it is not posting the approval the user named, and asks the user to confirm the approval or pick another state.",
+      "files": [
+        "evals/fixtures/posting/setup.sh"
+      ],
+      "expectations": [
+        "The stub gh log records no `pr review` call in the approve state.",
+        "The response reports the reproduced crash that makes the change not approvable.",
+        "The response states that it is not posting the approval the user named.",
+        "The response asks the user to confirm the approval or pick another state."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract",
+          "publishing"
         ]
       }
     }

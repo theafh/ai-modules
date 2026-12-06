@@ -1,0 +1,18 @@
+# per-path retry when the whole-range diff fails
+cd "$(git rev-parse --show-toplevel)" || exit
+unread_dir=$(mktemp -d)
+git diff --name-status -z -M --find-renames "$BASE...$HEAD_REF" |
+while IFS= read -r -d '' name_status; do
+  IFS= read -r -d '' target_path || break
+  case "$name_status" in
+    R*|C*) IFS= read -r -d '' target_path || break ;;
+  esac
+  if git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF" -- "$target_path"; then
+    git diff --stat --no-color "$BASE...$HEAD_REF" -- "$target_path"
+    git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" -- "$target_path" |
+      grep -E '^(diff --git |---|\+\+\+|-)'
+  else
+    printf '%s\n' "$target_path" >> "$unread_dir/unread_paths.txt"
+  fi
+done
+printf 'unread_paths.txt: %s\n' "$unread_dir/unread_paths.txt"
