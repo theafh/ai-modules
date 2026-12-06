@@ -1,0 +1,10 @@
+BASE=origin/main         # the resolved base
+HEAD_REF=origin/feature  # the resolved head
+
+git merge-base "$BASE" "$HEAD_REF"
+git rev-list --left-right --count "$BASE...$HEAD_REF"
+git diff --name-status -M --find-renames "$BASE...$HEAD_REF"
+git log --no-merges --format='%H%n%an%n%ad%n%B%n---' "$BASE..$HEAD_REF"
+git log --first-parent --format='%H%n%an%n%ad%n%B%n---' "$BASE..$HEAD_REF"
+git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF"
+git diff --stat --no-color "$BASE...$HEAD_REF"

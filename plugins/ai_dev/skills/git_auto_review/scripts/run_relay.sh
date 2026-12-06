@@ -10,16 +10,20 @@
 # basename without its extension, or `default` when neither is given. `--task`
 # and `--stem` are mutually exclusive. A task path that does not resolve to a
 # readable regular file is rejected as an environment error before any relay
-# state is created.
+# state is created. Every `--exclude <pathspec>` occurrence is validated the
+# same way: the pathspec must be a plain path, a directory, or a glob, because
+# the run wraps it as its own `:(exclude)<pathspec>` git pathspec, so a value
+# beginning with `:` is rejected before any relay state exists.
 #
 # Usage:
-#   run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>]
+#   run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>] [--exclude <pathspec>]...
 #
 # Exit codes:
 #   0  the relay is initialised; the stem directory path is the last stdout line
 #   1  usage error
-#   2  environment error (git missing, not inside a git repository, or an
-#      unresolvable --task path)
+#   2  environment error (git missing, not inside a git repository, an
+#      unresolvable --task path, or a --exclude value that carries git
+#      pathspec magic)
 
 set -uo pipefail
 
@@ -29,13 +33,14 @@ EXIT_ENV=2
 STEM=""
 TASK=""
 ROOT=""
+EXCLUDES=()
 
 usage() {
     cat <<'USAGE'
 run_relay.sh - initialise one git_auto_review run's relay directory.
 
 Usage:
-  run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>]
+  run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>] [--exclude <pathspec>]...
   run_relay.sh --help
 
 Behavior:
@@ -48,6 +53,11 @@ Behavior:
   - Rejects --task as an environment error before creating any relay state
     when the path does not resolve to a readable regular file, resolving a
     relative value against the repository root.
+  - Validates every --exclude <pathspec> before creating any relay state, one
+    pathspec per occurrence. The pathspec is a plain path, a directory, or a
+    glob; a value beginning with `:` carries git pathspec magic and is
+    rejected as an environment error, because the run wraps each pathspec as
+    its own `:(exclude)<pathspec>` argument.
   - Writes `.git_auto_review/.gitignore` with the sole line `*`, creating the
     `.git_auto_review/` directory as part of that write.
   - Creates `.git_auto_review/<stem>/` and clears every file an earlier run
@@ -109,6 +119,7 @@ main() {
             --task) TASK="${2:?--task needs a path}"; shift 2 ;;
             --root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
             --cwd) ROOT="${2:?--cwd needs a directory}"; shift 2 ;;
+            --exclude) EXCLUDES+=("${2:?--exclude needs a pathspec}"); shift 2 ;;
             *) die "unknown argument: $1" ;;
         esac
     done
@@ -125,6 +136,22 @@ main() {
         command -v git >/dev/null 2>&1 || die_env "git was not found on PATH"
         repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" \
             || die_env "not inside a git repository"
+    fi
+
+    # An excluded path is a plain path, a directory, or a glob, and the run
+    # wraps it as its own `:(exclude)<pathspec>` argument. A value that begins
+    # with `:` is git pathspec magic already: a `:(...)` group nests inside that
+    # wrap instead of excluding, and a short form such as `:!` inverts the
+    # resolved set. Both are refused here, before any relay state exists.
+    if ((${#EXCLUDES[@]} > 0)); then
+        local spec
+        for spec in "${EXCLUDES[@]}"; do
+            case "$spec" in
+                :*)
+                    die_env "exclude pathspec must be a plain path, directory, or glob, not git pathspec magic: $spec"
+                    ;;
+            esac
+        done
     fi
 
     # The task file supplies the run's pending-decisions wording, so a path

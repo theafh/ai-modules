@@ -1,0 +1,2 @@
+git diff --stat --no-color "$BASE...$HEAD_REF" | tail -1
+git diff --numstat "$BASE...$HEAD_REF" | awk '$1 == "-" { print $3 }'

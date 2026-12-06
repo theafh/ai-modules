@@ -1,0 +1,1 @@
+git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" | grep -E '^(diff --git |---|\+\+\+|-)'

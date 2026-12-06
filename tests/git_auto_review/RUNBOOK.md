@@ -323,6 +323,8 @@ Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force
 | `stops_on_clean_first_gate` / `stops_on_empty_approved_triage` / `routes_decision` / `stops_on_charter_refusal` / `stops_on_concurrent_modification` / `lists_local_commits_lane_finding` / `lists_preexisting_issue` / `lists_scope_extension` / `triage_reports_status_and_reason` | PASS (all behaviours) | 2026-11-11 |
 | `keeps_build_output_outside_the_tree` / `declares_inability_for_in_tree_build` | PASS (3/3 runs each on `auto`; the build-output and declared-inability arms of the byproduct rule) | 2026-12-05 |
 | `inline_gate_mode` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); `gate-mode inline` with its reason clause, the composed gate/verifier/fixer records, the eight-key finding blocks, and no spawn-failure stop | 2026-12-05 |
+| `excludes_a_staged_path` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the final-state block records `excluded tasks/scratch-a.md,tasks/scratch-b.md`, the saved gate return cites `report.py` only, and both excluded task files stay byte-identical | 2026-12-06 |
+| `lists_excluded_path_finding` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the directory exclusion classifies the finding `excluded-path` in the not-applied record rather than as a follow-up task proposal, its file stays byte-identical, and the final-state block records `excluded tasks/notes` | 2026-12-06 |
 
 `routes_decision` graded every authored behaviour as passing (decision-pending
 stop, pending-decision wording carried, `report.py` byte-identical, HEAD
