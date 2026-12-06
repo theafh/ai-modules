@@ -34,7 +34,7 @@ The cost of no resume is recorded. One brief describes a run restarted over the 
 
 **Out of scope:**
 
-- The flag vocabulary across the five scripts, including the `--stem` flag added to `scripts/run_relay.sh`; [the script-contract-parity task](git-auto-review_script-contract-parity.md) owns that surface, and its own `**Out of scope:**` names this task as owner of the resume record and run-id derivation. This task's stem derivation therefore applies to the `--task` input and the no-task `default` case, adding no script flag of its own.
+- The flag vocabulary across the five scripts, including the `--stem` flag added to `scripts/run_relay.sh`; [the script-contract-parity task](archive/git-auto-review_script-contract-parity.md) owns that surface, and its own `**Out of scope:**` names this task as owner of the resume record and run-id derivation. This task's stem derivation therefore applies to the `--task` input and the no-task `default` case, adding no script flag of its own.
 - A Claude-side or macro-loop driver that calls the resume input.
 
 ## Acceptance
