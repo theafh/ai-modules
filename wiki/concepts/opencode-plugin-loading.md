@@ -1,11 +1,11 @@
 ---
 title: OpenCode plugin loading
 created: 2026-11-05
-updated: 2026-12-03
+updated: 2026-12-06
 type: concept
 tags: [opencode, plugin, discovery, deployment]
 confidence: high
-checked: 2026-11-05
+checked: 2026-12-06
 ---
 
 # OpenCode plugin loading
@@ -59,6 +59,16 @@ path this repository's deployer takes, and both remain supported.
 command list, so a command-contributing plugin picks up an installed skill
 without a restart. Plugin `setup` itself runs at server startup, so a changed
 plugin needs a restart to take effect.
+
+**Package entry coverage.** The package root `index.ts` is the `exports["."]`
+target, so it is the file the loader actually evaluates, and it sits outside the
+source tree a type checker naturally covers. A `tsconfig.json` `include` that
+lists only `src`, `test`, and the build config leaves that root entry
+untypechecked, and a test that only asserts the file exists lets a drifted
+re-export ship unnoticed. Listing `index.ts` in `include` and asserting that the
+root default is strictly equal to the default exported by `src/index.ts` holds
+the two in agreement. Verified on 2026-12-06 against the
+`request-concurrency-queue` package.
 
 ## Open questions and debates
 

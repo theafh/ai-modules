@@ -2,9 +2,11 @@
 description: "Correct the request-concurrency-queue README claims that drift from the code, and bring the package root entry under the typecheck and test gates."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-06T12:09:49Z
-status: ready
+updated: 2026-12-06T20:16:48Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Correct the README claims and gate the package entry
@@ -20,7 +22,7 @@ The package README states what the code does for the footer bar, the plugin opti
 - `README.md`, "Each provider gets one row with its in-flight count, configured maximum": the row renders `provider.max`, the effective maximum adaptive control may lower, while the configured value is `ceiling` and is not rendered.
 - `README.md`, "Any other `429` is a slot shortage and narrows the width instead": `recordFailure` returns immediately when `store.adaptive` is false, so with the default adaptive-off setting a non-burst 429 does not narrow the width.
 - `tsconfig.json`, `include`: lists `src`, `test`, and `vite.config.ts`, not the root `index.ts`. Every test imports `../src/index.js`, and the only assertion about the root entry is an existence check, so a drifted re-export ships unnoticed.
-- Prior art: the README was last corrected for the config dialog in [provider ceiling and dialog](archive/rcq_provider-ceiling-and-dialog.md) and [live config reporting](archive/rcq_live-config-reporting.md); neither touched these sentences.
+- Prior art: the README was last corrected for the config dialog in [provider ceiling and dialog](rcq_provider-ceiling-and-dialog.md) and [live config reporting](rcq_live-config-reporting.md); neither touched these sentences.
 
 ## Approach
 

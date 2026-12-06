@@ -1966,3 +1966,14 @@ spec file is the run's plan source, so every live run reading that path adopts
 the edit or refuses it and a shared spec file changes every run of it.
 
 - concepts/macro-loop-hot-swap.md: the out-of-scope paragraph rewritten
+
+## [2026-12-06 20:16] update | The package root entry needs its own gate
+
+The loading page now records why a package root `index.ts` needs explicit
+coverage: it is the `exports["."]` target the loader evaluates, yet a `tsconfig`
+`include` that names only `src`, `test`, and the build config leaves it
+untypechecked, and an existence-only test lets a drifted re-export ship. Listing
+the root entry in `include` plus a strict-equality test against `src/index.ts`
+closes both gaps.
+
+- concepts/opencode-plugin-loading.md: new **Package entry coverage** paragraph with the verified packaging rule; `updated` and `checked` bumped

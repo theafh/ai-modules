@@ -73,8 +73,9 @@ request.
   provider's new-context allowance. It waits for the bucket to refill. A `429`
   whose body carries `burst_protection` pauses the bucket for the `Retry-After`
   it states, or one second when the header is absent. Any other `429` is a slot
-  shortage and narrows the width instead; it never pauses the bucket, and it
-  never waits a minute.
+  shortage: it narrows the width only when `adaptive` is enabled, and otherwise
+  leaves the width unchanged; it never pauses the bucket, and it never waits a
+  minute.
 - The reserve keeps part of the token budget for a large request only while a
   request above `smallShare` of capacity is actually waiting. With no such
   demand a small request uses the whole bucket, so a lone session never pays a
@@ -231,7 +232,9 @@ the same dedicated config file.
    }
    ```
 
-   `tokens` is optional and per provider. `capacity` and `refillPerMinute` are
+   `maxConcurrency` is the shared maximum for the list form of `providers` and
+   defaults to `1`; the provider map gives each provider its own maximum
+   instead. `tokens` is optional and per provider. `capacity` and `refillPerMinute` are
    the provider's documented new-context budget; `safetyFactor` multiplies the
    request-size estimate, and the estimate itself already errs high (3.5 bytes
    per token). `adaptive` is optional and defaults to off.
@@ -283,7 +286,7 @@ export OPENCODE_REQUEST_CONCURRENCY_LOG=1
 Plugin options win over the config file, which wins over environment variables,
 which win over defaults:
 
-1. `options.providers` / `options.maxConcurrency` / `options.log`
+1. `options.providers` / `options.maxConcurrency` / `options.tokens` / `options.scheduler` / `options.subagents` / `options.adaptive` / `options.reloadGraceMs` / `options.log`
 2. `~/.config/opencode/request-concurrency-queue.json`
 3. `OPENCODE_REQUEST_CONCURRENCY_PROVIDERS` / `OPENCODE_REQUEST_CONCURRENCY_MAX` / `OPENCODE_REQUEST_CONCURRENCY_LOG`
 4. Defaults
@@ -294,6 +297,11 @@ which win over defaults:
 | --- | --- | --- | --- |
 | `providers` | string array or provider map | none | Providers to gate. Each provider gets its own queue and maximum. An empty list or object disables the plugin. |
 | `maxConcurrency` | positive integer | `1` | Shared maximum for the provider-list form. |
+| `tokens` | map of provider ID to `{ capacity, refillPerMinute, safetyFactor? }` | none | Per-provider new-context token budget; a provider without an entry has no budget gate. |
+| `scheduler` | object: `contextCapacity`, `contextCeiling`, `reserveShare`, `smallShare`, `agingMs`, `queueDeadlineMs`, `auxiliaryLeaseMs`, `breaker` | none | Admission tuning for the context cap, the budget reserve, the queue deadline, and the circuit breaker; each field keeps its own default. |
+| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child sessions, with `hostAware` defaulting to `false`. |
+| `adaptive` | boolean | `false` | Whether a capacity signal narrows a provider's effective maximum and clean completions restore it. |
+| `reloadGraceMs` | non-negative integer (milliseconds) | `5000` | How long a disposing store stays adoptable by a reload so its waiters are served. |
 | `log` | boolean | `false` | Debug logging of initialization, acquire, and release events with per-provider queue depth. It does not expose structured state. |
 
 The provider map is the canonical form:
@@ -407,14 +415,17 @@ subagent line, without the feed or session details — and the dialog opens its 
 full `status` subscription while it is open. A `changed` event refetches at most
 once per coalescing window, so a burst of transitions costs one call, and a slow
 interval recovers a missed event.
-Each provider gets one row with its in-flight count, configured maximum, and
+Each provider gets one row with its in-flight count, effective maximum, and
 queue depth as absolute numbers, and its utilization and demand as percentages.
+The maximum the row shows is the effective one, which adaptive control may lower;
+the configured ceiling is what it grows back to.
 The provider table keeps one row per provider, so its height never changes with
 the number of sessions in flight; the session name lives in the activity feed
 instead, where each row's session cell shows the session's title and project
 directory, falling back to a short ID when the runtime cannot be read, and the
 agent has its own column.
-The footer bar keeps one count per provider; the names are dialog-only.
+The footer bar shows each provider's ID beside its count; the session names are
+dialog-only.
 A row whose queue is held back carries the gates in the queued cell's tooltip,
 so `active 6, queued 2` reads as the context cap, the token budget, or the slot
 ceiling rather than as one undifferentiated number.
