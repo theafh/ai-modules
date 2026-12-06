@@ -1924,3 +1924,19 @@ context, writes each role's record to its relay file, and records
 still stops under `spawn-failure` rather than falling back to inline.
 
 - concepts/agent-delegated-automation.md: the `git_auto_review` paragraph carries the inline-mode and spawn-failure distinction; `updated` bumped
+
+## [2026-12-06 15:12] create | Macro-loop hot swap
+
+Records how a running macro adopts an edited spec at the next tick: the
+hash trigger and its reload point between reconcile and answer consumption,
+the frozen definition that refuses any rewrite of executed or in-flight work
+(node id included, because a renumber is the signal that work was inserted
+before executed work), the merge and re-index of carried `do` iterations, the
+re-deciding of repeat rounds from `decidedRounds` alone, the budget copy that
+lifts a budget pause without re-arming the counters, and the three refusals
+that are retried every tick. It also records why the trigger is the spec text
+rather than the resolved work set, and which surfaces stay out of scope.
+
+- concepts/macro-loop-hot-swap.md
+- concepts/macro-loop-lane-isolation.md: inbound link to the new page; `updated` bumped
+- index.md: the page listed; `Last updated` bumped

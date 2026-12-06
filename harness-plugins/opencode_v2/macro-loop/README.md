@@ -247,6 +247,47 @@ tell a measurement from a report. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop
 resume clears.
 
+## Hot swap
+
+A running macro reloads its spec at the next tick. The tick sits after the
+in-flight child is reconciled (so a dispatched child keeps the bound it was
+dispatched with) and before answers and settlement, so the rest of that tick
+already executes the new plan. The trigger is the spec file's text: the tick
+hashes `state.run.specPath` and compares it with the hash of the last applied
+spec, and a tick whose hash matches writes nothing. A changed spec therefore
+applies without stopping and restarting the run, and a run started before this
+feature reads its baseline from the `sourceHash` in `spec.json`.
+
+An edit may:
+
+- add files to iterate over (the reload re-resolves every selector, so a new
+  file appears only when the spec text itself changes — add a comment line or
+  any other edit to trigger the reload);
+- refine a pending step's args, `on_error`, or bound, and a `do` body whose
+  current iteration is finished;
+- change a loop's `until`, `on_unmet`, or `max_rounds`, which re-decides the
+  loop's rounds;
+- append steps after the executed region;
+- widen the budget (`iterations`, `wallclock`, or `tokens`), which lifts a
+  budget pause on the same tick and grants a `do` loop at its round cap the same
+  one-round allowance an explicit `resume` makes.
+
+Executed and in-flight work is frozen: every instance whose record is not
+`pending`, and a `do` placeholder whose current iteration still has live work,
+must survive the re-expansion with the same definition (verb, skill, args,
+bound, lane, frames, work item, `do` body). An edit that would rewrite one is
+refused as a whole, logged as `hot_swap_rejected` with the offending step id,
+and the run keeps executing its old plan. The same refusal covers a spec that
+does not parse (`reason: "parse"`), a newly declared parameter with no default
+and no stored value (`reason: "params"`), and an unreadable file
+(`hot_swap_unreadable`). A refused edit writes no state and no hash, so it is
+retried on every tick until the file is corrected.
+
+An accepted swap writes the new instances, records, work set, parameters, and
+budget, rewrites `spec.json`, and logs one `hot_swap` line carrying the old and
+new hashes, the added, removed, and changed step counts, and the run's
+iteration count.
+
 ## Specs
 
 The `specs/` directory ships one loop of each kind:

@@ -231,6 +231,13 @@ export interface RunState {
     childAgent: string
     repo: string
     specPath: string
+    /**
+     * The source hash of the spec this run last applied. A later tick reloads the
+     * spec file when its hash differs, so an operator can edit a running macro.
+     * Absent on a run created before the field existed, where the `sourceHash`
+     * stored in `spec.json` supplies the baseline.
+     */
+    appliedSpecHash?: string
     workSet: WorkItem[]
     workSets: Record<string, WorkItem[]>
     /** The resolved value of every declared parameter, fixed at start. */

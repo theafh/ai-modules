@@ -243,15 +243,16 @@ describe("macro CLI", () => {
 
   test("resume refuses an awaiting_operator run and names answer", async () => {
     const repo = tempRepo()
-    const { runDir } = await makeRun(
-      repo,
-      `macro asker
+    const asker = `macro asker
 ask "Which task first?"
 step implement tasks/alpha.md
-`,
-    )
+`
+    const { runDir } = await makeRun(repo, asker)
     const runId = runDir.split("/").pop() as string
     const { deps } = await makeRun(repo, TWO)
+    // The second run's `startRun` writes the shared spec path, so restore this
+    // run's own spec before ticking it; a running macro reloads its spec file.
+    writeSpec(repo, asker)
     await tick(runDir, deps)
     const result = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
     expect(result.code).not.toBe(0)
@@ -259,15 +260,16 @@ step implement tasks/alpha.md
 
   test("answer writes the inbox answer file with the OS user name", async () => {
     const repo = tempRepo()
-    const { runDir } = await makeRun(
-      repo,
-      `macro asker
+    const asker = `macro asker
 ask "Which task first?"
 step implement tasks/alpha.md
-`,
-    )
+`
+    const { runDir } = await makeRun(repo, asker)
     const runId = runDir.split("/").pop() as string
     const { deps } = await makeRun(repo, TWO)
+    // The second run's `startRun` writes the shared spec path, so restore this
+    // run's own spec before ticking it; a running macro reloads its spec file.
+    writeSpec(repo, asker)
     await tick(runDir, deps)
     const result = cli(["answer", runId, "s1", "alpha", "--repo", repo], repo)
     expect(result.code).toBe(0)
