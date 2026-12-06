@@ -210,6 +210,102 @@ collect() {
     printf '%s|%s' "$rc" "$out"
 }
 
+# A bare origin plus a clone whose feature branch changes one reviewable path, a
+# generated-looking `yarn.lock`, and two task files under `tasks/`, so one
+# sandbox proves a targeted exclusion, a glob exclusion, two exclusions at
+# once, and the generated-path listing the size profile carries.
+exclude_repo() {
+    local id=$1
+    local root="$SCRATCH/$id"
+    rm -rf "$root"
+    mkdir -p "$root"
+    git init --quiet --bare --initial-branch=main "$root/origin.git" || return 1
+    git clone --quiet "$root/origin.git" "$root/repo" 2>/dev/null || return 1
+    (
+        cd "$root/repo" || exit 1
+        identity
+        printf 'def total(items):\n    return sum(items)\n' > report.py
+        printf 'lock-v1\n' > yarn.lock
+        mkdir -p tasks
+        printf '# note one\n' > tasks/scratch-a.md
+        printf '# note two\n' > tasks/scratch-b.md
+        git add -A
+        git commit --quiet -m "seed the base tree"
+        git push --quiet origin main
+        git remote set-head origin main
+
+        git checkout --quiet -b feature
+        printf 'def total(items):\n    return sum(items) - 1\n\n# key = "AKIAIOSFODNN7EXAMPLE"\n' > report.py
+        printf 'lock-v2\n' > yarn.lock
+        printf '# note one changed\n' > tasks/scratch-a.md
+        printf '# note two changed\n' > tasks/scratch-b.md
+        git add -A
+        git commit --quiet -m "feature: change a reviewable path, a lock file, and two task files"
+        git push --quiet -u origin feature
+    ) || return 1
+    printf '%s' "$root/repo"
+}
+
+# A default-branch clone with a staged credential-shaped line and an untracked
+# file under `tasks/`, plus an unstaged reviewable change outside it, so the
+# `--uncommitted` lane proves the exclusion reaches the status listing, the
+# staged and unstaged diffs, the untracked lane, and the credential scan.
+exclude_uncommitted_repo() {
+    local id=$1
+    local root="$SCRATCH/$id"
+    rm -rf "$root"
+    mkdir -p "$root"
+    git init --quiet --bare --initial-branch=main "$root/origin.git" || return 1
+    git clone --quiet "$root/origin.git" "$root/repo" 2>/dev/null || return 1
+    (
+        cd "$root/repo" || exit 1
+        identity
+        printf 'def total(items):\n    return sum(items)\n' > report.py
+        mkdir -p tasks
+        printf '# note\n' > tasks/scratch.md
+        git add -A
+        git commit --quiet -m "seed the base tree"
+        git push --quiet origin main
+        git remote set-head origin main
+
+        printf 'aws_access_key_id = AKIAIOSFODNN7EXAMPLE\n' > tasks/secret.md
+        git add tasks/secret.md
+        printf 'untracked note\n' > tasks/untracked.md
+        printf 'def total(items):\n    return sum(items) + 1\n' > report.py
+    ) || return 1
+    printf '%s' "$root/repo"
+}
+
+# A clone whose feature branch changes one reviewable path and adds a
+# credential-shaped line, so the manual-fallback blocks run against real
+# evidence and their scan block prints a hit.
+manual_fallback_repo() {
+    local id=$1
+    local root="$SCRATCH/$id"
+    rm -rf "$root"
+    mkdir -p "$root"
+    git init --quiet --bare --initial-branch=main "$root/origin.git" || return 1
+    git clone --quiet "$root/origin.git" "$root/repo" 2>/dev/null || return 1
+    (
+        cd "$root/repo" || exit 1
+        identity
+        printf 'alpha one\nalpha two\n' > alpha.txt
+        printf 'to be deleted\n' > gone.txt
+        git add -A
+        git commit --quiet -m "seed the base tree"
+        git push --quiet origin main
+        git remote set-head origin main
+
+        git checkout --quiet -b feature
+        printf 'alpha one\nalpha two\nalpha three\n' > alpha.txt
+        printf 'key = "AKIAIOSFODNN7EXAMPLE"\n' > cfg.py
+        git add -A
+        git commit --quiet -m "feature: modify and add"
+        git push --quiet -u origin feature
+    ) || return 1
+    printf '%s' "$root/repo"
+}
+
 # --- collect_review_evidence.sh ----------------------------------------------
 
 s1_fetches_before_the_three_dot_diff() {
@@ -1614,6 +1710,179 @@ EOF
     $ok
 }
 
+# The `--exclude <pathspec>` option removes a path from every changed-path
+# artifact the collector writes, one exclusion per occurrence kept in order.
+# Each run's own artifact set is asserted, so a check cannot pass vacuously:
+# every "names no excluded path" assertion sits beside one that names a
+# non-excluded changed path the same artifact still carries.
+s39_exclusion_removes_paths_from_evidence() {
+    local repo urepo ev ev2 status diff scan profile paths
+    local ok=true
+
+    # Branch mode: one targeted exclusion, then a plain glob, then two
+    # exclusions supplied at once.
+    repo=$(exclude_repo s39) || return 1
+
+    ev="$SCRATCH/s39/ev-plain"
+    collect "$repo" --base main --head feature --out "$ev" >/dev/null
+
+    ev2="$SCRATCH/s39/ev-excluded"
+    collect "$repo" --base main --head feature --out "$ev2" \
+        --exclude tasks/scratch-a.md >/dev/null
+
+    local f
+    for f in name_status.txt diff_stat.txt full_diff.txt removed_hunks.txt \
+             size_profile.txt precedent/by_path.txt; do
+        assert_file "branch artifact $f" "$ev2/$f" || ok=false
+    done
+    for f in name_status.txt diff_stat.txt full_diff.txt removed_hunks.txt \
+             precedent/by_path.txt; do
+        assert_absent "targeted exclusion keeps $f free of the excluded path" \
+            "$(cat "$ev2/$f" 2>/dev/null)" "tasks/scratch-a.md" || ok=false
+        assert_contains "targeted exclusion leaves $f naming a non-excluded path" \
+            "$(cat "$ev2/$f" 2>/dev/null)" "report.py" || ok=false
+    done
+    assert_contains "the targeted exclusion leaves the sibling task file in place" \
+        "$(cat "$ev2/name_status.txt" 2>/dev/null)" "tasks/scratch-b.md" || ok=false
+    assert_contains "the unexcluded baseline names the excluded path" \
+        "$(cat "$ev/name_status.txt" 2>/dev/null)" "tasks/scratch-a.md" || ok=false
+    # yarn.lock is a non-excluded changed path the size profile lists under its
+    # generated-pattern match, so the listing assertion is non-vacuous.
+    assert_contains "size profile lists the non-excluded lock file" \
+        "$(cat "$ev2/size_profile.txt" 2>/dev/null)" "yarn.lock" || ok=false
+    assert_absent "size profile names no excluded path" \
+        "$(cat "$ev2/size_profile.txt" 2>/dev/null)" "tasks/scratch-a.md" || ok=false
+    paths=$(profile_paths "$ev2/size_profile.txt")
+    assert_absent "size profile path listing names no excluded path" \
+        "$paths" "tasks/scratch-a.md" || ok=false
+
+    # A plain glob excludes without any pathspec magic.
+    ev="$SCRATCH/s39/ev-glob"
+    collect "$repo" --base main --head feature --out "$ev" --exclude 'tasks/*.md' >/dev/null
+    assert_absent "glob exclusion removes the path from name_status" \
+        "$(cat "$ev/name_status.txt" 2>/dev/null)" "tasks/" || ok=false
+    assert_absent "glob exclusion removes the path from full_diff" \
+        "$(cat "$ev/full_diff.txt" 2>/dev/null)" "tasks/" || ok=false
+    assert_contains "glob exclusion keeps a non-excluded changed path" \
+        "$(cat "$ev/full_diff.txt" 2>/dev/null)" "report.py" || ok=false
+
+    # Two exclusions at once: neither dropped nor joined into one pathspec.
+    ev="$SCRATCH/s39/ev-two"
+    collect "$repo" --base main --head feature --out "$ev" \
+        --exclude tasks/scratch-a.md --exclude tasks/scratch-b.md >/dev/null
+    for f in name_status.txt full_diff.txt secret_scan.txt; do
+        assert_absent "two exclusions keep $f free of the first path" \
+            "$(cat "$ev/$f" 2>/dev/null)" "tasks/scratch-a.md" || ok=false
+        assert_absent "two exclusions keep $f free of the second path" \
+            "$(cat "$ev/$f" 2>/dev/null)" "tasks/scratch-b.md" || ok=false
+        assert_contains "two exclusions leave $f naming a non-excluded path" \
+            "$(cat "$ev/$f" 2>/dev/null)" "report.py" || ok=false
+    done
+
+    # The --uncommitted lane: the staged credential line and the untracked file
+    # both sit under the excluded path, while an unstaged reviewable change sits
+    # outside it.
+    urepo=$(exclude_uncommitted_repo s39u) || return 1
+    ev="$SCRATCH/s39/ev-uncommitted"
+    collect "$urepo" --uncommitted --out "$ev" --exclude tasks/ >/dev/null
+
+    assert_file "uncommitted status artifact" "$ev/worktree_status.txt" || ok=false
+    assert_file "uncommitted diff artifact" "$ev/worktree_diff.txt" || ok=false
+    assert_file "uncommitted scan artifact" "$ev/secret_scan.txt" || ok=false
+    status=$(cat "$ev/worktree_status.txt" 2>/dev/null)
+    diff=$(cat "$ev/worktree_diff.txt" 2>/dev/null)
+    scan=$(cat "$ev/secret_scan.txt" 2>/dev/null)
+    assert_contains "the staged credential line is really staged" \
+        "$(cd "$urepo" && git show :tasks/secret.md 2>/dev/null)" \
+        "AKIAIOSFODNN7EXAMPLE" || ok=false
+    assert_absent "status names no excluded path" "$status" "tasks/secret.md" || ok=false
+    assert_absent "status names no excluded untracked path" "$status" "tasks/untracked.md" || ok=false
+    assert_absent "diff names no excluded path" "$diff" "tasks/" || ok=false
+    assert_absent "diff carries no line of the excluded change" "$diff" \
+        "AKIAIOSFODNN7EXAMPLE" || ok=false
+    assert_absent "diff carries no line of the excluded untracked change" "$diff" \
+        "untracked note" || ok=false
+    assert_absent "scan names no hit for the excluded path" "$scan" \
+        "tasks/secret.md" || ok=false
+    assert_absent "scan carries no credential hit from the excluded path" "$scan" \
+        "AKIAIOSFODNN7EXAMPLE" || ok=false
+    assert_contains "status keeps the non-excluded change" "$status" "report.py" || ok=false
+    assert_contains "diff keeps the non-excluded change" "$diff" "report.py" || ok=false
+
+    $ok
+}
+
+# Each manual-fallback block that gains an EXCLUDE=() placeholder must still
+# emit today's evidence when no exclusion is supplied. Run the block and its
+# pre-change copy against one fixture repo and compare, normalizing only the
+# per-path retry block's fresh scratch-directory path.
+s40_manual_fallback_blocks_keep_todays_evidence() {
+    local repo outdir pre="$HERE/fixtures/manual_fallback_pre"
+    local ok=true i pre_out post_out rc
+    repo=$(manual_fallback_repo s40) || return 1
+    outdir="$SCRATCH/s40/blocks"
+    mkdir -p "$outdir"
+    python3 - "$SKILL_DIR/references/manual_fallback.md" "$outdir" <<'PY' || return 1
+import os
+import re
+import sys
+
+path, outdir = sys.argv[1], sys.argv[2]
+lines = open(path, encoding="utf-8").read().splitlines()
+start = lines.index("## Collect the Git Layer")
+end = lines.index("## Collect the Forge Layer")
+blocks, inblock, cur = [], False, []
+for line in lines[start:end]:
+    if line.startswith("```"):
+        if inblock:
+            blocks.append(cur)
+            cur = []
+        inblock = not inblock
+        continue
+    if inblock:
+        cur.append(line)
+cmd = re.compile(r"^[ \t]*git[ \t].*(diff|status|ls-files)")
+selected = [
+    b for b in blocks
+    if any(cmd.search(line) for line in b) and "EXCLUDE=()" in "\n".join(b)
+]
+if len(selected) != 6:
+    print("expected 6 exclude-carrying command blocks, found %d" % len(selected), file=sys.stderr)
+    sys.exit(2)
+for i, block in enumerate(selected, 1):
+    open(os.path.join(outdir, "block%d.sh" % i), "w", encoding="utf-8").write("\n".join(block) + "\n")
+PY
+    for i in 1 2 3 4 5 6; do
+        assert_file "post block $i" "$outdir/block$i.sh" || { ok=false; continue; }
+        assert_file "pre block $i" "$pre/block$i.txt" || { ok=false; continue; }
+        rc=0
+        pre_out=$(cd "$repo" && BASE=origin/main HEAD_REF=origin/feature SCAN_MODE=range \
+            bash "$pre/block$i.txt" 2>&1) || rc=$?
+        if (( rc != 0 )); then
+            log "    pre block $i exited $rc"
+            ok=false
+            continue
+        fi
+        rc=0
+        post_out=$(cd "$repo" && BASE=origin/main HEAD_REF=origin/feature SCAN_MODE=range \
+            bash "$outdir/block$i.sh" 2>&1) || rc=$?
+        if (( rc != 0 )); then
+            log "    post block $i exited $rc"
+            ok=false
+            continue
+        fi
+        pre_out=$(printf '%s' "$pre_out" | sed 's#^unread_paths.txt: .*/#unread_paths.txt: <tmp>/#')
+        post_out=$(printf '%s' "$post_out" | sed 's#^unread_paths.txt: .*/#unread_paths.txt: <tmp>/#')
+        if [[ "$pre_out" != "$post_out" ]]; then
+            log "    block $i output differs from its pre-change block"
+            diff <(printf '%s\n' "$pre_out") <(printf '%s\n' "$post_out") 2>&1 |
+                head -20 | while IFS= read -r line; do log "      $line"; done
+            ok=false
+        fi
+    done
+    $ok
+}
+
 s23_push_approval_order_proofs() {
     local target="$SCRATCH/s23"
     local grader="$HERE/../evals/grade.sh"
@@ -2729,6 +2998,10 @@ scenario s37 "collector shim logs each successful call's evidence directory" \
     s37_collector_shim_records_evidence_dir
 scenario s38 "eval 26 reads a skips-what-CI-enforces title as its own finding" \
     s38_eval26_gate_gap_title
+scenario s39 "the exclusion removes a path from every changed-path artifact" \
+    s39_exclusion_removes_paths_from_evidence
+scenario s40 "every manual-fallback block keeps today's evidence with no exclusion" \
+    s40_manual_fallback_blocks_keep_todays_evidence
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the

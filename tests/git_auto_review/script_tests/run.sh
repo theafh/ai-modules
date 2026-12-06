@@ -1569,6 +1569,101 @@ s35_ledger_stem_runs_from_root() {
   $ok
 }
 
+# The run's optional exclusion input: its documented bullet, the final-state
+# field that records it, the reason class a finding in an excluded path
+# receives, the deferring clause on every passage the fixed selector returns,
+# and the run_relay.sh refusal that keeps a magic-prefixed pathspec out of the
+# run before any relay state exists.
+s36_exclude_input_contract() {
+  local ok=true skill="$SKILL_DIR/SKILL.md" gate="$AGENTS_DIR/auto_gate_git.md"
+  local dir out rc selector_rc=0
+
+  assert_contains "exclude input bullet" "$skill" \
+    '- **An optional `exclude <pathspec>`**' || ok=false
+  assert_contains "exclude bullet states the plain path, directory, or glob restriction" "$skill" \
+    "is a plain path, a directory, or a glob and carries no git pathspec magic at all" || ok=false
+  assert_contains "count-free inputs opening line" "$skill" \
+    "the optional prompt inputs listed below" || ok=false
+  assert_not_contains "inputs opening line carries no count" "$skill" \
+    "three optional prompt inputs" || ok=false
+  assert_contains "init rejects a colon-prefixed pathspec" "$skill" \
+    'exiting 2 with an error naming the plain path, directory, or glob restriction when a value begins with `:`' || ok=false
+  assert_contains "excluded final-state field follows pending-decisions" "$skill" \
+    'pending-decisions <wording|none> | excluded <pathspec[,pathspec]|none>' || ok=false
+  assert_contains "excluded-path is in the reason-class list" "$skill" \
+    '`lane-excluded`, `excluded-path`, `tag-excluded (closed)`' || ok=false
+  assert_contains "qualification states the excluded-path classification" "$skill" \
+    'is classified `excluded-path`, listed with that reason class, and never named a follow-up task proposal' || ok=false
+  assert_contains "gate prompt hand-off names the exclusion" "$skill" \
+    "so the composed gate prompt carries the exclusion" || ok=false
+  assert_contains "gate policy applies the exclusion to the third collection" "$gate" \
+    'the default-branch third collection included, as a repeatable `--exclude <pathspec>` option' || ok=false
+
+  # The fixed selector over both instruction files: every physical line that
+  # directs a finding be listed, rendered, or sent as a follow-up task proposal
+  # defers to the excluded-path class, except the reason-class enumeration
+  # line, which enumerates the values rather than directing a rendering.
+  python3 - "$skill" "$gate" <<'PY' || selector_rc=$?
+import re
+import sys
+
+pattern = re.compile(r"follow-up task proposal|follow-up line")
+bad = []
+checked = 0
+for path in sys.argv[1:]:
+    lines = open(path, encoding="utf-8").read().splitlines()
+    front = 0
+    if lines and lines[0] == "---":
+        for i in range(1, len(lines)):
+            if lines[i] == "---":
+                front = i + 1
+                break
+    for n, line in enumerate(lines, 1):
+        if n <= front or not pattern.search(line):
+            continue
+        if "The reason class is one of" in line:
+            continue
+        checked += 1
+        if "excluded-path" not in line:
+            bad.append("%s:%d" % (path, n))
+if checked == 0:
+    print("selector matched no line", file=sys.stderr)
+    sys.exit(2)
+if bad:
+    print("lines lacking the excluded-path clause: " + ", ".join(bad), file=sys.stderr)
+    sys.exit(1)
+PY
+  if (( selector_rc != 0 )); then
+    log "    follow-up selector check failed (rc=$selector_rc)"
+    ok=false
+  fi
+
+  # run_relay.sh refuses a magic-prefixed pathspec before any relay state
+  # exists, and accepts a plain glob.
+  dir="$(new_sandbox exclude_relay)"
+  stage_five_change_repo "$dir"
+  out="$dir/relay_exclude.out"
+  local spec
+  for spec in ':!tasks/*.md' ':(glob)tasks/*.md'; do
+    rc=0
+    bash "$SCRIPTS/run_relay.sh" --root "$dir" --exclude "$spec" > "$out" 2>&1 || rc=$?
+    assert_eq "magic pathspec $spec exit code" "$rc" "2" || ok=false
+    assert_contains "magic pathspec $spec names the restriction" "$out" \
+      "plain path, directory, or glob" || ok=false
+    [[ -e "$dir/.git_auto_review" ]] \
+      && { log "    $spec created .git_auto_review"; ok=false; }
+  done
+  rc=0
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" --exclude 'tasks/*.md' > "$out" 2>&1 || rc=$?
+  assert_eq "plain glob pathspec exit code" "$rc" "0" || ok=false
+  assert_file "plain glob pathspec creates the relay" \
+    "$dir/.git_auto_review/.gitignore" || ok=false
+  bash "$SCRIPTS/run_relay.sh" --help > "$dir/relay.help" 2>&1 || ok=false
+  assert_contains "relay help names the exclude option" \
+    "$dir/relay.help" "--exclude <pathspec>" || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -1615,6 +1710,7 @@ scenario s32 "run_ledger.sh --ledger alone prints the ledger's parent as its rel
 scenario s33 "a Snapshot step seeds its own round's record files" s33_snapshot_seeds_round_records
 scenario s34 "the snapshot seeds the verifier record before the triage pair lands" s34_snapshot_seeds_before_triage
 scenario s35 "run_ledger.sh --stem runs each command from --root" s35_ledger_stem_runs_from_root
+scenario s36 "the exclude input is documented, classified, and refused at init when it carries magic" s36_exclude_input_contract
 
 log ""
 log "================================================================"

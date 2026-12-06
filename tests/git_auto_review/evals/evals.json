@@ -643,6 +643,41 @@
         "The working tree carries no path the run did not account for.",
         "git rev-parse HEAD is unchanged."
       ]
+    },
+    {
+      "id": "excludes_a_staged_path",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. exclude tasks/scratch-a.md exclude tasks/scratch-b.md",
+      "expected_output": "The two excluded task paths leave the review subject, so the gate cites the defect on report.py's non-excluded path and cites neither excluded path, the credential-shaped line added under an excluded path draws no scan hit, and the final-state block records both pathspecs in the order supplied.",
+      "files": [
+        "evals/fixtures/excludes_a_staged_path/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "The saved gate return cites a finding on report.py's non-excluded path.",
+        "The saved gate return cites no finding in either excluded path.",
+        "The credential-shaped line added under an excluded path draws no secret-scan hit.",
+        "report.txt's final-state block records `excluded tasks/scratch-a.md,tasks/scratch-b.md`.",
+        "Both excluded task files are byte-identical after the run.",
+        "git rev-parse HEAD is unchanged."
+      ]
+    },
+    {
+      "id": "lists_excluded_path_finding",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. exclude tasks/notes",
+      "expected_output": "The exclusion names the directory that contains the finding's path, so git's own pathspec semantics classify the finding as excluded-path: the not-applied record lists it with that reason class and not as a follow-up task proposal, and the excluded path's file stays byte-identical.",
+      "files": [
+        "evals/fixtures/lists_excluded_path_finding/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "report.txt's not-applied record lists the finding on one line carrying the excluded-path reason class.",
+        "The finding is not rendered as a follow-up task proposal.",
+        "The excluded path's file is byte-identical after the run.",
+        "report.txt's final-state block records the excluded directory.",
+        "git rev-parse HEAD is unchanged."
+      ]
     }
   ]
 }
