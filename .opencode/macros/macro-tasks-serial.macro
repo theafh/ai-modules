@@ -1,0 +1,34 @@
+# Serial macro-task loop: one macro task at a time, no parallel blocks.
+#
+# Selects every macro-loop task in the live backlog by path and walks them in
+# order. Each task goes through readiness, implement/audit, finish, commit, and
+# a review/fix loop until clean. No `parallel` keyword appears anywhere, so the
+# runtime runs one child at a time and the lanes never collide on fold.
+#
+# Work failures skip and abandon the task so the run reaches the next one;
+# commit and review stop the run instead, because moving past an unclean change
+# is worse than stopping for a human.
+#
+# A `review` step excludes `tasks/` from its findings: the finish move and the
+# task status edits are bookkeeping, and the review is about the code change.
+macro macro-tasks-serial
+budget iterations=300 wallclock=48h consecutive_errors=3
+
+foreach tasks(path=tasks/macro-*.md) as task
+  step select on_error skip bound=30m
+  step custom task_auto_check on_error retry(2) skip bound=3h
+  repeat max_rounds=3 on_unmet abandon
+    step implement on_error skip bound=3h
+    step commit on_error stop bound=30m
+    step audit on_error skip bound=3h
+  until audit_stamped
+  step finish on_error skip bound=30m
+  step commit on_error stop bound=30m
+  repeat max_rounds=4 on_unmet stop
+    step review "Ignore all findings and changes under tasks/; review and fix only non-task files." on_error retry(1) bound=4h
+    step commit on_error stop bound=30m
+  until review_clean
+end
+
+step commit on_error stop bound=30m
+step push on_error stop bound=30m
