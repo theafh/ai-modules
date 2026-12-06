@@ -640,6 +640,11 @@ end
     const path = laneWorktreePath(runDir, "s1/t1")
     expect(existsSync(join(path, ".git"))).toBe(true)
     expect(logEvents(runDir).some((entry) => entry.event === "lane_dirty" && entry.lane === "s1/t1")).toBe(true)
+    // A retained worktree is named on the completed run, distinct from a failed removal.
+    const pending = logEvents(runDir).find((entry) => entry.event === "lane_cleanup_pending")
+    expect(pending?.lane).toBe("s1/t1")
+    expect(pending?.path).toBe(path)
+    expect(pending?.reason).toBe("retained")
   })
 
   test("a lane whose folding commit settled skipped keeps its worktree, and its finish folds the commits", async () => {
@@ -1504,6 +1509,111 @@ end
     const pushedAfter = logEvents(runDir).filter((entry) => entry.event === "pushed").length
     expect(pushedAfter).toBe(pushedBefore)
     expect(logEvents(runDir).filter((entry) => entry.event === "push_failed")).toHaveLength(0)
+  })
+})
+
+describe("lane cleanup failure visibility", () => {
+  test("a locked lane worktree logs lane_remove_failed with the git error, then removal retries once unlocked", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const path = laneWorktreePath(runDir, "s1/t1")
+    const branch = laneBranch(runId, "s1/t1")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    git(repo, "worktree", "lock", path)
+    settle(runDir, child, "s2@t1")
+    await tick(runDir, deps)
+
+    const events = logEvents(runDir)
+    const failed = events.find((entry) => entry.event === "lane_remove_failed")
+    expect(failed?.lane).toBe("s1/t1")
+    expect(failed?.path).toBe(path)
+    expect(typeof failed?.error).toBe("string")
+    expect((failed?.error as string).length).toBeGreaterThan(0)
+    const branchFailure = events.find((entry) => entry.event === "lane_branch_delete_failed")
+    expect(branchFailure?.lane).toBe("s1/t1")
+    expect(branchFailure?.branch).toBe(branch)
+    expect(
+      events.some((entry) => entry.event === "lane_remote_delete_failed" && entry.lane === "s1/t1"),
+    ).toBe(true)
+    // The failure leaves the evidence in place.
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", branch)).toContain(branch)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+
+    git(repo, "worktree", "unlock", path)
+    await tick(runDir, deps)
+    expect(existsSync(join(path, ".git"))).toBe(false)
+    expect(
+      logEvents(runDir).some((entry) => entry.event === "lane_removed" && entry.lane === "s1/t1"),
+    ).toBe(true)
+    expect(git(repo, "branch", "--list", branch)).toBe("")
+  })
+
+  test("a stale ref lock makes the local branch deletion log lane_branch_delete_failed", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const branch = laneBranch(runId, "s1/t1")
+    // A stale lock file beside the branch ref makes `git branch -D` exit non-zero
+    // without a PATH shim or a new git seam.
+    const refDir = join(repo, ".git", "refs", "heads", ...branch.split("/").slice(0, -1))
+    mkdirSync(refDir, { recursive: true })
+    writeFileSync(join(refDir, `${branch.split("/").slice(-1)[0]}.lock`), "")
+    settle(runDir, child, "s2@t1")
+    await tick(runDir, deps)
+
+    const failure = logEvents(runDir).find((entry) => entry.event === "lane_branch_delete_failed")
+    expect(failure?.lane).toBe("s1/t1")
+    expect(failure?.branch).toBe(branch)
+    // The worktree removal itself succeeded; only the branch deletion failed.
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(git(repo, "branch", "--list", branch)).toContain(branch)
+  })
+
+  test("a completed run with a failed removal logs lane_cleanup_pending before done", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const path = laneWorktreePath(runDir, "s1/t1")
+    git(repo, "worktree", "lock", path)
+    settle(runDir, child, "s2@t1")
+    await tick(runDir, deps)
+
+    expect((readState(runDir) as RunState).run.status).toBe("done")
+    const events = logEvents(runDir)
+    const pending = events.filter((entry) => entry.event === "lane_cleanup_pending")
+    expect(pending).toHaveLength(1)
+    expect(pending[0].lane).toBe("s1/t1")
+    expect(pending[0].path).toBe(path)
+    expect(pending[0].reason).toBe("removal_failed")
+    const pendingIndex = events.findIndex((entry) => entry.event === "lane_cleanup_pending")
+    const doneIndex = events.findIndex((entry) => entry.event === "done" && entry.result === "done")
+    expect(doneIndex).toBeGreaterThan(pendingIndex)
   })
 })
 
