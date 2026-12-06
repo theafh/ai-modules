@@ -37,9 +37,9 @@ Records are then reconciled. A frozen record is kept verbatim. A surviving pendi
 
 ## Re-deciding repeats
 
-`decidedRounds` holds `repeatKey#round` entries. The reload prunes entries whose repeat or round no longer exists, then drops every entry of a repeat whose `until`, `onUnmet`, or `maxRounds` changed while the repeat has not exited, so the round that failed the old `until` is re-decided under the new predicate.
+`decidedRounds` holds `repeatKey#round` entries. The reload prunes entries whose repeat or round no longer exists, then drops every entry of a repeat whose `until`, `onUnmet`, or `maxRounds` changed while the repeat has not exited, so the round that failed the old `until` is re-decided under the new predicate. An `on_unmet: stop` repeat that ran out its cap is decided by `state.exhaustedRepeats` before that test only when its `max_rounds` grows, because its contiguous decided run looks exited while the rounds the widened cap materializes are still fresh. A change to `until` or `onUnmet` alone leaves the record out of that test: the exhausted repeat takes the ordinary exited path and keeps its entries.
 
-Exited-ness is read from `decidedRounds` alone: a repeat has exited when some round `r` has `key#r` through `key#maxRounds` all decided, the contiguous run `exitRepeat` records from the round it exits at. A round that ran out its `until` with rounds left records only its own entry, so it is decided but not exited. A repeat that already exited keeps its entries and never restarts; when its `max_rounds` is widened, the entries are extended to the new cap and the newly materialized rounds are marked `skipped`, so the widened repeat stays exited and dispatches no fresh round.
+Exited-ness is read from `decidedRounds`, with the exhaustion record as its one exception. A repeat has exited when some round `r` has `key#r` through `key#maxRounds` all decided, the contiguous run `exitRepeat` records from the round it exits at. A round that ran out its `until` with rounds left records only its own entry, so it is decided but not exited. An `on_unmet: stop` repeat that ran out its cap records its key in `state.exhaustedRepeats` instead of exiting, and that record means "currently exhausted at its cap": `exitRepeat` clears it on every exit, the resume re-exit included, so a repeat that has exited is never marked. When a reload grows an exhausted repeat's `max_rounds`, it drops that repeat's `decidedRounds` entries and clears the record, so the newly materialized rounds stay `pending` and dispatch. A repeat that exited by meeting its `until` keeps its entries and never restarts; when its `max_rounds` is widened, the entries are extended to the new cap and the newly materialized rounds are marked `skipped`, so the widened repeat stays exited and dispatches no fresh round.
 
 ## Budget
 
@@ -61,6 +61,6 @@ The manual `macro reload` verb, editing `spec.json` directly, changing a run's r
 
 - `harness-plugins/opencode_v2/macro-loop/src/hot-swap.ts`: the reload, freeze, merge, re-index, and reconcile implementation.
 - `harness-plugins/opencode_v2/macro-loop/src/expander.ts`: the instance shape, the absolute repeat bounds, and the `do` placeholder.
-- `harness-plugins/opencode_v2/macro-loop/src/state.ts`: `appliedSpecHash`, `decidedRounds`, and `doLoops`.
+- `harness-plugins/opencode_v2/macro-loop/src/state.ts`: `appliedSpecHash`, `decidedRounds`, `doLoops`, and `exhaustedRepeats`.
 - `harness-plugins/opencode_v2/macro-loop/src/language/parser.ts`: document-order node ids and the `sourceHash` scheme.
 - `harness-plugins/opencode_v2/macro-loop/test/hot-swap.test.ts`: the scenarios that pin the accepted and refused edits.

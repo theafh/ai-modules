@@ -381,6 +381,130 @@ ask "continue?"
     expect(state.steps["s2@r4"].status).toBe("skipped")
     expect(state.decidedRounds).toEqual(["s1|#1", "s1|#2", "s1|#3", "s1|#4"])
   })
+
+  test("a widened max_rounds re-opens an exhausted repeat", async () => {
+    const source = `macro loop
+repeat max_rounds=1 on_unmet stop
+  step review
+until audit_stamped
+ask "continue?"
+`
+    const { repo, clock, runDir, deps, child } = await boot(source)
+    child.reply = () => ({ status: "ok", summary: "clean" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    // The precondition: one round ran, missed its `until`, and the stop policy
+    // exhausted the cap, which records the repeat instead of exiting it.
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(state.decidedRounds).toEqual(["s1|#1"])
+    expect(state.exhaustedRepeats).toEqual(["s1|"])
+
+    // A widened cap while the repeat still sits at its cap drops the decided
+    // entries and the record, so the new rounds materialize as fresh work.
+    writeSpec(repo, source.replace("max_rounds=1", "max_rounds=3"))
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@r2"].status).toBe("pending")
+    expect(state.steps["s2@r3"].status).toBe("pending")
+    expect(state.exhaustedRepeats).toEqual([])
+
+    // The resume dispatches them, and the widened cap stops the run again.
+    writeControl(runDir, "resume", clock.now())
+    for (let i = 0; i < 8; i++) {
+      await tick(runDir, deps)
+      const status = (readState(runDir) as RunState).run.status
+      if (status === "stopped" || status === "done") break
+    }
+    state = readState(runDir) as RunState
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual([
+      "s2@r1",
+      "s2@r2",
+      "s2@r3",
+    ])
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(state.decidedRounds).toEqual(["s1|#1", "s1|#2", "s1|#3"])
+  })
+
+  test("a resume-then-widen leaves an exited repeat exited", async () => {
+    const source = `macro loop
+repeat max_rounds=1 on_unmet stop
+  step review
+until audit_stamped
+ask "continue?"
+`
+    const { repo, clock, runDir, deps, child } = await boot(source)
+    child.reply = () => ({ status: "ok", summary: "clean" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("stopped")
+
+    // This resume exits the repeat, so the exhaustion record goes with it.
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.exhaustedRepeats).toEqual([])
+
+    // The later widening therefore takes the ordinary exited-repeat path rather
+    // than re-opening rounds the run has already left.
+    writeSpec(repo, source.replace("max_rounds=1", "max_rounds=5"))
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(1)
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s2@r2"].status).toBe("skipped")
+    expect(state.steps["s2@r5"].status).toBe("skipped")
+    expect(state.decidedRounds).toEqual(["s1|#1", "s1|#2", "s1|#3", "s1|#4", "s1|#5"])
+  })
+
+  test("a resume exits the enclosing repeat that stopped the run", async () => {
+    const source = `macro loop
+repeat max_rounds=1 on_unmet stop
+  repeat max_rounds=1 on_unmet stop
+    step review
+  until review_clean
+until audit_stamped
+ask "continue?"
+`
+    const { repo, clock, runDir, deps, child } = await boot(source)
+    child.reply = () => ({ status: "ok", summary: "clean" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    // The inner repeat meets its `until`, and the outer one stops the run at its
+    // own cap, so the exhaustion record belongs to the enclosing repeat.
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_unmet")
+    expect(state.decidedRounds).toEqual(["s2|r1#1", "s1|#1"])
+    expect(state.exhaustedRepeats).toEqual(["s1|"])
+
+    // The resume exits the enclosing repeat the stop decided, so its record goes
+    // with it and the run reaches the step that follows the repeat.
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.exhaustedRepeats).toEqual([])
+
+    // A later widening of the outer cap therefore takes the exited path: the
+    // entries extend and the new rounds are skipped, never dispatched after the
+    // ask.
+    const widened = source.replace(
+      "repeat max_rounds=1 on_unmet stop\n  repeat",
+      "repeat max_rounds=3 on_unmet stop\n  repeat",
+    )
+    writeSpec(repo, widened)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s3@r1.r1"])
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s3@r2.r1"].status).toBe("skipped")
+    expect(state.steps["s3@r3.r1"].status).toBe("skipped")
+    expect(state.decidedRounds).toEqual(["s2|r1#1", "s1|#1", "s1|#2", "s1|#3"])
+  })
 })
 
 describe("hot swap: rejection and retry", () => {
