@@ -1738,13 +1738,38 @@ function gateOpen(state: RunState, index: number): boolean {
       : -1
   for (let lower = 0; lower < index; lower++) {
     if (lower === ownPlaceholder) continue
-    const record = state.steps[state.instances[lower].id]
+    const other = state.instances[lower]
+    const record = state.steps[other.id]
     if (!record) continue
     if (record.status === "parked") continue
     if (record.settledActionApplied === true) continue
-    if (!isTerminalStatus(record.status)) return false
+    if (isTerminalStatus(record.status)) continue
+    // A lower step in an independent parallel family is still running on its
+    // own work, so its completion says nothing about this record's policy. It
+    // used to hold the settle until every family lane had drained, which turned
+    // one lane's failure into a multi-hour stall of the whole run.
+    if (independentParallel(state, other, instance)) continue
+    return false
   }
   return true
+}
+
+/**
+ * Whether two instances belong to parallel families that never order against
+ * each other: both sit in a parallel block, and neither one's enclosing block
+ * chain contains the other's. Two items of the same family, or a nested block
+ * and the step around it, keep their document order.
+ */
+function independentParallel(state: RunState, a: StepInstance, b: StepInstance): boolean {
+  if (!bothParallel(state, a, b)) return false
+  const mine = (a.blocks ?? []).map((block) => block.nodeId)
+  const theirs = (b.blocks ?? []).map((block) => block.nodeId)
+  if (mine.length === theirs.length) {
+    return mine.some((nodeId, position) => nodeId !== theirs[position])
+  }
+  const shorter = mine.length < theirs.length ? mine : theirs
+  const longer = mine.length < theirs.length ? theirs : mine
+  return !shorter.every((nodeId, position) => nodeId === longer[position])
 }
 
 /** Whether two instances both belong to a parallel block (width greater than 1). */
