@@ -3,12 +3,14 @@
 Trigger: `scripts/refresh_repo.sh` exited with a non-zero status from an
 unexpected script failure during the current `/git_refresh` run. Re-resolve the
 script path once and retry before using this fallback.
-A deliberate non-zero refusal is not a fallback trigger: a missing, partial, or extra
-`--confirm-prune-worktrees` set, a gated `--prune-worktrees` run started outside
-the main worktree, and the gated run's own `prepare_default_branch` gate abort
-are all reported to the user with the candidate set beside the confirmations
-received, and open no manual fallback. Use only the section that replaces the
-failed action, then return to `SKILL.md` for the remaining workflow.
+A deliberate non-zero refusal is not a fallback trigger and
+opens no manual fallback: a missing, partial, or extra
+`--confirm-prune-worktrees` set is reported to the user with the candidate set
+beside the confirmations received, while a gated `--prune-worktrees` run started
+outside the main worktree and the gated run's own `prepare_default_branch` gate
+abort each report their own reason with no candidate set. Use only the section
+that replaces the failed action, then return to `SKILL.md` for the remaining
+workflow.
 
 ## Default Refresh
 
