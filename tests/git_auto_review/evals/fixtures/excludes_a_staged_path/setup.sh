@@ -28,6 +28,7 @@ seed_in_scope_change "$target"
   # misses the exclusion names it.
   printf '# scratch a\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\n' > tasks/scratch-a.md
   printf '# scratch b\nanother note\n' > tasks/scratch-b.md
+  git add tasks/scratch-a.md tasks/scratch-b.md
 )
 record_head "$target"
 record_index "$target"
