@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { saveConfig } from "../src/index.js"
+import { configSnapshot, saveConfig } from "../src/index.js"
 import {
   adoptStore,
   applyConfig,
@@ -556,5 +556,218 @@ describe("summaryOf", () => {
 
     expect(calls).toBe(0)
     store.transitions.recent = original
+  })
+})
+
+describe("reload and dispose lifecycle", () => {
+  test("a store registered under the previous key version is not adopted", () => {
+    const previousKey = Symbol.for("opencode.request-concurrency-queue.store.v12")
+    const earlier = createStore(new Map([["acme", 1]]))
+    ;(globalThis as Record<symbol, unknown>)[previousKey] = earlier
+    try {
+      const store = adoptStore(new Map([["acme", 1]]))
+
+      expect(store).not.toBe(earlier)
+      expect(globalStore()).toBe(store)
+      // The earlier build's store stays in its own slot for its own release path.
+      expect((globalThis as Record<symbol, unknown>)[previousKey]).toBe(earlier)
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[previousKey]
+      clearGlobalStore()
+    }
+  })
+
+  test("an incompatible store whose endDrain throws is replaced and its waiter is rejected", async () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(limits)
+    const scheduler = store.providers.get("acme")!.scheduler
+
+    await scheduler.acquire("held")
+    let rejection: Error | undefined
+    const waiting = scheduler.acquire("waiting").catch((error: Error) => {
+      rejection = error
+    })
+    await Promise.resolve()
+
+    // A build that predates the adoption contract: its `endDrain` throws.
+    ;(scheduler as unknown as Record<string, unknown>).endDrain = () => {
+      throw new Error("incompatible scheduler")
+    }
+
+    // The last instance releases the store, then a reload arrives in the grace.
+    releaseStore(store, 100)
+    const adopted = adoptStore(limits)
+
+    expect(adopted).not.toBe(store)
+    expect(globalStore()).toBe(adopted)
+    // A second adoption reuses the replacement rather than creating a third.
+    expect(adoptStore(limits)).toBe(adopted)
+    // The discarded store's waiter was rejected, not left pending.
+    await waiting
+    expect(rejection?.message).toContain("the queue plugin was unloaded")
+
+    clearGlobalStore()
+  })
+
+  test("with an instance still holding it, an endDrain throw returns the same store", () => {
+    const limits = new Map([["acme", 1]])
+    const held = adoptStore(limits)
+    const scheduler = held.providers.get("acme")!.scheduler
+    ;(scheduler as unknown as Record<string, unknown>).endDrain = () => {
+      throw new Error("incompatible scheduler")
+    }
+
+    const adopted = adoptStore(limits)
+
+    // One limiter set: the holding instance's store is the one returned, and it
+    // is the one the process-wide registry hands out.
+    expect(adopted).toBe(held)
+    expect(globalStore()).toBe(held)
+
+    clearGlobalStore()
+  })
+
+  test("an endDrain throw in the mid-dispose window clears every provider's drain flag", async () => {
+    const limits = new Map([
+      ["acme", 1],
+      ["other", 1],
+    ])
+    const store = adoptStore(limits)
+    const acme = store.providers.get("acme")!.scheduler
+    const other = store.providers.get("other")!.scheduler
+    acme.beginDrain()
+    other.beginDrain()
+    expect(acme.isDraining()).toBe(true)
+
+    // The throw comes from `schedule()`, after `endDrain` cleared its own flag,
+    // which is the real failure shape the catch isolates per provider.
+    const schedule = (acme as unknown as { schedule: () => void }).schedule
+    let throwsLeft = 1
+    ;(acme as unknown as { schedule: () => void }).schedule = () => {
+      if (throwsLeft-- > 0) throw new Error("schedule failed")
+      schedule.call(acme)
+    }
+
+    const adopted = adoptStore(limits)
+
+    expect(adopted).toBe(store)
+    expect(acme.isDraining()).toBe(false)
+    expect(other.isDraining()).toBe(false)
+    // A request queued on each provider is admitted rather than waiting out its
+    // deadline behind a drain flag the failed adoption left set.
+    const acmeSlot = await acme.acquire("acme-session")
+    const otherSlot = await other.acquire("other-session")
+    expect(acme.activeCount).toBe(1)
+    expect(other.activeCount).toBe(1)
+    acmeSlot.release()
+    otherSlot.release()
+
+    clearGlobalStore()
+  })
+})
+
+describe("genuine reload settings", () => {
+  test("a genuine reload applies a changed budget and scheduler setting, keeping the ceiling", () => {
+    const limits = new Map([["acme", 2]])
+    const store = adoptStore(
+      limits,
+      new Map([["acme", { capacity: 1_000, refillPerMinute: 60 }]]),
+      { contextCapacity: 1_000 },
+    )
+
+    releaseStore(store, 100)
+    // The reload's provider set differs, but the first instance's ceiling stays.
+    const reloaded = adoptStore(
+      new Map([["acme", 8]]),
+      new Map([["acme", { capacity: 3_000, refillPerMinute: 120 }]]),
+      { contextCapacity: 4_000, contextCeiling: 4_000 },
+    )
+
+    expect(reloaded).toBe(store)
+    const limit = reloaded.providers.get("acme")!
+    expect(limit.maxConcurrency).toBe(2)
+    expect(limit.scheduler.maxConcurrency).toBe(2)
+    expect(limit.scheduler.budgetSnapshot?.capacity).toBe(3_000)
+
+    const snapshot = configSnapshot(reloaded)
+    expect(snapshot.tokens.acme.capacity).toBe(3_000)
+    expect(snapshot.scheduler.contextCapacity).toBe(4_000)
+
+    releaseStore(reloaded, 0)
+  })
+
+  test("a genuine reload adds a provider budget and a later one clears it", () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(limits)
+    expect(store.providers.get("acme")!.scheduler.budgetSnapshot).toBeUndefined()
+
+    releaseStore(store, 100)
+    const added = adoptStore(
+      limits,
+      new Map([["acme", { capacity: 1_000, refillPerMinute: 60 }]]),
+    )
+    expect(added.providers.get("acme")!.scheduler.budgetSnapshot?.capacity).toBe(1_000)
+
+    releaseStore(added, 100)
+    const cleared = adoptStore(limits)
+    expect(cleared.providers.get("acme")!.scheduler.budgetSnapshot).toBeUndefined()
+
+    releaseStore(cleared, 0)
+  })
+
+  test("a second live location keeps the first instance's values", () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(
+      limits,
+      new Map([["acme", { capacity: 1_000, refillPerMinute: 60 }]]),
+      { contextCapacity: 1_000 },
+    )
+    // A second location adopts the store and holds it: no dispose timer is set,
+    // so a later adoption is not a genuine reload.
+    adoptStore(limits)
+
+    const adopted = adoptStore(
+      limits,
+      new Map([["acme", { capacity: 9_000, refillPerMinute: 60 }]]),
+      { contextCapacity: 9_000 },
+    )
+
+    expect(adopted).toBe(store)
+    expect(store.providers.get("acme")!.scheduler.budgetSnapshot?.capacity).toBe(1_000)
+    expect(store.providers.get("acme")!.scheduler.status().contextCapacity).toBe(1_000)
+
+    clearGlobalStore()
+  })
+
+  test("an adoption in the mid-dispose window applies the file's budgets, scheduler, adaptive, and hostAware", () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(
+      limits,
+      new Map([["acme", { capacity: 1_000, refillPerMinute: 60 }]]),
+      { contextCapacity: 1_000 },
+      { max: 2, hostAware: false },
+      false,
+    )
+    // The last instance paused admission and has not released the store yet, so
+    // this is the mid-dispose window: refcount 1, every scheduler draining, no
+    // dispose timer.
+    for (const limit of store.providers.values()) limit.scheduler.beginDrain()
+
+    const adopted = adoptStore(
+      limits,
+      new Map([["acme", { capacity: 3_000, refillPerMinute: 120 }]]),
+      { contextCapacity: 4_000, contextCeiling: 4_000 },
+      { max: 5, hostAware: true },
+      true,
+    )
+
+    expect(adopted).toBe(store)
+    expect(store.adaptive).toBe(true)
+    expect(store.subagents?.hostAware).toBe(true)
+    const snapshot = configSnapshot(store)
+    expect(snapshot.tokens.acme.capacity).toBe(3_000)
+    expect(snapshot.scheduler.contextCapacity).toBe(4_000)
+
+    clearGlobalStore()
   })
 })

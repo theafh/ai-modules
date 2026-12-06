@@ -1,5 +1,5 @@
 import { TokenBudget, type TokenBudgetOptions } from "./budget.js"
-import { RequestScheduler, type RequestSchedulerOptions } from "./scheduler.js"
+import { RequestScheduler, type RequestSchedulerOptions, type SchedulerSlot } from "./scheduler.js"
 import { SubagentGate, type SubagentGateOptions } from "./subagents.js"
 import type { ProviderStatus, StatusSnapshot, Summary, TransitionRecord } from "./rpc.js"
 
@@ -66,6 +66,68 @@ export interface SchedulerConfig {
 }
 
 /**
+ * The kinds of model request the queue gates. `primary` is the agent loop;
+ * `compaction`, `title`, and `generate` are the auxiliary lanes.
+ */
+export type RequestKind = "primary" | "compaction" | "title" | "generate"
+
+/** The bytes and images one request body carries. */
+export interface BodyMeasure {
+  readonly textBytes: number
+  readonly images: number
+}
+
+/**
+ * One admitted request's slot, recorded in the shared store rather than in an
+ * instance closure so an adopting instance can release a slot a disposing
+ * instance's hook frame created after the dispose finished.
+ */
+export interface Entry {
+  readonly sessionID: string
+  readonly providerID: string
+  readonly kind: RequestKind
+  readonly slot: SchedulerSlot
+  /**
+   * The instance that created this entry. An entry is releasable by any
+   * instance's dispose path exactly when this token is absent from
+   * `Store.liveInstances`, which covers an instance that has already disposed.
+   */
+  readonly owner: symbol
+  released: boolean
+  /**
+   * Frees an auxiliary request's slot if no response ever arrives. Armed when
+   * the slot is acquired and cleared by `http.response` or by the release, so a
+   * request whose headers arrived but whose body is still streaming keeps its
+   * slot until the body settles.
+   */
+  leaseTimer?: ReturnType<typeof setTimeout>
+}
+
+/**
+ * One recorded attempt a retry may replace. The retry event carries no request
+ * kind, so the plugin records every attempt per session and provider in the
+ * order it was admitted and consumes the newest one here.
+ *
+ * An auxiliary attempt is recorded beside the primary rather than over it. The
+ * primary's record therefore survives until a retry finds it newest or the
+ * session ends, and a background compaction retry cannot release the slot of
+ * the primary request that is still streaming.
+ */
+export interface Attempt {
+  readonly kind: RequestKind
+  /**
+   * The primary entry, when this attempt held a slot. An auxiliary attempt holds
+   * a slot too, but records no entry here: the `retry` event names no request
+   * identity, so a retry must never release an auxiliary slot and over-admit
+   * past the configured maximum. An auxiliary slot is freed by `http.response`
+   * or its admission lease.
+   */
+  readonly entry?: Entry
+  /** Monotonic record order, so a retry consumes the newest attempt. */
+  readonly seq: number
+}
+
+/**
  * The process-wide limiter registry. The first plugin instance creates it and
  * every later instance reuses it, so one provider maximum caps the whole
  * server process rather than each open location separately.
@@ -73,6 +135,10 @@ export interface SchedulerConfig {
  * `subscribers` holds each instance's `changed` emitter, so a transition under
  * one location reaches every location's event stream. `refcount` counts the
  * instances holding the store; the last release clears the `globalThis` slot.
+ *
+ * The per-session entry bookkeeping lives here rather than in a `setup`
+ * closure, so a reload's adopting instance can release a slot the disposing
+ * instance's hook frame creates after the dispose finished.
  */
 export interface Store {
   /** Canonical rendering of the configured provider set and maximums. */
@@ -88,6 +154,28 @@ export interface Store {
   refcount: number
   /** Pending teardown after the last instance released the store. */
   disposeTimer?: ReturnType<typeof setTimeout>
+  /** Every unreleased entry, grouped by session. */
+  readonly bySession: Map<string, Set<Entry>>
+  /** Every attempt recorded per session and provider, oldest first. */
+  readonly attempts: Map<string, Map<string, Attempt[]>>
+  /**
+   * The body each session's last admitted request carried. The delta between
+   * two requests is that turn's new context, which is what a provider's token
+   * budget meters.
+   */
+  readonly bodyMeasure: Map<string, BodyMeasure>
+  /** How many times a compaction has rewritten each session's transcript. */
+  readonly resetGeneration: Map<string, number>
+  /**
+   * Monotonic attempt counter, shared so a retry ranks a record a reload's
+   * adopting instance wrote above an earlier frame's record.
+   */
+  attemptSeq: number
+  /**
+   * The identity token of every live plugin instance. An entry is releasable
+   * exactly when its owner token is absent here.
+   */
+  readonly liveInstances: Set<symbol>
 }
 
 /**
@@ -95,7 +183,7 @@ export interface Store {
  * suffix lets a later plugin release adopt a new shape without reading state a
  * different build wrote.
  */
-export const STORE_KEY = Symbol.for("opencode.request-concurrency-queue.store.v12")
+export const STORE_KEY = Symbol.for("opencode.request-concurrency-queue.store.v13")
 
 /**
  * Builds an isolated store with one limiter per provider. Tests call this
@@ -116,6 +204,12 @@ export function createStore(
     subagents: subagents ? new SubagentGate(subagents) : undefined,
     adaptive,
     refcount: 0,
+    bySession: new Map(),
+    attempts: new Map(),
+    bodyMeasure: new Map(),
+    resetGeneration: new Map(),
+    attemptSeq: 0,
+    liveInstances: new Set(),
   }
   for (const [providerID, maxConcurrency] of limits) {
     const budgetOptions = budgets.get(providerID)
@@ -319,11 +413,24 @@ export function adoptStore(
 ): Store {
   const existing = globalStore()
   if (existing) {
+    // The mid-dispose window: the last instance released the store and set its
+    // schedulers draining, but its dispose closure has not reached
+    // `releaseStore` yet, so no dispose timer is set. An adoption landing here
+    // is a genuine reload, because the instance it is replacing is on its way
+    // out and no second live location is bound to the store. This is captured
+    // before the timer is cleared and before `endDrain` runs, so a throw in the
+    // drain loop cannot hide the window.
+    const midDispose =
+      existing.refcount === 1 &&
+      existing.disposeTimer === undefined &&
+      [...existing.providers.values()].every((limit) =>
+        typeof limit.scheduler.isDraining === "function" ? limit.scheduler.isDraining() : false,
+      )
     // A pending dispose timer means the last instance had already released the
     // store and this instance is the reload arriving inside the grace period.
     // Only then may the process-wide settings the first instance owns follow the
     // new configuration; a second live location keeps the first one's values.
-    const genuineReload = existing.disposeTimer !== undefined
+    const genuineReload = existing.disposeTimer !== undefined || midDispose
     // A reload lands here within the grace period: keep the store, its queued
     // requests, and its live child sessions instead of cancelling them.
     if (existing.disposeTimer) {
@@ -342,8 +449,71 @@ export function adoptStore(
         existing.subagents.endDrain()
       }
     } catch {
-      // An incompatible store is replaced rather than allowed to break loading.
-      delete registry()[STORE_KEY]
+      if (existing.refcount === 0) {
+        // No instance is bound to this store, so an incompatible one is
+        // replaced outright rather than adopted. Tear it down first:
+        // `adoptStore` already cleared its dispose timer, so no later timer
+        // will reject the waiters it still holds.
+        for (const limit of existing.providers.values()) {
+          limit.scheduler.cancelAll("the queue plugin was unloaded")
+        }
+        existing.subagents?.cancelAll("the fan-out gate was unloaded")
+        const store = createStore(limits, budgets, schedulerConfig, subagents, adaptive)
+        store.refcount = 1
+        registry()[STORE_KEY] = store
+        return store
+      }
+      // Another instance still holds this store, possibly the one mid-dispose.
+      // Keep the one limiter set: re-register it and clear every drain flag,
+      // each provider isolated so one throw still lets the rest clear and never
+      // escapes `adoptStore` to fail plugin load. `endDrain` clears its own flag
+      // before it schedules, so the throwing provider is already admitting.
+      registry()[STORE_KEY] = existing
+      for (const limit of existing.providers.values()) {
+        try {
+          if (typeof limit.scheduler.endDrain === "function") limit.scheduler.endDrain()
+        } catch {
+          // This provider cleared its flag before the throw.
+        }
+      }
+      if (existing.subagents && typeof existing.subagents.endDrain === "function") {
+        try {
+          existing.subagents.endDrain()
+        } catch {
+          // The gate cleared its flag before the throw.
+        }
+      }
+    }
+    // A genuine reload applies the file's settings, whether its `endDrain` loop
+    // succeeded or threw. Otherwise the next save would read the store's stale
+    // values and write them back over the file. The provider ceilings keep the
+    // first instance's value: no `maxSlots` is passed.
+    if (genuineReload) {
+      for (const [providerID, limit] of existing.providers) {
+        const budgetOptions = budgets.get(providerID)
+        const current = limit.scheduler.budgetSnapshot
+        // The same three-way branch `applyConfig` uses: an in-place reconfigure
+        // keeps the current fill, a new bucket starts full, and a removed one is
+        // cleared. `reconfigureBudget` alone silently applies nothing when the
+        // provider holds no bucket.
+        if (budgetOptions && current && typeof limit.scheduler.reconfigureBudget === "function") {
+          limit.scheduler.reconfigureBudget(budgetOptions)
+        } else if (budgetOptions) {
+          limit.scheduler.reconfigure({ budget: new TokenBudget(budgetOptions) })
+        } else if (current) {
+          limit.scheduler.clearBudget()
+        }
+        limit.scheduler.reconfigure({
+          contextCapacity: schedulerConfig?.contextCapacity,
+          contextCeiling: schedulerConfig?.contextCeiling,
+          reserveShare: schedulerConfig?.reserveShare,
+          smallShare: schedulerConfig?.smallShare,
+          agingMs: schedulerConfig?.agingMs,
+          queueDeadlineMs: schedulerConfig?.queueDeadlineMs,
+          auxiliaryLeaseMs: schedulerConfig?.auxiliaryLeaseMs,
+          breaker: schedulerConfig?.breaker,
+        })
+      }
     }
     const configured = fingerprintOf(limits)
     if (configured !== existing.fingerprint) onMismatch(existing.fingerprint, configured)
