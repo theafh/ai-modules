@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { executeCommand } from "./command.js"
 import { usageTokens, type RuntimeDeps } from "./deps.js"
+import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
 import { macroTools } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
@@ -138,12 +139,32 @@ export default Plugin.define({
         state: async ({ sessionID }) => {
           try {
             const session = await ctx.session.get({ sessionID })
+            // The idle hook can miss a child created in another worktree, so
+            // the session tree is the fallback: a running subagent keeps the
+            // step waiting instead of failing it as a lost return.
+            const live = await hasLiveDescendant(
+              {
+                list: async ({ parentID }) => {
+                  const page = await ctx.session.list({ parentID })
+                  return page.data.map((child) => ({
+                    id: String(child.id),
+                    parentID: child.parentID === undefined ? null : String(child.parentID),
+                    outcome: child.outcome ?? null,
+                    time: {
+                      busy: child.time.busy ?? null,
+                      idle: child.time.idle ?? null,
+                    },
+                  }))
+                },
+              },
+              sessionID,
+            )
             return {
               outcome: session.outcome ?? null,
               idleAt: session.time.idle ?? null,
               busyAt: session.time.busy ?? null,
-              background: background.has(sessionID),
-              backgroundObserved: backgroundObserved.has(sessionID),
+              background: background.has(sessionID) || live === true,
+              backgroundObserved: backgroundObserved.has(sessionID) || live !== null,
             }
           } catch {
             return null

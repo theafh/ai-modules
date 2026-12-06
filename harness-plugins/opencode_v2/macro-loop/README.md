@@ -233,7 +233,9 @@ censored `lostDurations` of every bound overrun beside the percentiles, so a
 last resort: a dispatched child that goes idle without writing a return fails its
 step after a 60-second grace period and logs `return_missing` with its session,
 outcome, and idle time, while a busy child, a retrying one, and one with
-background work still running keep waiting. The runtime writes
+background work still running keep waiting. The runtime also walks the child's
+session tree, so a running subagent keeps the step waiting even when the idle
+hook misses a child created in another worktree. The runtime writes
 `.macro-loop/.gitignore` holding `*`, so run state never enters a commit.
 
 Token totals are measured, not guessed: the runtime reads each child session's
