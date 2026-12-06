@@ -585,10 +585,10 @@ export default Plugin.define({
       // fall through to the session's primary entry while that primary body is
       // still streaming. The slot is released on every terminal body event —
       // response end, error, or cancel — and on a response that arrives with no
-      // body, mirroring the primary `finish` path. A 2xx completion is recovery
-      // evidence and spends the auxiliary's own record, because a retry follows
-      // a 2xx whose body fails mid-stream. An error status, a failed body, or a
-      // cancelled body keeps the record: the retry that follows the failed
+      // body, mirroring the primary `finish` path. A 2xx body that ends, or that
+      // is cancelled after delivering a chunk, is recovery evidence and spends
+      // the auxiliary's own record. An error status, a failed body, and a cancel
+      // before any chunk keep the record: the retry that follows the failed
       // auxiliary request must consume its own record, not the primary's.
       if (event.kind !== "primary") {
         const entry = byRequest.get(event.request)
@@ -610,10 +610,18 @@ export default Plugin.define({
         }
         const auxReader = body.getReader()
         let auxFinished = false
+        // Whether the provider body produced output. A body the runtime cancels
+        // before any chunk is an aborted request, not a served one; one it
+        // cancels after a chunk is the healthy completion signal, because the
+        // runtime cancels a completed provider stream instead of reading it to
+        // `done`.
+        let auxDelivered = false
         const finishAux = (reason: string) => {
           if (auxFinished) return
           auxFinished = true
-          if (served && reason === "response-end" && entry) {
+          const completed =
+            reason === "response-end" || (reason === "response-cancel" && auxDelivered)
+          if (served && completed) {
             if (recorded) dropAttempt(event.sessionID, event.model.providerID, recorded)
             recordSuccess(limit)
             limit?.scheduler.recordSuccess()
@@ -629,6 +637,7 @@ export default Plugin.define({
                 controller.close()
                 return
               }
+              if (result.value.byteLength > 0) auxDelivered = true
               controller.enqueue(result.value)
             } catch (error) {
               finishAux("response-error")
@@ -658,12 +667,19 @@ export default Plugin.define({
 
       const reader = body.getReader()
       let finished = false
+      // Whether the provider body produced output. A body cancelled before any
+      // chunk is an aborted request, not a served one; a body cancelled after a
+      // chunk is a served response, because the runtime cancels a completed
+      // provider stream instead of reading it to `done`.
+      let delivered = false
       const finish = (reason: string) => {
         if (finished) return
         finished = true
         // Only a served request counts as recovery evidence; a 429 or 5xx
-        // response that ends its body is still a failure.
-        if (reason === "response-end" && response.status >= 200 && response.status < 300) {
+        // response that ends its body is still a failure. A 2xx body the client
+        // cancels after delivering a chunk is a served response too.
+        const served = response.status >= 200 && response.status < 300
+        if (served && (reason === "response-end" || (reason === "response-cancel" && delivered))) {
           recordSuccess(limit)
           limit?.scheduler.recordSuccess()
         }
@@ -679,6 +695,7 @@ export default Plugin.define({
               controller.close()
               return
             }
+            if (result.value.byteLength > 0) delivered = true
             controller.enqueue(result.value)
           } catch (error) {
             finish("response-error")

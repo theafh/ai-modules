@@ -25,9 +25,12 @@ request.
   fails and is retried, when an auxiliary request's admission lease expires,
   when the session goes idle, or when the session is deleted or interrupted.
 - A retry releases the newest attempt recorded for that session and provider. A
-  primary entry survives an auxiliary attempt's record, so an auxiliary retry
-  releases nothing and a shadowed primary is released by the session going idle,
-  not by that auxiliary retry.
+  completed `2xx` auxiliary body prunes its own record, so the retry that follows
+  it releases the primary record instead. The shadowing case applies only to an
+  auxiliary request that keeps its record — while it is in flight, on
+  `response-error`, on a cancel before any chunk, and on a non-`2xx` body
+  completion — so that auxiliary retry releases nothing and a shadowed primary
+  is released by the session going idle, not by that auxiliary retry.
 - When no slot is free, the request waits in a queue. The scheduler considers
   waiting auxiliary requests before waiting primary requests, and each tier
   keeps its own fit order, so a smaller request can start ahead of an older one
@@ -51,8 +54,12 @@ request.
   the queue. In `wait` mode requests stay queued and are admitted when the
   cooldown ends. After the cooldown one slot-holding request becomes the probe
   and every other request waits behind it: a success at or after the cooldown
-  closes the circuit, and a stall from the probe reopens it. A half-open circuit
-  with no probe in flight admits an auxiliary request; an open circuit rejects
+  closes the circuit, and a stall from the probe reopens it. A `2xx` body counts
+  as a success whether it is read to the end or cancelled by the client after it
+  delivered data, because the runtime cancels a completed provider stream
+  instead of reading it to the end; a body cancelled before any chunk is not a
+  success. A half-open circuit with no probe in flight admits an auxiliary
+  request; an open circuit rejects
   or queues one like any other request, and an auxiliary `5xx` reopens the
   circuit. A `429` never counts as a stall, because the provider answered.
 - The in-flight context cap shrinks only when the breaker opens, then grows back

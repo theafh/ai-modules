@@ -2,9 +2,11 @@
 description: "Close the request-concurrency-queue breaker on a 2xx body cancelled after data, and prune an auxiliary attempt record on either completion, so a half-open circuit recovers and retries stay correct."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T09:22:20Z
-updated: 2026-12-06T11:57:45Z
-status: ready
+updated: 2026-12-06T14:54:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # A cancelled 2xx body must close the breaker, and an auxiliary record must prune on either completion
@@ -27,7 +29,7 @@ OpenCode 2.4.4 consumes the provider stream through `Stream.fromReadableStream` 
 
 A live run against the deployed plugin confirmed the mechanism: the status RPC reported `breaker: half-open`, `breakerRetryAfterMs: 0`, `stalls: 8`, one active probe and one waiter labelled `breaker`; an instrumented release log recorded 65 `response-cancel` reasons and zero `response-end`, with 31 of them carrying status 200. Restarting the harness reset the in-memory breaker to `closed`, which is why the symptom disappears on restart rather than being fixed.
 
-The archived [half-open probe fix](archive/rcq_breaker-probe-and-recovery.md) made the probe slot-holding and the cooldown authoritative; it did not change what counts as recovery evidence, so it does not cover this defect.
+The archived [half-open probe fix](rcq_breaker-probe-and-recovery.md) made the probe slot-holding and the cooldown authoritative; it did not change what counts as recovery evidence, so it does not cover this defect.
 
 ## Approach
 
