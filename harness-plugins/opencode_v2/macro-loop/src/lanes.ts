@@ -268,7 +268,15 @@ export function removeLaneWorktree(input: {
   const branch = laneBranch(input.runId, input.key)
   const removal = gitResult(input.repo, ["worktree", "remove", "--force", path])
   const branchDeletion = gitResult(input.repo, ["branch", "-D", branch])
-  const remoteDeletion = gitResult(input.repo, ["push", "origin", "--delete", branch])
+  // A lane branch stays local until the folded run branch is pushed, so a
+  // remote delete would fail on every completed lane. Probe the remote first
+  // and treat an absent branch as already gone instead of logging a false
+  // failure; an unreachable remote still falls through to the push attempt.
+  const remoteRefs = gitResult(input.repo, ["ls-remote", "--heads", "origin", branch])
+  const remoteDeletion =
+    remoteRefs.ok && remoteRefs.stdout.trim().length === 0
+      ? { ok: true, stdout: "", stderr: "" }
+      : gitResult(input.repo, ["push", "origin", "--delete", branch])
   return {
     removed: removal.ok,
     branchDeleted: branchDeletion.ok,
