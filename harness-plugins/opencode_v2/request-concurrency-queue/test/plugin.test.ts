@@ -1162,17 +1162,52 @@ describe("request-concurrency-queue plugin", () => {
     await cleanup()
   })
 
-  test("cancelling the response body releases the slot", async () => {
-    const { hooks, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+  test("cancelling the response body after a chunk closes the circuit", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, breaker: { threshold: 1, cooldownMs: 50, mode: "wait" } },
+    })
+
+    // A stalled retry opens the circuit; the cooldown then elapses.
+    await requestHook(hooks, "seed", request("https://example.test/seed"))
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "seed",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("open")
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
+
+    // The next request becomes the probe; a request behind it queues.
     const a = request("https://example.test/a")
-    const b = request("https://example.test/b")
-
     await requestHook(hooks, "a", a)
-    const bPromise = requestHook(hooks, "b", b)
+    const b = request("https://example.test/b")
+    let bAcquired = false
+    const bPromise = requestHook(hooks, "b", b).then(() => {
+      bAcquired = true
+    })
+    await tick()
+    expect(bAcquired).toBe(false)
 
+    // One chunk arrives and the runtime cancels the body: the served response
+    // is recovery evidence, so the circuit closes and admits the queued request.
     const aResponse = await responseHook(hooks, "a", a, "body")
-    await aResponse.body?.cancel()
+    const reader = aResponse.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+    await reader.cancel()
+
     await bPromise
+    expect(bAcquired).toBe(true)
+    const provider = (await statusSnapshot(rpc)).providers[0]
+    expect(provider.breaker).toBe("closed")
+    expect(provider.stalls).toBe(0)
 
     await cleanup()
   })
@@ -2051,6 +2086,70 @@ describe("provider circuit breaker", () => {
     await cleanup()
   })
 
+  test("a 2xx body cancelled before any chunk keeps the circuit half-open and a new probe runs", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, breaker: { threshold: 1, cooldownMs: 50, mode: "wait" } },
+    })
+
+    // A stalled retry opens the circuit; the cooldown then elapses.
+    await requestHook(hooks, "seed", request("https://example.test/seed"))
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "seed",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("open")
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
+
+    // The next request takes the probe; a request behind it queues.
+    const a = request("https://example.test/a")
+    await requestHook(hooks, "a", a)
+    let bAcquired = false
+    const bPromise = requestHook(hooks, "b", request("https://example.test/b")).then(() => {
+      bAcquired = true
+    })
+    await tick()
+    expect(bAcquired).toBe(false)
+
+    // A 2xx body that never delivers a chunk, cancelled before any output, is
+    // not recovery evidence.
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: a,
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          pull() {
+            return new Promise<void>(() => {})
+          },
+        }),
+        { status: 200 },
+      ),
+    }
+    await responseHook(event)
+    await event.response.body?.cancel("cancelled")
+
+    // The circuit keeps its half-open state and stall count, and the queued
+    // request is admitted as the new probe.
+    await bPromise
+    expect(bAcquired).toBe(true)
+    const provider = (await statusSnapshot(rpc)).providers[0]
+    expect(provider.breaker).toBe("half-open")
+    expect(provider.stalls).toBe(1)
+
+    await cleanup()
+  })
+
   test("a queued request is rejected at the queue deadline", async () => {
     const { hooks, rpc, cleanup } = await setup({
       maxConcurrency: 1,
@@ -2904,6 +3003,142 @@ describe("auxiliary retry and probe attribution", () => {
     // requests rather than serialising another probe.
     await requestHook(hooks, "c", request("https://example.test/second-primary"))
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+    await cleanup()
+  })
+
+  test("an auxiliary 2xx body cancelled after a chunk prunes its record so a retry releases the primary", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    // The auxiliary 2xx body delivers a chunk and is then cancelled: the
+    // attempt counts as completed and its record is pruned.
+    const titleResponse = await responseHook(hooks, "a", title, "ok", "acme", "title")
+    const reader = titleResponse.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+    await reader.cancel()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // With the auxiliary record gone, the retry consumes the primary's and
+    // releases the primary slot.
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+
+    await cleanup()
+  })
+
+  test("an auxiliary 2xx body cancelled before any chunk keeps its record so a retry leaves the primary held", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    // A 2xx auxiliary body that never delivers a chunk, cancelled before any
+    // output, frees its slot but keeps its record.
+    const hook = hooks.get("http.response")
+    if (!hook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          pull() {
+            return new Promise<void>(() => {})
+          },
+        }),
+        { status: 200 },
+      ),
+    }
+    await hook(event)
+    await event.response.body?.cancel("cancelled")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // The retry consumes the auxiliary's own record and releases no slot, so
+    // the streaming primary still holds its own.
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const primaryResponse = await responseHook(hooks, "a", primary, "ok")
+    await primaryResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+
+    await cleanup()
+  })
+
+  test("an auxiliary probe whose 2xx body is cancelled after a chunk closes the circuit", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, breaker: { threshold: 1, cooldownMs: 50, mode: "wait" } },
+    })
+
+    // Open the circuit, then let the cooldown end.
+    await requestHook(hooks, "seed", request("https://example.test/seed"))
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "seed",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
+
+    // The auxiliary request takes the probe and a primary queues behind it.
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "aux", title, "acme", "title")
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    // One chunk arrives and the runtime cancels the body: the probe's 2xx is
+    // recovery evidence, so the circuit closes and admits the queued primary.
+    const titleResponse = await responseHook(hooks, "aux", title, "ok", "acme", "title")
+    const reader = titleResponse.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+    await reader.cancel()
+    await primary
+    expect(primaryAcquired).toBe(true)
+    const provider = (await statusSnapshot(rpc)).providers[0]
+    expect(provider.breaker).toBe("closed")
+    expect(provider.stalls).toBe(0)
+
+    // The admitted primary is an ordinary request: a second primary runs
+    // alongside it instead of queueing behind a probe.
+    await requestHook(hooks, "c", request("https://example.test/second-primary"))
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
     await cleanup()
   })
 
