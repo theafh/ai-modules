@@ -966,7 +966,7 @@ end
     expect(state.run.stopReason).toBe("on_error")
   })
 
-  test("a higher-index stop failure lets a lower pending step dispatch instead of deadlocking", async () => {
+  test("a higher-index stop applies without waiting for an independent lower lane", async () => {
     const repo = tempRepo({ "a-1.md": task("a1"), "b-1.md": task("b1") })
     const { runDir, deps, child } = await boot(
       `macro overlap
@@ -987,25 +987,15 @@ end
     expect(dispatchOf(child, "s2@t1")).toBeDefined()
     expect(dispatchOf(child, "s5@t1")).toBeDefined()
 
+    // The two blocks are independent parallel families, so the higher block's
+    // stop settles now rather than waiting for the lower lane to drain, which
+    // is what turned one lane's failure into a multi-hour stall.
     settle(runDir, child, "s5@t1", "boom", "failed")
     await tick(runDir, deps)
-    let state = readState(runDir) as RunState
-    expect(state.run.status).toBe("running")
-    expect(state.steps["s5@t1"].settledActionApplied).toBe(false)
-
-    // The lower lane's first step returns, leaving its commit pending. The stop
-    // is gated by that commit, so the commit must dispatch; otherwise the stop
-    // waits for a step the stop itself blocks.
-    settle(runDir, child, "s2@t1")
-    await tick(runDir, deps)
-    state = readState(runDir) as RunState
-    expect(state.steps["s3@t1"].status).toBe("dispatched")
-
-    settle(runDir, child, "s3@t1")
-    await tick(runDir, deps)
-    state = readState(runDir) as RunState
+    const state = readState(runDir) as RunState
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_error")
+    expect(state.steps["s2@t1"].status).toBe("abandoned")
   })
 
   test("a skipped implement abandons its task without stopping on the review repeat", async () => {
@@ -1510,6 +1500,38 @@ end
     expect(state.run.status).toBe("stopped")
     expect(state.steps["s2@t3"].status).toBe("abandoned")
     expect(child.interrupted).toContain(dispatchOf(child, "s2@t3")?.sessionID as string)
+  })
+
+  test("a stop in one family applies while a sibling family still runs", async () => {
+    const repo = tempRepo(tree(["a"]))
+    mkdirSync(join(repo, "specs"), { recursive: true })
+    writeFileSync(join(repo, "specs", "scope.md"), "# s\n")
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach files(glob=specs/*.md) as scope parallel 3
+  foreach tasks(status=open) as task
+    step review $task
+  end
+  foreach tasks(status=open) as task
+    step implement $task on_error stop
+  end
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    expect(ids).toHaveLength(2)
+
+    // The second family's item fails while the first family's item is still
+    // running. The two families are independent, so the stop applies now
+    // instead of waiting for the other lane to drain.
+    settle(runDir, child, ids[1], "boom", "failed")
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps[ids[0]].status).toBe("abandoned")
   })
 
   test("a recover_fresh beside an eligible sibling lets the sibling dispatch", async () => {
