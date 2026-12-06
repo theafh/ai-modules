@@ -183,9 +183,11 @@ stored instance as width 1.
 The pool keeps the run deterministic and resumable: every instance has a record
 at start, the position is derived from the lowest non-terminal record rather than
 stored, a repeat's exit marks its not-run remainder `skipped`, and a `do` loop
-still splices one iteration at a time. A stop abandons and interrupts every
-dispatched child, and a pause lets in-flight returns land without dispatching
-new work.
+still splices one iteration at a time. A repeat round's successor dispatches only
+once that round is decided, so a round that already met its `until` never runs an
+extra round behind another lane's pending work. A stop abandons and interrupts
+every dispatched child, and a pause lets in-flight returns land without
+dispatching new work.
 
 ### Picked loops
 
