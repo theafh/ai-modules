@@ -12,5 +12,5 @@
     "jsxImportSource": "solid-js",
     "types": ["bun"]
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["index.ts", "src", "test", "vite.config.ts"]
 }
