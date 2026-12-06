@@ -1,7 +1,7 @@
 ---
 name: git_refresh
 description: "Refresh a local git repo back to a clean current default branch: fetch/prune, detect the remote HEAD, fast-forward main/master by --ff-only, delete merged local branches, inventory linked worktrees, prune dead worktree records, and offer gated cleanup for upstream-gone, squash-merged, stale, force-delete branch pruning, and safe worktree removal. Use when the user asks to clean up branches, refresh main, refresh master, delete merged branches, get back to a clean main, prune stale local branches, tidy local branches after merged PRs, clean up stale worktrees, or prune worktrees. Invoke only on that explicit request in the current turn; noticing stale or merged branches or worktrees during other work leaves the cleanup to the user."
-version: 1.1.0
+version: 1.1.1
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -11,7 +11,7 @@ license: MIT
   <objective>Refresh the current repository to its remote default branch and remove only branch refs and linked worktrees whose deletion is provably safe by default.</objective>
   <command_intent>fetch and prune, inventory linked worktrees, prune dead worktree records, switch to the detected default branch, fast-forward only, delete cleanly merged local branches, and report gated branch and worktree cleanup candidates</command_intent>
   <path_resolution>
-    Bundled scripts live in `scripts/` next to this `SKILL.md`. Resolve the helper path by combining the directory of this `SKILL.md` with `scripts/refresh_repo.sh` and invoke the absolute path. If the first invocation reports a missing file, re-resolve the absolute path once before treating the script as failed. Open `references/manual_fallback.md` only after an unexpected script failure that survives that retry. A deliberate non-zero refusal — a missing, partial, or extra `--confirm-prune-worktrees` set, a gated `--prune-worktrees` run started outside the main worktree, or the gated run's own `prepare_default_branch` gate abort — is reported to the user with the candidate set beside the confirmations received, and opens no manual fallback.
+    Bundled scripts live in `scripts/` next to this `SKILL.md`. Resolve the helper path by combining the directory of this `SKILL.md` with `scripts/refresh_repo.sh` and invoke the absolute path. If the first invocation reports a missing file, re-resolve the absolute path once before treating the script as failed. Open `references/manual_fallback.md` only after an unexpected script failure that survives that retry. A deliberate non-zero refusal opens no manual fallback: a missing, partial, or extra `--confirm-prune-worktrees` set is reported to the user with the candidate set beside the confirmations received, while a gated `--prune-worktrees` run started outside the main worktree and the gated run's own `prepare_default_branch` gate abort each report their own reason with no candidate set.
   </path_resolution>
   <primary_workflow>
     <default_run>Invoke `scripts/refresh_repo.sh` with no arguments. The helper performs the safe default run without per-action prompts: `git fetch --prune`, remote-HEAD default branch detection, a worktree inventory with one line per linked worktree (path, branch, and state), `git worktree prune` for administrative records whose directory is gone, clean-worktree switch to the default branch, fast-forward-only update, and `git branch -d` cleanup for branches already merged into the default branch. When a merged branch cannot be deleted because a linked worktree pins it, the helper names that worktree and its state. When a clean merged worktree is a removal candidate, the helper prints a gated worktree-cleanup offer naming each candidate path and the exact `--prune-worktrees --confirm-prune-worktrees <path>` invocation, and states that the gated action runs only from the repository root.</default_run>
@@ -41,7 +41,7 @@ license: MIT
     </prune_worktrees>
   </gated_extensions>
   <fallback_on_script_failure>
-    <reference>Open `references/manual_fallback.md` after `scripts/refresh_repo.sh` exits non-zero from an unexpected script failure and one re-resolved retry also fails. A deliberate non-zero refusal — a missing, partial, or extra `--confirm-prune-worktrees` set, a gated run started outside the main worktree, or the gated run's own `prepare_default_branch` gate abort — is reported to the user and opens no manual fallback.</reference>
+    <reference>Open `references/manual_fallback.md` after `scripts/refresh_repo.sh` exits non-zero from an unexpected script failure and one re-resolved retry also fails. A deliberate non-zero refusal opens no manual fallback: a missing, partial, or extra `--confirm-prune-worktrees` set is reported to the user with the candidate set beside the confirmations received, while a gated run started outside the main worktree and the gated run's own `prepare_default_branch` gate abort each report their own reason with no candidate set.</reference>
     <return>Recover only the failed action manually, then return to the primary workflow for any remaining reporting or gated follow-up.</return>
   </fallback_on_script_failure>
   <output_contract>

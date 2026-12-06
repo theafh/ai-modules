@@ -166,8 +166,18 @@ main() {
         fi
     fi
 
+    # The stem names exactly one directory under `.git_auto_review/`, and
+    # clear_stem removes every file it finds in that directory. A value that is
+    # not a single path segment would escape the relay directory (a `/`, a `.`
+    # or `..` element) or read as an option to a later command (a leading `-`),
+    # so it is refused here, before clear_stem runs, as an environment error.
     local stem
     if [[ -n "$STEM" ]]; then
+        case "$STEM" in
+            -*|.|..|*/*)
+                die_env "stem must be a single path segment, not a path, a relative element, or an option: $STEM"
+                ;;
+        esac
         stem="$STEM"
     elif [[ -n "$TASK" ]]; then
         stem="${TASK##*/}"
