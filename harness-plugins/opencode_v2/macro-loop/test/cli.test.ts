@@ -250,8 +250,8 @@ step implement tasks/alpha.md
     const { runDir } = await makeRun(repo, asker)
     const runId = runDir.split("/").pop() as string
     const { deps } = await makeRun(repo, TWO)
-    // The second run's `startRun` writes the shared spec path, so restore this
-    // run's own spec before ticking it; a running macro reloads its spec file.
+    // The second `makeRun`'s `writeSpec` writes the shared spec path, so restore
+    // this run's own spec before ticking it; a running macro reloads its spec file.
     writeSpec(repo, asker)
     await tick(runDir, deps)
     const result = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
@@ -267,8 +267,8 @@ step implement tasks/alpha.md
     const { runDir } = await makeRun(repo, asker)
     const runId = runDir.split("/").pop() as string
     const { deps } = await makeRun(repo, TWO)
-    // The second run's `startRun` writes the shared spec path, so restore this
-    // run's own spec before ticking it; a running macro reloads its spec file.
+    // The second `makeRun`'s `writeSpec` writes the shared spec path, so restore
+    // this run's own spec before ticking it; a running macro reloads its spec file.
     writeSpec(repo, asker)
     await tick(runDir, deps)
     const result = cli(["answer", runId, "s1", "alpha", "--repo", repo], repo)
