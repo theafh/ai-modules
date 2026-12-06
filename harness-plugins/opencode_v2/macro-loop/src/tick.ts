@@ -1144,6 +1144,19 @@ function markLaneSkipped(state: RunState, instance: StepInstance, exemptFinish =
     const record = state.steps[other.id]
     if (record && record.status === "pending") record.status = "skipped"
   }
+  // A repeat after the skipped step belongs to the abandoned work item too, so
+  // its rounds are decided rather than evaluated: an unmet round would otherwise
+  // apply its own `on_unmet` policy (a `stop`) to a task already left behind.
+  const decided = new Set(state.decidedRounds ?? [])
+  for (const ref of collectRoundRefs(state)) {
+    if (ref.start <= from) continue
+    const startLane = state.instances[ref.start]?.lane ?? ""
+    if (startLane !== lane && !startLane.startsWith(`${lane}/`)) continue
+    for (let round = ref.round; round <= ref.repeat.maxRounds; round++) {
+      decided.add(`${ref.repeat.key}#${round}`)
+    }
+  }
+  state.decidedRounds = [...decided]
 }
 
 /** Record a repeat round as decided, so a later tick never re-decides it. */

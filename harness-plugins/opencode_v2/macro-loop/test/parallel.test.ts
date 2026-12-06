@@ -1008,6 +1008,47 @@ end
     expect(state.run.stopReason).toBe("on_error")
   })
 
+  test("a skipped implement abandons its task without stopping on the review repeat", async () => {
+    const ready = (name: string) => `---\nstatus: ready\ndescription: ${name}\n---\n\n# ${name}\n`
+    const repo = tempRepo({ "a.md": ready("a"), "b.md": ready("b") })
+    const { runDir, deps, child } = await boot(
+      `macro tasks
+foreach tasks(status=ready) as task
+  step select on_error skip bound=30m
+  repeat max_rounds=3 on_unmet abandon
+    step implement on_error skip bound=3h
+    step audit on_error skip bound=3h
+  until audit_stamped
+  step finish on_error skip bound=30m
+  step commit on_error stop bound=30m
+  repeat max_rounds=5 on_unmet stop
+    step review on_error retry(1) bound=4h
+    step commit on_error stop bound=30m
+  until review_clean
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const abandonedTask =
+        context.stepId.includes("@t1") &&
+        (context.stepId.startsWith("s4") || context.stepId.startsWith("s5"))
+      if (abandonedTask) return { status: "failed", summary: "boom" }
+      if (context.stepId.startsWith("s5")) return { status: "ok", summary: "audited clean" }
+      if (context.stepId.startsWith("s9")) return { status: "ok", summary: "clean" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    // Task 1 failed its implement/audit repeat and was abandoned. Its review
+    // repeat must be skipped, not evaluated as an unmet round that stops the run.
+    expect(state.steps["s4@t1.r1"].status).toBe("skipped")
+    expect(state.steps["s9@t1.r1"]?.status).toBe("skipped")
+    // Task 2 completed through review and commit.
+    expect(state.steps["s4@t2.r1"].status).toBe("done")
+    expect(state.steps["s9@t2.r1"].status).toBe("done")
+  })
+
   test("a resume re-dispatches the failed record and preserves iterations and origin", async () => {
     const repo = tempRepo(tree(["a", "b"]))
     const { runDir, deps, child, clock } = await boot(
