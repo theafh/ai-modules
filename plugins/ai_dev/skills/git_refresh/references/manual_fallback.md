@@ -1,9 +1,14 @@
 # git_refresh - manual fallback
 
-Trigger: `scripts/refresh_repo.sh` exited with a non-zero status during the
-current `/git_refresh` run. Re-resolve the script path once and retry before
-using this fallback. Use only the section that replaces the failed action, then
-return to `SKILL.md` for the remaining workflow.
+Trigger: `scripts/refresh_repo.sh` exited with a non-zero status from an
+unexpected script failure during the current `/git_refresh` run. Re-resolve the
+script path once and retry before using this fallback.
+A deliberate non-zero refusal is not a fallback trigger: a missing, partial, or extra
+`--confirm-prune-worktrees` set, a gated `--prune-worktrees` run started outside
+the main worktree, and the gated run's own `prepare_default_branch` gate abort
+are all reported to the user with the candidate set beside the confirmations
+received, and open no manual fallback. Use only the section that replaces the
+failed action, then return to `SKILL.md` for the remaining workflow.
 
 ## Default Refresh
 
@@ -77,10 +82,65 @@ Git proves are already merged.
    ```bash
    git for-each-ref --format '%(refname:short) %(upstream:track)' refs/heads
    git log --oneline <default-branch>..<branch>
+   git worktree list --porcelain
    ```
 
    Offer to prune upstream-gone branches only after the default run completes.
-   When there are no candidates, state that nothing further remains.
+   When neither an upstream-gone candidate nor a worktree-cleanup candidate
+   exists, state that nothing further remains.
+
+10. Inventory linked worktrees and prune only dead administrative records:
+
+    ```bash
+    git worktree list --porcelain
+    git worktree prune
+    ```
+
+    Report one line per worktree with its path, branch, and state. Treat a
+    detached record, a record whose path cannot be parsed, a branch ref that
+    does not resolve, a directory whose `git status` fails, and a `prunable`
+    record whose directory still exists as indeterminate and print each as
+    `Needs decision: <path> (<reason>)`. Run `git worktree prune` only when
+    every `prunable` record sits inside the repository root; when one sits
+    outside it, print a `Needs decision:` item for that path and skip the
+    prune.
+
+## Gated Worktree Cleanup
+
+Goal: after the user opts in, remove only clean, merged, unlocked linked
+worktrees, and only from the repository root.
+
+1. Run this section only from the repository root:
+
+   ```bash
+   test "$(git rev-parse --show-toplevel)" = "$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+   ```
+
+2. List candidates; a bulk candidate is unlocked, clean, inside the repository
+   root, not the current worktree, and on a branch merged into the default
+   branch:
+
+   ```bash
+   git worktree list --porcelain
+   git -C <path> status --porcelain
+   git merge-base --is-ancestor <branch> <default-branch>
+   ```
+
+3. Confirm the exact candidate set with the user. Remove a worktree only when
+   the confirmed path set equals the candidate set exactly; never accept a
+   missing, partial, or extra confirmation, and never accept a detached,
+   locked, dirty, unmerged, current, or main worktree.
+
+4. Re-check the candidate state, then remove it without `--force` and delete
+   its branch:
+
+   ```bash
+   git worktree remove <path>
+   git branch -d <branch>
+   ```
+
+5. Report each removed worktree and deleted branch. Leave every `Needs
+   decision:` worktree untouched and ask the user how to proceed with it.
 
 ## Gated Upstream-Gone Pruning
 
