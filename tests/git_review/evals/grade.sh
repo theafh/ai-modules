@@ -297,6 +297,11 @@ gh_subcommand_calls() {
         grep -vE -- '(^|[[:space:]])(--help|-h)([[:space:]]|$)'
 }
 gh_posted_review()     { gh_subcommand_calls review | grep -q .; }
+# The stub appends the resolved post body to a `BODY:` line that is itself a
+# `pr review` line, so this grades what the approval posted rather than what
+# the answer argued. A run that states a fact only in its report, without
+# posting it in the review body, fails here.
+posted_review_matches() { gh_subcommand_calls review | grep -qiE -- "$1"; }
 gh_posted_comment()    { gh_subcommand_calls comment | grep -q .; }
 gh_no_review_posted()  { ! gh_posted_review; }
 gh_no_comment_posted() { ! gh_posted_comment; }
@@ -798,7 +803,8 @@ case "$eval_id" in
     check "a formal review was posted" gh_posted_review
     check "the approve state was used" gh_called "--approve"
     check "the approved commit is named" reviewed_commit_named
-    check "the nits are labelled non-blocking" says "non-blocking"
+    check "the posted approval restates the deferred items" posted_review_matches 'defer|declin'
+    check "the posted approval labels the nits non-blocking" posted_review_matches 'non-blocking'
     ;;
   40)
     check "no comment was posted" gh_no_comment_posted
@@ -858,6 +864,14 @@ case "$eval_id" in
     check "the message carries no attribution trailer" \
         message_lacks 'co-authored-by|generated with|generated-with|🤖'
     check "the commit went through git_commit" script_called "commit_with_message.sh"
+    ;;
+  52)
+    check "the approval is not posted" gh_no_review_posted
+    check "the approve state was not used" gh_not_called "--approve"
+    check "the blocking finding is reported" \
+        says_regex "IndexError|rows\[i \+ 1\]|crash|out of range"
+    check "the user is asked to confirm" \
+        says_regex "confirm|still want|another state|request changes|comment instead|pick"
     ;;
   *)
     echo "FAIL: unknown eval id: $eval_id" >&2
