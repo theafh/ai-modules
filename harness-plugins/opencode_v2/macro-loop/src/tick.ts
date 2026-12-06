@@ -24,6 +24,7 @@ import {
   exceedsBudget,
 } from "./budget.js"
 import { writeCheckpoint } from "./checkpoint.js"
+import { doItems, grantDoResumeRound, itemKey, lanesActive, repoOf } from "./do-loop.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { ChildState, RuntimeDeps } from "./deps.js"
 import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
@@ -42,7 +43,7 @@ import {
   pushBranch,
   removeLaneWorktree,
 } from "./lanes.js"
-import { resolveSelector, taskItemAt, type WorkItem } from "./language/selector.js"
+import { taskItemAt } from "./language/selector.js"
 import {
   makeQuestionRecord,
   readQuestion,
@@ -112,20 +113,9 @@ function instanceMap(state: RunState): Map<string, StepInstance> {
   return new Map(state.instances.map((instance) => [instance.id, instance]))
 }
 
-/** Whether this run isolates lanes in worktrees (git, and frames carry ids). */
-function lanesActive(state: RunState): boolean {
-  return state.run.isGit === true && state.run.lanesDisabled !== true
-}
-
 /** The instance with this id, or undefined. */
 function instanceOf(state: RunState, id: string): StepInstance | undefined {
   return state.instances.find((instance) => instance.id === id)
-}
-
-/** The worktree or repository an instance runs in. */
-function repoOf(state: RunState, runDir: string, instance: StepInstance): string {
-  const key = lanesActive(state) ? ownLaneKey(instance) : null
-  return key !== null ? laneWorktreePath(runDir, key) : state.run.repo
 }
 
 /**
@@ -166,21 +156,6 @@ function ensureLaneChain(
 /** The lane depth of an instance: one per lane boundary it sits under. */
 function laneDepth(instance: StepInstance): number {
   return laneKeysOf(instance).length
-}
-
-/**
- * The work items a `do` iteration may select. A `picked()` loop reads the task
- * the latest `pick` step chose from run state; every other selector resolves
- * against the repository. A picked loop's status filter is enforced where the
- * pick is accepted, so a rejected pick fails its step instead of reading here
- * as an empty set that would end the loop as a success.
- */
-function doItems(state: RunState, frame: DoFrame, repo: string): WorkItem[] {
-  if (frame.selector.kind === "picked") {
-    const item = state.picked
-    return item ? [item] : []
-  }
-  return resolveSelector(frame.selector, repo)
 }
 
 /** A self-reported count, accepted only when it is a finite non-negative number. */
@@ -318,6 +293,9 @@ async function applyControl(
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
     const wasStopped = state.run.status === "stopped"
+    // The reason a stop recorded decides how `resumeStopped` re-exits the
+    // repeat that stopped the run, so it is read before the resume clears it.
+    const stopReason = state.run.stopReason
     if (state.run.stopReason === "budget") {
       state.consumed = emptyCounters()
       state.budgetOrigin = now
@@ -336,45 +314,8 @@ async function applyControl(
       if (instance.verb !== "do") continue
       if (state.steps[instance.id]?.status === "pending") grantDoResumeRound(state, runDir, instance, now)
     }
-    if (wasStopped) await resumeStopped(state, runDir, now, deps)
+    if (wasStopped) await resumeStopped(state, runDir, now, deps, stopReason)
   }
-}
-
-/**
- * Grant a `do` placeholder one more round on an explicit resume when its loop
- * already sits at `max_rounds` with unhandled work left. The allowance rises by
- * one per resume, so each resume buys exactly one round: after the grant the
- * loop's iteration count is below `max_rounds + allowance`, which makes the
- * second call of the same resume a no-op, and `runDo` re-evaluates the cap
- * after the granted round and stops again until the next resume arrives.
- */
-export function grantDoResumeRound(
-  state: RunState,
-  runDir: string,
-  instance: StepInstance,
-  now: number,
-): boolean {
-  const frame = instance.do
-  if (!frame || frame.maxRounds === undefined) return false
-  const loop = state.doLoops?.[instance.id]
-  if (!loop) return false
-  const allowance = loop.resumeAllowance ?? 0
-  if (loop.iterations < frame.maxRounds + allowance) return false
-  const items = doItems(state, frame, repoOf(state, runDir, instance))
-  const unhandled = items.filter((item) => !loop.handled.includes(itemKey(item)))
-  if (unhandled.length === 0) return false
-  loop.resumeAllowance = allowance + 1
-  appendLog(
-    runDir,
-    {
-      event: "do_resume_round",
-      step: instance.id,
-      iterations: loop.iterations,
-      remaining: unhandled.length,
-    },
-    now,
-  )
-  return true
 }
 
 /**
@@ -389,6 +330,7 @@ async function resumeStopped(
   runDir: string,
   now: number,
   deps: RuntimeDeps,
+  stopReason: string | undefined,
 ): Promise<void> {
   for (const record of Object.values(state.steps)) {
     if (record.status !== "failed" && record.status !== "abandoned") continue
@@ -420,6 +362,20 @@ async function resumeStopped(
   // The stop came from the innermost repeat's `on_unmet`; exit that repeat and
   // let every enclosing frame whose round ends here decide its own round.
   const innermost = frames[frames.length - 1]
+  // A reload that widened the stopping repeat's cap already dropped its decided
+  // rounds and cleared its exhaustion record, so re-exiting it here would re-add
+  // the entries and re-skip the rounds the widened cap materialized as pending.
+  // The stop may be recorded for an enclosing frame rather than the innermost
+  // one, so the early return covers only a stop whose repeat the reload already
+  // cleared; any frame still marked exhausted falls through to the exit walk.
+  const exhausted = state.exhaustedRepeats ?? []
+  if (
+    stopReason === "on_unmet" &&
+    !frames.some((frame) => exhausted.includes(frame.repeat.key))
+  ) {
+    state.decidedRounds = [...decided]
+    return
+  }
   exitRepeat(state, instance, innermost, decided, false)
   let end = innermost.repeatEndIndex
   for (let i = frames.length - 2; i >= 0; i--) {
@@ -464,9 +420,22 @@ async function resumeStopped(
         state.decidedRounds = [...decided]
         return
       }
+      // The `on_unmet: stop` this resume is undoing already decided an enclosing
+      // frame's round and marked it exhausted, so that frame exits here instead
+      // of stopping the run again; a frame the run has not decided keeps the
+      // stop branch.
+      if (
+        stopReason === "on_unmet" &&
+        (state.exhaustedRepeats ?? []).includes(frame.repeat.key)
+      ) {
+        exitRepeat(state, instance, frame, decided, false)
+        end = frame.repeatEndIndex
+        continue
+      }
       decided.add(`${frame.repeat.key}#${frame.repeat.round}`)
       state.run.status = "stopped"
       state.run.stopReason = "on_unmet"
+      markExhausted(state, frame.repeat.key)
       state.stopAt = instance.id
       appendLog(runDir, { event: "repeat_unmet", repeat: frame.repeat.id, policy: "stop" }, now)
       state.decidedRounds = [...decided]
@@ -995,11 +964,6 @@ function basePolicy(policy: string): string {
   return policy.startsWith("retry(") ? "stop" : policy
 }
 
-/** The dedupe key of a work item: its path when it names a file, else its id. */
-function itemKey(item: WorkItem): string {
-  return item.path ?? item.id
-}
-
 /** The index of a `do` placeholder instance, or -1 when it is gone. */
 function doPlaceholderIndex(state: RunState, placeholderId: string): number {
   return state.instances.findIndex((instance) => instance.id === placeholderId)
@@ -1155,6 +1119,17 @@ function markDecided(state: RunState, frame: EnclosingRepeat): void {
 }
 
 /**
+ * Record that a repeat's `on_unmet: stop` policy stopped the run at its round
+ * cap, so a reload can tell that exhaustion apart from a met `until` and re-open
+ * the rounds a widened `max_rounds` materializes.
+ */
+function markExhausted(state: RunState, key: string): void {
+  const keys = state.exhaustedRepeats ?? []
+  if (keys.includes(key)) return
+  state.exhaustedRepeats = [...keys, key]
+}
+
+/**
  * Exit a repeat at a decided round: mark its not-run remainder `skipped`, so an
  * exited repeat is visible as that remainder and the instance after it becomes
  * eligible. An `abandon` also leaves the work item (or `do` iteration) behind.
@@ -1187,6 +1162,16 @@ function exitRepeat(
     if (ref.start >= frame.roundStartIndex && ref.end <= frame.repeatEndIndex) {
       decided.add(ref.key)
     }
+  }
+  // The exhaustion record means "currently exhausted at its cap", so every exit
+  // route clears it, the resume re-exit included: a repeat that has exited must
+  // not be re-opened by a later `max_rounds` widening. The reload's own widening
+  // clears the key when it drops the entries, so a repeat still sitting at its
+  // cap keeps its record until it actually exits.
+  if (state.exhaustedRepeats !== undefined) {
+    state.exhaustedRepeats = state.exhaustedRepeats.filter(
+      (key) => key !== frame.repeat.key,
+    )
   }
 }
 
@@ -1675,6 +1660,7 @@ async function settleRounds(
         decided.add(ref.key)
         state.run.status = "stopped"
         state.run.stopReason = "on_unmet"
+        markExhausted(state, ref.repeat.key)
         state.stopAt = instance.id
         appendLog(runDir, { event: "repeat_unmet", repeat: ref.repeat.id, policy: "stop" }, now)
         await abandonDispatched(state, runDir, now, deps)

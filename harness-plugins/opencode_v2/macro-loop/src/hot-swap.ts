@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { writeJsonAtomic } from "./atomic.js"
 import { exceedsBudget } from "./budget.js"
+import { grantDoResumeRound } from "./do-loop.js"
 import { expand } from "./expander.js"
 import type { MacroAst, MacroNode, ParamValues } from "./language/ast.js"
 import { MacroParseError, parse } from "./language/parser.js"
@@ -37,7 +38,6 @@ import {
   type StepInstance,
   type StepRecord,
 } from "./state.js"
-import { grantDoResumeRound } from "./tick.js"
 
 /** One repeat's current metadata, read from the AST or the carried frames. */
 interface RepeatMeta {
@@ -453,6 +453,7 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
     const nodeId = separator < 0 ? key : key.slice(0, separator)
     return repeatNodes.get(nodeId) ?? beforeMeta.get(key)
   }
+  const exhausted = new Set(state.exhaustedRepeats ?? [])
   const decided = new Set(state.decidedRounds ?? [])
   for (const entry of [...decided]) {
     const separator = entry.lastIndexOf("#")
@@ -469,6 +470,11 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
       decided.delete(entry)
     }
   }
+  // A repeat the reload removed can no longer be exhausted, so its record goes
+  // beside the decided entries the same reload pruned.
+  for (const key of [...exhausted]) {
+    if (!afterKeys.has(key)) exhausted.delete(key)
+  }
   const widened: Array<{ key: string; from: number; to: number }> = []
   for (const key of afterKeys) {
     const meta = metaFor(key)
@@ -479,6 +485,16 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
       before.onUnmet !== meta.onUnmet ||
       before.maxRounds !== meta.maxRounds
     if (!metaChanged) continue
+    // An `on_unmet: stop` repeat that ran out its cap has no exit to keep: the
+    // rounds a widened cap materializes are fresh work, so dropping its decided
+    // entries lets them stay pending instead of extending the skip over them.
+    if (exhausted.has(key) && meta.maxRounds > before.maxRounds) {
+      for (const entry of [...decided]) {
+        if (entry.startsWith(`${key}#`)) decided.delete(entry)
+      }
+      exhausted.delete(key)
+      continue
+    }
     if (!repeatExited(decided, key, before.maxRounds)) {
       for (const entry of [...decided]) {
         if (entry.startsWith(`${key}#`)) decided.delete(entry)
@@ -514,6 +530,7 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
   state.steps = steps
   state.doLoops = doLoops
   state.decidedRounds = [...decided]
+  state.exhaustedRepeats = [...exhausted]
   // Copying the budget without resetting `consumed` or `budgetOrigin` lets an
   // operator widen a dimension mid-run; `liftBudgetPause` releases a budget pause
   // the widened budget now covers.
