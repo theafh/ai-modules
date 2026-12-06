@@ -231,6 +231,13 @@ export interface RunState {
     childAgent: string
     repo: string
     specPath: string
+    /**
+     * The source hash of the spec this run last applied. A later tick reloads the
+     * spec file when its hash differs, so an operator can edit a running macro.
+     * Absent on a run created before the field existed, where the `sourceHash`
+     * stored in `spec.json` supplies the baseline.
+     */
+    appliedSpecHash?: string
     workSet: WorkItem[]
     workSets: Record<string, WorkItem[]>
     /** The resolved value of every declared parameter, fixed at start. */
@@ -266,6 +273,13 @@ export interface RunState {
   cursor?: number
   /** Repeat rounds already decided, so a pooled tick never re-decides one. */
   decidedRounds?: string[]
+  /**
+   * The repeat keys whose `on_unmet: stop` policy stopped the run at its round
+   * cap. A repeat that exited by meeting its `until` never records one, so a
+   * reload can tell an exhaustion apart from a met exit and re-open the rounds a
+   * widened `max_rounds` materializes. Optional, so no version bump is needed.
+   */
+  exhaustedRepeats?: string[]
   /** The instance whose terminal transition stopped the run, for resume. */
   stopAt?: string
   instances: StepInstance[]

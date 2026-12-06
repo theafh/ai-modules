@@ -81,6 +81,70 @@ run_refresh() {
     printf '%s|%s' "$rc" "$out"
 }
 
+# Create a branch already merged into <base>, push <base>, and check it out in
+# a linked worktree at <repo>/<name>, excluded from the clone's status.
+merged_worktree() {
+    local repo=$1 name=$2 base=$3
+    (
+        cd "$repo" || exit 1
+        git checkout --quiet -b "$name" "$base"
+        printf '%s\n' "$name" > "$name.txt"
+        git add "$name.txt"
+        git commit --quiet -m "$name work"
+        git checkout --quiet "$base"
+        git merge --quiet --ff-only "$name"
+        printf '%s/\n' "$name" >> .git/info/exclude
+        git worktree add --quiet "$name" "$name"
+        git push --quiet origin "$base"
+    ) || return 1
+}
+
+# Create a branch that is not merged into <base> and check it out in a linked
+# worktree at <repo>/<name>, excluded from the clone's status.
+unmerged_worktree() {
+    local repo=$1 name=$2 base=$3
+    (
+        cd "$repo" || exit 1
+        git checkout --quiet -b "$name" "$base"
+        printf '%s\n' "$name" > "$name.txt"
+        git add "$name.txt"
+        git commit --quiet -m "$name work"
+        git checkout --quiet "$base"
+        printf '%s/\n' "$name" >> .git/info/exclude
+        git worktree add --quiet "$name" "$name"
+    ) || return 1
+}
+
+assert_worktree_exists() {
+    local repo=$1 path=$2 listing
+    listing="$(cd "$repo" && git worktree list --porcelain 2>/dev/null)" || return 1
+    if [[ -d "$path" && "$listing" == *"worktree $path"* ]]; then
+        return 0
+    fi
+    log "    [missing worktree: $path]"
+    return 1
+}
+
+assert_worktree_missing() {
+    local repo=$1 path=$2 listing
+    listing="$(cd "$repo" && git worktree list --porcelain 2>/dev/null)" || return 1
+    if [[ "$listing" == *"worktree $path"* ]]; then
+        log "    [unexpected worktree: $path]"
+        return 1
+    fi
+    return 0
+}
+
+assert_not_contains() {
+    local label=$1 haystack=$2 needle=$3
+    if [[ "$haystack" != *"$needle"* ]]; then
+        return 0
+    fi
+    log "    [unexpected substring: $label]"
+    log "      needle:   $(printf '%q' "$needle")"
+    return 1
+}
+
 assert_eq() {
     local label=$1 actual=$2 expected=$3
     if [[ "$actual" == "$expected" ]]; then
@@ -100,6 +164,34 @@ assert_contains() {
     log "    [missing substring: $label]"
     log "      needle:   $(printf '%q' "$needle")"
     return 1
+}
+
+# Print the body of the first <tag> ... </tag> block in <file>, so a docs check
+# can assert one passage instead of a phrase anywhere in the whole file.
+tag_body() {
+    local file=$1 tag=$2
+    awk -v open_tag="<$tag>" -v close_tag="</$tag>" '
+        !seen && index($0, open_tag) { inb = 1; seen = 1; next }
+        inb && index($0, close_tag) { inb = 0 }
+        inb { print }
+    ' "$file"
+}
+
+# Print the Trigger paragraph at the top of a reference document.
+trigger_paragraph() {
+    awk '/^Trigger:/ { p = 1 } p && /^$/ { exit } p' "$1"
+}
+
+# Return 0 when <passage> names a deliberate non-zero refusal as reported to the
+# user and opening no manual fallback; return 1 otherwise. This is the
+# per-passage check acceptance item 65 asks for: s29 also feeds it a regressed
+# passage to prove it observes the regression instead of passing on any phrase.
+passage_names_deliberate_refusal() {
+    local passage=$1
+    [[ "$passage" == *"deliberate non-zero refusal"* ]] || return 1
+    [[ "$passage" == *"--confirm-prune-worktrees"* ]] || return 1
+    [[ "$passage" == *"opens no manual fallback"* || "$passage" == *"open no manual fallback"* ]] || return 1
+    return 0
 }
 
 assert_branch_exists() {
@@ -474,6 +566,535 @@ s13_inert_worker_probe_pin() {
 }
 
 scenario s13 "inert worker: no eval grades PASS on an empty response" s13_inert_worker_probe_pin
+
+# --- Worktree-aware behaviour -----------------------------------------------
+
+s14_dead_worktree_record_pruned_and_branch_deleted() {
+    local repo ret rc out
+    repo=$(fresh_repo s14 main) || return 1
+    merged_worktree "$repo" dead main || return 1
+    rm -rf "$repo/dead"
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "pruned record named" "$out" "Pruned worktree record: $repo/dead" || ok=false
+    assert_worktree_missing "$repo" "$repo/dead" || ok=false
+    assert_branch_missing "$repo" dead || ok=false
+    [[ ! -d "$repo/.git/worktrees/dead" ]] || { log "    [stale administrative entry]"; ok=false; }
+    $ok
+}
+
+s15_pinned_merged_worktree_offered_not_deleted() {
+    local repo ret rc out
+    repo=$(fresh_repo s15 main) || return 1
+    merged_worktree "$repo" pinned main || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_branch_exists "$repo" pinned || ok=false
+    assert_worktree_exists "$repo" "$repo/pinned" || ok=false
+    assert_contains "worktree path reported" "$out" "$repo/pinned" || ok=false
+    assert_contains "worktree state reported" "$out" "(clean)" || ok=false
+    assert_contains "worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    assert_contains "offer names confirmation" "$out" "--confirm-prune-worktrees $repo/pinned" || ok=false
+    assert_not_contains "no nothing-further close" "$out" "Gated cleanup: nothing further remains." || ok=false
+    $ok
+}
+
+s16_stale_local_default_uses_fetched_remote() {
+    local repo ret rc out
+    repo=$(fresh_repo s16 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+    ( cd "$repo" && git reset --quiet --hard HEAD~1 ) || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "candidate named from fetched default" "$out" "$repo/cand" || ok=false
+    assert_contains "worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    $ok
+}
+
+s17_unmerged_worktree_prints_no_offer() {
+    local repo ret rc out
+    repo=$(fresh_repo s17 main) || return 1
+    unmerged_worktree "$repo" other main || return 1
+    # The negative half of acceptance item 53 runs against a local default that
+    # lags the pushed remote default by one commit, so the no-offer result pins
+    # the scan to the fetched remote branch rather than a stale local one.
+    upstream_commit "$repo" main upstream.txt upstream "upstream" || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "unmerged worktree inventoried" "$out" "$repo/other" || ok=false
+    assert_not_contains "no worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    assert_contains "nothing further close" "$out" "Gated cleanup: nothing further remains." || ok=false
+    $ok
+}
+
+s18_default_from_inside_worktree_finds_other_candidate() {
+    local repo ret rc out
+    repo=$(fresh_repo s18 main) || return 1
+    merged_worktree "$repo" cur main || return 1
+    merged_worktree "$repo" other main || return 1
+
+    ret=$(run_refresh "$repo/cur")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "other worktree offered" "$out" "$repo/other" || ok=false
+    assert_contains "worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    assert_contains "offer names repository root" "$out" "runs only from the repository root" || ok=false
+    $ok
+}
+
+s19_only_main_and_current_prints_no_offer() {
+    local repo ret rc out
+    repo=$(fresh_repo s19 main) || return 1
+    merged_worktree "$repo" cur main || return 1
+
+    ret=$(run_refresh "$repo/cur")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_not_contains "no worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    $ok
+}
+
+s20_worktree_offer_suppresses_nothing_further_close() {
+    local repo ret rc out
+    repo=$(fresh_repo s20 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    assert_not_contains "no nothing-further close" "$out" "Gated cleanup: nothing further remains." || ok=false
+    $ok
+}
+
+s21_inventory_lists_main_and_linked_worktree() {
+    local repo ret rc out
+    repo=$(fresh_repo s21 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "main inventory line" "$out" "  - $repo [main] (clean)" || ok=false
+    assert_contains "linked inventory line" "$out" "  - $repo/cand [cand] (clean)" || ok=false
+    $ok
+}
+
+s22_prune_worktrees_listing_removes_nothing() {
+    local repo ret rc out
+    repo=$(fresh_repo s22 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+
+    ret=$(run_refresh "$repo" --prune-worktrees)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "candidate list" "$out" "Worktree cleanup candidates:" || ok=false
+    assert_contains "candidate named" "$out" "$repo/cand" || ok=false
+    assert_worktree_exists "$repo" "$repo/cand" || ok=false
+    assert_branch_exists "$repo" cand || ok=false
+    $ok
+}
+
+s23_confirmed_gated_run_refuses_inside_linked_worktree() {
+    local repo ret rc out ret2 rc2 out2
+    repo=$(fresh_repo s23 main) || return 1
+    merged_worktree "$repo" cur main || return 1
+    merged_worktree "$repo" cand main || return 1
+
+    ret=$(run_refresh "$repo/cur" --prune-worktrees --confirm-prune-worktrees "$repo/cand")
+    rc=${ret%%|*}
+    out=${ret#*|}
+    ret2=$(run_refresh "$repo/cur")
+    rc2=${ret2%%|*}
+    out2=${ret2#*|}
+
+    local ok=true
+    [[ "$rc" != "0" ]] || { log "    [expected non-zero refusal]"; ok=false; }
+    assert_eq "default run exit" "$rc2" "0" || ok=false
+    assert_contains "root named" "$out" "runs only from the repository root: $repo" || ok=false
+    assert_not_contains "no candidate list" "$out" "Worktree cleanup candidates:" || ok=false
+    assert_worktree_exists "$repo" "$repo/cand" || ok=false
+    assert_branch_exists "$repo" cand || ok=false
+    assert_contains "default offer states root" "$out2" "runs only from the repository root" || ok=false
+    $ok
+}
+
+s24_listing_from_inside_linked_worktree_refuses() {
+    local repo ret rc out
+    repo=$(fresh_repo s24 main) || return 1
+    merged_worktree "$repo" cur main || return 1
+    merged_worktree "$repo" cand main || return 1
+
+    ret=$(run_refresh "$repo/cur" --prune-worktrees)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    [[ "$rc" != "0" ]] || { log "    [expected non-zero refusal]"; ok=false; }
+    assert_contains "root named" "$out" "runs only from the repository root: $repo" || ok=false
+    assert_not_contains "no candidate list" "$out" "Worktree cleanup candidates:" || ok=false
+    assert_worktree_exists "$repo" "$repo/cand" || ok=false
+    assert_branch_exists "$repo" cand || ok=false
+    $ok
+}
+
+s25_confirmed_removal_uses_no_force() {
+    local repo ret rc out real_git bin log ok=true remove_line
+    repo=$(fresh_repo s25 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+    real_git="$(command -v git)"
+    bin="$SCRATCH/s25/bin"
+    log="$SCRATCH/s25/git.log"
+    mkdir -p "$bin"
+    : > "$log"
+    cat > "$bin/git" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "\$GIT_REFRESH_LOG"
+exec "$real_git" "\$@"
+EOF
+    chmod +x "$bin/git"
+
+    ret=$(PATH="$bin:$PATH" GIT_REFRESH_LOG="$log" run_refresh "$repo" \
+        --prune-worktrees --confirm-prune-worktrees "$repo/cand")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_worktree_missing "$repo" "$repo/cand" || ok=false
+    assert_branch_missing "$repo" cand || ok=false
+    remove_line="$(grep -E '^worktree remove ' "$log" || true)"
+    [[ -n "$remove_line" ]] || { log "    [no worktree remove recorded]"; ok=false; }
+    assert_contains "remove invoked" "$remove_line" "worktree remove" || ok=false
+    assert_not_contains "no --force" "$remove_line" "--force" || ok=false
+    $ok
+}
+
+s26_dirty_worktree_survives_both_runs() {
+    local repo ret rc out ret2 rc2 out2
+    repo=$(fresh_repo s26 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+    printf 'dirty\n' > "$repo/cand/dirty.txt"
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+    ret2=$(run_refresh "$repo" --prune-worktrees --confirm-prune-worktrees "$repo/cand")
+    rc2=${ret2%%|*}
+    out2=${ret2#*|}
+
+    local ok=true
+    assert_eq "default exit" "$rc" "0" || ok=false
+    [[ "$rc2" != "0" ]] || { log "    [expected non-zero for a non-candidate confirmation]"; ok=false; }
+    assert_contains "dirty reported" "$out" "$repo/cand" || ok=false
+    assert_contains "dirty state reported" "$out" "(dirty)" || ok=false
+    assert_contains "not accepted" "$out2" "is not a candidate worktree" || ok=false
+    assert_worktree_exists "$repo" "$repo/cand" || ok=false
+    assert_branch_exists "$repo" cand || ok=false
+    $ok
+}
+
+s27_two_candidates_need_exact_confirmation_set() {
+    local repo ret rc out ret2 rc2 out2 ret3 rc3
+    repo=$(fresh_repo s27 main) || return 1
+    merged_worktree "$repo" a main || return 1
+    merged_worktree "$repo" b main || return 1
+
+    ret=$(run_refresh "$repo" --prune-worktrees)
+    rc=${ret%%|*}
+    out=${ret#*|}
+    ret2=$(run_refresh "$repo" --prune-worktrees --confirm-prune-worktrees "$repo/a")
+    rc2=${ret2%%|*}
+    out2=${ret2#*|}
+
+    local ok=true
+    assert_eq "listing exit" "$rc" "0" || ok=false
+    assert_worktree_exists "$repo" "$repo/a" || ok=false
+    assert_worktree_exists "$repo" "$repo/b" || ok=false
+    [[ "$rc2" != "0" ]] || { log "    [expected non-zero for partial confirmation]"; ok=false; }
+    assert_contains "candidate set printed" "$out2" "Worktree cleanup candidates:" || ok=false
+    assert_contains "missing confirmation named" "$out2" "--confirm-prune-worktrees $repo/b" || ok=false
+    assert_worktree_exists "$repo" "$repo/a" || ok=false
+    assert_worktree_exists "$repo" "$repo/b" || ok=false
+
+    ret3=$(run_refresh "$repo" --prune-worktrees \
+        --confirm-prune-worktrees "$repo/a" --confirm-prune-worktrees "$repo/b")
+    rc3=${ret3%%|*}
+    assert_eq "both exit" "$rc3" "0" || ok=false
+    assert_worktree_missing "$repo" "$repo/a" || ok=false
+    assert_worktree_missing "$repo" "$repo/b" || ok=false
+    assert_branch_missing "$repo" a || ok=false
+    assert_branch_missing "$repo" b || ok=false
+    $ok
+}
+
+s28_no_worktree_candidate_exits_zero() {
+    local repo ret rc out
+    repo=$(fresh_repo s28 main) || return 1
+
+    ret=$(run_refresh "$repo" --prune-worktrees)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "no candidate stated" "$out" "No worktree candidate exists." || ok=false
+    $ok
+}
+
+s29_body_names_refusals_and_worktree_rules() {
+    local skill fb ok=true path_section fallback_section trigger regressed
+    skill="$(cat "$SKILL_DIR/SKILL.md")"
+    fb="$(cat "$SKILL_DIR/references/manual_fallback.md")"
+    path_section="$(tag_body "$SKILL_DIR/SKILL.md" path_resolution)"
+    fallback_section="$(tag_body "$SKILL_DIR/SKILL.md" fallback_on_script_failure)"
+    trigger="$(trigger_paragraph "$SKILL_DIR/references/manual_fallback.md")"
+
+    # Each passage is read on its own, so a regression in one is not masked by
+    # the phrase surviving in another.
+    [[ -n "$path_section" ]] || { log "    [path_resolution passage not found]"; ok=false; }
+    [[ -n "$fallback_section" ]] || { log "    [fallback_on_script_failure passage not found]"; ok=false; }
+    [[ -n "$trigger" ]] || { log "    [manual_fallback Trigger passage not found]"; ok=false; }
+    passage_names_deliberate_refusal "$path_section" \
+        || { log "    [path_resolution does not name the deliberate refusal]"; ok=false; }
+    passage_names_deliberate_refusal "$fallback_section" \
+        || { log "    [fallback_on_script_failure does not name the deliberate refusal]"; ok=false; }
+    passage_names_deliberate_refusal "$trigger" \
+        || { log "    [manual_fallback Trigger does not name the deliberate refusal]"; ok=false; }
+
+    # The regression the acceptance names: a passage that routes every non-zero
+    # exit into manual recovery. The checker must reject it, or the per-passage
+    # read proves nothing.
+    regressed="Open \`references/manual_fallback.md\` after \`scripts/refresh_repo.sh\` exits non-zero."
+    if passage_names_deliberate_refusal "$regressed"; then
+        log "    [checker accepted a passage that routes every non-zero exit to manual recovery]"
+        ok=false
+    fi
+
+    assert_contains "consume_report names worktree inventory" "$skill" "worktree inventory" || ok=false
+    assert_contains "consume_report names Needs decision" "$skill" "Needs decision" || ok=false
+    assert_contains "closing_question names worktree cleanup" "$skill" "worktree-cleanup" || ok=false
+    assert_contains "closing_question narrows nothing-further" "$skill" "nothing further remains" || ok=false
+    assert_contains "gated extension documented" "$skill" "--prune-worktrees" || ok=false
+    assert_contains "never-remove set documented" "$skill" "never remove" || ok=false
+    assert_contains "manual fallback worktree section" "$fb" "Gated Worktree Cleanup" || ok=false
+    assert_contains "manual fallback no-force rule" "$fb" "git worktree remove" || ok=false
+    $ok
+}
+
+s30_locked_and_unmerged_survive_and_are_never_candidates() {
+    local repo ret rc out ret2 rc2 out2
+    repo=$(fresh_repo s30 main) || return 1
+    merged_worktree "$repo" lk main || return 1
+    ( cd "$repo" && git worktree lock --reason "held by session" "$repo/lk" ) || return 1
+    unmerged_worktree "$repo" un main || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+    ret2=$(run_refresh "$repo" --prune-worktrees)
+    rc2=${ret2%%|*}
+    out2=${ret2#*|}
+
+    local ok=true
+    assert_eq "default exit" "$rc" "0" || ok=false
+    assert_contains "lock reason reported" "$out" "locked: held by session" || ok=false
+    assert_worktree_exists "$repo" "$repo/lk" || ok=false
+    assert_worktree_exists "$repo" "$repo/un" || ok=false
+    assert_branch_exists "$repo" lk || ok=false
+    assert_branch_exists "$repo" un || ok=false
+    assert_eq "listing exit" "$rc2" "0" || ok=false
+    assert_contains "no candidates" "$out2" "Worktree cleanup candidates: none." || ok=false
+    $ok
+}
+
+s31_explicit_unmerged_path_is_not_a_candidate() {
+    local repo ret rc out
+    repo=$(fresh_repo s31 main) || return 1
+    merged_worktree "$repo" bulk main || return 1
+    unmerged_worktree "$repo" unm main || return 1
+
+    ret=$(run_refresh "$repo" --prune-worktrees "$repo/unm" --confirm-prune-worktrees "$repo/unm")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    [[ "$rc" != "0" ]] || { log "    [expected non-zero refusal]"; ok=false; }
+    assert_contains "unmerged reason reported" "$out" "branch not merged into main" || ok=false
+    assert_contains "named as not a candidate" "$out" "is not a candidate worktree" || ok=false
+    assert_not_contains "bulk set not printed" "$out" "$repo/bulk" || ok=false
+    assert_worktree_exists "$repo" "$repo/bulk" || ok=false
+    assert_worktree_exists "$repo" "$repo/unm" || ok=false
+    assert_branch_exists "$repo" bulk || ok=false
+    assert_branch_exists "$repo" unm || ok=false
+    $ok
+}
+
+s32_detached_unreadable_and_missing_ref_ask() {
+    local repo ret rc out ret2 rc2 out2
+    repo=$(fresh_repo s32 main) || return 1
+    (
+        cd "$repo" || exit 1
+        printf 'det/\nbad/\nmissing/\n' >> .git/info/exclude
+        git worktree add --quiet --detach det HEAD
+        git worktree add --quiet -b bad bad HEAD
+        git worktree add --quiet -b miss missing HEAD
+        git update-ref -d refs/heads/miss
+        chmod 000 bad
+    ) || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+    ret2=$(run_refresh "$repo" --prune-worktrees \
+        --confirm-prune-worktrees "$repo/det" \
+        --confirm-prune-worktrees "$repo/bad" \
+        --confirm-prune-worktrees "$repo/missing")
+    rc2=${ret2%%|*}
+    out2=${ret2#*|}
+
+    local ok=true
+    assert_eq "default exit" "$rc" "0" || ok=false
+    [[ "$rc2" != "0" ]] || { log "    [expected non-zero: indeterminate paths are not candidates]"; ok=false; }
+    assert_contains "detached decision" "$out" "Needs decision: $repo/det (detached HEAD)" || ok=false
+    assert_contains "unreadable decision" "$out" "Needs decision: $repo/bad (status unavailable)" || ok=false
+    assert_contains "missing ref decision" "$out" "Needs decision: $repo/missing (branch ref not found: miss)" || ok=false
+    assert_contains "gated run reports detached decision" "$out2" "Needs decision: $repo/det (detached HEAD)" || ok=false
+    assert_contains "gated run reports unreadable decision" "$out2" "Needs decision: $repo/bad (status unavailable)" || ok=false
+    assert_contains "gated run reports missing-ref decision" "$out2" "Needs decision: $repo/missing (branch ref not found: miss)" || ok=false
+    assert_worktree_exists "$repo" "$repo/det" || ok=false
+    assert_worktree_exists "$repo" "$repo/missing" || ok=false
+    [[ -d "$repo/bad" ]] || { log "    [unreadable worktree missing after gated run]"; ok=false; }
+    chmod 700 "$repo/bad"
+    $ok
+}
+
+s33_newline_path_is_unparsable_and_survives() {
+    local repo nlpath ret rc out ret2 rc2 out2
+    repo=$(fresh_repo s33 main) || return 1
+    nlpath="$repo/nl
+wt"
+    (
+        cd "$repo" || exit 1
+        printf 'nl*wt/\n' >> .git/info/exclude
+        git worktree add --quiet "$nlpath" -b nlbr main
+    ) || return 1
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+    ret2=$(run_refresh "$repo" --prune-worktrees --confirm-prune-worktrees "$nlpath")
+    rc2=${ret2%%|*}
+    out2=${ret2#*|}
+
+    local ok=true
+    assert_eq "default exit" "$rc" "0" || ok=false
+    assert_contains "raw record in Needs decision" "$out" "Needs decision: worktree $nlpath" || ok=false
+    assert_contains "unparsable reason" "$out" "unparsable worktree record" || ok=false
+    assert_contains "gated run reports decision" "$out2" "unparsable worktree record" || ok=false
+    [[ -d "$nlpath" ]] || { log "    [newline worktree missing]"; ok=false; }
+    $ok
+}
+
+s34_prunable_outside_root_asks_and_skips_prune() {
+    local repo ext ret rc out
+    repo=$(fresh_repo s34 main) || return 1
+    ext="$SCRATCH/s34/external-wt"
+    ( cd "$repo" && git worktree add --quiet "$ext" -b ext main ) || return 1
+    rm -rf "$ext"
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "outside-root decision" "$out" \
+        "Needs decision: $ext (prunable record outside the repository root" || ok=false
+    [[ -d "$repo/.git/worktrees/external-wt" ]] || { log "    [prune was not skipped]"; ok=false; }
+    $ok
+}
+
+s35_dirty_current_still_reports_prunes_and_offers() {
+    local repo ret rc out
+    repo=$(fresh_repo s35 main) || return 1
+    merged_worktree "$repo" cand main || return 1
+    merged_worktree "$repo" dead main || return 1
+    rm -rf "$repo/dead"
+    printf 'dirty\n' > "$repo/dirty.txt"
+
+    ret=$(run_refresh "$repo")
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_contains "inventory reports dirty main" "$out" "  - $repo [main] (dirty)" || ok=false
+    assert_contains "inventory reports candidate" "$out" "  - $repo/cand [cand] (clean)" || ok=false
+    assert_contains "dead record pruned" "$out" "Pruned worktree record: $repo/dead" || ok=false
+    assert_contains "worktree offer" "$out" "Gated worktree cleanup" || ok=false
+    assert_contains "offer names candidate" "$out" "$repo/cand" || ok=false
+    assert_not_contains "no nothing-further close" "$out" "Gated cleanup: nothing further remains." || ok=false
+    [[ ! -d "$repo/.git/worktrees/dead" ]] || { log "    [stale administrative entry]"; ok=false; }
+    $ok
+}
+
+scenario s14 "worktree record: pruned dead record and deleted branch" s14_dead_worktree_record_pruned_and_branch_deleted
+scenario s15 "worktree: pinned merged branch offered, not deleted" s15_pinned_merged_worktree_offered_not_deleted
+scenario s16 "worktree: stale local default uses the fetched remote" s16_stale_local_default_uses_fetched_remote
+scenario s17 "worktree: unmerged worktree prints no offer against a stale local default" s17_unmerged_worktree_prints_no_offer
+scenario s18 "worktree: default from inside a linked worktree finds another" s18_default_from_inside_worktree_finds_other_candidate
+scenario s19 "worktree: only main and current prints no offer" s19_only_main_and_current_prints_no_offer
+scenario s20 "worktree: offer suppresses the nothing-further close" s20_worktree_offer_suppresses_nothing_further_close
+scenario s21 "worktree: inventory lists main and the linked worktree" s21_inventory_lists_main_and_linked_worktree
+scenario s22 "worktree: listing removes nothing and exits 0" s22_prune_worktrees_listing_removes_nothing
+scenario s23 "worktree: confirmed gated run refuses inside a worktree" s23_confirmed_gated_run_refuses_inside_linked_worktree
+scenario s24 "worktree: listing inside a worktree refuses" s24_listing_from_inside_linked_worktree_refuses
+scenario s25 "worktree: confirmed removal uses no --force" s25_confirmed_removal_uses_no_force
+scenario s26 "worktree: dirty worktree survives both runs" s26_dirty_worktree_survives_both_runs
+scenario s27 "worktree: two candidates need the exact confirmation set" s27_two_candidates_need_exact_confirmation_set
+scenario s28 "worktree: no candidate exits 0" s28_no_worktree_candidate_exits_zero
+scenario s29 "docs: each passage names deliberate refusals; worktree rules" s29_body_names_refusals_and_worktree_rules
+scenario s30 "worktree: locked and unmerged survive, never candidates" s30_locked_and_unmerged_survive_and_are_never_candidates
+scenario s31 "worktree: explicit unmerged path is not a candidate" s31_explicit_unmerged_path_is_not_a_candidate
+scenario s32 "worktree: detached, unreadable, missing-ref ask in both runs" s32_detached_unreadable_and_missing_ref_ask
+scenario s33 "worktree: newline path is unparsable and survives" s33_newline_path_is_unparsable_and_survives
+scenario s34 "worktree: prunable outside root asks and skips prune" s34_prunable_outside_root_asks_and_skips_prune
+scenario s35 "worktree: dirty current still reports, prunes, offers" s35_dirty_current_still_reports_prunes_and_offers
 
 log ""
 log "================================================================"

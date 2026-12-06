@@ -1,0 +1,10 @@
+# working-tree lane
+cd "$(git rev-parse --show-toplevel)" || exit
+git status --porcelain --untracked-files=all
+git diff --cached --no-color --no-ext-diff
+git diff --no-color --no-ext-diff
+git ls-files --others --exclude-standard
+
+# local-commits lane
+git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}'
+git log --format='%H%n%an%n%ad%n%B%n---' '@{upstream}..HEAD'

@@ -20,6 +20,14 @@ OUT=""
 PR_NUMBER=""
 DO_FETCH=yes
 
+# The run's exclusion pathspecs, one per --exclude occurrence in the order the
+# caller supplied them, and the git pathspecs built from them. Each entry wraps
+# as its own `:(exclude)<pathspec>` magic argument, so a plain path, a
+# directory, or a glob excludes by git's own pathspec semantics. A pathspec list
+# made only of excludes means "everything except these".
+EXCLUDE_PATHS=()
+EXCLUDE_ARGS=()
+
 # One definition of what counts as a generated or vendored path, used by both
 # the count and the path listing so the two never disagree.
 GENERATED_PATTERN='(_generated\.|\.generated\.|_pb2\.py|\.pb\.go|/vendor/|/node_modules/|/dist/|\.min\.(js|css)|\.lock|\.snap)'
@@ -76,8 +84,8 @@ usage() {
 collect_review_evidence.sh - collect review evidence into a scratch directory.
 
 Usage:
-  collect_review_evidence.sh --base <ref> --head <ref> [--out <dir>] [--pr <number>] [--no-fetch]
-  collect_review_evidence.sh --uncommitted [--base <ref>] [--out <dir>] [--no-fetch]
+  collect_review_evidence.sh --base <ref> --head <ref> [--out <dir>] [--pr <number>] [--no-fetch] [--exclude <pathspec>]...
+  collect_review_evidence.sh --uncommitted [--base <ref>] [--out <dir>] [--no-fetch] [--exclude <pathspec>]...
   collect_review_evidence.sh --help
 
 Modes:
@@ -91,6 +99,11 @@ Behavior:
   - Fetches the base and head refs before any diff, so a stale local base does
     not inflate the diff and a stale local head does not review the wrong code.
     --no-fetch skips that step for an offline or already-fetched run.
+  - --exclude <pathspec> removes that path from every changed-path artifact,
+    repeatable, one pathspec per occurrence kept in the order given. The
+    pathspec is a plain path, a directory, or a glob, and the collector wraps
+    each as its own `:(exclude)<pathspec>` argument. A run with no --exclude
+    issues every changed-path command exactly as it reads without the option.
   - Writes every artifact into the output directory and lists them all in
     manifest.txt, with the ordered step log in steps.log.
   - Reads the forge layer through `gh` when it is installed, authenticated, and
@@ -129,6 +142,18 @@ write_and_record() {
     local name="$1" desc="$2"
     cat > "$OUT/$name"
     record "$name" "$desc"
+}
+
+# Run one whole-tree changed-path git command, appending each exclusion as its
+# own `:(exclude)` pathspec after `-- .`. With no --exclude the command runs
+# exactly as it reads without the option, so a run with no exclusion emits the
+# evidence it always did.
+with_exclude_paths() {
+    if ((${#EXCLUDE_ARGS[@]} > 0)); then
+        "$@" -- . "${EXCLUDE_ARGS[@]}"
+    else
+        "$@"
+    fi
 }
 
 ref_exists() {
@@ -238,7 +263,7 @@ collect_head_sync() {
 # contributes its single path.
 changed_head_paths() {
     local status path
-    git diff --name-status -z -M --find-renames "$BASE...$HEAD_REF" 2>/dev/null |
+    with_exclude_paths git diff --name-status -z -M --find-renames "$BASE...$HEAD_REF" 2>/dev/null |
         while IFS= read -r -d '' status; do
             IFS= read -r -d '' path || break
             case "$status" in
@@ -261,10 +286,11 @@ collect_range_diffs_per_path() {
     while IFS= read -r -d '' path; do
         [[ -z "$path" ]] && continue
         if git diff -M --find-renames "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" -- "$path" \
-                >> "$OUT/full_diff.txt" 2>/dev/null; then
+                ${EXCLUDE_ARGS[@]+"${EXCLUDE_ARGS[@]}"} >> "$OUT/full_diff.txt" 2>/dev/null; then
             git diff --stat --no-color "$BASE...$HEAD_REF" -- "$path" \
-                >> "$OUT/diff_stat.txt" 2>/dev/null || true
-            git diff -M "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" -- "$path" 2>/dev/null |
+                ${EXCLUDE_ARGS[@]+"${EXCLUDE_ARGS[@]}"} >> "$OUT/diff_stat.txt" 2>/dev/null || true
+            git diff -M "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" -- "$path" \
+                ${EXCLUDE_ARGS[@]+"${EXCLUDE_ARGS[@]}"} 2>/dev/null |
                 grep -E '^(diff --git |---|\+\+\+|-)' \
                 >> "$OUT/removed_hunks.txt" || true
         else
@@ -299,7 +325,7 @@ collect_range() {
     } | write_and_record counts.txt "how far head is ahead of and behind base"
 
     step "three-dot name-status with rename detection"
-    git diff --name-status -M --find-renames "$BASE...$HEAD_REF" 2>/dev/null |
+    with_exclude_paths git diff --name-status -M --find-renames "$BASE...$HEAD_REF" 2>/dev/null |
         write_and_record name_status.txt "three-dot name-status with rename detection"
 
     step "commit list without merges"
@@ -311,12 +337,12 @@ collect_range() {
         write_and_record commits_first_parent.txt "the branch commits along the first parent, so in-branch merges from the base stay visible"
 
     step "three-dot diff stat and full diff"
-    if git diff -M --find-renames "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" > "$OUT/full_diff.txt" 2>/dev/null; then
-        git diff --stat --no-color "$BASE...$HEAD_REF" 2>/dev/null |
+    if with_exclude_paths git diff -M --find-renames "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" > "$OUT/full_diff.txt" 2>/dev/null; then
+        with_exclude_paths git diff --stat --no-color "$BASE...$HEAD_REF" 2>/dev/null |
             write_and_record diff_stat.txt "the three-dot diff stat"
         record "full_diff.txt" "the complete three-dot diff"
         step "removed hunks view"
-        git diff -M "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" 2>/dev/null |
+        with_exclude_paths git diff -M "${DIFF_FORMAT[@]}" "$BASE...$HEAD_REF" 2>/dev/null |
             grep -E '^(diff --git |---|\+\+\+|-)' |
             write_and_record removed_hunks.txt "every removed line, for the retirement heading"
     else
@@ -520,7 +546,7 @@ append_index_only() {
 # no textconv driver stays binary here and adds no line.
 write_textconv_diffs() {
     local rec added removed path old
-    git diff --numstat -z "${SCAN_DIFF_FLAGS[@]}" "$@" 2>/dev/null |
+    with_exclude_paths git diff --numstat -z "${SCAN_DIFF_FLAGS[@]}" "$@" 2>/dev/null |
         while IFS= read -r -d '' rec; do
             added=${rec%%$'\t'*}
             rec=${rec#*$'\t'}
@@ -533,7 +559,7 @@ write_textconv_diffs() {
             fi
             [[ "$added" == "-" && "$removed" == "-" ]] || continue
             git -c core.quotepath=false diff "${DIFF_FORMAT[@]}" --textconv "$@" \
-                -- ${old:+"$old"} "$path" 2>/dev/null || true
+                -- ${old:+"$old"} "$path" ${EXCLUDE_ARGS[@]+"${EXCLUDE_ARGS[@]}"} 2>/dev/null || true
         done
 }
 
@@ -562,7 +588,7 @@ collect_secret_scan() {
         # The evidence diff keeps git's quoting. The scan names each path as
         # it appears on disk, including a non-ASCII name.
         scan_diff="$OUT/.scan_diff"
-        if ! git -c core.quotepath=false diff -M --find-renames "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" \
+        if ! with_exclude_paths git -c core.quotepath=false diff -M --find-renames "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" \
                 "$BASE...$HEAD_REF" > "$scan_diff" 2>/dev/null; then
             # The whole-range diff failed, so scan the same per-path diffs the
             # evidence retry kept. A path git cannot produce adds nothing and
@@ -571,7 +597,7 @@ collect_secret_scan() {
             while IFS= read -r -d '' path; do
                 [[ -z "$path" ]] && continue
                 git -c core.quotepath=false diff -M --find-renames "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" \
-                    "$BASE...$HEAD_REF" -- "$path" >> "$scan_diff" 2>/dev/null || true
+                    "$BASE...$HEAD_REF" -- "$path" ${EXCLUDE_ARGS[@]+"${EXCLUDE_ARGS[@]}"} >> "$scan_diff" 2>/dev/null || true
             done < <(changed_head_paths)
         fi
         source="$scan_diff"
@@ -586,7 +612,7 @@ collect_secret_scan() {
         # so staged content is still scanned at working-tree lines.
         scan_base=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
         {
-            git -c core.quotepath=false diff "$scan_base" "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" 2>/dev/null || true
+            with_exclude_paths git -c core.quotepath=false diff "$scan_base" "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" 2>/dev/null || true
             write_untracked_diffs
         } > "$scan_diff"
         source="$scan_diff"
@@ -594,7 +620,7 @@ collect_secret_scan() {
         write_textconv_diffs "$scan_base" > "$textconv_diff"
         # The staged lane joins the scan for the lines only the index holds.
         index_diff="$OUT/.scan_index_diff"
-        git -c core.quotepath=false diff --cached "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" \
+        with_exclude_paths git -c core.quotepath=false diff --cached "${DIFF_FORMAT[@]}" "${SCAN_DIFF_FLAGS[@]}" \
             > "$index_diff" 2>/dev/null || true
         index_textconv_diff="$OUT/.scan_index_textconv_diff"
         write_textconv_diffs --cached > "$index_textconv_diff"
@@ -801,20 +827,20 @@ write_untracked_diffs() {
                 printf '+<unreadable>\n'
             fi
         fi
-    done < <(git -c core.quotepath=false ls-files -z --others --exclude-standard)
+    done < <(with_exclude_paths git -c core.quotepath=false ls-files -z --others --exclude-standard)
     return 0
 }
 
 collect_uncommitted() {
     step "working-tree lane: status, diff, and untracked content"
-    git status --porcelain --untracked-files=all |
+    with_exclude_paths git status --porcelain --untracked-files=all |
         write_and_record worktree_status.txt "the staged, unstaged, and untracked paths"
 
     {
         printf '### staged\n'
-        git diff --cached "${DIFF_FORMAT[@]}" 2>/dev/null
+        with_exclude_paths git diff --cached "${DIFF_FORMAT[@]}" 2>/dev/null
         printf '\n### unstaged\n'
-        git diff "${DIFF_FORMAT[@]}" 2>/dev/null
+        with_exclude_paths git diff "${DIFF_FORMAT[@]}" 2>/dev/null
         printf '\n### untracked\n'
         write_untracked_diffs
     } | write_and_record worktree_diff.txt "the working-tree lane as one diff, untracked content included"
@@ -1193,8 +1219,15 @@ main() {
             --pr) PR_NUMBER="${2:?--pr needs a number}"; shift 2 ;;
             --uncommitted) MODE=uncommitted; shift ;;
             --no-fetch) DO_FETCH=no; shift ;;
+            --exclude) EXCLUDE_PATHS+=("${2:?--exclude needs a pathspec}"); shift 2 ;;
             *) die "unknown argument: $1" ;;
         esac
+    done
+
+    local exclude_path
+    EXCLUDE_ARGS=()
+    for exclude_path in ${EXCLUDE_PATHS[@]+"${EXCLUDE_PATHS[@]}"}; do
+        EXCLUDE_ARGS+=(":(exclude)$exclude_path")
     done
 
     command -v git >/dev/null 2>&1 || die_env "git was not found on PATH"

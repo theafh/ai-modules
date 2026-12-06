@@ -1,11 +1,11 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-05
+updated: 2026-12-06
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
-checked: 2026-12-05
+checked: 2026-12-06
 ---
 
 # Request concurrency queue
@@ -56,11 +56,16 @@ response hook replaces the response body with a wrapped stream so the slot is
 released only when the stream ends. A retry releases the newest recorded attempt
 for the retrying session and provider: the primary entry it recorded, or nothing
 when that attempt was an auxiliary request, whose slot a retry never releases
-because the `retry` event names no request identity. An auxiliary
-attempt is recorded beside the primary rather than over it, so the primary's
-record survives until a later retry finds it newest or the session goes idle; a
-primary shadowed by an auxiliary attempt is released by the idle path, never by
-that auxiliary retry. The `retry` hook and the `experimental.idle` hook provide
+because the `retry` event names no request identity. An auxiliary attempt is
+recorded beside the primary rather than over it, so a primary's record survives
+until a later retry finds it newest or the session goes idle. A completed `2xx`
+auxiliary body — one read to the end, or one the client cancels after it
+delivered a chunk — prunes its own record, so the retry that follows it releases
+the primary record instead. The shadowing case therefore applies only to an
+auxiliary request that keeps its record: while it is in flight, on a response
+error, on a cancel before any chunk, and on a non-`2xx` body completion. A
+primary shadowed by such an attempt is released by the idle path, never by that
+auxiliary retry. The `retry` hook and the `experimental.idle` hook provide
 release fallbacks, and the event stream covers session idle, deletion, failure,
 and interruption.
 
@@ -75,11 +80,16 @@ provider entry even when its base URL changes.
 The scheduler admits on more than the concurrency count. A provider with a token
 budget configured also gates each request on its new-context allowance, and a
 `429` carrying `Retry-After` pauses that provider for the stated time. A circuit
-breaker opens after two consecutive attempts that produce no response, rejecting
-queued requests at once in `fail` mode or holding them until the cooldown ends in
-`wait` mode, then allows one probe. With `adaptive` enabled, the effective
-maximum halves on a capacity signal and recovers one step per four clean
-completions, up to the configured ceiling. With `subagents` configured, the
+breaker opens after three consecutive attempts that produce no response
+(`scheduler.breaker.threshold`, default 3), rejecting queued requests at once in
+`fail` mode or holding them until the cooldown ends in `wait` mode, then allows
+one probe. A probe's `2xx` closes the circuit, and a `2xx` body counts as a
+success whether it is read to the end or cancelled by the client after it
+delivered a chunk, because the runtime cancels a completed provider stream
+instead of reading it to `done`; a body cancelled before any chunk is not a
+success. With `adaptive` enabled, the effective maximum halves on a capacity
+signal and recovers one step per four clean completions, up to the configured
+ceiling. With `subagents` configured, the
 plugin also wraps the built-in `subagent` tool and caps how many child sessions
 run at once, optionally lowering that ceiling from the host's load average.
 
@@ -104,11 +114,30 @@ whose provider set or configured maximum differs keeps the existing registry
 unchanged and logs the mismatch: the first instance's configuration stays
 authoritative for the process. Each instance subscribes its `changed` emitter
 to the registry, so a transition under one location publishes through every
-instance's event stream. Disposing an instance releases only its own session
-entries and decrements the registry's refcount; the last instance leaves the
+instance's event stream. The per-session entry bookkeeping — the entries
+grouped by session, the recorded attempts, the body cursor, the reset
+generation, and one monotonic attempt counter — lives on the shared store, and
+each instance tags every entry it creates with its own identity token while the
+store tracks the tokens of the instances still live. Disposing an instance
+drops its token, releases every entry whose token is no longer live (its own and
+those an earlier-disposed instance left behind), and leaves a still-live
+location's entries, attempt records, and slots untouched; it cancels a session's
+queued waiters and drops its records only when no live instance's entry survives
+in that session. A waiter in a session that holds no entry stays in the store
+through the grace period, and an entry the resumed waiter creates after the
+dispose is reachable by the adopting instance, so the reload releases its slot
+instead of leaking it. A failed adoption no longer leaves two limiter sets: an
+incompatible store with no holder is torn down and replaced by a fresh
+registered store, and one another instance still holds is re-registered and its
+drain flags cleared. A genuine reload — inside the grace period or in the window
+where the last instance has started draining but not yet released — also applies
+the config file's token budgets and scheduler settings, so the next save does not
+write the store's stale values back over the file. The last instance leaves the
 store adoptable for `reloadGraceMs` (default 5000) before clearing it, so a
 redeploy hands the queue, its waiters, and the live child sessions to the new
-instance. A separate server process still keeps its own queue.
+instance. A separate server process still keeps its own queue. Verified on
+2026-12-06 against the package's `store.test.ts` and `plugin.test.ts` reload and
+dispose cases.
 
 Verified on 2026-11-06 against OpenCode 2.2.5: the server instantiates the
 plugin once per open location inside one server process. The sidecar log

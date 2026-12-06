@@ -17,7 +17,7 @@
     },
     "macro-loop": {
       "name": "macro-loop",
-      "version": "3.6.4",
+      "version": "3.7.3",
       "bin": {
         "macro": "./bin/macro.ts",
       },
@@ -32,7 +32,7 @@
     },
     "request-concurrency-queue": {
       "name": "opencode-request-concurrency-queue",
-      "version": "1.0.0",
+      "version": "1.0.4",
       "dependencies": {
         "@opencode/plugin": "2.2.5",
       },

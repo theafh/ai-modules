@@ -19,10 +19,11 @@
 # the hunk by path.
 #
 # Usage:
-#   run_round_diff.sh --round <n> [--stem <name>] [--root <dir>]
+#   run_round_diff.sh --round <n> [--stem <name>] [--root <dir>] [--cwd <dir>]
 #
 # Exit codes:
-#   0  the round diff is written; its path is the last stdout line
+#   0  the round diff is written; the relay directory is printed on its own
+#      line and its path is the last stdout line
 #   1  usage error
 #   2  environment error (git missing, not in a repository, a missing
 #      artefact, or a write failed)
@@ -41,12 +42,12 @@ usage() {
 run_round_diff.sh - write one git_auto_review round's fixer-write diff.
 
 Usage:
-  run_round_diff.sh --round <n> [--stem <name>] [--root <dir>]
+  run_round_diff.sh --round <n> [--stem <name>] [--root <dir>] [--cwd <dir>]
   run_round_diff.sh --help
 
 Behavior:
   - Resolves the repository root with `git rev-parse --show-toplevel`, or uses
-    --root when it is given.
+    --root when it is given. --cwd is an alias of --root.
   - Uses the run stem from --stem, or `default` when it is absent, and reads
     `.git_auto_review/<stem>/pre-fix.patch`,
     `.git_auto_review/<stem>/pre-fix.untracked.tar`, and
@@ -57,9 +58,12 @@ Behavior:
   - Leaves out the run's own `.git_auto_review/` folder and the harness
     run-output trees under `tests/`.
   - Writes a binary path as a path-only hunk with no file content.
+  - Prints the relay directory on its own line, then the diff path as the last
+    stdout line.
 
 Exit codes:
-  0  diff written; its path is the last stdout line
+  0  diff written; the relay directory is printed and its path is the last
+     stdout line
   1  usage error
   2  environment error
 USAGE
@@ -299,6 +303,7 @@ main() {
             --stem) STEM="${2:?--stem needs a name}"; shift 2 ;;
             --round) ROUND="${2:?--round needs a number}"; shift 2 ;;
             --root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
+            --cwd) ROOT="${2:?--cwd needs a directory}"; shift 2 ;;
             *) die "unknown argument: $1" ;;
         esac
     done
@@ -407,6 +412,7 @@ main() {
 
     rm -rf "$work"
     printf 'Round diff written at %s\n' "$dest"
+    printf '%s\n' "$stem_dir"
     printf '%s\n' "$dest"
 }
 

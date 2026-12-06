@@ -221,10 +221,18 @@ an append-only `log.jsonl`. A parallel lane runs in its own git worktree under
 `.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
 `macro-lane/<run-id>/<sanitized-lane-key>`; a lane's commits are cherry-picked back
 into the run repository (or into its enclosing lane's worktree) as the lane folds,
-and the folded run branch is pushed to `origin`. Every log line carries an ISO 8601
-UTC `at` stamped from
-the run's clock, and each duration-bearing event also carries `step`, `attempt`, and
-`durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
+and the folded run branch is pushed to `origin`. A completed lane's worktree and
+branch are then removed: `lane_removed` records the removal, `lane_remove_failed`
+records a failed removal with the lane, its path, and the git error, a failed
+local branch deletion logs `lane_branch_delete_failed` with the lane and branch,
+and a failed remote deletion logs `lane_remote_delete_failed`; a failed removal
+retries on the next tick while the run is still tickable. A lane the retention
+policy keeps as evidence logs `lane_dirty` for a dirty tree and `lane_fold_failed`
+for a failed fold, and a completed run that still holds a worktree appends one
+`lane_cleanup_pending` line per survivor with its lane, path, and a `reason` of
+`removal_failed` or `retained`. Every log line carries an ISO 8601 UTC `at`
+stamped from the run's clock, and each duration-bearing event also carries `step`,
+`attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
 `macro status` prints the run's elapsed time and the current step's elapsed time
 against its bound, and `macro stats <run>` reports each verb's completed step
 durations as count, p50, p95, and max in minutes, with a `lost` count and the
@@ -246,6 +254,47 @@ cumulative usage and counts it, and falls back to the child's self-reported
 tell a measurement from a report. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop
 resume clears.
+
+## Hot swap
+
+A running macro reloads its spec at the next tick. The tick sits after the
+in-flight child is reconciled (so a dispatched child keeps the bound it was
+dispatched with) and before answers and settlement, so the rest of that tick
+already executes the new plan. The trigger is the spec file's text: the tick
+hashes `state.run.specPath` and compares it with the hash of the last applied
+spec, and a tick whose hash matches writes nothing. A changed spec therefore
+applies without stopping and restarting the run, and a run started before this
+feature reads its baseline from the `sourceHash` in `spec.json`.
+
+An edit may:
+
+- add files to iterate over (the reload re-resolves every selector, so a new
+  file appears only when the spec text itself changes — add a comment line or
+  any other edit to trigger the reload);
+- refine a pending step's args, `on_error`, or bound, and a `do` body whose
+  current iteration is finished;
+- change a loop's `until`, `on_unmet`, or `max_rounds`, which re-decides the
+  loop's rounds;
+- append steps after the executed region;
+- widen the budget (`iterations`, `wallclock`, or `tokens`), which lifts a
+  budget pause on the same tick and grants a `do` loop at its round cap the same
+  one-round allowance an explicit `resume` makes.
+
+Executed and in-flight work is frozen: every instance whose record is not
+`pending`, and a `do` placeholder whose current iteration still has live work,
+must survive the re-expansion with the same definition (verb, skill, args,
+bound, lane, frames, work item, `do` body). An edit that would rewrite one is
+refused as a whole, logged as `hot_swap_rejected` with the offending step id,
+and the run keeps executing its old plan. The same refusal covers a spec that
+does not parse (`reason: "parse"`), a newly declared parameter with no default
+and no stored value (`reason: "params"`), and an unreadable file
+(`hot_swap_unreadable`). A refused edit writes no state and no hash, so it is
+retried on every tick until the file is corrected.
+
+An accepted swap writes the new instances, records, work set, parameters, and
+budget, rewrites `spec.json`, and logs one `hot_swap` line carrying the old and
+new hashes, the added, removed, and changed step counts, and the run's
+iteration count.
 
 ## Specs
 

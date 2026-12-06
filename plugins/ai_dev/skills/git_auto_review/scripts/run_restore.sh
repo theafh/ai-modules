@@ -27,7 +27,7 @@
 #      `.git_auto_review/` folder and the harness run-output trees.
 #
 # Usage:
-#   run_restore.sh [--stem <name>] [--root <dir>]
+#   run_restore.sh [--stem <name>] [--root <dir>] [--cwd <dir>]
 #
 # Exit codes:
 #   0  the working tree matches the captured pre-fix state
@@ -49,12 +49,12 @@ run_restore.sh - return one git_auto_review round's working tree to its
 captured pre-fix state.
 
 Usage:
-  run_restore.sh [--stem <name>] [--root <dir>]
+  run_restore.sh [--stem <name>] [--root <dir>] [--cwd <dir>]
   run_restore.sh --help
 
 Behavior:
   - Resolves the repository root with `git rev-parse --show-toplevel`, or uses
-    --root when it is given.
+    --root when it is given. --cwd is an alias of --root.
   - Uses the run stem from --stem, or `default` when it is absent, and reads
     `.git_auto_review/<stem>/pre-fix.patch`,
     `.git_auto_review/<stem>/pre-fix.untracked.tar`, and
@@ -201,6 +201,7 @@ main() {
             -h|--help) usage; exit 0 ;;
             --stem) STEM="${2:?--stem needs a name}"; shift 2 ;;
             --root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
+            --cwd) ROOT="${2:?--cwd needs a directory}"; shift 2 ;;
             *) die "unknown argument: $1" ;;
         esac
     done

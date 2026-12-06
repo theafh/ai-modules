@@ -16,8 +16,13 @@
 # `baseline.patch` and `baseline.untracked.tar` once and never rewrites them,
 # so a later round rewrites only the `pre-fix.*` files.
 #
+# After the three pre-fix artefacts it creates `fixer-r<round>.txt` and
+# `verifier-r<round>.txt` when absent, each holding one header line naming the
+# round and this script, so a round that produces a diff always leaves both
+# records and their absence is a contract violation.
+#
 # Usage:
-#   run_snapshot.sh [--stem <name>] [--root <dir>]
+#   run_snapshot.sh [--stem <name>] [--round <n>] [--root <dir>] [--cwd <dir>]
 #
 # Exit codes:
 #   0  the snapshot is written; the stem directory path is the last stdout line
@@ -30,6 +35,7 @@ EXIT_USAGE=1
 EXIT_ENV=2
 
 STEM=""
+ROUND=""
 ROOT=""
 
 usage() {
@@ -37,16 +43,20 @@ usage() {
 run_snapshot.sh - write one git_auto_review round's pre-fix snapshot.
 
 Usage:
-  run_snapshot.sh [--stem <name>] [--root <dir>]
+  run_snapshot.sh [--stem <name>] [--round <n>] [--root <dir>] [--cwd <dir>]
   run_snapshot.sh --help
 
 Behavior:
   - Resolves the repository root with `git rev-parse --show-toplevel`, or uses
-    --root when it is given.
+    --root when it is given. --cwd is an alias of --root.
   - Uses the run stem from --stem, or `default` when it is absent, and writes
     under `.git_auto_review/<stem>/`.
+  - Uses the round from --round, or `1` when it is absent; --round takes a
+    positive integer.
   - Rewrites `pre-fix.patch`, `pre-fix.untracked.tar`, and
     `pre-fix.ignored.manifest` for the round.
+  - Creates `fixer-r<round>.txt` and `verifier-r<round>.txt` when absent, each
+    holding one header line naming the round and this script.
   - Writes the ignored manifest as NUL-delimited path records for the ignored
     files outside the run's `.git_auto_review/` folder and outside the harness
     run-output trees under `tests/`.
@@ -155,10 +165,16 @@ main() {
         case "$1" in
             -h|--help) usage; exit 0 ;;
             --stem) STEM="${2:?--stem needs a name}"; shift 2 ;;
+            --round) ROUND="${2:?--round needs a number}"; shift 2 ;;
             --root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
+            --cwd) ROOT="${2:?--cwd needs a directory}"; shift 2 ;;
             *) die "unknown argument: $1" ;;
         esac
     done
+
+    ROUND="${ROUND:-1}"
+    [[ "$ROUND" =~ ^[0-9]+$ ]] && [[ "$ROUND" -ge 1 ]] \
+        || die "--round needs a positive integer"
 
     local repo_root
     if [[ -n "$ROOT" ]]; then
@@ -181,6 +197,20 @@ main() {
         || die_env "cannot write pre-fix.untracked.tar"
     write_ignored_manifest "$repo_root" "$stem_dir/pre-fix.ignored.manifest" \
         || die_env "cannot write pre-fix.ignored.manifest"
+
+    # Seed the round's two record files so a round that produces a diff always
+    # leaves both. Each holds one header line only; the orchestrator appends
+    # the round's prompt-plus-return records after Snapshot.
+    if [[ ! -f "$stem_dir/fixer-r$ROUND.txt" ]]; then
+        printf '# fixer record for round %s, created by run_snapshot.sh\n' \
+            "$ROUND" > "$stem_dir/fixer-r$ROUND.txt" \
+            || die_env "cannot write fixer-r$ROUND.txt"
+    fi
+    if [[ ! -f "$stem_dir/verifier-r$ROUND.txt" ]]; then
+        printf '# verifier record for round %s, created by run_snapshot.sh\n' \
+            "$ROUND" > "$stem_dir/verifier-r$ROUND.txt" \
+            || die_env "cannot write verifier-r$ROUND.txt"
+    fi
 
     if [[ ! -f "$stem_dir/baseline.patch" \
         || ! -f "$stem_dir/baseline.untracked.tar" ]]; then

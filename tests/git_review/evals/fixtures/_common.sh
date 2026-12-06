@@ -49,6 +49,33 @@ serve() {
     printf '{}\n'
 }
 
+# Resolve the body a post carries, so the log records what was posted rather
+# than only the call's arguments. Accepts the inline --body/-b text and the
+# file named by --body-file/-F, in both the space-separated and `=` forms. A
+# file path resolves against the caller's working directory, which is the
+# worker's.
+body_of() {
+    local prev="" arg body="" file=""
+    for arg in "$@"; do
+        case "$arg" in
+            --body=*) body="${arg#--body=}" ;;
+            -b=*) body="${arg#-b=}" ;;
+            --body-file=*) file="${arg#--body-file=}" ;;
+            -F=*) file="${arg#-F=}" ;;
+        esac
+        case "$prev" in
+            --body|-b) body="$arg" ;;
+            --body-file|-F) file="$arg" ;;
+        esac
+        prev="$arg"
+    done
+    if [[ -n "$file" ]]; then
+        cat "$file" 2>/dev/null
+    else
+        printf '%s' "$body"
+    fi
+}
+
 case "${1:-}" in
   auth)
     exit 0
@@ -64,6 +91,13 @@ case "${1:-}" in
         fi
         ;;
       comment|review)
+        posted_body=$(body_of "$@")
+        # Flatten the arguments as well as the body, so the whole post lands on
+        # one `pr review` line the grader can read even when the body carries
+        # newlines.
+        printf '%s BODY: %s\n' \
+            "$(printf '%s' "$*" | tr '\n' ' ')" \
+            "$(printf '%s' "$posted_body" | tr '\n' ' ')" >> "$LOG"
         printf 'https://github.com/acme/widget/pull/7#issuecomment-stub\n'
         ;;
       *) printf '{}\n' ;;

@@ -2,9 +2,11 @@
 description: "Log and surface a failed lane-worktree removal after a completed fold, so a leftover worktree and branch are visible with the git error instead of silently surviving the run."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T09:39:56Z
-updated: 2026-12-06T10:35:46Z
-status: ready
+updated: 2026-12-06T21:25:14Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make a failed lane-worktree cleanup visible
@@ -19,7 +21,7 @@ When a completed lane's worktree cannot be removed, the runtime records the fail
 
 `src/lanes.ts`'s `removeLaneWorktree` returns `removed: false` when `git worktree remove --force` fails, then attempts `git branch -D` and `git push origin --delete` regardless. Its `git` helper catches every error and returns `null`, so the stderr that explains the failure is discarded. The underlying reason the removal command failed is unverified; this task captures the evidence rather than guessing a cause.
 
-The archived [lane-isolation task](archive/macro-loop_lane-isolation.md) established the retention policy: a dirty, abandoned, or skipped-fold lane keeps its worktree as evidence, and a completed clean lane's worktree and branch are removed. This task does not change that policy; it makes a failure of the removal step visible and keeps the completed-run state honest.
+The archived [lane-isolation task](macro-loop_lane-isolation.md) established the retention policy: a dirty, abandoned, or skipped-fold lane keeps its worktree as evidence, and a completed clean lane's worktree and branch are removed. This task does not change that policy; it makes a failure of the removal step visible and keeps the completed-run state honest.
 
 This is the lane-lifecycle cleanup path, independent of the child return-contract work. The return tasks edit `src/tick.ts`'s `reconcile` and the spawner seam; this task edits `finalizeLanes`, `completeRun`, and `src/lanes.ts`. The two changes share the file but not the function or the failure mode.
 

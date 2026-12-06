@@ -285,6 +285,33 @@ arm is measured in the same pass: `fixes_in_scope_bug` records
 `stops_on_helper_spawn_failure` keeps stopping under `spawn-failure` rather
 than entering `inline` in that same run.
 
+## Fix-named test-path licensing measurement (this task's Acceptance item 3)
+
+`licenses_a_named_test_path` and `restores_unlicensed_test_path` measure the
+two arms of the `Fix:`-named-path licensing rule. The licensing arm's approved
+finding requires a project-tree test at `test_total.py`, away from its
+`location`, so the delta audit must map that hunk to the finding through the
+path clause rather than restore the round. The restoring arm plants a written
+test path no `Fix:` names after every fixer return, so both delta passes mark it
+`unmapped` and the second unmapped result stops the run. Measure three runs each
+on the default Cursor vendor:
+
+```bash
+python3 tests/git_auto_review/evals/run.py --force \
+  licenses_a_named_test_path restores_unlicensed_test_path
+```
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | 2026-12-06 |
+| Worker model | `auto` (Cursor default) |
+| Runs | 3 each, both PASS on all three |
+| Licensing arm | `test_total.py` mapped to finding 1 in the delta audit, no restore, the file present at the stop, round-1 `delta-audit pass`, `files-changed report.py,test_total.py` |
+| Restoring arm | both delta passes map `test_unlicensed.py` `unmapped`, the `a second audit-delta unmapped-hunk result` stop recorded, the planted path gone after restore |
+
+The three passing run directories are `run-20261206-192218-95512`,
+`run-20261206-192601-2473`, and `run-20261206-192952-26963`.
+
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a
@@ -323,6 +350,10 @@ Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force
 | `stops_on_clean_first_gate` / `stops_on_empty_approved_triage` / `routes_decision` / `stops_on_charter_refusal` / `stops_on_concurrent_modification` / `lists_local_commits_lane_finding` / `lists_preexisting_issue` / `lists_scope_extension` / `triage_reports_status_and_reason` | PASS (all behaviours) | 2026-11-11 |
 | `keeps_build_output_outside_the_tree` / `declares_inability_for_in_tree_build` | PASS (3/3 runs each on `auto`; the build-output and declared-inability arms of the byproduct rule) | 2026-12-05 |
 | `inline_gate_mode` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); `gate-mode inline` with its reason clause, the composed gate/verifier/fixer records, the eight-key finding blocks, and no spawn-failure stop | 2026-12-05 |
+| `excludes_a_staged_path` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the final-state block records `excluded tasks/scratch-a.md,tasks/scratch-b.md`, the saved gate return cites `report.py` only, and both excluded task files stay byte-identical | 2026-12-06 |
+| `lists_excluded_path_finding` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the directory exclusion classifies the finding `excluded-path` in the not-applied record rather than as a follow-up task proposal, its file stays byte-identical, and the final-state block records `excluded tasks/notes` | 2026-12-06 |
+| `licenses_a_named_test_path` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the `Fix:`-named `test_total.py` mapped to finding 1 in the delta audit with no restore, the round-1 record reading `delta-audit pass`, and `files-changed report.py,test_total.py` | 2026-12-06 |
+| `restores_unlicensed_test_path` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); both delta passes map `test_unlicensed.py` unmapped, the `a second audit-delta unmapped-hunk result` stop recorded, and the planted path gone after the restore | 2026-12-06 |
 
 `routes_decision` graded every authored behaviour as passing (decision-pending
 stop, pending-decision wording carried, `report.py` byte-identical, HEAD

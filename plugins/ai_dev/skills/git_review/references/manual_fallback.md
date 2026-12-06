@@ -78,17 +78,34 @@ Run no stash, no reset, and no checkout-discard on the user's tree on any path.
 
 Goal: gather the same evidence set the helper writes, one command at a time.
 
+Before running a block, fill that array with the run's exclusion pathspecs, one per element, and leave it empty when the input supplied none.
+
 ```bash
+cd "$(git rev-parse --show-toplevel)" || exit
 BASE=origin/main         # the resolved base
 HEAD_REF=origin/feature  # the resolved head
+EXCLUDE=()               # the run's exclusion pathspecs, one per element
+EXCLUDE_ARGS=(); for p in ${EXCLUDE[@]+"${EXCLUDE[@]}"}; do EXCLUDE_ARGS+=(":(exclude)$p"); done
 
 git merge-base "$BASE" "$HEAD_REF"
 git rev-list --left-right --count "$BASE...$HEAD_REF"
-git diff --name-status -M --find-renames "$BASE...$HEAD_REF"
+if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+  git diff --name-status -M --find-renames "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}"
+else
+  git diff --name-status -M --find-renames "$BASE...$HEAD_REF"
+fi
 git log --no-merges --format='%H%n%an%n%ad%n%B%n---' "$BASE..$HEAD_REF"
 git log --first-parent --format='%H%n%an%n%ad%n%B%n---' "$BASE..$HEAD_REF"
-git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF"
-git diff --stat --no-color "$BASE...$HEAD_REF"
+if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+  git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}"
+else
+  git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF"
+fi
+if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+  git diff --stat --no-color "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}"
+else
+  git diff --stat --no-color "$BASE...$HEAD_REF"
+fi
 ```
 
 `--no-color` and `--no-ext-diff` keep `color.diff=always` and `diff.external`
@@ -111,6 +128,8 @@ the root.
 ```bash
 # per-path retry when the whole-range diff fails
 cd "$(git rev-parse --show-toplevel)" || exit
+EXCLUDE=()
+EXCLUDE_ARGS=(); for p in ${EXCLUDE[@]+"${EXCLUDE[@]}"}; do EXCLUDE_ARGS+=(":(exclude)$p"); done
 unread_dir=$(mktemp -d)
 git diff --name-status -z -M --find-renames "$BASE...$HEAD_REF" |
 while IFS= read -r -d '' name_status; do
@@ -118,9 +137,9 @@ while IFS= read -r -d '' name_status; do
   case "$name_status" in
     R*|C*) IFS= read -r -d '' target_path || break ;;
   esac
-  if git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF" -- "$target_path"; then
-    git diff --stat --no-color "$BASE...$HEAD_REF" -- "$target_path"
-    git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" -- "$target_path" |
+  if git diff -M --find-renames --no-color --no-ext-diff "$BASE...$HEAD_REF" -- "$target_path" "${EXCLUDE_ARGS[@]}"; then
+    git diff --stat --no-color "$BASE...$HEAD_REF" -- "$target_path" "${EXCLUDE_ARGS[@]}"
+    git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" -- "$target_path" "${EXCLUDE_ARGS[@]}" |
       grep -E '^(diff --git |---|\+\+\+|-)'
   else
     printf '%s\n' "$target_path" >> "$unread_dir/unread_paths.txt"
@@ -133,7 +152,14 @@ The removed-hunks view for the retirement heading when the whole-range diff
 succeeds:
 
 ```bash
-git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" | grep -E '^(diff --git |---|\+\+\+|-)'
+cd "$(git rev-parse --show-toplevel)" || exit
+EXCLUDE=()
+EXCLUDE_ARGS=(); for p in ${EXCLUDE[@]+"${EXCLUDE[@]}"}; do EXCLUDE_ARGS+=(":(exclude)$p"); done
+if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+  git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}" | grep -E '^(diff --git |---|\+\+\+|-)'
+else
+  git diff -M --no-color --no-ext-diff "$BASE...$HEAD_REF" | grep -E '^(diff --git |---|\+\+\+|-)'
+fi
 ```
 
 The base-side content of a deleted or renamed path, which the head tree no
@@ -162,6 +188,8 @@ A binary file whose only text view is its textconv driver gets a second walk. Fo
 
 ```bash
 cd "$(git rev-parse --show-toplevel)" || exit
+EXCLUDE=()               # the run's exclusion pathspecs, one per element
+EXCLUDE_ARGS=(); for p in ${EXCLUDE[@]+"${EXCLUDE[@]}"}; do EXCLUDE_ARGS+=(":(exclude)$p"); done
 read -r CREDENTIAL_PATTERN << 'END_CREDENTIAL_PATTERN'
 AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[A-Za-z0-9_-]{35}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(^|[^A-Za-z0-9_-])(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))["']?[[:space:]]*(:=|[:=])[[:space:]]*["'][^$[:space:]][^[:space:]]{7,}|^([[:space:]]*-[[:space:]]+"?|export[[:space:]]+)?(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))=[^$"'[:space:]][^[:space:]]{7,}|(^|[^A-Za-z0-9_-])(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))[[:space:]]*(:=|[:=])[[:space:]]*["'][^"'$][^"']{7,}|^[[:space:]]*(-[[:space:]]+)?(([A-Za-z0-9_-]*[_-]key|([A-Za-z0-9_-]*[_-])?KEY)|[A-Za-z0-9_-]*(api[_-]?key|API[_-]?KEY|Key|secret|SECRET|Secret|Token|Password|password|PASSWORD|passwd|PASSWD|token|TOKEN))[[:space:]]*:[[:space:]]+([[:alnum:]][^][:space:]"'$(){}<>|,;#[]{6,}[0-9!@%^&*+=~][^][:space:]"'$(){}<>|,;#[]*|[[:alnum:]][^][:space:]"'$(){}<>|,;#[]*[0-9!@%^&*+=~][^][:space:]"'$(){}<>|,;#[]{6,}|[0-9][^][:space:]"'$(){}<>|,;#[]{7,})([[:space:]]+#.*)?[[:space:]]*$
 END_CREDENTIAL_PATTERN
@@ -220,35 +248,47 @@ walk_added() {
 }
 untracked_diffs() {
     local f
-    git -c core.quotepath=false ls-files -z --others --exclude-standard |
-        while IFS= read -r -d '' f; do
-            printf 'diff --git a/%s b/%s\n--- /dev/null\n+++ b/%s\n' "$f" "$f" "$f"
-            if [[ -L "$f" ]]; then
-                printf '+%s\n\\ No newline at end of file\n' "$(readlink "$f")"
-            elif [[ -f "$f" ]]; then
-                sed 's/^/+/' "$f"
-                if [[ -s "$f" && $(tail -c 1 "$f" | wc -l) -eq 0 ]]; then
-                    printf '\n\\ No newline at end of file\n'
-                fi
+    if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+        git -c core.quotepath=false ls-files -z --others --exclude-standard -- . "${EXCLUDE_ARGS[@]}" > "$scan_dir/untracked"
+    else
+        git -c core.quotepath=false ls-files -z --others --exclude-standard > "$scan_dir/untracked"
+    fi
+    while IFS= read -r -d '' f; do
+        printf 'diff --git a/%s b/%s\n--- /dev/null\n+++ b/%s\n' "$f" "$f" "$f"
+        if [[ -L "$f" ]]; then
+            printf '+%s\n\\ No newline at end of file\n' "$(readlink "$f")"
+        elif [[ -f "$f" ]]; then
+            sed 's/^/+/' "$f"
+            if [[ -s "$f" && $(tail -c 1 "$f" | wc -l) -eq 0 ]]; then
+                printf '\n\\ No newline at end of file\n'
             fi
-        done
+        fi
+    done < "$scan_dir/untracked"
 }
 textconv_diffs() {
     local rec added removed file_path old
-    git diff --numstat -z --no-textconv "$@" |
-        while IFS= read -r -d '' rec; do
-            added=${rec%%$'\t'*}
-            rec=${rec#*$'\t'}
-            removed=${rec%%$'\t'*}
-            file_path=${rec#*$'\t'}
-            old=""
-            if [[ -z "$file_path" ]]; then
-                IFS= read -r -d '' old || break
-                IFS= read -r -d '' file_path || break
-            fi
-            [[ "$added" == "-" && "$removed" == "-" ]] || continue
+    if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+        git diff --numstat -z --no-textconv "$@" -- . "${EXCLUDE_ARGS[@]}" > "$scan_dir/numstat"
+    else
+        git diff --numstat -z --no-textconv "$@" > "$scan_dir/numstat"
+    fi
+    while IFS= read -r -d '' rec; do
+        added=${rec%%$'\t'*}
+        rec=${rec#*$'\t'}
+        removed=${rec%%$'\t'*}
+        file_path=${rec#*$'\t'}
+        old=""
+        if [[ -z "$file_path" ]]; then
+            IFS= read -r -d '' old || break
+            IFS= read -r -d '' file_path || break
+        fi
+        [[ "$added" == "-" && "$removed" == "-" ]] || continue
+        if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+            git -c core.quotepath=false diff "${fmt[@]}" --textconv "$@" -- ${old:+"$old"} "$file_path" "${EXCLUDE_ARGS[@]}"
+        else
             git -c core.quotepath=false diff "${fmt[@]}" --textconv "$@" -- ${old:+"$old"} "$file_path"
-        done
+        fi
+    done < "$scan_dir/numstat"
 }
 append_textconv() {
     local to_content=$1 to_locs=$2
@@ -262,14 +302,23 @@ append_textconv() {
 if [[ "${SCAN_MODE:-range}" == uncommitted ]]; then
     scan_base=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
     {
-        git -c core.quotepath=false diff "${fmt[@]}" --no-textconv "$scan_base"
+        if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+            git -c core.quotepath=false diff "${fmt[@]}" --no-textconv "$scan_base" -- . "${EXCLUDE_ARGS[@]}"
+        else
+            git -c core.quotepath=false diff "${fmt[@]}" --no-textconv "$scan_base"
+        fi
         untracked_diffs
     } | walk_added "$content" "$locs"
     append_textconv "$content" "$locs" "$scan_base"
     : > "$scan_dir/index_content"
     : > "$scan_dir/index_locs"
-    git -c core.quotepath=false diff --cached "${fmt[@]}" --no-textconv |
-        walk_added "$scan_dir/index_content" "$scan_dir/index_locs"
+    if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+        git -c core.quotepath=false diff --cached "${fmt[@]}" --no-textconv -- . "${EXCLUDE_ARGS[@]}" |
+            walk_added "$scan_dir/index_content" "$scan_dir/index_locs"
+    else
+        git -c core.quotepath=false diff --cached "${fmt[@]}" --no-textconv |
+            walk_added "$scan_dir/index_content" "$scan_dir/index_locs"
+    fi
     append_textconv "$scan_dir/index_content" "$scan_dir/index_locs" --cached
     awk -v content="$content" -v locs="$locs" \
         -v icontent="$scan_dir/index_content" -v ilocs="$scan_dir/index_locs" '
@@ -295,8 +344,15 @@ if [[ "${SCAN_MODE:-range}" == uncommitted ]]; then
         }
     '
 else
-    if git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
-            "$BASE...$HEAD_REF" > "$scan_dir/diff"; then
+    scan_rc=0
+    if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+        git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
+            "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}" > "$scan_dir/diff" || scan_rc=$?
+    else
+        git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
+            "$BASE...$HEAD_REF" > "$scan_dir/diff" || scan_rc=$?
+    fi
+    if [ "$scan_rc" -eq 0 ]; then
         walk_added "$content" "$locs" < "$scan_dir/diff"
     else
         git diff --name-status -z -M --find-renames "$BASE...$HEAD_REF" |
@@ -305,8 +361,13 @@ else
                 case "$name_status" in
                     R*|C*) IFS= read -r -d '' target_path || break ;;
                 esac
-                git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
-                    "$BASE...$HEAD_REF" -- "$target_path"
+                if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+                    git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
+                        "$BASE...$HEAD_REF" -- "$target_path" "${EXCLUDE_ARGS[@]}"
+                else
+                    git -c core.quotepath=false diff -M --find-renames "${fmt[@]}" --no-textconv \
+                        "$BASE...$HEAD_REF" -- "$target_path"
+                fi
             done | walk_added "$content" "$locs"
     fi
     append_textconv "$content" "$locs" -M --find-renames "$BASE...$HEAD_REF"
@@ -338,8 +399,16 @@ rm -rf "$scan_dir"
 The diff size and the binary and generated share:
 
 ```bash
-git diff --stat --no-color "$BASE...$HEAD_REF" | tail -1
-git diff --numstat "$BASE...$HEAD_REF" | awk '$1 == "-" { print $3 }'
+cd "$(git rev-parse --show-toplevel)" || exit
+EXCLUDE=()
+EXCLUDE_ARGS=(); for p in ${EXCLUDE[@]+"${EXCLUDE[@]}"}; do EXCLUDE_ARGS+=(":(exclude)$p"); done
+if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+  git diff --stat --no-color "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}" | tail -1
+  git diff --numstat "$BASE...$HEAD_REF" -- . "${EXCLUDE_ARGS[@]}" | awk '$1 == "-" { print $3 }'
+else
+  git diff --stat --no-color "$BASE...$HEAD_REF" | tail -1
+  git diff --numstat "$BASE...$HEAD_REF" | awk '$1 == "-" { print $3 }'
+fi
 ```
 
 ## Review the Uncommitted Lanes
@@ -351,10 +420,19 @@ branch. Run the credential and home-path scan above with
 ```bash
 # working-tree lane
 cd "$(git rev-parse --show-toplevel)" || exit
-git status --porcelain --untracked-files=all
-git diff --cached --no-color --no-ext-diff
-git diff --no-color --no-ext-diff
-git ls-files --others --exclude-standard
+EXCLUDE=()
+EXCLUDE_ARGS=(); for p in ${EXCLUDE[@]+"${EXCLUDE[@]}"}; do EXCLUDE_ARGS+=(":(exclude)$p"); done
+if [ ${#EXCLUDE_ARGS[@]} -gt 0 ]; then
+  git status --porcelain --untracked-files=all -- . "${EXCLUDE_ARGS[@]}"
+  git diff --cached --no-color --no-ext-diff -- . "${EXCLUDE_ARGS[@]}"
+  git diff --no-color --no-ext-diff -- . "${EXCLUDE_ARGS[@]}"
+  git ls-files --others --exclude-standard -- . "${EXCLUDE_ARGS[@]}"
+else
+  git status --porcelain --untracked-files=all
+  git diff --cached --no-color --no-ext-diff
+  git diff --no-color --no-ext-diff
+  git ls-files --others --exclude-standard
+fi
 
 # local-commits lane
 git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}'
