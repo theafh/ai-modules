@@ -213,6 +213,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
       childAgent: input.agent,
       repo: input.repo,
       specPath: input.specPath,
+      appliedSpecHash: spec.sourceHash,
       workSet: expansion.workSet,
       workSets: expansion.workSets,
       paramValues,

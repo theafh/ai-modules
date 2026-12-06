@@ -27,6 +27,7 @@ import { writeCheckpoint } from "./checkpoint.js"
 import { classify, isRetryable, jitteredBackoff } from "./error-policy.js"
 import type { ChildState, RuntimeDeps } from "./deps.js"
 import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
+import { hotSwap } from "./hot-swap.js"
 import {
   currentBranch,
   enclosingLaneKey,
@@ -347,7 +348,7 @@ async function applyControl(
  * second call of the same resume a no-op, and `runDo` re-evaluates the cap
  * after the granted round and stops again until the next resume arrives.
  */
-function grantDoResumeRound(
+export function grantDoResumeRound(
   state: RunState,
   runDir: string,
   instance: StepInstance,
@@ -2302,6 +2303,10 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
 
   await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)
+  // The reload point sits after `reconcile`, so an in-flight child keeps the
+  // bound it was dispatched with, and before answers and settlement, so the rest
+  // of the tick already executes the new plan.
+  hotSwap(state, runDir, now)
   consumeAnswers(state, runDir, now)
   await routeReminders(state, runDir, now, deps)
 

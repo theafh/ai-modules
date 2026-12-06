@@ -2,9 +2,11 @@
 description: "Reload a running macro's spec at the next tick and apply the new plan to unstarted work, so an operator can inject work items, pending-step refinements, and new loop exit conditions into a long run."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T13:52:41Z
-updated: 2026-12-06T11:13:56Z
-status: ready
+updated: 2026-12-06T15:09:06Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Hot-swap a running macro's spec at the next tick
