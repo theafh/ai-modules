@@ -59,9 +59,9 @@ request.
   delivered data, because the runtime cancels a completed provider stream
   instead of reading it to the end; a body cancelled before any chunk is not a
   success. A half-open circuit with no probe in flight admits an auxiliary
-  request; an open circuit rejects
-  or queues one like any other request, and an auxiliary `5xx` reopens the
-  circuit. A `429` never counts as a stall, because the provider answered.
+  request; an open circuit rejects or queues one like any other request, and an
+  auxiliary `5xx` reopens the circuit. A `429` never counts as a stall, because
+  the provider answered.
 - The in-flight context cap shrinks only when the breaker opens, then grows back
   in quarters of the remaining gap on clean completions. A single transient
   failure therefore costs no width. `contextCeiling: 0` keeps the cap fixed.
