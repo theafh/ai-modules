@@ -1941,6 +1941,23 @@ rather than the resolved work set, and which surfaces stay out of scope.
 - concepts/macro-loop-lane-isolation.md: inbound link to the new page; `updated` bumped
 - index.md: the page listed; `Last updated` bumped
 
+## [2026-12-06 17:23] update | Breaker recovery on a cancelled 2xx body
+
+The queue page now records what closes a half-open circuit: a probe's `2xx`
+closes it, and a `2xx` body counts as a success whether it is read to the end or
+cancelled by the client after it delivered a chunk, because the runtime cancels
+a completed provider stream instead of reading it to `done`, while a body
+cancelled before any chunk is not a success. The retry-attribution passage now
+states that a completed `2xx` auxiliary body prunes its own attempt record, so
+the retry that follows it releases the primary record instead of nothing, and
+scopes the shadowing case to an auxiliary request that keeps its record: while
+it is in flight, on a response error, on a cancel before any chunk, and on a
+non-`2xx` body completion. The same re-check corrected the breaker's opening
+rule: the page said two consecutive stalled attempts, where the shipped default
+`threshold` is 3.
+
+- concepts/request-concurrency-queue.md: the breaker passage names what counts as recovery evidence and the shipped `scheduler.breaker.threshold` default, and the retry-attribution passage names the completed-`2xx` record prune and the narrowed shadowing cases; `updated` and `checked` bumped
+
 ## [2026-12-06 19:15] update | Hot swap states what the spec file is
 
 The out-of-scope paragraph now separates the two mechanisms that duplicate the
