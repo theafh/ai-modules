@@ -1940,3 +1940,12 @@ rather than the resolved work set, and which surfaces stay out of scope.
 - concepts/macro-loop-hot-swap.md
 - concepts/macro-loop-lane-isolation.md: inbound link to the new page; `updated` bumped
 - index.md: the page listed; `Last updated` bumped
+
+## [2026-12-06 19:15] update | Hot swap states what the spec file is
+
+The out-of-scope paragraph now separates the two mechanisms that duplicate the
+file edit from the two that would change a run's identity, and states that the
+spec file is the run's plan source, so every live run reading that path adopts
+the edit or refuses it and a shared spec file changes every run of it.
+
+- concepts/macro-loop-hot-swap.md: the out-of-scope paragraph rewritten
