@@ -236,9 +236,21 @@ export class RequestScheduler {
     this.draining = true
   }
 
+  /**
+   * Whether this scheduler is refusing admission because a disposing instance
+   * paused it. An adoption reads this to recognise the mid-dispose window, so
+   * it is a read-only accessor rather than the field itself: TypeScript rejects
+   * an accessor declared beside a field of the same name.
+   */
+  isDraining(): boolean {
+    return this.draining
+  }
+
   /** Resumes admission after a reload adopted this scheduler. */
   endDrain(): void {
     if (!this.draining) return
+    // Clear the flag before scheduling, so a throw out of `schedule()` still
+    // leaves this scheduler admitting; `adoptStore`'s catch relies on that.
     this.draining = false
     this.schedule()
   }

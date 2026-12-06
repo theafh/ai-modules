@@ -2555,7 +2555,7 @@ describe("token accounting across a compaction", () => {
 
   test("the session-deleted branch drops the reset generation with the cursor", () => {
     const source = readFileSync(join(import.meta.dir, "..", "src", "index.ts"), "utf8")
-    const start = source.indexOf('if (reason === "session.deleted" || reason === "dispose")')
+    const start = source.indexOf('if (reason === "session.deleted")')
     expect(start).toBeGreaterThan(-1)
     const branch = source.slice(start, source.indexOf("}", start) + 1)
     expect(branch).toContain("bodyMeasure.delete(sessionID)")
@@ -3155,5 +3155,211 @@ describe("auxiliary retry and probe attribution", () => {
     await emit("session.deleted", "b")
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
     await cleanup()
+  })
+})
+
+/** Delivers one retry event to the instance that registered `hooks`. */
+async function retryHook(hooks: Map<string, Hook>, sessionID: string, providerID = "acme"): Promise<void> {
+  const retry = hooks.get("retry")
+  if (!retry) throw new Error("missing retry hook")
+  await retry({
+    sessionID,
+    model: { providerID, id: "test" },
+    error: {},
+    attempt: 2,
+    decision: { retry: true, delay: 1 },
+  })
+}
+
+describe("reload and dispose lifecycle", () => {
+  test("a reload's adopting instance releases the entry a resumed waiter creates", async () => {
+    const first = await setup({ maxConcurrency: 1, providers: ["acme"], reloadGraceMs: 5_000 })
+    const held = request("https://example.test/held")
+    await requestHook(first.hooks, "held", held)
+
+    let admitted = false
+    const waiting = requestHook(first.hooks, "waiter", request("https://example.test/waiting"))
+      .then(() => {
+        admitted = true
+      })
+      .catch(() => {})
+    await tick()
+    expect(admitted).toBe(false)
+
+    // The disposing instance releases its own held entry but leaves the waiter,
+    // which lives in a session that holds no entry, in the store through the
+    // grace period.
+    await first.cleanup()
+    expect(globalStore()).toBeDefined()
+
+    const second = await setup({ maxConcurrency: 1, providers: ["acme"], reloadGraceMs: 5_000 })
+    await tick()
+    expect(admitted).toBe(true)
+
+    // The waiter's entry was created in the disposing instance's hook frame, so
+    // only the adopting instance's idle path can release its slot.
+    await second.emit("session.idle", "waiter")
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(0)
+
+    await waiting
+    await second.cleanup()
+  })
+
+  test("a second dispose releases an inherited slot before a further reload", async () => {
+    const first = await setup({ maxConcurrency: 1, providers: ["acme"], reloadGraceMs: 5_000 })
+    await requestHook(first.hooks, "held", request("https://example.test/held"))
+
+    let admitted = false
+    const waiting = requestHook(first.hooks, "waiter", request("https://example.test/waiting"))
+      .then(() => {
+        admitted = true
+      })
+      .catch(() => {})
+    await tick()
+
+    await first.cleanup()
+    const second = await setup({ maxConcurrency: 1, providers: ["acme"], reloadGraceMs: 5_000 })
+    await tick()
+    expect(admitted).toBe(true)
+
+    // The adopting instance disposes before any idle, delete, or retry event.
+    // Its dispose must release the inherited entry, or its slot would stay
+    // counted against the next instance's full concurrency.
+    await second.cleanup()
+    const third = await setup({ maxConcurrency: 1, providers: ["acme"], reloadGraceMs: 5_000 })
+
+    let thirdAdmitted = false
+    const thirdWaiting = requestHook(third.hooks, "third", request("https://example.test/third"))
+      .then(() => {
+        thirdAdmitted = true
+      })
+      .catch(() => {})
+    await tick()
+    expect(thirdAdmitted).toBe(true)
+    expect((await statusSnapshot(third.rpc)).providers[0].active).toBe(1)
+
+    await waiting
+    await third.cleanup()
+    await thirdWaiting
+  })
+
+  test("a dispose leaves a live location's entry, attempt, and waiter intact", async () => {
+    const first = await setup({ maxConcurrency: 2, providers: ["acme"], reloadGraceMs: 5_000 })
+    const second = await setup({ maxConcurrency: 2, providers: ["acme"], reloadGraceMs: 5_000 })
+
+    // Both slots are held: one by each location.
+    await requestHook(first.hooks, "first-session", request("https://example.test/first"))
+    await requestHook(second.hooks, "second-session", request("https://example.test/second"))
+
+    // A waiter queued behind the full width.
+    let admitted = false
+    const waiting = requestHook(second.hooks, "other", request("https://example.test/other"))
+      .then(() => {
+        admitted = true
+      })
+      .catch(() => {})
+    await tick()
+    expect(admitted).toBe(false)
+
+    // The first location disposes while the second is live, so no drain starts.
+    await first.cleanup()
+    await tick()
+
+    // The surviving entry's slot stays counted, and its queued waiter was not
+    // cancelled: it is admitted as soon as the freed slot arrives.
+    expect(admitted).toBe(true)
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(2)
+
+    // The surviving location's attempt record was not dropped by the dispose: a
+    // retry it handles consumes it and releases its entry.
+    await retryHook(second.hooks, "second-session")
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(1)
+
+    await waiting
+    await second.cleanup()
+  })
+
+  test("a dispose releases only its own entry in a session a live location also holds", async () => {
+    const first = await setup({ maxConcurrency: 2, providers: ["acme"], reloadGraceMs: 5_000 })
+    const second = await setup({ maxConcurrency: 2, providers: ["acme"], reloadGraceMs: 5_000 })
+
+    // One session holds an entry from each location, filling both slots.
+    await requestHook(first.hooks, "shared", request("https://example.test/first"))
+    const secondEntry = request("https://example.test/second")
+    await requestHook(second.hooks, "shared", secondEntry)
+
+    let admitted = false
+    const waiting = requestHook(second.hooks, "other", request("https://example.test/other"))
+      .then(() => {
+        admitted = true
+      })
+      .catch(() => {})
+    await tick()
+    expect(admitted).toBe(false)
+
+    await first.cleanup()
+    await tick()
+
+    // Only the disposing instance's entry is released. The surviving entry and
+    // its attempt record stay, and the queued waiter survives and is admitted
+    // into the freed slot instead of being cancelled with the session.
+    expect(admitted).toBe(true)
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(2)
+
+    // The surviving entry's attempt record was kept: a retry consumes it and
+    // frees that entry's slot.
+    await retryHook(second.hooks, "shared")
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(1)
+
+    await waiting
+    await second.cleanup()
+  })
+
+  test("a shared attempt counter ranks a post-reload record above the earlier frame's", async () => {
+    const first = await setup({ maxConcurrency: 2, providers: ["acme"], reloadGraceMs: 5_000 })
+    // Two held entries fill both slots, so the queued primary waits.
+    await requestHook(first.hooks, "held-one", request("https://example.test/held-one"))
+    await requestHook(first.hooks, "held-two", request("https://example.test/held-two"))
+
+    let queuedAdmitted = false
+    const queued = requestHook(first.hooks, "shared", request("https://example.test/queued"))
+      .then(() => {
+        queuedAdmitted = true
+      })
+      .catch(() => {})
+    await tick()
+    expect(queuedAdmitted).toBe(false)
+
+    // The first instance disposes; the queued primary's promise stays in its
+    // hook frame and is admitted after the reload, recording a primary attempt.
+    await first.cleanup()
+    const second = await setup({ maxConcurrency: 2, providers: ["acme"], reloadGraceMs: 5_000 })
+    await tick()
+    expect(queuedAdmitted).toBe(true)
+
+    // The adopting instance records an auxiliary attempt for the same session
+    // and provider. It is admitted into the second slot.
+    await requestHook(second.hooks, "shared", request("https://example.test/aux"), "acme", "title")
+
+    // A retry handled by the adopting instance must consume its own auxiliary
+    // record, not the earlier frame's primary one. The primary entry and the
+    // auxiliary entry each keep their slot, so a further request waits.
+    await retryHook(second.hooks, "shared")
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(2)
+
+    let furtherAdmitted = false
+    const further = requestHook(second.hooks, "further", request("https://example.test/further"))
+      .then(() => {
+        furtherAdmitted = true
+      })
+      .catch(() => {})
+    await tick()
+    expect(furtherAdmitted).toBe(false)
+
+    await queued
+    await second.cleanup()
+    // The further request is still waiting; dropping the registry cancels the
+    // dispose timer it would otherwise hold open.
+    clearGlobalStore()
   })
 })

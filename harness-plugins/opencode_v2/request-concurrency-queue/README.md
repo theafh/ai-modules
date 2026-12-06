@@ -100,14 +100,18 @@ request.
   re-checked against host capacity at least every two seconds, so a launch whose
   slot frees on the host starts without another permit being released.
 - A plugin reload keeps the shared store: the disposing instance stops admission
-  and releases the in-flight entries it holds, cancelling each such session's
-  queued waiter with it because that promise lives in the unloading instance's
-  hook frame. Waiters of sessions that hold no entry stay in the store through
-  the grace period (`reloadGraceMs`, default 5000), so an adopting instance
-  serves them once admission resumes; the last release after the grace cancels
-  whatever still waits. Live child sessions keep their permits across the
-  reload, so a new instance never admits a full fan-out on top of children it
-  has forgotten.
+  and releases every entry it created, plus any entry an already-disposed
+  instance left behind, while leaving the entries a still-live location created
+  untouched. It cancels the queued waiters of a session whose entries it
+  released only when no live instance's entry survives in that session, because
+  those waiters' promises live in the unloading instance's hook frame. Waiters
+  of sessions that hold no entry stay in the store through the grace period
+  (`reloadGraceMs`, default 5000), so an adopting instance serves them once
+  admission resumes; an entry a resumed waiter creates after the dispose is
+  recorded in the shared store, so the adopting instance releases its slot. The
+  last release after the grace cancels whatever still waits. Live child sessions
+  keep their permits across the reload, so a new instance never admits a full
+  fan-out on top of children it has forgotten.
 - The queue counts in-flight requests, not sessions. A session that is running
   a tool or waiting for a subagent does not hold a slot.
 - The queue spans one server process. A separate OpenCode server process, or

@@ -2,9 +2,11 @@
 description: "Fix the request-concurrency-queue reload/dispose lifecycle: release a post-reload waiter's slot, keep one limiter set after a failed adoption, and apply the file's budgets on reload."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-06T12:47:33Z
-status: ready
+updated: 2026-12-06T21:09:13Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Harden the store reload and dispose lifecycle
@@ -26,7 +28,7 @@ After the fix, a reload preserves queued work without leaking a slot, a failed a
 - `src/store.ts`, `releaseStore`: the grace path keeps the store registered for `reloadGraceMs` so a reload can adopt it; teardown cancels queued waiters with `cancelAll` but cannot release an active slot.
 - `src/store.ts`, `adoptStore` genuine-reload branch: only `subagents`/`hostAware` and `adaptive` follow the new configuration; `budgets` and `schedulerConfig` are used only in the `createStore` call.
 - `src/index.ts`, `configSnapshot`: reports token budgets from `limit.scheduler.budgetConfig` and scheduler settings from the first provider's live scheduler, so the dialog and the next save read the store, not the file.
-- Prior art: [admission defects and panel truth](archive/rcq_admission-defects-and-panel-truth.md) and [config validation and save](archive/rcq_config-validation-and-save.md) fixed adjacent save and reload behaviour; neither covers a waiter admitted into a disposing frame. [Live config reporting](archive/rcq_live-config-reporting.md) established the genuine-reload rule this task extends: a genuine reload adopts a changed `adaptive` flag and a removed `subagents` section, while a second live location keeps the first instance's values.
+- Prior art: [admission defects and panel truth](rcq_admission-defects-and-panel-truth.md) and [config validation and save](rcq_config-validation-and-save.md) fixed adjacent save and reload behaviour; neither covers a waiter admitted into a disposing frame. [Live config reporting](rcq_live-config-reporting.md) established the genuine-reload rule this task extends: a genuine reload adopts a changed `adaptive` flag and a removed `subagents` section, while a second live location keeps the first instance's values.
 
 The README's reload bullet and `test/store.test.ts`'s reload-grace test both promise that a waiter of a session holding no entry survives the grace and is served on adoption. That promise is the constraint the first fix must keep.
 

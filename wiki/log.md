@@ -1977,3 +1977,14 @@ the root entry in `include` plus a strict-equality test against `src/index.ts`
 closes both gaps.
 
 - concepts/opencode-plugin-loading.md: new **Package entry coverage** paragraph with the verified packaging rule; `updated` and `checked` bumped
+
+## [2026-12-06 21:48] update | The request queue's reload and dispose lifecycle
+
+The queue concept page now records the hardened reload lifecycle: the
+per-session entry bookkeeping and one attempt counter live on the shared store,
+each instance tags its entries with an identity token, and a dispose releases
+only entries whose token is no longer live. It also records that a failed
+adoption keeps one limiter set and that a genuine reload applies the config
+file's budgets and scheduler settings.
+
+- concepts/request-concurrency-queue.md: the shared-store paragraph rewritten with the live-token, one-limiter-set, and genuine-reload rules, plus a 2026-12-06 verification line
