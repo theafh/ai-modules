@@ -20,10 +20,23 @@ diverged upstream handling, safe merged-branch deletion, preservation of
 upstream-gone branches with unique commits during the default run, conditional
 follow-up reporting, protected branch handling, dirty-worktree blocking, gated
 upstream-gone pruning with `git branch -d`, and force-delete confirmation before
-`git branch -D`. Two more scenarios check the eval harness: the runner's
-`stage()` stops on a failed or empty stage before any worker runs, and eval 3's
-grade fails after the default run alone and passes once the shimmed helper log
-records the `--prune-gone` follow-up.
+`git branch -D`. The worktree scenarios cover the inventory, dead-record
+pruning, the pinned-merged-branch report and offer, the stale-local-default
+ancestor test in both directions (an offer when the branch is merged into the
+fetched remote default only, and no offer for a branch merged into neither),
+the gated `--prune-worktrees` listing and exact confirmation set, removal
+without `--force`, the refusal when the gated action runs inside a linked
+worktree, and the `Needs decision:` ask for locked, dirty, detached, unreadable,
+missing-ref, newline-path, and outside-root prunable worktrees, with the
+detached, unreadable, and missing-ref paths named on the command line of a
+confirmed gated run. The docs scenario reads `<path_resolution>`,
+`<fallback_on_script_failure>`, and `manual_fallback.md`'s Trigger as separate
+passages and fails when any one stops naming the deliberate non-zero refusal,
+proven by feeding the checker a regressed passage that routes every non-zero
+exit into manual recovery. Two more scenarios check the eval harness: the
+runner's `stage()` stops on a failed or empty stage before any worker runs, and
+eval 3's grade fails after the default run alone and passes once the shimmed
+helper log records the `--prune-gone` follow-up.
 
 ## evals
 
