@@ -1470,6 +1470,9 @@ end
     expect(state.run.status).toBe("done")
     const branch = laneBranch(runId, "s1/t1")
     expect(git(repo, "branch", "--list", branch)).toBe("")
+    // The lane branch was never pushed to the reachable remote, so the removal
+    // skips the remote delete instead of logging a false failure.
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_remote_delete_failed")).toBe(false)
     let remoteRef = ""
     try {
       remoteRef = execFileSync("git", ["--git-dir", bare, "rev-parse", "--verify", `refs/heads/${branch}`], {
