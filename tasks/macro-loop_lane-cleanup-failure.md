@@ -2,7 +2,7 @@
 description: "Log and surface a failed lane-worktree removal after a completed fold, so a leftover worktree and branch are visible with the git error instead of silently surviving the run."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T09:39:56Z
-updated: 2026-12-05T18:32:35Z
+updated: 2026-12-06T10:35:46Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -41,5 +41,5 @@ This is the lane-lifecycle cleanup path, independent of the child return-contrac
 3. A local branch deletion forced to fail by a stale `refs/heads/<branch>.lock` in the run repository logs `lane_branch_delete_failed` with the lane and branch instead of disappearing.
 4. A test drives `completeRun` with a lane whose worktree removal failed and asserts `lane_cleanup_pending` names the lane, the path, and `reason: removal_failed`, and that the terminal `done` line follows it.
 5. The existing `test/lane.test.ts` cases for a dirty worktree, an abandoned lane, and a skipped folding step still pass and still keep their worktrees, and the dirty-lane case asserts its `lane_cleanup_pending` line carries `reason: retained` for the same lane and path.
-6. `README.md`'s `## Run directory` passage states the lane cleanup outcome and names `lane_remove_failed`, `lane_branch_delete_failed`, and `lane_cleanup_pending` beside the existing `lane_dirty`, `lane_fold_failed`, and `lane_removed` events, while still stating the worktree path, branch name, fold, and push it already describes.
+6. `README.md`'s `## Run directory` passage states the lane cleanup outcome and names `lane_remove_failed`, `lane_branch_delete_failed`, `lane_cleanup_pending`, `lane_dirty`, `lane_fold_failed`, and `lane_removed` — none of which the passage names today, so the rewrite adds all of them — while still stating the worktree path, branch name, fold, and push it already describes.
 7. `wiki/concepts/macro-loop-lane-isolation.md`'s `## Push and cleanup` section names `lane_remove_failed`, `lane_branch_delete_failed`, and `lane_cleanup_pending`, its `updated` date is bumped, and `wiki/log.md` carries an entry naming the page.
