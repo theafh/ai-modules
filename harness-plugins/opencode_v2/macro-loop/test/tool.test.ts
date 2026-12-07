@@ -465,6 +465,9 @@ describe("macro_return", () => {
     expect(toolParagraph).not.toContain(record.returnPath)
     expect(toolParagraph).not.toContain('"step"')
     expect(toolParagraph).not.toContain('"session"')
+    // A pick step must be told the tool accepts the task path it chose, or it
+    // omits "selected" and the tick fails the step for having picked nothing.
+    expect(toolParagraph).toContain('"selected"')
     expect(fallback).toContain(record.returnPath)
     expect(fallback).toContain('"step"')
     expect(fallback).toContain('"session"')
