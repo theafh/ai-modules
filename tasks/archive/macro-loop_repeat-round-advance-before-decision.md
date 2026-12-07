@@ -2,8 +2,8 @@
 description: "Decide a repeat round's `until` before the scheduler dispatches the next round, so a repeat whose round already met its predicate never runs an extra round while a sibling holds the gate closed."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-06T15:00:00Z
-updated: 2026-12-06T23:51:23Z
-status: implemented
+updated: 2026-12-07T14:00:00Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
 reported-by: Andreas Hoffmann
