@@ -2,8 +2,8 @@
 description: "Adopt a macro mailbox return written to the wrong filename by matching its step and session fields, and validate the canonical return's identity before accepting it."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T09:34:52Z
-updated: 2026-12-07T02:23:40Z
-status: implemented
+updated: 2026-12-07T02:34:22Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
 reported-by: Andreas Hoffmann
@@ -19,9 +19,9 @@ When a child writes a valid return to a misnamed file in the run's `mailbox/` di
 
 `src/tick.ts`'s `readReturn` reads only `mailboxPath(runDir, record.id)` and validates only `value.session`. `src/state.ts`'s `mailboxPath` and `mailboxAsidePath` define the canonical and aside names. A child that wrote `s5@w12r1.json` instead of `s5@w12.r1.json` produced valid content naming the right step and session, but the runtime never read it; the operator copied it to the canonical name and the runtime consumed it within one tick. The content already carries the identity the runtime needs, so the filename need not be the sole key.
 
-The mailbox contract is [the core runtime](archive/macro-loop_core-runtime.md)'s. The [concurrent-session-pool task](archive/macro-loop_concurrent-session-pool.md) established that each instance's mailbox path is unique, and the [token-accounting task](archive/macro-loop_token-accounting.md) established that an aside file may still contribute its self-reported tokens when the session's measured usage was never read. Adoption must not disturb those rules: it moves one file per dispatched record, matches the current attempt's session, and leaves aside files alone.
+The mailbox contract is [the core runtime](macro-loop_core-runtime.md)'s. The [concurrent-session-pool task](macro-loop_concurrent-session-pool.md) established that each instance's mailbox path is unique, and the [token-accounting task](macro-loop_token-accounting.md) established that an aside file may still contribute its self-reported tokens when the session's measured usage was never read. Adoption must not disturb those rules: it moves one file per dispatched record, matches the current attempt's session, and leaves aside files alone.
 
-The sibling tasks are [the return-tool task](macro-loop_return-tool.md) and [the child-liveness task](archive/macro-loop_child-liveness.md). This task shares `src/tick.ts` and `test/fake.ts` with the liveness task; re-read both files before editing and keep each task's edit to its own region. The liveness task runs its check only after this task's adoption scan finds nothing, so this task ships first.
+The sibling tasks are [the return-tool task](../macro-loop_return-tool.md) and [the child-liveness task](macro-loop_child-liveness.md). This task shares `src/tick.ts` and `test/fake.ts` with the liveness task; re-read both files before editing and keep each task's edit to its own region. The liveness task runs its check only after this task's adoption scan finds nothing, so this task ships first.
 
 ## Approach
 
