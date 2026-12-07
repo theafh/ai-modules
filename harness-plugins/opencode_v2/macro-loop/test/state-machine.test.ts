@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeAnswer } from "../src/inbox.js"
 import { readLog, readState, setBackgroundFlag, statePath, writeState, type RunState } from "../src/state.js"
@@ -1177,5 +1177,239 @@ describe("shipped backlog spec", () => {
     for (const id of dispatchedItemIds) {
       expect(["skipped", "abandoned"]).not.toContain(state.steps[id]?.status)
     }
+  })
+})
+
+describe("misnamed mailbox returns", () => {
+  function entries(runDir: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+  }
+
+  function canonical(runDir: string, stepId = "s1"): string {
+    return join(runDir, "mailbox", `${stepId}.json`)
+  }
+
+  function misnamed(mailboxPath: string, name: string): string {
+    return join(dirname(mailboxPath), name)
+  }
+
+  /** Dispatch the single step, withholding the fake child's return. */
+  async function dispatchOnly() {
+    const booted = await boot(SINGLE)
+    booted.child.reply = () => null
+    await tick(booted.runDir, booted.deps)
+    const dispatch = booted.child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    return { ...booted, dispatch }
+  }
+
+  test("adopts a valid return written to a misnamed file", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.replyPath = (context) => misnamed(context.mailboxPath, "s1@misnamed.json")
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(existsSync(canonical(runDir))).toBe(true)
+    const adopted = entries(runDir).find((entry) => entry.event === "return_adopted")
+    expect(adopted?.step).toBe("s1")
+    expect(adopted?.session).toBe("child-1")
+    expect(adopted?.source).toBe("s1@misnamed.json")
+  })
+
+  test("ignores a misnamed return from a different session", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(misnamed(dispatch.mailboxPath, "s1-wrong-session.json"), {
+      step: "s1",
+      session: "someone-else",
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(existsSync(canonical(runDir))).toBe(false)
+  })
+
+  test("refuses a canonical return whose step names another step", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s2",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("reads an unparseable canonical return as no return", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    mkdirSync(dirname(dispatch.mailboxPath), { recursive: true })
+    writeFileSync(dispatch.mailboxPath, "{not json")
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("leaves a prior attempt's aside file in place and never settles from it", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    const aside = join(dirname(dispatch.mailboxPath), "s1.1.json")
+    writeJsonAtomic(aside, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "prior attempt",
+      artifacts: [],
+      tokens: 5,
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(existsSync(aside)).toBe(true)
+    expect(existsSync(canonical(runDir))).toBe(false)
+    expect(state.spentTokens).toBe(0)
+  })
+
+  test("ticks without throwing when mailbox/ does not exist", async () => {
+    const { runDir, deps } = await dispatchOnly()
+    rmSync(join(runDir, "mailbox"), { recursive: true, force: true })
+
+    let threw = false
+    try {
+      await tick(runDir, deps)
+    } catch {
+      threw = true
+    }
+    expect(threw).toBe(false)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("refuses a canonical return whose status is outside ok/failed", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "weird",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("refuses a canonical return with a missing or non-string summary", async () => {
+    for (const summary of [undefined, 42]) {
+      const { runDir, deps, dispatch } = await dispatchOnly()
+      writeJsonAtomic(dispatch.mailboxPath, {
+        step: "s1",
+        session: dispatch.sessionID,
+        status: "ok",
+        artifacts: [],
+        ...(summary === undefined ? {} : { summary }),
+      })
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+    }
+  })
+
+  test("ignores a misnamed return whose session matches but step names another step", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(misnamed(dispatch.mailboxPath, "s2@misnamed.json"), {
+      step: "s2",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(existsSync(canonical(runDir))).toBe(false)
+  })
+
+  test("adopts past a rejected canonical file and counts the prior attempt's self-report", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(canonical(runDir), {
+      step: "s1",
+      session: "child-0",
+      status: "ok",
+      summary: "late prior attempt",
+      artifacts: [],
+      tokens: 30,
+    })
+    writeJsonAtomic(misnamed(dispatch.mailboxPath, "s1@late.json"), {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "adopted",
+      artifacts: [],
+      tokens: 12,
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.spentTokens).toBe(42)
+    const saved = JSON.parse(readFileSync(canonical(runDir), "utf8")) as Record<string, unknown>
+    expect(saved.summary).toBe("adopted")
+    expect(saved.session).toBe(dispatch.sessionID)
+  })
+
+  test("ignores a misnamed return whose status is outside ok/failed", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(misnamed(dispatch.mailboxPath, "s1@weird.json"), {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "weird",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(existsSync(canonical(runDir))).toBe(false)
+  })
+
+  test("counts the adopted return, not a rejected canonical file from the same session", async () => {
+    const { runDir, deps, dispatch } = await dispatchOnly()
+    writeJsonAtomic(canonical(runDir), {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "weird",
+      summary: "rejected",
+      artifacts: [],
+      tokens: 40,
+    })
+    writeJsonAtomic(misnamed(dispatch.mailboxPath, "s1@adopted.json"), {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "adopted",
+      artifacts: [],
+      tokens: 9,
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.spentTokens).toBe(9)
+    const saved = JSON.parse(readFileSync(canonical(runDir), "utf8")) as Record<string, unknown>
+    expect(saved.summary).toBe("adopted")
   })
 })

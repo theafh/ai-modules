@@ -245,7 +245,12 @@ step after a 60-second grace period and logs `return_missing` with its session,
 outcome, and idle time, while a busy child, a retrying one, and one with
 background work still running keep waiting. The runtime also walks the child's
 session tree, so a running subagent keeps the step waiting even when the idle
-hook misses a child created in another worktree. The runtime writes
+hook misses a child created in another worktree. A return written to a misnamed
+file in `mailbox/` is adopted when its `step` and `session` match the dispatched
+record: the runtime moves it to the canonical path and logs `return_adopted` with
+the source file name, so a filename mistake recovers on the next tick instead of
+waiting for the step bound, while a return whose step or session does not match
+is ignored. The runtime writes
 `.macro-loop/.gitignore` holding `*`, so run state never enters a commit.
 
 Token totals are measured, not guessed: the runtime reads each child session's

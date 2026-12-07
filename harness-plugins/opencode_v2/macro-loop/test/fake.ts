@@ -57,6 +57,11 @@ export class FakeChild implements ChildSpawner {
   /** Return a reply to write it; return null to withhold (a lost child). */
   reply: (context: ReplyContext) => FakeReply | null = () => ({ status: "ok", summary: "ok" })
   /**
+   * Where the fake child writes its reply. Defaults to the canonical mailbox
+   * path, so a test can write to a deliberately misnamed file instead.
+   */
+  replyPath: (context: ReplyContext) => string = (context) => context.mailboxPath
+  /**
    * The measured usage for a session, or null when the fake cannot read it.
    * Defaults to null so every pre-existing test keeps the self-report fallback.
    */
@@ -119,7 +124,7 @@ export class FakeChild implements ChildSpawner {
     }
     const reply = this.reply(context)
     if (reply === null) return
-    writeJsonAtomic(mailboxPath, {
+    writeJsonAtomic(this.replyPath(context), {
       step: stepId,
       session: input.sessionID,
       status: reply.status,
