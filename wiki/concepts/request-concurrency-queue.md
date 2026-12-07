@@ -219,11 +219,11 @@ It also carries `sessionDetails`, one record per session the dialog renders — 
 sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — with its ID and the
 display metadata resolved from the runtime (title, agent, project directory,
 parent ID), cached briefly so a title generated after the first turn still
-appears; a session the runtime cannot read is listed by its ID alone. Each
-session has at most one lookup in flight, so overlapping refreshes share it, and
-a lookup is bounded to 2 s (`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s
-refetch interval, so a hung lookup renders the bare ID for that round and the
-next round retries it instead of stacking calls.
+appears; a session the runtime cannot read is listed by its ID alone.
+Overlapping refreshes share the one in-flight lookup while it runs, and a lookup
+is bounded to 2 s (`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s refetch
+interval: a lookup that exceeds the bound is abandoned, it renders the bare ID
+for that round, its result is discarded, and the next round starts a fresh `get`.
 It also carries a bounded buffer of recent transitions, oldest first, each with a
 timestamp, provider ID, kind (`acquired`, `queued`, `released`, `dequeued`),
 session ID, active count, queued count, and — on a `queued` record — `reason`,

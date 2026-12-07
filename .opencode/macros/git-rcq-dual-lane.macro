@@ -53,7 +53,7 @@ foreach files(glob=.opencode/lanes/git.lane) as git_lane parallel 2
     step finish bound=30m on_error stop
     step commit bound=20m on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=4h on_error retry(1)
+      step review "exclude tasks/" bound=4h on_error retry(1)
     until review_clean
     step commit bound=20m on_error stop
   until no_work_left
@@ -74,7 +74,7 @@ foreach files(glob=.opencode/lanes/rcq.lane) as rcq_lane parallel 2
     step finish bound=30m on_error stop
     step commit bound=20m on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=4h on_error retry(1)
+      step review "exclude tasks/" bound=4h on_error retry(1)
     until review_clean
     step commit bound=20m on_error stop
   until no_work_left
