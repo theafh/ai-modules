@@ -2001,3 +2001,18 @@ adoption keeps one limiter set and that a genuine reload applies the config
 file's budgets and scheduler settings.
 
 - concepts/request-concurrency-queue.md: the shared-store paragraph rewritten with the live-token, one-limiter-set, and genuine-reload rules, plus a 2026-12-06 verification line
+
+## [2026-12-07 11:26] create | Macro runs publish to a cross-repository registry
+
+The new page records the registry that makes run discovery cross-repository:
+one JSON file per run under a store outside any checkout, published by
+`startRun` and by every tick through an error-swallowing helper, pruned per
+ticker cycle after seven days for terminal runs. Liveness is computed at read
+time from the tickable flag and the heartbeat age, with a two-minute stale
+threshold and a `unregistered` label for disk-discovered runs. The page also
+carries the worktree-to-main-repository match, the disk fallback, the filter
+and mode rules, and the tool, command, CLI, and RPC over one service query.
+
+- concepts/macro-loop-run-registry.md
+- concepts/macro-loop-lane-isolation.md: related-concepts link to the registry page
+- index.md

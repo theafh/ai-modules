@@ -1,0 +1,56 @@
+---
+title: Macro-loop cross-repository run registry
+created: 2026-12-07
+updated: 2026-12-07
+type: concept
+tags: [opencode, plugin]
+confidence: high
+---
+
+# Macro-loop cross-repository run registry
+
+Run discovery used to be repository-scoped: [`state.ts`](../../harness-plugins/opencode_v2/macro-loop/src/state.ts) derives a run root by joining the checkout it is given with `.macro-loop`, so a worktree or a second clone holds its own runs and no surface in another repository can see them. The registry fixes that by having every tick publish one small file per run into a directory outside any checkout, so a single read answers "what macros are running" from anywhere. This page records the mechanism: what the store holds, when it is written, and how a reader decides a run is live, stalled, or gone.
+
+## The store
+
+[`registry.ts`](../../harness-plugins/opencode_v2/macro-loop/src/registry.ts) keeps one JSON file per run at `<registry-dir>/<runId>.json`, written through `writeJsonAtomic`. Per-run files rather than one index file mean two servers never overwrite each other's runs and a reader never sees a torn entry. `defaultRegistryDir()` returns `~/.local/share/opencode/macro-loop/registry` and reads `MACRO_LOOP_REGISTRY_DIR` at call time, which is how tests and an operator with a different store location redirect it. A missing directory reads as an empty list; a corrupt, unreadable, or unknown-version file is skipped, and the directory is created on first publish.
+
+An entry carries identifiers, paths, statuses, counts, and timings only: the run id and status, the run's checkout and its main worktree, whether that checkout is a worktree, the run directory, spec path and spec name, agent, start time, heartbeat, pid, origin session, position and current step, current work item id, open-question ids, the four budgets, spent tokens, and whether the run is still tickable. It never holds prompts, message text, question text, task descriptions, or tool arguments, so a report built from it cannot leak a run's content.
+
+## Publishing and pruning
+
+[`run.ts`](../../harness-plugins/opencode_v2/macro-loop/src/run.ts) publishes once `startRun` has written `state.json` and the `run_start` log line, so an entry never names a run a reader cannot yet find on disk. [`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts) publishes after its final `writeState`, which makes every 30-second tick a heartbeat and a position refresh, including the tick that turns a run terminal.
+
+Both paths go through `publishSafely`, which swallows every error: a read-only or full store never changes a run's control flow and never stops a tick. The same posture governs cleanup. [`ticker.ts`](../../harness-plugins/opencode_v2/macro-loop/src/ticker.ts) calls `pruneSafely` once per ticker cycle, and a terminal entry older than seven days is removed. Both helpers skip when no registry is wired, which is how the dependency stays optional in `RuntimeDeps`.
+
+## Liveness is computed at read time
+
+Nothing in the store decides whether a run is alive; the reader does, from `active` and the heartbeat age. A run whose `active` is false is `terminal`. A disk-discovered entry is `unregistered`. Otherwise the entry is `live` while its heartbeat is at most `STALE_MS` old and `stalled` past it. `STALE_MS` is two minutes, four missed 30-second ticks, so a stalled run is distinguishable from a live one without reading its process. The report sorts live first, then stalled, unregistered, and terminal, and its `total`, `active`, and `stalled` counters are computed from the same labels rather than summed from the per-entry flag.
+
+## Repository and worktree identity
+
+`repoRootOf(repo)` takes the first `worktree` path from `git -C <repo> worktree list --porcelain`, falling back to the absolute path when git is unavailable, and caches the answer per path for the process lifetime. A run started in a lane worktree therefore records its own checkout as `repo` and the main checkout as `repoRoot`, with `worktree: true`, and a query for the main repository matches it. The `repo` filter is a path rather than a search term: it keeps entries whose `repoRoot` equals the queried repository's root, so the main checkout and each of its worktrees answer together while every other repository is excluded. Search is a separate case-insensitive substring over repository root and path, spec path and name, run id, agent, and current work item.
+
+## The disk fallback
+
+A run started before the registry existed, or one whose store write failed, still shows up. `discoverRepoRuns` scans the requested repository's run root and every worktree run root git reports, builds entries from `state.json`, and marks them `source: "disk"` with no heartbeat and no pid. The service merges those with the published entries, deduplicating by run id with the registry entry winning, and labels each disk entry `unregistered`. That label says the run was found on disk rather than published, which is why it cannot be called live.
+
+## Surfaces
+
+One service method backs every surface, so the tool, the command, the CLI, and the RPC share one formatter and one filter path: `macro_registry` in [`tool.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tool.ts), the `registry` verb in [`command.ts`](../../harness-plugins/opencode_v2/macro-loop/src/command.ts), `macro registry` with `--json` in [`cli.ts`](../../harness-plugins/opencode_v2/macro-loop/src/cli.ts), and the `registry` RPC method in [`rpc.ts`](../../harness-plugins/opencode_v2/macro-loop/src/rpc.ts). A query with no `repo`, `search`, or `run` renders the overview: one line per run with id, liveness, repository and worktree, position, verb, elapsed against the bound, and heartbeat age. A query carrying one of them renders the detail block: spec, agent, start, heartbeat, pid, current step, child session, work item, budgets, and open questions. The `run` filter resolves exactly first and then by unique prefix, and an ambiguous or unmatched query carries `resolveRun`'s error text in the report's `notice` with no detail block.
+
+The registry is read-only across repositories on purpose. Control (`stop`, `pause`, `answer`) stays with the repository-scoped service, and a cross-machine store is out of scope because the store is the local user's runtime directory.
+
+## Related concepts
+
+- [Macro-loop lane isolation](macro-loop-lane-isolation.md): the worktree and branch a lane runs in, which is what the registry's worktree-to-main-repository match reports.
+- [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): the bound whose elapsed time the detail block renders.
+- [OpenCode plugin loading](opencode-plugin-loading.md): how the harness package that hosts the registry is deployed.
+
+## Derived from
+
+- `harness-plugins/opencode_v2/macro-loop/src/registry.ts`: the store, entry shape, liveness labels, sorting, filters, and formatters.
+- `harness-plugins/opencode_v2/macro-loop/src/run.ts` and `src/tick.ts`: the two publish points.
+- `harness-plugins/opencode_v2/macro-loop/src/ticker.ts`: the per-cycle prune.
+- `harness-plugins/opencode_v2/macro-loop/src/service.ts`: the registry query and its disk fallback merge.
+- `harness-plugins/opencode_v2/macro-loop/README.md`: the shipped description of the tool, command, and CLI.
