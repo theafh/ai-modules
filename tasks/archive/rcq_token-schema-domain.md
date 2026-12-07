@@ -2,9 +2,11 @@
 description: "Make the request-concurrency-queue token-config schema, loader, and save validator agree on one domain, so a config the plugin loads can be reported by the config RPC and saved back unchanged."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-07T20:52:27Z
-status: ready
+updated: 2026-12-07T21:04:07Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Align the token-config schema with what the loader and save accept
@@ -20,7 +22,7 @@ The token-config schema, the config-file loader, and the save validator accept t
 - `src/budget.ts`, the `TokenBudget` constructor and `reconfigure`: accept any finite positive `capacity` and `refillPerMinute`.
 - `src/index.ts`, `configSnapshot`: copies `budget.capacity`, `budget.refillPerMinute`, and `budget.safetyFactor` from the live bucket into the `tokens` map.
 - `src/index.ts`, `saveConfig`: rejects a non-integer `capacity` or `refillPerMinute` and a non-positive `safetyFactor`, so an unchanged save of a fractional loaded budget fails even without RPC-layer validation.
-- Prior art: [config validation and save](archive/rcq_config-validation-and-save.md) decided the loader's `safetyFactor` rule as "a finite number greater than zero" and did not integer-check `capacity`/`refillPerMinute`; the schema's integer and [0.1, 10] constraints drifted from that decided contract.
+- Prior art: [config validation and save](rcq_config-validation-and-save.md) decided the loader's `safetyFactor` rule as "a finite number greater than zero" and did not integer-check `capacity`/`refillPerMinute`; the schema's integer and [0.1, 10] constraints drifted from that decided contract.
 
 ## Approach
 

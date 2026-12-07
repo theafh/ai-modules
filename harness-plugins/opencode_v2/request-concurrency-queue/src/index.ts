@@ -1011,11 +1011,13 @@ export function saveConfig(
     }
   }
   for (const [providerID, budget] of Object.entries(input.tokens)) {
-    if (!Number.isInteger(budget.capacity) || budget.capacity < 1) {
-      errors.push(`tokens.${providerID}.capacity must be a positive integer`)
+    // The loader accepts any finite positive number here, so the save must too:
+    // an unchanged save of a fractional loaded budget has to succeed.
+    if (!Number.isFinite(budget.capacity) || budget.capacity <= 0) {
+      errors.push(`tokens.${providerID}.capacity must be a finite number greater than zero`)
     }
-    if (!Number.isInteger(budget.refillPerMinute) || budget.refillPerMinute < 1) {
-      errors.push(`tokens.${providerID}.refillPerMinute must be a positive integer`)
+    if (!Number.isFinite(budget.refillPerMinute) || budget.refillPerMinute <= 0) {
+      errors.push(`tokens.${providerID}.refillPerMinute must be a finite number greater than zero`)
     }
     if (!Number.isFinite(budget.safetyFactor) || budget.safetyFactor <= 0) {
       errors.push(`tokens.${providerID}.safetyFactor must be positive`)

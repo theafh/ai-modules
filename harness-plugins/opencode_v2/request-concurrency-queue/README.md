@@ -245,7 +245,10 @@ the same dedicated config file.
    instead. `tokens` is optional and per provider. `capacity` and `refillPerMinute` are
    the provider's documented new-context budget; `safetyFactor` multiplies the
    request-size estimate, and the estimate itself already errs high (3.5 bytes
-   per token). `adaptive` is optional and defaults to off.
+   per token). All three accept any finite number greater than zero — a fractional
+   capacity or refill rate is kept as written, and `safetyFactor` has no upper
+   bound — so a value the plugin loads reports and saves back unchanged. `adaptive`
+   is optional and defaults to off.
    `scheduler` is optional. `contextCapacity` caps the total context tokens in
    flight, which is what a wide fan-out exhausts even when the request count is
    within the provider's concurrency allowance; `0` disables the cap.
