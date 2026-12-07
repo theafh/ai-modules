@@ -57,9 +57,10 @@ export function promptHash(instance: StepInstance, paramValues: ParamValues = {}
 
 const RETURN_CONTRACT = (path: string, sessionID: string) => `Return contract:
 As your last act, call the macro_return tool with this JSON object and then stop:
-{"status": "ok" | "failed", "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>}
+{"status": "ok" | "failed", "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>, "selected": "<task path>" | null}
 Include "question" as a field of that same object when you need an operator decision, keeping the other fields.
-The tool fills in the run identifiers itself, so call it with the object above and nothing else.
+Set "selected" when the dispatch picks a task, and omit it otherwise.
+The tool fills in the run identifiers itself, so send only the fields above.
 If the macro_return tool is unavailable, use the file contract instead:
 As your last act, write the file ${path} with this JSON object and then stop:
 {"step": "<step id>", "session": "${sessionID}", "status": "ok" | "failed",

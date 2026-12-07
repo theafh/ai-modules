@@ -2,7 +2,7 @@
 description: "Let a macro child record its step return through a macro_return tool that writes the canonical mailbox path, so a mis-typed filename can no longer stall a run."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T09:34:52Z
-updated: 2026-12-07T06:38:17Z
+updated: 2026-12-07T06:59:00Z
 status: implemented
 reported-by: Andreas Hoffmann
 implemented-by: "Andreas Hoffmann"
