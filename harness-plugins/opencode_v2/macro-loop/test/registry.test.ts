@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { executeCommand, type CommandContext } from "../src/command.js"
@@ -274,6 +274,18 @@ describe("worktree identity", () => {
     expect(report.mode).toBe("detail")
     expect(report.entries.some((candidate) => candidate.runId === runId)).toBe(true)
   })
+
+  test("a main checkout under a symlinked $TMPDIR prefix is not published as a worktree", async () => {
+    const main = tempRepo()
+    const link = join(mkdtempSync(join(tmpdir(), "macro-loop-wt-link-")), "repo")
+    symlinkSync(main, link)
+    const dir = tempRegistry()
+    const { runId } = await boot(SINGLE, dir, "run-main-linked", link)
+
+    const entry = createRegistry(dir).read().find((candidate) => candidate.runId === runId)
+    expect(entry?.repo).toBe(link)
+    expect(entry?.worktree).toBe(false)
+  })
 })
 
 describe("overview and filters", () => {
@@ -493,7 +505,6 @@ end
     const normalize = (text: string) =>
       text
         .replace(/heartbeat \S+/g, "heartbeat <age>")
-        .replace(/wallclock \d+\//g, "wallclock <used>/")
         .replace(/\b\d+h \d+m\b/g, "<dur>")
         .replace(/\b\d+m \d+s\b/g, "<dur>")
         .replace(/\b\d+(?:\.\d+)?m\b/g, "<dur>")
@@ -622,6 +633,34 @@ describe("queryRegistry", () => {
     )
     expect(report.entries.map((entry) => entry.runId)).toEqual(["run-a"])
     expect(report.active).toBe(1)
+  })
+
+  test("the detail block renders the wallclock budget as durations, not milliseconds", () => {
+    const bounded = fakeEntry({
+      runId: "run-wallclock",
+      budgets: {
+        iterations: { used: 1, total: 10 },
+        wallclock: { used: 90 * 60_000, total: 30 * 60_000 },
+        tokens: { used: 100, total: null },
+        consecutiveErrors: { used: 0, total: 3 },
+      },
+    })
+    const text = formatRegistryReport(queryRegistry([bounded], { run: "run-wallclock" }, NOW))
+    expect(text).toContain("wallclock 1h 30m/30m")
+    expect(text).not.toContain("5400000")
+
+    const unbounded = fakeEntry({
+      runId: "run-wallclock-open",
+      budgets: {
+        iterations: { used: 0, total: 10 },
+        wallclock: { used: 5_000, total: null },
+        tokens: { used: 0, total: null },
+        consecutiveErrors: { used: 0, total: 3 },
+      },
+    })
+    expect(
+      formatRegistryReport(queryRegistry([unbounded], { run: "run-wallclock-open" }, NOW)),
+    ).toContain("wallclock 5s/unbounded")
   })
 
   test("a current step past its bound is marked over bound in both forms", () => {
