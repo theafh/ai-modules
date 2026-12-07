@@ -71,6 +71,8 @@ function fixtureContext(repo: string, roots: MacroRoots): MacroToolContext {
     repo: repo,
     repoIsGit: false,
     by: "tester",
+    findReturnTarget: () => null,
+    now: () => Date.now(),
   }
 }
 

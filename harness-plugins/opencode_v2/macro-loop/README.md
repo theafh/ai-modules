@@ -84,9 +84,11 @@ instead.
 ### Tools
 
 The plugin also registers agent-callable tools, so a user can ask in prose and the
-agent answers by calling one. Each tool returns the same text the `/macro` command
-produces for the same operation; a failing tool returns its actionable message as
-content instead of throwing.
+agent answers by calling one. Each command-mirroring tool returns the same text the
+`/macro` command produces for the same operation; a failing tool returns its
+actionable message as content instead of throwing. `macro_return` is the exception:
+it writes a macro child's return and answers with its own confirmation or error
+text.
 
 | Tool | Input | Answers |
 | --- | --- | --- |
@@ -100,8 +102,25 @@ content instead of throwing.
 | `macro_stats` | `{ run }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus lost-child counts and censored overrun durations. |
 | `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
 | `macro_answer` | `{ run, step, text }` | Answer a parked question. |
+| `macro_return` | `{ status, summary, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
 Updating a macro stays the agent's own file edit, guided by `macro_show`.
+
+#### Return contract
+
+A macro child records its step return through `macro_return` first. The tool
+derives the step, the session, and the canonical `mailbox/<step-id>.json` path
+from the calling session, writes the return, and logs `return_recorded`, so the
+child never copies or types a filename and a mis-typed path cannot stall the run.
+A later call for the same step is refused, so a recorded return is never
+overwritten.
+
+The file contract stays as a fallback for a deployment or agent whose tool list
+excludes `macro_return`: the child writes `mailbox/<step-id>.json` with the
+`step` and `session` fields the runtime requires, and the tick reads it exactly as
+it reads a tool-written return. The tool serves macro children only; a parent
+session has no dispatched record to return, so its call answers with an error
+instead of writing a file.
 
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user

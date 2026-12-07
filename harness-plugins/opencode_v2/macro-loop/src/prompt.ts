@@ -56,6 +56,11 @@ export function promptHash(instance: StepInstance, paramValues: ParamValues = {}
 }
 
 const RETURN_CONTRACT = (path: string, sessionID: string) => `Return contract:
+As your last act, call the macro_return tool with this JSON object and then stop:
+{"status": "ok" | "failed", "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>}
+Include "question" as a field of that same object when you need an operator decision, keeping the other fields.
+The tool fills in the run identifiers itself, so call it with the object above and nothing else.
+If the macro_return tool is unavailable, use the file contract instead:
 As your last act, write the file ${path} with this JSON object and then stop:
 {"step": "<step id>", "session": "${sessionID}", "status": "ok" | "failed",
  "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>}

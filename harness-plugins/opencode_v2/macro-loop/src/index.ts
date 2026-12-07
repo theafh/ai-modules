@@ -13,7 +13,7 @@ import { executeCommand } from "./command.js"
 import { usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
-import { macroTools } from "./tool.js"
+import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { createService } from "./service.js"
 import { readState, isTerminalStatus, runRootOf } from "./state.js"
@@ -89,6 +89,29 @@ export function tickableRuns(repo: string, service: { runDirs(): string[] }): st
   const dirs = new Set(activeRuns(repo))
   for (const runDir of service.runDirs()) dirs.add(runDir)
   return [...dirs]
+}
+
+/**
+ * The dispatched step the calling child session belongs to, or null. The child
+ * never names its own step or path: the tool resolves both from the session the
+ * harness reports, so a mistyped filename cannot stall a run.
+ */
+export function findReturnTarget(
+  repo: string,
+  service: { runDirs(): string[] },
+  sessionID: string,
+): ReturnTarget | null {
+  const dirs = new Set([...activeRuns(repo), ...service.runDirs()])
+  for (const runDir of dirs) {
+    const state = readState(runDir)
+    if (!state) continue
+    for (const record of Object.values(state.steps)) {
+      if (record.status === "dispatched" && record.sessionID === sessionID) {
+        return { runDir, step: record.id, returnPath: record.returnPath }
+      }
+    }
+  }
+  return null
 }
 
 export default Plugin.define({
@@ -245,6 +268,8 @@ export default Plugin.define({
         repo: commandRepo.repo,
         repoIsGit: commandRepo.isGit,
         by: operatorName(),
+        findReturnTarget: (sessionID) => findReturnTarget(commandRepo.repo, service, sessionID),
+        now: () => Date.now(),
       })
       for (const tool of tools) {
         editor.add({

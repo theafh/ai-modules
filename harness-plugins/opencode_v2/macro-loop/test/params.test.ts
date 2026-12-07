@@ -332,6 +332,8 @@ step implement $task_file
       repo,
       repoIsGit: false,
       by: "test",
+      findReturnTarget: () => null,
+      now: () => 1_700_000_000_000,
     }
     const tool = macroTools(context).find((entry) => entry.name === "macro_run")
     if (!tool) throw new Error("macro_run tool missing")
