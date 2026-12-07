@@ -21,7 +21,7 @@ A dispatched macro child that is idle and has written no canonical or adoptable 
 
 `ctx.session.get` returns the session's `outcome` and its `time.idle` and `time.busy` values. The schema records that `time.idle` still holds the previous execution's end while a new execution runs, so the runtime must compare the two: a session is currently idle only when `idleAt !== null && (busyAt === null || idleAt >= busyAt)`. The `experimental.idle` hook exposes the `background` list for shells and subagents still running after a turn; a session can be idle while that work continues, so the liveness check must treat a non-empty background list as "still working". That list lives only in the in-process hook payload — `@opencode/client` 2.2.5's generated `SessionInfo` declares `outcome` and `time.busy`/`time.idle` but no background field, while `@opencode/plugin` 2.2.5's `SessionIdle` carries `background` — so a restart loses it.
 
-The sibling tasks are [the return-tool task](../macro-loop_return-tool.md) and [the return-adoption task](../macro-loop_return-adoption.md). This task runs its check only after the adoption scan finds nothing, so it ships after the adoption task. It shares `src/index.ts` and `test/fake.ts` with the return-tool task; re-read both files before editing and keep each task's edit to its own region.
+The sibling tasks are [the return-tool task](../macro-loop_return-tool.md) and [the return-adoption task](macro-loop_return-adoption.md). This task runs its check only after the adoption scan finds nothing, so it ships after the adoption task. It shares `src/index.ts` and `test/fake.ts` with the return-tool task; re-read both files before editing and keep each task's edit to its own region.
 
 ## Approach
 
