@@ -8,7 +8,7 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs"
+import { existsSync, readdirSync, realpathSync, statSync, unlinkSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { readJson, writeJsonAtomic } from "./atomic.js"
@@ -165,6 +165,19 @@ export function repoRootOf(repo: string): string {
   return worktreesOf(repo)[0] ?? resolve(repo)
 }
 
+/**
+ * One path with every symlinked component resolved, so a checkout reached
+ * through `$TMPDIR`, `/tmp`, or a symlinked home matches the path git prints.
+ * Falls back to `resolve` when the path cannot be read.
+ */
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
 /** Build one entry from a run state, naming each field's single source. */
 export function entryOf(input: {
   readonly runDir: string
@@ -202,7 +215,7 @@ export function entryOf(input: {
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
     repo,
     repoRoot,
-    worktree: resolve(repo) !== resolve(repoRoot),
+    worktree: canonicalPath(repo) !== canonicalPath(repoRoot),
     runDir,
     specPath: state.run.specPath,
     specName: spec?.name ?? "",
@@ -557,11 +570,13 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     `${label} ${used}/${total === null ? "unbounded" : total}`
   const b = entry.budgets
   lines.push(
-    `budget ${budget("iterations", b.iterations.used, b.iterations.total)} ${budget(
-      "wallclock",
+    `budget ${budget("iterations", b.iterations.used, b.iterations.total)} wallclock ${elapsedText(
       b.wallclock.used,
-      b.wallclock.total,
-    )} ${budget("tokens", b.tokens.used, b.tokens.total)} ${budget(
+    )}/${b.wallclock.total === null ? "unbounded" : boundText(b.wallclock.total)} ${budget(
+      "tokens",
+      b.tokens.used,
+      b.tokens.total,
+    )} ${budget(
       "consecutive_errors",
       b.consecutiveErrors.used,
       b.consecutiveErrors.total,
