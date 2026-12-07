@@ -2072,3 +2072,13 @@ so a tab switch keeps unsaved config edits, and a failed config load offers a
 Retry control.
 
 - concepts/request-concurrency-queue.md: the `sessionDetails` paragraph extended with the single-flight and timeout bound; the config-tab sentence extended with tab persistence and the retry control; verified against the package's sessions and panel tests
+
+## [2026-12-07 20:21] update | The queue page states what a bounded session lookup does when it times out
+
+The `sessionDetails` passage now describes the single-flight lookup by what it
+does rather than by an in-flight counter: overlapping refreshes share the one
+lookup while it runs, a lookup that exceeds the 2 s bound is abandoned, its
+result is discarded, it renders the bare ID for that round, and the next round
+starts a fresh `get`.
+
+- concepts/request-concurrency-queue.md: the `sessionDetails` paragraph restated around the abandoned-lookup and fresh-retry behaviour; verified against the package's sessions describer and its comment on the lookup bound

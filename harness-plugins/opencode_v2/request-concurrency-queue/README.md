@@ -389,11 +389,11 @@ renders — the sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — 
 its ID and the display metadata resolved from the runtime (`title`, `agent`,
 `directory`, `parentID`), cached briefly so a title generated after the first
 turn still appears. A session the runtime cannot read is still listed by
-its ID, so a failed lookup never hides a request. Each session has at most one
-lookup in flight, so overlapping refreshes share it, and every lookup is
-bounded to 2 s (`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s refetch
-interval, so a hung lookup renders the bare ID for that round and the next
-round retries it instead of stacking calls.
+its ID, so a failed lookup never hides a request. Overlapping refreshes share
+the one in-flight lookup while it runs, and every lookup is bounded to 2 s
+(`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s refetch interval: a lookup
+that exceeds the bound is abandoned, it renders the bare ID for that round, its
+result is discarded, and the next round starts a fresh `get`.
 The server emits a `changed` event on every count-changing transition: a free
 slot acquired, a request joining the wait queue, a queued request aborted, a
 release that frees a slot, and a release that hands the slot to the next

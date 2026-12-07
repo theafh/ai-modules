@@ -37,9 +37,9 @@ export const DEFAULT_SESSION_DETAIL_TTL_MS = 30_000
 
 /**
  * How long one session lookup may run before the round renders the bare ID.
- * Below `status.ts`'s `DEFAULT_REFETCH_INTERVAL_MS` (5000 ms), so a hung
- * `ctx.session.get` cannot stack rounds: each round gives up and clears its
- * in-flight entry before the next `publish()` starts.
+ * Below `status.ts`'s `DEFAULT_REFETCH_INTERVAL_MS` (5000 ms), so a round
+ * clears within one refetch interval: a lookup that exceeds this bound is
+ * abandoned, its result is discarded, and the next round starts a fresh `get`.
  */
 export const DEFAULT_SESSION_LOOKUP_TIMEOUT_MS = 2000
 
@@ -54,10 +54,10 @@ export const DEFAULT_SESSION_LOOKUP_TIMEOUT_MS = 2000
  * session that cannot be read is still listed by its ID, so a failing lookup
  * never hides a request.
  *
- * Each session has at most one lookup in flight, so overlapping rounds share a
- * single `get` instead of stacking one per round, and every lookup is bounded
- * by `timeoutMs`: a hung `get` renders the bare ID for that round and is
- * retried by the next one.
+ * Overlapping rounds share the one in-flight `get` while it runs, and every
+ * lookup is bounded by `timeoutMs`: a lookup that exceeds the bound is
+ * abandoned, it renders the bare ID for that round, its result is discarded,
+ * and the next round starts a fresh `get`.
  */
 export function createSessionDescriber(
   get: (sessionID: string) => Promise<SessionInfoLike>,
