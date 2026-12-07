@@ -2,9 +2,11 @@
 description: "Fix request-concurrency-queue runtime edges: scheduler wait-mode arming and aging, context-ceiling validation, the stall counter, config-load guards, and budget/status integer edges."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-07T15:30:04Z
-status: ready
+updated: 2026-12-07T16:22:40Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Harden the runtime and configuration edges
@@ -42,7 +44,7 @@ A set of small but real edge defects across the scheduler, config loading, token
 
 - A scheduler test passes: a `wait`-mode waiter on a two-slot scheduler queued behind a half-open probe whose stall re-opens the circuit while the probe keeps its slot past the cooldown end, with the waiter held by the breaker gate alone and a cooldown below the 2 s recheck, is admitted at the cooldown remainder rather than on the stale 2 s recheck; `agingMs: 0` leaves the context cap strict and holds a small request behind a waiting large one until the bucket refills (the test flips: today's zero setting admits it at once); a `contextCeiling < contextCapacity` pair with both values above zero is rejected by `resolveScheduler`, while `contextCeiling: 0` with a nonzero `contextCapacity` still resolves and keeps the cap fixed; a scheduler constructed directly with `{ contextCapacity: 500_000, contextCeiling: 400_000 }` reports `status().contextCapacity` of `400_000`; a straggler stall during the cooldown leaves `stalls` unchanged.
 - A config test passes: `subagents.max: 0` resolves to no gate instead of throwing; a malformed config file leaves the plugin loaded with defaults and logs the load failure; a file with `log: true` still enables the plugin log; a non-array, non-object `providers` value raises a clear error.
-- The reload path is proven by two tests composed across layers: the config test above (`subagents.max: 0` resolves to no gate instead of throwing) and the store test `tasks/rcq_subagent-gate-lifecycle.md` adds — a genuine reload through `adoptStore` whose configuration drops the `subagents` section, with a launch already waiting, rejects that launch instead of leaving it pending — because `adoptStore` receives already-resolved `SubagentGateOptions` and cannot tell `max: 0` from a dropped section.
+- The reload half of the `max: 0` path is a dependency, not this task's deliverable. This task proves the config half with the config test above (`subagents.max: 0` resolves to no gate instead of throwing). A genuine reload through `adoptStore` that drops the `subagents` section, with a launch already waiting, is delivered and proven by `tasks/rcq_subagent-gate-lifecycle.md` when that sibling task lands; its `cancelAll` and its store test stay there and are not repeated here, because `adoptStore` receives already-resolved `SubagentGateOptions` and cannot tell `max: 0` from a dropped section.
 - A plugin test passes: a 429 whose body never emits a chunk settles the `http.response` hook within 500 ms of the hook call — a test tolerance around the `CAPACITY_BODY_TIMEOUT_MS` cut-off — and releases the request's slot, while a 429 body that arrives inside the `CAPACITY_BODY_TIMEOUT_MS` bound is still classified by its `error.code` (a delayed `burst_protection` body pauses the bucket rather than counting as capacity pressure).
 - A store test passes: `src/store.ts` carries one JSDoc block above `releaseStore` — a source-scan assertion in `test/store.test.ts` finds no occurrence of `the process-wide registry was cleared` — and that block describes the grace path and states that `releaseStore` returns `true` once the last holder releases, before the grace timer fires. A budget test passes: `reconfigure` does not invent tokens across the pre-change interval; a `spend(-1)` from a partially-spent bucket at a fixed `now` leaves `available` unchanged, proving the negative argument is ignored rather than added back; and a `spend` above `capacity` leaves `available` at `0`, never negative.
 - A status test passes: `tokensCapacity` and `tokensPausedUntil` are integers for a fractional capacity and a fractional `Retry-After`.

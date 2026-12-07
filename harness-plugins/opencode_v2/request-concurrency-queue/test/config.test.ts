@@ -6,6 +6,7 @@ import {
   configSnapshot,
   loadConfigFile,
   resolveScheduler,
+  resolveSubagents,
   resolveTokenBudgets,
   saveConfig,
 } from "../src/index.js"
@@ -725,6 +726,45 @@ describe("resolveScheduler", () => {
       contextCapacity: 0,
       auxiliaryLeaseMs: 300_000,
     })
+  })
+
+  test("rejects a ceiling below a positive capacity", () => {
+    expect(() =>
+      resolveScheduler({ scheduler: { contextCapacity: 500_000, contextCeiling: 400_000 } }),
+    ).toThrow(/contextCeiling must be at least contextCapacity/)
+    expect(() =>
+      resolveScheduler({}, { scheduler: { contextCapacity: 500_000, contextCeiling: 400_000 } }),
+    ).toThrow(/contextCeiling must be at least contextCapacity/)
+  })
+
+  test("keeps contextCeiling 0 as the fixed-cap sentinel beside a nonzero capacity", () => {
+    expect(resolveScheduler({ scheduler: { contextCapacity: 500_000, contextCeiling: 0 } })).toEqual({
+      contextCapacity: 500_000,
+      contextCeiling: 0,
+    })
+  })
+})
+
+describe("resolveSubagents", () => {
+  test("resolves max 0 to no gate instead of throwing", () => {
+    expect(resolveSubagents({ subagents: { max: 0 } })).toBeUndefined()
+    expect(resolveSubagents({}, { subagents: { max: 0 } })).toBeUndefined()
+  })
+
+  test("keeps a positive max as a gate", () => {
+    expect(resolveSubagents({ subagents: { max: 2, hostAware: true } })).toEqual({
+      max: 2,
+      hostAware: true,
+    })
+  })
+
+  test("still rejects a negative or fractional max", () => {
+    expect(() => resolveSubagents({ subagents: { max: -1 } })).toThrow(
+      /subagents.max must be a non-negative integer/,
+    )
+    expect(() => resolveSubagents({ subagents: { max: 1.5 } })).toThrow(
+      /subagents.max must be a non-negative integer/,
+    )
   })
 })
 

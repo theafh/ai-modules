@@ -753,7 +753,7 @@ export function ConfigForm(props: { client: ConfigClient }) {
             />
             <NumberField
               label="Queue aging (ms)"
-              help="After this many milliseconds a waiting request stops respecting the reserve, so a large request cannot be blocked forever by smaller ones."
+              help="After this many milliseconds a waiting request stops respecting the reserve and the context cap, so a large request cannot be blocked forever by smaller ones. 0 disables the window: a waiting request keeps respecting both."
               value={current().scheduler.agingMs}
               onChange={(value) => set(["scheduler", "agingMs"], value)}
             />

@@ -1,11 +1,11 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-06
+updated: 2026-12-07
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
-checked: 2026-12-06
+checked: 2026-12-07
 ---
 
 # Request concurrency queue
@@ -92,6 +92,24 @@ signal and recovers one step per four clean completions, up to the configured
 ceiling. With `subagents` configured, the
 plugin also wraps the built-in `subagent` tool and caps how many child sessions
 run at once, optionally lowering that ceiling from the host's load average.
+
+The queue's time-driven and load-time edges each read one setting one way. A
+circuit that opens in `wait` mode arms the cooldown timer through the same
+`schedule` call the `fail` path uses, so a queued request wakes at the cooldown
+remainder instead of the two-second recheck. `agingMs: 0` disables the aging window in both gates: the
+context cap stays strict, and the reserve lifts only when the bucket refills. A
+straggler stall recorded inside the cooldown leaves the reported
+consecutive-stall count unchanged, and a scheduler built with a `contextCeiling`
+below its `contextCapacity` starts at the ceiling, the same clamp a reconfigure
+applies. A `contextCeiling` above zero must be at least `contextCapacity`: the
+load path rejects the pair the save path already refused, while
+`contextCeiling: 0` keeps the fixed-cap sentinel. The `429` body is read from a
+clone under a 250 ms bound, so a body that never emits is classified as capacity
+pressure instead of holding the response hook and its slot. A malformed config
+file leaves the plugin loaded on its defaults and reports the failure, and
+`subagents.max: 0` loads as no gate, matching the save path that deletes the
+section and the snapshot that reports 0. Verified on 2026-12-07 against the
+package's scheduler, config, budget, store, and plugin tests.
 
 Request size is counted in UTF-8 bytes, and an image payload is charged a flat
 1200 tokens instead of its base64 byte length. A body at or below 256000 bytes

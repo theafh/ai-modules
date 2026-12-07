@@ -97,6 +97,39 @@ describe("TokenBudget", () => {
     expect(budget.safetyFactor).toBe(1.5)
     expect(estimateTokens(350, budget.safetyFactor)).toBe(Math.ceil((350 / BYTES_PER_TOKEN) * 1.5))
   })
+
+  test("reconfigure credits the elapsed interval at the old rate", () => {
+    const now = { value: 0 }
+    // One token per millisecond.
+    const budget = budgetAt(now, 1000, 60_000)
+    budget.spend(1000)
+    expect(budget.snapshot().available).toBe(0)
+
+    // A hundred milliseconds pass, then the rate is raised to ten per
+    // millisecond. Crediting that interval at the new rate would invent 900
+    // tokens; at the old rate it is the 100 the bucket actually earned.
+    now.value = 100
+    budget.reconfigure({ capacity: 1000, refillPerMinute: 600_000 })
+    expect(budget.snapshot().available).toBe(100)
+  })
+
+  test("a negative spend is ignored rather than credited back", () => {
+    const now = { value: 0 }
+    const budget = budgetAt(now, 1000, 60_000)
+    budget.spend(400)
+    expect(budget.snapshot().available).toBe(600)
+
+    budget.spend(-100)
+    expect(budget.snapshot().available).toBe(600)
+  })
+
+  test("a spend above capacity leaves the bucket empty, never negative", () => {
+    const now = { value: 0 }
+    const budget = budgetAt(now, 1000, 60_000)
+    budget.spend(2500)
+    expect(budget.snapshot().available).toBe(0)
+    expect(budget.waitFor(1)).toBeGreaterThan(0)
+  })
 })
 
 describe("estimateTokens", () => {

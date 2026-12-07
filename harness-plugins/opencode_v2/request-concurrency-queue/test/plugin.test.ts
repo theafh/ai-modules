@@ -1570,6 +1570,70 @@ describe("resolveProviderLimits", () => {
   test("rejects an invalid max", () => {
     expect(() => resolveProviderLimits({ providers: { a: 0 } })).toThrow("positive integer")
   })
+
+  test("rejects a providers value that is neither a list nor a map", () => {
+    expect(() =>
+      resolveProviderLimits({ providers: "acme" as unknown as Record<string, number> }),
+    ).toThrow(/providers must be a provider list or a provider map/)
+  })
+})
+
+describe("config load at setup", () => {
+  test("a malformed config file leaves the plugin loaded with defaults and logs the failure", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "rcq-setup-"))
+    const file = join(directory, "config.json")
+    writeFileSync(file, "{")
+    const previousPath = process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG
+    process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = file
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((arg) => String(arg)).join(" "))
+    }
+    try {
+      const { rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+      try {
+        // The options still configure the plugin, so a broken file costs the file
+        // settings only, never the load.
+        expect((await statusSnapshot(rpc)).providers[0].max).toBe(2)
+        expect(warnings.some((message) => message.includes("config load failed"))).toBe(true)
+      } finally {
+        await cleanup()
+      }
+    } finally {
+      console.warn = originalWarn
+      if (previousPath === undefined) delete process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG
+      else process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = previousPath
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("a file that turns logging on enables the plugin log", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "rcq-setup-"))
+    const file = join(directory, "config.json")
+    writeFileSync(file, JSON.stringify({ providers: ["acme"], maxConcurrency: 1, log: true }))
+    const previousPath = process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG
+    process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = file
+    const messages: string[] = []
+    const original = console.log
+    console.log = (...args: unknown[]) => {
+      messages.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
+    }
+    try {
+      const { cleanup } = await setup({})
+      try {
+        expect(messages.some((message) => message.includes("[request-concurrency-queue]"))).toBe(true)
+        expect(messages.some((message) => message.includes("initialized"))).toBe(true)
+      } finally {
+        await cleanup()
+      }
+    } finally {
+      console.log = original
+      if (previousPath === undefined) delete process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG
+      else process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = previousPath
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("config file", () => {
@@ -3361,5 +3425,98 @@ describe("reload and dispose lifecycle", () => {
     // The further request is still waiting; dropping the registry cancels the
     // dispose timer it would otherwise hold open.
     clearGlobalStore()
+  })
+})
+
+describe("429 body classification bound", () => {
+  /** A body that never emits a chunk, as a stalled provider stream. */
+  function stalledBody(): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>({
+      start() {},
+    })
+  }
+
+  test("a 429 whose body never emits settles the hook within the bound and frees the slot", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 4,
+      providers: ["acme"],
+      adaptive: true,
+    })
+    const a = request("https://example.test/a")
+    await requestHook(hooks, "a", a)
+
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: a,
+      response: new Response(stalledBody(), { status: 429 }),
+    }
+
+    const started = Date.now()
+    await responseHook(event)
+    const elapsed = Date.now() - started
+
+    // A quarter-second cut-off with a test tolerance; without it the hook never
+    // settles and the request's slot is held for as long as the body stalls.
+    expect(elapsed).toBeLessThan(500)
+
+    // An unreadable body is capacity pressure, so the width narrows and the
+    // bucket is not paused.
+    const provider = (await statusSnapshot(rpc)).providers[0]
+    expect(provider.max).toBe(2)
+    expect(provider.tokensPausedUntil).toBe(0)
+    expect(provider.active).toBe(1)
+
+    // The wrapped body still owns the slot until its terminal event, which the
+    // hook can now reach because it is no longer waiting on the stalled clone.
+    await event.response.body?.cancel()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+
+    await cleanup()
+  })
+
+  test("a delayed burst_protection body inside the bound still pauses the bucket", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 4,
+      providers: ["acme"],
+      tokens: { acme: { capacity: 1000, refillPerMinute: 60_000 } },
+      adaptive: true,
+    })
+    const a = request("https://example.test/a")
+    await requestHook(hooks, "a", a)
+
+    const encoder = new TextEncoder()
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        // Arrives inside the bound, so its code is still read.
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        controller.enqueue(encoder.encode(JSON.stringify({ error: { code: "burst_protection" } })))
+        controller.close()
+      },
+    })
+
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: a,
+      response: new Response(body, { status: 429, headers: { "retry-after": "30" } }),
+    }
+    await responseHook(event)
+
+    const provider = (await statusSnapshot(rpc)).providers[0]
+    // The bucket is what ran out, so the width stays and the pause applies.
+    expect(provider.max).toBe(4)
+    const pauseMs = provider.tokensPausedUntil - Date.now()
+    expect(pauseMs).toBeGreaterThan(25_000)
+    expect(pauseMs).toBeLessThanOrEqual(30_000)
+
+    await event.response.text()
+    await cleanup()
   })
 })
