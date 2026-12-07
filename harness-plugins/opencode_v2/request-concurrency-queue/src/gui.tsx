@@ -384,7 +384,7 @@ export function SubagentsSection(props: {
     <>
       <div class="request-concurrency-config-title">Subagents</div>
       <p class="request-concurrency-config-help">
-        A guard on how many child sessions exist at once, for host load and cost — not a
+        A guard on how many live child-session permits exist at once, for host load and cost — not a
         model-request limit. A child waiting for a tool holds a permit but no provider slot,
         so a ceiling near the provider's concurrency throttles the fan-out below what the
         provider allows and adds a second queue. Set it well above the provider maximum, or
@@ -392,8 +392,8 @@ export function SubagentsSection(props: {
         way when the guard is on.
       </p>
       <NumberField
-        label="Live child sessions"
-        help="A runaway guard, not a concurrency limit. A child running a tool counts here but not against the provider. 0 turns the guard off."
+        label="Live child permits"
+        help="A runaway guard, not a concurrency limit. A child running a tool holds a permit here but not against the provider. 0 turns the guard off."
         value={props.max}
         onChange={(value) =>
           props.onChange(
@@ -403,7 +403,7 @@ export function SubagentsSection(props: {
       />
       <CheckField
         label="Host-aware ceiling"
-        help="When on, the machine's one-minute load average lowers the ceiling above, so a busy machine runs fewer child sessions than the maximum. When off, the maximum always applies."
+        help="When on, the machine's one-minute load average lowers the permit ceiling above, so a busy machine admits fewer launches than the maximum permits. When off, the maximum always applies."
         value={props.hostAware}
         onChange={(value) =>
           props.onChange(

@@ -11,7 +11,7 @@ export interface HostMetrics {
 }
 
 export interface SubagentGateOptions {
-  /** Hard ceiling: the most child sessions allowed to run at once. */
+  /** Hard ceiling: the most live child-session permits allowed at once. */
   readonly max: number
   /** Reduce the ceiling from host load. When false, `max` always applies. */
   readonly hostAware?: boolean
@@ -37,7 +37,7 @@ export interface SubagentStatus {
   readonly queued: number
   /** The configured ceiling. */
   readonly max: number
-  /** The ceiling the host currently allows, at most `max`. */
+  /** The ceiling the host currently allows, at most `max` permits. */
   readonly capacity: number
 }
 
@@ -50,7 +50,7 @@ interface Waiter {
 }
 
 /**
- * The capacity the host allows for live child sessions.
+ * The capacity the host allows for live permits.
  *
  * CPU load is the primary signal: a machine already running at its core count
  * has no room for another agent, however idle the model provider is. Memory is
@@ -163,7 +163,12 @@ export class SubagentGate {
   private max: number
   private hostAwareOn: boolean
   private readonly probe: () => HostMetrics
-  private readonly live = new Set<string>()
+  /**
+   * Bound permits per child session. A session can hold more than one permit
+   * when two launches bind the same ID, so the count per key matters: each
+   * permit frees exactly one slot and the key disappears at zero.
+   */
+  private readonly live = new Map<string, number>()
   private readonly waiters: Waiter[] = []
   private draining = false
   /** Invalidates permits handed out before a `cancelAll`. */
@@ -200,9 +205,11 @@ export class SubagentGate {
     this.serve()
   }
 
-  /** Child sessions holding a permit, including launches not yet bound. */
+  /** Permits held by live child sessions, including launches not yet bound. */
   get liveCount(): number {
-    return this.live.size + this.pending
+    let bound = 0
+    for (const count of this.live.values()) bound += count
+    return bound + this.pending
   }
 
   get queuedCount(): number {
@@ -219,7 +226,15 @@ export class SubagentGate {
 
   /** The child sessions holding a permit, excluding launches not yet bound. */
   liveSessionIDs(): ReadonlySet<string> {
-    return new Set(this.live)
+    return new Set(this.live.keys())
+  }
+
+  /**
+   * How many early-idle entries the gate holds. A test seam, not part of
+   * `SubagentStatus`, so the published RPC schema stays unchanged.
+   */
+  get endedEarlyCount(): number {
+    return this.endedEarly.size
   }
 
   /** Changes the hard ceiling; raising it serves waiting launches at once. */
@@ -254,7 +269,7 @@ export class SubagentGate {
 
   status(): SubagentStatus {
     return {
-      live: this.liveCount,
+      live: this.live.size,
       queued: this.waiters.length,
       max: this.max,
       capacity: this.capacity(),
@@ -292,7 +307,7 @@ export class SubagentGate {
 
   /** Releases the permit bound to `sessionID`, if any, and serves the queue. */
   releaseSession(sessionID: string): void {
-    if (this.live.delete(sessionID)) {
+    if (this.unbind(sessionID)) {
       this.serve()
       return
     }
@@ -337,8 +352,12 @@ export class SubagentGate {
         state = "released"
         return
       }
-      if (state === "pending") this.pending -= 1
-      else if (child) this.live.delete(child)
+      if (state === "pending") {
+        this.pending -= 1
+        // No launch waits any more, so an early idle event no longer has a bind
+        // to free; the bookkeeping belonged to the launch this permit held.
+        if (this.pending === 0) this.endedEarly.clear()
+      } else if (child) this.unbind(child)
       state = "released"
       this.serve()
     }
@@ -356,10 +375,19 @@ export class SubagentGate {
           this.serve()
           return
         }
-        this.live.add(sessionID)
+        this.live.set(sessionID, (this.live.get(sessionID) ?? 0) + 1)
       },
       release,
     }
+  }
+
+  /** Drops one bound permit for `sessionID`; returns whether one was held. */
+  private unbind(sessionID: string): boolean {
+    const count = this.live.get(sessionID)
+    if (count === undefined) return false
+    if (count <= 1) this.live.delete(sessionID)
+    else this.live.set(sessionID, count - 1)
+    return true
   }
 
   private serve(): void {
@@ -418,9 +446,10 @@ const RECHECK_MS = 2_000
  * bind the permit to the wrong child, and hold that slot until the session ends.
  *
  * An explicit `sessionID` key wins over the whole-string walk, at the top level
- * and under `metadata`. A result may name the parent session alongside the
- * child's own ID, and the walk follows insertion order, so leaving the choice
- * to it can bind the permit to the parent and hold that slot until it ends.
+ * and under `metadata`, and the walk itself prefers an `id` or `sessionID` key
+ * at each object level. A result may name the parent session alongside the
+ * child's own ID, and insertion order can reach the parent first, so binding
+ * the permit to it would hold the wrong slot until that session ends.
  */
 export function extractSessionID(result: unknown): string | undefined {
   const record = result !== null && typeof result === "object"
@@ -450,7 +479,14 @@ function findSessionID(value: unknown, depth: number): string | undefined {
     return undefined
   }
   if (typeof value === "object") {
-    for (const item of Object.values(value as Record<string, unknown>)) {
+    const record = value as Record<string, unknown>
+    // An explicit id key names the object's own session, so it wins over a
+    // parent ID that an earlier-valued key happens to carry.
+    for (const key of ["id", "sessionID"]) {
+      const candidate = record[key]
+      if (typeof candidate === "string" && SESSION_ID.test(candidate)) return candidate
+    }
+    for (const item of Object.values(record)) {
       const found = findSessionID(item, depth + 1)
       if (found) return found
     }

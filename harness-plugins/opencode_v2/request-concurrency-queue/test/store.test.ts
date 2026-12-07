@@ -277,6 +277,30 @@ describe("live subagent config", () => {
 
     expect(store.subagents).toBeUndefined()
   })
+
+  test("a save that clears the setting rejects a launch waiting on the dropped gate", async () => {
+    const store = createStore(new Map([["acme", 1]]), new Map(), undefined, { max: 1 })
+    const gate = store.subagents!
+    const held = await gate.acquire("parent")
+    held.bind("ses_a")
+
+    let error: Error | undefined
+    const waiting = gate.acquire("parent").catch((err: Error) => {
+      error = err
+    })
+    expect(gate.queuedCount).toBe(1)
+
+    applyConfig(store, {
+      providers: new Map([["acme", 1]]),
+      tokens: new Map(),
+      subagents: undefined,
+      adaptive: false,
+    })
+
+    await waiting
+    expect(error?.message).toContain("the fan-out gate was turned off")
+    expect(store.subagents).toBeUndefined()
+  })
 })
 
 describe("adopting process-wide settings on a genuine reload", () => {
@@ -304,6 +328,29 @@ describe("adopting process-wide settings on a genuine reload", () => {
     releaseStore(store, 100)
     const reloaded = adoptStore(limits)
 
+    expect(reloaded.subagents).toBeUndefined()
+    releaseStore(reloaded, 0)
+  })
+
+  test("a reload that drops the section rejects a launch waiting on the dropped gate", async () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(limits, new Map(), undefined, { max: 1 })
+    const gate = store.subagents!
+    const held = await gate.acquire("parent")
+    held.bind("ses_a")
+
+    let error: Error | undefined
+    const waiting = gate.acquire("parent").catch((err: Error) => {
+      error = err
+    })
+    expect(gate.queuedCount).toBe(1)
+
+    releaseStore(store, 100)
+    const reloaded = adoptStore(limits)
+
+    await waiting
+    expect(error?.message).toContain("the fan-out gate was turned off")
+    expect(reloaded).toBe(store)
     expect(reloaded.subagents).toBeUndefined()
     releaseStore(reloaded, 0)
   })

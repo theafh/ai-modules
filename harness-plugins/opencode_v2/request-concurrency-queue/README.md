@@ -87,18 +87,19 @@ request.
   width. Four clean completions restore one step, up to the configured maximum,
   which remains the hard ceiling.
 - With `subagents` configured, the plugin wraps the built-in `subagent` tool and
-  guards how many child sessions exist at once. Because that tool returns at
-  launch, each permit is bound to the child's session ID and released when the
-  child goes idle; launches beyond the guard wait in FIFO order. This is a host
-  and cost guard, not a model-request limit: a child running a tool holds a
-  permit but no provider slot, so a ceiling near the provider's concurrency
-  throttles the fan-out below what the provider allows and adds a second queue.
-  Set `max` well above the provider maximum, or leave the section out. With
-  `hostAware`, the effective ceiling also drops from the machine's one-minute
-  load average and a critical-memory floor, so a loaded host queues fan-out
-  instead of accepting it. While `hostAware` is set, a queued launch is
-  re-checked against host capacity at least every two seconds, so a launch whose
-  slot frees on the host starts without another permit being released.
+  guards how many live child-session permits exist at once. Because that tool
+  returns at launch, each permit is bound to the child's session ID and released
+  when the child goes idle; launches beyond the guard wait in FIFO order. This
+  is a host and cost guard, not a model-request limit: a child running a tool
+  holds a permit but no provider slot, so a ceiling near the provider's
+  concurrency throttles the fan-out below what the provider allows and adds a
+  second queue. Set `max` well above the provider maximum, or leave the section
+  out. With `hostAware`, the effective permit ceiling also drops from the
+  machine's one-minute load average and a critical-memory floor, so a loaded
+  host queues fan-out instead of accepting it. While `hostAware` is set, a
+  queued launch is re-checked against host capacity at least every two seconds,
+  so a launch whose slot frees on the host starts without another permit being
+  released.
 - A plugin reload keeps the shared store: the disposing instance stops admission
   and releases every entry it created, plus any entry an already-disposed
   instance left behind, while leaving the entries a still-live location created
@@ -273,12 +274,13 @@ the same dedicated config file.
    never depends on another request finishing before it can start. `agingMs: 0`
    disables the window: no waiter ever ages out, so only a refill lifts the
    reserve and the context cap stays strict.
-   `subagents` is optional. `max` is a guard on live child sessions, for host
-   load and cost, not a model-request limit; a child waiting for a tool still
-   counts, so set it well above the provider's concurrency or leave the section
-   out. `max: 0` turns the gate off, the same as leaving the section out.
-   `hostAware` defaults to `false`; set it to `true` to let the machine's
-   load average lower the ceiling (never below one) and queue the rest.
+   `subagents` is optional. `max` is a guard on live child-session permits, for
+   host load and cost, not a model-request limit; a child waiting for a tool
+   still holds a permit, so set it well above the provider's concurrency or
+   leave the section out. `max: 0` turns the gate off, the same as leaving the
+   section out. `hostAware` defaults to `false`; set it to `true` to let the
+   machine's load average lower the permit ceiling (never below one) and queue
+   the rest.
 
    Add one entry per provider. Set the path with
    `OPENCODE_REQUEST_CONCURRENCY_CONFIG` if the file lives elsewhere. The

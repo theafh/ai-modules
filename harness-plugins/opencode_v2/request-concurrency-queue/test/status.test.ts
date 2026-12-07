@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { ProviderStatus, SessionDetail, StatusSnapshot, TransitionRecord } from "../src/rpc.js"
 import { statusRpc } from "../src/rpc.js"
 import { createStore, snapshotOf } from "../src/store.js"
+import { SubagentGate } from "../src/subagents.js"
 import {
   blockedLabel,
   COALESCE_WINDOW_MS,
@@ -649,27 +650,62 @@ describe("statusRpc", () => {
 })
 
 describe("subagentRow", () => {
-  test("renders the live and waiting counts", () => {
+  test("renders the child count beside the permit ceiling", () => {
     expect(subagentRow({ live: 6, calling: 4, queued: 2, max: 8, capacity: 8 })).toEqual({
       live: 6,
       calling: 4,
       queued: 2,
       max: 8,
       capacity: 8,
-      label: "6/8 live · 4 calling · 2 waiting",
+      label: "6 children · 8 permit ceiling · 4 calling · 2 waiting",
     })
   })
 
-  test("shows the host-limited capacity when it is below the ceiling", () => {
+  test("shows the host-limited capacity as a permit ceiling below the maximum", () => {
     expect(subagentRow({ live: 2, calling: 1, queued: 1, max: 8, capacity: 3 })?.label).toBe(
-      "2/3 of 8 live · 1 calling · 1 waiting",
+      "2 children · 3 of 8 permit ceiling · 1 calling · 1 waiting",
     )
   })
 
   test("omits the waiting part when nothing waits", () => {
     expect(subagentRow({ live: 8, calling: 7, queued: 0, max: 64, capacity: 64 })?.label).toBe(
-      "8/64 live · 7 calling",
+      "8 children · 64 permit ceiling · 7 calling",
     )
+  })
+
+  test("renders the child count beside a permit ceiling rather than one ratio", async () => {
+    // Two permits bound to one child: `max` bounds permits, so the label must
+    // not render the child count over the ceiling as `1/2 live`.
+    const twoPermits = new SubagentGate({ max: 2 })
+    const first = await twoPermits.acquire("parent")
+    const second = await twoPermits.acquire("parent")
+    first.bind("ses_shared")
+    second.bind("ses_shared")
+
+    expect(subagentRow(twoPermits.status())?.label).toBe("1 child · 2 permit ceiling · 0 calling")
+    expect(subagentRow(twoPermits.status())?.live).toBe(1)
+    expect(subagentRow(twoPermits.status())?.capacity).toBe(2)
+
+    // The host-limited form keeps the `${capacity} of ${max}` ceiling shape.
+    const hostLimited = new SubagentGate({
+      max: 8,
+      hostAware: true,
+      probe: () => ({ cores: 4, load1: 1, freeMemoryGB: 10 }),
+    })
+    const third = await hostLimited.acquire("parent")
+    const fourth = await hostLimited.acquire("parent")
+    third.bind("ses_shared")
+    fourth.bind("ses_shared")
+    expect(hostLimited.capacity()).toBe(3)
+
+    expect(subagentRow(hostLimited.status())?.label).toBe(
+      "1 child · 3 of 8 permit ceiling · 0 calling",
+    )
+
+    first.release()
+    second.release()
+    third.release()
+    fourth.release()
   })
 
   test("is absent when fan-out gating is off", () => {

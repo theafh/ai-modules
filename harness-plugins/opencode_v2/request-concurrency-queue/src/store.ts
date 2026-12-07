@@ -333,7 +333,10 @@ export function applyConfig(store: Store, config: LiveConfig): { restartRequired
       store.subagents = new SubagentGate(config.subagents)
     }
   } else if (store.subagents) {
-    // A cleared setting turns fan-out gating off for the next launch.
+    // A cleared setting turns fan-out gating off for the next launch. Reject
+    // the launches the dropped gate still queues: `releaseSession` and teardown
+    // both read `store.subagents`, so nothing would reach it again.
+    store.subagents.cancelAll("the fan-out gate was turned off")
     store.subagents = undefined
   }
 
@@ -534,7 +537,10 @@ export function adoptStore(
         existing.subagents = new SubagentGate(subagents)
       }
     } else if (genuineReload) {
-      // A genuine reload whose configuration dropped the section turns gating off.
+      // A genuine reload whose configuration dropped the section turns gating
+      // off. Reject the launches the dropped gate still queues, so a waiting
+      // launch settles instead of hanging on a gate nothing reaches again.
+      existing.subagents?.cancelAll("the fan-out gate was turned off")
       existing.subagents = undefined
     }
     if (genuineReload) existing.adaptive = adaptive
