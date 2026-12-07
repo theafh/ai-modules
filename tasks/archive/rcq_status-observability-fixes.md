@@ -2,9 +2,11 @@
 description: "Fix request-concurrency-queue status and dialog defects: a stale token-pause value, unbounded session-detail lookups, lost config edits on tab switch, and the status/gui minor bugs."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-07T17:56:24Z
-status: ready
+updated: 2026-12-07T18:10:33Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Fix status and dialog observability defects

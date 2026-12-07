@@ -461,6 +461,20 @@ export function editedProviders(current: ProviderMaps, edit: ProviderEdit): Prov
 }
 
 /**
+ * The two transient messages the settings form shows. Both belong to the edit
+ * that produced them, so any new edit or save clears them together.
+ */
+export interface ConfigMessages {
+  readonly providerError: string
+  readonly notice: string
+}
+
+/** The form's messages after an edit or save clears both. */
+export function clearedMessages(_current: ConfigMessages): ConfigMessages {
+  return { providerError: "", notice: "" }
+}
+
+/**
  * Whether Save must stay disabled after the last save. A save that only wrote a
  * provider-set change leaves the dialog showing a set the running server does
  * not gate yet, so saving again would repeat the same deferred write; reopening
@@ -550,7 +564,7 @@ export function ProvidersSection(props: {
             on:input={(event) => setNewProviderID((event.currentTarget as HTMLInputElement).value)}
           />
           <input
-            class="request-concurrency-input request-concurrency-provider-add-max"
+            class="request-concurrency-input"
             type="number"
             min="1"
             step="1"
@@ -579,8 +593,13 @@ export function ConfigForm(props: { client: ConfigClient }) {
   const [saving, setSaving] = createSignal(false)
   const [loading, setLoading] = createSignal(true)
   const [lastResult, setLastResult] = createSignal<SaveResult | null>(null)
+  /** Bumped by the fallback's Retry control; the load effect reads it to re-run. */
+  const [reload, setReload] = createSignal(0)
 
   createEffect(() => {
+    // Reading the counter in the body is what makes a Retry click re-run this
+    // same load instead of leaving the fallback static.
+    reload()
     let cancelled = false
     // Deferring the call keeps a synchronous throw inside the promise chain, so
     // a broken client shows an error instead of leaving the form on "Loading".
@@ -607,7 +626,20 @@ export function ConfigForm(props: { client: ConfigClient }) {
     const current = form()
     if (!current) return
     setForm(editConfig(current, path, value))
-    setNotice("")
+    const cleared = clearedMessages({ providerError: providerError(), notice: notice() })
+    setProviderError(cleared.providerError)
+    setNotice(cleared.notice)
+  }
+
+  /**
+   * Re-runs the config load after a failed read. Clearing the errors and
+   * showing "Loading settings…" first means a successful retry does not leave
+   * the previous load error rendered below the loaded form.
+   */
+  const retry = () => {
+    setErrors([])
+    setLoading(true)
+    setReload((count) => count + 1)
   }
 
   /**
@@ -637,7 +669,9 @@ export function ConfigForm(props: { client: ConfigClient }) {
     if (!current) return
     setSaving(true)
     setErrors([])
-    setNotice("")
+    const cleared = clearedMessages({ providerError: providerError(), notice: notice() })
+    setProviderError(cleared.providerError)
+    setNotice(cleared.notice)
     try {
       const result = await props.client.save(current)
       setLastResult(result)
@@ -665,6 +699,11 @@ export function ConfigForm(props: { client: ConfigClient }) {
         fallback={
           <div class="request-concurrency-status-unavailable">
             {loading() ? "Loading settings…" : "Settings unavailable"}
+            <Show when={!loading()}>
+              <button type="button" class="request-concurrency-retry" on:click={retry}>
+                Retry
+              </button>
+            </Show>
           </div>
         }
       >
@@ -939,17 +978,23 @@ function StatusDialog(props: {
             Config
           </button>
         </div>
-        <Show when={tab() === "queue"}>
+        {/*
+          Both panels stay mounted and the inactive one is hidden through an
+          inline `display`, so switching tabs never discards the config form's
+          unsaved edits. The `hidden` attribute cannot do this: the panels'
+          own `display: flex` rule beats the user-agent `[hidden]` rule.
+        */}
+        <div style={{ display: tab() === "queue" ? "block" : "none" }}>
           <StatusBody snapshot={snapshot()} />
-        </Show>
-        <Show when={tab() === "config"}>
+        </div>
+        <div style={{ display: tab() === "config" ? "block" : "none" }}>
           <Show
             when={props.client}
             fallback={<div class="request-concurrency-status-unavailable">Settings unavailable</div>}
           >
             {(client) => <ConfigForm client={client()} />}
           </Show>
-        </Show>
+        </div>
       </div>
     </ctx.ui.Dialog>
   )

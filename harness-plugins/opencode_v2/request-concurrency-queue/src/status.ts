@@ -255,6 +255,9 @@ export function subagentRow(status: SubagentStatus | undefined): SubagentRow | u
 export function formatTokens(tokens: number): string {
   const value = Number.isFinite(tokens) ? Math.max(0, tokens) : 0
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`
+  // Rounding first would turn 999,500–999,999 into `1000k`; those values round
+  // to the next unit instead.
+  if (value >= 999_500) return "1m"
   if (value >= 1_000) return `${Math.round(value / 1_000)}k`
   return String(Math.round(value))
 }
@@ -304,6 +307,9 @@ export function transitionRows(
   snapshot: StatusSnapshot,
   limit = PANEL_TRANSITION_LIMIT,
 ): TransitionRow[] {
+  // `slice(-0)` returns the whole array, so a non-positive window must return
+  // no rows rather than every transition.
+  if (limit <= 0) return []
   const details = new Map((snapshot.sessionDetails ?? []).map((detail) => [detail.sessionID, detail]))
   return snapshot.transitions
     .slice(-limit)

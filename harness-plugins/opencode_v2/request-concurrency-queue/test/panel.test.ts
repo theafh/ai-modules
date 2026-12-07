@@ -61,6 +61,10 @@ let panelModule: {
     edit: { kind: "add"; providerID: string; max: number } | { kind: "remove"; providerID: string },
   ) => { providers: Record<string, number>; tokens: Record<string, TokenConfigShape> }
   saveDisabled: (result: { ok: boolean; errors: string[]; restartRequired: boolean } | null) => boolean
+  clearedMessages: (current: { providerError: string; notice: string }) => {
+    providerError: string
+    notice: string
+  }
 }
 
 /** The token-budget fields a provider edit carries through unchanged. */
@@ -98,6 +102,14 @@ function renderBar(summary: Summary | null): string {
 
 function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/** The slice of `text` between two literal markers, failing loudly when absent. */
+function between(text: string, start: string, end: string): string {
+  const from = text.indexOf(start)
+  const to = from < 0 ? -1 : text.indexOf(end, from + start.length)
+  if (from < 0 || to < 0) throw new Error(`could not slice between "${start}" and "${end}"`)
+  return text.slice(from, to)
 }
 
 function transition(index: number, overrides: Partial<TransitionRecord> = {}): TransitionRecord {
@@ -1064,5 +1076,97 @@ describe("the removed status behaviour in doc comments", () => {
     ]) {
       expect(text).not.toContain(phrase)
     }
+  })
+})
+
+describe("the settings form's messages and load fallback", () => {
+  const source = (): string => readFileSync(resolve(packageDir, "src", "gui.tsx"), "utf8")
+  const form = (): string => between(source(), "export function ConfigForm", "export function StatusBarBody")
+
+  test("clearedMessages empties both transient messages", () => {
+    expect(
+      panelModule.clearedMessages({
+        providerError: 'Provider "acme" is already configured.',
+        notice: "Saved.",
+      }),
+    ).toEqual({ providerError: "", notice: "" })
+  })
+
+  test("set and save clear both messages through clearedMessages", () => {
+    const text = form()
+    const setBody = between(text, "const set =", "const retry =")
+    const saveBody = between(text, "const save = async", "return (")
+
+    expect(setBody).toContain("clearedMessages(")
+    expect(setBody).toContain("setProviderError(")
+    expect(saveBody).toContain("clearedMessages(")
+    expect(saveBody).toContain("setProviderError(")
+  })
+
+  test("the load fallback offers a Retry that clears the errors and re-runs the load", () => {
+    const text = form()
+    const fallback = between(text, "when={form()}", "{(current) => (")
+
+    expect(fallback).toContain("Retry")
+    expect(fallback).toContain('class="request-concurrency-retry"')
+    expect(fallback).toContain("on:click={retry}")
+    expect(fallback).toContain("!loading()")
+
+    const retryBody = between(text, "const retry =", "const editProviders")
+    expect(retryBody).toContain("setErrors([])")
+    expect(retryBody).toContain("setLoading(true)")
+    expect(retryBody).toContain("setReload(")
+    expect(retryBody.indexOf("setErrors([])")).toBeLessThan(retryBody.indexOf("setLoading(true)"))
+    expect(retryBody.indexOf("setLoading(true)")).toBeLessThan(retryBody.indexOf("setReload("))
+
+    // The load effect reads the counter in its body, so a bump re-runs the load.
+    expect(between(text, "createEffect(() => {", "const set =")).toContain("reload()")
+  })
+})
+
+describe("the dialog's tab panels", () => {
+  const dialog = (): string =>
+    between(
+      readFileSync(resolve(packageDir, "src", "gui.tsx"), "utf8"),
+      "function StatusDialog",
+      "export function StatusBar(",
+    )
+
+  test("keeps both panels mounted and hides the inactive one with a display style", () => {
+    const text = dialog()
+
+    // Neither panel sits inside a tab gate, so switching tabs cannot unmount
+    // and remount the form that holds the unsaved edits.
+    expect(text).not.toContain("<Show when={tab()")
+    expect(text).not.toContain("hidden=")
+    expect(text).toContain('<div style={{ display: tab() === "queue" ? "block" : "none" }}>')
+    expect(text).toContain('<div style={{ display: tab() === "config" ? "block" : "none" }}>')
+    expect(text.match(/display: tab\(\)/g)).toHaveLength(2)
+    expect(text).toContain("<StatusBody snapshot={snapshot()} />")
+    expect(text).toContain("<ConfigForm client={client()} />")
+  })
+})
+
+describe("the panel style's class coverage", () => {
+  test("every class gui.tsx renders has a matching selector", () => {
+    const source = readFileSync(resolve(packageDir, "src", "gui.tsx"), "utf8")
+    const style = PANEL_STYLE + CONFIG_STYLE
+    const classes = new Set<string>()
+    for (const match of source.matchAll(/request-concurrency-[a-z0-9-]+/g)) classes.add(match[0])
+    for (const kind of ["acquired", "queued", "released", "dequeued"]) classes.add(`is-${kind}`)
+    classes.add("is-active")
+
+    const missing = [...classes].filter((name) => !style.includes(`.${name}`))
+    expect(missing).toEqual([])
+  })
+
+  test("the provider-ID input keeps its left alignment over the shared input rule", () => {
+    expect(CONFIG_STYLE).toMatch(
+      /\.request-concurrency-input\.request-concurrency-provider-add-id \{\s*text-align: left;/,
+    )
+    // Only the compound rule remains, so the shared right-aligned rule below
+    // cannot win on the ID field.
+    expect(CONFIG_STYLE).not.toMatch(/(^|\n)\.request-concurrency-provider-add-id \{/)
+    expect(CONFIG_STYLE).toMatch(/\.request-concurrency-input \{[^}]*text-align: right;/)
   })
 })

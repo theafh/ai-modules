@@ -219,7 +219,11 @@ It also carries `sessionDetails`, one record per session the dialog renders — 
 sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — with its ID and the
 display metadata resolved from the runtime (title, agent, project directory,
 parent ID), cached briefly so a title generated after the first turn still
-appears; a session the runtime cannot read is listed by its ID alone.
+appears; a session the runtime cannot read is listed by its ID alone. Each
+session has at most one lookup in flight, so overlapping refreshes share it, and
+a lookup is bounded to 2 s (`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s
+refetch interval, so a hung lookup renders the bare ID for that round and the
+next round retries it instead of stacking calls.
 It also carries a bounded buffer of recent transitions, oldest first, each with a
 timestamp, provider ID, kind (`acquired`, `queued`, `released`, `dequeued`),
 session ID, active count, queued count, and — on a `queued` record — `reason`,
@@ -245,7 +249,11 @@ how many distinct sessions
 hold those slots, what waits and on which gate, and the remaining new-context
 tokens. Because the queue is process-wide, the count includes every open
 location and any headless `opencode run` session attached to the same server.
-The configured ceiling is a separate field in the config tab. The bar reads the
+The configured ceiling is a separate field in the config tab. Both tab panels
+stay mounted, and the inactive one is hidden through an inline `display`, so
+switching to the Queue tab and back keeps the config form's unsaved edits; a
+config that fails to load offers a **Retry** control that re-runs the read. The
+bar reads the
 compact `summary` — the provider rows and the subagent line, without the feed or
 session details — while the dialog opens its own full `status` subscription for
 its lifetime. A `changed` event refetches at most once per coalescing window, so
