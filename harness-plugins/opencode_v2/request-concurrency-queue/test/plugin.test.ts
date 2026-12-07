@@ -3478,6 +3478,49 @@ describe("429 body classification bound", () => {
     await cleanup()
   })
 
+  test("a 429 whose body another consumer holds settles the hook as capacity pressure", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 4,
+      providers: ["acme"],
+      adaptive: true,
+    })
+
+    // A body another consumer already holds: the clone `isCapacityPressure`
+    // reads shares the locked stream, so `body.getReader()` throws. Reading the
+    // held stream first is what puts the guard, rather than a readable body, on
+    // the path under test. No slot is acquired, because the hook classifies the
+    // 429 before it looks up a session entry; the width narrowing below is the
+    // classification's own observable result.
+    const held = new Response(JSON.stringify({ error: { code: "rate_limit_exceeded" } }), {
+      status: 429,
+    })
+    const holder = held.body!.getReader()
+    await holder.read()
+    expect(() => held.clone().body!.getReader()).toThrow()
+
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: request("https://example.test/a"),
+      response: held,
+    }
+
+    // Without the guard the locked stream's error rejects the hook instead of
+    // classifying the body, so a resolved hook is half of the fix's promise.
+    await responseHook(event)
+
+    // An unreadable body is capacity pressure, so the width narrows and the
+    // bucket is not paused.
+    const provider = (await statusSnapshot(rpc)).providers[0]
+    expect(provider.max).toBe(2)
+    expect(provider.tokensPausedUntil).toBe(0)
+
+    await cleanup()
+  })
+
   test("a delayed burst_protection body inside the bound still pauses the bucket", async () => {
     const { hooks, rpc, cleanup } = await setup({
       maxConcurrency: 4,

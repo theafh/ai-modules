@@ -2053,3 +2053,11 @@ a malformed config file leaves the plugin on its defaults, and
 `subagents.max: 0` loads as no gate.
 
 - concepts/request-concurrency-queue.md: the runtime-edge passage added after the breaker and subagent paragraphs; verified against the scheduler, config, budget, store, and plugin tests
+
+## [2026-12-07 18:26] update | The queue page covers a 429 body another consumer holds
+
+The `429` passage now says a body another consumer already holds is classified
+as capacity pressure on the same path as a body that never emits, because its
+clone cannot be read either.
+
+- concepts/request-concurrency-queue.md: the `429` body sentence extended with the held-body case; verified against the package's plugin test

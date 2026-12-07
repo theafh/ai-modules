@@ -105,7 +105,9 @@ applies. A `contextCeiling` above zero must be at least `contextCapacity`: the
 load path rejects the pair the save path already refused, while
 `contextCeiling: 0` keeps the fixed-cap sentinel. The `429` body is read from a
 clone under a 250 ms bound, so a body that never emits is classified as capacity
-pressure instead of holding the response hook and its slot. A malformed config
+pressure instead of holding the response hook and its slot, and a body another
+consumer already holds takes the same path because its clone cannot be read
+either. A malformed config
 file leaves the plugin loaded on its defaults and reports the failure, and
 `subagents.max: 0` loads as no gate, matching the save path that deletes the
 section and the snapshot that reports 0. Verified on 2026-12-07 against the
