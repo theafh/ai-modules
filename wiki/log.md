@@ -2030,3 +2030,14 @@ first-observed-question opening at `run.lastTickAt`, and the shared read
 `macro status` prints.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the definition, the reconcile, and a new excluded-interval passage rewritten; derived-from names `state.ts` and the `questionPending` poll
+
+## [2026-12-07 13:50] update | The bound page marks child-question detection as unverified
+
+The excluded-interval passage no longer asserts that the host surfaces a child
+blocked on its question prompt as a permission request whose `action` is
+`question`. It now names that mapping as a verification gap: the only evidence in
+the repository is the stub host in `deps.test.ts`, and no provider documentation
+was checked, while the read fails safe because an absent or unmatched request
+leaves the wait inside the bound clock.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the excluded-interval passage qualifies how a child question is detected

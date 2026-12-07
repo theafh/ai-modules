@@ -261,7 +261,10 @@ stamped from the run's clock, and each duration-bearing event also carries `step
 against its bound, and `macro stats <run>` reports each verb's completed step
 durations as count, p50, p95, and max in minutes, with a `lost` count and the
 censored `lostDurations` of every bound overrun beside the percentiles, so a
-`bound=` comes from measured runs rather than a hand sample. The bound measures
+`bound=` comes from measured runs rather than a hand sample. Those durations are
+wall-clock dispatch-to-return deltas, so they include any operator wait the
+sampled step absorbed, while a `bound=` set from the p95 over-sets the
+active-work bound by the average wait of the sampled steps. The bound measures
 active work only: time the run spends paused or awaiting an operator answer, and
 time a child spends waiting on a host question prompt, is excluded from the
 step's bound clock and from the elapsed time `macro status` prints, so operator
