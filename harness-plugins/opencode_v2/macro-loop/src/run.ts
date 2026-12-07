@@ -11,6 +11,7 @@ import { join, resolve, sep } from "node:path"
 import type { RuntimeDeps } from "./deps.js"
 import { emptyCounters } from "./budget.js"
 import { expand, type Expansion } from "./expander.js"
+import { entryOf, publishSafely } from "./registry.js"
 import { isGitRepo, seedRepo } from "./lanes.js"
 import { parse } from "./language/parser.js"
 import type { ParamValues, ParsedSpec } from "./language/ast.js"
@@ -242,6 +243,21 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     },
     now,
   )
+  // Publish after `state.json` and the `run_start` line, so the entry never
+  // names a run a reader cannot yet find on disk.
+  if (input.deps.registry !== undefined) {
+    publishSafely(
+      input.deps.registry,
+      entryOf({
+        runDir,
+        state,
+        now,
+        source: "registry",
+        heartbeatAt: new Date(now).toISOString(),
+        pid: process.pid,
+      }),
+    )
+  }
   return { runId, runDir, spec, expansion: expansionWithWidth, paramValues }
 }
 

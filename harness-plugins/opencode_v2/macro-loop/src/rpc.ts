@@ -4,6 +4,7 @@
  */
 
 import type { Rpc } from "@opencode/plugin"
+import { formatRegistryReport } from "./registry.js"
 import type { MacroService } from "./service.js"
 
 const objectSchema = { type: "object", additionalProperties: true } as const
@@ -47,6 +48,7 @@ export const macroRpc = {
     answer: { input: objectSchema, output: objectSchema },
     logs: { input: objectSchema, output: objectSchema },
     stats: { input: objectSchema, output: objectSchema },
+    registry: { input: objectSchema, output: objectSchema },
   },
   events: {
     changed: { schema: emptySchema },
@@ -66,6 +68,7 @@ export function rpcHandlers(service: MacroService) {
   type AnswerInput = Parameters<MacroService["answer"]>[0]
   type LogsInput = Parameters<MacroService["logs"]>[0]
   type StatsInput = Parameters<MacroService["stats"]>[0]
+  type RegistryInput = Parameters<MacroService["registry"]>[0]
 
   return {
     run: async (input: unknown) => service.run(input as RunInput),
@@ -82,5 +85,8 @@ export function rpcHandlers(service: MacroService) {
       const result = service.stats(input as StatsInput)
       return typeof result === "string" ? { text: result } : result
     },
+    registry: async (input: unknown) => ({
+      text: formatRegistryReport(service.registry(input as RegistryInput)),
+    }),
   }
 }

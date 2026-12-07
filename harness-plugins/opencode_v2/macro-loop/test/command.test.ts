@@ -7,6 +7,7 @@ import { executeCommand, COMMAND_USAGE, type CommandContext } from "../src/comma
 import { writeControl } from "../src/control.js"
 import { defaultMacroRoots, shippedMacroRoot, type MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
+import { formatRegistryReport, type RegistryReport } from "../src/registry.js"
 import { createService, type MacroService } from "../src/service.js"
 import { readState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
@@ -42,6 +43,7 @@ interface Overrides {
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
   stats?: () => string | { error: string }
+  registry?: () => RegistryReport
 }
 
 function fakeService(overrides: Overrides = {}) {
@@ -55,6 +57,7 @@ function fakeService(overrides: Overrides = {}) {
     answer: [],
     logs: [],
     stats: [],
+    registry: [],
   }
   const service: MacroService = {
     async run(input) {
@@ -92,6 +95,12 @@ function fakeService(overrides: Overrides = {}) {
     stats(input) {
       calls.stats.push(input)
       return overrides.stats ? overrides.stats() : "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -"
+    },
+    registry(input) {
+      calls.registry.push(input)
+      return overrides.registry
+        ? overrides.registry()
+        : { now: 0, mode: "overview", total: 0, active: 0, stalled: 0, entries: [] }
     },
     runDirs() {
       return []
@@ -285,6 +294,30 @@ describe("macro command run verbs", () => {
     }, f)
     expect(response.text).toBe("macro run: macro 'alpha' is stored for another repository")
     expect(response.text.split("\n")).toHaveLength(1)
+  })
+
+  test("registry prints the report and passes --repo-filter, not --repo, as the path", async () => {
+    const f = fixture()
+    const report: RegistryReport = {
+      now: 0,
+      mode: "overview",
+      total: 0,
+      active: 0,
+      stalled: 0,
+      entries: [],
+    }
+    const { response, calls } = await run(
+      "registry --repo other --repo-filter sub --search alpha --status active --run run-x",
+      { registry: () => report },
+      f,
+    )
+    expect(response.text).toBe(formatRegistryReport(report))
+    expect(calls.registry[0]).toMatchObject({
+      repo: join(f.repo, "sub"),
+      search: "alpha",
+      status: "active",
+      run: "run-x",
+    })
   })
 
   test("an unknown verb answers one line and calls no service", async () => {

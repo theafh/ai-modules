@@ -16,6 +16,7 @@ import {
 } from "./macros.js"
 import type { MacroService } from "./service.js"
 import { parseParamFlags } from "./params.js"
+import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
 import { formatRunList, formatSnapshot } from "./snapshot.js"
 
 export interface CommandContext {
@@ -42,7 +43,8 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>`
+Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
+Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
 const VALUELESS_FLAGS = new Set(["local", "help"])
 const REPEATABLE_FLAGS = new Set(["param"])
@@ -93,6 +95,21 @@ function flagString(parsed: Parsed, name: string): string | undefined {
 
 function answer(text: string): CommandResponse {
   return { text, kind: "synthetic" }
+}
+
+const REGISTRY_STATUSES: ReadonlySet<RegistryStatusFilter> = new Set([
+  "all",
+  "active",
+  "live",
+  "stalled",
+  "terminal",
+])
+
+function registryStatus(value: string | undefined): RegistryStatusFilter | undefined {
+  if (value === undefined) return undefined
+  return REGISTRY_STATUSES.has(value as RegistryStatusFilter)
+    ? (value as RegistryStatusFilter)
+    : undefined
 }
 
 /** Resolve the repo tier for one invocation: `--repo DIR`, else the default repo. */
@@ -203,6 +220,28 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       return typeof result === "string" ? answer(result) : answer(result.error)
     }
 
+    case "registry": {
+      // The registry is cross-repository: `--repo` keeps its store-tier role and
+      // never feeds the query, while `--repo-filter` is the one path filter.
+      const repoFilter = flagString(parsed, "repo-filter")
+      const search = flagString(parsed, "search")
+      const rawStatus = flagString(parsed, "status")
+      const status = registryStatus(rawStatus)
+      const runFilter = flagString(parsed, "run")
+      if (rawStatus !== undefined && status === undefined) {
+        return answer(
+          "macro registry: --status must be one of all, active, live, stalled, terminal",
+        )
+      }
+      const report = ctx.service.registry({
+        ...(repoFilter !== undefined ? { repo: resolve(ctx.baseDir, repoFilter) } : {}),
+        ...(search !== undefined ? { search } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(runFilter !== undefined ? { run: runFilter } : {}),
+      })
+      return answer(formatRegistryReport(report))
+    }
+
     default:
       return answer(`macro: unknown verb '${verb ?? ""}'\n${COMMAND_USAGE}`)
   }
@@ -286,6 +325,7 @@ const RUN_VERBS = new Set([
   "answer",
   "logs",
   "stats",
+  "registry",
 ])
 
 /** Parse and dispatch one `/macro` invocation. */

@@ -54,6 +54,7 @@ import {
   type QuestionPayload,
 } from "./inbox.js"
 import { promptHash, renderPrompt } from "./prompt.js"
+import { entryOf, publishSafely } from "./registry.js"
 import {
   appendLog,
   controlPath,
@@ -2547,6 +2548,21 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   }
 
   writeState(runDir, state)
+  // Publish after the final write, so every tick refreshes the heartbeat and
+  // the position, including the tick that makes a run terminal.
+  if (deps.registry !== undefined) {
+    publishSafely(
+      deps.registry,
+      entryOf({
+        runDir,
+        state,
+        now,
+        source: "registry",
+        heartbeatAt: new Date(now).toISOString(),
+        pid: process.pid,
+      }),
+    )
+  }
 }
 
 /** Write state atomically; exported so the atomicity test can drive the path. */

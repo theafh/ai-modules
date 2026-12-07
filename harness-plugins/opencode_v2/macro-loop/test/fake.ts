@@ -4,9 +4,19 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import type { ChildSpawner, ChildState, Clock, RuntimeDeps } from "../src/deps.js"
+import { createRegistry } from "../src/registry.js"
 import { createService, type MacroService } from "../src/service.js"
 import { runRootOf } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
+
+/**
+ * One temp registry directory for the whole `bun test` process. Assigning the
+ * override at module load covers the in-process plugin path, whose
+ * `createRegistry(defaultRegistryDir())` reads the variable at call time, so no
+ * test publishes into or prunes the operator's real registry.
+ */
+export const TEST_REGISTRY_DIR = mkdtempSync(join(tmpdir(), "macro-loop-registry-"))
+process.env.MACRO_LOOP_REGISTRY_DIR = TEST_REGISTRY_DIR
 
 /** A clock the test advances by hand. */
 export class FakeClock implements Clock {
@@ -192,6 +202,7 @@ export function makeDeps(clock: FakeClock, child: FakeChild): RuntimeDeps {
     clock,
     spawner: child,
     runRoot: (repo) => runRootOf(repo),
+    registry: createRegistry(TEST_REGISTRY_DIR),
   }
 }
 

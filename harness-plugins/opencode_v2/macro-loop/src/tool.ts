@@ -9,10 +9,12 @@
  */
 
 import { existsSync } from "node:fs"
+import { isAbsolute, resolve } from "node:path"
 import { writeJsonAtomic } from "./atomic.js"
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
 import type { QuestionPayload } from "./inbox.js"
 import { createMacro, readMacro, resolveMacro } from "./macros.js"
+import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
 import type { MacroService } from "./service.js"
 import { appendLog } from "./state.js"
 
@@ -210,6 +212,47 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       description: "List the repository's runs with status and next step.",
       input: object({}),
       execute: () => viaCommand(ctx, "list"),
+    },
+    {
+      name: "macro_registry",
+      description:
+        "List macro runs across every repository and worktree, live first, each line labeled live, stalled, unregistered, or terminal. With no filter it prints the all-runs overview; a `repo` path, `search` term, or `run` id prints the detailed block for each match. `status: \"active\"` narrows to non-terminal runs. Unlike the repository-scoped `macro_runs`, this reads the cross-repository registry and its disk fallback.",
+      input: object({
+        repo: string,
+        search: string,
+        status: {
+          type: "string",
+          enum: ["all", "active", "live", "stalled", "terminal"],
+        },
+        run: string,
+      }),
+      execute: (input) => {
+        const repo = text(input, "repo")
+        const search = text(input, "search")
+        const status = text(input, "status")
+        const run = text(input, "run")
+        const statuses: ReadonlySet<string> = new Set([
+          "all",
+          "active",
+          "live",
+          "stalled",
+          "terminal",
+        ])
+        if (status !== undefined && !statuses.has(status)) {
+          return Promise.resolve(
+            "macro registry: status must be one of all, active, live, stalled, terminal",
+          )
+        }
+        const report = ctx.service.registry({
+          ...(repo !== undefined
+            ? { repo: isAbsolute(repo) ? repo : resolve(ctx.baseDir, repo) }
+            : {}),
+          ...(search !== undefined ? { search } : {}),
+          ...(status !== undefined ? { status: status as RegistryStatusFilter } : {}),
+          ...(run !== undefined ? { run } : {}),
+        })
+        return Promise.resolve(formatRegistryReport(report))
+      },
     },
     {
       name: "macro_logs",

@@ -158,7 +158,7 @@ export function resolveRun(root: string, query: string, now: number): RunResolut
  * last instance and a run positioned past the end both read `<total>/<total>`,
  * and a run with no instances reads `0/0`.
  */
-function positionOf(stepIndex: number, totalSteps: number): string {
+export function positionOf(stepIndex: number, totalSteps: number): string {
   return `${Math.min(stepIndex + 1, totalSteps)}/${totalSteps}`
 }
 
@@ -166,7 +166,7 @@ function positionOf(stepIndex: number, totalSteps: number): string {
  * One duration as `1m 30s`, `0s` under a minute, or `2h 5m` from an hour up, so
  * an operator reading `status` sees the elapsed time without converting.
  */
-function elapsedText(ms: number): string {
+export function elapsedText(ms: number): string {
   const totalSeconds = Math.max(0, Math.round(ms / 1000))
   const hours = Math.floor(totalSeconds / 3600)
   const minutes = Math.floor((totalSeconds % 3600) / 60)
@@ -177,7 +177,7 @@ function elapsedText(ms: number): string {
 }
 
 /** A bound in minutes, as `30m` or `1.5m` for a fractional minute. */
-function boundText(ms: number): string {
+export function boundText(ms: number): string {
   const minutes = ms / 60_000
   return Number.isInteger(minutes) ? `${minutes}m` : `${minutes.toFixed(1)}m`
 }

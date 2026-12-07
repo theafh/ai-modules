@@ -1,0 +1,586 @@
+/**
+ * The cross-repository run registry. Every tick publishes one small JSON file
+ * per run into a directory outside any checkout, so a reader in any repository
+ * can see every run, its repository, its worktree, its position, and a
+ * heartbeat. The registry holds identifiers, paths, statuses, counts, and
+ * timings only: never prompts, message text, question text, task descriptions,
+ * or tool arguments.
+ */
+
+import { execFileSync } from "node:child_process"
+import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
+import { readJson, writeJsonAtomic } from "./atomic.js"
+import { boundText, elapsedText, positionOf, snapshotOf, type BudgetView } from "./snapshot.js"
+import {
+  isActiveRun,
+  readSpec,
+  readState,
+  runRootOf,
+  statePath,
+  type RunState,
+} from "./state.js"
+
+/** The registry entry schema version; an unknown version is skipped. */
+export const REGISTRY_VERSION = 1
+
+/** A heartbeat older than this is a stalled run: four missed 30-second ticks. */
+export const STALE_MS = 2 * 60_000
+
+/** How long a terminal entry stays in the store before a prune removes it. */
+export const RETENTION_MS = 7 * 24 * 60 * 60_000
+
+/** The liveness label computed at read time. */
+export type RegistryLiveness = "live" | "stalled" | "unregistered" | "terminal"
+
+/** The status filter a query accepts. */
+export type RegistryStatusFilter = "all" | "active" | "live" | "stalled" | "terminal"
+
+/** One budget dimension, as a used count against a total that may be unbounded. */
+export type RegistryBudget = BudgetView
+
+/** The four budgets the report carries. */
+export interface RegistryBudgets {
+  readonly iterations: RegistryBudget
+  readonly wallclock: RegistryBudget
+  readonly tokens: RegistryBudget
+  readonly consecutiveErrors: RegistryBudget
+}
+
+/** The current step as the registry records it, with no prompt or message text. */
+export interface RegistryStep {
+  readonly id: string
+  readonly verb: string
+  readonly attempts: number
+  /** An ISO 8601 dispatch time, or null before the step dispatches. */
+  readonly dispatchedAt: string | null
+  readonly elapsedMs: number
+  readonly boundMs: number
+  /** The child session id once the step dispatches. */
+  readonly session?: string
+}
+
+/** One published run. */
+export interface RegistryEntry {
+  readonly version: number
+  readonly runId: string
+  readonly status: string
+  readonly stopReason?: string
+  /** The run's checkout, which may be a worktree. */
+  readonly repo: string
+  /** The main worktree of the run's repository. */
+  readonly repoRoot: string
+  /** Whether `repo` differs from `repoRoot`. */
+  readonly worktree: boolean
+  readonly runDir: string
+  readonly specPath: string
+  readonly specName: string
+  readonly agent: string
+  readonly startedAt: string
+  /** The last publish time, or null for a disk-discovered run. */
+  readonly heartbeatAt: string | null
+  /** The publishing process id, or null for a disk-discovered run. */
+  readonly pid: number | null
+  readonly originSessionID: string | null
+  /** Whether the run is still tickable. */
+  readonly active: boolean
+  readonly stepIndex: number
+  readonly totalSteps: number
+  readonly currentStep: RegistryStep | null
+  readonly currentWorkItem?: string
+  readonly openQuestions: readonly string[]
+  readonly budgets: RegistryBudgets
+  readonly spentTokens: number
+  readonly source: "registry" | "disk"
+}
+
+/** One entry as a report lists it, with liveness computed at read time. */
+export interface RegistryReportEntry extends RegistryEntry {
+  readonly liveness: RegistryLiveness
+}
+
+/** The store: one JSON file per run, plus a prune of old terminal entries. */
+export interface Registry {
+  publish(entry: RegistryEntry): void
+  read(): RegistryEntry[]
+  prune(now: number): void
+}
+
+/** The filter a query applies. `repo` is a repository path, not a search term. */
+export interface RegistryFilter {
+  readonly repo?: string
+  readonly search?: string
+  readonly status?: RegistryStatusFilter
+  readonly run?: string
+}
+
+/** The structured report both the formatter and `--json` render. */
+export interface RegistryReport {
+  readonly now: number
+  readonly mode: "overview" | "detail"
+  readonly total: number
+  readonly active: number
+  readonly stalled: number
+  readonly entries: RegistryReportEntry[]
+  readonly notice?: string
+  readonly candidates?: readonly string[]
+}
+
+/** The default store: the local user's runtime directory, overridable for tests. */
+export function defaultRegistryDir(): string {
+  const override = process.env.MACRO_LOOP_REGISTRY_DIR
+  if (override !== undefined && override.length > 0) return override
+  return join(homedir(), ".local", "share", "opencode", "macro-loop", "registry")
+}
+
+/** The worktree paths git reports for a repository, cached per path. */
+const worktreeCache = new Map<string, string[]>()
+
+function worktreesOf(repo: string): string[] {
+  const absolute = resolve(repo)
+  const cached = worktreeCache.get(absolute)
+  if (cached !== undefined) return cached
+  let paths: string[] = []
+  try {
+    const out = execFileSync("git", ["-C", absolute, "worktree", "list", "--porcelain"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    paths = out
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => line.slice("worktree ".length).trim())
+      .filter((path) => path.length > 0)
+  } catch {
+    // Outside git the directory is its own repository root.
+  }
+  const answer = paths.length > 0 ? paths : [absolute]
+  worktreeCache.set(absolute, answer)
+  return answer
+}
+
+/** The first worktree path git reports, falling back to the absolute repo. */
+export function repoRootOf(repo: string): string {
+  return worktreesOf(repo)[0] ?? resolve(repo)
+}
+
+/** Build one entry from a run state, naming each field's single source. */
+export function entryOf(input: {
+  readonly runDir: string
+  readonly state: RunState
+  readonly now: number
+  readonly source: "registry" | "disk"
+  readonly heartbeatAt: string | null
+  readonly pid: number | null
+}): RegistryEntry {
+  const { runDir, state, now } = input
+  const snapshot = snapshotOf(state, runDir, now)
+  const instance = state.instances[snapshot.stepIndex] ?? null
+  const record = instance ? state.steps[instance.id] : undefined
+  const repo = state.run.repo
+  const repoRoot = repoRootOf(repo)
+  const spec = readSpec(runDir)
+  const currentStep: RegistryStep | null = snapshot.currentStep
+    ? {
+        id: snapshot.currentStep.id,
+        verb: snapshot.currentStep.verb,
+        attempts: snapshot.currentStep.attempts,
+        dispatchedAt:
+          record?.dispatchedAt !== undefined
+            ? new Date(record.dispatchedAt).toISOString()
+            : null,
+        elapsedMs: snapshot.currentStep.elapsedMs,
+        boundMs: snapshot.currentStep.boundMs,
+        ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
+      }
+    : null
+  return {
+    version: REGISTRY_VERSION,
+    runId: state.run.id,
+    status: state.run.status,
+    ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
+    repo,
+    repoRoot,
+    worktree: resolve(repo) !== resolve(repoRoot),
+    runDir,
+    specPath: state.run.specPath,
+    specName: spec?.name ?? "",
+    agent: state.run.childAgent,
+    startedAt: state.run.startedAt,
+    heartbeatAt: input.heartbeatAt,
+    pid: input.pid,
+    originSessionID: state.origin.sessionID,
+    active: isActiveRun(state),
+    stepIndex: snapshot.stepIndex,
+    totalSteps: snapshot.totalSteps,
+    currentStep,
+    ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
+    openQuestions: snapshot.openQuestions,
+    budgets: {
+      iterations: snapshot.iterations,
+      wallclock: snapshot.wallclock,
+      tokens: snapshot.tokens,
+      consecutiveErrors: snapshot.consecutiveErrors,
+    },
+    spentTokens: state.spentTokens,
+    source: input.source,
+  }
+}
+
+/**
+ * Overlay the fields `snapshotOf` derives from a freshly read state onto an
+ * entry, keeping `pid`, `heartbeatAt`, `source`, and every identity field as
+ * published. The result is built from named fields only, so no raw `RunState`
+ * reaches a report, a printed line, or `--json` output.
+ */
+export function overlaySnapshot(
+  entry: RegistryEntry,
+  state: RunState,
+  now: number,
+): RegistryEntry {
+  const snapshot = snapshotOf(state, entry.runDir, now)
+  const instance = state.instances[snapshot.stepIndex] ?? null
+  const record = instance ? state.steps[instance.id] : undefined
+  const currentStep: RegistryStep | null = snapshot.currentStep
+    ? {
+        id: snapshot.currentStep.id,
+        verb: snapshot.currentStep.verb,
+        attempts: snapshot.currentStep.attempts,
+        dispatchedAt:
+          record?.dispatchedAt !== undefined
+            ? new Date(record.dispatchedAt).toISOString()
+            : null,
+        elapsedMs: snapshot.currentStep.elapsedMs,
+        boundMs: snapshot.currentStep.boundMs,
+        ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
+      }
+    : null
+  const { stopReason: _priorStop, currentWorkItem: _priorItem, ...base } = entry
+  return {
+    ...base,
+    status: state.run.status,
+    ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
+    startedAt: state.run.startedAt,
+    stepIndex: snapshot.stepIndex,
+    totalSteps: snapshot.totalSteps,
+    currentStep,
+    ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
+    openQuestions: snapshot.openQuestions,
+    budgets: {
+      iterations: snapshot.iterations,
+      wallclock: snapshot.wallclock,
+      tokens: snapshot.tokens,
+      consecutiveErrors: snapshot.consecutiveErrors,
+    },
+    spentTokens: state.spentTokens,
+  }
+}
+
+/** Whether a parsed value is a registry entry this version understands. */
+function isEntry(value: unknown): value is RegistryEntry {
+  if (typeof value !== "object" || value === null) return false
+  const entry = value as Record<string, unknown>
+  return (
+    entry.version === REGISTRY_VERSION &&
+    typeof entry.runId === "string" &&
+    typeof entry.status === "string" &&
+    typeof entry.repo === "string" &&
+    typeof entry.runDir === "string"
+  )
+}
+
+/** Create the store at `dir`. A missing directory reads as an empty list. */
+export function createRegistry(dir: string): Registry {
+  return {
+    publish(entry) {
+      writeJsonAtomic(join(dir, `${entry.runId}.json`), entry)
+    },
+    read() {
+      let names: string[]
+      try {
+        names = readdirSync(dir)
+      } catch {
+        return []
+      }
+      const entries: RegistryEntry[] = []
+      for (const name of names) {
+        if (!name.endsWith(".json")) continue
+        const path = join(dir, name)
+        try {
+          if (!statSync(path).isFile()) continue
+        } catch {
+          continue
+        }
+        const parsed = readJson<unknown>(path)
+        if (isEntry(parsed)) entries.push(parsed)
+      }
+      return entries
+    },
+    prune(now) {
+      let names: string[]
+      try {
+        names = readdirSync(dir)
+      } catch {
+        return
+      }
+      for (const name of names) {
+        if (!name.endsWith(".json")) continue
+        const path = join(dir, name)
+        const parsed = readJson<unknown>(path)
+        if (!isEntry(parsed)) continue
+        if (parsed.active) continue
+        const stamp = parsed.heartbeatAt ?? parsed.startedAt
+        const at = Date.parse(stamp)
+        if (Number.isNaN(at)) continue
+        if (now - at <= RETENTION_MS) continue
+        try {
+          unlinkSync(path)
+        } catch {
+          // A concurrent prune or a read-only store leaves the entry in place.
+        }
+      }
+    },
+  }
+}
+
+/** Publish one entry, swallowing every error so a store fault never stops a run. */
+export function publishSafely(registry: Registry | undefined, entry: RegistryEntry): void {
+  if (registry === undefined) return
+  try {
+    registry.publish(entry)
+  } catch {
+    // A read-only or full registry never changes a run's control flow.
+  }
+}
+
+/** Prune old terminal entries, swallowing every error so a ticker cycle survives. */
+export function pruneSafely(registry: Registry | undefined, now: number): void {
+  if (registry === undefined) return
+  try {
+    registry.prune(now)
+  } catch {
+    // A failing store never rejects the ticker cycle.
+  }
+}
+
+/** Every run on disk under a repository and each of its worktrees. */
+export function discoverRepoRuns(repo: string, now: number): RegistryEntry[] {
+  const absolute = resolve(repo)
+  const roots = new Set<string>([runRootOf(absolute)])
+  for (const worktree of worktreesOf(absolute)) roots.add(runRootOf(worktree))
+  const byId = new Map<string, RegistryEntry>()
+  for (const root of roots) {
+    let names: string[]
+    try {
+      names = readdirSync(root)
+    } catch {
+      continue
+    }
+    for (const name of names) {
+      const runDir = join(root, name)
+      try {
+        if (!statSync(runDir).isDirectory()) continue
+      } catch {
+        continue
+      }
+      const state = readState(runDir)
+      if (!state) continue
+      if (byId.has(state.run.id)) continue
+      byId.set(
+        state.run.id,
+        entryOf({ runDir, state, now, source: "disk", heartbeatAt: null, pid: null }),
+      )
+    }
+  }
+  return [...byId.values()]
+}
+
+/** The liveness label for one entry at read time. */
+function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness {
+  if (!entry.active) return "terminal"
+  if (entry.source === "disk") return "unregistered"
+  if (entry.heartbeatAt === null) return "stalled"
+  const at = Date.parse(entry.heartbeatAt)
+  if (Number.isNaN(at)) return "stalled"
+  return now - at <= STALE_MS ? "live" : "stalled"
+}
+
+/** The sort rank: live first, then stalled, unregistered, and terminal. */
+const LIVENESS_RANK: Record<RegistryLiveness, number> = {
+  live: 0,
+  stalled: 1,
+  unregistered: 2,
+  terminal: 3,
+}
+
+/** Whether a search term appears in one of the entry's searchable fields. */
+function matchesSearch(entry: RegistryEntry, term: string): boolean {
+  const haystack = [
+    entry.repoRoot,
+    entry.repo,
+    entry.specPath,
+    entry.specName,
+    entry.runId,
+    entry.agent,
+    entry.currentWorkItem ?? "",
+  ]
+    .join("\n")
+    .toLowerCase()
+  return haystack.includes(term)
+}
+
+/** Filter and sort the entries into a report with read-time liveness. */
+export function queryRegistry(
+  entries: readonly RegistryEntry[],
+  filter: RegistryFilter,
+  now: number,
+): RegistryReport {
+  const mode: RegistryReport["mode"] =
+    filter.repo !== undefined || filter.search !== undefined || filter.run !== undefined
+      ? "detail"
+      : "overview"
+  let selected = entries.map(
+    (entry): RegistryReportEntry => ({ ...entry, liveness: livenessOf(entry, now) }),
+  )
+
+  const status = filter.status ?? "all"
+  if (status !== "all") {
+    selected = selected.filter((entry) =>
+      status === "active" ? entry.liveness !== "terminal" : entry.liveness === status,
+    )
+  }
+
+  if (filter.search !== undefined && filter.search.length > 0) {
+    const term = filter.search.toLowerCase()
+    selected = selected.filter((entry) => matchesSearch(entry, term))
+  }
+
+  if (filter.repo !== undefined) {
+    const root = repoRootOf(filter.repo)
+    selected = selected.filter((entry) => resolve(entry.repoRoot) === resolve(root))
+  }
+
+  let notice: string | undefined
+  let candidates: string[] | undefined
+  if (filter.run !== undefined) {
+    const query = filter.run
+    const exact = selected.find((entry) => entry.runId === query)
+    if (exact !== undefined) {
+      selected = [exact]
+    } else {
+      const matches = selected.filter((entry) => entry.runId.startsWith(query))
+      if (matches.length === 1) {
+        selected = [matches[0]]
+      } else if (matches.length === 0) {
+        selected = []
+        notice = `no run matches '${query}'`
+      } else {
+        selected = []
+        notice = `'${query}' is ambiguous`
+        candidates = matches.map((entry) => entry.runId)
+      }
+    }
+  }
+
+  selected.sort((a, b) => {
+    const rank = LIVENESS_RANK[a.liveness] - LIVENESS_RANK[b.liveness]
+    if (rank !== 0) return rank
+    const started = a.startedAt.localeCompare(b.startedAt)
+    return started !== 0 ? started : a.runId.localeCompare(b.runId)
+  })
+
+  const report: RegistryReport = {
+    now,
+    mode,
+    total: selected.length,
+    active: selected.filter((entry) => entry.liveness !== "terminal").length,
+    stalled: selected.filter((entry) => entry.liveness === "stalled").length,
+    entries: selected,
+    ...(notice !== undefined ? { notice } : {}),
+    ...(candidates !== undefined ? { candidates } : {}),
+  }
+  return report
+}
+
+/** One duration as `1m 30s`, `0s` under a minute, or `2h 5m` from an hour up. */
+function heartbeatAge(entry: RegistryEntry, now: number): string {
+  if (entry.heartbeatAt === null) return "none"
+  const at = Date.parse(entry.heartbeatAt)
+  if (Number.isNaN(at)) return "unknown"
+  return elapsedText(Math.max(0, now - at))
+}
+
+/** Whether the current step has run past its bound. */
+function overBound(step: RegistryStep): boolean {
+  return step.elapsedMs > step.boundMs
+}
+
+/** One overview line: id, liveness, repository, position, verb, and heartbeat. */
+function overviewLine(entry: RegistryReportEntry, now: number): string {
+  const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
+  const step = entry.currentStep
+    ? `step ${positionOf(entry.stepIndex, entry.totalSteps)} ${entry.currentStep.verb} ${elapsedText(
+        entry.currentStep.elapsedMs,
+      )}/${boundText(entry.currentStep.boundMs)}${overBound(entry.currentStep) ? " over bound" : ""}`
+    : `step ${positionOf(entry.stepIndex, entry.totalSteps)} none`
+  return `${entry.runId} ${entry.liveness} ${where} ${step} heartbeat ${heartbeatAge(entry, now)}`
+}
+
+/** One full detail block for a run, including its budgets and open questions. */
+export function formatRegistryDetail(entry: RegistryReportEntry, now: number): string {
+  const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
+  const lines = [
+    `run ${entry.runId} status ${entry.status} ${entry.liveness}`,
+    `repo ${where}`,
+    `spec ${entry.specName.length > 0 ? entry.specName : "-"} ${entry.specPath}`,
+    `agent ${entry.agent}`,
+    `started ${entry.startedAt} heartbeat ${heartbeatAge(entry, now)} pid ${
+      entry.pid === null ? "none" : entry.pid
+    }`,
+  ]
+  if (entry.currentStep !== null) {
+    const step = entry.currentStep
+    lines.push(
+      `step ${positionOf(entry.stepIndex, entry.totalSteps)} ${step.id} ${step.verb} attempts ${
+        step.attempts
+      } elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(step.boundMs)}${
+        overBound(step) ? " over bound" : ""
+      }`,
+    )
+    lines.push(`child session ${step.session ?? "none"}`)
+  } else {
+    lines.push(`step ${positionOf(entry.stepIndex, entry.totalSteps)} none`)
+  }
+  if (entry.currentWorkItem !== undefined) lines.push(`work item ${entry.currentWorkItem}`)
+  const budget = (label: string, used: number, total: number | null) =>
+    `${label} ${used}/${total === null ? "unbounded" : total}`
+  const b = entry.budgets
+  lines.push(
+    `budget ${budget("iterations", b.iterations.used, b.iterations.total)} ${budget(
+      "wallclock",
+      b.wallclock.used,
+      b.wallclock.total,
+    )} ${budget("tokens", b.tokens.used, b.tokens.total)} ${budget(
+      "consecutive_errors",
+      b.consecutiveErrors.used,
+      b.consecutiveErrors.total,
+    )}`,
+  )
+  lines.push(`spent tokens ${entry.spentTokens}`)
+  for (const question of entry.openQuestions) lines.push(`question ${question}`)
+  if (!existsSync(statePath(entry.runDir))) lines.push("state unreadable")
+  return lines.join("\n")
+}
+
+/** Render a report: one overview line per run, or a detail block per match. */
+export function formatRegistryReport(report: RegistryReport): string {
+  if (report.mode === "overview") {
+    if (report.entries.length === 0) return report.notice ?? "no runs"
+    return report.entries.map((entry) => overviewLine(entry, report.now)).join("\n")
+  }
+  if (report.entries.length === 0) return report.notice ?? "no runs"
+  const blocks = report.entries.map((entry) => formatRegistryDetail(entry, report.now))
+  if (report.notice !== undefined) blocks.unshift(report.notice)
+  return blocks.join("\n\n")
+}

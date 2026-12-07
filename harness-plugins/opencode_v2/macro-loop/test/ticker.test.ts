@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, realpathSync, statSync, utimesSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, statSync, utimesSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import plugin, { activeRuns, findReturnTarget, tickableRuns } from "../src/index.js"
 import { laneWorktreePath } from "../src/lanes.js"
+import { defaultRegistryDir } from "../src/registry.js"
 import { startRun } from "../src/run.js"
 import { createService } from "../src/service.js"
 import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
@@ -56,6 +57,12 @@ describe("single-flight ticker", () => {
     expect(child.dispatches).toHaveLength(1)
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("a tick publishes the run's entry under the process temp registry", async () => {
+    const { runId, runDir, deps } = await boot()
+    await tick(runDir, deps)
+    expect(existsSync(join(defaultRegistryDir(), `${runId}.json`))).toBe(true)
   })
 
   test("a sequential tick after the first completes runs again", async () => {
@@ -290,6 +297,7 @@ describe("macro command registration", () => {
       "macro_run",
       "macro_status",
       "macro_runs",
+      "macro_registry",
       "macro_logs",
       "macro_stats",
       "macro_stop",

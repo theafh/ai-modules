@@ -13,11 +13,12 @@ import { executeCommand } from "./command.js"
 import { usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
+import { createRegistry, defaultRegistryDir } from "./registry.js"
 import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { repoIdentity } from "./run.js"
 import { createService } from "./service.js"
-import { readState, isTerminalStatus, runRootOf } from "./state.js"
+import { readState, isActiveRun, runRootOf } from "./state.js"
 import { createTicker } from "./ticker.js"
 
 /** The tick interval; the run's own budgets bound its work. */
@@ -69,18 +70,8 @@ export function activeRunsIn(root: string): string[] {
     }
     const state = readState(runDir)
     if (!state) continue
-    if (state.run.status === "running" || state.run.status === "paused" || state.run.status === "awaiting_operator") {
-      runs.push(runDir)
-      continue
-    }
-    // A stopped run stays live while any record is non-terminal, so a stop with
-    // children in flight keeps reconciling them to a terminal set.
-    if (
-      state.run.status === "stopped" &&
-      Object.values(state.steps).some((record) => !isTerminalStatus(record.status))
-    ) {
-      runs.push(runDir)
-    }
+    // One definition decides "still active" everywhere, including the registry.
+    if (isActiveRun(state)) runs.push(runDir)
   }
   return runs
 }
@@ -227,6 +218,7 @@ export default Plugin.define({
         },
       },
       runRoot: (directory) => runRootOf(directory),
+      registry: createRegistry(defaultRegistryDir()),
       macroRoots: (directory) => defaultMacroRoots(directory),
       agentExists: async (name) => {
         try {

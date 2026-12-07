@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expand } from "../src/expander.js"
 import { readQuestion } from "../src/inbox.js"
@@ -18,9 +19,10 @@ const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
 const SHIPPED = join(import.meta.dir, "..", "specs", "single-task-implement-audit.macro")
 
 function cli(args: string[], cwd: string) {
+  const registry = mkdtempSync(join(tmpdir(), "macro-loop-params-registry-"))
   const result = Bun.spawnSync(["bun", BIN, ...args], {
     cwd,
-    env: { ...process.env },
+    env: { ...process.env, MACRO_LOOP_REGISTRY_DIR: registry },
     stdout: "pipe",
     stderr: "pipe",
   })

@@ -364,6 +364,26 @@ export function isTerminalStatus(status: StepStatus): boolean {
 }
 
 /**
+ * Whether a run is still active, the one definition every site uses. A running,
+ * paused, or awaiting-operator run is active; a stopped run stays active while
+ * any record is non-terminal, so a stop with children in flight keeps
+ * reconciling them to a terminal set.
+ */
+export function isActiveRun(state: RunState): boolean {
+  if (
+    state.run.status === "running" ||
+    state.run.status === "paused" ||
+    state.run.status === "awaiting_operator"
+  ) {
+    return true
+  }
+  if (state.run.status === "stopped") {
+    return Object.values(state.steps).some((record) => !isTerminalStatus(record.status))
+  }
+  return false
+}
+
+/**
  * The run's position, derived rather than stored: the lowest instance index
  * whose record is not terminal, or `instances.length` when every record is. A
  * missing record reads as `pending`, because a v1 document may not have

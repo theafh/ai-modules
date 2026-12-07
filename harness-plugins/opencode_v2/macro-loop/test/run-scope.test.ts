@@ -158,9 +158,15 @@ describe("run scope from storage location", () => {
     const other = gitRepo()
     const spec = repoMacro(owner)
     const bin = join(import.meta.dir, "..", "bin", "macro.ts")
+    const registry = mkdtempSync(join(tmpdir(), "macro-loop-scope-registry-"))
     const result = Bun.spawnSync(
       ["bun", bin, "run", spec, "--agent", "build", "--repo", other, "--server", "local"],
-      { cwd: other, stdout: "pipe", stderr: "pipe" },
+      {
+        cwd: other,
+        env: { ...process.env, MACRO_LOOP_REGISTRY_DIR: registry },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
     )
     expect(result.exitCode).not.toBe(0)
     const stderr = result.stderr.toString()

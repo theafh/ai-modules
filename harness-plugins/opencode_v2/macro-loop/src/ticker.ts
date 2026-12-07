@@ -7,6 +7,7 @@
  */
 
 import type { RuntimeDeps } from "./deps.js"
+import { pruneSafely } from "./registry.js"
 import { tick } from "./tick.js"
 
 /** A tick loop that reports whether it ran or was skipped as already in flight. */
@@ -41,6 +42,9 @@ export function createTicker(listRuns: () => string[], deps: RuntimeDeps): Gated
     for (const runDir of listRuns()) {
       if (await tickOne(runDir)) ran = true
     }
+    // One prune per ticker cycle, wrapped so a failing store never rejects the
+    // `void gated.tick()` promise the plugin starts from `setInterval`.
+    pruneSafely(deps.registry, deps.clock.now())
     return ran
   }
 

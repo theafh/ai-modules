@@ -16,6 +16,12 @@ import { createTicker } from "./ticker.js"
 import { dryRun } from "./run.js"
 import { parseParamFlags } from "./params.js"
 import { runRootOf } from "./state.js"
+import {
+  createRegistry,
+  defaultRegistryDir,
+  formatRegistryReport,
+  type RegistryStatusFilter,
+} from "./registry.js"
 import type { RuntimeDeps } from "./deps.js"
 import { formatRunList, formatSnapshot } from "./snapshot.js"
 
@@ -31,6 +37,7 @@ Commands:
   answer <run> <step> TEXT [--repo DIR]
   logs <run> [--repo DIR] [--tail N]
   stats <run> [--repo DIR]
+  registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 `
 
 interface Parsed {
@@ -79,6 +86,21 @@ function flagString(parsed: Parsed, name: string): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
+const REGISTRY_STATUSES: ReadonlySet<RegistryStatusFilter> = new Set([
+  "all",
+  "active",
+  "live",
+  "stalled",
+  "terminal",
+])
+
+function registryStatus(value: string | undefined): RegistryStatusFilter | undefined {
+  if (value === undefined) return undefined
+  return REGISTRY_STATUSES.has(value as RegistryStatusFilter)
+    ? (value as RegistryStatusFilter)
+    : undefined
+}
+
 /** Resolve a spec path against the CLI's working directory, never the server's. */
 export function resolveSpecPath(spec: string): string {
   return resolvePath(spec)
@@ -113,6 +135,7 @@ function nullDeps(now: () => number): RuntimeDeps {
       state: async () => null,
     },
     runRoot: (repo) => runRootOf(repo),
+    registry: createRegistry(defaultRegistryDir()),
   }
 }
 
@@ -327,6 +350,31 @@ export async function runCli(argv: string[]): Promise<number> {
         return 1
       }
       console.log(result)
+      return 0
+    }
+
+    case "registry": {
+      // The registry is cross-repository: `--repo` keeps its store-tier role and
+      // never feeds the query, while `--repo-filter` is the one path filter.
+      const repoFilter = flagString(parsed, "repo-filter")
+      const search = flagString(parsed, "search")
+      const rawStatus = flagString(parsed, "status")
+      const status = registryStatus(rawStatus)
+      const runFilter = flagString(parsed, "run")
+      if (rawStatus !== undefined && status === undefined) {
+        console.error(
+          "macro registry: --status must be one of all, active, live, stalled, terminal",
+        )
+        return 2
+      }
+      const report = localService(repo).registry({
+        ...(repoFilter !== undefined ? { repo: resolvePath(repoFilter) } : {}),
+        ...(search !== undefined ? { search } : {}),
+        ...(status !== undefined ? { status } : {}),
+        ...(runFilter !== undefined ? { run: runFilter } : {}),
+      })
+      if (parsed.flags.has("json")) console.log(JSON.stringify(report, null, 2))
+      else console.log(formatRegistryReport(report))
       return 0
     }
 
