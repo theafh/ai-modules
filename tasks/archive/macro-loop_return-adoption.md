@@ -21,7 +21,7 @@ When a child writes a valid return to a misnamed file in the run's `mailbox/` di
 
 The mailbox contract is [the core runtime](macro-loop_core-runtime.md)'s. The [concurrent-session-pool task](macro-loop_concurrent-session-pool.md) established that each instance's mailbox path is unique, and the [token-accounting task](macro-loop_token-accounting.md) established that an aside file may still contribute its self-reported tokens when the session's measured usage was never read. Adoption must not disturb those rules: it moves one file per dispatched record, matches the current attempt's session, and leaves aside files alone.
 
-The sibling tasks are [the return-tool task](../macro-loop_return-tool.md) and [the child-liveness task](macro-loop_child-liveness.md). This task shares `src/tick.ts` and `test/fake.ts` with the liveness task; re-read both files before editing and keep each task's edit to its own region. The liveness task runs its check only after this task's adoption scan finds nothing, so this task ships first.
+The sibling tasks are [the return-tool task](macro-loop_return-tool.md) and [the child-liveness task](macro-loop_child-liveness.md). This task shares `src/tick.ts` and `test/fake.ts` with the liveness task; re-read both files before editing and keep each task's edit to its own region. The liveness task runs its check only after this task's adoption scan finds nothing, so this task ships first.
 
 ## Approach
 
