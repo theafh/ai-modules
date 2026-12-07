@@ -1,0 +1,4 @@
+# Lane anchor for the rcq* task family.
+# The git-rcq-dual-lane macro selects this file as its rcq lane's single work
+# item, so the lane opens once and its inner `do` loop walks the rcq tasks.
+# The file's content is never read; only its path is matched.

@@ -1,0 +1,81 @@
+# Two-lane backlog driver: one worktree lane for the git* task family and one
+# for the rcq* task family, running in parallel, each walking its family one
+# task at a time through the full landing pipeline.
+#
+# LANES. The macro language opens a lane per `foreach` work item and runs
+# sibling blocks together only when each sits in a `parallel` block (width
+# greater than 1). Each family block below therefore selects exactly one item,
+# its `.opencode/lanes/<family>.lane` anchor, with `parallel 2`; the two anchors
+# open the two lanes on the same tick and the inner `do` loop walks the family
+# tasks serially inside its lane. That keeps exactly one task in flight per
+# family, which matters because tasks of one family edit the same files and
+# would conflict if run together.
+#
+# PIPELINE PER TASK (inside the `do` loop, one nested worktree per task):
+#   task_select -> task_auto_check until the task is `ready` -> git_commit ->
+#   task_implement -> (task_implement fix, task_audit) until audited ->
+#   task_finish -> git_commit -> git_auto_review until clean -> git_commit.
+# A task whose readiness cannot be reached is abandoned and the lane moves on.
+# Any other failure stops the run for the operator; the lanes keep their
+# worktrees, so nothing is lost.
+#
+# MERGE AND PUSH. Each task's commits fold from its nested worktree into its
+# family lane. The family lane folds into the run repository's checked-out
+# branch (main) and pushes it to origin when its task queue drains. The review
+# subject of a nested task is the lane's cumulative change, because a nested
+# lane branches from its family lane; earlier tasks of the same family were
+# already reviewed and committed, so the review re-checks them rather than
+# re-deriving them.
+#
+# SELECTION. `tasks(match=git)` and `tasks(match=rcq)` match the family token in
+# the task stem or description. The `select` step gates each item to the live,
+# decision-free statuses, so an implemented or audited task is left alone.
+#
+# The `bound=` values are wall-clock kill limits: implement ~3h at p97, audit
+# and auto_check under 2h, and review up to 4h because one measured review spent
+# 83+ minutes across several `make test` cycles.
+macro git-rcq-dual-lane
+budget iterations=500 wallclock=14d consecutive_errors=3
+
+# Lane 1: git* tasks. The single anchor item opens the lane; the do loop walks
+# the family serially, one nested task worktree at a time.
+foreach files(glob=.opencode/lanes/git.lane) as git_lane parallel 2
+  do tasks(match=git) as task
+    step select "Override the generic selection rule. Accept this task only when its frontmatter status is open, checked, or ready and its work needs no operator decision. When the task is implemented or audited, or carries an unresolved operator decision, return status failed with summary needs_operator_decision so the lane moves to the next task." bound=45m on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    step commit bound=20m on_error stop
+    repeat max_rounds=3 on_unmet stop
+      step implement "Fix the gaps a prior audit found. When the task's status is implemented, read its ## Acceptance section, treat every unmet acceptance item as a named audit gap, implement the minimum fix for each, and stamp the task implemented again. When the status is ready, implement the task normally." bound=3h on_error retry(1)
+      step audit bound=90m on_error retry(1)
+    until audit_stamped
+    step finish bound=30m on_error stop
+    step commit bound=20m on_error stop
+    repeat max_rounds=4 on_unmet stop
+      step review "ignore changes to task files" bound=4h on_error retry(1)
+    until review_clean
+    step commit bound=20m on_error stop
+  until no_work_left
+end
+
+# Lane 2: rcq* tasks. Same pipeline, its own anchor and family selector.
+foreach files(glob=.opencode/lanes/rcq.lane) as rcq_lane parallel 2
+  do tasks(match=rcq) as task
+    step select "Override the generic selection rule. Accept this task only when its frontmatter status is open, checked, or ready and its work needs no operator decision. When the task is implemented or audited, or carries an unresolved operator decision, return status failed with summary needs_operator_decision so the lane moves to the next task." bound=45m on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    step commit bound=20m on_error stop
+    repeat max_rounds=3 on_unmet stop
+      step implement "Fix the gaps a prior audit found. When the task's status is implemented, read its ## Acceptance section, treat every unmet acceptance item as a named audit gap, implement the minimum fix for each, and stamp the task implemented again. When the status is ready, implement the task normally." bound=3h on_error retry(1)
+      step audit bound=90m on_error retry(1)
+    until audit_stamped
+    step finish bound=30m on_error stop
+    step commit bound=20m on_error stop
+    repeat max_rounds=4 on_unmet stop
+      step review "ignore changes to task files" bound=4h on_error retry(1)
+    until review_clean
+    step commit bound=20m on_error stop
+  until no_work_left
+end
