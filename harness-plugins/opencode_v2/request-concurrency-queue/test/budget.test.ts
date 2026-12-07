@@ -65,6 +65,19 @@ describe("TokenBudget", () => {
     expect(budget.snapshot().pausedUntil).toBe(30_000)
   })
 
+  test("reports the pause as a future epoch and clears it once expired", () => {
+    const now = { value: 0 }
+    const budget = budgetAt(now)
+    budget.pause(30)
+
+    expect(budget.snapshot().pausedUntil).toBe(30_000)
+
+    // The field's contract is "0 when not paused", so an expired pause must not
+    // keep reporting its past epoch.
+    now.value = 30_000
+    expect(budget.snapshot().pausedUntil).toBe(0)
+  })
+
   test("a spend larger than capacity is admitted rather than stuck forever", () => {
     const now = { value: 0 }
     const budget = budgetAt(now, 1000, 60_000)

@@ -140,7 +140,10 @@ is reopened, which reads the file's saved set back. When the plugin options
 carry a provider set, the options win at every load, so the dialog edits each
 maximum only and hides the **Remove** control and the add row; a maximum edited
 there applies to the running server and is discarded at the next start, so a
-lasting maximum belongs in the plugin options.
+lasting maximum belongs in the plugin options. Both dialog tabs stay mounted, so
+switching to the Queue tab and back keeps unsaved edits, and a settings load
+that fails offers a **Retry** control that clears the previous error and re-runs
+the read.
 
 ## Configuration
 
@@ -386,7 +389,11 @@ renders — the sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — 
 its ID and the display metadata resolved from the runtime (`title`, `agent`,
 `directory`, `parentID`), cached briefly so a title generated after the first
 turn still appears. A session the runtime cannot read is still listed by
-its ID, so a failed lookup never hides a request.
+its ID, so a failed lookup never hides a request. Each session has at most one
+lookup in flight, so overlapping refreshes share it, and every lookup is
+bounded to 2 s (`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s refetch
+interval, so a hung lookup renders the bare ID for that round and the next
+round retries it instead of stacking calls.
 The server emits a `changed` event on every count-changing transition: a free
 slot acquired, a request joining the wait queue, a queued request aborted, a
 release that frees a slot, and a release that hands the slot to the next

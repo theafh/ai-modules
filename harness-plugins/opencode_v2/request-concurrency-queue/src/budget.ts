@@ -117,7 +117,10 @@ export class TokenBudget {
     return {
       available: Math.max(0, Math.floor(this.available)),
       capacity: this.capacity,
-      pausedUntil: this.pausedUntil,
+      // `pausedUntil` is written once and never reset, so an expired pause must
+      // be reported as the field's documented "not paused" value rather than
+      // leaving a past epoch on the status surface.
+      pausedUntil: now < this.pausedUntil ? this.pausedUntil : 0,
     }
   }
 

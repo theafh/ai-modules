@@ -5,6 +5,7 @@ import { createStore, snapshotOf } from "../src/store.js"
 import {
   blockedLabel,
   COALESCE_WINDOW_MS,
+  formatTokens,
   loadColor,
   providerRows,
   subagentRow,
@@ -844,5 +845,33 @@ describe("subscribeStatus coalescing and dedupe", () => {
     await new Promise((resolve) => setTimeout(resolve, 15))
     expect(deliveries).toBe(2)
     unsubscribe()
+  })
+})
+
+describe("formatTokens", () => {
+  test("never renders a rounded thousand as 1000k", () => {
+    expect(formatTokens(999_999)).toBe("1m")
+    expect(formatTokens(999_500)).toBe("1m")
+    expect(formatTokens(999_499)).toBe("999k")
+    expect(formatTokens(1_000_000)).toBe("1m")
+    expect(formatTokens(1_234_000)).toBe("1.2m")
+  })
+})
+
+describe("transitionRows' window", () => {
+  const record: TransitionRecord = {
+    timestamp: Date.UTC(2026, 0, 1, 12, 0, 0),
+    providerID: "acme",
+    kind: "acquired",
+    sessionID: "ses_aaaaaaaa1",
+    active: 1,
+    queued: 0,
+  }
+
+  test("returns no rows for a zero or negative limit", () => {
+    const base: StatusSnapshot = { providers: [], transitions: [record] }
+
+    expect(transitionRows(base, 0)).toEqual([])
+    expect(transitionRows(base, -1)).toEqual([])
   })
 })

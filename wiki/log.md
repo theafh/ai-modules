@@ -2061,3 +2061,14 @@ as capacity pressure on the same path as a body that never emits, because its
 clone cannot be read either.
 
 - concepts/request-concurrency-queue.md: the `429` body sentence extended with the held-body case; verified against the package's plugin test
+
+## [2026-12-07 19:03] update | The queue page covers bounded session lookups and tab persistence
+
+The `sessionDetails` passage now says each session has at most one lookup in
+flight and each lookup is bounded to 2 s, below the 5 s refetch interval, so a
+hung lookup renders the bare ID for that round and the next round retries it.
+The dialog passage says both tab panels stay mounted behind an inline `display`,
+so a tab switch keeps unsaved config edits, and a failed config load offers a
+Retry control.
+
+- concepts/request-concurrency-queue.md: the `sessionDetails` paragraph extended with the single-flight and timeout bound; the config-tab sentence extended with tab persistence and the retry control; verified against the package's sessions and panel tests
