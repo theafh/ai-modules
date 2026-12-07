@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import { writeJsonAtomic } from "../src/atomic.js"
+import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { formatRunList, formatSnapshot, snapshotOf, type RunSnapshot } from "../src/snapshot.js"
 import { readState, type RunState } from "../src/state.js"
+import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const SINGLE = `macro one
@@ -51,6 +54,69 @@ function snapshotAt(stepIndex: number, totalSteps: number): RunSnapshot {
     openQuestions: [],
   }
 }
+
+describe("snapshot step bound clock", () => {
+  async function dispatched() {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath: writeSpec(repo, SINGLE),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    child.reply = () => null
+    await tick(runDir, deps)
+    return { runDir, clock, child, deps }
+  }
+
+  test("the current step's elapsed freezes while the run is paused and reads the paused-excluded time after a resume", async () => {
+    const { runDir, clock, deps } = await dispatched()
+    clock.advance(1_000)
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+
+    clock.advance(5_000)
+    state = readState(runDir) as RunState
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+  })
+
+  test("a step parked on a child question freezes the elapsed at the park instant", async () => {
+    const { runDir, clock, child, deps } = await dispatched()
+    clock.advance(1_000)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "question",
+      artifacts: [],
+      question: { text: "Which?" },
+    })
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+
+    clock.advance(60_000)
+    state = readState(runDir) as RunState
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+  })
+})
 
 describe("snapshot step position", () => {
   test("renders the position one-based and never names cursor", () => {

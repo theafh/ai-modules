@@ -78,6 +78,30 @@ export interface ChildSpawner {
    * leaves the step bound as the only limit on a child that never returns.
    */
   state(input: { sessionID: string }): Promise<ChildState | null>
+  /**
+   * Whether the session is waiting on a host question prompt. Optional so a
+   * fake or caller that does not model the seam stays valid; an absent method
+   * reads as `false`, so the bound applies as it did before.
+   */
+  questionPending?(input: { sessionID: string }): Promise<boolean>
+}
+
+/**
+ * Whether a session's pending permission requests include the host's built-in
+ * `question` action. The host returns the request list directly, with no
+ * `.data` wrapper. Any other action, an empty list, and a read that throws all
+ * read as no question, so a permission wait for a shell or edit approval never
+ * pauses a step's bound.
+ */
+export async function questionPendingFrom(
+  read: () => Promise<ReadonlyArray<{ action?: string }>>,
+): Promise<boolean> {
+  try {
+    const requests = await read()
+    return requests.some((request) => request.action === "question")
+  } catch {
+    return false
+  }
 }
 
 /** Everything the tick needs, injected so tests replace each part. */

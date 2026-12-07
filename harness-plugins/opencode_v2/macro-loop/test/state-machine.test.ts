@@ -3,11 +3,19 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import { readLog, readState, setBackgroundFlag, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+
+/** The log's `lost_child` events, which a bound kill appends. */
+function lostChildLines(runDir: string): Array<Record<string, unknown>> {
+  return readLog(runDir, 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((entry) => entry.event === "lost_child")
+}
 
 async function boot(source: string, repo = tempRepo()) {
   const clock = new FakeClock()
@@ -473,6 +481,216 @@ step implement tasks/alpha.md
     state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("abandoned")
     expect(state.run.status).toBe("stopped")
+  })
+})
+
+describe("bound clock exclusions", () => {
+  const BOUNDED = `macro one
+step implement tasks/alpha.md bound=1s
+`
+
+  test("an operator pause stops the bound clock and a resume restarts it", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(lostChildLines(runDir)).toHaveLength(0)
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+
+    // The remaining bound is measured from the resume, not from the dispatch.
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(lostChildLines(runDir)).toHaveLength(1)
+  })
+
+  test("a pending child question pauses the bound until the reply lands", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+
+    child.pendingQuestion = true
+    clock.advance(500)
+    await tick(runDir, deps)
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(lostChildLines(runDir)).toHaveLength(0)
+
+    // The tick that observes the cleared question closes the interval, so the
+    // remaining bound is measured from that tick.
+    child.pendingQuestion = false
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedAt).toBeUndefined()
+
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(lostChildLines(runDir)).toHaveLength(1)
+  })
+
+  test("an operator pause overlapping a child question is excluded once", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=10s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+
+    // Pause for two seconds.
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    clock.advance(2_000)
+
+    // The child asks while the run is still paused, and the resume must not
+    // close an interval the live question still needs.
+    child.pendingQuestion = true
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.boundPausedAt).toBe(dispatchedAt)
+
+    // Three more waiting seconds, then the reply: the union is counted once.
+    clock.advance(3_000)
+    child.pendingQuestion = false
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedAt).toBeUndefined()
+    expect(state.steps.s1.boundPausedMs).toBe(5_000)
+    expect(lostChildLines(runDir)).toHaveLength(0)
+  })
+
+  test("a budget pause does not charge its wait to an in-flight step's bound", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child, clock } = await boot(`macro pool
+budget iterations=1
+foreach tasks(status=open) as task parallel 2
+  step implement $task bound=1s
+end
+`, repo)
+    child.reply = () => null
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(state.steps["s2@t1"].status).toBe("dispatched")
+
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("dispatched")
+    expect(lostChildLines(runDir)).toHaveLength(0)
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps["s2@t1"].status).toBe("dispatched")
+    expect(state.steps["s2@t1"].boundPausedMs).toBe(60_000)
+    expect(lostChildLines(runDir)).toHaveLength(0)
+  })
+
+  test("a re-dispatch after a lost_child starts a fresh bound", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(child.dispatches).toHaveLength(2)
+    expect(state.steps.s1.dispatchedAt).toBe(clock.now())
+    expect(state.steps.s1.boundPausedMs).toBe(0)
+
+    // The second attempt gets the full bound rather than the first attempt's age.
+    clock.advance(900)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(lostChildLines(runDir)).toHaveLength(1)
+
+    clock.advance(200)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(lostChildLines(runDir)).toHaveLength(2)
+  })
+
+  test("a normally running step with no pause, question, or question method still dies at its bound", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+
+    clock.advance(1_001)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(lostChildLines(runDir)).toHaveLength(1)
+
+    // A spawner that does not model the question seam reads as no question.
+    const bare = await boot(BOUNDED)
+    bare.child.reply = () => null
+    bare.deps.spawner.questionPending = undefined
+    await tick(bare.runDir, bare.deps)
+    bare.clock.advance(1_001)
+    await tick(bare.runDir, bare.deps)
+    const bareState = readState(bare.runDir) as RunState
+    expect(bareState.steps.s1.retries).toBe(1)
+    expect(lostChildLines(bare.runDir)).toHaveLength(1)
+  })
+
+  test("a first-observed question opens at the last tick, so a sub-tick bound never fires on the ask", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+    const lastTickAt = (readState(runDir) as RunState).run.lastTickAt as number
+
+    child.pendingQuestion = true
+    // No tick between the ask and this one, and the jump clears both the 1s
+    // bound and the plugin's 30s tick interval; the interval opens at the
+    // previous tick instead of here.
+    clock.advance(35_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedAt).toBe(lastTickAt)
+    expect(state.steps.s1.boundPausedAt).not.toBe(clock.now())
+    expect(state.steps.s1.boundPausedAt).toBe(dispatchedAt)
+    expect(lostChildLines(runDir)).toHaveLength(0)
+
+    child.pendingQuestion = false
+    await tick(runDir, deps)
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(lostChildLines(runDir)).toHaveLength(1)
   })
 })
 

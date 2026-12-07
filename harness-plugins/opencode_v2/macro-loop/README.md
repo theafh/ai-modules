@@ -261,9 +261,13 @@ stamped from the run's clock, and each duration-bearing event also carries `step
 against its bound, and `macro stats <run>` reports each verb's completed step
 durations as count, p50, p95, and max in minutes, with a `lost` count and the
 censored `lostDurations` of every bound overrun beside the percentiles, so a
-`bound=` comes from measured runs rather than a hand sample. The bound is the
-last resort: a dispatched child that goes idle without writing a return fails its
-step after a 60-second grace period and logs `return_missing` with its session,
+`bound=` comes from measured runs rather than a hand sample. The bound measures
+active work only: time the run spends paused or awaiting an operator answer, and
+time a child spends waiting on a host question prompt, is excluded from the
+step's bound clock and from the elapsed time `macro status` prints, so operator
+time never kills a running step. The bound is the last resort: a dispatched child
+that goes idle without writing a return fails its step after a 60-second grace
+period and logs `return_missing` with its session,
 outcome, and idle time, while a busy child, a retrying one, and one with
 background work still running keep waiting. The runtime also walks the child's
 session tree, so a running subagent keeps the step waiting even when the idle

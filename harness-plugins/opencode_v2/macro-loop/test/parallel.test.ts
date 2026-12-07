@@ -12,6 +12,7 @@ import { snapshotOf, type RunSnapshot } from "../src/snapshot.js"
 import {
   mailboxPath,
   positionOf,
+  readLog,
   readState,
   statePath,
   type RunState,
@@ -712,6 +713,89 @@ end
     expect(state.steps["s2@t2"].status).toBe("failed")
     expect(state.run.status).toBe("stopped")
     expect(child.dispatches).toHaveLength(2)
+  })
+})
+
+describe("bound clock across a parked lane", () => {
+  const POOL = `macro pool
+foreach tasks(status=open) as task parallel 2
+  step implement $task bound=1s
+end
+`
+
+  /** Dispatch both lanes, then park t1 on a question with t2 still in flight. */
+  async function parkedWithSibling() {
+    const repo = tempRepo(tree(["a", "b"]))
+    const booted = await boot(POOL, repo)
+    withhold(booted.child)
+    await tick(booted.runDir, booted.deps)
+    expect(booted.child.dispatches.map((dispatch) => dispatch.stepId)).toEqual([
+      "s2@t1",
+      "s2@t2",
+    ])
+    const dispatch = dispatchOf(booted.child, "s2@t1")
+    if (!dispatch) throw new Error("no dispatch for s2@t1")
+    writeJsonAtomic(mailboxPath(booted.runDir, "s2@t1"), {
+      step: "s2@t1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "need a decision",
+      artifacts: [],
+      question: { text: "Which?" },
+    })
+    await tick(booted.runDir, booted.deps)
+    const state = readState(booted.runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s2@t1"].status).toBe("parked")
+    expect(state.steps["s2@t2"].status).toBe("dispatched")
+    return booted
+  }
+
+  test("the park instant opens the sibling's excluded interval", async () => {
+    const { runDir, deps, clock } = await parkedWithSibling()
+
+    // The sibling's raw age is now well past its bound, but the park instant
+    // already opened its interval, so the bound never fires.
+    clock.advance(5_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].status).toBe("dispatched")
+    const lost = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "lost_child" && entry.step === "s2@t2")
+    expect(lost).toHaveLength(0)
+  })
+
+  test("the sibling's interval closes when the answered run resumes, then its bound applies", async () => {
+    const { runDir, deps, child, clock } = await parkedWithSibling()
+    clock.advance(5_000)
+    await tick(runDir, deps)
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s2@t1",
+      answer: "go",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps["s2@t2"].status).toBe("dispatched")
+
+    // The next tick observes no wait and closes the sibling's interval.
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].boundPausedAt).toBeUndefined()
+
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    const lost = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "lost_child" && entry.step === "s2@t2")
+    expect(lost).toHaveLength(1)
+    // The bound kill re-dispatched the sibling once, as any overrun does.
+    expect(child.dispatches.filter((dispatch) => dispatch.stepId === "s2@t2")).toHaveLength(2)
   })
 })
 

@@ -2016,3 +2016,17 @@ and mode rules, and the tool, command, CLI, and RPC over one service query.
 - concepts/macro-loop-run-registry.md
 - concepts/macro-loop-lane-isolation.md: related-concepts link to the registry page
 - index.md
+
+## [2026-12-07 13:07] update | A step's bound excludes operator-wait time
+
+The bound page now records that the bound measures active work rather than raw
+dispatch-to-now time: the runtime excludes every stretch the run is paused or
+awaiting an operator answer and every stretch a dispatched child spends waiting
+on a host question prompt. The `## Definition` passage no longer describes a hard
+kill measured from the dispatch instant or a raw `dispatchedAt + boundMs` check;
+it names `boundElapsedMs` as the paused-excluded read, the per-dispatch
+`boundPausedAt`/`boundPausedMs` interval, the transition sites that open it, the
+first-observed-question opening at `run.lastTickAt`, and the shared read
+`macro status` prints.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the definition, the reconcile, and a new excluded-interval passage rewritten; derived-from names `state.ts` and the `questionPending` poll
