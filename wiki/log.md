@@ -2041,3 +2041,17 @@ was checked, while the read fails safe because an absent or unmatched request
 leaves the wait inside the bound clock.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the excluded-interval passage qualifies how a child question is detected
+
+## [2026-12-07 23:58] create | Macro runs are owned by the process that started them
+
+The wiki now records why the macro ticker visits only the runs a server process
+started or resumed, and why a run discovered after a restart waits for
+`macro resume` instead of being adopted on boot. The new page states the
+process-local tickable set, the removed boot tick, the collision between the
+host resuming a busy child and a boot tick dispatching a second one, and the
+`resume` adoption path that also accepts a run left `running`. It links the
+registry's stale-heartbeat label and the bounds retry to the same ownership
+rule.
+
+- concepts/macro-loop-run-ownership.md: new concept page
+- index.md: link the new page beside the other macro-loop concepts

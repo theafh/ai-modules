@@ -144,6 +144,17 @@ export function createService(
           }; use 'macro answer'`,
         }
       }
+      // A run left `running` by a server that died is adopted here and only
+      // here: nothing else in this process ticks a run it did not start, so a
+      // restart never re-dispatches a crashed run's children on its own.
+      if (state.run.status === "running") {
+        if (trackedRunDirs.has(found.runDir)) {
+          return { ok: false, error: "run is running" }
+        }
+        trackedRunDirs.add(found.runDir)
+        await tickOne(found.runDir)
+        return { ok: true }
+      }
       if (state.run.status !== "paused" && state.run.status !== "stopped") {
         return { ok: false, error: `run is ${state.run.status}, not paused or stopped` }
       }

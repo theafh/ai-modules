@@ -76,6 +76,43 @@ describe("single-flight ticker", () => {
     expect(child.dispatches).toHaveLength(1)
   })
 
+  test("a run left running by a previous process is not ticked until this process resumes it", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`)
+
+    // The previous server started the run and dispatched its first step, then
+    // died. The child's return is on disk but no process has settled it.
+    const previous = makeService(deps, repo)
+    const { runId } = await previous.run({ spec: specPath, agent: "build" })
+    const runDir = join(runRootOf(repo), runId)
+    expect(child.dispatches).toHaveLength(1)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+
+    // A fresh server owns nothing. It must not adopt the run and dispatch its
+    // second step; the operator resumes it explicitly.
+    const current = makeService(deps, repo)
+    expect(activeRuns(repo)).toContain(runDir)
+    expect(tickableRuns(current)).not.toContain(runDir)
+
+    await createTicker(() => tickableRuns(current), deps).tick()
+    expect(child.dispatches).toHaveLength(1)
+    const afterRestart = readState(runDir) as RunState
+    expect(afterRestart.steps.s2.status).toBe("pending")
+
+    // An explicit resume takes ownership, and the run keeps ticking.
+    expect(await current.resume({ run: runId })).toEqual({ ok: true })
+    expect(tickableRuns(current)).toContain(runDir)
+    await createTicker(() => tickableRuns(current), deps).tick()
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
+    expect(child.dispatches).toHaveLength(2)
+  })
+
   test("a run created with a repo other than the service default is still listed for ticking", async () => {
     const serverRepo = tempRepo()
     const otherRepo = tempRepo()
@@ -88,11 +125,11 @@ describe("single-flight ticker", () => {
     const runDir = join(runRootOf(otherRepo), runId)
 
     expect(activeRuns(serverRepo)).toEqual([])
-    expect(tickableRuns(serverRepo, service)).toContain(runDir)
+    expect(tickableRuns(service)).toContain(runDir)
 
     const before = readState(runDir) as RunState
     expect(before.steps.s1.status).toBe("dispatched")
-    await createTicker(() => tickableRuns(serverRepo, service), deps).tick()
+    await createTicker(() => tickableRuns(service), deps).tick()
     const after = readState(runDir) as RunState
     expect(after.steps.s1.status).toBe("done")
   })
@@ -104,14 +141,14 @@ describe("single-flight ticker", () => {
     const deps = makeDeps(clock, child)
     const service = makeService(deps, repo)
     const specPath = writeSpec(repo, SINGLE)
-    const { tick: ticker } = createTicker(() => tickableRuns(repo, service), deps)
+    const { tick: ticker } = createTicker(() => tickableRuns(service), deps)
 
     // A run that reaches `done` leaves the set, so no later tick rewrites it.
     const finished = await service.run({ spec: specPath, agent: "build" })
     const finishedDir = join(runRootOf(repo), finished.runId)
     await ticker()
     expect((readState(finishedDir) as RunState).run.status).toBe("done")
-    expect(tickableRuns(repo, service)).not.toContain(finishedDir)
+    expect(tickableRuns(service)).not.toContain(finishedDir)
 
     const fixed = 1_000_000_000
     utimesSync(statePath(finishedDir), fixed, fixed)
@@ -125,7 +162,7 @@ describe("single-flight ticker", () => {
     writeControl(pausedDir, "pause", clock.now())
     await tick(pausedDir, deps)
     expect((readState(pausedDir) as RunState).run.status).toBe("paused")
-    expect(tickableRuns(repo, service)).toContain(pausedDir)
+    expect(tickableRuns(service)).toContain(pausedDir)
 
     writeControl(pausedDir, "stop", clock.now())
     await ticker()

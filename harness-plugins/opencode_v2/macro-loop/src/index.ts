@@ -1,8 +1,10 @@
 /**
  * The macro-loop server part: it wires the real clock, the real child spawner,
  * and the real run-root access, registers the `macro` RPC surface, and hosts the
- * single-flight 30-second tick. `setup` runs at every server start, so a crashed
- * or restarted run resumes from `state.json`.
+ * single-flight 30-second tick. `setup` runs at every server start, but a run is
+ * ticked only after this process has started or resumed it: a run left behind by
+ * a crashed or restarted server waits for an explicit `macro resume` instead of
+ * re-dispatching its children on boot.
  */
 
 import { execFileSync } from "node:child_process"
@@ -94,14 +96,13 @@ export function activeRunsIn(root: string): string[] {
 }
 
 /**
- * Every run directory the ticker should visit: the default repo's active runs
- * plus each run root the service has started or resumed, so a run created with
- * `--repo` outside the plugin's own directory keeps ticking.
+ * Every run directory the ticker should visit: only the runs this process has
+ * started or resumed. A run discovered on disk but owned by no live process is
+ * deliberately absent, so a server restart never adopts a crashed run and
+ * re-dispatches its children; the operator resumes it explicitly.
  */
-export function tickableRuns(repo: string, service: { runDirs(): string[] }): string[] {
-  const dirs = new Set(activeRuns(repo))
-  for (const runDir of service.runDirs()) dirs.add(runDir)
-  return [...dirs]
+export function tickableRuns(service: { runDirs(): string[] }): string[] {
+  return [...new Set(service.runDirs())]
 }
 
 /**
@@ -253,13 +254,7 @@ export default Plugin.define({
     // Build the ticker before the service, so `run` and `resume` can route
     // through the same per-run gate the interval ticker uses.
     let service: ReturnType<typeof createService>
-    const gated = createTicker(() => {
-      const dirs = new Set([
-        ...tickableRuns(repo, service),
-        ...tickableRuns(commandRepo.repo, service),
-      ])
-      return [...dirs]
-    }, deps)
+    const gated = createTicker(() => tickableRuns(service), deps)
     service = createService(deps, repo, gated.tickOne)
     const rootsFor = (directory: string) => (deps.macroRoots ?? defaultMacroRoots)(directory)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
@@ -330,7 +325,6 @@ export default Plugin.define({
     const timer = setInterval(() => {
       void gated.tick()
     }, TICK_INTERVAL_MS)
-    void gated.tick()
 
     return async () => {
       clearInterval(timer)
