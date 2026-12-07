@@ -239,12 +239,17 @@ const subagentStatusSchema = {
   additionalProperties: false,
 } as const
 
+// The schema describes what `resolveTokenBudgets` and `TokenBudget` accept, not
+// a stricter form the settings dialog would only half enforce: any finite
+// positive value loads, so any value the store reports must validate here and
+// save back unchanged. A fractional capacity or refill rate is therefore in
+// domain, and `safetyFactor` carries no upper bound.
 const tokenConfigSchema = {
   type: "object",
   properties: {
-    capacity: { type: "integer", minimum: 1 },
-    refillPerMinute: { type: "integer", minimum: 1 },
-    safetyFactor: { type: "number", minimum: 0.1, maximum: 10 },
+    capacity: { type: "number", exclusiveMinimum: 0 },
+    refillPerMinute: { type: "number", exclusiveMinimum: 0 },
+    safetyFactor: { type: "number", exclusiveMinimum: 0 },
   },
   required: ["capacity", "refillPerMinute", "safetyFactor"],
   additionalProperties: false,

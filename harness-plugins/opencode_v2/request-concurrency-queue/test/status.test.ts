@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { ProviderStatus, SessionDetail, StatusSnapshot, TransitionRecord } from "../src/rpc.js"
 import { statusRpc } from "../src/rpc.js"
+import { configSnapshot, resolveTokenBudgets } from "../src/index.js"
 import { createStore, snapshotOf } from "../src/store.js"
 import { SubagentGate } from "../src/subagents.js"
 import {
@@ -646,6 +647,63 @@ describe("statusRpc", () => {
 
     first.release()
     second.release()
+  })
+
+  test("declares the token domain the loader accepts, and a loaded config reports inside it", () => {
+    type TokenFieldSchema = {
+      type?: string
+      minimum?: number
+      exclusiveMinimum?: number
+      maximum?: number
+    }
+    // The same object `save.input` carries, so asserting here covers both ends.
+    const tokensSchema = (
+      statusRpc.methods.config.output as {
+        properties: {
+          tokens: { additionalProperties: { properties: Record<string, TokenFieldSchema> } }
+        }
+      }
+    ).properties.tokens.additionalProperties
+    const fields = ["capacity", "refillPerMinute", "safetyFactor"] as const
+
+    for (const key of fields) {
+      const field = tokensSchema.properties[key]
+      expect(field.type).toBe("number")
+      // Exclusive zero is the whole lower bound: 0 and every negative value are
+      // outside the domain the loader and the bucket both accept.
+      expect(field.exclusiveMinimum).toBe(0)
+      expect(field.minimum).toBeUndefined()
+      // No upper bound, so a large safety factor loads and reports back.
+      expect(field.maximum).toBeUndefined()
+    }
+
+    const fileConfig = {
+      tokens: {
+        acme: { capacity: 123_456.5, refillPerMinute: 98_765.25, safetyFactor: 0.05 },
+        other: { capacity: 0.5, refillPerMinute: 1.5, safetyFactor: 20 },
+      },
+    }
+    const budgets = resolveTokenBudgets({}, fileConfig)
+    expect(budgets.size).toBe(2)
+    const store = createStore(
+      new Map([
+        ["acme", 2],
+        ["other", 2],
+      ]),
+      budgets,
+    )
+
+    const snapshot = configSnapshot(store, fileConfig)
+    expect(Object.keys(snapshot.tokens).sort()).toEqual(["acme", "other"])
+    for (const budget of Object.values(snapshot.tokens)) {
+      for (const key of fields) {
+        const field = tokensSchema.properties[key]
+        const value = budget[key]
+        expect(Number.isFinite(value)).toBe(true)
+        expect(value).toBeGreaterThan(field.exclusiveMinimum!)
+        expect(field.maximum === undefined || value <= field.maximum).toBe(true)
+      }
+    }
   })
 })
 

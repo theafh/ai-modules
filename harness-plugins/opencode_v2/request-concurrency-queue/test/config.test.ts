@@ -579,6 +579,63 @@ describe("saving the reported live settings", () => {
   })
 })
 
+describe("the token config domain the loader accepts", () => {
+  test("round-trips a fractional loaded budget through the snapshot and an unchanged save", () => {
+    const file = tempFile()
+    const tokens = {
+      acme: { capacity: 123_456.5, refillPerMinute: 98_765.25, safetyFactor: 0.05 },
+      other: { capacity: 0.5, refillPerMinute: 1.5, safetyFactor: 20 },
+    }
+    try {
+      writeFileSync(file.path, JSON.stringify({ providers: { acme: 2, other: 2 }, tokens }))
+      const fileConfig = loadConfigFile(file.path)
+      const budgets = resolveTokenBudgets({}, fileConfig)
+      const store = createStore(
+        new Map([
+          ["acme", 2],
+          ["other", 2],
+        ]),
+        budgets,
+      )
+
+      const snapshot = configSnapshot(store, fileConfig)
+      expect(snapshot.tokens).toEqual(tokens)
+
+      const result = saveConfig(store, snapshot, file.path)
+      expect(result).toEqual({ ok: true, errors: [], restartRequired: false })
+      expect(JSON.parse(readFileSync(file.path, "utf8")).tokens).toEqual(tokens)
+      expect(store.providers.get("acme")!.scheduler.budgetConfig?.capacity).toBe(123_456.5)
+    } finally {
+      file.cleanup()
+    }
+  })
+
+  test("rejects a zero, negative, or non-finite capacity or refill rate and writes nothing", () => {
+    const file = tempFile()
+    const store = storeWith()
+    try {
+      const cases: Array<{ field: "capacity" | "refillPerMinute"; value: number }> = [
+        { field: "capacity", value: 0 },
+        { field: "capacity", value: -1 },
+        { field: "capacity", value: Number.POSITIVE_INFINITY },
+        { field: "refillPerMinute", value: 0 },
+        { field: "refillPerMinute", value: -1 },
+        { field: "refillPerMinute", value: Number.NaN },
+      ]
+      for (const { field, value } of cases) {
+        const snapshot = validSnapshot()
+        snapshot.tokens.acme[field] = value
+        const result = saveConfig(store, snapshot, file.path)
+        expect(result.ok).toBe(false)
+        expect(result.errors.join(" ")).toContain(`tokens.acme.${field}`)
+        expect(existsSync(file.path)).toBe(false)
+      }
+    } finally {
+      file.cleanup()
+    }
+  })
+})
+
 describe("saveConfig failure handling", () => {
   test("a failed apply removes the file it just wrote", () => {
     const file = tempFile()
