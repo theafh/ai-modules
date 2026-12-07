@@ -106,6 +106,13 @@ text.
 
 Updating a macro stays the agent's own file edit, guided by `macro_show`.
 
+A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
+worktree of the repository counts as the same repository. A macro in the user
+store, the shipped `specs/`, or an explicit path outside a store runs anywhere.
+`run` refuses a foreign repository with one `macro run: …` line before any run
+directory exists, and `--dry-run` previews the parameterized work set, refusing a
+missing required parameter before any run directory exists.
+
 #### Return contract
 
 A macro child records its step return through `macro_return` first. The tool
@@ -121,13 +128,6 @@ excludes `macro_return`: the child writes `mailbox/<step-id>.json` with the
 it reads a tool-written return. The tool serves macro children only; a parent
 session has no dispatched record to return, so its call answers with an error
 instead of writing a file.
-
-A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
-worktree of the repository counts as the same repository. A macro in the user
-store, the shipped `specs/`, or an explicit path outside a store runs anywhere.
-`run` refuses a foreign repository with one `macro run: …` line before any run
-directory exists, and `--dry-run` previews the parameterized work set, refusing a
-missing required parameter before any run directory exists.
 
 ## Parameters
 

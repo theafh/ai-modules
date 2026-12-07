@@ -7,7 +7,7 @@
 
 import { execFileSync } from "node:child_process"
 import { readdirSync, statSync } from "node:fs"
-import { join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { executeCommand } from "./command.js"
 import { usageTokens, type RuntimeDeps } from "./deps.js"
@@ -15,6 +15,7 @@ import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
 import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
+import { repoIdentity } from "./run.js"
 import { createService } from "./service.js"
 import { readState, isTerminalStatus, runRootOf } from "./state.js"
 import { createTicker } from "./ticker.js"
@@ -47,7 +48,11 @@ function operatorName(): string {
 
 /** Every run directory whose state says it should be ticked. */
 export function activeRuns(repo: string): string[] {
-  const root = runRootOf(repo)
+  return activeRunsIn(runRootOf(repo))
+}
+
+/** Every run directory under one run root whose state says it should be ticked. */
+export function activeRunsIn(root: string): string[] {
   let entries: string[]
   try {
     entries = readdirSync(root)
@@ -92,6 +97,30 @@ export function tickableRuns(repo: string, service: { runDirs(): string[] }): st
 }
 
 /**
+ * Every run root that can hold a step this session belongs to. A lane child is
+ * spawned with its lane worktree as the directory (`repoOf`), so its plugin
+ * instance sees `<lane>/.macro-loop`, which never exists; the run lives in the
+ * main checkout, reachable from the worktree's shared git common directory and
+ * from the `.macro-loop` ancestor of the lane path (`<runDir>/lanes/<key>`).
+ */
+export function runRootsFor(repo: string): string[] {
+  const roots = new Set<string>([runRootOf(repo)])
+  // A worktree's identity is its main repository's git common directory, so its
+  // parent is the main checkout. Outside git the identity is the directory
+  // itself, and a run root already covers it.
+  const identity = repoIdentity(repo)
+  if (identity !== resolve(repo)) roots.add(runRootOf(dirname(identity)))
+  let dir = resolve(repo)
+  for (;;) {
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+    if (basename(dir) === ".macro-loop") roots.add(dir)
+  }
+  return [...roots]
+}
+
+/**
  * The dispatched step the calling child session belongs to, or null. The child
  * never names its own step or path: the tool resolves both from the session the
  * harness reports, so a mistyped filename cannot stall a run.
@@ -101,7 +130,10 @@ export function findReturnTarget(
   service: { runDirs(): string[] },
   sessionID: string,
 ): ReturnTarget | null {
-  const dirs = new Set([...activeRuns(repo), ...service.runDirs()])
+  const dirs = new Set(service.runDirs())
+  for (const root of runRootsFor(repo)) {
+    for (const runDir of activeRunsIn(root)) dirs.add(runDir)
+  }
   for (const runDir of dirs) {
     const state = readState(runDir)
     if (!state) continue
