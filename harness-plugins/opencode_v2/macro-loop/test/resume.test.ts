@@ -62,7 +62,41 @@ step implement tasks/alpha.md
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")
   })
+
+  test("a question left open across a restart excludes the downtime", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+
+    child.pendingQuestion = true
+    // The restart shape: a fresh clock advanced past the bound, same child.
+    const restartedClock = new FakeClock(clock.now() + 60_000)
+    const restarted = makeDeps(restartedClock, child)
+    await tick(runDir, restarted)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(lostChildLines(runDir)).toHaveLength(0)
+
+    // The tick that observes the reply closes the interval; the remaining bound
+    // is measured from there.
+    child.pendingQuestion = false
+    await tick(runDir, restarted)
+    restartedClock.advance(2_000)
+    await tick(runDir, restarted)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(lostChildLines(runDir)).toHaveLength(1)
+  })
 })
+
+/** The log's `lost_child` events, which a bound kill appends. */
+function lostChildLines(runDir: string): Array<Record<string, unknown>> {
+  return readLog(runDir, 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((entry) => entry.event === "lost_child")
+}
 
 describe("wind-down", () => {
   test("a stop records HEAD, porcelain status, and changed paths, and leaves the tree untouched", async () => {

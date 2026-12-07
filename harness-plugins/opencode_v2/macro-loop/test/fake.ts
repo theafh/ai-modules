@@ -166,6 +166,16 @@ export class FakeChild implements ChildSpawner {
     return this.stateOf(input.sessionID)
   }
 
+  /**
+   * Whether the fake child is waiting on a host question prompt. The
+   * deterministic tests set it to drive the bound's paused-excluded clock.
+   */
+  pendingQuestion = false
+
+  async questionPending(_input: { sessionID: string }): Promise<boolean> {
+    return this.pendingQuestion
+  }
+
   last(): FakeDispatch | undefined {
     return this.dispatches[this.dispatches.length - 1]
   }

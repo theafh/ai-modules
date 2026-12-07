@@ -10,7 +10,7 @@ import { readdirSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { Plugin } from "@opencode/plugin"
 import { executeCommand } from "./command.js"
-import { usageTokens, type RuntimeDeps } from "./deps.js"
+import { questionPendingFrom, usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
 import { createRegistry, defaultRegistryDir } from "./registry.js"
@@ -45,6 +45,23 @@ function operatorName(): string {
   } catch {
     return "operator"
   }
+}
+
+/** The host permission read the child-question poll uses. */
+export interface PermissionLister {
+  list(input: { sessionID: string }): Promise<ReadonlyArray<{ action?: string }>>
+}
+
+/**
+ * Build the spawner's child-question poll over the host's permission list. The
+ * host returns the request list directly, so it passes straight through with no
+ * `.data` unwrap; `questionPendingFrom` decides whether any request is the
+ * built-in `question` action. Exported so a test can pin the mapping without a
+ * live host.
+ */
+export function makeQuestionPending(ctx: { permission: PermissionLister }) {
+  return ({ sessionID }: { sessionID: string }): Promise<boolean> =>
+    questionPendingFrom(() => ctx.permission.list({ sessionID }))
 }
 
 /** Every run directory whose state says it should be ticked. */
@@ -216,6 +233,9 @@ export default Plugin.define({
             return null
           }
         },
+        // A child blocked on the host's question prompt is waiting on the
+        // operator, so its step's bound clock pauses until the reply lands.
+        questionPending: makeQuestionPending(ctx),
       },
       runRoot: (directory) => runRootOf(directory),
       registry: createRegistry(defaultRegistryDir()),

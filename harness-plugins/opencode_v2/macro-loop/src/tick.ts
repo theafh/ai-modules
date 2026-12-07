@@ -57,11 +57,14 @@ import { promptHash, renderPrompt } from "./prompt.js"
 import { entryOf, publishSafely } from "./registry.js"
 import {
   appendLog,
+  boundElapsedMs,
+  closeBoundPause,
   controlPath,
   isTerminalStatus,
   mailboxAsidePath,
   mailboxPath,
   newStepRecord,
+  openBoundPause,
   pickedStatusFilter,
   positionOf,
   readLog,
@@ -298,6 +301,35 @@ async function childStateOf(
   }
 }
 
+/**
+ * Whether a dispatched record's child is waiting on the host's built-in
+ * `question` prompt. A spawner without the seam, a missing session, and a read
+ * that throws all read as no question.
+ */
+async function questionWaiting(deps: RuntimeDeps, record: StepRecord): Promise<boolean> {
+  const spawner = deps.spawner
+  if (spawner.questionPending === undefined || record.sessionID === undefined) return false
+  try {
+    // Called on the spawner so an implementation that reads its own fields
+    // keeps its receiver.
+    return (await spawner.questionPending({ sessionID: record.sessionID })) === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Open the excluded interval on every in-flight record at a wait transition, so
+ * the wait is excluded from the instant it starts rather than from the tick that
+ * later observes it. An interval already open is left alone, so an operator
+ * pause that overlaps a pending question is excluded once.
+ */
+function openDispatchedWaits(state: RunState, now: number): void {
+  for (const record of Object.values(state.steps)) {
+    if (record.status === "dispatched") openBoundPause(record, now)
+  }
+}
+
 /** Apply the single verb a control file holds, then delete it. */
 async function applyControl(
   state: RunState,
@@ -321,6 +353,9 @@ async function applyControl(
 
   if (verb === "pause" && state.run.status === "running") {
     state.run.status = "paused"
+    // The bound clock stops at the pause instant, not at the next tick, so the
+    // interval between the two is never charged to an in-flight step.
+    openDispatchedWaits(state, now)
     appendLog(runDir, { event: "pause" }, now)
     return
   }
@@ -629,6 +664,29 @@ async function reconcile(
     }
     if (!instance) continue
     const dispatchedAt = record.dispatchedAt ?? now
+    // A paused run, an awaiting-operator run, and a child blocked on a question
+    // all stop this record's bound clock. The wait's transition sites open the
+    // interval at the transition instant; this per-tick check opens it for a
+    // wait that has no transition of its own and closes it once the wait ends.
+    const runWaiting =
+      state.run.status === "paused" || state.run.status === "awaiting_operator"
+    // A run already waiting on the operator needs no permission read: the wait
+    // is true regardless of the child's own question.
+    const childWaiting = runWaiting ? false : await questionWaiting(deps, record)
+    if (runWaiting || childWaiting) {
+      if (record.boundPausedAt === undefined) {
+        // A wait first seen through the child's question opens at the previous
+        // tick, so the stretch before this tick is not charged to the bound and
+        // a bound shorter than one tick interval never fires on the ask.
+        const openedAt =
+          !runWaiting && childWaiting
+            ? Math.max(dispatchedAt, state.run.lastTickAt ?? dispatchedAt)
+            : now
+        record.boundPausedAt = openedAt
+      }
+    } else if (record.boundPausedAt !== undefined) {
+      closeBoundPause(record, now)
+    }
     // A child that finished its turn and wrote no return is a lost return, not
     // work still in progress. Its session reports the outcome and busy/idle
     // times; the idle hook reports the background work those times cannot see.
@@ -674,7 +732,7 @@ async function reconcile(
         }
       }
     }
-    if (now <= dispatchedAt + instance.boundMs) continue
+    if (boundElapsedMs(record, now) <= instance.boundMs) continue
 
     // An attempt killed at its bound is counted here, before the record is
     // retried or failed, whether or not this branch interrupts it. A `null`
@@ -793,6 +851,13 @@ async function park(
   // The first park of a stretch records the status it interrupted; a park that
   // lands while the run is already awaiting an operator keeps that first status.
   if (state.run.status !== "awaiting_operator") record.preParkStatus = state.run.status
+  // The operator wait starts at the park instant, not at the next tick, so the
+  // interval between the two is never charged to a bound. The parked record is
+  // `returned` here, which `reconcile` never visits, so its own open keeps the
+  // snapshot's elapsed frozen through the whole wait; every sibling still in
+  // flight gets the same interval because `park` runs after `reconcile`.
+  openBoundPause(record, now)
+  openDispatchedWaits(state, now)
   record.status = "parked"
   state.run.status = "awaiting_operator"
   appendLog(runDir, { event: "park", step: record.id, question: saved.id }, now)
@@ -876,6 +941,16 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
     record.preParkStatus = undefined
   }
   state.run.status = restored
+  // The operator wait ends at this instant, so bank every interval that is not
+  // a still-in-flight child's. A restore to `paused` leaves them open, because
+  // the run is still waiting; a dispatched sibling's interval closes on the next
+  // tick's `reconcile`, which is the only place that re-reads its question.
+  if (restored === "running") {
+    for (const record of Object.values(state.steps)) {
+      if (record.status === "dispatched") continue
+      closeBoundPause(record, now)
+    }
+  }
 }
 
 /**
@@ -1038,6 +1113,10 @@ async function dispatch(
 
   record.sessionID = sessionID
   record.dispatchedAt = now
+  // A fresh attempt gets the full bound: the prior attempt's excluded time
+  // belongs to that attempt, not this one.
+  record.boundPausedMs = 0
+  delete record.boundPausedAt
   record.status = "dispatched"
   record.promptHash = promptHash(instance, state.run.paramValues ?? {})
   record.recoverFresh = false
@@ -2144,6 +2223,10 @@ async function schedule(
     if (exceeded !== null) {
       state.run.status = "paused"
       state.run.stopReason = "budget"
+      // A budget pause is an operator wait: every child still in flight stops
+      // its bound clock from this instant, so a resume does not charge the
+      // paused stretch to the step.
+      openDispatchedWaits(state, now)
       appendLog(runDir, { event: "budget_stop", dimension: exceeded }, now)
       return
     }
@@ -2547,6 +2630,10 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
     await settleAll(state, runDir, now, deps)
   }
 
+  // Record this tick's instant before the final write, so the next tick can
+  // open a question-driven wait at the last observed instant instead of the
+  // observing one.
+  state.run.lastTickAt = now
   writeState(runDir, state)
   // Publish after the final write, so every tick refreshes the heartbeat and
   // the position, including the tick that makes a run terminal.

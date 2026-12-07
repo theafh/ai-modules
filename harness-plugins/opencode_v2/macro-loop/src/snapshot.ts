@@ -5,7 +5,7 @@
 
 import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { positionOf as derivedPosition, readState, runRootOf, type RunState } from "./state.js"
+import { boundElapsedMs, positionOf as derivedPosition, readState, runRootOf, type RunState } from "./state.js"
 import { readQuestion } from "./inbox.js"
 
 export interface BudgetView {
@@ -90,8 +90,9 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
           id: instance.id,
           verb: instance.verb,
           attempts: record?.attempts ?? 0,
-          // Guard the same way `reconcile` does: an undispatched step is at zero.
-          elapsedMs: Math.max(0, now - (record?.dispatchedAt ?? now)),
+          // The bound clock's own read: paused, awaiting-operator, and
+          // child-question time are excluded, and an undispatched step is zero.
+          elapsedMs: boundElapsedMs(record, now),
           boundMs: instance.boundMs,
         }
       : null,

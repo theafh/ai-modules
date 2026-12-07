@@ -1,7 +1,7 @@
 ---
 title: Macro-loop step bounds and retry budget
 created: 2026-12-03
-updated: 2026-12-05
+updated: 2026-12-07
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -13,9 +13,11 @@ A `.macro` spec gives each step a wall-clock bound, and the macro-loop runtime k
 
 ## Definition
 
-A step line may carry a literal `bound=`, and a step without one takes `DEFAULT_BOUND`, 30 minutes: [`ast.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/ast.ts) defines the constant and [`parser.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/parser.ts) gives it to a step that omits a bound. The bound is a hard kill measured from the step's dispatch time, not a soft deadline: the runtime interrupts the child rather than asking it to wrap up.
+A step line may carry a literal `bound=`, and a step without one takes `DEFAULT_BOUND`, 30 minutes: [`ast.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/ast.ts) defines the constant and [`parser.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/parser.ts) gives it to a step that omits a bound. The bound measures active work, not wall-clock time from dispatch: the runtime excludes every stretch the run spends paused or awaiting an operator answer, and every stretch a dispatched child spends waiting on a host question prompt, so operator time never kills a running step. Within that active time the bound is a hard kill, not a soft deadline: the runtime interrupts the child rather than asking it to wrap up.
 
-The reconcile loop in [`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts) acts once `dispatchedAt + boundMs` has passed. On the first overrun it interrupts the child, increments `record.retries`, and re-dispatches it. On the second overrun it marks the step `failed` with the summary "child produced no return past its bound". That one automatic re-dispatch is the runtime's bound retry.
+The reconcile loop in [`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts) acts once the step's paused-excluded elapsed has passed its bound. [`state.ts`](../../harness-plugins/opencode_v2/macro-loop/src/state.ts) carries `boundElapsedMs`, which subtracts a record's banked and still-open excluded intervals from `now - dispatchedAt`, and reconcile compares that value to `boundMs` instead of a raw `dispatchedAt + boundMs`. On the first overrun it interrupts the child, increments `record.retries`, and re-dispatches it; a fresh dispatch resets the excluded time, so the retry gets the full bound. On the second overrun it marks the step `failed` with the summary "child produced no return past its bound". That one automatic re-dispatch is the runtime's bound retry.
+
+The excluded time is one interval per dispatch, held on `StepRecord` as `boundPausedAt` (the open interval's start) and `boundPausedMs` (the banked total). A `pause` control, a spent budget dimension, and a `park` open it at the transition instant; the per-tick check opens it when a child's session has a pending `question` permission and closes it once the wait ends. A first-observed question opens at `run.lastTickAt`, the previous tick's instant, so a bound shorter than one tick interval never fires on the ask and a question left open across a plugin restart excludes the downtime. `macro status` reads the same paused-excluded elapsed, so the current step's time against its bound freezes while the operator is being waited on.
 
 The bound is the last resort, not the first test. When the bound is longer than the idle grace period, reconcile first asks whether the child has already finished its turn without writing a return; that case fails the step long before the bound, as the next section describes. A bound shorter than the grace period keeps its own branch, so a lost child under a tight bound is still retried before the liveness check can see it.
 
@@ -58,9 +60,10 @@ A bound is a measurement, not a round number. The runtime records completed step
 
 ## Derived from
 
-- `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: the reconcile loop, the bound branch, the idle-without-return branch, and the policy retry branch.
-- `harness-plugins/opencode_v2/macro-loop/src/deps.ts`: the `ChildState` liveness seam.
-- `harness-plugins/opencode_v2/macro-loop/src/index.ts`: the `experimental.idle` hook and the `state` implementation.
+- `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: the reconcile loop, the paused-excluded bound branch, the idle-without-return branch, and the policy retry branch.
+- `harness-plugins/opencode_v2/macro-loop/src/state.ts`: `boundElapsedMs` and the `boundPausedAt`/`boundPausedMs` excluded-interval fields.
+- `harness-plugins/opencode_v2/macro-loop/src/deps.ts`: the `ChildState` liveness seam and the `questionPending` child-question poll.
+- `harness-plugins/opencode_v2/macro-loop/src/index.ts`: the `experimental.idle` hook, the `state` implementation, and the `questionPending` poll over `ctx.permission.list`.
 - `harness-plugins/opencode_v2/macro-loop/src/language/ast.ts`: the `DEFAULT_BOUND` of 30 minutes.
 - `harness-plugins/opencode_v2/macro-loop/src/language/parser.ts`: where a step that omits `bound=` receives `DEFAULT_BOUND`.
 - `harness-plugins/opencode_v2/macro-loop/specs/`: the shipped specs that carry the literal bounds and policies.

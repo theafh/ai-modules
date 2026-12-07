@@ -157,6 +157,18 @@ export interface StepRecord {
   retries: number
   sessionID?: string
   dispatchedAt?: number
+  /**
+   * The milliseconds this dispatch has spent excluded from its bound: paused,
+   * awaiting an operator answer, or waiting on a child question. Absent reads
+   * as zero, so a record written before the field existed keeps its old bound.
+   */
+  boundPausedMs?: number
+  /**
+   * The instant the current excluded interval opened, or absent when none is
+   * open. `boundElapsedMs` subtracts the open interval so the bound clock stops
+   * while the run or its child waits on the operator.
+   */
+  boundPausedAt?: number
   /** The earliest time a pending backoff lets the step retry. */
   backoffUntil?: number
   returnPath: string
@@ -253,6 +265,13 @@ export interface RunState {
      * derived; the run stays clamped to width 1 with no worktree.
      */
     lanesDisabled?: boolean
+    /**
+     * The instant of the previous tick. A wait first observed on a child
+     * question opens its excluded interval here rather than at the observing
+     * tick, so the stretch between the two ticks is not charged to the bound.
+     * Absent reads as the dispatch instant.
+     */
+    lastTickAt?: number
   }
   origin: { sessionID: string | null }
   budget: Budget
@@ -511,6 +530,40 @@ export function newStepRecord(runDir: string, id: string): StepRecord {
     retries: 0,
     returnPath: mailboxPath(runDir, id),
   }
+}
+
+/**
+ * The milliseconds a step has spent in flight, excluding every stretch its
+ * bound clock was paused: operator pauses, an awaiting-operator run, and a
+ * child waiting on a question. An absent record, an undispatched record, and a
+ * record with no excluded time all read as the plain dispatch-to-`now` age, so
+ * a record written before the pause fields existed keeps its old bound.
+ */
+export function boundElapsedMs(record: StepRecord | undefined, now: number): number {
+  const dispatchedAt = record?.dispatchedAt ?? now
+  const accumulated = record?.boundPausedMs ?? 0
+  const open =
+    record?.boundPausedAt === undefined ? 0 : Math.max(0, now - record.boundPausedAt)
+  return Math.max(0, now - dispatchedAt - accumulated - open)
+}
+
+/**
+ * Open a record's excluded interval at `at`, or leave the open one in place. The
+ * transition sites and the per-tick wait check share this one interval, so an
+ * operator pause that overlaps a pending question is excluded once.
+ */
+export function openBoundPause(record: StepRecord, at: number): void {
+  if (record.boundPausedAt === undefined) record.boundPausedAt = at
+}
+
+/**
+ * Close a record's excluded interval at `now`, banking the open stretch into
+ * `boundPausedMs`. A record with no open interval is unchanged.
+ */
+export function closeBoundPause(record: StepRecord, now: number): void {
+  if (record.boundPausedAt === undefined) return
+  record.boundPausedMs = (record.boundPausedMs ?? 0) + Math.max(0, now - record.boundPausedAt)
+  delete record.boundPausedAt
 }
 
 /**
