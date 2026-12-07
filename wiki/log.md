@@ -2041,3 +2041,15 @@ was checked, while the read fails safe because an absent or unmatched request
 leaves the wait inside the bound clock.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the excluded-interval passage qualifies how a child question is detected
+
+## [2026-12-07 16:55] update | The queue page records the runtime and load-path edges
+
+A new passage states the edges the package now pins: a `wait`-mode open arms the
+cooldown timer through `schedule`, `agingMs: 0` disables the aging window in both
+gates, a straggler stall leaves the reported consecutive-stall count unchanged,
+a `contextCeiling` below a positive `contextCapacity` is rejected on the load path
+and clamped in a direct construction, a `429` body is read under a 250 ms bound,
+a malformed config file leaves the plugin on its defaults, and
+`subagents.max: 0` loads as no gate.
+
+- concepts/request-concurrency-queue.md: the runtime-edge passage added after the breaker and subagent paragraphs; verified against the scheduler, config, budget, store, and plugin tests

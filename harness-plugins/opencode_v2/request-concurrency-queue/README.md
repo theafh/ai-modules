@@ -246,7 +246,10 @@ the same dedicated config file.
    flight, which is what a wide fan-out exhausts even when the request count is
    within the provider's concurrency allowance; `0` disables the cap.
    `contextCeiling` is the largest value the context cap may grow back to after
-   the breaker opens; `0` keeps the cap fixed.
+   the breaker opens; `0` keeps the cap fixed. A `contextCeiling` above zero must
+   be at least `contextCapacity`, and the pair is rejected on both the load path
+   and a save, so a ceiling that would silently cap a larger capacity never
+   reaches the scheduler.
    `queueDeadlineMs` bounds how long a request may wait for admission, and
    `breaker` decides how a provider that stops answering is handled.
    `auxiliaryLeaseMs` is how long a title, compaction, or generate request may
@@ -264,11 +267,14 @@ the same dedicated config file.
    burst cannot starve small requests behind it. A waiting request is
    checked again as soon as the bucket refills, the reserve lifts, the aging
    window opens, or the cooldown ends, and at least every two seconds, so it
-   never depends on another request finishing before it can start.
+   never depends on another request finishing before it can start. `agingMs: 0`
+   disables the window: no waiter ever ages out, so only a refill lifts the
+   reserve and the context cap stays strict.
    `subagents` is optional. `max` is a guard on live child sessions, for host
    load and cost, not a model-request limit; a child waiting for a tool still
    counts, so set it well above the provider's concurrency or leave the section
-   out. `hostAware` defaults to `false`; set it to `true` to let the machine's
+   out. `max: 0` turns the gate off, the same as leaving the section out.
+   `hostAware` defaults to `false`; set it to `true` to let the machine's
    load average lower the ceiling (never below one) and queue the rest.
 
    Add one entry per provider. Set the path with
@@ -303,7 +309,7 @@ which win over defaults:
 | `maxConcurrency` | positive integer | `1` | Shared maximum for the provider-list form. |
 | `tokens` | map of provider ID to `{ capacity, refillPerMinute, safetyFactor? }` | none | Per-provider new-context token budget; a provider without an entry has no budget gate. |
 | `scheduler` | object: `contextCapacity`, `contextCeiling`, `reserveShare`, `smallShare`, `agingMs`, `queueDeadlineMs`, `auxiliaryLeaseMs`, `breaker` | none | Admission tuning for the context cap, the budget reserve, the queue deadline, and the circuit breaker; each field keeps its own default. |
-| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child sessions, with `hostAware` defaulting to `false`. |
+| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child sessions, with `hostAware` defaulting to `false`; `max: 0` disables the gate. |
 | `adaptive` | boolean | `false` | Whether a capacity signal narrows a provider's effective maximum and clean completions restore it. |
 | `reloadGraceMs` | non-negative integer (milliseconds) | `5000` | How long a disposing store stays adoptable by a reload so its waiters are served. |
 | `log` | boolean | `false` | Debug logging of initialization, acquire, and release events with per-provider queue depth. It does not expose structured state. |

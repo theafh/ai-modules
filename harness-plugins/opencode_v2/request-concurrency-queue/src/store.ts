@@ -549,10 +549,6 @@ export function adoptStore(
 }
 
 /**
- * Releases one instance's hold. Returns `true` when it was the last holder and
- * the process-wide registry was cleared.
- */
-/**
  * Releases one instance's hold on the store.
  *
  * The last release does not tear the store down immediately: a plugin reload
@@ -561,6 +557,11 @@ export function adoptStore(
  * middle of a run. Instead the store is kept for `graceMs` so the next
  * instance can adopt it; only after that does it clear the registry and cancel
  * whatever is still waiting.
+ *
+ * Returns `true` once the last holder has released, before the grace timer
+ * fires. The grace path leaves the store registered and adoptable, so `true`
+ * means the caller's own hold ended, not that the process-wide registry is
+ * already gone.
  */
 export function releaseStore(store: Store, graceMs = 5_000): boolean {
   store.refcount = Math.max(0, store.refcount - 1)
@@ -627,8 +628,12 @@ export function summaryOf(store: Store): Summary {
       utilization: max === 0 ? 0 : Math.min(1, active / max),
       demand: max === 0 ? 0 : (active + queued) / max,
       tokensAvailable: tokens?.available ?? 0,
-      tokensCapacity: tokens?.capacity ?? 0,
-      tokensPausedUntil: tokens?.pausedUntil ?? 0,
+      // The RPC schema declares both as integers, so the published record floors
+      // the capacity and rounds the pause instant rather than shipping the
+      // fractional values a configured capacity or a fractional `Retry-After`
+      // produces.
+      tokensCapacity: Math.floor(tokens?.capacity ?? 0),
+      tokensPausedUntil: Math.round(tokens?.pausedUntil ?? 0),
       blocked: limit.scheduler.blocked(),
       breaker: context.breaker,
       breakerRetryAfterMs: context.breakerRetryAfterMs,

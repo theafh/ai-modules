@@ -523,6 +523,21 @@ describe("a saved provider maximum is the new ceiling", () => {
 })
 
 describe("summaryOf", () => {
+  test("publishes integer token fields for a fractional capacity and pause", () => {
+    const store = createStore(
+      new Map([["acme", 1]]),
+      new Map([["acme", { capacity: 400_000.75, refillPerMinute: 600_000 }]]),
+    )
+    // A fractional `Retry-After` produces a fractional pause instant.
+    store.providers.get("acme")!.scheduler.pauseBudget(1.2345)
+
+    const provider = summaryOf(store).providers[0]
+    expect(provider.tokensCapacity).toBe(400_000)
+    expect(Number.isInteger(provider.tokensCapacity)).toBe(true)
+    expect(Number.isInteger(provider.tokensPausedUntil)).toBe(true)
+    expect(provider.tokensPausedUntil).toBeGreaterThan(0)
+  })
+
   test("equals the full snapshot minus the feed and session details", async () => {
     const store = createStore(new Map([["acme", 2]]), new Map(), undefined, { max: 4, hostAware: false })
     const slot = await store.providers.get("acme")!.scheduler.acquire("ses_a")
@@ -769,5 +784,27 @@ describe("genuine reload settings", () => {
     expect(snapshot.scheduler.contextCapacity).toBe(4_000)
 
     clearGlobalStore()
+  })
+})
+
+describe("releaseStore documentation", () => {
+  test("describes the grace path and no longer claims the registry was cleared", () => {
+    const source = readFileSync(join(import.meta.dir, "..", "src", "store.ts"), "utf8")
+    // The stale sentence said a `true` return meant the registry was gone, which
+    // the grace path contradicts: it returns `true` while the store stays
+    // registered and adoptable.
+    expect(source).not.toContain("the process-wide registry was cleared")
+
+    const at = source.indexOf("export function releaseStore")
+    expect(at).toBeGreaterThan(-1)
+    const docStart = source.lastIndexOf("/**", at)
+    const docEnd = source.lastIndexOf("*/", at)
+    expect(docStart).toBeGreaterThan(-1)
+    const doc = source.slice(docStart, docEnd + 2)
+
+    expect(doc).toContain("graceMs")
+    expect(doc).toContain("grace timer")
+    expect(doc).toContain("`true`")
+    expect(doc).toContain("adopt")
   })
 })

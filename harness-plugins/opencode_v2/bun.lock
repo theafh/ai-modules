@@ -32,7 +32,7 @@
     },
     "request-concurrency-queue": {
       "name": "opencode-request-concurrency-queue",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "dependencies": {
         "@opencode/plugin": "2.2.5",
       },
