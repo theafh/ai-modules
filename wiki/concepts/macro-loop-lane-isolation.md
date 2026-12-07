@@ -1,7 +1,7 @@
 ---
 title: Macro-loop lane isolation
 created: 2026-12-03
-updated: 2026-12-06
+updated: 2026-12-07
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -46,6 +46,7 @@ A completed lane's worktree is removed and its local and remote branch deleted: 
 ## Related concepts
 
 - [Macro-loop hot swap](macro-loop-hot-swap.md): how an edited spec reaches a running lane without rewriting the work already in it.
+- [Macro-loop cross-repository run registry](macro-loop-run-registry.md): how a lane's worktree run is published and matched back to its main repository when another repository queries the store.
 - [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): the step bound and `on_error` counter that decide how a failed fold settles.
 - [Request concurrency queue](request-concurrency-queue.md): the sibling admission mechanism that bounds how many children run at once.
 - [Task lifecycle and status rules](task-lifecycle-and-status-rules.md): what a `skip` leaves a work item's status as.
