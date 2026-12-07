@@ -2,8 +2,8 @@
 description: "Pause a step's bound clock while the macro run is paused or awaiting an operator answer, or while its child session waits on a question prompt, so operator time never kills a running item."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-05T13:42:56Z
-updated: 2026-12-07T12:07:56Z
-status: implemented
+updated: 2026-12-07T12:28:46Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: true
@@ -21,7 +21,7 @@ The bound is a per-step timeout, enforced in `src/tick.ts`'s `reconcile` as `now
 
 Operator-wait states come from three places. `applyControl` turns a `pause` control into `state.run.status = "paused"`, `schedule` pauses at a spent budget dimension, and `park` turns a child or `ask` question into `state.run.status = "awaiting_operator"`. `consumeAnswers` restores the interrupted status once the last parked record is answered. A child can also ask the user directly through the host's `question` permission while its step stays `dispatched`; the plugin already receives the child's session id, and `ctx.permission.list({ sessionID })` returns that session's pending permission requests with their `action`, where the host's built-in question action is `question`.
 
-`test/state-machine.test.ts` covers the bound kill and retry, `test/snapshot.test.ts` covers the step view, and `test/fake.ts` supplies the fake clock and child. The finished [child-liveness task](archive/macro-loop_child-liveness.md) already extended `ChildSpawner` and edited `reconcile` and the same tests, so its changes are in the tree; re-read `src/deps.ts`, `src/index.ts`, `src/tick.ts`, `test/fake.ts`, and `test/state-machine.test.ts` before editing and keep each change to its own region.
+`test/state-machine.test.ts` covers the bound kill and retry, `test/snapshot.test.ts` covers the step view, and `test/fake.ts` supplies the fake clock and child. The finished [child-liveness task](macro-loop_child-liveness.md) already extended `ChildSpawner` and edited `reconcile` and the same tests, so its changes are in the tree; re-read `src/deps.ts`, `src/index.ts`, `src/tick.ts`, `test/fake.ts`, and `test/state-machine.test.ts` before editing and keep each change to its own region.
 
 ## Approach
 
