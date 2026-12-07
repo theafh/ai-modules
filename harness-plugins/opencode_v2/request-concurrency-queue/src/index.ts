@@ -510,9 +510,19 @@ export default Plugin.define({
      * request's slot, for as long as the provider keeps the stream open.
      */
     const isCapacityPressure = async (response: Response): Promise<boolean> => {
-      const body = response.clone().body
-      if (!body) return true
-      const reader = body.getReader()
+      // A body another consumer already holds cannot be cloned or read, and a
+      // clone of it can still arrive locked. That is unreadable in the sense
+      // above, so it is capacity pressure too rather than a rejection of the
+      // response hook.
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+      try {
+        const body = response.clone().body
+        if (!body) return true
+        reader = body.getReader()
+      } catch {
+        return true
+      }
+      if (!reader) return true
       const decoder = new TextDecoder()
       const readBody = async (): Promise<string> => {
         let text = ""
