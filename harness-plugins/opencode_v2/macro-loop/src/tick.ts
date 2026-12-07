@@ -201,11 +201,87 @@ function countAttempt(state: RunState, sessionID: string | undefined, tokens: nu
   state.consumed = countTokens(state.consumed, tokens)
 }
 
+/**
+ * Whether a parsed mailbox value settles this dispatched record: its `step`
+ * names the record, its `session` is the current attempt, its `status` is one of
+ * the two outcomes the runtime knows, and its `summary` is a string. A canonical
+ * file written for another step or attempt, and a malformed one, all read as no
+ * return, and a misnamed file that fails the same check is never adopted.
+ */
+function validReturn(value: unknown, record: StepRecord): MailboxReturn | null {
+  if (typeof value !== "object" || value === null) return null
+  const candidate = value as Partial<MailboxReturn>
+  if (record.sessionID === undefined || candidate.step !== record.id) return null
+  if (candidate.session !== record.sessionID) return null
+  if (candidate.status !== "ok" && candidate.status !== "failed") return null
+  if (typeof candidate.summary !== "string") return null
+  return candidate as MailboxReturn
+}
+
 function readReturn(runDir: string, record: StepRecord): MailboxReturn | null {
-  const value = readJson<MailboxReturn>(mailboxPath(runDir, record.id))
-  if (!value) return null
-  if (record.sessionID === undefined || value.session !== record.sessionID) return null
-  return value
+  return validReturn(readJson<unknown>(mailboxPath(runDir, record.id)), record)
+}
+
+/**
+ * Whether a mailbox file name is this record's canonical name or one of its
+ * `${record.id}.<n>.json` aside names. Aside files carry a prior attempt's
+ * self-reported tokens and belong to `moveMailboxAside`, so neither is a
+ * candidate for adoption.
+ */
+function isRecordMailboxName(name: string, record: StepRecord): boolean {
+  if (name === `${record.id}.json`) return true
+  if (!name.startsWith(`${record.id}.`) || !name.endsWith(".json")) return false
+  const middle = name.slice(record.id.length + 1, -".json".length)
+  return middle.length > 0 && /^\d+$/.test(middle)
+}
+
+/**
+ * Find a valid return written to a misnamed file in `mailbox/` and move it to
+ * the record's canonical path. The content already carries the step and session
+ * the runtime needs, so a child's filename mistake recovers on the next tick
+ * instead of waiting for the step bound. A canonical return that appeared during
+ * the scan wins, and a rejected canonical file from a prior attempt contributes
+ * its self-reported tokens before the rename replaces it.
+ */
+function adoptMisnamedReturn(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  now: number,
+): MailboxReturn | null {
+  let names: string[]
+  try {
+    names = readdirSync(join(runDir, "mailbox")).sort()
+  } catch {
+    return null
+  }
+  for (const name of names) {
+    if (!name.endsWith(".json") || isRecordMailboxName(name, record)) continue
+    const source = join(runDir, "mailbox", name)
+    const candidate = validReturn(readJson<unknown>(source), record)
+    if (!candidate) continue
+    // A canonical return that appeared between the scan and the rename takes
+    // precedence, so a correct write is never second-guessed by a misnamed one.
+    const canonical = readReturn(runDir, record)
+    if (canonical) return canonical
+    // A canonical file this record's read rejected is about to be replaced.
+    // When it carries a prior attempt's session, its self-report is that
+    // attempt's only token source, so count it before the rename discards it. A
+    // rejected file from the current session needs no count: the adopted return
+    // records that session's tokens below.
+    const rejected = readJson<MailboxReturn>(mailboxPath(runDir, record.id))
+    if (rejected && typeof rejected.session === "string" && rejected.session !== record.sessionID) {
+      countAttempt(state, rejected.session, selfReported(rejected.tokens))
+    }
+    renameSync(source, mailboxPath(runDir, record.id))
+    appendLog(
+      runDir,
+      { event: "return_adopted", step: record.id, session: candidate.session, source: name },
+      now,
+    )
+    return candidate
+  }
+  return null
 }
 
 /** The dispatched child's liveness, or null when the read is unavailable. */
@@ -449,7 +525,90 @@ async function resumeStopped(
   state.decidedRounds = [...decided]
 }
 
-/** Promote a dispatched step to returned when its current child's mailbox exists. */
+/**
+ * Accept one return for a dispatched record: mark it returned, apply a pick's
+ * selection, count the attempt's tokens, and log the `return`. A canonical read
+ * and an adopted misnamed file both land here, so token counting, pick
+ * validation, and the `returned` status have one implementation.
+ */
+async function acceptReturn(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  instance: StepInstance | undefined,
+  returned: MailboxReturn,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  record.status = "returned"
+  record.returnStatus = returned.status
+  record.summary = returned.summary
+  // The session's measured usage wins; the mailbox's self-report is the
+  // fallback when the session's usage is unreadable.
+  const measured = await measuredUsage(deps, record.sessionID)
+  const tokens = measured ?? selfReported(returned.tokens)
+  const source: TokenReading["source"] = measured !== null ? "measured" : "self_report"
+  record.tokens = tokens
+  if (returned.question) record.question = returned.question
+  if (instance?.verb === "pick" && returned.status === "ok") {
+    const selected = returned.selected
+    if (selected === null) {
+      state.picked = null
+    } else if (typeof selected === "string") {
+      const item = taskItemAt(instance ? repoOf(state, runDir, instance) : state.run.repo, selected)
+      const handled = Object.values(state.doLoops ?? {}).flatMap((loop) => loop.handled)
+      if (item === null) {
+        record.returnStatus = "failed"
+        record.summary = `pick returned an unknown task path: ${selected}`
+      } else if (handled.includes(item.path ?? item.id)) {
+        record.returnStatus = "failed"
+        record.summary = `pick returned an already handled task: ${selected}`
+      } else {
+        const allowed = pickedStatusFilter(state, instance)
+        const status = item.meta?.status ?? ""
+        if (allowed !== null && !allowed.includes(status)) {
+          // A pick outside the loop's filter fails here, so `on_error`
+          // applies to the pick step instead of the loop reading an empty
+          // set and ending as a success while eligible work remains.
+          record.returnStatus = "failed"
+          record.summary = `pick returned a task outside the loop's status filter (${allowed.join(", ")}): ${selected} has status ${status || "none"}`
+        } else {
+          state.picked = item
+        }
+      }
+    } else {
+      record.returnStatus = "failed"
+      record.summary = "pick returned no selected task path"
+    }
+  }
+  countAttempt(state, record.sessionID, tokens)
+  // The duration is measured at the tick that reads the mailbox, not when the
+  // child wrote it, so it overstates the child's own wall time by up to one
+  // tick interval and any downtime between the write and the read. The report
+  // is a bound-setting measurement, not a stopwatch.
+  appendLog(
+    runDir,
+    {
+      event: "return",
+      step: record.id,
+      verb: instance?.verb,
+      attempt: record.attempts,
+      status: record.returnStatus,
+      ...(instance?.verb === "pick"
+        ? { selected: typeof returned.selected === "string" ? returned.selected : null }
+        : {}),
+      tokens,
+      tokenSource: source,
+      durationMs: now - (record.dispatchedAt ?? now),
+    },
+    now,
+  )
+}
+
+/**
+ * Promote a dispatched step to returned when its current child's mailbox exists,
+ * either at the canonical path or written to a misnamed file in `mailbox/`.
+ */
 async function reconcile(
   state: RunState,
   runDir: string,
@@ -461,71 +620,10 @@ async function reconcile(
     if (record.status !== "dispatched") continue
     if (record.backoffUntil !== undefined && now < record.backoffUntil) continue
     const instance = instances.get(record.id)
-    const returned = readReturn(runDir, record)
+    const returned =
+      readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
     if (returned) {
-      record.status = "returned"
-      record.returnStatus = returned.status
-      record.summary = returned.summary
-      // The session's measured usage wins; the mailbox's self-report is the
-      // fallback when the session's usage is unreadable.
-      const measured = await measuredUsage(deps, record.sessionID)
-      const tokens = measured ?? selfReported(returned.tokens)
-      const source: TokenReading["source"] = measured !== null ? "measured" : "self_report"
-      record.tokens = tokens
-      if (returned.question) record.question = returned.question
-      if (instance?.verb === "pick" && returned.status === "ok") {
-        const selected = returned.selected
-        if (selected === null) {
-          state.picked = null
-        } else if (typeof selected === "string") {
-          const item = taskItemAt(instance ? repoOf(state, runDir, instance) : state.run.repo, selected)
-          const handled = Object.values(state.doLoops ?? {}).flatMap((loop) => loop.handled)
-          if (item === null) {
-            record.returnStatus = "failed"
-            record.summary = `pick returned an unknown task path: ${selected}`
-          } else if (handled.includes(item.path ?? item.id)) {
-            record.returnStatus = "failed"
-            record.summary = `pick returned an already handled task: ${selected}`
-          } else {
-            const allowed = pickedStatusFilter(state, instance)
-            const status = item.meta?.status ?? ""
-            if (allowed !== null && !allowed.includes(status)) {
-              // A pick outside the loop's filter fails here, so `on_error`
-              // applies to the pick step instead of the loop reading an empty
-              // set and ending as a success while eligible work remains.
-              record.returnStatus = "failed"
-              record.summary = `pick returned a task outside the loop's status filter (${allowed.join(", ")}): ${selected} has status ${status || "none"}`
-            } else {
-              state.picked = item
-            }
-          }
-        } else {
-          record.returnStatus = "failed"
-          record.summary = "pick returned no selected task path"
-        }
-      }
-      countAttempt(state, record.sessionID, tokens)
-      // The duration is measured at the tick that reads the mailbox, not when the
-      // child wrote it, so it overstates the child's own wall time by up to one
-      // tick interval and any downtime between the write and the read. The report
-      // is a bound-setting measurement, not a stopwatch.
-      appendLog(
-        runDir,
-        {
-          event: "return",
-          step: record.id,
-          verb: instance?.verb,
-          attempt: record.attempts,
-          status: record.returnStatus,
-          ...(instance?.verb === "pick"
-            ? { selected: typeof returned.selected === "string" ? returned.selected : null }
-            : {}),
-          tokens,
-          tokenSource: source,
-          durationMs: now - (record.dispatchedAt ?? now),
-        },
-        now,
-      )
+      await acceptReturn(state, runDir, record, instance, returned, now, deps)
       continue
     }
     if (!instance) continue
