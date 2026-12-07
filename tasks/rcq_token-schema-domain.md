@@ -2,7 +2,7 @@
 description: "Make the request-concurrency-queue token-config schema, loader, and save validator agree on one domain, so a config the plugin loads can be reported by the config RPC and saved back unchanged."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-06T13:13:34Z
+updated: 2026-12-07T20:52:27Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
