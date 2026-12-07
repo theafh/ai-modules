@@ -4,7 +4,8 @@ A durable, session-independent macro runner for OpenCode 2. The operator writes 
 declarative `.macro` spec, starts it once, and the runtime keeps working through a
 work list by driving **one fresh agent session per step** with its whole state on
 disk, so a run survives a crash, a restart, a context-limit rejection, and a
-compaction without losing its place.
+compaction without losing its place. A restart never re-runs a run on its own:
+`macro resume` adopts it, and the resumed run continues from the state on disk.
 
 The package ships these surfaces:
 
@@ -46,7 +47,7 @@ committed with it.
 /macro run <ref> --agent NAME [--repo DIR] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
-/macro resume <run> [--repo DIR]   resume a paused or stopped run
+/macro resume <run> [--repo DIR]   resume a paused or stopped run, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
@@ -75,7 +76,8 @@ macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
-`resume` accepts a paused run and a stopped one. A stopped run keeps its cursor,
+`resume` accepts a paused run, a stopped one, and a `running` run left behind by a
+server that restarted; the last is adopted rather than re-dispatched on boot. A stopped run keeps its cursor,
 its finished steps, and its history: a failed or abandoned step is re-dispatched
 with a cleared retry counter, an unmet repeat is exited rather than re-run, a
 `do` loop already at its `max_rounds` gets one more round before the cap
@@ -290,6 +292,22 @@ cumulative usage and counts it, and falls back to the child's self-reported
 tell a measurement from a report. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop
 resume clears.
+
+## Restart and ownership
+
+A run is ticked only by the server process that started or resumed it. The
+30-second ticker visits `service.runDirs()`, the runs this process owns, and
+nothing else, so a run found on disk after a restart is never adopted on boot.
+
+That is deliberate. A crash or a restart leaves each dispatched step's child
+session behind, and OpenCode resumes a busy session on the next start by telling
+it to continue. Auto-dispatching the run at boot would race that resumed child
+with a second one for the same step, and a run left `running` would start
+spending immediately without the operator asking. So after a restart the run
+waits: `macro status` and `macro registry` still show it, `macro resume <run>`
+takes ownership and ticks it, and only then is a lost child retried or the next
+step dispatched. `resume` therefore accepts a `running` run as well as a paused
+or stopped one, and refuses a `running` run this process already owns.
 
 ## Run registry
 
