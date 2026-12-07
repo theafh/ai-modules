@@ -3,7 +3,7 @@ import { statSync, utimesSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
-import plugin, { activeRuns, tickableRuns } from "../src/index.js"
+import plugin, { activeRuns, findReturnTarget, tickableRuns } from "../src/index.js"
 import { startRun } from "../src/run.js"
 import { createService } from "../src/service.js"
 import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
@@ -292,6 +292,7 @@ describe("macro command registration", () => {
       "macro_stats",
       "macro_stop",
       "macro_answer",
+      "macro_return",
     ]
 
     const cleanup = await plugin.setup(ctx as never)
@@ -367,5 +368,26 @@ describe("macro command registration", () => {
     if (typeof cleanup === "function") await cleanup()
     setSpy.mockRestore()
     clearSpy.mockRestore()
+  })
+})
+
+describe("return target resolution", () => {
+  test("findReturnTarget resolves the dispatched step and returns null for an unknown session", async () => {
+    const { repo, runDir, deps, child } = await boot()
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+    const state = readState(runDir) as RunState
+    const record = state.steps.s1
+    const sessionID = record.sessionID as string
+    expect(record.status).toBe("dispatched")
+
+    const service = makeService(deps, repo)
+    const target = findReturnTarget(repo, service, sessionID)
+
+    expect(target).not.toBeNull()
+    expect(target?.runDir).toBe(runDir)
+    expect(target?.step).toBe("s1")
+    expect(target?.returnPath).toBe(record.returnPath)
+    expect(findReturnTarget(repo, service, "unknown-session")).toBeNull()
   })
 })

@@ -4,10 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { join } from "node:path"
 import { executeCommand, type CommandContext } from "../src/command.js"
 import type { MacroRoots } from "../src/macros.js"
+import { startRun } from "../src/run.js"
 import type { MacroService } from "../src/service.js"
 import { formatRunList, formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { macroTools, type MacroTool, type MacroToolContext } from "../src/tool.js"
-import { tempRepo } from "./fake.js"
+import { readLog, readState, type RunState } from "../src/state.js"
+import { tick } from "../src/tick.js"
+import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
+import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
 const SHIPPED = join(import.meta.dir, "..", "specs")
 
@@ -125,6 +128,8 @@ function toolContext(
     repo: value.repo,
     repoIsGit: false,
     by: "tester",
+    findReturnTarget: () => null,
+    now: () => 1_700_000_000_000,
     ...overrides,
   }
 }
@@ -341,5 +346,127 @@ describe("macro tools match the command text", () => {
     expect(toolText.replace(toolFixture.roots.user, "<user>")).toBe(
       commandText.replace(commandFixture.roots.user, "<user>"),
     )
+  })
+})
+
+/** A resolver over one run's state, so the handler test needs no plugin entry. */
+function returnTargetOf(runDir: string): (sessionID: string) => ReturnTarget | null {
+  return (sessionID) => {
+    const state = readState(runDir)
+    if (!state) return null
+    for (const record of Object.values(state.steps)) {
+      if (record.status === "dispatched" && record.sessionID === sessionID) {
+        return { runDir, step: record.id, returnPath: record.returnPath }
+      }
+    }
+    return null
+  }
+}
+
+/** Build a run and tick once so its first step is dispatched to a fake child. */
+async function dispatchedRun() {
+  const f = fixture()
+  const clock = new FakeClock()
+  const child = new FakeChild()
+  // Withhold the reply so the step stays dispatched for the handler to settle.
+  child.reply = () => null
+  const deps = makeDeps(clock, child)
+  const specPath = writeSpec(f.repo, "macro one\nstep implement tasks/alpha.md\n")
+  const { runDir } = await startRun({
+    specPath,
+    repo: f.repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+  })
+  await tick(runDir, deps)
+  const state = readState(runDir) as RunState
+  const record = state.steps.s1
+  return { f, clock, child, deps, runDir, state, record, sessionID: record.sessionID as string }
+}
+
+describe("macro_return", () => {
+  test("writes the canonical mailbox return, logs it, and the step settles", async () => {
+    const { f, deps, runDir, record, sessionID } = await dispatchedRun()
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+
+    const text = await tool.execute(
+      { status: "ok", summary: "implemented the task", artifacts: ["a.ts"], tokens: 12 },
+      sessionID,
+    )
+    expect(text).toContain("s1")
+
+    const returned = JSON.parse(readFileSync(record.returnPath, "utf8")) as Record<string, unknown>
+    expect(returned).toMatchObject({
+      step: "s1",
+      session: sessionID,
+      status: "ok",
+      summary: "implemented the task",
+    })
+    expect(returned.artifacts).toEqual(["a.ts"])
+    expect(returned.tokens).toBe(12)
+
+    const lines = readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(
+      lines.some(
+        (line) =>
+          line.event === "return_recorded" &&
+          line.step === "s1" &&
+          line.session === sessionID &&
+          line.source === "tool",
+      ),
+    ).toBe(true)
+
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
+  })
+
+  test("a second call for the same session leaves the first return untouched", async () => {
+    const { f, runDir, record, sessionID } = await dispatchedRun()
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+
+    await tool.execute({ status: "ok", summary: "first" }, sessionID)
+    const before = readFileSync(record.returnPath, "utf8")
+    const text = await tool.execute({ status: "failed", summary: "second" }, sessionID)
+
+    expect(text).toContain("already recorded")
+    expect(readFileSync(record.returnPath, "utf8")).toBe(before)
+  })
+
+  test("a session with no dispatched step writes no file and returns an error", async () => {
+    const { f, runDir, record } = await dispatchedRun()
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+
+    const text = await tool.execute({ status: "ok", summary: "nope" }, "unknown-session")
+
+    expect(text).toContain("no dispatched macro step belongs to that session")
+    expect(existsSync(record.returnPath)).toBe(false)
+  })
+
+  test("the brief asks for macro_return first and keeps the file fallback", async () => {
+    const { child, record } = await dispatchedRun()
+    const brief = child.dispatches[0].text
+
+    expect(brief).toContain("macro_return")
+    expect(brief).toContain('"question"')
+
+    const marker = "If the macro_return tool is unavailable"
+    const at = brief.indexOf(marker)
+    expect(at).toBeGreaterThan(0)
+    const toolParagraph = brief.slice(0, at)
+    const fallback = brief.slice(at)
+
+    expect(toolParagraph).not.toContain(record.returnPath)
+    expect(toolParagraph).not.toContain('"step"')
+    expect(toolParagraph).not.toContain('"session"')
+    expect(fallback).toContain(record.returnPath)
+    expect(fallback).toContain('"step"')
+    expect(fallback).toContain('"session"')
   })
 })

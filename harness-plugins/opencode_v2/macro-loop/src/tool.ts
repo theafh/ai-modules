@@ -2,14 +2,26 @@
  * The agent-callable `macro_*` tools. The `create`, `answer`, `show`, and `run`
  * verbs call the same handlers the `/macro` command calls — `createMacro`,
  * `service.answer`, `resolveMacro`/`readMacro`, and `service.run` — so a macro
- * path containing whitespace survives, and every other tool delegates to
- * `/macro` through `executeCommand`, so a tool and the command return one text
- * and no tool formats its own output.
+ * path containing whitespace survives, and every other command-mirroring tool
+ * delegates to `/macro` through `executeCommand`, so a tool and its command
+ * return one text. `macro_return` is the exception: it writes the child's return
+ * to the run's mailbox and answers with its own confirmation or error text.
  */
 
+import { existsSync } from "node:fs"
+import { writeJsonAtomic } from "./atomic.js"
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
+import type { QuestionPayload } from "./inbox.js"
 import { createMacro, readMacro, resolveMacro } from "./macros.js"
 import type { MacroService } from "./service.js"
+import { appendLog } from "./state.js"
+
+/** The dispatched step a child's `macro_return` call resolves to. */
+export interface ReturnTarget {
+  readonly runDir: string
+  readonly step: string
+  readonly returnPath: string
+}
 
 export interface MacroToolContext {
   readonly service: MacroService
@@ -18,6 +30,10 @@ export interface MacroToolContext {
   readonly repo: string
   readonly repoIsGit: boolean
   readonly by: string
+  /** The dispatched step the calling child session belongs to, or null. */
+  readonly findReturnTarget: (sessionID: string) => ReturnTarget | null
+  /** The clock the return log line stamps from. */
+  readonly now: () => number
 }
 
 export interface MacroTool {
@@ -53,6 +69,32 @@ function paramsOf(value: unknown): Record<string, string> | undefined {
   }
   return Object.keys(out).length > 0 ? out : undefined
 }
+
+/** A question payload of the shape a child return may carry, or undefined. */
+function questionOf(value: unknown): QuestionPayload | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  const question = value as Record<string, unknown>
+  if (typeof question.text !== "string") return undefined
+  const out: { text: string; options?: readonly string[]; default?: string; context?: string } = {
+    text: question.text,
+  }
+  if (Array.isArray(question.options)) {
+    out.options = question.options.filter((option): option is string => typeof option === "string")
+  }
+  if (typeof question.default === "string") out.default = question.default
+  if (typeof question.context === "string") out.context = question.context
+  return out
+}
+
+const questionInput = object(
+  {
+    text: string,
+    options: { type: "array", items: string },
+    default: string,
+    context: string,
+  },
+  ["text"],
+)
 
 /** Run one synthesized `/macro` invocation and return its text. */
 async function viaCommand(
@@ -221,6 +263,76 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         })
         if (!result.ok) return Promise.resolve(result.error ?? "answer refused")
         return Promise.resolve(`answered ${run}`)
+      },
+    },
+    {
+      name: "macro_return",
+      description:
+        "Record this step's return for the run that dispatched this session; call it as your last act. The runtime derives the step, the session, and the mailbox path itself.",
+      input: object(
+        {
+          status: { type: "string", enum: ["ok", "failed"] },
+          summary: string,
+          artifacts: { type: "array", items: string },
+          tokens: { type: "integer", minimum: 0 },
+          selected: { type: ["string", "null"] },
+          question: questionInput,
+        },
+        ["status", "summary"],
+      ),
+      execute: (input, sessionID) => {
+        const status = input.status
+        if (status !== "ok" && status !== "failed") {
+          return Promise.resolve('macro_return: status must be "ok" or "failed"')
+        }
+        const summary = text(input, "summary")
+        if (summary === undefined) {
+          return Promise.resolve("macro_return: a one-line summary is required")
+        }
+        const target = ctx.findReturnTarget(sessionID ?? "")
+        if (target === null) {
+          return Promise.resolve(
+            "macro_return: no dispatched macro step belongs to that session; write the mailbox file named in your brief instead",
+          )
+        }
+        // First-wins: a later call must never overwrite a return already recorded.
+        if (existsSync(target.returnPath)) {
+          return Promise.resolve(`macro_return: the return for ${target.step} is already recorded`)
+        }
+        const payload: Record<string, unknown> = { status, summary }
+        if (Array.isArray(input.artifacts)) {
+          payload.artifacts = input.artifacts.filter(
+            (artifact): artifact is string => typeof artifact === "string",
+          )
+        }
+        if (
+          typeof input.tokens === "number" &&
+          Number.isInteger(input.tokens) &&
+          input.tokens >= 0
+        ) {
+          payload.tokens = input.tokens
+        }
+        if (input.selected === null || typeof input.selected === "string") {
+          payload.selected = input.selected
+        }
+        const question = questionOf(input.question)
+        if (question !== undefined) payload.question = question
+        try {
+          writeJsonAtomic(target.returnPath, {
+            step: target.step,
+            session: sessionID,
+            ...payload,
+          })
+          appendLog(
+            target.runDir,
+            { event: "return_recorded", step: target.step, session: sessionID, source: "tool" },
+            ctx.now(),
+          )
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          return Promise.resolve(`macro_return: could not record the return for ${target.step}: ${message}`)
+        }
+        return Promise.resolve(`recorded the return for ${target.step}`)
       },
     },
   ]
