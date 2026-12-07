@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { readFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
@@ -12,15 +13,26 @@ import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { createService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
+import {
+  FakeChild,
+  FakeClock,
+  makeDeps,
+  makeService,
+  TEST_REGISTRY_DIR,
+  tempRepo,
+  writeSpec,
+} from "./fake.js"
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
 const SPECS = join(import.meta.dir, "..", "specs")
 
 function cli(args: string[], cwd: string, env: Record<string, string> = {}) {
+  // Every spawned CLI writes into a fresh temp registry, and a caller-supplied
+  // directory overrides it so the CLI reads the store its fixture seeded.
+  const registry = mkdtempSync(join(tmpdir(), "macro-loop-cli-registry-"))
   const result = Bun.spawnSync(["bun", BIN, ...args], {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...process.env, MACRO_LOOP_REGISTRY_DIR: registry, ...env },
     stdout: "pipe",
     stderr: "pipe",
   })
@@ -303,6 +315,25 @@ step implement tasks/alpha.md
     const result = cli(["logs", "absent", "--repo", repo], repo)
     expect(result.code).not.toBe(0)
     expect(result.stderr.trim()).toBe("no run matches 'absent'")
+  })
+
+  test("registry prints the cross-repository overview, detail, and --json", async () => {
+    const repo = tempRepo()
+    const { runId } = await makeRun(repo, TWO)
+    const env = { MACRO_LOOP_REGISTRY_DIR: TEST_REGISTRY_DIR }
+
+    const overview = cli(["registry"], repo, env)
+    expect(overview.code).toBe(0)
+    expect(overview.stdout).toContain(runId)
+
+    const json = cli(["registry", "--json"], repo, env)
+    expect(json.code).toBe(0)
+    expect((JSON.parse(json.stdout) as { mode: string }).mode).toBe("overview")
+
+    const detail = cli(["registry", "--repo-filter", repo], repo, env)
+    expect(detail.code).toBe(0)
+    expect(detail.stdout).toContain(runId)
+    expect(detail.stdout).toContain("spec ")
   })
 
   test("list prints no runs for an empty repo", () => {

@@ -1,0 +1,644 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { executeCommand, type CommandContext } from "../src/command.js"
+import type { RuntimeDeps } from "../src/deps.js"
+import type { MacroRoots } from "../src/macros.js"
+import {
+  createRegistry,
+  defaultRegistryDir,
+  formatRegistryReport,
+  queryRegistry,
+  type RegistryEntry,
+} from "../src/registry.js"
+import { startRun } from "../src/run.js"
+import { readState, runRootOf, statePath } from "../src/state.js"
+import { createTicker } from "../src/ticker.js"
+import { tick } from "../src/tick.js"
+import { macroTools, type MacroToolContext } from "../src/tool.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
+
+const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
+const NOW = 1_700_000_000_000
+
+const SINGLE = `macro one
+step implement tasks/alpha.md
+`
+const TWO = `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`
+
+function tempRegistry(): string {
+  return mkdtempSync(join(tmpdir(), "macro-loop-registry-test-"))
+}
+
+/** Runtime deps over a fake clock and child, publishing into `dir`. */
+function depsWith(clock: FakeClock, child: FakeChild, dir: string): RuntimeDeps {
+  return { ...makeDeps(clock, child), registry: createRegistry(dir) }
+}
+
+/** A complete registry entry, so a test can control liveness directly. */
+function fakeEntry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry {
+  const { runId, ...rest } = over
+  return {
+    version: 1,
+    runId,
+    status: "running",
+    repo: "/repo",
+    repoRoot: "/repo",
+    worktree: false,
+    runDir: `/repo/.macro-loop/${over.runId}`,
+    specPath: "/repo/run.macro",
+    specName: "run",
+    agent: "build",
+    startedAt: new Date(NOW).toISOString(),
+    heartbeatAt: new Date(NOW).toISOString(),
+    pid: 1234,
+    originSessionID: null,
+    active: true,
+    stepIndex: 0,
+    totalSteps: 2,
+    currentStep: null,
+    openQuestions: [],
+    budgets: {
+      iterations: { used: 0, total: 10 },
+      wallclock: { used: 0, total: null },
+      tokens: { used: 0, total: null },
+      consecutiveErrors: { used: 0, total: 3 },
+    },
+    spentTokens: 0,
+    source: "registry",
+    ...rest,
+  }
+}
+
+async function boot(source: string, dir: string, runId?: string, repo = tempRepo()) {
+  const clock = new FakeClock(NOW)
+  const child = new FakeChild()
+  const deps = depsWith(clock, child, dir)
+  const specPath = writeSpec(repo, source)
+  const started = await startRun({
+    specPath,
+    repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+    ...(runId !== undefined ? { runId } : {}),
+  })
+  return { repo, clock, child, deps, ...started }
+}
+
+function commandCtx(service: ReturnType<typeof makeService>, repo: string, text: string): CommandContext {
+  return {
+    text,
+    sessionID: "session-1",
+    service,
+    roots: { user: "", repo: "", shipped: "" },
+    baseDir: repo,
+    repo,
+    repoIsGit: false,
+    by: "tester",
+  }
+}
+
+function toolCtx(service: ReturnType<typeof makeService>, repo: string): MacroToolContext {
+  const roots: MacroRoots = { user: "", repo: "", shipped: "" }
+  return {
+    service,
+    roots,
+    baseDir: repo,
+    repo,
+    repoIsGit: false,
+    by: "tester",
+    findReturnTarget: () => null,
+    now: () => NOW,
+  }
+}
+
+function cli(args: string[], cwd: string, env: Record<string, string>) {
+  const result = Bun.spawnSync(["bun", BIN, ...args], {
+    cwd,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  return {
+    code: result.exitCode ?? 1,
+    stdout: result.stdout.toString().trim(),
+    stderr: result.stderr.toString(),
+  }
+}
+
+describe("registry store", () => {
+  test("publishes two run ids and reads both, skipping corrupt and .tmp files", () => {
+    const dir = tempRegistry()
+    const registry = createRegistry(dir)
+    registry.publish(fakeEntry({ runId: "run-a" }))
+    registry.publish(fakeEntry({ runId: "run-b" }))
+    expect(registry.read().map((entry) => entry.runId).sort()).toEqual(["run-a", "run-b"])
+
+    writeFileSync(join(dir, "corrupt.json"), "{ not json")
+    writeFileSync(join(dir, "stray.json.tmp"), "{}")
+    writeFileSync(join(dir, "unknown-version.json"), JSON.stringify({ version: 99, runId: "x" }))
+    expect(registry.read().map((entry) => entry.runId).sort()).toEqual(["run-a", "run-b"])
+
+    expect(createRegistry(join(dir, "missing")).read()).toEqual([])
+  })
+
+  test("defaultRegistryDir resolves under the process temp root", () => {
+    expect(defaultRegistryDir().startsWith(tmpdir())).toBe(true)
+  })
+})
+
+describe("tick publishing", () => {
+  test("a tick publishes position and heartbeat, advances it, then publishes done", async () => {
+    const dir = tempRegistry()
+    const { repo, clock, deps, runId } = await boot(TWO, dir)
+    const runDir = join(runRootOf(repo), runId)
+
+    await tick(runDir, deps)
+    let entry = createRegistry(dir).read().find((candidate) => candidate.runId === runId)
+    expect(entry).toBeDefined()
+    expect(entry?.status).toBe("running")
+    expect(entry?.stepIndex).toBe(0)
+    expect(entry?.currentStep?.id).toBe("s1")
+    expect(entry?.currentStep?.verb).toBe("implement")
+    expect(entry?.heartbeatAt).toBe(new Date(clock.now()).toISOString())
+    const firstHeartbeat = entry?.heartbeatAt
+
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    entry = createRegistry(dir).read().find((candidate) => candidate.runId === runId)
+    expect(entry?.heartbeatAt).not.toBe(firstHeartbeat)
+    expect(entry?.heartbeatAt).toBe(new Date(clock.now()).toISOString())
+    expect(entry?.stepIndex).toBe(1)
+
+    await tick(runDir, deps)
+    entry = createRegistry(dir).read().find((candidate) => candidate.runId === runId)
+    expect(entry?.status).toBe("done")
+    expect(entry?.active).toBe(false)
+
+    // A completed run's overview line clamps to `step M/M`.
+    const service = makeService(deps, repo)
+    const report = service.registry({})
+    const line = formatRegistryReport(report)
+      .split("\n")
+      .find((candidate) => candidate.startsWith(runId))
+    expect(line).toContain("step 2/2")
+  })
+
+  test("a publish that throws leaves the tick and the run unchanged", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    const base = makeDeps(clock, child)
+    const deps: RuntimeDeps = {
+      ...base,
+      registry: {
+        publish() {
+          throw new Error("read-only registry")
+        },
+        read() {
+          return []
+        },
+        prune() {},
+      },
+    }
+    const specPath = writeSpec(repo, SINGLE)
+    const { runId } = await startRun({ specPath, repo, agent: "build", originSessionID: null, deps })
+    const runDir = join(runRootOf(repo), runId)
+
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect(readState(runDir)?.run.status).toBe("done")
+  })
+
+  test("a prune that throws leaves the ticker cycle unbroken", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    const base = makeDeps(clock, child)
+    const deps: RuntimeDeps = {
+      ...base,
+      registry: {
+        publish() {},
+        read() {
+          return []
+        },
+        prune() {
+          throw new Error("store gone")
+        },
+      },
+    }
+    const specPath = writeSpec(repo, SINGLE)
+    const { runId } = await startRun({ specPath, repo, agent: "build", originSessionID: null, deps })
+    const runDir = join(runRootOf(repo), runId)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const before = readFileSync(statePath(runDir), "utf8")
+
+    const ticker = createTicker(() => [runDir], deps)
+    await expect(ticker.tick()).resolves.toBe(true)
+    expect(readFileSync(statePath(runDir), "utf8")).toBe(before)
+  })
+})
+
+describe("worktree identity", () => {
+  test("startRun in a worktree publishes the main root and a null dispatch time", async () => {
+    const main = tempRepo()
+    const worktree = mkdtempSync(join(tmpdir(), "macro-loop-wt-"))
+    execFileSync("git", ["worktree", "add", "-q", "-b", "registry-lane", worktree], { cwd: main })
+    const dir = tempRegistry()
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    const deps = depsWith(clock, child, dir)
+    const specPath = writeSpec(worktree, SINGLE)
+    const { runId } = await startRun({
+      specPath,
+      repo: worktree,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+
+    const entry = createRegistry(dir).read().find((candidate) => candidate.runId === runId)
+    expect(entry?.worktree).toBe(true)
+    expect(realpathSync(entry?.repoRoot as string)).toBe(realpathSync(main))
+    expect(entry?.currentStep?.dispatchedAt).toBeNull()
+
+    const service = makeService(deps, main)
+    const report = service.registry({ repo: main })
+    expect(report.mode).toBe("detail")
+    expect(report.entries.some((candidate) => candidate.runId === runId)).toBe(true)
+  })
+})
+
+describe("overview and filters", () => {
+  test("the overview lists every liveness live first, and status active narrows", () => {
+    const dir = tempRegistry()
+    const registry = createRegistry(dir)
+    registry.publish(fakeEntry({ runId: "run-live" }))
+    registry.publish(
+      fakeEntry({ runId: "run-stalled", heartbeatAt: new Date(NOW - 5 * 60_000).toISOString() }),
+    )
+    registry.publish(fakeEntry({ runId: "run-unreg", source: "disk", heartbeatAt: null }))
+    registry.publish(
+      fakeEntry({
+        runId: "run-term",
+        status: "done",
+        active: false,
+        stepIndex: 2,
+        totalSteps: 2,
+        heartbeatAt: new Date(NOW - 10 * 60_000).toISOString(),
+      }),
+    )
+
+    const repo = tempRepo()
+    const service = makeService(
+      { ...makeDeps(new FakeClock(NOW), new FakeChild()), registry },
+      repo,
+    )
+    const report = service.registry({})
+    expect(report.mode).toBe("overview")
+    expect(report.entries.map((entry) => entry.runId)).toEqual([
+      "run-live",
+      "run-stalled",
+      "run-unreg",
+      "run-term",
+    ])
+    expect(report.total).toBe(4)
+    expect(report.active).toBe(3)
+    expect(report.stalled).toBe(1)
+
+    const lines = formatRegistryReport(report).split("\n")
+    expect(lines).toHaveLength(4)
+    expect(lines[0]).toContain("run-live live")
+    expect(lines[1]).toContain("run-stalled stalled")
+    expect(lines[2]).toContain("run-unreg unregistered")
+    expect(lines[3]).toContain("run-term terminal")
+    expect(lines[3]).toContain("step 2/2")
+
+    expect(service.registry({ status: "active" }).entries.map((entry) => entry.runId)).toEqual([
+      "run-live",
+      "run-stalled",
+      "run-unreg",
+    ])
+    expect(service.registry({ status: "all" }).total).toBe(4)
+  })
+
+  test("a repo filter keeps the main checkout and its worktrees and excludes another repo", async () => {
+    const dir = tempRegistry()
+    const main = tempRepo()
+    const worktree = mkdtempSync(join(tmpdir(), "macro-loop-wt-"))
+    execFileSync("git", ["worktree", "add", "-q", "-b", "registry-repo-lane", worktree], { cwd: main })
+    const other = tempRepo()
+
+    const mainRun = await boot("macro alpha-main\nstep implement tasks/alpha.md\n", dir, "run-main", main)
+    const worktreeRun = await boot(
+      "macro alpha-worktree\nstep implement tasks/alpha.md\n",
+      dir,
+      "run-worktree",
+      worktree,
+    )
+    const otherRun = await boot("macro beta-other\nstep implement tasks/alpha.md\n", dir, "run-other", other)
+
+    const service = makeService(mainRun.deps, main)
+    const report = service.registry({ repo: main })
+    expect(report.mode).toBe("detail")
+    const ids = report.entries.map((entry) => entry.runId)
+    expect(ids).toContain(mainRun.runId)
+    expect(ids).toContain(worktreeRun.runId)
+    expect(ids).not.toContain(otherRun.runId)
+
+    const text = formatRegistryReport(report)
+    expect(text).toContain("alpha-main")
+    expect(text).toContain("alpha-worktree")
+    expect(text).not.toContain("beta-other")
+
+    expect(service.registry({ search: "alpha" }).entries.map((entry) => entry.runId).sort()).toEqual(
+      [mainRun.runId, worktreeRun.runId].sort(),
+    )
+    expect(service.registry({ search: "run-other" }).entries.map((entry) => entry.runId)).toEqual([
+      otherRun.runId,
+    ])
+  })
+})
+
+describe("run form", () => {
+  test("exact and unique prefix select one block; ambiguous and unmatched carry resolveRun's text", async () => {
+    const dir = tempRegistry()
+    const repo = tempRepo()
+    const first = await boot(SINGLE, dir, "run-alpha-111", repo)
+    const second = await boot(SINGLE, dir, "run-alpha-222", repo)
+    const third = await boot(SINGLE, dir, "run-beta-333", repo)
+    const service = makeService(first.deps, repo)
+
+    const exact = service.registry({ run: "run-alpha-111" })
+    expect(exact.mode).toBe("detail")
+    expect(exact.entries.map((entry) => entry.runId)).toEqual(["run-alpha-111"])
+    const exactText = formatRegistryReport(exact)
+    expect(exactText).toContain("run run-alpha-111")
+    expect(exactText).not.toContain("state unreadable")
+
+    const prefix = service.registry({ run: "run-beta" })
+    expect(prefix.entries.map((entry) => entry.runId)).toEqual([third.runId])
+    const exactBeta = service.registry({ run: "run-beta-333" })
+    expect(formatRegistryReport(prefix)).toBe(formatRegistryReport(exactBeta))
+
+    const ambiguous = service.registry({ run: "run-alpha" })
+    expect(ambiguous.entries).toEqual([])
+    expect(ambiguous.notice).toBe("'run-alpha' is ambiguous")
+    expect([...(ambiguous.candidates ?? [])].sort()).toEqual([first.runId, second.runId].sort())
+    expect(formatRegistryReport(ambiguous)).toBe("'run-alpha' is ambiguous")
+
+    const missing = service.registry({ run: "run-nope" })
+    expect(missing.entries).toEqual([])
+    expect(missing.notice).toBe("no run matches 'run-nope'")
+  })
+
+  test("a stale non-terminal entry is marked stalled and a deleted run dir is unreadable", async () => {
+    const dir = tempRegistry()
+    const repo = tempRepo()
+    const { deps, runId } = await boot(SINGLE, dir, "run-stale-1", repo)
+    const registry = createRegistry(dir)
+    const published = registry.read().find((entry) => entry.runId === runId) as RegistryEntry
+    registry.publish({
+      ...published,
+      heartbeatAt: new Date(NOW - 5 * 60_000).toISOString(),
+    })
+    const service = makeService(deps, repo)
+
+    const stalled = service.registry({ run: runId })
+    expect(stalled.entries[0]?.liveness).toBe("stalled")
+    expect(formatRegistryReport(stalled)).toContain("stalled")
+
+    rmSync(published.runDir, { recursive: true, force: true })
+    const gone = service.registry({ run: runId })
+    expect(gone.entries.map((entry) => entry.runId)).toEqual([runId])
+    expect(formatRegistryReport(gone)).toContain("state unreadable")
+  })
+})
+
+describe("disk fallback", () => {
+  test("finds a non-terminal run under a worktree with no registry entry as unregistered", async () => {
+    const main = tempRepo()
+    const worktree = mkdtempSync(join(tmpdir(), "macro-loop-wt-"))
+    execFileSync("git", ["worktree", "add", "-q", "-b", "registry-fallback-lane", worktree], {
+      cwd: main,
+    })
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    // No registry on the run's deps, so nothing is published.
+    const runDeps: RuntimeDeps = { clock, spawner: child, runRoot: (repo) => runRootOf(repo) }
+    const specPath = writeSpec(worktree, SINGLE)
+    const { runId } = await startRun({
+      specPath,
+      repo: worktree,
+      agent: "build",
+      originSessionID: null,
+      deps: runDeps,
+    })
+
+    const emptyRegistry = createRegistry(tempRegistry())
+    const service = makeService({ ...runDeps, registry: emptyRegistry }, main)
+    const report = service.registry({})
+    const entry = report.entries.find((candidate) => candidate.runId === runId)
+    expect(entry).toBeDefined()
+    expect(entry?.liveness).toBe("unregistered")
+    expect(formatRegistryReport(report)).toContain("unregistered")
+  })
+})
+
+describe("surfaces agree", () => {
+  async function mixedRun() {
+    const dir = tempRegistry()
+    const repo = tempRepo({
+      "alpha.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "beta.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const clock = new FakeClock(Date.now())
+    const child = new FakeChild()
+    const deps = depsWith(clock, child, dir)
+    const source = `macro mixed
+foreach tasks(name=alpha) as task parallel 2
+  step implement $task
+end
+foreach tasks(name=beta) as task parallel 2
+  ask "SECRET_ASK_TEXT"
+end
+`
+    const specPath = writeSpec(repo, source)
+    const { runId } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+      runId: "run-mixed-1",
+    })
+    const runDir = join(runRootOf(repo), runId)
+    await tick(runDir, deps)
+    const service = makeService(deps, repo)
+    return { dir, repo, runId, runDir, service }
+  }
+
+  test("command, tool, and CLI print the same overview and detail text", async () => {
+    const { dir, repo, service } = await mixedRun()
+    const env = { MACRO_LOOP_REGISTRY_DIR: dir }
+    // The CLI runs a second or so later, so every clock-derived duration differs
+    // by design; the formatter itself is the same.
+    const normalize = (text: string) =>
+      text
+        .replace(/heartbeat \S+/g, "heartbeat <age>")
+        .replace(/wallclock \d+\//g, "wallclock <used>/")
+        .replace(/\b\d+h \d+m\b/g, "<dur>")
+        .replace(/\b\d+m \d+s\b/g, "<dur>")
+        .replace(/\b\d+(?:\.\d+)?m\b/g, "<dur>")
+        .replace(/\b\d+s\b/g, "<dur>")
+
+    const commandOverview = await executeCommand(commandCtx(service, repo, "registry"))
+    const toolOverview = await macroTools(toolCtx(service, repo))
+      .find((tool) => tool.name === "macro_registry")
+      ?.execute({})
+    const cliOverview = cli(["registry"], repo, env)
+    expect(cliOverview.code).toBe(0)
+    expect(toolOverview).toBe(commandOverview.text)
+    expect(normalize(cliOverview.stdout)).toBe(normalize(commandOverview.text))
+
+    const commandDetail = await executeCommand(
+      commandCtx(service, repo, `registry --repo-filter ${repo}`),
+    )
+    const toolDetail = await macroTools(toolCtx(service, repo))
+      .find((tool) => tool.name === "macro_registry")
+      ?.execute({ repo })
+    const cliDetail = cli(["registry", "--repo-filter", repo], repo, env)
+    expect(cliDetail.code).toBe(0)
+    expect(toolDetail).toBe(commandDetail.text)
+    expect(normalize(cliDetail.stdout)).toBe(normalize(commandDetail.text))
+
+    // The detail block carries no ask text from the parked step's state.
+    expect(commandDetail.text).not.toContain("SECRET_ASK_TEXT")
+  })
+
+  test("the CLI --json emits the structured report with its mode and no state text", async () => {
+    const { dir, repo, runId, service } = await mixedRun()
+    const env = { MACRO_LOOP_REGISTRY_DIR: dir }
+
+    const overview = cli(["registry", "--json"], repo, env)
+    expect(overview.code).toBe(0)
+    const overviewReport = JSON.parse(overview.stdout) as { mode: string; entries: unknown[] }
+    expect(overviewReport.mode).toBe("overview")
+
+    const detail = cli(["registry", "--repo-filter", repo, "--json"], repo, env)
+    expect(detail.code).toBe(0)
+    const detailReport = JSON.parse(detail.stdout) as {
+      mode: string
+      entries: Array<{
+        runId: string
+        specName: string
+        agent: string
+        currentStep: { id: string; verb: string; session?: string } | null
+        budgets: Record<string, { used: number; total: number | null }>
+        openQuestions: string[]
+      }>
+    }
+    expect(detailReport.mode).toBe("detail")
+    const entry = detailReport.entries.find((candidate) => candidate.runId === runId)
+    expect(entry).toBeDefined()
+    expect(entry?.specName).toBe("mixed")
+    expect(entry?.agent).toBe("build")
+    expect(entry?.currentStep?.verb).toBe("implement")
+    expect(entry?.currentStep?.session).toBeDefined()
+    for (const key of ["iterations", "wallclock", "tokens", "consecutiveErrors"]) {
+      expect(entry?.budgets[key]?.used).toBeDefined()
+      expect(entry?.budgets[key]).toHaveProperty("total")
+    }
+    expect(entry?.openQuestions.length).toBeGreaterThan(0)
+
+    expect(detail.stdout).not.toContain("SECRET_ASK_TEXT")
+    // No raw state field leaks through the structured entry.
+    expect(detail.stdout).not.toContain("pendingAnswer")
+    expect(detail.stdout).not.toContain("askText")
+
+    // The service report and the CLI read the same store.
+    const report = service.registry({ repo })
+    expect(report.entries.find((candidate) => candidate.runId === runId)?.currentStep?.session).toBe(
+      entry?.currentStep?.session,
+    )
+  })
+
+  test("the query helper keeps a run's budgets and open-question id on the detail entry", async () => {
+    const { repo, runId, service } = await mixedRun()
+    const report = service.registry({ run: runId })
+    expect(report.mode).toBe("detail")
+    const entry = report.entries[0]
+    expect(entry.runId).toBe(runId)
+    expect(entry.specName).toBe("mixed")
+    expect(entry.agent).toBe("build")
+    expect(entry.currentStep?.verb).toBe("implement")
+    expect(entry.currentStep?.session).toBeDefined()
+    expect(entry.openQuestions.length).toBeGreaterThan(0)
+    const text = formatRegistryReport(report)
+    for (const label of ["iterations", "wallclock", "tokens", "consecutive_errors"]) {
+      expect(text).toContain(label)
+    }
+    expect(text).toContain(`question ${entry.openQuestions[0]}`)
+  })
+})
+
+describe("README", () => {
+  test("documents macro_registry and the Run registry section", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
+    expect(readme).toContain("`macro_registry`")
+    expect(readme).toContain("## Run registry")
+    for (const term of [
+      "overview",
+      "detail",
+      "store",
+      "heartbeat",
+      "stale",
+      "worktree",
+      "disk fallback",
+      "seven-day",
+    ]) {
+      expect(readme.toLowerCase()).toContain(term)
+    }
+  })
+})
+
+// Keep the direct query helper covered even though the service is the normal path.
+describe("queryRegistry", () => {
+  test("status active selects the non-terminal set computed at read time", () => {
+    const report = queryRegistry(
+      [
+        fakeEntry({ runId: "run-a" }),
+        fakeEntry({ runId: "run-b", active: false, status: "done" }),
+      ],
+      { status: "active" },
+      NOW,
+    )
+    expect(report.entries.map((entry) => entry.runId)).toEqual(["run-a"])
+    expect(report.active).toBe(1)
+  })
+
+  test("a current step past its bound is marked over bound in both forms", () => {
+    const entry = fakeEntry({
+      runId: "run-over",
+      currentStep: {
+        id: "s1",
+        verb: "implement",
+        attempts: 1,
+        dispatchedAt: new Date(NOW - 60_000).toISOString(),
+        elapsedMs: 120_000,
+        boundMs: 60_000,
+      },
+    })
+    expect(formatRegistryReport(queryRegistry([entry], {}, NOW))).toContain("over bound")
+    expect(formatRegistryReport(queryRegistry([entry], { run: "run-over" }, NOW))).toContain(
+      "over bound",
+    )
+  })
+})

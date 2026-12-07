@@ -5,7 +5,14 @@ import { join } from "node:path"
 const TEST_DIR = import.meta.dir
 
 /** Files allowed to touch real time, the plugin entry, or the real session API. */
-const EXEMPT = new Set(["fake.ts", "live.test.ts", "ticker.test.ts", "cli.test.ts", "seam.test.ts"])
+const EXEMPT = new Set([
+  "fake.ts",
+  "live.test.ts",
+  "ticker.test.ts",
+  "cli.test.ts",
+  "registry.test.ts",
+  "seam.test.ts",
+])
 
 /** The deterministic suites that must never construct real wiring or read real time. */
 const DETERMINISTIC = [

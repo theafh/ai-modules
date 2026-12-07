@@ -6,6 +6,7 @@
  */
 
 import type { MacroRoots } from "./macros.js"
+import type { Registry } from "./registry.js"
 
 /** The time source the tick reads. */
 export interface Clock {
@@ -89,4 +90,6 @@ export interface RuntimeDeps {
   agentExists?(name: string): Promise<boolean>
   /** The user, repo, and shipped macro store roots for a repository. */
   macroRoots?(repo: string): MacroRoots
+  /** The cross-repository run registry; absent skips publishing and pruning. */
+  registry?: Registry
 }

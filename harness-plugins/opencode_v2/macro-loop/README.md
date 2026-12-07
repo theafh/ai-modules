@@ -52,6 +52,7 @@ committed with it.
 /macro answer <run> <step> TEXT [--repo DIR]
 /macro logs <run> [--repo DIR] [--tail N]
 /macro stats <run> [--repo DIR]
+/macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]
 ```
 
 Run verbs answer inline with the CLI's text; `update` is the one authoring verb that
@@ -71,6 +72,7 @@ macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N]
 macro stats <run> [--repo DIR]
+macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
 `resume` accepts a paused run and a stopped one. A stopped run keeps its cursor,
@@ -97,7 +99,8 @@ text.
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_run` | `{ macro, agent, params? }` | Start a run and return its id; `params` supplies the macro's declared parameters. |
 | `macro_status` | `{ run? }` | Report one run's snapshot, or the latest, with its position as `step N/M`. |
-| `macro_runs` | `{}` | List runs with status, position as `step N/M`, and next step. |
+| `macro_runs` | `{}` | List the repository's runs with status, position as `step N/M`, and next step. |
+| `macro_registry` | `{ repo?, search?, status?, run? }` | List every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
 | `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
 | `macro_stats` | `{ run }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus lost-child counts and censored overrun durations. |
 | `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
@@ -280,6 +283,43 @@ cumulative usage and counts it, and falls back to the child's self-reported
 tell a measurement from a report. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop
 resume clears.
+
+## Run registry
+
+A run directory is repository-scoped, so a run in a worktree or a second clone
+is invisible from another checkout. Every tick therefore publishes one small
+entry per run into a cross-repository store at
+`~/.local/share/opencode/macro-loop/registry`, and `macro_registry`,
+`/macro registry`, and `macro registry` read that store from any repository.
+`MACRO_LOOP_REGISTRY_DIR` overrides the location for tests and for an operator
+who wants a different store. Each entry is its own JSON file written
+atomically, so concurrent servers never overwrite each other's runs and a reader
+never sees a torn entry; a corrupt, missing, or unknown-version file is skipped.
+
+With no filter, `macro_registry` prints the all-runs **overview**: one line per
+run across every repository and worktree, live runs first, each line labeled
+`live`, `stalled`, `unregistered`, or `terminal`, with its repository root, its
+worktree path when it differs, `step N/M`, the current verb, the step's elapsed
+time against its bound, and the age of its heartbeat. `status: "active"` narrows
+to the non-terminal runs; `status: "all"` is the default.
+
+A repository path (`repo` / `--repo-filter`), a search term, or a run id switches
+to the **detail** form and prints the full block for each match: spec, agent,
+start time, heartbeat age, pid, current step, child session, work item, budgets,
+and open questions. A repository filter matches the main checkout and each of its
+worktrees, so a run started in a worktree appears under that repository even
+though its run directory lives in the worktree. `search` is a case-insensitive
+substring over the repository, spec path and name, run id, agent, and current
+work item; the run form accepts an exact id or a unique prefix.
+
+Each tick refreshes the entry's position and **heartbeat**. The stale rule marks
+a run **stalled** when its heartbeat is more than two minutes old (four missed
+30-second ticks). A run with no published entry is found by a **disk fallback**
+that scans the requested repository and its worktrees, built from the same
+snapshot fields and labeled `unregistered` because it carries no heartbeat. A
+terminal entry is pruned after a **seven-day** retention. The registry stores
+identifiers, paths, statuses, counts, and timings only: never prompts, message
+text, question text, task descriptions, or tool arguments.
 
 ## Hot swap
 

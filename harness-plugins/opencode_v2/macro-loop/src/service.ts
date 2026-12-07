@@ -9,8 +9,16 @@ import type { RuntimeDeps } from "./deps.js"
 import { writeAnswer } from "./inbox.js"
 import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
-import { isTerminalStatus, readLog, readState, runRootOf } from "./state.js"
+import { isActiveRun, readLog, readState, runRootOf } from "./state.js"
 import { latestRun, listRuns, resolveRun, snapshotOf, type RunSnapshot } from "./snapshot.js"
+import {
+  discoverRepoRuns,
+  overlaySnapshot,
+  queryRegistry,
+  type RegistryEntry,
+  type RegistryReport,
+  type RegistryStatusFilter,
+} from "./registry.js"
 import { aggregateStats, formatStats } from "./stats.js"
 import { writeControl, type ControlVerb } from "./control.js"
 
@@ -38,6 +46,13 @@ export interface MacroService {
   logs(input: { run: string; repo?: string; tail?: number }): string[]
   /** Per-verb step-duration statistics for one run, or an error for an unknown run. */
   stats(input: { run: string; repo?: string }): string | { error: string }
+  /** Every run across every repository and worktree, with a disk fallback. */
+  registry(input: {
+    repo?: string
+    search?: string
+    status?: RegistryStatusFilter
+    run?: string
+  }): RegistryReport
   /** Every run directory this service has started or resumed, for the ticker. */
   runDirs(): string[]
 }
@@ -52,13 +67,7 @@ function resolve(
 
 /** A run status that no longer advances, so the ticker can forget its directory. */
 function isTerminal(state: import("./state.js").RunState): boolean {
-  if (state.run.status === "done" || state.run.status === "failed") return true
-  // A stopped run stays live while any record is non-terminal, so a stop with
-  // children in flight keeps reconciling them to a terminal set.
-  if (state.run.status === "stopped") {
-    return Object.values(state.steps).every((record) => isTerminalStatus(record.status))
-  }
-  return false
+  return !isActiveRun(state)
 }
 
 /**
@@ -178,6 +187,37 @@ export function createService(
       // The whole log, not the 50-line tail: a percentile over a long run must
       // read every completed step.
       return formatStats(found.runId, aggregateStats(readLog(found.runDir, 0)))
+    },
+
+    registry(input) {
+      const now = deps.clock.now()
+      // `repoOf` resolves an absent repo to the server default, which the disk
+      // fallback scans; the path filter applies only when the caller gave one.
+      const requested = repoOf(input.repo)
+      const byId = new Map<string, RegistryEntry>()
+      // The disk fallback is unregistered work; a published entry always wins.
+      for (const entry of discoverRepoRuns(requested, now)) byId.set(entry.runId, entry)
+      for (const entry of deps.registry?.read() ?? []) byId.set(entry.runId, entry)
+      const report = queryRegistry(
+        [...byId.values()],
+        {
+          ...(input.repo !== undefined ? { repo: requested } : {}),
+          ...(input.search !== undefined ? { search: input.search } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(input.run !== undefined ? { run: input.run } : {}),
+        },
+        now,
+      )
+      if (report.mode !== "detail") return report
+      // Detail reads each matching run's state and overlays only the fields the
+      // snapshot derives; a missing state leaves the published entry as it is.
+      return {
+        ...report,
+        entries: report.entries.map((entry) => {
+          const state = readState(entry.runDir)
+          return state ? { ...overlaySnapshot(entry, state, now), liveness: entry.liveness } : entry
+        }),
+      }
     },
 
     runDirs() {

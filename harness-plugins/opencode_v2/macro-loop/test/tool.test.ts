@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { executeCommand, type CommandContext } from "../src/command.js"
 import type { MacroRoots } from "../src/macros.js"
@@ -9,8 +10,9 @@ import type { MacroService } from "../src/service.js"
 import { formatRunList, formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import { readLog, readState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
+import { createRegistry } from "../src/registry.js"
 import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 const SHIPPED = join(import.meta.dir, "..", "specs")
 
@@ -52,6 +54,7 @@ function fakeService(overrides: Behaviour = {}) {
     answer: [],
     logs: [],
     stats: [],
+    registry: [],
   }
   const service: MacroService = {
     async run(input) {
@@ -89,6 +92,10 @@ function fakeService(overrides: Behaviour = {}) {
     stats(input) {
       calls.stats.push(input)
       return overrides.stats ? overrides.stats() : "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -"
+    },
+    registry(input) {
+      calls.registry.push(input)
+      return { now: 0, mode: "overview", total: 0, active: 0, stalled: 0, entries: [] }
     },
     runDirs() {
       return []
@@ -234,6 +241,25 @@ describe("macro tools happy paths", () => {
     const f = fixture()
     const { service } = fakeService()
     expect(await tools(service, f)("macro_runs").execute({})).toBe(formatRunList([SNAPSHOT]))
+  })
+
+  test("macro_registry reads the cross-repository store", async () => {
+    const f = fixture()
+    const dir = mkdtempSync(join(tmpdir(), "macro-loop-tool-registry-"))
+    const clock = new FakeClock(1_700_000_000_000)
+    const deps = { ...makeDeps(clock, new FakeChild()), registry: createRegistry(dir) }
+    const service = makeService(deps, f.repo)
+    const specPath = writeSpec(f.repo, MACRO)
+    const { runId } = await startRun({
+      specPath,
+      repo: f.repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const text = await tools(service, f)("macro_registry").execute({})
+    expect(text).toContain(runId)
+    expect(text).toContain("live")
   })
 
   test("macro_logs returns the tail", async () => {
