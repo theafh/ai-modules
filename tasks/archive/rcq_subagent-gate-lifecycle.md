@@ -2,9 +2,11 @@
 description: "Fix the request-concurrency-queue subagent gate: cancel queued launches when it is turned off, count duplicate permits, and bound its bookkeeping."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-04T16:08:41Z
-updated: 2026-12-07T19:56:03Z
-status: ready
+updated: 2026-12-07T20:11:13Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Harden the subagent gate lifecycle and accounting
@@ -20,7 +22,7 @@ The live-child fan-out gate no longer strands queued launches when it is turned 
 - `src/subagents.ts`, `releaseSession` and the 256-entry eviction: `endedEarly` records any session ID while `pending > 0` and is only cleared by a matching `bind`, `cancelAll`, or eviction; the eviction can drop an entry whose bind is still outstanding.
 - `src/subagents.ts`, `findSessionID`: follows `Object.values` insertion order with no key preference below the top-level `sessionID` and `metadata.sessionID`.
 - `src/subagents.ts`, `SubagentStatus.live` doc: says "Child sessions currently holding a permit", but `status().live` returns `liveCount`, which includes unbound launches.
-- Prior art: [subagent gate fairness](archive/rcq_subagent-gate-fairness.md) fixed FIFO service, drain, and the recheck timer; it did not cover gate removal or duplicate binds.
+- Prior art: [subagent gate fairness](rcq_subagent-gate-fairness.md) fixed FIFO service, drain, and the recheck timer; it did not cover gate removal or duplicate binds.
 
 ## Approach
 

@@ -2082,3 +2082,17 @@ result is discarded, it renders the bare ID for that round, and the next round
 starts a fresh `get`.
 
 - concepts/request-concurrency-queue.md: the `sessionDetails` paragraph restated around the abandoned-lookup and fresh-retry behaviour; verified against the package's sessions describer and its comment on the lookup bound
+
+## [2026-12-07 21:05] update | The queue page states the fan-out ceiling in live permits
+
+The `subagents` sentence now says the plugin caps how many live child-session
+permits exist at once and that `hostAware` lowers that permit ceiling from the
+host's load average, so the ceiling's unit matches the package's corrected help
+text and JSDoc, which count permits rather than child sessions. The paragraph
+also records the gate's permit accounting and lifecycle: two permits bound to
+one child occupy two slots while the panel counts one child, dropping the
+`subagents` section cancels every queued launch, and the early-idle set is
+capped at 256 entries whose eviction leaves the session holding its permit
+until its next idle event.
+
+- concepts/request-concurrency-queue.md: the `subagents` sentence restated in live permits, and the gate's permit accounting, cancellation, and early-idle bound recorded beside it; verified against the package's subagent gate, its panel tests, and its README

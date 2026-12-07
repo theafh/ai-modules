@@ -83,7 +83,7 @@ export interface TokenBudgetConfig {
 }
 
 export interface SubagentConfig {
-  /** Hard ceiling on live child sessions. */
+  /** Hard ceiling on live child-session permits. */
   max: number
   /** Reduce the ceiling from host load; defaults to false. */
   hostAware?: boolean

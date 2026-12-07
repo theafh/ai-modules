@@ -90,8 +90,14 @@ instead of reading it to `done`; a body cancelled before any chunk is not a
 success. With `adaptive` enabled, the effective maximum halves on a capacity
 signal and recovers one step per four clean completions, up to the configured
 ceiling. With `subagents` configured, the
-plugin also wraps the built-in `subagent` tool and caps how many child sessions
-run at once, optionally lowering that ceiling from the host's load average.
+plugin also wraps the built-in `subagent` tool and caps how many live
+child-session permits exist at once, optionally lowering that permit ceiling
+from the host's load average. The gate counts permits rather than child
+sessions, so two permits bound to one child occupy two slots while the panel's
+child count stays at one, and a save or reload that drops the `subagents`
+section cancels every queued launch instead of leaving it waiting. Its
+early-idle bookkeeping is capped at 256 entries, and a session whose entry was
+evicted holds its permit until its next idle event.
 
 The queue's time-driven and load-time edges each read one setting one way. A
 circuit that opens in `wait` mode arms the cooldown timer through the same

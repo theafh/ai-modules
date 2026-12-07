@@ -239,13 +239,17 @@ export function subagentRow(status: SubagentStatus | undefined): SubagentRow | u
   if (!status) return undefined
   const ceiling = status.capacity < status.max ? `${status.capacity} of ${status.max}` : String(status.max)
   const calling = status.calling ?? 0
+  // The child count and the ceiling count different things: `max` and
+  // `capacity` bound live permits, while `live` counts the child sessions that
+  // hold them, so the two are never rendered as one ratio.
+  const children = status.live === 1 ? "1 child" : `${status.live} children`
   return {
     live: status.live,
     calling,
     queued: status.queued,
     max: status.max,
     capacity: status.capacity,
-    label: `${status.live}/${ceiling} live · ${calling} calling${
+    label: `${children} · ${ceiling} permit ceiling · ${calling} calling${
       status.queued > 0 ? ` · ${status.queued} waiting` : ""
     }`,
   }

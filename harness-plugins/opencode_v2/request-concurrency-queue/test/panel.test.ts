@@ -550,10 +550,10 @@ describe("the settings form's Subagents section", () => {
     const html = renderSection(false)
 
     expect(html).toContain(">Subagents<")
-    expect(html).toContain(">Live child sessions<")
+    expect(html).toContain(">Live child permits<")
     expect(html).toContain(">Host-aware ceiling<")
     expect(html).toContain('type="checkbox"')
-    expect(html.indexOf(">Live child sessions<")).toBeLessThan(html.indexOf(">Host-aware ceiling<"))
+    expect(html.indexOf(">Live child permits<")).toBeLessThan(html.indexOf(">Host-aware ceiling<"))
   })
 
   test("the checkbox's checked state follows the hostAware prop", () => {
@@ -858,6 +858,59 @@ describe("the README's options and surface claims", () => {
   test("the Configuration section documents the file-level maxConcurrency", () => {
     const text = flatten(readme())
     expect(text).toContain("`maxConcurrency` is the shared maximum for the list form of `providers`")
+  })
+})
+
+describe("the fan-out ceiling's shipped unit", () => {
+  const flatten = (text: string): string => text.replace(/\s+/g, " ")
+
+  test("the Config help, both README sentences, and the JSDoc state the ceiling in live permits", () => {
+    const gui = flatten(readFileSync(resolve(packageDir, "src/gui.tsx"), "utf8"))
+    expect(gui).toContain("A guard on how many live child-session permits exist at once")
+    expect(gui).not.toContain("A guard on how many child sessions exist at once")
+    // The host-aware help states the ceiling's unit too, so it must not read as
+    // a count of child sessions either.
+    expect(gui).not.toContain("runs fewer child sessions than the maximum")
+
+    const readme = flatten(readFileSync(resolve(packageDir, "README.md"), "utf8"))
+    expect(readme).toContain("guards how many live child-session permits exist at once")
+    expect(readme).toContain("`max` is a guard on live child-session permits")
+    expect(readme).not.toContain("guards how many child sessions exist at once")
+    expect(readme).not.toContain("`max` is a guard on live child sessions")
+
+    const subagents = flatten(readFileSync(resolve(packageDir, "src/subagents.ts"), "utf8"))
+    expect(subagents).toContain("Hard ceiling: the most live child-session permits allowed at once.")
+    expect(subagents).toContain("The capacity the host allows for live permits.")
+    expect(subagents).toContain("Permits held by live child sessions, including launches not yet bound.")
+
+    const index = flatten(readFileSync(resolve(packageDir, "src/index.ts"), "utf8"))
+    expect(index).toContain("Hard ceiling on live child-session permits.")
+    expect(index).not.toContain("Hard ceiling on live child sessions.")
+  })
+
+  test("the wiki page states the permit ceiling and the log names it on the page's date", () => {
+    const wikiPath = resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md")
+    const wiki = flatten(readFileSync(wikiPath, "utf8"))
+    expect(wiki).toContain("caps how many live child-session permits exist at once")
+    expect(wiki).toContain("lowering that permit ceiling from the host's load average")
+    expect(wiki).not.toContain("caps how many child sessions run at once")
+
+    // The page's update date is the implementation date, and the log carries an
+    // entry for this change under that same date.
+    const updated = readFileSync(wikiPath, "utf8").match(/^updated: (\d{4}-\d{2}-\d{2})$/m)?.[1]
+    expect(updated && updated >= "2026-12-07").toBe(true)
+
+    const log = readFileSync(resolve(packageDir, "../../../wiki/log.md"), "utf8")
+    const entry = log
+      .split(/^## /m)
+      .slice(1)
+      .find(
+        (section) =>
+          section.startsWith(`[${updated} `) &&
+          section.includes("request-concurrency-queue.md") &&
+          section.includes("live permits"),
+      )
+    expect(entry).toBeDefined()
   })
 })
 
