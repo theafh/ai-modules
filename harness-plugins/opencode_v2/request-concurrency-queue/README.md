@@ -314,7 +314,7 @@ which win over defaults:
 | `maxConcurrency` | positive integer | `1` | Shared maximum for the provider-list form. |
 | `tokens` | map of provider ID to `{ capacity, refillPerMinute, safetyFactor? }` | none | Per-provider new-context token budget; a provider without an entry has no budget gate. |
 | `scheduler` | object: `contextCapacity`, `contextCeiling`, `reserveShare`, `smallShare`, `agingMs`, `queueDeadlineMs`, `auxiliaryLeaseMs`, `breaker` | none | Admission tuning for the context cap, the budget reserve, the queue deadline, and the circuit breaker; each field keeps its own default. |
-| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child sessions, with `hostAware` defaulting to `false`; `max: 0` disables the gate. |
+| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child-session permits, with `hostAware` defaulting to `false`; `max: 0` disables the gate. |
 | `adaptive` | boolean | `false` | Whether a capacity signal narrows a provider's effective maximum and clean completions restore it. |
 | `reloadGraceMs` | non-negative integer (milliseconds) | `5000` | How long a disposing store stays adoptable by a reload so its waiters are served. |
 | `log` | boolean | `false` | Debug logging of initialization, acquire, and release events with per-provider queue depth. It does not expose structured state. |
