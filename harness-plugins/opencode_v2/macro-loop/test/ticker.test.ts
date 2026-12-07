@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { statSync, utimesSync } from "node:fs"
-import { join } from "node:path"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, realpathSync, statSync, utimesSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import plugin, { activeRuns, findReturnTarget, tickableRuns } from "../src/index.js"
+import { laneWorktreePath } from "../src/lanes.js"
 import { startRun } from "../src/run.js"
 import { createService } from "../src/service.js"
 import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
@@ -389,5 +391,29 @@ describe("return target resolution", () => {
     expect(target?.step).toBe("s1")
     expect(target?.returnPath).toBe(record.returnPath)
     expect(findReturnTarget(repo, service, "unknown-session")).toBeNull()
+  })
+
+  test("findReturnTarget resolves a step dispatched into a lane worktree", async () => {
+    const { repo, runDir, deps, child } = await boot()
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+    const state = readState(runDir) as RunState
+    const sessionID = state.steps.s1.sessionID as string
+    expect(state.steps.s1.status).toBe("dispatched")
+
+    // A lane child is spawned with its lane worktree as the directory
+    // (`repoOf`), so the plugin instance serving it sees `<lane>/.macro-loop`.
+    // The run root lives in the main checkout, reachable from the worktree's
+    // shared git common directory and the `.macro-loop` ancestor of the lane.
+    const lane = laneWorktreePath(runDir, "s1/t1")
+    mkdirSync(dirname(lane), { recursive: true })
+    execFileSync("git", ["worktree", "add", "-q", "-b", "macro-lane/test/s1-t1", lane], { cwd: repo })
+
+    const service = makeService(deps, lane)
+    const target = findReturnTarget(lane, service, sessionID)
+
+    expect(target).not.toBeNull()
+    expect(realpathSync(target?.runDir as string)).toBe(realpathSync(runDir))
+    expect(target?.step).toBe("s1")
   })
 })
