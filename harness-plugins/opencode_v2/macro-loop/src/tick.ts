@@ -15,6 +15,7 @@
 import { existsSync, readdirSync, renameSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
 import { readJson, readText, writeJsonAtomic } from "./atomic.js"
+import { clearBackgroundMarker } from "./background.js"
 import {
   countDispatch,
   countFailure,
@@ -579,6 +580,7 @@ async function acceptReturn(
   record.status = "returned"
   record.returnStatus = returned.status
   record.summary = returned.summary
+  delete record.lostReturn
   // The session's measured usage wins; the mailbox's self-report is the
   // fallback when the session's usage is unreadable.
   const measured = await measuredUsage(deps, record.sessionID)
@@ -714,6 +716,9 @@ async function reconcile(
           record.returnStatus = "failed"
           record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
           record.owedAction = "failure"
+          // A return that lands after this failure is the failed attempt's own
+          // work; the retry dispatch adopts it rather than re-dispatching.
+          record.lostReturn = true
           appendLog(
             runDir,
             {
@@ -1065,6 +1070,19 @@ async function dispatch(
 ): Promise<"dispatched" | "wait" | "failed"> {
   let sessionID: string
   const repo = repoOf(state, runDir, instance)
+  // A fresh attempt starts with no cross-location background marker, and a
+  // return that landed after this step was failed as a lost return settles it
+  // instead of being renamed aside by the dispatch below. A return already
+  // consumed by a policy retry is not re-adopted, because only a lost-return
+  // failure sets the flag.
+  if (record.sessionID !== undefined) clearBackgroundMarker(runDir, record.sessionID)
+  const lateReturn = record.lostReturn === true ? readReturn(runDir, record) : null
+  if (lateReturn) {
+    record.settledActionApplied = false
+    delete record.background
+    await acceptReturn(state, runDir, record, instance, lateReturn, now, deps)
+    return "wait"
+  }
   try {
     if (deps.agentExists && !(await deps.agentExists(state.run.childAgent))) {
       throw new Error(`agent: Missing key '${state.run.childAgent}'`)
@@ -1080,6 +1098,7 @@ async function dispatch(
 
   record.attempts += 1
   state.consumed = countDispatch(state.consumed)
+  clearBackgroundMarker(runDir, sessionID)
   moveMailboxAside(state, runDir, instance.id, record.attempts)
   const text = renderPrompt({
     instance,
@@ -1128,6 +1147,7 @@ async function dispatch(
   record.settleAs = undefined
   record.owedAction = undefined
   delete record.background
+  delete record.lostReturn
   appendLog(
     runDir,
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },

@@ -11,6 +11,14 @@ import { execFileSync } from "node:child_process"
 import { readdirSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { Plugin } from "@opencode/plugin"
+import {
+  backgroundDecision,
+  clearBackgroundMarker,
+  findRunDirForSession,
+  readBackgroundMarker,
+  writeBackgroundMarker,
+  type BackgroundDecision,
+} from "./background.js"
 import { executeCommand } from "./command.js"
 import { questionPendingFrom, usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
@@ -130,6 +138,29 @@ export function runRootsFor(repo: string): string[] {
 }
 
 /**
+ * The background decision for one child session, resolved across the run roots
+ * behind `repo`. This is the read the ticking instance's `state` seam uses: the
+ * hook set lives in this instance, while the marker carries a lane child's
+ * background work from the instance that saw its idle event. Exported so a test
+ * can pin the cross-location read without a live host.
+ */
+export function backgroundForSession(
+  repo: string,
+  sessionID: string,
+  input: {
+    readonly hookBackground: boolean
+    readonly hookObserved: boolean
+    readonly live: boolean | null
+  },
+): BackgroundDecision {
+  const runDir = findRunDirForSession(runRootsFor(repo), sessionID)
+  return backgroundDecision({
+    ...input,
+    marker: readBackgroundMarker(runDir, sessionID),
+  })
+}
+
+/**
  * The dispatched step the calling child session belongs to, or null. The child
  * never names its own step or path: the tool resolves both from the session the
  * harness reports, so a mistyped filename cannot stall a run.
@@ -169,8 +200,18 @@ export default Plugin.define({
     const idleHook = await ctx.session.hook("experimental.idle", (event) => {
       const sessionID = String(event.sessionID)
       backgroundObserved.add(sessionID)
-      if (event.background.length > 0) background.add(sessionID)
-      else background.delete(sessionID)
+      // The hook runs in the plugin instance for the child's own location, which
+      // is not the instance ticking the run when a lane child works in another
+      // worktree. A marker under the run directory carries that observation
+      // across the boundary; the ticking instance reads it in `state` below.
+      const runDir = findRunDirForSession(runRootsFor(repo), sessionID)
+      if (event.background.length > 0) {
+        background.add(sessionID)
+        if (runDir !== null) writeBackgroundMarker(runDir, sessionID)
+      } else {
+        background.delete(sessionID)
+        if (runDir !== null) clearBackgroundMarker(runDir, sessionID)
+      }
     })
     const deps: RuntimeDeps = {
       clock: { now: () => Date.now() },
@@ -205,7 +246,8 @@ export default Plugin.define({
             const session = await ctx.session.get({ sessionID })
             // The idle hook can miss a child created in another worktree, so
             // the session tree is the fallback: a running subagent keeps the
-            // step waiting instead of failing it as a lost return.
+            // step waiting instead of failing it as a lost return. A shell is
+            // not a session, so the cross-location marker is the third source.
             const live = await hasLiveDescendant(
               {
                 list: async ({ parentID }) => {
@@ -223,12 +265,17 @@ export default Plugin.define({
               },
               sessionID,
             )
+            const decision = backgroundForSession(repo, sessionID, {
+              hookBackground: background.has(sessionID),
+              hookObserved: backgroundObserved.has(sessionID),
+              live,
+            })
             return {
               outcome: session.outcome ?? null,
               idleAt: session.time.idle ?? null,
               busyAt: session.time.busy ?? null,
-              background: background.has(sessionID) || live === true,
-              backgroundObserved: backgroundObserved.has(sessionID) || live !== null,
+              background: decision.background,
+              backgroundObserved: decision.backgroundObserved,
             }
           } catch {
             return null

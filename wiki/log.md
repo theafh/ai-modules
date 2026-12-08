@@ -2055,3 +2055,19 @@ rule.
 
 - concepts/macro-loop-run-ownership.md: new concept page
 - index.md: link the new page beside the other macro-loop concepts
+
+## [2026-12-07 22:34] update | Background work crosses the plugin-location boundary
+
+The liveness account now names the location boundary: the idle hook runs in the
+plugin instance for the child's own worktree, so a lane child's background work
+is invisible to the instance ticking the run. A marker under the run directory
+keyed by the child session carries the observation across that boundary, the
+reader ignores a marker from another process by pid and start time, a dispatch
+clears it, and the session tree remains the fallback for subagents. The
+persisted background flag survives between ticks but not a server restart for a
+shell: the new process ignores the old marker and its first definite observation
+clears the flag, while a still-running subagent is held by the session tree. A
+new passage records the retry dispatch adopting a valid late return for a
+lost-return failure instead of re-dispatching.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the liveness paragraph and a late-return passage rewritten; derived-from names `background.ts` and the new record flags
