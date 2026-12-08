@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, realpathSync, statSync, utimesSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
-import { backgroundMarkerPath } from "../src/background.js"
+import { backgroundMarkerPath, writeBackgroundMarker } from "../src/background.js"
 import { writeControl } from "../src/control.js"
 import plugin, { activeRuns, backgroundForSession, findReturnTarget, tickableRuns } from "../src/index.js"
 import { laneWorktreePath } from "../src/lanes.js"
@@ -517,7 +517,7 @@ describe("return target resolution", () => {
 
       // The ticking instance's own decision reads that marker with an empty
       // hook set and no live descendant.
-      const decision = backgroundForSession(repo, sessionID, {
+      const decision = backgroundForSession(runDir, sessionID, {
         hookBackground: false,
         hookObserved: false,
         live: false,
@@ -528,5 +528,23 @@ describe("return target resolution", () => {
       setSpy.mockRestore()
       clearSpy.mockRestore()
     }
+  })
+
+  test("the marker is resolved from the run being ticked, not the instance's own repo", async () => {
+    const { runDir, deps, child } = await boot()
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    writeBackgroundMarker(runDir, sessionID)
+
+    // The instance that ticks a run may sit in a repo that holds no such run.
+    // The seam hands the run directory, so the marker is read from the run being
+    // ticked and the decision is definite rather than unknown.
+    const decision = backgroundForSession(runDir, sessionID, {
+      hookBackground: false,
+      hookObserved: false,
+      live: false,
+    })
+    expect(decision).toEqual({ background: true, backgroundObserved: true })
   })
 })

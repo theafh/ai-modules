@@ -138,14 +138,16 @@ export function runRootsFor(repo: string): string[] {
 }
 
 /**
- * The background decision for one child session, resolved across the run roots
- * behind `repo`. This is the read the ticking instance's `state` seam uses: the
- * hook set lives in this instance, while the marker carries a lane child's
- * background work from the instance that saw its idle event. Exported so a test
- * can pin the cross-location read without a live host.
+ * The background decision for one child session, resolved from the run being
+ * ticked. This is the read the ticking instance's `state` seam uses: the hook
+ * set lives in this instance, while the marker carries a lane child's background
+ * work from the instance that saw its idle event. Resolving from the run
+ * directory, not the instance's own repo, keeps the marker readable when the
+ * ticking instance serves a run created in another repo. Exported so a test can
+ * pin the cross-location read without a live host.
  */
 export function backgroundForSession(
-  repo: string,
+  runDir: string,
   sessionID: string,
   input: {
     readonly hookBackground: boolean
@@ -153,10 +155,10 @@ export function backgroundForSession(
     readonly live: boolean | null
   },
 ): BackgroundDecision {
-  const runDir = findRunDirForSession(runRootsFor(repo), sessionID)
+  const resolved = findRunDirForSession([dirname(runDir)], sessionID)
   return backgroundDecision({
     ...input,
-    marker: readBackgroundMarker(runDir, sessionID),
+    marker: readBackgroundMarker(resolved, sessionID),
   })
 }
 
@@ -241,13 +243,14 @@ export default Plugin.define({
         // not work still in progress. The session reports its own outcome and
         // busy/idle times; the hook reports the background work those times
         // cannot see.
-        state: async ({ sessionID }) => {
+        state: async ({ sessionID, runDir }) => {
           try {
             const session = await ctx.session.get({ sessionID })
             // The idle hook can miss a child created in another worktree, so
             // the session tree is the fallback: a running subagent keeps the
             // step waiting instead of failing it as a lost return. A shell is
-            // not a session, so the cross-location marker is the third source.
+            // not a session, so the cross-location marker is the third source,
+            // read from the run being ticked rather than this instance's repo.
             const live = await hasLiveDescendant(
               {
                 list: async ({ parentID }) => {
@@ -265,7 +268,7 @@ export default Plugin.define({
               },
               sessionID,
             )
-            const decision = backgroundForSession(repo, sessionID, {
+            const decision = backgroundForSession(runDir, sessionID, {
               hookBackground: background.has(sessionID),
               hookObserved: backgroundObserved.has(sessionID),
               live,

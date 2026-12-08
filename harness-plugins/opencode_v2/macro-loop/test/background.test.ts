@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -69,6 +69,23 @@ describe("background marker", () => {
       marker,
     })
     expect(decision.background).toBe(false)
+  })
+
+  test("an unreadable marker leaves the observation unknown, not clear", () => {
+    const runDir = tempRun()
+    // A directory where the marker file belongs makes the read fail with a
+    // failure that is not ENOENT, so the marker is unreadable rather than absent.
+    mkdirSync(backgroundMarkerPath(runDir, "child-1"), { recursive: true })
+
+    const marker = readBackgroundMarker(runDir, "child-1")
+    expect(marker).toBe("unknown")
+    const decision = backgroundDecision({
+      hookBackground: false,
+      hookObserved: false,
+      live: null,
+      marker,
+    })
+    expect(decision).toEqual({ background: false, backgroundObserved: false })
   })
 
   test("an unresolved run directory leaves the observation unknown", () => {
