@@ -2,7 +2,7 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-08T23:03:43Z
+updated: 2026-12-08T23:20:20Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -38,8 +38,9 @@ plugin-test` is renamed `test-packages` and kept as an alias.
   in [`harness-plugins/opencode_v2/package.json`](../harness-plugins/opencode_v2/package.json)
   chains all four packages, so `plugin-test` cannot scope to one package.
 - `make test` is deliberately Bun-free today (`TESTING.md` `### Harness plugin
-  packages`). Once it composes the package gate, that promise holds for changes
-  that do not touch `harness-plugins/**`, and the docs must say so.
+  packages`). Once it composes the package gate, that promise holds for a change
+  whose selection names no package and does not force the full gate, and the
+  docs must say so.
 - Many harnesses source the shared helpers under `tests/lib/` (for example
   `tests/agent_spinner/script_tests/run.sh` and
   `tests/git_review/script_tests/run.sh`), so a `tests/lib/**` change must select
@@ -77,6 +78,10 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    - `plugins/<plugin>/skills/<skill>/**` → `tests/<skill>` when that harness
      exists, otherwise full.
    - `plugins/<plugin>/**` outside a skill directory → full.
+   - `styles/**` → full. A style's proof is its behavioral eval, which the
+     deterministic gate never runs, so no harness selection proves it. Keep it
+     on the fail-safe path instead of letting the docs catch-all silently drop
+     it.
    - Markdown and other docs → lint only.
    - Anything else → full.
    - Lint always runs. A selection with no harness and no package is full unless
@@ -86,7 +91,9 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    `--changed [BASE]`, `--all`, and `--list-selected`. Resolve the base as the
    merge-base of `HEAD` with `origin/main` (or the upstream when set), add the
    working-tree and untracked files, and fall back to `--all` when the base is
-   missing, when `HEAD` is the default branch, or when the selection is empty.
+   missing, when `HEAD` is the default branch, or when the changed-path set is
+   empty (a docs-only change is not an empty changed-path set; step 2's docs
+   carve-out governs it).
    Print the base commit, the changed paths, the selection, and which of those
    conditions forced the full gate. Keep `--list` and `--surface` unchanged.
 
@@ -109,7 +116,14 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    `test` reads the names after that prefix and invokes the package gate once
    per name, nothing when the list is empty. When a fail-safe rule forces the
    full gate, that line names every package, so `test` covers what `test-full`
-   does.
+   does. In the same Makefile edit, update the file's own surfaces: the target
+   header comment block (the `make test` line, the `make plugin-test` line, and
+   the `Tooling required for plugin-test: bun.` line), the `##` help strings on
+   the `test` and `plugin-test` recipe lines, and the `##` help strings on the
+   new `test-full`, `test-packages`, and `test-list` targets, and extend
+   `.PHONY` (today `test plugin-test`) to name every target (`test test-full
+   test-packages test-list plugin-test`), so no new target is left unlisted and
+   shadowable by a same-named file.
 
 5. **Test the selector.** Extend `tests/lib/test_run_all_gate.py` with exact-set
    unit cases for every rule in step 2, including the fail-safe rules
@@ -117,15 +131,21 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    with integration cases in a scratch git repository that prove the base
    resolution, the default-branch fallback, the untracked-file inclusion, and
    the `--list-selected` output. Assert the returned set exactly, so an
-   under-selection fails.
+   under-selection fails. Stage the selector helper in the synthetic scratch
+   trees: `synthetic_listing` and `fail_closed_tree` copy the gate with
+   `shutil.copy(SCRATCH_GATE, tests / "run_all.sh")` and create an empty
+   `tests/lib`, so also copy the helper file the gate loads into that scratch
+   `tests/lib/`, the same way the gate is copied, so the synthetic and
+   fail-closed cases keep loading it.
 
 6. **Rewrite the docs.** In `TESTING.md`, rewrite `### Harness plugin packages`,
    the gate-selection paragraph in `## Coverage Expectations`, and
    `## Running Tests` so they state: `make test` is changed-only and includes
    the matching package and lint, `make test-full` is the pre-merge and
    cross-cutting gate, `make test-packages` is the package gate, `plugin-test`
-   is a deprecated alias, and the Bun-free promise holds for changes that do not
-   touch `harness-plugins/**`. Update the "when the user says tests" bullet and
+   is a deprecated alias, and the Bun-free promise holds for a change whose
+   selection names no package and does not force the full gate. Update the "when
+   the user says tests" bullet and
    the Bun bullet in the repo rules to the new meanings, and rewrite the
    `**Default / "run the tests"` bullet in place in `tests/AGENTS.md` and
    `tests/CLAUDE.md` — the twin operating guides under `tests/`, which both still
@@ -133,7 +153,11 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    changed-only `make test`, `make test-full`, and `make test-packages`, with the
    bullet text identical in both files. Rewrite the wiki page's
    `## The plugin-package surface` section, bump its `updated:`, and append one
-   `update` entry to `wiki/log.md`.
+   `update` entry to `wiki/log.md`. Also rewrite the `make test` lines in the
+   repo-root `README.md` (the `### Tests` paragraph and the Makefile-target
+   comment block's `make test` line) and the `run_all.sh` layout comment in
+   `tests/README.md`, which still call `make test` the aggregate gate, so they
+   state the changed-only meaning and name `test-full` and `test-packages`.
 
 7. **Do not parallelise the full gate here.** Record in `TESTING.md` that the
    full gate is unchanged and that parallelism is a separate improvement.
@@ -163,6 +187,10 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 3. With a file changed under `tests/lib/`, with an unknown path, with an empty
    changed set, with an unresolvable base, and with `HEAD` on `main`, `make test`
    selects the full gate and `make test-list` names the forcing condition.
+   The `tests/lib/`, unknown-path, and empty-changed-set cases are the unit
+   cases step 5 adds; the unresolvable-base and `HEAD`-on-`main` cases run in
+   the scratch git repository that step 5's integration cases stage, so no
+   commit, branch, or ref is created in this checkout.
 4. With only markdown changed, `make test` runs `make lint` and no harness or
    package surface.
 5. `make test-full` runs every harness surface and every package, and `make
@@ -172,9 +200,12 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 7. `tests/lib/test_run_all_gate.py` carries the selector cases with exact-set
    assertions, including the fail-safe rules, and fails when the map
    under-selects; the whole `tests/lib` surface stays green.
-8. `TESTING.md`, the repo rules, `tests/AGENTS.md`, `tests/CLAUDE.md`, and
+8. `TESTING.md`, the repo rules, `README.md`, `tests/README.md`,
+   `tests/AGENTS.md`, `tests/CLAUDE.md`, and
    `wiki/concepts/verification-surfaces.md` state the changed-only and full
    gates, the package gate, the alias, and the narrowed Bun-free promise; the
+   `make test` / `aggregate deterministic gate` wording in `README.md` and
+   `tests/README.md` is gone; the
    `Default / "run the tests"` bullet in `tests/AGENTS.md` and
    `tests/CLAUDE.md` names `make test`, `make test-full`, and `make
    test-packages`, its stale `over every harness` wording is gone from both, and
@@ -204,7 +235,6 @@ plugin-test` is renamed `test-packages` and kept as an alias.
     finish within the budget
     item 1 states for the plugin change and within the `## Goal`'s under-a-minute
     budget for the skill change. When a run exceeds its budget, the record keeps
-    that duration, its selection, and the slowest surface, the run is repeated
-    once, and a confirmed overrun is reported to the user as a miss against the
-    `## Goal` budget, so the recorded numbers stand in place of the hoped-for
-    ones.
+    that duration and its selection, the run is repeated once, and a confirmed
+    overrun is reported to the user as a miss against the `## Goal` budget, so
+    the recorded numbers stand in place of the hoped-for ones.
