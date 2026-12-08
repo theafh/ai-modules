@@ -31,9 +31,10 @@
 # the task stem or description. The `select` step gates each item to the live,
 # decision-free statuses, so an implemented or audited task is left alone.
 #
-# The `bound=` values are wall-clock kill limits: implement ~3h at p97, audit
-# and auto_check under 2h, and review up to 4h because one measured review spent
-# 83+ minutes across several `make test` cycles.
+# The `bound=` values are wall-clock kill limits: implement 5h (a measured
+# implement overran a 3h bound and was killed, so the git eval-fixture task gets
+# 5h), audit and auto_check under 2h, and review up to 4h because one measured
+# review spent 83+ minutes across several `make test` cycles.
 macro git-rcq-dual-lane
 budget iterations=500 wallclock=14d consecutive_errors=3
 
@@ -47,7 +48,7 @@ foreach files(glob=.opencode/lanes/git.lane) as git_lane parallel 2
     until status_is(ready)
     step commit bound=20m on_error stop
     repeat max_rounds=3 on_unmet stop
-      step implement "Fix the gaps a prior audit found. When the task's status is implemented, read its ## Acceptance section, treat every unmet acceptance item as a named audit gap, implement the minimum fix for each, and stamp the task implemented again. When the status is ready, implement the task normally." bound=3h on_error retry(1)
+      step implement "Fix the gaps a prior audit found. When the task's status is implemented, read its ## Acceptance section, treat every unmet acceptance item as a named audit gap, implement the minimum fix for each, and stamp the task implemented again. When the status is ready, implement the task normally." bound=5h on_error retry(1)
       step audit bound=90m on_error retry(1)
     until audit_stamped
     step finish bound=30m on_error stop
@@ -68,7 +69,7 @@ foreach files(glob=.opencode/lanes/rcq.lane) as rcq_lane parallel 2
     until status_is(ready)
     step commit bound=20m on_error stop
     repeat max_rounds=3 on_unmet stop
-      step implement "Fix the gaps a prior audit found. When the task's status is implemented, read its ## Acceptance section, treat every unmet acceptance item as a named audit gap, implement the minimum fix for each, and stamp the task implemented again. When the status is ready, implement the task normally." bound=3h on_error retry(1)
+      step implement "Fix the gaps a prior audit found. When the task's status is implemented, read its ## Acceptance section, treat every unmet acceptance item as a named audit gap, implement the minimum fix for each, and stamp the task implemented again. When the status is ready, implement the task normally." bound=5h on_error retry(1)
       step audit bound=90m on_error retry(1)
     until audit_stamped
     step finish bound=30m on_error stop
