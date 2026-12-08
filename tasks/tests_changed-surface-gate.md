@@ -2,7 +2,7 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-08T22:30:02Z
+updated: 2026-12-08T23:03:43Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -111,14 +111,7 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    full gate, that line names every package, so `test` covers what `test-full`
    does.
 
-5. **Install the hook only on request.** Add `make hooks-install` that writes a
-   `pre-push` hook into the hooks directory `git rev-parse --git-common-dir`
-   reports (`<common-dir>/hooks`) — the shared repository's hooks, which in a
-   linked worktree sit outside the worktree's own tree — to run `make test`. It
-   refuses to overwrite an existing hook unless `FORCE=1`, and it never installs
-   implicitly.
-
-6. **Test the selector.** Extend `tests/lib/test_run_all_gate.py` with exact-set
+5. **Test the selector.** Extend `tests/lib/test_run_all_gate.py` with exact-set
    unit cases for every rule in step 2, including the fail-safe rules
    (`tests/lib/**` → full, unknown path → full, empty selection → full), and
    with integration cases in a scratch git repository that prove the base
@@ -126,7 +119,7 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    the `--list-selected` output. Assert the returned set exactly, so an
    under-selection fails.
 
-7. **Rewrite the docs.** In `TESTING.md`, rewrite `### Harness plugin packages`,
+6. **Rewrite the docs.** In `TESTING.md`, rewrite `### Harness plugin packages`,
    the gate-selection paragraph in `## Coverage Expectations`, and
    `## Running Tests` so they state: `make test` is changed-only and includes
    the matching package and lint, `make test-full` is the pre-merge and
@@ -142,8 +135,20 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    `## The plugin-package surface` section, bump its `updated:`, and append one
    `update` entry to `wiki/log.md`.
 
-8. **Do not parallelise the full gate here.** Record in `TESTING.md` that the
+7. **Do not parallelise the full gate here.** Record in `TESTING.md` that the
    full gate is unchanged and that parallelism is a separate improvement.
+
+8. **Build the measurement tree in a throwaway clone.** Produce the
+   implementation commit the timing record needs without writing to this
+   repository: `git clone` this checkout into a temporary directory outside the
+   repo, copy the working-tree implementation over the clone's files (`Makefile`,
+   `tests/run_all.sh`, `tests/lib/**`, and the docs edits), commit it there,
+   create the local branch `measure-base` at that commit, branch `measure-run`
+   from it, and set `measure-base` as `measure-run`'s upstream. Every timed run
+   happens in that clone, so no commit, branch, or ref lands in this repository
+   and `git_commit` stays user-gated.
+
+**Out of scope:** The `make hooks-install` pre-push hook is dropped by the operator and is not delivered by this task; no sibling task carries it.
 
 ## Acceptance
 
@@ -167,12 +172,7 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 7. `tests/lib/test_run_all_gate.py` carries the selector cases with exact-set
    assertions, including the fail-safe rules, and fails when the map
    under-selects; the whole `tests/lib` surface stays green.
-8. `make hooks-install` writes an opt-in `pre-push` hook under the hooks
-   directory reported by `git rev-parse --git-common-dir` that runs `make test`,
-   refuses to overwrite an existing hook without `FORCE=1`, and installs no hook
-   implicitly; run from this linked worktree, the hook lands in the shared
-   repository's hooks rather than at a `<worktree>/.git/hooks` path.
-9. `TESTING.md`, the repo rules, `tests/AGENTS.md`, `tests/CLAUDE.md`, and
+8. `TESTING.md`, the repo rules, `tests/AGENTS.md`, `tests/CLAUDE.md`, and
    `wiki/concepts/verification-surfaces.md` state the changed-only and full
    gates, the package gate, the alias, and the narrowed Bun-free promise; the
    `Default / "run the tests"` bullet in `tests/AGENTS.md` and
@@ -180,16 +180,28 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    test-packages`, its stale `over every harness` wording is gone from both, and
    the bullet text is identical in the two files; the wiki `updated:` and
    `wiki/log.md` entry are present, and `make lint` is clean.
-10. With `harness-plugins/opencode_v2/node_modules` removed, `make test-packages
+9. With `harness-plugins/opencode_v2/node_modules` removed, `make test-packages
     PKG=macro-loop` reinstalls from the committed lockfile and then completes
     `bun test` and `tsc --noEmit` for `macro-loop` alone; the same run on that
     tree without the install step fails to resolve `typescript`.
-11. `wiki/concepts/verification-surfaces.md` records the timing measurement for
-    both focused changes: three timed `make test` runs on the plugin change from
-    item 1 and three on the skill change from item 2, each on a tree holding only
-    that one changed file with dependencies already installed, and each recorded
-    with its date, command, wall-clock duration, and selected surfaces beside the
-    full-gate baseline in `## Context`. All three runs finish within the budget
+10. `wiki/concepts/verification-surfaces.md` records the timing measurement for
+    both focused changes. Each timed run uses the throwaway clone that
+    `## Approach`'s **Build the measurement tree in a throwaway clone** step
+    builds: its commit already contains the whole implementation (`Makefile`,
+    `tests/run_all.sh`, and `tests/lib/**` included), `measure-base` names that
+    commit, the checked-out `measure-run` branch (not the default branch) has
+    `measure-base` as its upstream, dependencies are installed, and exactly one
+    file is changed in the working tree: the
+    file named in item 1 for the three plugin runs and the file named in item 2
+    for the three skill runs. The selector's base is the merge-base of `HEAD`
+    with the upstream, which is `measure-base`, so the changed set is that one
+    file; run `make test-list` first and confirm it reports that base commit,
+    that single changed path, the focused selection, and no forcing reason. Run
+    `make test` three times on the plugin tree and three times on the skill
+    tree, recording for each run its date, the `make test-list` base commit, the
+    exact command `make test`, its wall-clock duration, and its selected
+    surfaces beside the full-gate baseline in `## Context`. All three runs
+    finish within the budget
     item 1 states for the plugin change and within the `## Goal`'s under-a-minute
     budget for the skill change. When a run exceeds its budget, the record keeps
     that duration, its selection, and the slowest surface, the run is repeated
