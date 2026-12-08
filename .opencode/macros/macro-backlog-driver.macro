@@ -1,0 +1,86 @@
+# Sequential backlog driver for the macro-loop plugin's task family.
+#
+# Walks every live task whose `scope` is the macro-loop package
+# (harness-plugins/opencode_v2/macro-loop) and drives each one, one child
+# session at a time, through the landing pipeline the operator asked for:
+#
+#   task_select -> task_auto_check -> implement -> git_commit -> task_audit,
+#   repeating implement/commit/audit until the audit stamps the task audited,
+#   then task_finish -> git_commit -> git_auto_review (repeating review/commit
+#   until the review is clean) -> final git_commit -> push.
+#
+# Every step runs in its own fresh child session (one agent session per step),
+# so task_select, task_auto_check, task_implement, task_audit, git_commit, and
+# git_auto_review are each a sub-agent run.
+#
+# SEQUENTIAL. This macro carries no `parallel` clause, so the runtime runs one
+# child at a time; the `do` loop holds each iteration until the prior one is
+# terminal.
+#
+# SELECTION. `tasks(scope=harness-plugins/opencode_v2/macro-loop)` hard-filters
+# the work set to the macro-loop package's live tasks by frontmatter scope, so
+# no task from another family can enter the loop. The `select` step runs
+# task_select on the yielded item and lets it proceed whatever its status,
+# including `implemented`; it fails with `needs_operator_decision` when the item
+# carries an unresolved operator decision, which stops the run for the operator
+# instead of silently skipping the item. The `do` loop re-resolves the scope
+# selector each iteration, so a task `task_finish` archives leaves the work set
+# and the loop ends when no live macro-loop task remains.
+#
+# STATUS HANDLING. A task at `open`/`checked` is driven to `ready` by
+# task_auto_check, then implemented. A task already at `implemented` is past
+# readiness, so the readiness step confirms it without editing, and its implement
+# round re-reads ## Acceptance, treating every unmet item as a named audit gap,
+# so the implement/audit repeat still converges. Both step briefs carry that
+# status rule.
+#
+# ERROR POSTURE. Every step is `on_error stop` and the budget sets
+# `consecutive_errors=1`, so the run halts on the first failure instead of
+# guessing a way around it: an unresolved operator decision, a task_implement
+# dependency hold, an audit that never stamps within its round cap, or a review
+# that never reports clean all stop the run for the operator. Resume a stopped
+# run with `macro resume <run>`.
+#
+# BOUNDS. `bound=` is a wall-clock kill limit, not an estimate. The operator
+# asked for 5h of headroom on the readiness, audit, and review steps; implement
+# gets the same 5h because a measured implement overran a 3h bound. Commit,
+# finish, and push get 1h; select gets 4h to cover a full task_select read. On
+# the default branch git_auto_review reviews the local commits ahead of the
+# upstream, so the just-committed task change is its subject.
+macro macro-backlog-driver
+budget iterations=500 wallclock=30d consecutive_errors=1
+
+do tasks(scope=harness-plugins/opencode_v2/macro-loop) as task
+  # task_select gates the yielded item: accept any status, fail on an
+  # unresolved operator decision so the run stops instead of skipping it.
+  step select "Accept this macro-loop task and let it proceed through the pipeline whatever its frontmatter status, including implemented. Fail with summary needs_operator_decision only when the task carries an unresolved operator decision." bound=4h on_error stop
+
+  # task_auto_check drives an open/checked task to ready. An implemented or
+  # audited task is past readiness, so it is confirmed and left unchanged.
+  step custom task_auto_check "Drive this task to ready. When its frontmatter status is already implemented or audited, do not run the readiness loop: make no edit and return status ok with summary already_past_readiness." bound=5h on_error stop
+
+  # One round = implement, land it, then audit it. A round whose audit reports
+  # gaps repeats: the next implement re-reads ## Acceptance and fixes every
+  # unmet item as a named audit gap.
+  repeat max_rounds=4 on_unmet stop
+    step implement "Implement this task. When its status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error stop
+    step commit bound=1h on_error stop
+    step audit bound=5h on_error stop
+  until audit_stamped
+
+  # task_finish moves the task file into tasks/archive/.
+  step finish bound=1h on_error stop
+  # Land the implemented, audited, finished task before the review reads the tree.
+  step commit bound=1h on_error stop
+
+  # git_auto_review fixes bugs and issues and git_commit lands each round.
+  # Task-file changes stay out of scope for the review.
+  repeat max_rounds=6 on_unmet stop
+    step review "ignore changes to task files" bound=5h on_error stop
+    step commit bound=1h on_error stop
+  until review_clean
+
+  # Final commit for anything the last review round left, then push.
+  step commit bound=1h on_error stop
+  step push bound=1h on_error stop
+until no_work_left
