@@ -2,9 +2,11 @@
 description: "Keep a macro step waiting while its child runs background work in another location, and adopt its late return before the retry discards it."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-07T17:52:56Z
-updated: 2026-12-07T21:47:20Z
-status: ready
+updated: 2026-12-08T15:09:30Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Carry a macro child's background work across locations and adopt its late return
@@ -20,7 +22,7 @@ A dispatched macro child that still has background work running in another plugi
 - The fallback in `src/liveness.ts` is `hasLiveDescendant`, which walks child sessions. A background shell is not a session, so it finds nothing.
 - `src/tick.ts` fails a dispatched record once the child is idle, no background flag is held, and `RETURN_GRACE_MS` has passed since both dispatch and idle, logging `return_missing`.
 - The retry path never reads that return: `reconcile` reads a return only for a `dispatched` record, and once the record is `pending` the next `dispatch` calls `moveMailboxAside` after `create`, renaming the canonical file to the `${step}.${attempts}.json` aside name and counting only its self-reported `tokens`.
-- Prior art: the archived [child-liveness task](archive/macro-loop_child-liveness.md) added the idle check and the session-tree fallback and left a missed idle event across plugin downtime to the grace period; the location boundary is the same gap it did not cover. The [wiki page](../wiki/concepts/macro-loop-bounds-and-retry-budget.md) records that gap's sibling in its liveness paragraph: the hook's record spans one plugin lifetime, so a background child whose idle event was missed across plugin downtime is failed at the grace period. The README's liveness paragraph says the session tree covers "a child created in another worktree", which holds for subagents and not for shells.
+- Prior art: the archived [child-liveness task](macro-loop_child-liveness.md) added the idle check and the session-tree fallback and left a missed idle event across plugin downtime to the grace period; the location boundary is the same gap it did not cover. The [wiki page](../../wiki/concepts/macro-loop-bounds-and-retry-budget.md) records that gap's sibling in its liveness paragraph: the hook's record spans one plugin lifetime, so a background child whose idle event was missed across plugin downtime is failed at the grace period. The README's liveness paragraph says the session tree covers "a child created in another worktree", which holds for subagents and not for shells.
 - Evidence: run `run-20261207144653-ace7d2`, step `s22@t1.w1.r1`. Attempt 1 session `ses_daedc942cffeh37xivKmPcrLDn` sat in `lanes/s15-t1-s16-w1`; `return_missing` logged at 16:04:55Z, attempt 2 dispatched at 16:05:55Z, and the first attempt's valid return was renamed to the aside file at that dispatch. Attempt 2 returned at 16:12:55Z with 5,244,506 measured tokens.
 
 ## Approach
@@ -31,7 +33,7 @@ A dispatched macro child that still has background work running in another plugi
 4. **Test both paths.** Add a `test/fake.ts` seam for the background marker and for a mailbox return that exists before the retry, then cover the acceptance cases below.
 5. **Update the two prose claims.** Rewrite the wiki page's liveness paragraph as the canonical account, naming the location boundary, the marker that carries background work across it, and the session-tree fallback for subagents, and rewrite the README's liveness paragraph to state those same three facts as one self-contained passage, because the README ships to an installed plugin cache without the wiki.
 
-**Out of scope:** the rendered brief's `macro_return` route wording, a one-line polish that the child already worked around through the Code Mode `search` and `execute` route and that did not cause this incident; the second `return_missing` in the same run, where the completion for a `Dry run round 1` follow-up arrived under the child session's original `placeholder` title, so the child read the finished follow-up as still pending while the session tree correctly found no live descendant — the misleading completion label belongs to the OpenCode harness, and the plugin-side recovery is owned by the [nudge task](macro-loop_nudge-idle-child-before-lost-return.md); changing the tick interval or the grace period; a cross-process marker protocol beyond the run's own directory.
+**Out of scope:** the rendered brief's `macro_return` route wording, a one-line polish that the child already worked around through the Code Mode `search` and `execute` route and that did not cause this incident; the second `return_missing` in the same run, where the completion for a `Dry run round 1` follow-up arrived under the child session's original `placeholder` title, so the child read the finished follow-up as still pending while the session tree correctly found no live descendant — the misleading completion label belongs to the OpenCode harness, and the plugin-side recovery is owned by the [nudge task](../macro-loop_nudge-idle-child-before-lost-return.md); changing the tick interval or the grace period; a cross-process marker protocol beyond the run's own directory.
 
 ## Acceptance
 
