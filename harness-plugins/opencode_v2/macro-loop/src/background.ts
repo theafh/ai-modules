@@ -81,8 +81,12 @@ export function readBackgroundMarker(
   let raw: string
   try {
     raw = readFileSync(path, "utf8")
-  } catch {
-    return "clear"
+  } catch (error) {
+    // A missing marker is a definite absence. Any other read failure leaves the
+    // marker unreadable, so the reader keeps the hook-based state instead of
+    // clearing it on an observation it could not make.
+    if ((error as { code?: string }).code === "ENOENT") return "clear"
+    return "unknown"
   }
   let value: unknown
   try {

@@ -293,10 +293,11 @@ function adoptMisnamedReturn(
 async function childStateOf(
   deps: RuntimeDeps,
   sessionID: string | undefined,
+  runDir: string,
 ): Promise<ChildState | null> {
   if (sessionID === undefined) return null
   try {
-    return await deps.spawner.state({ sessionID })
+    return await deps.spawner.state({ sessionID, runDir })
   } catch {
     return null
   }
@@ -697,7 +698,7 @@ async function reconcile(
     // bound shorter than the grace period keeps its own branch, so a lost child
     // under a tight bound is still retried before this check can see it.
     if (now - dispatchedAt >= RETURN_GRACE_MS && now <= dispatchedAt + instance.boundMs) {
-      const childState = await childStateOf(deps, record.sessionID)
+      const childState = await childStateOf(deps, record.sessionID, runDir)
       if (childState !== null) {
         if (childState.background) {
           if (record.sessionID !== undefined) setBackgroundFlag(state, record.sessionID, true)

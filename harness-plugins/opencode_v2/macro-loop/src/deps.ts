@@ -75,9 +75,11 @@ export interface ChildSpawner {
   usage(input: { sessionID: string }): Promise<{ tokens: number } | null>
   /**
    * The session's liveness, or `null` when it is unreadable. A `null` read
-   * leaves the step bound as the only limit on a child that never returns.
+   * leaves the step bound as the only limit on a child that never returns. The
+   * `runDir` is the run being ticked, so a cross-location background marker is
+   * read from that run rather than from the ticking instance's own repo.
    */
-  state(input: { sessionID: string }): Promise<ChildState | null>
+  state(input: { sessionID: string; runDir: string }): Promise<ChildState | null>
   /**
    * Whether the session is waiting on a host question prompt. Optional so a
    * fake or caller that does not model the seam stays valid; an absent method
