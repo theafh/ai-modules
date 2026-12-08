@@ -1,7 +1,7 @@
 ---
 title: Macro-loop hot swap
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-08
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -9,11 +9,11 @@ confidence: high
 
 # Macro-loop hot swap
 
-A running macro's plan is fixed at start: `startRun` expands the spec once and writes the step instances and records that every later tick executes. Hot swap lets the tick adopt an edited `.macro` file for the work the run has not started — new files, refined pending steps and `do` bodies, changed loop exit conditions and caps, appended steps, a widened budget — while already-run and in-flight work is never rewritten.
+A running macro's plan is fixed at start: `startRun` expands the spec once and writes the step instances and records that every later tick executes. Hot swap lets the tick adopt an edited `.macro` file for the work the run has not started — new files, refined pending steps and `do` bodies, changed loop exit conditions and caps, appended steps, a widened budget, a changed step bound — while already-run and in-flight work is never rewritten. A bounds-only edit is the one change that reaches frozen work, so an operator can extend a too-short bound before it kills a live child.
 
 ## The reload point and its trigger
 
-The reload sits in the tick order after `reconcile` and before `consumeAnswers` ([`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts)). That position is deliberate: `reconcile` reads each in-flight child's mailbox and enforces its `instance.boundMs`, so a reload placed before it could change a child's bound mid-flight, while a reload placed after settlement would leave the tick executing the old plan.
+The reload sits in the tick order after `reconcile` and before `consumeAnswers` ([`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts)). That position is deliberate: `reconcile` reads each in-flight child's mailbox and enforces its `instance.boundMs`, so a reload placed before it could change a child's bound mid-flight, while a reload placed after settlement would leave the tick executing the old plan. A stopped run is inert, so the only reload it receives is the one its `resume` performs before `resumeStopped`; that early reload is safe because a stop already abandoned every dispatched child, so none is in flight to lose its bound.
 
 The trigger is the spec file's text, not the work set. `state.run.appliedSpecHash` records the hash of the last applied source; the tick hashes `state.run.specPath` (resolved against `state.run.repo`) and returns immediately when the two match, so a tick with no edit writes nothing and leaves `state.json` byte-identical. A run created before the field existed reads its baseline from the `sourceHash` stored in `spec.json`, which is why no state-version bump was needed.
 
@@ -23,7 +23,9 @@ The hash trigger has one operational consequence worth stating plainly: adding a
 
 A naive re-expansion is unsafe for two reasons. Instance ids are `nodeId@frames`, and the parser assigns node ids in document order, so inserting a node before executed work renumbers every later node and changes its lane. Repeat and `do` progress is keyed by absolute array indices and by `decidedRounds` / `doLoops` entries.
 
-So the reload freezes a definition per instance: verb, skill, args, `onError`, bound, lane, frames, work item id and path, foreach variable and node, `ask` text, blocks, and the `do` frame (selector, variable, body), plus the node id itself. Absolute indices and the repeat metadata (`until`, `onUnmet`, `maxRounds`) are excluded, because an edit may change an executed loop's exit condition. Every instance whose record is not `pending` must survive the re-expansion with an equal definition, and a `do` placeholder is additionally frozen while its current iteration still has live work — that is what makes editing a `do` body mid-iteration a refusal, and what makes the moment after the iteration finishes the hot-swap point for a body refinement.
+So the reload freezes a definition per instance: verb, skill, args, `onError`, lane, frames, work item id and path, foreach variable and node, `ask` text, blocks, and the `do` frame (selector, variable, body), plus the node id itself. Absolute indices and the repeat metadata (`until`, `onUnmet`, `maxRounds`) are excluded, because an edit may change an executed loop's exit condition. Every instance whose record is not `pending` must survive the re-expansion with an equal definition, and a `do` placeholder is additionally frozen while its current iteration still has live work — that is what makes editing a `do` body mid-iteration a refusal, and what makes the moment after the iteration finishes the hot-swap point for a body refinement.
+
+Bounds are excluded from the frozen key, so a `bound=` edit is the one change that applies to frozen work. The key is built by `structuralKey`, which omits the instance's own `boundMs` and every step's `bound` inside a `do` body, walked recursively through nested `foreach`, `repeat`, and `do` bodies. A frozen instance whose structural key still matches is accepted even when its bound differs; a structural difference still refuses the whole swap. A `do` iteration is never emitted by `expand`, so its carried instance keeps the `boundMs` it was spliced with until the swap re-reads the placeholder's new body and writes the matching step's bound onto every carried instance. The placeholder's own `do.body` already comes from the new expansion, so the next iteration splices the new bound too. A pending bound edit keeps its record — and with it any provider backoff or `recoverFresh` retry — because the structural key matches.
 
 The node id is in the key because the merge identity is the instance id. Without it, inserting a step that looks identical to an executed one would renumber the executed instance onto the inserted one and re-run the work under a new id; with it, a renumber is exactly the signal that something was inserted before executed work.
 
@@ -47,13 +49,13 @@ The reloaded budget replaces `state.budget` without resetting `state.consumed` o
 
 ## Refusals are retried, not dropped
 
-A refused swap writes no state and no hash, so the next tick retries it and the run keeps executing its old plan until the file is corrected. The three refusals are a frozen-work rewrite (logged with the offending step id), a spec that does not parse, and a newly declared parameter with no default and no stored value. An unreadable spec file is logged separately and leaves the plan and hash untouched, so a temporarily missing file never discards the run.
+A refused swap writes no state and no hash, so the next tick retries it and the run keeps executing its old plan until the file is corrected. A stopped run is not ticked, so a refused swap waits for `resume`. The three refusals are a frozen-work rewrite (logged with the offending step id), a spec that does not parse, and a newly declared parameter with no default and no stored value. An unreadable spec file is logged separately and leaves the plan and hash untouched, so a temporarily missing file never discards the run.
 
 Two deliberate mechanisms stay out of scope: the manual `macro reload` verb and a direct `spec.json` edit, both of which duplicate what the file edit already does. Changing a run's repo or child agent and re-resolving a `git()` selector against a different HEAD stay out of scope too, because they would change the run's identity rather than its plan. The spec file is the run's plan source, so every live run reading that path adopts the edit or refuses it and a shared spec file changes every run of it.
 
 ## Related concepts
 
-- [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): the per-step retry counter a refined step resets, and the bound a reload refuses to change in flight.
+- [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): the per-step retry counter a refined step resets, and the bound a bounds-only reload can change in flight.
 - [Macro-loop lane isolation](macro-loop-lane-isolation.md): the lanes and worktrees a carried or appended instance keeps.
 - [Task lifecycle and status rules](task-lifecycle-and-status-rules.md): the status a loop's skip leaves behind when a reload re-decides a round.
 

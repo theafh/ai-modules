@@ -424,6 +424,13 @@ async function applyControl(
     delete state.run.stopReason
     state.run.status = "running"
     appendLog(runDir, { event: "resume" }, now)
+    // A stopped run is inert, so an edit made while it was stopped has not been
+    // adopted. Apply it here, before `resumeStopped` re-exits the repeat that
+    // stopped the run, so a widened cap re-opens the rounds instead of the
+    // resume exiting them. The reload sits before `reconcile` only on this
+    // path, where every dispatched child is already abandoned, so no in-flight
+    // child loses the bound it was dispatched with.
+    if (wasStopped) hotSwap(state, runDir, now)
     // A `do` loop already at its `max_rounds` gets one more round on either
     // resume path, so a budget pause at the cap still dispatches the next item.
     for (const instance of state.instances) {

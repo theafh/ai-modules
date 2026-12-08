@@ -9,9 +9,12 @@
  *
  * An edit may add files to iterate over, refine a pending step or an editable
  * `do` body, change a loop's `until` or round cap, append steps after executed
- * work, and widen the budget. It may never rewrite executed or in-flight work:
- * every non-pending instance must survive the re-expansion with an equal
- * definition, or the whole swap is refused and retried on the next tick.
+ * work, widen the budget, and change a step's bound. It may never rewrite
+ * executed or in-flight work: every non-pending instance must survive the
+ * re-expansion with an equal definition (bounds excluded), or the whole swap is
+ * refused and retried on the next tick. A bounds-only edit is the one exception:
+ * it applies to frozen work, in flight and pending alike, so an operator can
+ * extend a too-short bound before it kills a live child.
  */
 
 import { createHash } from "node:crypto"
@@ -21,7 +24,7 @@ import { writeJsonAtomic } from "./atomic.js"
 import { exceedsBudget } from "./budget.js"
 import { grantDoResumeRound } from "./do-loop.js"
 import { expand } from "./expander.js"
-import type { MacroAst, MacroNode, ParamValues } from "./language/ast.js"
+import { parseDuration, type MacroAst, type MacroNode, type ParamValues } from "./language/ast.js"
 import { MacroParseError, parse } from "./language/parser.js"
 import { resolveParamValues } from "./run.js"
 import {
@@ -77,24 +80,62 @@ function framesOf(instance: StepInstance): readonly EnclosingRepeat[] {
   ]
 }
 
+/** The bound a step carries when its node omits one, matching `expand`. */
+const DEFAULT_BOUND_MS = 30 * 60 * 1000
+
+/**
+ * A `do` body with every step's `bound` field removed, recursing through nested
+ * `foreach`, `repeat`, and `do` bodies. A bound is a timing value rather than
+ * structure, so a bounds-only edit must not change the structural key.
+ */
+function withoutBounds(nodes: readonly MacroNode[]): unknown[] {
+  return nodes.map((node) => {
+    if (node.kind === "step") {
+      return {
+        kind: node.kind,
+        id: node.id,
+        verb: node.verb,
+        skill: node.skill,
+        args: node.args,
+        on_error: node.on_error,
+      }
+    }
+    if ("body" in node) return { ...node, body: withoutBounds(node.body) }
+    return node
+  })
+}
+
+/** Every step node's parsed bound in a body, recursing through nested blocks. */
+function collectStepBounds(nodes: readonly MacroNode[], out: Map<string, number>): void {
+  for (const node of nodes) {
+    if (node.kind === "step") {
+      out.set(node.id, parseDuration(node.bound) ?? DEFAULT_BOUND_MS)
+      continue
+    }
+    if ("body" in node) collectStepBounds(node.body, out)
+  }
+}
+
 /**
  * The definition an instance must keep across a reload while it is frozen. It
  * carries every field a child's brief and its scheduler position depend on, and
  * excludes the absolute array indices and the repeat metadata (`until`,
- * `onUnmet`, `maxRounds`), which an edit may change on an executed loop.
+ * `onUnmet`, `maxRounds`), which an edit may change on an executed loop. It also
+ * excludes every bound — the instance's own `boundMs` and the `bound` of every
+ * step in a `do` body — so a bounds-only edit applies to frozen work while every
+ * other rewrite is still refused.
  *
  * `nodeId` is part of the key because the merge identity is the instance id: a
  * renumbered node means a step was inserted before executed work, which must be
  * refused even when the inserted step happens to look identical.
  */
-function definitionKey(instance: StepInstance): string {
+function structuralKey(instance: StepInstance): string {
   return JSON.stringify({
     nodeId: instance.nodeId,
     verb: instance.verb,
     skill: instance.skill,
     args: instance.args,
     onError: instance.onError,
-    boundMs: instance.boundMs,
     lane: instance.lane,
     frames: instance.frames,
     workItem:
@@ -117,7 +158,7 @@ function definitionKey(instance: StepInstance): string {
         : {
             selector: instance.do.selector,
             varName: instance.do.varName,
-            body: instance.do.body,
+            body: withoutBounds(instance.do.body),
           },
     doIteration: instance.doIteration ?? null,
   })
@@ -303,7 +344,13 @@ function liftBudgetPause(state: RunState, runDir: string, now: number): void {
  * leaves the hash untouched, so the next tick retries it.
  */
 export function hotSwap(state: RunState, runDir: string, now: number): void {
-  if (state.run.status === "done" || state.run.status === "failed") return
+  if (
+    state.run.status === "done" ||
+    state.run.status === "failed" ||
+    state.run.status === "stopped"
+  ) {
+    return
+  }
 
   const path = specFilePath(state)
   let source: string
@@ -387,7 +434,7 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
       continue
     }
     const after = expandedById.get(id)
-    if (after === undefined || definitionKey(after) !== definitionKey(before)) {
+    if (after === undefined || structuralKey(after) !== structuralKey(before)) {
       rejectFrozen(runDir, now, id)
       return
     }
@@ -406,13 +453,31 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
       .sort((a, b) => (a.doIteration?.iteration ?? 0) - (b.doIteration?.iteration ?? 0))
     merged.push(...carried)
   }
-  const instances = reindex(merged)
+  // A carried `do` iteration keeps the `boundMs` it was expanded with, so it
+  // would miss a bounds-only edit to its body step. The placeholder's new
+  // `do.body` is the authority for every step it will splice, so each carried
+  // instance takes its bound from the matching step there. An expanded instance
+  // already carries it, and a carried instance whose node the new body no longer
+  // names keeps its own, because its structural key already had to match.
+  const bodyBounds = new Map<string, number>()
+  for (const instance of merged) {
+    if (instance.verb === "do" && instance.do !== undefined) {
+      collectStepBounds(instance.do.body, bodyBounds)
+    }
+  }
+  const bounded = merged.map((instance) => {
+    if (instance.doIteration === undefined) return instance
+    const boundMs = bodyBounds.get(instance.nodeId)
+    return boundMs === undefined ? instance : { ...instance, boundMs }
+  })
+  const instances = reindex(bounded)
   const mergedById = new Map(instances.map((instance) => [instance.id, instance]))
 
   // Step 4: reconcile records. A frozen record is kept verbatim; a surviving
-  // pending id whose definition changed gets a fresh record, so a refined step
+  // pending id whose structure changed gets a fresh record, so a refined step
   // starts a new attempt and retry counter; an unchanged pending record is kept,
-  // so a provider backoff or a fresh-retry survives a no-op reload.
+  // so a provider backoff or a fresh-retry survives a no-op reload, and a
+  // bounds-only edit keeps it too because the structural key excludes the bound.
   const steps: Record<string, StepRecord> = {}
   let added = 0
   let changed = 0
@@ -428,7 +493,7 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
       continue
     }
     const before = oldById.get(instance.id)
-    if (before !== undefined && definitionKey(before) !== definitionKey(instance)) {
+    if (before !== undefined && structuralKey(before) !== structuralKey(instance)) {
       steps[instance.id] = newStepRecord(runDir, instance.id)
       changed += 1
       continue

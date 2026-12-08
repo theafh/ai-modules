@@ -170,6 +170,34 @@ step implement tasks/beta.md
     expect((readState(pausedDir) as RunState).run.status).toBe("stopped")
   })
 
+  test("a stopped run leaves the tickable set and a later tick does not rewrite it", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const service = makeService(deps, repo)
+    const specPath = writeSpec(repo, `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`)
+    const { tick: ticker } = createTicker(() => tickableRuns(service), deps)
+
+    // The start tick dispatches step one; the stop abandons it and leaves step
+    // two pending, the shape a stopped run keeps forever.
+    const { runId } = await service.run({ spec: specPath, agent: "build" })
+    const runDir = join(runRootOf(repo), runId)
+    writeControl(runDir, "stop", clock.now())
+    await ticker()
+    expect((readState(runDir) as RunState).run.status).toBe("stopped")
+    expect(tickableRuns(service)).not.toContain(runDir)
+
+    // No later tick rewrites the stopped run's state.
+    const fixed = 1_000_000_000
+    utimesSync(statePath(runDir), fixed, fixed)
+    await ticker()
+    expect(statSync(statePath(runDir)).mtimeMs).toBe(fixed * 1000)
+  })
+
   test("finding 6: a budget-paused run is in activeRuns so a stop written to it is consumed", async () => {
     const repo = tempRepo()
     const clock = new FakeClock()

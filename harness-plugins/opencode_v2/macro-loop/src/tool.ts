@@ -200,7 +200,8 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     },
     {
       name: "macro_status",
-      description: "Report one run's snapshot, or the latest run's when `run` is omitted.",
+      description:
+        "Report one run's snapshot, or the latest run's when `run` is omitted, scoped to this checkout. A run living in another worktree is invisible here; use `macro_registry` to find it.",
       input: object({ run: string }),
       execute: (input) => {
         const run = text(input, "run")

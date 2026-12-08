@@ -2127,3 +2127,27 @@ cross-reference is narrowed to that fact, and the Related-concepts entry describ
 the page the same way.
 
 - concepts/macro-loop-run-ownership.md: the host-recovery cross-reference narrowed to the `setup`-at-startup fact, with session recovery left as the unverified premise; the Related-concepts line matches
+
+## [2026-12-08 23:37] update | The hot-swap page records the bounds-only exception to the frozen boundary
+
+A `bound=` edit now applies to frozen work: the frozen key excludes every bound,
+so a bounds-only swap reaches an in-flight child, a pending record, and a carried
+`do` iteration while every other frozen rewrite stays refused. The page states
+the exception and no longer lists `bound` among the frozen fields, and the
+Related-concepts entry no longer calls the bound a value a reload refuses to
+change.
+
+- concepts/macro-loop-hot-swap.md: the intro, `## The frozen boundary`, and the Related-concepts line state the bounds-only exception; `updated:` bumped to 2026-12-08
+
+## [2026-12-08 23:57] update | A stopped macro run is inert until resume
+
+A stopped run no longer stays active. `isActiveRun` returns true only for
+`running`, `paused`, and `awaiting_operator`, so the stop tick is the last tick a
+stopped run receives: its heartbeat stops, it writes no further log line, and it
+adopts no spec edit. The stop tick also skips the hot-swap reload, so a
+`hot_swap_rejected` can no longer land after the `stop` record. A stopped
+resume applies a pending spec edit before `resumeStopped` re-exits the repeat
+that stopped the run, so a widened `max_rounds` still re-opens the rounds.
+
+- concepts/macro-loop-run-ownership.md: the tickable-set passage states that a stopped run is not active, and the resume passage records the early reload
+- concepts/macro-loop-hot-swap.md: the reload-point and refusal passages state that a stopped run is inert and receives its reload from `resume`

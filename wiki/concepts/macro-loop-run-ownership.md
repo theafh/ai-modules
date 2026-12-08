@@ -22,10 +22,13 @@ builds the 30-second ticker over `tickableRuns(service)`, and that function
 returns exactly `service.runDirs()`. The service's
 [`runDirs()`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) is the
 set of run directories this process added through `run` or `resume`, pruned to
-the ones whose state is still active. Disk discovery is deliberately not part of
-it: `activeRunsIn(root)` serves `findReturnTarget` (a lane child resolving its
-own step), and `isActiveRun(state)` is the registry's disk discovery
-(`discoverRepoRuns`), never the ticker's list.
+the ones whose state is still active. A stopped run is not active: `isActiveRun`
+returns true only for `running`, `paused`, and `awaiting_operator`, so the stop
+tick is the last one a stopped run receives. Its pending records stay pending,
+which is what keeps its cursor for a later `resume`. Disk discovery is
+deliberately not part of the ticker's list: `activeRunsIn(root)` serves
+`findReturnTarget` (a lane child resolving its own step), and `isActiveRun(state)`
+is the registry's disk discovery (`discoverRepoRuns`), never the ticker's list.
 
 `setup` registers the interval but does not tick once on the way out, so a fresh
 server process has an empty owned set and dispatches nothing at boot.
@@ -65,8 +68,12 @@ now accepts a `running` run as well as a `paused` or `stopped` one. For a runnin
 run this process does not already track, it adds the run directory to the owned
 set and ticks it once; for a running run it already tracks it refuses with
 `run is running`. The paused and stopped paths keep their control-file
-transition and their cursor-preserving semantics. Because the run is owned from
-then on, the interval ticker keeps it in `service.runDirs()` and continues it.
+transition and their cursor-preserving semantics. A stopped resume applies a
+pending spec edit before `resumeStopped` re-exits the repeat that stopped the
+run, so a widened cap re-opens the rounds instead of the resume exiting them;
+that early reload is safe because a stop already abandoned every dispatched
+child. Because the run is owned from then on, the interval ticker keeps it in
+`service.runDirs()` and continues it.
 
 A run left behind by a dead server is still visible: `macro status` reads its
 state, and [`macro registry`](macro-loop-run-registry.md) reports it as
