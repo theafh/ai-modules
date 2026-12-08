@@ -1,7 +1,7 @@
 ---
 title: Verification surfaces for a shipped skill
 created: 2026-08-10
-updated: 2026-12-03
+updated: 2026-12-08
 type: concept
 tags: [skill, repo-structure, authoring, claude, cursor, verification-gap]
 sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md]
@@ -29,6 +29,23 @@ failure mode; so is opening a full nested-loop suite as an ordinary ship gate.
 A skill whose scripts all pass can still route a request to the wrong sibling,
 and a skill that behaves well under eval can still ship a script that breaks on
 a path with a space in it.
+
+## The plugin-package surface
+
+A package under `harness-plugins/` is a third surface with its own runner, and
+the aggregate gate does not reach it. `make test` runs `tests/run_all.sh` over
+Make, shell, and Python only, deliberately, so a machine without Bun still
+reaches a clean gate. The package's own gate is `make plugin-test`: it installs
+from the committed lockfile, runs `bun test` over every package, and runs
+`tsc --noEmit`. A change under `harness-plugins/**` therefore runs `make
+plugin-test`, and a change that also moves a harness, a script, or repo tooling
+runs `make test` as well.
+
+That separation is the one place where "run the tests" is ambiguous in this
+repository: a review that runs `make test` on a plugin-only diff reports a
+clean gate without having compiled or executed a line of the changed code. The
+gate list a reviewer builds from `TESTING.md` has to name `make plugin-test`
+for a plugin diff, not only `make test`.
 
 ## Current state of knowledge
 

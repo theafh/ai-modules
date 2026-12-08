@@ -99,9 +99,13 @@ inside the plugin packages rather than joining the repository's floor, so
 `make test` keeps running on Make, shell, and Python alone and a machine
 without Bun still reaches a clean gate. `make plugin-test` is the one entry
 point: it installs from the committed lockfile, runs the packages' unit tests,
-and type-checks every package. Run it when a change touches a plugin package,
-and treat the deployment-side behaviour (discovery, the copy, the log entry,
-uninstall) as covered by `tests/deployment/`, which needs no Bun at all.
+and type-checks every package. It is a required gate rather than an optional
+extra, because `make test` never reaches the Bun suites: a plugin change that
+runs only `make test` has not exercised the code it edited. Run
+`make plugin-test` for every change under `harness-plugins/`, and run `make
+test` as well when the change also touches a harness, a script, or repo
+tooling. Treat the deployment-side behaviour (discovery, the copy, the log
+entry, uninstall) as covered by `tests/deployment/`, which needs no Bun at all.
 
 ## Coverage Expectations
 
@@ -110,8 +114,17 @@ prove it: `make lint` when markdown or shell moved, and the matching
 `script_tests/` (or `run_all.sh`) when the change touches scripts, registration,
 pins, or harness wiring those scripts assert. Those matching script tests are
 the default post-implementation check. The default reading of "run the tests"
-is `make test`, the aggregate gate over every deterministic surface (see
-`## Running Tests`), unless the operator narrows it to one harness or widens it.
+is `make test`, the aggregate gate over every Make, shell, and Python surface
+(see `## Running Tests`), unless the operator narrows it to one harness or
+widens it.
+
+Choose the gate from the surface the change touches, because `make test` is not
+a superset of every gate. A change under `harness-plugins/` requires `make
+plugin-test`, the Bun unit suites and `tsc`, which `make test` never runs; a
+plugin change reported with only `make test` has not exercised the code it
+edited. A change that touches a plugin package and also a harness, a script, or
+repo tooling runs both gates. A plugin-only change runs `make plugin-test` and
+`make lint`, and adds `make test` when a repo-level script or harness moved too.
 
 Behavioral (LLM-worker) evals are opt-in proof for behaviour scripts cannot pin.
 Run them only when at least one of these holds:
@@ -161,18 +174,20 @@ fixtures and grading stays valid.
 ## Running Tests
 
 `make test` runs `tests/run_all.sh`, the one command that covers the whole
-deterministic surface: the gate discovers every harness under `tests/`, runs
+Make, shell, and Python deterministic surface: the gate discovers every harness under `tests/`, runs
 its deterministic entrypoint and every `evals/test_run.py` or
 `evals/test_grade.py` the harness's `evals/covered-by-entrypoint` declaration
 omits, runs every `tests/lib/test_*` unit test, prints one pass/fail line per
 surface, and exits non-zero when any surface fails. The declaration names, one
 file per line, the eval files the entrypoint runs; a harness that carries an
 eval file without a declaration fails the gate by name. The per-harness forms
-below it are the scoped subset for one harness.
+below it are the scoped subset for one harness. `make test` does not include
+`make plugin-test`, so a change that reaches both surfaces runs both.
 
 ```bash
 make lint                                              # markdown, JSON, shell, frontmatter (Python 3), repo-wide
-make test                                              # every deterministic surface, one gate
+make test                                              # every Make, shell, and Python surface, one gate
+make plugin-test                                       # Bun package unit tests and tsc, outside make test
 bash tests/run_all.sh                                  # the same gate, direct
 bash tests/run_all.sh --list                           # what the gate covers
 bash tests/run_all.sh --surface <name>                 # one surface (harness name or lib)
