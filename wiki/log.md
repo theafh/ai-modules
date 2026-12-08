@@ -2096,3 +2096,13 @@ capped at 256 entries whose eviction leaves the session holding its permit
 until its next idle event.
 
 - concepts/request-concurrency-queue.md: the `subagents` sentence restated in live permits, and the gate's permit accounting, cancellation, and early-idle bound recorded beside it; verified against the package's subagent gate, its panel tests, and its README
+
+## [2026-12-07 22:52] update | The queue page narrows its forgiving load to a file that fails to parse or whose root is not a JSON object
+
+The load-path sentence now limits the forgiving load to a config file that fails
+to parse or whose root is not a JSON object, which leaves the plugin on its
+defaults and reports the failure, while a file whose values fail validation still
+rejects setup with the validator's message. That matches the guarded
+`loadConfigFile()` call and the resolvers that run outside it.
+
+- concepts/request-concurrency-queue.md: the forgiving-load sentence narrowed to a file that fails to parse or whose root is not a JSON object, with value-invalid files recorded as still fatal; verified against the package's load path and plugin test

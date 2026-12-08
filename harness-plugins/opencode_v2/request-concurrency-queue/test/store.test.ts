@@ -19,6 +19,7 @@ import {
   TRANSITION_LIMIT,
 } from "../src/store.js"
 import type { TransitionRecord } from "../src/rpc.js"
+import { providerRow } from "../src/status.js"
 
 function transition(index: number): TransitionRecord {
   return {
@@ -583,6 +584,20 @@ describe("summaryOf", () => {
     expect(Number.isInteger(provider.tokensCapacity)).toBe(true)
     expect(Number.isInteger(provider.tokensPausedUntil)).toBe(true)
     expect(provider.tokensPausedUntil).toBeGreaterThan(0)
+  })
+
+  test("reports a sub-1 capacity as the smallest budget and renders a token label", () => {
+    const store = createStore(
+      new Map([["acme", 2]]),
+      new Map([["acme", { capacity: 0.5, refillPerMinute: 1.5, safetyFactor: 1 }]]),
+    )
+
+    const provider = summaryOf(store).providers[0]
+    // Zero is the sentinel every consumer reads as "no token budget configured",
+    // so a configured sub-1 budget reports the smallest reportable count instead.
+    expect(provider.tokensCapacity).toBe(1)
+    expect(Number.isInteger(provider.tokensCapacity)).toBe(true)
+    expect(providerRow(provider).tokensLabel).toBe("0 / 1")
   })
 
   test("equals the full snapshot minus the feed and session details", async () => {

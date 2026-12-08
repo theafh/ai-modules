@@ -368,9 +368,15 @@ export class SubagentGate {
         this.pending -= 1
         child = sessionID
         state = "bound"
+        // Consume this bind's own entry first: it belongs to this launch, so the
+        // drain clear below must not be the only thing that removes it.
+        const ended = this.endedEarly.delete(sessionID)
+        // No launch is pending any more, so a remaining entry belongs to no bind
+        // and must not free a later child that reuses its ID.
+        if (this.pending === 0) this.endedEarly.clear()
         // The child already went idle before this launch could bind: do not
         // hold a slot for a session that is finished.
-        if (this.endedEarly.delete(sessionID)) {
+        if (ended) {
           state = "released"
           this.serve()
           return

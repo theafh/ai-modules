@@ -634,11 +634,11 @@ export function summaryOf(store: Store): Summary {
       utilization: max === 0 ? 0 : Math.min(1, active / max),
       demand: max === 0 ? 0 : (active + queued) / max,
       tokensAvailable: tokens?.available ?? 0,
-      // The RPC schema declares both as integers, so the published record floors
-      // the capacity and rounds the pause instant rather than shipping the
-      // fractional values a configured capacity or a fractional `Retry-After`
-      // produces.
-      tokensCapacity: Math.floor(tokens?.capacity ?? 0),
+      // The RPC schema declares both as integers, so the published record reports
+      // a capacity below one as `1` and floors a larger one, and rounds the pause
+      // instant rather than shipping the fractional values a configured capacity
+      // or a fractional `Retry-After` produces.
+      tokensCapacity: tokens ? Math.max(1, Math.floor(tokens.capacity)) : 0,
       tokensPausedUntil: Math.round(tokens?.pausedUntil ?? 0),
       blocked: limit.scheduler.blocked(),
       breaker: context.breaker,
