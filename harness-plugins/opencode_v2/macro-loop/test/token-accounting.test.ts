@@ -124,11 +124,19 @@ step implement tasks/alpha.md bound=8h on_error skip
       busyAt: null,
       background: false,
       backgroundObserved: true,
+      liveDescendant: false,
     })
+
+    // The first grace window only nudges; the usage is counted at the failure.
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.spentTokens).toBe(0)
 
     clock.advance(61_000)
     await tick(runDir, deps)
-    const state = readState(runDir) as RunState
+    state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("skipped")
     expect(state.steps.s1.tokens).toBe(88)
     expect(state.spentTokens).toBe(88)

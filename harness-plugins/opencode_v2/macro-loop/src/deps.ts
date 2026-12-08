@@ -50,10 +50,13 @@ export function usageTokens(usage: SessionUsage | null | undefined): number {
  * A child session's liveness, as its own session record reports it. `idleAt` is
  * the end of the session's previous execution and keeps that value while a new
  * execution runs, so a session is currently idle only when `idleAt` is set and
- * is not older than `busyAt`. `background` reports the child's own shells and
- * subagents that were still running at its last idle, and `backgroundObserved`
- * says whether the idle hook has reported that session at all: a session the
- * hook never saw cannot be cleared by a definite-empty observation.
+ * is not older than `busyAt`. `background` reports the child's own shells that
+ * were still running at its last idle, and `backgroundObserved` says whether the
+ * idle hook has reported that session at all: a session the hook never saw
+ * cannot be cleared by a definite-empty observation. `liveDescendant` is the
+ * tri-state session-tree read: `true` means a subagent still runs, `false` a
+ * definite empty read, and `null` an unreadable tree, which keeps the step held
+ * rather than treating it as idle.
  */
 export interface ChildState {
   readonly outcome: "succeeded" | "failed" | "interrupted" | null
@@ -61,6 +64,7 @@ export interface ChildState {
   readonly busyAt: number | null
   readonly background: boolean
   readonly backgroundObserved: boolean
+  readonly liveDescendant: boolean | null
 }
 
 /** The child-session operations the runtime drives. */

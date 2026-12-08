@@ -220,6 +220,13 @@ export interface StepRecord {
    * attempt, so the retry dispatch adopts it instead of renaming it aside.
    */
   lostReturn?: boolean
+  /**
+   * The instant the one nudge for this dispatch was sent. Absent means no nudge
+   * has gone out yet, so the next grace window sends one; present makes the
+   * record fall through to the ordinary `return_missing` failure, and a fresh
+   * dispatch clears it so each attempt gets exactly one nudge.
+   */
+  nudgedAt?: number
 }
 
 /**

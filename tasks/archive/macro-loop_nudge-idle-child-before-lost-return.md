@@ -2,9 +2,11 @@
 description: "Send one nudge to a dispatched macro child that is idle with no live work and no return, then fail as before if it still writes no return."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-07T18:35:04Z
-updated: 2026-12-07T21:11:54Z
-status: ready
+updated: 2026-12-08T16:12:20Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Nudge a macro child that goes idle with no live work and no return
@@ -20,8 +22,8 @@ A dispatched macro child that goes idle with no return and no live work receives
 - `childWaiting` is computed before the grace branch and only opens a bound pause; the grace branch never consults it, so a child blocked on the host `question` prompt can be nudged or failed while it waits.
 - `deps.spawner.prompt` is the same path dispatch uses. `test/fake.ts` `FakeChild.prompt` overwrites the recorded dispatch text and re-runs `reply`, so a test cannot tell a nudge from a dispatch.
 - `validReturn` requires the candidate's `step` and `session` to match the record; a bare "write your return" nudge can yield a reply the runtime rejects.
-- The [cross-location task](archive/macro-loop_cross-location-background-and-late-return.md) edits the same `state()` mapping, grace branch, `StepRecord`, and `test/fake.ts`; when both are in flight, land that task first, and re-read those files before editing either way. The archived [child-liveness task](archive/macro-loop_child-liveness.md) owns the original grace failure.
-- The [wiki page](../wiki/concepts/macro-loop-bounds-and-retry-budget.md) and the README's liveness paragraph describe the grace as a one-shot failure; both need the nudge.
+- The [cross-location task](macro-loop_cross-location-background-and-late-return.md) edits the same `state()` mapping, grace branch, `StepRecord`, and `test/fake.ts`; when both are in flight, land that task first, and re-read those files before editing either way. The archived [child-liveness task](macro-loop_child-liveness.md) owns the original grace failure.
+- The [wiki page](../../wiki/concepts/macro-loop-bounds-and-retry-budget.md) and the README's liveness paragraph describe the grace as a one-shot failure; both need the nudge.
 - Evidence: `s19@t1.w2.r1` logged `return_missing` at 17:35:09.997Z; attempt 2 returned at 17:58:10.041Z with `tokens: 6658615` and `durationMs: 1320042`. The child session was idle from 17:34:03Z with no live descendant.
 
 ## Approach

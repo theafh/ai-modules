@@ -62,6 +62,8 @@ export interface FakeReply {
 /** A spawner that records every dispatch and writes a mailbox return on cue. */
 export class FakeChild implements ChildSpawner {
   readonly dispatches: FakeDispatch[] = []
+  /** Every prompt the runtime sent, dispatch or nudge, in order. */
+  readonly prompts: Array<{ sessionID: string; text: string }> = []
   readonly originPrompts: Array<{ sessionID: string; text: string }> = []
   readonly interrupted: string[] = []
   /** Return a reply to write it; return null to withhold (a lost child). */
@@ -109,6 +111,7 @@ export class FakeChild implements ChildSpawner {
       this.failPrompt = null
       throw new Error(message)
     }
+    this.prompts.push({ sessionID: input.sessionID, text: input.text })
     const record = this.dispatches.find((dispatch) => dispatch.sessionID === input.sessionID)
     if (!record) {
       this.originPrompts.push({ sessionID: input.sessionID, text: input.text })
@@ -116,13 +119,17 @@ export class FakeChild implements ChildSpawner {
     }
     const stepId = (/Step id: (\S+)/.exec(input.text)?.[1] ?? "").replace(/\.$/, "")
     const mailboxPath = /write the file (\S+)/.exec(input.text)?.[1] ?? ""
-    const updated: FakeDispatch = {
-      ...record,
-      text: input.text,
-      stepId,
-      mailboxPath,
+    const index = this.dispatches.indexOf(record)
+    // The dispatch prompt fills the record; a later nudge for the same session
+    // leaves the recorded dispatch text in place so a test can inspect both.
+    if (record.text === "") {
+      this.dispatches[index] = {
+        ...record,
+        text: input.text,
+        stepId,
+        mailboxPath,
+      }
     }
-    this.dispatches[this.dispatches.indexOf(record)] = updated
     const context: ReplyContext = {
       sessionID: input.sessionID,
       text: input.text,
@@ -130,7 +137,7 @@ export class FakeChild implements ChildSpawner {
       directory: record.directory,
       stepId,
       mailboxPath,
-      index: this.dispatches.length - 1,
+      index,
     }
     const reply = this.reply(context)
     if (reply === null) return

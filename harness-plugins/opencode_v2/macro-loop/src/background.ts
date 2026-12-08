@@ -107,9 +107,11 @@ export interface BackgroundDecision {
 }
 
 /**
- * Combine the three observations into the child state's two flags: the hook's
- * own record, the session-tree result, and the cross-location marker. A marker
- * that cannot be read leaves the flag unknown rather than clearing it.
+ * Combine the observations into the child state's two background flags: the
+ * hook's own record and the cross-location marker. The session-tree result is
+ * deliberately not folded in here: it is a separate `liveDescendant` fact, so a
+ * reader can tell a definite empty tree from a held one and the nudge never
+ * claims more than the runtime actually observed.
  */
 export function backgroundDecision(input: {
   readonly hookBackground: boolean
@@ -118,7 +120,7 @@ export function backgroundDecision(input: {
   readonly marker: BackgroundMarkerState
 }): BackgroundDecision {
   return {
-    background: input.hookBackground || input.live === true || input.marker === "active",
+    background: input.hookBackground || input.marker === "active",
     backgroundObserved:
       input.hookObserved || input.live !== null || input.marker !== "unknown",
   }
