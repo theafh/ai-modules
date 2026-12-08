@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { readLog, readState, statePath, type RunState } from "../src/state.js"
@@ -156,30 +157,179 @@ step implement tasks/beta.md
     expect(eventNames(runDir)).not.toContain("hot_swap")
   })
 
-  test("refuses an edit to an in-flight step's bound and keeps the original bound", async () => {
+})
+
+describe("hot swap: bounds-only edits", () => {
+  // A `do` body with a nested `repeat`, so a bound edit lands inside a frozen
+  // placeholder's body as well as on the spliced iteration it carries.
+  const NESTED = `macro live
+budget iterations=10
+do tasks(status=open) as item max_rounds=5 on_unmet stop
+  repeat max_rounds=1 on_unmet stop
+    step implement $item bound=5m
+  until status_is(ok)
+until no_work_left
+`
+  const ONE_HOUR = 60 * 60_000
+
+  /** The step node inside a placeholder's nested `repeat` body. */
+  function nestedBodyStep(state: RunState): { bound: string } | undefined {
+    const placeholder = state.instances.find((instance) => instance.id === "s1")
+    const repeat = placeholder?.do?.body[0]
+    if (repeat === undefined || repeat.kind !== "repeat") return undefined
+    const step = repeat.body[0]
+    return step?.kind === "step" ? step : undefined
+  }
+
+  test("applies a bound-only edit to an in-flight do-body step and keeps its record", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { clock, runDir, deps, child } = await boot(NESTED, repo)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.dispatches[0]
+    const dispatchedAt = clock.now()
+    expect(dispatch.stepId).toBe("s3@w1.r1")
+
+    writeSpec(repo, NESTED.replace("bound=5m", "bound=1h"))
+    clock.advance(60_000)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const spliced = state.instances.find((instance) => instance.id === "s3@w1.r1")
+    expect(spliced?.boundMs).toBe(ONE_HOUR)
+    expect(nestedBodyStep(state)?.bound).toBe("1h")
+    const record = state.steps["s3@w1.r1"]
+    expect(record.status).toBe("dispatched")
+    expect(record.sessionID).toBe(dispatch.sessionID)
+    expect(record.dispatchedAt).toBe(dispatchedAt)
+    expect(eventNames(runDir)).toContain("hot_swap")
+    expect(rejections(runDir)).toHaveLength(0)
+  })
+
+  test("an extended bound governs the next reconcile instead of killing the child", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const source = NESTED.replace("bound=5m", "bound=2m")
+    const { clock, runDir, deps, child } = await boot(source, repo)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatchedAt = clock.now()
+
+    // Land the swap before the old bound expires.
+    clock.value = dispatchedAt + 60_000
+    writeSpec(repo, source.replace("bound=2m", "bound=10m"))
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps["s3@w1.r1"].status).toBe("dispatched")
+
+    // Past the old bound but under the new one: the extended bound governs.
+    clock.value = dispatchedAt + 5 * 60_000
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps["s3@w1.r1"].status).toBe("dispatched")
+    expect(eventNames(runDir)).not.toContain("lost_child")
+  })
+
+  test("still refuses a frozen step's args edit and leaves the plan unchanged", async () => {
+    const source = `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`
+    const { repo, runDir, deps, child } = await boot(source)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const before = readState(runDir) as RunState
+    const beforeIds = before.instances.map((instance) => instance.id)
+    const beforeSteps = JSON.stringify(before.steps)
+
+    writeSpec(repo, source.replace("tasks/alpha.md", "tasks/gamma.md"))
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(rejections(runDir)).toEqual([
+      expect.objectContaining({ reason: "frozen", step: "s1" }),
+    ])
+    expect(eventNames(runDir)).not.toContain("hot_swap")
+    expect(state.instances.map((instance) => instance.id)).toEqual(beforeIds)
+    expect(JSON.stringify(state.steps)).toBe(beforeSteps)
+  })
+
+  test("a pending bound edit keeps its retry counter and backoff", async () => {
+    const { repo, clock, runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2) bound=5m
+`)
+    child.reply = () => ({ status: "failed", summary: "tool aborted" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.retries).toBe(1)
+    const backoffUntil = state.steps.s1.backoffUntil ?? 0
+    expect(backoffUntil).toBeGreaterThan(clock.now())
+
+    writeSpec(repo, `macro one
+step implement tasks/alpha.md on_error retry(2) bound=1h
+`)
+    await tick(runDir, deps)
+
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(state.steps.s1.backoffUntil).toBe(backoffUntil)
+    expect(state.instances[0].boundMs).toBe(ONE_HOUR)
+    expect(eventNames(runDir)).toContain("hot_swap")
+  })
+
+  test("extends a top-level in-flight step's bound", async () => {
     const source = `macro one
 step implement tasks/alpha.md bound=5m
 `
     const { repo, clock, runDir, deps, child } = await boot(source)
     child.reply = () => null
     await tick(runDir, deps)
-    const dispatchedAt = clock.now()
 
-    writeSpec(repo, source.replace("bound=5m", "bound=1m"))
-    clock.advance(2 * 60_000)
+    writeSpec(repo, source.replace("bound=5m", "bound=1h"))
+    clock.advance(60_000)
     await tick(runDir, deps)
 
-    let state = readState(runDir) as RunState
-    expect(state.instances[0].boundMs).toBe(5 * 60_000)
+    const state = readState(runDir) as RunState
+    expect(state.instances[0].boundMs).toBe(ONE_HOUR)
     expect(state.steps.s1.status).toBe("dispatched")
-    expect(rejections(runDir)).toEqual([
-      expect.objectContaining({ reason: "frozen", step: "s1" }),
-    ])
+    expect(rejections(runDir)).toHaveLength(0)
+  })
 
-    // The child is still killed at its original bound, not the edited one.
-    clock.value = dispatchedAt + 6 * 60_000
+  test("the carried iteration and the next spliced one both read the new bound", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { clock, runDir, deps, child } = await boot(NESTED, repo)
+    child.reply = () => null
     await tick(runDir, deps)
-    expect(eventNames(runDir)).toContain("lost_child")
+    const first = child.dispatches[0]
+    expect(first.stepId).toBe("s3@w1.r1")
+
+    writeSpec(repo, NESTED.replace("bound=5m", "bound=1h"))
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.instances.find((instance) => instance.id === "s3@w1.r1")?.boundMs).toBe(
+      ONE_HOUR,
+    )
+    expect(nestedBodyStep(state)?.bound).toBe("1h")
+
+    // Let the live iteration's child return, which exits the nested repeat and
+    // lets the placeholder splice its next iteration from the new body.
+    writeJsonAtomic(first.mailboxPath, {
+      step: first.stepId,
+      session: first.sessionID,
+      status: "ok",
+      summary: "clean",
+      artifacts: [],
+    })
+    for (let i = 0; i < 5; i++) {
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      if (state.instances.some((instance) => instance.id === "s3@w2.r1")) break
+    }
+    expect(state.instances.find((instance) => instance.id === "s3@w2.r1")?.boundMs).toBe(
+      ONE_HOUR,
+    )
   })
 })
 
@@ -401,16 +551,15 @@ ask "continue?"
     expect(state.decidedRounds).toEqual(["s1|#1"])
     expect(state.exhaustedRepeats).toEqual(["s1|"])
 
-    // A widened cap while the repeat still sits at its cap drops the decided
-    // entries and the record, so the new rounds materialize as fresh work.
+    // A stopped run is inert, so the edit waits for the resume.
     writeSpec(repo, source.replace("max_rounds=1", "max_rounds=3"))
     await tick(runDir, deps)
     state = readState(runDir) as RunState
-    expect(state.steps["s2@r2"].status).toBe("pending")
-    expect(state.steps["s2@r3"].status).toBe("pending")
-    expect(state.exhaustedRepeats).toEqual([])
+    expect(state.steps["s2@r2"]).toBeUndefined()
+    expect(state.exhaustedRepeats).toEqual(["s1|"])
 
-    // The resume dispatches them, and the widened cap stops the run again.
+    // The resume applies the widened cap before it re-exits the repeat, so the
+    // new rounds materialize as fresh work, and it dispatches them.
     writeControl(runDir, "resume", clock.now())
     for (let i = 0; i < 8; i++) {
       await tick(runDir, deps)
@@ -668,5 +817,34 @@ until no_work_left
     expect(state.doLoops?.s1.resumeAllowance).toBe(1)
     expect(eventNames(runDir)).not.toContain("do_unmet")
     expect(child.dispatches).toHaveLength(2)
+  })
+})
+
+describe("hot swap: a stopped run emits nothing", () => {
+  test("a stopped run ignores a changed spec instead of logging a rejection", async () => {
+    const { repo, clock, runDir, deps } = await boot(TWO)
+    // Dispatch the first step, then stop while the second is still pending.
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.status).toBe("abandoned")
+    expect(state.steps.s2.status).toBe("pending")
+
+    const planBefore = JSON.stringify(state.instances)
+    const rejectedBefore = rejections(runDir).length
+
+    // A running run would adopt this edit; a stopped one must stay silent.
+    writeSpec(repo, TWO.replace("tasks/beta.md", "tasks/gamma.md"))
+    await tick(runDir, deps)
+
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(JSON.stringify(state.instances)).toBe(planBefore)
+    expect(rejections(runDir)).toHaveLength(rejectedBefore)
+    expect(eventNames(runDir)).not.toContain("hot_swap")
   })
 })

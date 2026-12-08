@@ -83,7 +83,10 @@ with a cleared retry counter, an unmet repeat is exited rather than re-run, a
 `do` loop already at its `max_rounds` gets one more round before the cap
 re-evaluates, and every enclosing repeat still decides its own round. Only the
 consecutive-error streak is reset; a budget-paused run re-arms the whole budget
-instead.
+instead. A stopped run is otherwise inert: the ticker drops it, so it writes no
+heartbeat and adopts no spec edit until `resume` takes ownership again. A resume
+applies a pending spec edit before it re-exits the repeat that stopped the run, so
+a widened `max_rounds` re-opens the rounds instead of the resume exiting them.
 
 ### Tools
 
@@ -384,8 +387,9 @@ An edit may:
 - add files to iterate over (the reload re-resolves every selector, so a new
   file appears only when the spec text itself changes — add a comment line or
   any other edit to trigger the reload);
-- refine a pending step's args, `on_error`, or bound, and a `do` body whose
-  current iteration is finished;
+- refine a pending step's args or `on_error`, or change a step's `bound=` — a
+  bounds-only edit applies even to frozen work, and a `do` body whose current
+  iteration is finished;
 - change a loop's `until`, `on_unmet`, or `max_rounds`, which re-decides the
   loop's rounds;
 - append steps after the executed region;
@@ -395,8 +399,12 @@ An edit may:
 
 Executed and in-flight work is frozen: every instance whose record is not
 `pending`, and a `do` placeholder whose current iteration still has live work,
-must survive the re-expansion with the same definition (verb, skill, args,
-bound, lane, frames, work item, `do` body). An edit that would rewrite one is
+must survive the re-expansion with the same structure (verb, skill, args, lane,
+frames, work item, `do` body). A `bound=` edit is the one exception: a
+bounds-only change applies to frozen work — the in-flight child's next
+`reconcile` reads the new bound, a pending step keeps its retry counter and
+backoff, and a spliced `do` iteration and the placeholder's body both take the
+new bound, so the next iteration splices it too. Every other frozen change is
 refused as a whole, logged as `hot_swap_rejected` with the offending step id,
 and the run keeps executing its old plan. The same refusal covers a spec that
 does not parse (`reason: "parse"`), a newly declared parameter with no default

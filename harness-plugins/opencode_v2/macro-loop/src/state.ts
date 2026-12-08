@@ -397,22 +397,18 @@ export function isTerminalStatus(status: StepStatus): boolean {
 
 /**
  * Whether a run is still active, the one definition every site uses. A running,
- * paused, or awaiting-operator run is active; a stopped run stays active while
- * any record is non-terminal, so a stop with children in flight keeps
- * reconciling them to a terminal set.
+ * paused, or awaiting-operator run is active. A stopped run is not: the stop
+ * tick already abandons every dispatched child, and a stopped run's pending
+ * records never reach a terminal set on their own, so keeping it active would
+ * tick it forever. Resume takes ownership again through the service, which
+ * writes the resume control and ticks the run explicitly.
  */
 export function isActiveRun(state: RunState): boolean {
-  if (
+  return (
     state.run.status === "running" ||
     state.run.status === "paused" ||
     state.run.status === "awaiting_operator"
-  ) {
-    return true
-  }
-  if (state.run.status === "stopped") {
-    return Object.values(state.steps).some((record) => !isTerminalStatus(record.status))
-  }
-  return false
+  )
 }
 
 /**
