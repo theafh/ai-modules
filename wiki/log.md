@@ -2071,3 +2071,35 @@ new passage records the retry dispatch adopting a valid late return for a
 lost-return failure instead of re-dispatching.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the liveness paragraph and a late-return passage rewritten; derived-from names `background.ts` and the new record flags
+
+## [2026-12-08 17:03] update | An idle macro child is nudged once before the lost-return failure
+
+The liveness account now records the one-shot nudge that precedes a
+`return_missing` failure. A definite idle child with no live work and no return
+gets one prompt after the first grace window, naming the step, the session, and
+the canonical mailbox path and asking for its return without redoing work. The
+failure is measured from that nudge one grace window later, so a child that
+answers the nudge settles without a retry. The page records the nudge's
+evidence boundary: it is sent only when the session tree reads definitely empty
+and no background work is held, while an unreadable tree holds the step, and a
+child blocked on the host question prompt or a paused run is never nudged. It
+also records the one-nudge-per-dispatch marker and its reset on re-dispatch, and
+the `nudge_failed` path for a session that cannot be woken. The background
+decision is described as ORing the hook set and the cross-location marker only,
+with the session-tree result reported separately as `liveDescendant`.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the idle-child section rewritten for the nudge, the background decision separated from the session-tree result
+
+## [2026-12-08 16:35] update | The plugin packages have their own gate
+
+`TESTING.md` and the standing repo rules now say which gate a change runs, not
+just what the default gate is: a change under `harness-plugins/**` runs
+`make plugin-test` because `make test` never reaches the Bun suites, and a
+change that also moves a harness, a script, or repo tooling runs both. The
+verification-surfaces page records the plugin-package surface and names the
+failure it prevents, a review that runs `make test` on a plugin-only diff and
+reports a clean gate without compiling or executing the changed code.
+
+- TESTING.md: the harness-plugin section states the required gate, the coverage section chooses the gate from the change's surface, and the running-tests block adds `make plugin-test`
+- AGENTS.md: the "tests" rule and the Bun-inside-plugins bullet require `make plugin-test` for a plugin change
+- concepts/verification-surfaces.md: new "plugin-package surface" section
