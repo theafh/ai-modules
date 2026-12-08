@@ -1,10 +1,10 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-08
 type: concept
 tags: [opencode, plugin]
-confidence: high
+confidence: medium
 ---
 
 # Macro-loop run ownership and restart
@@ -23,9 +23,9 @@ returns exactly `service.runDirs()`. The service's
 [`runDirs()`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) is the
 set of run directories this process added through `run` or `resume`, pruned to
 the ones whose state is still active. Disk discovery is deliberately not part of
-it: `activeRuns(repo)` still exists, but it serves
-`findReturnTarget` (a lane child resolving its own step) and the registry's disk
-fallback, never the ticker's list.
+it: `activeRunsIn(root)` serves `findReturnTarget` (a lane child resolving its
+own step), and `isActiveRun(state)` is the registry's disk discovery
+(`discoverRepoRuns`), never the ticker's list.
 
 `setup` registers the interval but does not tick once on the way out, so a fresh
 server process has an empty owned set and dispatches nothing at boot.
@@ -44,6 +44,13 @@ session and prompts it. That collided with two facts about the harness:
 - The run state still records that child as the step's live attempt. A boot tick
   that decides the child is lost dispatches a second child for the same step, so
   the resumed child and the new child run the step twice.
+
+That resume mechanism is a verification gap rather than an established fact: the
+only evidence in the repository is the incident below, where the resumed
+children's turns made model requests on several launches, and neither provider
+documentation nor the OpenCode source has been checked for it. It is load-bearing
+here, because a boot tick's duplicate dispatch collides only if the host resumes
+the child, so this claim caps the page's `confidence` at `medium`.
 
 The observed failure: several macro child sessions and their subagent children
 were busy when the server died, the host resumed them on each of several

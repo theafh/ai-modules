@@ -2103,3 +2103,17 @@ reports a clean gate without compiling or executing the changed code.
 - TESTING.md: the harness-plugin section states the required gate, the coverage section chooses the gate from the change's surface, and the running-tests block adds `make plugin-test`
 - AGENTS.md: the "tests" rule and the Bun-inside-plugins bullet require `make plugin-test` for a plugin change
 - concepts/verification-surfaces.md: new "plugin-package surface" section
+
+## [2026-12-08 21:19] update | The ownership page names the live symbols and marks its resume claim unverified
+
+The ownership page now names the symbols that actually run: `activeRunsIn(root)`
+serves `findReturnTarget`, and `isActiveRun(state)` is the registry's disk
+discovery behind `discoverRepoRuns`, in place of the `activeRuns(repo)` name the
+ticker no longer calls. It also states the host-resume mechanism as a
+verification gap rather than an established fact, since the incident the page
+records is the repository's only evidence and neither provider documentation
+nor the OpenCode source has been checked for it, and the page's `confidence`
+drops to `medium` because the duplicate-dispatch argument depends on that
+unverified resume.
+
+- concepts/macro-loop-run-ownership.md: the disk-discovery passage names `activeRunsIn`, `isActiveRun`, and `discoverRepoRuns`; a verification-gap paragraph caps `confidence` at `medium`
