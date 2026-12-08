@@ -155,10 +155,9 @@ export function backgroundForSession(
     readonly live: boolean | null
   },
 ): BackgroundDecision {
-  const resolved = findRunDirForSession([dirname(runDir)], sessionID)
   return backgroundDecision({
     ...input,
-    marker: readBackgroundMarker(resolved, sessionID),
+    marker: readBackgroundMarker(runDir, sessionID),
   })
 }
 
