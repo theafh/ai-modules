@@ -271,10 +271,16 @@ active work only: time the run spends paused or awaiting an operator answer, and
 time a child spends waiting on a host question prompt, is excluded from the
 step's bound clock and from the elapsed time `macro status` prints, so operator
 time never kills a running step. The bound is the last resort: a dispatched child
-that goes idle without writing a return fails its step after a 60-second grace
-period and logs `return_missing` with its session,
-outcome, and idle time, while a busy child, a retrying one, and one with
-background work still running keep waiting. The runtime walks the child's
+that goes idle without writing a return first gets one nudge after a 60-second
+grace period, naming the step, its session, and the mailbox path, and asking for
+its return without redoing work. If it still writes no return one more grace
+window after that nudge, the step fails and logs `return_missing` with its
+session, outcome, and idle time. The nudge is sent only when the runtime's own
+liveness read proves nothing is running: a definite empty session tree and no
+background work held, so a busy child, a retrying one, a child with a live
+subagent, and one with background work still running all keep waiting instead.
+An unreadable session tree holds the step rather than inviting a return. The
+runtime walks the child's
 session tree, so a running subagent keeps the step waiting even when the idle
 hook misses a child created in another worktree; a shell is not a session, so
 the tree cannot see it. The idle hook is the only reporter of a shell, and the

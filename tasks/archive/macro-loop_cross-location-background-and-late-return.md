@@ -2,7 +2,7 @@
 description: "Keep a macro step waiting while its child runs background work in another location, and adopt its late return before the retry discards it."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-07T17:52:56Z
-updated: 2026-12-08T15:09:30Z
+updated: 2026-12-08T16:12:20Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -33,7 +33,7 @@ A dispatched macro child that still has background work running in another plugi
 4. **Test both paths.** Add a `test/fake.ts` seam for the background marker and for a mailbox return that exists before the retry, then cover the acceptance cases below.
 5. **Update the two prose claims.** Rewrite the wiki page's liveness paragraph as the canonical account, naming the location boundary, the marker that carries background work across it, and the session-tree fallback for subagents, and rewrite the README's liveness paragraph to state those same three facts as one self-contained passage, because the README ships to an installed plugin cache without the wiki.
 
-**Out of scope:** the rendered brief's `macro_return` route wording, a one-line polish that the child already worked around through the Code Mode `search` and `execute` route and that did not cause this incident; the second `return_missing` in the same run, where the completion for a `Dry run round 1` follow-up arrived under the child session's original `placeholder` title, so the child read the finished follow-up as still pending while the session tree correctly found no live descendant — the misleading completion label belongs to the OpenCode harness, and the plugin-side recovery is owned by the [nudge task](../macro-loop_nudge-idle-child-before-lost-return.md); changing the tick interval or the grace period; a cross-process marker protocol beyond the run's own directory.
+**Out of scope:** the rendered brief's `macro_return` route wording, a one-line polish that the child already worked around through the Code Mode `search` and `execute` route and that did not cause this incident; the second `return_missing` in the same run, where the completion for a `Dry run round 1` follow-up arrived under the child session's original `placeholder` title, so the child read the finished follow-up as still pending while the session tree correctly found no live descendant — the misleading completion label belongs to the OpenCode harness, and the plugin-side recovery is owned by the [nudge task](macro-loop_nudge-idle-child-before-lost-return.md); changing the tick interval or the grace period; a cross-process marker protocol beyond the run's own directory.
 
 ## Acceptance
 

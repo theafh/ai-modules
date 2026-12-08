@@ -279,6 +279,7 @@ export default Plugin.define({
               busyAt: session.time.busy ?? null,
               background: decision.background,
               backgroundObserved: decision.backgroundObserved,
+              liveDescendant: live,
             }
           } catch {
             return null

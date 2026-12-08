@@ -645,6 +645,66 @@ async function acceptReturn(
 }
 
 /**
+ * The one nudge a dispatched child gets when its own liveness read says nothing
+ * is running and it has written no return. It restates the step, the session,
+ * and the canonical mailbox path so the child can return without re-reading its
+ * brief, and it claims only what the tick observed: no live subagent and no
+ * background work held. It deliberately makes no claim that a shell is absent,
+ * because the runtime cannot see a shell whose idle event it missed.
+ */
+function nudgeText(runDir: string, record: StepRecord): string {
+  return (
+    `Nothing is running for session ${record.sessionID ?? "unknown"} as far as the runtime's liveness read shows: ` +
+    `no live subagent and no background work held. Your wait is over, so do not redo any work. ` +
+    `Write your return now for Step id: ${record.id} with the macro_return tool, ` +
+    `or write the file ${mailboxPath(runDir, record.id)}`
+  )
+}
+
+/**
+ * Fail a dispatched record whose child went idle with no return. The second
+ * grace window and a nudge whose prompt throws both land here, so the attempt's
+ * measured usage is counted, the record is marked failed, and `owedAction`
+ * makes `settleAll` apply the step's `on_error` policy. A return that lands
+ * after the failure still belongs to the failed attempt, so `lostReturn` marks
+ * the window for the retry dispatch to adopt it.
+ */
+async function failMissingReturn(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  instance: StepInstance,
+  childState: ChildState,
+  now: number,
+  deps: RuntimeDeps,
+  logMissing = true,
+): Promise<void> {
+  const measured = await measuredUsage(deps, record.sessionID)
+  if (measured !== null) countAttempt(state, record.sessionID, measured)
+  record.tokens = measured ?? 0
+  record.status = "failed"
+  record.returnStatus = "failed"
+  record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
+  record.owedAction = "failure"
+  record.lostReturn = true
+  if (!logMissing) return
+  appendLog(
+    runDir,
+    {
+      event: "return_missing",
+      step: record.id,
+      verb: instance.verb,
+      attempt: record.attempts,
+      session: record.sessionID,
+      outcome: childState.outcome,
+      idleAt: childState.idleAt,
+      durationMs: now - (record.dispatchedAt ?? now),
+    },
+    now,
+  )
+}
+
+/**
  * Promote a dispatched step to returned when its current child's mailbox exists,
  * either at the canonical path or written to a misnamed file in `mailbox/`.
  */
@@ -697,44 +757,75 @@ async function reconcile(
     // run keeps waiting, and the step bound stays the last resort below. A
     // bound shorter than the grace period keeps its own branch, so a lost child
     // under a tight bound is still retried before this check can see it.
-    if (now - dispatchedAt >= RETURN_GRACE_MS && now <= dispatchedAt + instance.boundMs) {
+    if (
+      !runWaiting &&
+      !childWaiting &&
+      now - dispatchedAt >= RETURN_GRACE_MS &&
+      now <= dispatchedAt + instance.boundMs
+    ) {
       const childState = await childStateOf(deps, record.sessionID, runDir)
-      if (childState !== null) {
+      if (childState !== null && record.sessionID !== undefined) {
         if (childState.background) {
-          if (record.sessionID !== undefined) setBackgroundFlag(state, record.sessionID, true)
-        } else if (childState.backgroundObserved && record.sessionID !== undefined) {
+          setBackgroundFlag(state, record.sessionID, true)
+        } else if (childState.backgroundObserved) {
           setBackgroundFlag(state, record.sessionID, false)
         }
-        const backgroundHeld = childState.background || record.background === true
+        // A marker-held lane child, a hook-reported shell, and an unreadable
+        // session tree each hold the step. `liveDescendant === null` is an
+        // unknown read, not an idle tree, so it neither fails the child nor
+        // invites the nudge's claim that nothing is running.
+        const backgroundHeld =
+          childState.background ||
+          record.background === true ||
+          childState.liveDescendant !== false
         const idle =
           childState.idleAt !== null &&
           (childState.busyAt === null || childState.idleAt >= childState.busyAt)
-        if (!backgroundHeld && idle && now - (childState.idleAt ?? now) >= RETURN_GRACE_MS) {
-          const measured = await measuredUsage(deps, record.sessionID)
-          if (measured !== null) countAttempt(state, record.sessionID, measured)
-          record.tokens = measured ?? 0
-          record.status = "failed"
-          record.returnStatus = "failed"
-          record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
-          record.owedAction = "failure"
-          // A return that lands after this failure is the failed attempt's own
-          // work; the retry dispatch adopts it rather than re-dispatching.
-          record.lostReturn = true
-          appendLog(
-            runDir,
-            {
-              event: "return_missing",
-              step: record.id,
-              verb: instance.verb,
-              attempt: record.attempts,
-              session: record.sessionID,
-              outcome: childState.outcome,
-              idleAt: childState.idleAt,
-              durationMs: now - dispatchedAt,
-            },
-            now,
-          )
-          continue
+        if (!backgroundHeld && idle) {
+          // One nudge per dispatch: a definite idle child with no live work and
+          // no return gets one prompt asking for its return. The failure is then
+          // measured from that nudge, not from `idleAt`, because `idleAt` keeps
+          // its old value while the nudged execution runs.
+          if (
+            record.nudgedAt === undefined &&
+            now - (childState.idleAt ?? now) >= RETURN_GRACE_MS &&
+            childState.liveDescendant === false
+          ) {
+            try {
+              await deps.spawner.prompt({ sessionID: record.sessionID, text: nudgeText(runDir, record) })
+            } catch {
+              // The session cannot be woken, so the step fails on this tick and
+              // its `on_error` policy applies as for any other failure.
+              appendLog(
+                runDir,
+                {
+                  event: "nudge_failed",
+                  step: record.id,
+                  attempt: record.attempts,
+                  session: record.sessionID,
+                },
+                now,
+              )
+              await failMissingReturn(state, runDir, record, instance, childState, now, deps, false)
+              continue
+            }
+            record.nudgedAt = now
+            appendLog(
+              runDir,
+              {
+                event: "return_nudged",
+                step: record.id,
+                attempt: record.attempts,
+                session: record.sessionID,
+              },
+              now,
+            )
+            continue
+          }
+          if (record.nudgedAt !== undefined && now - record.nudgedAt >= RETURN_GRACE_MS) {
+            await failMissingReturn(state, runDir, record, instance, childState, now, deps)
+            continue
+          }
         }
       }
     }
@@ -1149,6 +1240,7 @@ async function dispatch(
   record.owedAction = undefined
   delete record.background
   delete record.lostReturn
+  delete record.nudgedAt
   appendLog(
     runDir,
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },

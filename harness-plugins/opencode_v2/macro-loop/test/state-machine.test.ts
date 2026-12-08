@@ -138,6 +138,7 @@ step implement tasks/alpha.md bound=1s
         busyAt: number | null
         background: boolean
         backgroundObserved: boolean
+        liveDescendant: boolean | null
       }> = {},
     ) {
       return () => ({
@@ -146,10 +147,15 @@ step implement tasks/alpha.md bound=1s
         busyAt: overrides.busyAt ?? null,
         background: overrides.background ?? false,
         backgroundObserved: overrides.backgroundObserved ?? true,
+        liveDescendant: overrides.liveDescendant === undefined ? false : overrides.liveDescendant,
       })
     }
 
-    test("an idle child that wrote no return fails the step after the grace period", async () => {
+    function nudges(runDir: string): Array<Record<string, unknown>> {
+      return events(runDir).filter((entry) => entry.event === "return_nudged")
+    }
+
+    test("an idle child with no return is nudged once, then failed after the next grace", async () => {
       const { runDir, deps, child, clock } = await boot(`macro one
 step implement tasks/alpha.md on_error skip
 `)
@@ -159,9 +165,23 @@ step implement tasks/alpha.md on_error skip
       if (!session) throw new Error("no dispatch")
       child.stateOf = idle(clock.now())
 
+      // The first grace window sends one nudge and keeps the record in flight.
       clock.advance(61_000)
       await tick(runDir, deps)
-      const state = readState(runDir) as RunState
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(child.dispatches).toHaveLength(1)
+      const sent = nudges(runDir)
+      expect(sent).toHaveLength(1)
+      expect(sent[0].step).toBe("s1")
+      expect(sent[0].attempt).toBe(1)
+      expect(sent[0].session).toBe(session)
+      expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
+
+      // The second window is measured from the nudge and fails the record.
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("skipped")
       expect(state.steps.s1.summary).toContain(session)
       expect(state.steps.s1.summary).toContain("succeeded")
@@ -172,9 +192,11 @@ step implement tasks/alpha.md on_error skip
       expect(missing[0].attempt).toBe(1)
       expect(missing[0].session).toBe(session)
       expect(missing[0].outcome).toBe("succeeded")
+      // One nudge per dispatch, even though the failure took a second window.
+      expect(nudges(runDir)).toHaveLength(1)
     })
 
-    test("an idle child without a return is retried, then stops at the retry cap", async () => {
+    test("a nudged attempt is retried after the failure, then stops at the retry cap", async () => {
       const { runDir, deps, child, clock } = await boot(`macro one
 step implement tasks/alpha.md on_error retry(1) stop
 `)
@@ -182,9 +204,18 @@ step implement tasks/alpha.md on_error retry(1) stop
       await tick(runDir, deps)
       child.stateOf = idle(clock.now())
 
+      // First grace: nudge, no retry yet.
       clock.advance(61_000)
       await tick(runDir, deps)
       let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(state.steps.s1.retries).toBe(0)
+      expect(child.dispatches).toHaveLength(1)
+
+      // Second grace: the failure reaches the retry policy.
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
       expect(state.steps.s1.retries).toBe(1)
       expect(state.steps.s1.status).toBe("pending")
       expect(child.dispatches).toHaveLength(1)
@@ -196,7 +227,14 @@ step implement tasks/alpha.md on_error retry(1) stop
       expect(state.steps.s1.status).toBe("dispatched")
       expect(child.dispatches).toHaveLength(2)
 
-      // The second idle-without-return attempt reaches the cap and stops the run.
+      // The second attempt gets its own nudge, then reaches the cap.
+      child.stateOf = idle(clock.now())
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir).map((entry) => entry.attempt)).toEqual([1, 2])
+
       clock.advance(61_000)
       await tick(runDir, deps)
       state = readState(runDir) as RunState
@@ -235,10 +273,17 @@ step implement tasks/alpha.md bound=8h on_error skip
       expect(state.steps.s1.status).toBe("dispatched")
       expect(state.steps.s1.background).toBe(true)
 
+      // The empty observation releases the hold; that tick sends the one nudge.
       child.stateOf = idle(idleAt)
       await tick(runDir, deps)
       state = readState(runDir) as RunState
       expect(state.steps.s1.background).toBeUndefined()
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(1)
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("skipped")
     })
 
@@ -266,7 +311,7 @@ step implement tasks/alpha.md bound=8h
       expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
     })
 
-    test("a resumed run fails an already-idle child on its first post-grace tick", async () => {
+    test("a resumed run nudges an already-idle child on its first post-grace tick", async () => {
       const { runDir, deps, child, clock } = await boot(`macro one
 step implement tasks/alpha.md bound=8h
 `)
@@ -274,10 +319,18 @@ step implement tasks/alpha.md bound=8h
       await tick(runDir, deps)
       const idleAt = clock.now()
 
-      const restarted = makeDeps(new FakeClock(clock.now() + 61_000), child)
+      const restartedClock = new FakeClock(clock.now() + 61_000)
+      const restarted = makeDeps(restartedClock, child)
       child.stateOf = idle(idleAt)
       await tick(runDir, restarted)
-      const state = readState(runDir) as RunState
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(1)
+      expect(child.dispatches).toHaveLength(1)
+
+      restartedClock.advance(61_000)
+      await tick(runDir, restarted)
+      state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("failed")
       expect(child.dispatches).toHaveLength(1)
     })
@@ -318,11 +371,18 @@ step implement tasks/alpha.md bound=8h on_error skip
       state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("dispatched")
       expect(state.steps.s1.background).toBe(true)
+      expect(nudges(runDir)).toHaveLength(0)
 
       child.stateOf = idle(idleAt)
       await tick(runDir, deps)
       state = readState(runDir) as RunState
       expect(state.steps.s1.background).toBeUndefined()
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(1)
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("skipped")
     })
 
@@ -353,6 +413,7 @@ step implement tasks/alpha.md bound=8h on_error skip
           busyAt: null,
           background: decision.background,
           backgroundObserved: decision.backgroundObserved,
+          liveDescendant: false,
         }
       }
 
@@ -361,17 +422,171 @@ step implement tasks/alpha.md bound=8h on_error skip
       let state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("dispatched")
       expect(state.steps.s1.background).toBe(true)
+      expect(nudges(runDir)).toHaveLength(0)
 
+      // Removing the marker releases the hold; that tick sends the one nudge.
       clearBackgroundMarker(runDir, session)
       await tick(runDir, deps)
       state = readState(runDir) as RunState
       expect(state.steps.s1.background).toBeUndefined()
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(1)
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
       expect(state.steps.s1.status).toBe("skipped")
       expect(
         readLog(runDir, 0)
           .map((line) => JSON.parse(line) as { event?: string; step?: string })
           .some((entry) => entry.event === "return_missing" && entry.step === "s1"),
       ).toBe(true)
+    })
+
+    test("the child can answer the nudge with a valid return and settle without a re-dispatch", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      // The dispatch turn withholds; the nudge turn writes the return.
+      child.reply = (context) =>
+        context.text.includes("no live subagent")
+          ? { status: "ok", summary: "returned on the nudge" }
+          : null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now())
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      // The nudge turn wrote the return; the next tick adopts it.
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("done")
+      expect(child.dispatches).toHaveLength(1)
+      expect(child.prompts).toHaveLength(2)
+      const nudge = child.prompts[1].text
+      expect(nudge).toContain("Step id: s1")
+      expect(nudge).toContain(join(runDir, "mailbox", "s1.json"))
+      expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
+    })
+
+    test("an unreadable session tree holds the step instead of nudging it", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), { liveDescendant: null })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(0)
+      expect(child.prompts).toHaveLength(1)
+      expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
+    })
+
+    test("a live subagent keeps the step waiting without a nudge", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), { liveDescendant: true })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(0)
+      expect(child.prompts).toHaveLength(1)
+    })
+
+    test("a child waiting on the host question prompt is not nudged", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now())
+      child.pendingQuestion = true
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(0)
+      expect(child.prompts).toHaveLength(1)
+    })
+
+    test("a paused run does not nudge its idle child", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now())
+      writeControl(runDir, "pause", clock.now())
+      await tick(runDir, deps)
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.run.status).toBe("paused")
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(0)
+      expect(child.prompts).toHaveLength(1)
+    })
+
+    test("a nudge names only the two facts the liveness read supports", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      // The idle hook never reported this child, so its shells are unknown; the
+      // nudge must still rest on the definite empty tree alone.
+      child.stateOf = idle(clock.now(), { backgroundObserved: false })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      expect(nudges(runDir)).toHaveLength(1)
+      const text = child.prompts[1].text
+      expect(text).toContain("no live subagent")
+      expect(text).toContain("no background work held")
+      expect(text.toLowerCase()).not.toContain("shell")
+      expect(text).toContain("do not redo any work")
+    })
+
+    test("a nudge whose prompt throws fails the step through its on_error policy", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) stop
+`)
+      child.reply = () => null
+      child.usageOf = () => 77
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now())
+
+      clock.advance(61_000)
+      child.failPrompt = "session is gone"
+      await tick(runDir, deps)
+
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("pending")
+      expect(state.steps.s1.retries).toBe(1)
+      expect(state.steps.s1.tokens).toBe(77)
+      expect(state.spentTokens).toBe(77)
+      expect(events(runDir).some((entry) => entry.event === "nudge_failed")).toBe(true)
+      expect(nudges(runDir)).toHaveLength(0)
+
+      // The retry re-dispatches; the failed attempt never sent a nudge.
+      clock.advance(60_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(child.dispatches).toHaveLength(2)
+      expect(nudges(runDir)).toHaveLength(0)
     })
   })
 
@@ -395,7 +610,11 @@ step implement tasks/alpha.md on_error retry(1) stop
         busyAt: null,
         background: false,
         backgroundObserved: true,
+        liveDescendant: false,
       })
+      // First grace nudges; the second grace produces the lost-return failure.
+      clock.advance(61_000)
+      await tick(runDir, deps)
       clock.advance(61_000)
       await tick(runDir, deps)
       const failed = readState(runDir) as RunState
