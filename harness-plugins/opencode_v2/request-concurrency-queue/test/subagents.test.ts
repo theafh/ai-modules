@@ -512,6 +512,33 @@ describe("permit lifecycle", () => {
     later.release()
   })
 
+  test("a bind that drains the pending launches clears a stale early-idle entry", async () => {
+    const gate = new SubagentGate({ max: 2 })
+    const first = await gate.acquire("parent")
+    const second = await gate.acquire("parent")
+
+    // The child goes idle before its launch binds, while two launches are still
+    // outstanding, so the entry is recorded for whichever bind it belongs to.
+    gate.releaseSession("ses_stale")
+    expect(gate.endedEarlyCount).toBe(1)
+
+    // Both launches bind their own IDs, draining `pending`. The entry now
+    // belongs to no bind, so it must not free a later child that reuses the ID.
+    first.bind("ses_a")
+    second.bind("ses_b")
+    expect(gate.endedEarlyCount).toBe(0)
+
+    first.release()
+    const later = await gate.acquire("parent")
+    later.bind("ses_stale")
+    expect(gate.liveCount).toBe(2)
+    expect(gate.status().live).toBe(2)
+
+    later.release()
+    second.release()
+    expect(gate.liveCount).toBe(0)
+  })
+
   test("more than 256 unrelated idle events keep endedEarly bounded, oldest evicted first", async () => {
     const gate = new SubagentGate({ max: 1 })
     const permit = await gate.acquire("parent")

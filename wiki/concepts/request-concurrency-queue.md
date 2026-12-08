@@ -113,9 +113,10 @@ load path rejects the pair the save path already refused, while
 clone under a 250 ms bound, so a body that never emits is classified as capacity
 pressure instead of holding the response hook and its slot, and a body another
 consumer already holds takes the same path because its clone cannot be read
-either. A malformed config
-file leaves the plugin loaded on its defaults and reports the failure, and
-`subagents.max: 0` loads as no gate, matching the save path that deletes the
+either. A config file that fails to parse or whose root is not a JSON object
+leaves the plugin loaded on its defaults and reports the failure, while a file
+whose values fail validation still rejects setup with the validator's message,
+and `subagents.max: 0` loads as no gate, matching the save path that deletes the
 section and the snapshot that reports 0. Verified on 2026-12-07 against the
 package's scheduler, config, budget, store, and plugin tests.
 
