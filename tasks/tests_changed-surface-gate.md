@@ -2,8 +2,8 @@
 description: "Make make test select only the surfaces a change touches, add make test-full, fold the harness plugin packages into the same entry point, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-08T15:56:08Z
-status: open
+updated: 2026-12-08T17:24:56Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
