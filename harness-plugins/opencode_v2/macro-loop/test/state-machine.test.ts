@@ -3,6 +3,12 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import {
+  backgroundDecision,
+  clearBackgroundMarker,
+  readBackgroundMarker,
+  writeBackgroundMarker,
+} from "../src/background.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import { readLog, readState, setBackgroundFlag, statePath, writeState, type RunState } from "../src/state.js"
@@ -318,6 +324,137 @@ step implement tasks/alpha.md bound=8h on_error skip
       state = readState(runDir) as RunState
       expect(state.steps.s1.background).toBeUndefined()
       expect(state.steps.s1.status).toBe("skipped")
+    })
+
+    test("a cross-location marker holds the step until the file is removed", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const session = child.last()?.sessionID
+      if (!session) throw new Error("no dispatch")
+      const idleAt = clock.now()
+      writeBackgroundMarker(runDir, session)
+
+      // The seam reads the real marker through the exported decision with an
+      // empty hook set and no live descendant, so a hand-set flag cannot pass.
+      child.stateOf = (sessionID: string) => {
+        const marker = readBackgroundMarker(runDir, sessionID)
+        const decision = backgroundDecision({
+          hookBackground: false,
+          hookObserved: false,
+          live: false,
+          marker,
+        })
+        return {
+          outcome: "succeeded",
+          idleAt,
+          busyAt: null,
+          background: decision.background,
+          backgroundObserved: decision.backgroundObserved,
+        }
+      }
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(state.steps.s1.background).toBe(true)
+
+      clearBackgroundMarker(runDir, session)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.background).toBeUndefined()
+      expect(state.steps.s1.status).toBe("skipped")
+      expect(
+        readLog(runDir, 0)
+          .map((line) => JSON.parse(line) as { event?: string; step?: string })
+          .some((entry) => entry.event === "return_missing" && entry.step === "s1"),
+      ).toBe(true)
+    })
+  })
+
+  describe("a late return after a lost-return failure", () => {
+    function events(runDir: string): Array<Record<string, unknown>> {
+      return readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+    }
+
+    async function failFirstAttempt() {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(1) stop
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const dispatch = child.last()
+      if (!dispatch) throw new Error("no dispatch")
+      const idleAt = clock.now()
+      child.stateOf = () => ({
+        outcome: "succeeded",
+        idleAt,
+        busyAt: null,
+        background: false,
+        backgroundObserved: true,
+      })
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      const failed = readState(runDir) as RunState
+      expect(failed.steps.s1.status).toBe("pending")
+      expect(failed.steps.s1.retries).toBe(1)
+      return { runDir, deps, child, clock, dispatch }
+    }
+
+    test("adopts attempt 1's late return instead of re-dispatching", async () => {
+      const { runDir, deps, child, clock, dispatch } = await failFirstAttempt()
+      writeJsonAtomic(dispatch.mailboxPath, {
+        step: "s1",
+        session: dispatch.sessionID,
+        status: "ok",
+        summary: "late but finished",
+        artifacts: [],
+      })
+
+      // Past the retry backoff the pending step would normally re-dispatch.
+      clock.advance(60_000)
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("done")
+      expect(state.steps.s1.summary).toBe("late but finished")
+      expect(state.consumed.consecutive_errors).toBe(0)
+      expect(child.dispatches).toHaveLength(1)
+
+      const log = events(runDir)
+      expect(
+        log.filter((entry) => entry.event === "dispatch" && entry.attempt === 2),
+      ).toHaveLength(0)
+      expect(
+        log.filter((entry) => entry.event === "return" && entry.step === "s1" && entry.attempt === 1),
+      ).toHaveLength(1)
+      expect(
+        log.filter((entry) => entry.event === "done" && entry.step === "s1"),
+      ).toHaveLength(1)
+    })
+
+    test("moves a canonical mailbox from another session aside before the retry", async () => {
+      const { runDir, deps, child, clock, dispatch } = await failFirstAttempt()
+      writeJsonAtomic(dispatch.mailboxPath, {
+        step: "s1",
+        session: "someone-else",
+        status: "ok",
+        summary: "not this attempt",
+        artifacts: [],
+      })
+
+      clock.advance(60_000)
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(state.steps.s1.sessionID).not.toBe(dispatch.sessionID)
+      expect(state.steps.s1.summary).toBeUndefined()
+      expect(child.dispatches).toHaveLength(2)
+      expect(existsSync(join(runDir, "mailbox", "s1.2.json"))).toBe(true)
     })
   })
 

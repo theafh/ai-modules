@@ -214,6 +214,12 @@ export interface StepRecord {
    * background work outlives the in-process hook's record.
    */
   background?: boolean
+  /**
+   * True while a step waits to retry after its child was failed as a lost
+   * return. A canonical return that lands in that window belongs to the failed
+   * attempt, so the retry dispatch adopts it instead of renaming it aside.
+   */
+  lostReturn?: boolean
 }
 
 /**

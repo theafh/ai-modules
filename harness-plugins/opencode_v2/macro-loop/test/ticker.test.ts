@@ -3,8 +3,9 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, realpathSync, statSync, utimesSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
+import { backgroundMarkerPath } from "../src/background.js"
 import { writeControl } from "../src/control.js"
-import plugin, { activeRuns, findReturnTarget, tickableRuns } from "../src/index.js"
+import plugin, { activeRuns, backgroundForSession, findReturnTarget, tickableRuns } from "../src/index.js"
 import { laneWorktreePath } from "../src/lanes.js"
 import { defaultRegistryDir } from "../src/registry.js"
 import { startRun } from "../src/run.js"
@@ -460,5 +461,72 @@ describe("return target resolution", () => {
     expect(target).not.toBeNull()
     expect(realpathSync(target?.runDir as string)).toBe(realpathSync(runDir))
     expect(target?.step).toBe("s1")
+  })
+
+  test("a lane idle hook writes the marker the main checkout's decision reads", async () => {
+    const { repo, runDir, deps, child } = await boot()
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    // The lane child works in its own worktree, so its plugin instance sees a
+    // directory whose `.macro-loop` never exists.
+    const lane = laneWorktreePath(runDir, "s1/t1")
+    mkdirSync(dirname(lane), { recursive: true })
+    execFileSync("git", ["worktree", "add", "-q", "-b", "macro-lane/background/s1-t1", lane], {
+      cwd: repo,
+    })
+
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+
+    type IdleEvent = { sessionID: string; background: unknown[] }
+    let idle: ((event: IdleEvent) => void) | undefined
+    const laneCtx = {
+      location: { directory: lane },
+      session: {
+        create: async () => ({ id: "unused" }),
+        prompt: async () => {},
+        interrupt: async () => {},
+        hook: async (_name: string, handler: (event: IdleEvent) => void) => {
+          idle = handler
+          return { dispose: async () => {} }
+        },
+        get: async () => {
+          throw new Error("the lane instance never reads a session here")
+        },
+        list: async () => ({ data: [] }),
+      },
+      agent: { get: async () => ({ data: { id: "build" } }) },
+      command: {
+        list: async () => ({ location: {}, data: [] }),
+        transform: async () => ({ dispose: async () => {} }),
+      },
+      tool: { transform: async () => ({ dispose: async () => {} }) },
+      rpc: { register: async () => ({ dispose: async () => {} }) },
+    }
+
+    const cleanup = await plugin.setup(laneCtx as never)
+    try {
+      if (!idle) throw new Error("no idle hook")
+      idle({ sessionID, background: [{ type: "shell" }] })
+
+      // The marker lands under the main checkout's run directory, not the lane.
+      expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(true)
+      expect(existsSync(join(lane, ".macro-loop"))).toBe(false)
+
+      // The ticking instance's own decision reads that marker with an empty
+      // hook set and no live descendant.
+      const decision = backgroundForSession(repo, sessionID, {
+        hookBackground: false,
+        hookObserved: false,
+        live: false,
+      })
+      expect(decision).toEqual({ background: true, backgroundObserved: true })
+    } finally {
+      if (typeof cleanup === "function") await cleanup()
+      setSpy.mockRestore()
+      clearSpy.mockRestore()
+    }
   })
 })

@@ -2,7 +2,7 @@
 description: "Keep a macro step waiting while its child runs background work in another location, and adopt its late return before the retry discards it."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-07T17:52:56Z
-updated: 2026-12-07T20:57:37Z
+updated: 2026-12-07T21:47:20Z
 status: ready
 reported-by: Andreas Hoffmann
 ---

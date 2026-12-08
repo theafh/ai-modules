@@ -274,9 +274,21 @@ time never kills a running step. The bound is the last resort: a dispatched chil
 that goes idle without writing a return fails its step after a 60-second grace
 period and logs `return_missing` with its session,
 outcome, and idle time, while a busy child, a retrying one, and one with
-background work still running keep waiting. The runtime also walks the child's
+background work still running keep waiting. The runtime walks the child's
 session tree, so a running subagent keeps the step waiting even when the idle
-hook misses a child created in another worktree. A return written to a misnamed
+hook misses a child created in another worktree; a shell is not a session, so
+the tree cannot see it. The idle hook is the only reporter of a shell, and the
+host runs one plugin instance per location, so a lane child's hook reports to
+its lane instance while another instance ticks the run. An idle event with
+background work therefore writes a small marker under the run directory keyed by
+the child session, and the ticking instance reads it into the same background
+decision, so a shell in another worktree holds the step exactly as a
+same-location shell does; the next idle event with an empty list removes the
+marker. The marker carries the server's pid and process start time, so a file
+left by a previous process is ignored rather than holding a step to its bound,
+and a dispatch clears it so a new attempt starts clean. A return that lands after
+a false `return_missing` failure settles the step on the retry tick instead of
+being renamed aside by a fresh dispatch. A return written to a misnamed
 file in `mailbox/` is adopted when its `step` and `session` match the dispatched
 record: the runtime moves it to the canonical path and logs `return_adopted` with
 the source file name, so a filename mistake recovers on the next tick instead of
