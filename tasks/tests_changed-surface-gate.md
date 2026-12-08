@@ -2,7 +2,7 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-08T23:20:20Z
+updated: 2026-12-08T23:32:48Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -191,16 +191,18 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    cases step 5 adds; the unresolvable-base and `HEAD`-on-`main` cases run in
    the scratch git repository that step 5's integration cases stage, so no
    commit, branch, or ref is created in this checkout.
-4. With only markdown changed, `make test` runs `make lint` and no harness or
-   package surface.
-5. `make test-full` runs every harness surface and every package, and `make
+4. With only documentation markdown changed (a `.md` file outside `styles/`),
+   `make test` runs `make lint` and no harness or package surface.
+5. With only `styles/natural-language.md` changed, `make test` selects the full
+   gate and `make test-list` names the styles rule.
+6. `make test-full` runs every harness surface and every package, and `make
    test-packages PKG=macro-loop` runs that package's `bun test` and
    `tsc --noEmit` and no other package's.
-6. `make plugin-test` still runs the package gate and prints a deprecation note.
-7. `tests/lib/test_run_all_gate.py` carries the selector cases with exact-set
+7. `make plugin-test` still runs the package gate and prints a deprecation note.
+8. `tests/lib/test_run_all_gate.py` carries the selector cases with exact-set
    assertions, including the fail-safe rules, and fails when the map
    under-selects; the whole `tests/lib` surface stays green.
-8. `TESTING.md`, the repo rules, `README.md`, `tests/README.md`,
+9. `TESTING.md`, the repo rules, `README.md`, `tests/README.md`,
    `tests/AGENTS.md`, `tests/CLAUDE.md`, and
    `wiki/concepts/verification-surfaces.md` state the changed-only and full
    gates, the package gate, the alias, and the narrowed Bun-free promise; the
@@ -211,11 +213,11 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    test-packages`, its stale `over every harness` wording is gone from both, and
    the bullet text is identical in the two files; the wiki `updated:` and
    `wiki/log.md` entry are present, and `make lint` is clean.
-9. With `harness-plugins/opencode_v2/node_modules` removed, `make test-packages
+10. With `harness-plugins/opencode_v2/node_modules` removed, `make test-packages
     PKG=macro-loop` reinstalls from the committed lockfile and then completes
     `bun test` and `tsc --noEmit` for `macro-loop` alone; the same run on that
     tree without the install step fails to resolve `typescript`.
-10. `wiki/concepts/verification-surfaces.md` records the timing measurement for
+11. `wiki/concepts/verification-surfaces.md` records the timing measurement for
     both focused changes. Each timed run uses the throwaway clone that
     `## Approach`'s **Build the measurement tree in a throwaway clone** step
     builds: its commit already contains the whole implementation (`Makefile`,
