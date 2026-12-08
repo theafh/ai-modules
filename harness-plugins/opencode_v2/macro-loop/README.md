@@ -318,14 +318,18 @@ A run is ticked only by the server process that started or resumed it. The
 nothing else, so a run found on disk after a restart is never adopted on boot.
 
 That is deliberate. A crash or a restart leaves each dispatched step's child
-session behind, and OpenCode resumes a busy session on the next start by telling
-it to continue. Auto-dispatching the run at boot would race that resumed child
-with a second one for the same step, and a run left `running` would start
-spending immediately without the operator asking. So after a restart the run
-waits: `macro status` and `macro registry` still show it, `macro resume <run>`
-takes ownership and ticks it, and only then is a lost child retried or the next
-step dispatched. `resume` therefore accepts a `running` run as well as a paused
-or stopped one, and refuses a `running` run this process already owns.
+session behind, and the design assumes OpenCode resumes a busy session on the
+next start by telling it to continue. That resume behaviour is a verification
+gap rather than an established fact: neither provider documentation nor the
+OpenCode source has been checked for it, and the only evidence in the repository
+is a run whose resumed children's turns made model requests on several launches.
+Auto-dispatching the run at boot would race that resumed child with a second one
+for the same step, and a run left `running` would start spending immediately
+without the operator asking. So after a restart the run waits: `macro status`
+and `macro registry` still show it, `macro resume <run>` takes ownership and
+ticks it, and only then is a lost child retried or the next step dispatched.
+`resume` therefore accepts a `running` run as well as a paused or stopped one,
+and refuses a `running` run this process already owns.
 
 ## Run registry
 

@@ -79,15 +79,16 @@ execution.
 The plugin can stop itself from re-dispatching, but it cannot stop the host from
 resuming a busy session; that recovery belongs to OpenCode. The ownership rule
 removes the plugin's half of the collision (the duplicate dispatch) and makes the
-operator's intent explicit. The host's half is a separate contract recorded in
-[OpenCode plugin loading](opencode-plugin-loading.md): `setup` runs at every
-server start, and the harness owns session recovery across that boundary.
+operator's intent explicit. The host's half is not a contract this page can cite:
+[OpenCode plugin loading](opencode-plugin-loading.md) records only that `setup`
+runs at every server start, and what the harness does with a busy session across
+that boundary is the unverified premise above.
 
 ## Related concepts
 
 - [Macro-loop cross-repository run registry](macro-loop-run-registry.md): the heartbeat whose staleness marks a run with no live owner.
 - [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): how a lost child is retried once the run is owned and ticked again.
-- [OpenCode plugin loading](opencode-plugin-loading.md): when `setup` runs and what the harness does across a restart.
+- [OpenCode plugin loading](opencode-plugin-loading.md): when `setup` runs at each server start.
 
 ## Derived from
 

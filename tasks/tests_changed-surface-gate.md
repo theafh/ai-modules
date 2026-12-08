@@ -2,8 +2,8 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-08T21:10:00Z
-status: ready
+updated: 2026-12-08T22:30:02Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
@@ -87,20 +87,36 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    merge-base of `HEAD` with `origin/main` (or the upstream when set), add the
    working-tree and untracked files, and fall back to `--all` when the base is
    missing, when `HEAD` is the default branch, or when the selection is empty.
-   Print the base commit, the selection, and which of those conditions forced
-   the full gate. Keep `--list` and `--surface` unchanged.
+   Print the base commit, the changed paths, the selection, and which of those
+   conditions forced the full gate. Keep `--list` and `--surface` unchanged.
 
 4. **Compose the gates in the Makefile.** Add `test-packages` with an optional
    `PKG=<name>` that runs that package's `bun test` and `tsc --noEmit`, and with
-   no `PKG` runs the workspace. Rename `plugin-test` to `test-packages` and keep
-   `plugin-test` as an alias that prints a one-line deprecation note. Define
-   `test` as `tests/run_all.sh --changed` plus `test-packages --changed` plus
-   `make lint`; `test-full` as `tests/run_all.sh --all` plus `test-packages`
-   plus `make lint`; and `test-list` as the selection report.
+   no `PKG` runs the workspace. Every `test-packages` run, scoped or
+   workspace-wide, first runs `bun install --frozen-lockfile` once from the
+   `harness-plugins/opencode_v2` workspace root, so a clean checkout resolves each
+   package's `typescript`, `@types/bun`, and `@opencode/*` dependencies before any
+   test runs; `PKG` scopes which packages' `bun test` and `tsc --noEmit` run, not
+   whether the install runs. `test-packages` takes no selector flag and never
+   resolves the changed set itself. Rename `plugin-test` to `test-packages` and
+   keep `plugin-test` as an alias that prints a one-line deprecation note. Define
+   `test` as `bash tests/run_all.sh --changed` for the harness side, then one
+   `$(MAKE) test-packages PKG=<name>` per package the selector reports, then
+   `$(MAKE) lint`; `test-full` as `tests/run_all.sh --all` plus `test-packages`
+   plus `make lint`; and `test-list` as the selection report. The selector's
+   `--list-selected` output is the only channel from `tests/run_all.sh` to the
+   package gate: it prints a `packages:` line naming the selected packages, and
+   `test` reads the names after that prefix and invokes the package gate once
+   per name, nothing when the list is empty. When a fail-safe rule forces the
+   full gate, that line names every package, so `test` covers what `test-full`
+   does.
 
-5. **Install the hook only on request.** Add `make hooks-install` that writes
-   `.git/hooks/pre-push` to run `make test`. It refuses to overwrite an existing
-   hook unless `FORCE=1`, and it never installs implicitly.
+5. **Install the hook only on request.** Add `make hooks-install` that writes a
+   `pre-push` hook into the hooks directory `git rev-parse --git-common-dir`
+   reports (`<common-dir>/hooks`) — the shared repository's hooks, which in a
+   linked worktree sit outside the worktree's own tree — to run `make test`. It
+   refuses to overwrite an existing hook unless `FORCE=1`, and it never installs
+   implicitly.
 
 6. **Test the selector.** Extend `tests/lib/test_run_all_gate.py` with exact-set
    unit cases for every rule in step 2, including the fail-safe rules
@@ -117,7 +133,12 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    cross-cutting gate, `make test-packages` is the package gate, `plugin-test`
    is a deprecated alias, and the Bun-free promise holds for changes that do not
    touch `harness-plugins/**`. Update the "when the user says tests" bullet and
-   the Bun bullet in the repo rules to the new meanings. Rewrite the wiki page's
+   the Bun bullet in the repo rules to the new meanings, and rewrite the
+   `**Default / "run the tests"` bullet in place in `tests/AGENTS.md` and
+   `tests/CLAUDE.md` — the twin operating guides under `tests/`, which both still
+   say `make test` runs `tests/run_all.sh` over every harness — so each names the
+   changed-only `make test`, `make test-full`, and `make test-packages`, with the
+   bullet text identical in both files. Rewrite the wiki page's
    `## The plugin-package surface` section, bump its `updated:`, and append one
    `update` entry to `wiki/log.md`.
 
@@ -127,9 +148,11 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 ## Acceptance
 
 1. With one file changed under `harness-plugins/opencode_v2/macro-loop/src/`,
-   `make test-list` prints the base commit, `harness: none`,
+   `make test-list` prints the base commit, that changed path, `harness: none`,
    `packages: macro-loop`, `lint: yes`, and no forcing reason; `make test` runs
-   only that package plus lint and completes in under three minutes.
+   only that package plus lint and completes in under three minutes, and every
+   package-gate invocation it makes is `PKG=macro-loop` alone, with no
+   workspace-wide `bun run test`.
 2. With one file changed under `plugins/ai_dev/skills/git_review/`,
    `make test` selects the `git_review` harness and lint only.
 3. With a file changed under `tests/lib/`, with an unknown path, with an empty
@@ -138,16 +161,38 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 4. With only markdown changed, `make test` runs `make lint` and no harness or
    package surface.
 5. `make test-full` runs every harness surface and every package, and `make
-   test-packages PKG=macro-loop` runs only that package's `bun test` and
-   `tsc --noEmit`.
+   test-packages PKG=macro-loop` runs that package's `bun test` and
+   `tsc --noEmit` and no other package's.
 6. `make plugin-test` still runs the package gate and prints a deprecation note.
 7. `tests/lib/test_run_all_gate.py` carries the selector cases with exact-set
    assertions, including the fail-safe rules, and fails when the map
    under-selects; the whole `tests/lib` surface stays green.
-8. `make hooks-install` writes an opt-in `pre-push` hook that runs `make test`,
+8. `make hooks-install` writes an opt-in `pre-push` hook under the hooks
+   directory reported by `git rev-parse --git-common-dir` that runs `make test`,
    refuses to overwrite an existing hook without `FORCE=1`, and installs no hook
-   implicitly.
-9. `TESTING.md`, the repo rules, and `wiki/concepts/verification-surfaces.md`
-   state the changed-only and full gates, the package gate, the alias, and the
-   narrowed Bun-free promise; the wiki `updated:` and `wiki/log.md` entry are
-   present, and `make lint` is clean.
+   implicitly; run from this linked worktree, the hook lands in the shared
+   repository's hooks rather than at a `<worktree>/.git/hooks` path.
+9. `TESTING.md`, the repo rules, `tests/AGENTS.md`, `tests/CLAUDE.md`, and
+   `wiki/concepts/verification-surfaces.md` state the changed-only and full
+   gates, the package gate, the alias, and the narrowed Bun-free promise; the
+   `Default / "run the tests"` bullet in `tests/AGENTS.md` and
+   `tests/CLAUDE.md` names `make test`, `make test-full`, and `make
+   test-packages`, its stale `over every harness` wording is gone from both, and
+   the bullet text is identical in the two files; the wiki `updated:` and
+   `wiki/log.md` entry are present, and `make lint` is clean.
+10. With `harness-plugins/opencode_v2/node_modules` removed, `make test-packages
+    PKG=macro-loop` reinstalls from the committed lockfile and then completes
+    `bun test` and `tsc --noEmit` for `macro-loop` alone; the same run on that
+    tree without the install step fails to resolve `typescript`.
+11. `wiki/concepts/verification-surfaces.md` records the timing measurement for
+    both focused changes: three timed `make test` runs on the plugin change from
+    item 1 and three on the skill change from item 2, each on a tree holding only
+    that one changed file with dependencies already installed, and each recorded
+    with its date, command, wall-clock duration, and selected surfaces beside the
+    full-gate baseline in `## Context`. All three runs finish within the budget
+    item 1 states for the plugin change and within the `## Goal`'s under-a-minute
+    budget for the skill change. When a run exceeds its budget, the record keeps
+    that duration, its selection, and the slowest surface, the run is repeated
+    once, and a confirmed overrun is reported to the user as a miss against the
+    `## Goal` budget, so the recorded numbers stand in place of the hoped-for
+    ones.
