@@ -2,8 +2,8 @@
 description: "Give every macro run tool a repo argument and make an empty run list name the repository it searched, so an agent reaches a run in another checkout."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T11:35:40Z
-status: open
+updated: 2026-12-09T12:34:28Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

@@ -21,7 +21,7 @@ A child killed by its step bound is recorded as a `bound_overrun`, its work is c
 - `writeCheckpoint` runs on the `stop` control path and records the step's repo path under `<runDir>/checkpoint/<step>.json`; it does not run on the bound branch. In run `run-20261207144653-ace7d2`, the checkpoint directory holds only `s27@t1.w4.r1.json`, `s28@t1.w4.json`, and `s9@t1.w1.r1.json`, and no file for `s8@t1.w1.r1`.
 - The retry is a fresh `dispatch` with a fresh session and the same brief. `src/prompt.ts` `renderPrompt` carries no checkpoint reference, so the new child sees only the lane worktree's files, not what the previous attempt had established.
 - Incident: run `run-20261207144653-ace7d2`, step `s8@t1.w1.r1`, attempts 1 and 2 both ended as `lost_child` at the three-hour bound, with `tokens 2,934,781` and `tokens 2,841,978`. The lane worktree `lanes/s1-t1-s2-w1` still exists, so the files survived while the attempt context did not.
-- The [bounds-only hot swap task](../macro-loop_bounds-only-hot-swap.md) shipped the ability to extend the bound before it kills the child. This task covers the case where the bound still kills it.
+- The [bounds-only hot swap task](macro-loop_bounds-only-hot-swap.md) shipped the ability to extend the bound before it kills the child. This task covers the case where the bound still kills it.
 
 ## Approach
 
