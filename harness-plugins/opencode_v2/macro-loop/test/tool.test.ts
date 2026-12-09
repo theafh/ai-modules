@@ -383,6 +383,20 @@ describe("macro tools reach a run in another checkout", () => {
     expect(text.macro_answer).toBe("no open question 's1'")
   })
 
+  test("macro_runs with repo lists a run placed in a second repository", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    const runId = await startIn(second)
+
+    const text = await tools(serviceOver(first.repo), first)("macro_runs").execute({
+      repo: second,
+    })
+    expect(text).toContain(runId)
+    // The same tool without `repo` stays on the first repository and lists nothing.
+    const scoped = await tools(serviceOver(first.repo), first)("macro_runs").execute({})
+    expect(scoped).not.toContain(runId)
+  })
+
   test("a relative repo resolves against baseDir and the empty answer names the absolute path", async () => {
     const first = fixture()
     const second = tempRepo()
