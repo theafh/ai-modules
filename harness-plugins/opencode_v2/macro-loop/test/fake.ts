@@ -158,6 +158,22 @@ export class FakeChild implements ChildSpawner {
     this.onInterrupt?.(input.sessionID)
   }
 
+  /** Every archive call the runtime made, in order. */
+  readonly archived: Array<{ sessionID: string; archived: boolean }> = []
+  /** Every remove call the runtime made when archiving failed or was absent. */
+  readonly removed: string[] = []
+  /** Throw on every `archiveSession` call while set, so the removal fallback runs. */
+  archiveFails = false
+
+  async archiveSession(input: { sessionID: string; archived: boolean }): Promise<void> {
+    if (this.archiveFails) throw new Error("archive rejected")
+    this.archived.push({ sessionID: input.sessionID, archived: input.archived })
+  }
+
+  async removeSession(input: { sessionID: string }): Promise<void> {
+    this.removed.push(input.sessionID)
+  }
+
   async usage(input: { sessionID: string }): Promise<{ tokens: number } | null> {
     const tokens = this.usageOf(input.sessionID)
     return tokens === null ? null : { tokens }

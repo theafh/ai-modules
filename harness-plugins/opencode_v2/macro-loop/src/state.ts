@@ -229,6 +229,12 @@ export interface StepRecord {
   nudgedAt?: number
 }
 
+/** One child session a stop or bound overrun left behind, with its step. */
+export interface AbandonedSession {
+  readonly sessionID: string
+  readonly step: string
+}
+
 /**
  * A completion fold's run-branch push. A lane with no `commit`/`finish` step
  * folds only when it completes, so its push needs a retry entry of its own for
@@ -326,6 +332,14 @@ export interface RunState {
    * string list survives the `state.json` round-trip, unlike a `Set`.
    */
   countedSessions?: string[]
+  /**
+   * The child sessions a stop or a bound overrun left behind, each with the step
+   * it was dispatched for. Optional, so a `state.json` written before the field
+   * loads unchanged. A `prompt` hook reads this set to re-interrupt a session the
+   * host resumes after its run stopped; it is cleared only at the bound-overrun
+   * retry site, where the session is archived before the retry dispatches.
+   */
+  abandonedSessions?: AbandonedSession[]
   /** The live work set of every `do` loop, keyed by its placeholder id. */
   doLoops?: Record<string, DoLoopRecord>
   /**
@@ -587,6 +601,31 @@ export function setBackgroundFlag(state: RunState, sessionID: string, background
     if (background) record.background = true
     else delete record.background
   }
+}
+
+/**
+ * Record a child session as abandoned, together with the step it was dispatched
+ * for. A session already in the set is left alone, so a terminal site that runs
+ * twice never duplicates its guard.
+ */
+export function recordAbandonedSession(state: RunState, sessionID: string, step: string): void {
+  const sessions = state.abandonedSessions ?? []
+  if (!sessions.some((entry) => entry.sessionID === sessionID)) {
+    sessions.push({ sessionID, step })
+  }
+  state.abandonedSessions = sessions
+}
+
+/**
+ * Drop one abandoned session from the guard set. The bound-overrun retry is the
+ * one clear site: it archives the session before re-dispatching the step, so the
+ * old session needs no guard. Every other site leaves the id in place, because a
+ * `resume` re-dispatch assigns a new session while the abandoned one may still
+ * receive the host's restart notices.
+ */
+export function clearAbandonedSession(state: RunState, sessionID: string): void {
+  if (state.abandonedSessions === undefined) return
+  state.abandonedSessions = state.abandonedSessions.filter((entry) => entry.sessionID !== sessionID)
 }
 
 /**

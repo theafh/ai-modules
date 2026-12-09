@@ -1,0 +1,111 @@
+/**
+ * The guard for a child session a stopped or bound-overrun run left behind.
+ *
+ * A stop or a bound overrun records the session in the run's `abandonedSessions`
+ * set and archives it at the host. Archiving is the plugin's half of the guard;
+ * whether the host's restart-resume sweep then skips an archived session is
+ * OpenCode's policy and stays unverified. For a host that resumes it anyway, the
+ * `prompt` hook calls `guardResumedSession` when a prompt is delivered to the
+ * session, which interrupts the abandoned child again at that turn's opening and
+ * logs `post_stop_resume`.
+ */
+
+import { readdirSync } from "node:fs"
+import { join } from "node:path"
+import type { ChildState, RuntimeDeps } from "./deps.js"
+import { appendLog, readState, type RunState } from "./state.js"
+
+/** The run directory and step whose abandoned set holds a session. */
+export interface AbandonedOwner {
+  readonly runDir: string
+  readonly step: string
+  readonly state: RunState
+}
+
+/**
+ * The run directory whose abandoned set holds the session, or null. The scan
+ * runs over every run root, so a child instance in a lane worktree reaches the
+ * main checkout's run the way the idle hook does. The run is resolved whatever
+ * its status reads: the incident's restart notices arrived while the run read
+ * `running`, so a stopped-run key would fire zero times in the case this guard
+ * exists to fix. A dispatched record that currently holds the session is live
+ * work, not a resumed abandoned child, so that run is skipped.
+ */
+export function findAbandonedSession(
+  roots: readonly string[],
+  sessionID: string,
+): AbandonedOwner | null {
+  for (const root of roots) {
+    let entries: string[]
+    try {
+      entries = readdirSync(root)
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      const runDir = join(root, entry)
+      const state = readState(runDir)
+      if (!state) continue
+      const abandoned = (state.abandonedSessions ?? []).find(
+        (candidate) => candidate.sessionID === sessionID,
+      )
+      if (abandoned === undefined) continue
+      const dispatched = Object.values(state.steps).some(
+        (record) => record.status === "dispatched" && record.sessionID === sessionID,
+      )
+      if (dispatched) continue
+      return { runDir, step: abandoned.step, state }
+    }
+  }
+  return null
+}
+
+/**
+ * Whether a child state reads as currently busy: it has a busy instant that is
+ * later than its last idle instant, or no idle instant at all. A session the host
+ * has not resumed reads idle, and the guard leaves it alone.
+ */
+function busy(child: ChildState): boolean {
+  return child.busyAt !== null && (child.idleAt === null || child.busyAt > child.idleAt)
+}
+
+/**
+ * Interrupt an abandoned child whose session the host resumed, and log the
+ * observation. Returns true when it fired. The run's status is neither read as a
+ * predicate nor written: membership in the abandoned set plus "no dispatched
+ * record holds the session" decides, and the handler leaves the run exactly as it
+ * found it.
+ */
+export async function guardResumedSession(
+  roots: readonly string[],
+  sessionID: string,
+  deps: RuntimeDeps,
+): Promise<boolean> {
+  const owner = findAbandonedSession(roots, sessionID)
+  if (owner === null) return false
+  let child: ChildState | null
+  try {
+    child = await deps.spawner.state({ sessionID, runDir: owner.runDir })
+  } catch {
+    child = null
+  }
+  if (child === null || !busy(child)) return false
+  try {
+    await deps.spawner.interrupt({ sessionID })
+  } catch {
+    // The session is already gone; the log line still records the observation.
+  }
+  let tokens = 0
+  try {
+    const usage = await deps.spawner.usage({ sessionID })
+    tokens = usage?.tokens ?? 0
+  } catch {
+    tokens = 0
+  }
+  appendLog(
+    owner.runDir,
+    { event: "post_stop_resume", session: sessionID, step: owner.step, tokens },
+    deps.clock.now(),
+  )
+  return true
+}

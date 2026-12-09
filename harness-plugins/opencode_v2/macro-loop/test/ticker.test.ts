@@ -10,7 +10,7 @@ import { laneWorktreePath } from "../src/lanes.js"
 import { defaultRegistryDir } from "../src/registry.js"
 import { startRun } from "../src/run.js"
 import { createService } from "../src/service.js"
-import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
+import { readState, mailboxPath, readLog, runRootOf, statePath, type RunState } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
@@ -19,8 +19,7 @@ const SINGLE = `macro one
 step implement tasks/alpha.md
 `
 
-async function boot(source = SINGLE) {
-  const repo = tempRepo()
+async function boot(source = SINGLE, repo = tempRepo()) {
   const clock = new FakeClock()
   const child = new FakeChild()
   const deps = makeDeps(clock, child)
@@ -33,6 +32,101 @@ async function boot(source = SINGLE) {
     deps,
   })
   return { repo, clock, child, deps, ...started }
+}
+
+/** The log's `post_stop_resume` events. */
+function postStopResume(runDir: string): Array<Record<string, unknown>> {
+  return readLog(runDir, 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((entry) => entry.event === "post_stop_resume")
+}
+
+type PromptHandler = (event: { sessionID: string }) => unknown | Promise<unknown>
+
+/**
+ * The setup fake for the abandoned-child guard. Its session reports busy or
+ * idle by construction, `interrupt` and the archive calls are recorded, and the
+ * `hook` fake keeps each handler by name so a test can deliver the resume the
+ * host would deliver.
+ */
+function guardContext(repo: string, options: { busy?: boolean } = {}) {
+  const busyAt = 2_000_000_000_000
+  const state = {
+    interrupts: [] as string[],
+    updates: [] as Array<{ sessionID: string; archived?: boolean }>,
+    removes: [] as string[],
+    hooks: new Map<string, PromptHandler>(),
+    livePrompt: 0,
+    disposedPrompt: 0,
+  }
+  const ctx = {
+    location: { directory: repo },
+    session: {
+      create: async () => ({ id: "unused" }),
+      prompt: async () => {},
+      interrupt: async ({ sessionID }: { sessionID: string }) => {
+        state.interrupts.push(sessionID)
+      },
+      get: async () => ({
+        outcome: null,
+        tokens: { input: 12, output: 3 },
+        time: options.busy === false ? { busy: null, idle: busyAt } : { busy: busyAt, idle: null },
+      }),
+      list: async () => ({ data: [] }),
+      update: async (input: { sessionID: string; archived?: boolean }) => {
+        state.updates.push(input)
+      },
+      remove: async (input: { sessionID: string }) => {
+        state.removes.push(input.sessionID)
+      },
+      hook: async (name: string, handler: PromptHandler) => {
+        state.hooks.set(name, handler)
+        if (name === "prompt") state.livePrompt += 1
+        return {
+          dispose: async () => {
+            if (name !== "prompt") return
+            state.livePrompt -= 1
+            state.disposedPrompt += 1
+            if (state.hooks.get(name) === handler) state.hooks.delete(name)
+          },
+        }
+      },
+    },
+    agent: { get: async () => ({ data: { id: "build" } }) },
+    command: {
+      list: async () => ({ location: {}, data: [] }),
+      transform: async () => ({ dispose: async () => {} }),
+    },
+    tool: { transform: async () => ({ dispose: async () => {} }) },
+    rpc: { register: async () => ({ dispose: async () => {} }) },
+  }
+  return { ctx, state }
+}
+
+/** Register the plugin over a guard setup fake and expose the resume delivery. */
+async function guardPlugin(repo: string, options: { busy?: boolean } = {}) {
+  const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+  const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+  const { ctx, state } = guardContext(repo, options)
+  const cleanup = await plugin.setup(ctx as never)
+  return {
+    state,
+    async deliver(sessionID: string) {
+      const handler = state.hooks.get("prompt")
+      if (!handler) throw new Error("no prompt hook")
+      await handler({ sessionID })
+    },
+    async close() {
+      if (typeof cleanup === "function") await cleanup()
+      setSpy.mockRestore()
+      clearSpy.mockRestore()
+    },
+  }
+}
+
+/** A task file the selector can pick. */
+function taskFile(name: string): string {
+  return `---\nstatus: open\ndescription: ${name}\n---\n\n# ${name}\n`
 }
 
 describe("single-flight ticker", () => {
@@ -517,7 +611,7 @@ describe("return target resolution", () => {
         prompt: async () => {},
         interrupt: async () => {},
         hook: async (_name: string, handler: (event: IdleEvent) => void) => {
-          idle = handler
+          if (_name === "experimental.idle") idle = handler
           return { dispose: async () => {} }
         },
         get: async () => {
@@ -574,5 +668,291 @@ describe("return target resolution", () => {
       live: false,
     })
     expect(decision).toEqual({ background: true, backgroundObserved: true })
+  })
+})
+
+describe("abandoned child post-stop guard", () => {
+  test("a resumed abandoned child is re-interrupted once and logged against its step", async () => {
+    const { repo, runDir, clock, deps, child } = await boot()
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    // The stop path interrupts and abandons the child in one transition.
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    expect(child.interrupted).toContain(sessionID)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.abandonedSessions).toContainEqual({ sessionID, step: "s1" })
+
+    // The host brings the session back busy; the prompt hook re-interrupts it.
+    const host = await guardPlugin(repo, { busy: true })
+    try {
+      await host.deliver(sessionID)
+    } finally {
+      await host.close()
+    }
+
+    expect(host.state.interrupts).toEqual([sessionID])
+    const lines = postStopResume(runDir)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ session: sessionID, step: "s1" })
+    // The guard neither resumes the run nor rewrites its state.
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+  })
+
+  test("an idle abandoned session draws no interrupt and no log line", async () => {
+    const { repo, runDir, clock, deps, child } = await boot()
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const stoppedInterrupts = child.interrupted.length
+
+    const host = await guardPlugin(repo, { busy: false })
+    try {
+      await host.deliver(sessionID)
+    } finally {
+      await host.close()
+    }
+
+    expect(host.state.interrupts).toEqual([])
+    expect(postStopResume(runDir)).toHaveLength(0)
+    // The stop path's own interrupt stands alone; the guard added none.
+    expect(child.interrupted).toHaveLength(stoppedInterrupts)
+  })
+
+  test("a bound-overrun retry archives the attempt's session and clears its guard", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    clock.advance(1_001)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(child.archived).toContainEqual({ sessionID, archived: true })
+    // The branch recorded, archived, then cleared, so the retry is not guarded.
+    expect((state.abandonedSessions ?? []).some((entry) => entry.sessionID === sessionID)).toBe(false)
+    expect(state.steps.s1.sessionID).not.toBe(sessionID)
+  })
+
+  test("a bound-overrun failure records its session, then the guard interrupts it", async () => {
+    const { repo, runDir, clock, deps, child } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const first = child.last()?.sessionID
+    if (!first) throw new Error("no dispatch")
+
+    // Attempt 1 overruns into the retry branch; attempt 2 overruns into the
+    // interrupt-free fail branch.
+    clock.advance(1_001)
+    await tick(runDir, deps)
+    const second = child.last()?.sessionID
+    if (!second || second === first) throw new Error("no retry dispatch")
+    clock.advance(1_001)
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.abandonedSessions).toContainEqual({ sessionID: second, step: "s1" })
+    expect(child.interrupted).not.toContain(second)
+
+    const host = await guardPlugin(repo, { busy: true })
+    try {
+      await host.deliver(second)
+    } finally {
+      await host.close()
+    }
+    expect(host.state.interrupts).toEqual([second])
+    const lines = postStopResume(runDir)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ session: second, step: "s1" })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+  })
+
+  test("a stop archives the abandoned session, and a rejected archive falls back to removal", async () => {
+    // The stop path archives the session it abandoned.
+    const first = await boot()
+    await tick(first.runDir, first.deps)
+    const stopped = first.child.last()?.sessionID
+    if (!stopped) throw new Error("no dispatch")
+    writeControl(first.runDir, "stop", first.clock.now())
+    await tick(first.runDir, first.deps)
+    expect(first.child.archived).toContainEqual({ sessionID: stopped, archived: true })
+
+    // A host whose archive rejects gets the removal fallback instead.
+    const second = await boot()
+    second.child.archiveFails = true
+    await tick(second.runDir, second.deps)
+    const rejected = second.child.last()?.sessionID
+    if (!rejected) throw new Error("no dispatch")
+    writeControl(second.runDir, "stop", second.clock.now())
+    await tick(second.runDir, second.deps)
+    expect(second.child.removed).toContain(rejected)
+    expect(second.child.archived).toEqual([])
+
+    // The interrupt-free reconcile fail branch archives its session too.
+    const third = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    third.child.reply = () => null
+    await tick(third.runDir, third.deps)
+    third.clock.advance(1_001)
+    await tick(third.runDir, third.deps)
+    const failed = third.child.last()?.sessionID
+    if (!failed) throw new Error("no retry dispatch")
+    third.clock.advance(1_001)
+    await tick(third.runDir, third.deps)
+    expect((readState(third.runDir) as RunState).steps.s1.status).toBe("failed")
+    expect(third.child.archived).toContainEqual({ sessionID: failed, archived: true })
+  })
+
+  test("the guard fires on the abandoned set while a resumed run reads running", async () => {
+    const { repo, runDir, clock, deps, child } = await boot()
+    await tick(runDir, deps)
+    const oldSession = child.last()?.sessionID
+    if (!oldSession) throw new Error("no dispatch")
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    // The host's resume re-dispatches the step with a new session, while the
+    // abandoned id stays guarded because only the retry site clears it.
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    const newSession = state.steps.s1.sessionID
+    expect(newSession).not.toBe(oldSession)
+    expect(state.abandonedSessions).toContainEqual({ sessionID: oldSession, step: "s1" })
+
+    const host = await guardPlugin(repo, { busy: true })
+    try {
+      await host.deliver(oldSession)
+    } finally {
+      await host.close()
+    }
+
+    expect(host.state.interrupts).toEqual([oldSession])
+    expect(host.state.interrupts).not.toContain(newSession)
+    const lines = postStopResume(runDir)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ session: oldSession })
+    // The guard leaves the resumed run's status and guard set untouched.
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.abandonedSessions).toContainEqual({ sessionID: oldSession, step: "s1" })
+  })
+
+  test("a policy stop records and archives the still-dispatched sibling", async () => {
+    const repo = tempRepo({ "a-1.md": taskFile("a1"), "b-1.md": taskFile("b1") })
+    const { runDir, deps, child } = await boot(
+      `macro overlap
+foreach tasks(path=tasks/a-*.md) as a parallel 2
+  step implement $a
+  step commit $a
+end
+foreach tasks(path=tasks/b-*.md) as b parallel 2
+  step implement $b on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sibling = child.dispatches.find((dispatch) => dispatch.stepId === "s2@t1")
+    const stopper = child.dispatches.find((dispatch) => dispatch.stepId === "s5@t1")
+    if (!sibling || !stopper) throw new Error("no pooled dispatch")
+
+    writeJsonAtomic(mailboxPath(runDir, "s5@t1"), {
+      step: "s5@t1",
+      session: stopper.sessionID,
+      status: "failed",
+      summary: "boom",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.steps["s2@t1"].status).toBe("abandoned")
+    expect(state.abandonedSessions).toContainEqual({ sessionID: sibling.sessionID, step: "s2@t1" })
+    expect(child.archived).toContainEqual({ sessionID: sibling.sessionID, archived: true })
+  })
+
+  test("a lost return records and archives its session without interrupting it", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error skip
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    const idleAt = clock.now()
+    child.stateOf = () => ({
+      outcome: "succeeded",
+      idleAt,
+      busyAt: null,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: false,
+    })
+
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    clock.advance(61_000)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.abandonedSessions).toContainEqual({ sessionID, step: "s1" })
+    expect(child.archived).toContainEqual({ sessionID, archived: true })
+    // The lost-return site interrupts nothing, so the guard owns the first one.
+    expect(child.interrupted).not.toContain(sessionID)
+  })
+
+  test("a setup/cleanup/setup cycle leaves one live prompt handler", async () => {
+    const { repo, runDir, clock, deps, child } = await boot()
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+    try {
+      const first = guardContext(repo, { busy: true })
+      const cleanupFirst = await plugin.setup(first.ctx as never)
+      expect(first.state.livePrompt).toBe(1)
+      if (typeof cleanupFirst === "function") await cleanupFirst()
+      expect(first.state.disposedPrompt).toBe(1)
+      expect(first.state.livePrompt).toBe(0)
+
+      const second = guardContext(repo, { busy: true })
+      const cleanupSecond = await plugin.setup(second.ctx as never)
+      expect(second.state.livePrompt).toBe(1)
+      const handler = second.state.hooks.get("prompt")
+      if (!handler) throw new Error("no prompt hook")
+      await handler({ sessionID })
+      expect(second.state.interrupts).toEqual([sessionID])
+      expect(postStopResume(runDir)).toHaveLength(1)
+      if (typeof cleanupSecond === "function") await cleanupSecond()
+    } finally {
+      setSpy.mockRestore()
+      clearSpy.mockRestore()
+    }
   })
 })
