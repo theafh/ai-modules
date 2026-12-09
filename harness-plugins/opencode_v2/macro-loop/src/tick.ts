@@ -929,6 +929,7 @@ async function reconcile(
           verb: instance.verb,
           durationMs: overrunDuration,
           tokens: overrunTokens,
+          tokenSource: overrunSource,
           checkpointPath: overrunCheckpoint,
           forAttempt: record.attempts + 1,
         }

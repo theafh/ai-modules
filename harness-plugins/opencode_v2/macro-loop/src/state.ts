@@ -241,6 +241,11 @@ export interface PriorAttempt {
   readonly verb: string
   readonly durationMs: number
   readonly tokens: number
+  /**
+   * Where `tokens` came from. `unreadable` means the session usage could not be
+   * read, so the retry brief renders the count as unknown rather than as zero.
+   */
+  readonly tokenSource: "measured" | "self_report" | "unreadable"
   /** The checkpoint file the overrunning attempt wrote under `<runDir>/checkpoint/`. */
   readonly checkpointPath: string
   /** The attempt number that will receive this block: `record.attempts + 1` at the kill. */

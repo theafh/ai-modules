@@ -79,7 +79,35 @@ describe("bound overrun checkpoint and resume", () => {
       verb: "implement",
       durationMs: 90_000,
       tokens: 1_234,
+      tokenSource: "measured",
       checkpointPath: path,
+      forAttempt: 2,
+    })
+  })
+
+  test("the retry's brief says the token count is unreadable when usage could not be read", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    // The default fake usage read returns null, so the overrun has no measured
+    // figure and the record must carry `unreadable` rather than a bare zero.
+    await tick(runDir, deps)
+
+    clock.advance(90_000)
+    await tick(runDir, deps)
+
+    const retry = child.dispatches[1]
+    expect(retry).toBeDefined()
+    expect(retry.text).toContain("Prior attempt:")
+    expect(retry.text).toContain("an unreadable token count")
+    expect(retry.text).not.toContain("0 tokens")
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.priorAttempt).toEqual({
+      verb: "implement",
+      durationMs: 90_000,
+      tokens: 0,
+      tokenSource: "unreadable",
+      checkpointPath: checkpointPath(runDir, "s1"),
       forAttempt: 2,
     })
   })

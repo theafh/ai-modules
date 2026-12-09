@@ -221,8 +221,12 @@ export function renderPrompt(input: {
 
   const prior = input.priorAttempt
   if (prior !== undefined) {
+    const figures =
+      prior.tokenSource === "unreadable"
+        ? "an unreadable token count"
+        : `${prior.tokens} tokens`
     lines.push(
-      `Prior attempt: attempt ${prior.forAttempt - 1} of verb "${prior.verb}" was killed at its bound after ${(prior.durationMs / 60_000).toFixed(1)} minutes with ${prior.tokens} tokens. Its checkpoint is ${prior.checkpointPath}. Read that checkpoint and the worktree first, then continue from what it established; do not repeat work it already completed.`,
+      `Prior attempt: attempt ${prior.forAttempt - 1} of verb "${prior.verb}" was killed at its bound after ${(prior.durationMs / 60_000).toFixed(1)} minutes with ${figures}. Its checkpoint is ${prior.checkpointPath}. Read that checkpoint and the worktree first, then continue from what it established; do not repeat work it already completed.`,
     )
   }
 

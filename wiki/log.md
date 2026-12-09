@@ -2173,3 +2173,4 @@ continues from what the previous attempt established instead of repeating it. A
 failed checkpoint write logs `checkpoint_failed` and still retries.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the `bound_overrun` event, the checkpoint hand-off, the `priorAttempt` gate, and the `checkpoint_failed` fallback; `## Choosing a bound` names `bound_overrun`; `## Derived from` adds `checkpoint.ts` and the `priorAttempt` field; `updated:` bumped to 2026-12-09
+- concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the event carries tokens with their source (`measured` or `unreadable`)
