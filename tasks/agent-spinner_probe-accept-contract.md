@@ -2,8 +2,8 @@
 description: "Render the accept mode and return schema into the capability-probe brief so a probe return is accepted, instead of rejected by plain accept as status 'completed' outside done|inability."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-09T22:04:45Z
-updated: 2026-12-09T22:04:45Z
-status: open
+updated: 2026-12-09T23:37:44Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
