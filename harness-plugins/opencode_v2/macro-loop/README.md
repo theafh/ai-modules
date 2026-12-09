@@ -141,9 +141,13 @@ A child never sleeps, polls, or waits for a clock time inside a step. A bound
 measures active work, so a step blocked on a command or a condition returns
 instead of burning its bound on a wait: `status: "failed"` with a question naming
 the blocker, or `status: "ok"` with the partial result and what remains. A step
-that spends most of its bound without returning gets one `bound_warning` prompt
-asking it to checkpoint and return, so a wait that would otherwise run into the
-bound is visible to the operator first.
+that spends most of its bound without returning receives one `bound_warning`
+prompt asking it to checkpoint and return, sent on the first tick that observes
+its consumed time at or past 75% of the bound and not yet past it. Because the
+warning is observed only on a tick, a bound whose last quarter falls entirely
+between two ticks is stepped over and sends none, though the kill still applies;
+where the window is observed, a wait that would otherwise run into the bound is
+visible to the operator first.
 
 ## Parameters
 
@@ -299,11 +303,17 @@ fails logs `checkpoint_failed` with the step and the reason, hands no path to
 the retry, and does not block the retry. The second overrun fails the step and
 logs `bound_overrun` with `status` `failed`; that branch interrupts nothing, so
 it records and archives the session and leaves the abandoned-session guard to
-hold it. A dispatched child that reaches 75% of its bound with no return gets one
-`bound_warning` line carrying its step, verb, attempt, consumed milliseconds, and
-bound milliseconds, and one prompt asking it to checkpoint and return. That
-warning fires regardless of the liveness read, so it reaches a busy child that is
-burning its bound on a sleep or a stalled wait; it never fails, interrupts, or
+hold it. A dispatched child that has no return and no open excluded interval
+records one `bound_warning` line carrying its step, verb, attempt, consumed
+milliseconds, and bound milliseconds, and one prompt asking it to checkpoint and
+return, on the first tick that observes its consumed time at or past 75% of its
+bound and not yet past the bound itself. That warning fires regardless of the
+liveness read, so it reaches a busy child that is burning its bound on a sleep or
+a stalled wait; the one thing that suppresses it is an open excluded interval, so
+no warning is sent while the run is paused or awaiting an operator answer or the
+child is blocked on a host question, and it fires on the first tick after that
+interval closes whose consumed time has reached the fraction, with the paused
+stretch banked out of the consumed time. It never fails, interrupts, or
 re-dispatches the step, and the bound stays the kill. The lost-return nudge is
 separate and is sent only when the runtime's own
 liveness read proves nothing is running: a definite empty session tree and no
