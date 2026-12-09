@@ -227,6 +227,7 @@ until no_work_left
     const state = readState(runDir) as RunState
     expect(state.steps["s3@w1.r1"].status).toBe("dispatched")
     expect(eventNames(runDir)).not.toContain("bound_overrun")
+    expect(eventNames(runDir)).not.toContain("lost_child")
   })
 
   test("still refuses a frozen step's args edit and leaves the plan unchanged", async () => {
