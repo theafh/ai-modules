@@ -2,7 +2,7 @@
 description: "Make tool output address the tool surface while the CLI and command keep their command hint, and relax the parity assertion to the rendered body."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T12:18:04Z
+updated: 2026-12-09T13:13:48Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -26,7 +26,7 @@ Split the hint by audience. The CLI and the `/macro` command keep the `macro sta
 
 Relax the parity assertion to the rendered body: keep the tool and the command sharing `formatSnapshot` and `formatRunList` output byte-for-byte, and stop asserting equality over the continuation sentence. The shared renderers remain the single source of the body text, so the two surfaces cannot drift on what they report.
 
-Add a guard test that fails when any tool answer contains a bare `macro` command invocation, so a later copy of a CLI hint into a tool fails the suite.
+Add a guard test that fails when any tool answer contains a runnable `macro` command invocation, defined as a predicate over one answer string: the word `macro`, whitespace, one of the verbs `/macro` dispatches (`new`, `show`, `validate`, `specs`, `update`, `run`, `status`, `list`, `pause`, `stop`, `resume`, `answer`, `logs`, `stats`, `registry`), then whitespace, with the match outside a backtick-quoted span. That flags a copied `check with macro status <run> --repo <dir>` hint while the `macro_status` token (no whitespace after `macro`), the `macro <verb>:` refusal prefixes (colon after the verb), and the backticked `macro answer` usage template stay unmatched, so a later copy of a CLI hint into a tool fails the suite.
 
 **Out of scope:** the CLI and command hint wording itself, which stays as it is; and the `--json` and `--server` flags, which stay CLI-only because they serve a script and a transport choice rather than a model.
 
@@ -35,5 +35,5 @@ Add a guard test that fails when any tool answer contains a bare `macro` command
 - `macro_run`'s tool answer names `macro_status` and carries no `macro` command invocation, proven by asserting the answer text.
 - The CLI and the `/macro` command still print the `check with macro status` sentence, proven by their existing suites.
 - Tool and command bodies still agree byte-for-byte for `status`, `list`, `logs`, and `stats`, proven by the parity test over the shared renderers.
-- The guard test fails on a fixture answer carrying a bare `macro` command invocation, proven by asserting the failure.
+- The guard's predicate flags a fixture answer carrying a runnable `macro` command invocation (`check with macro status run-1 --repo <dir>`), and clears a fixture answer that names `macro_status` beside a `macro run:` refusal and the backticked `macro answer` usage template, proven by asserting both verdicts.
 - The tool-only `macro_return` answer keeps its own confirmation text, proven by its existing assertions passing.

@@ -2,7 +2,7 @@
 description: "Refuse an unknown agent name before a run directory is created, so a typo fails synchronously in the caller's turn instead of at the first tick."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T12:26:03Z
+updated: 2026-12-09T13:02:30Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -35,5 +35,6 @@ Keep the dependency optional so the CLI's `--server local` path, which runs with
 - `startRun` with an unknown agent and `agentExists` present throws the refusal and creates no run directory, proven by asserting the run root is empty after the call.
 - The refusal names the agent, proven by asserting the message text.
 - `startRun` with an unknown agent and `agentExists` absent proceeds as it does today, proven by the existing CLI `--server local` suite passing.
-- A known agent still creates the run, proven by the existing `startRun` assertions passing.
-- The tick-time `Missing key` guard remains, proven by its existing test passing.
+- A known agent still creates the run, proven by the existing `startRun` assertions passing, and by a new `startRun` test in `test/state-machine.test.ts`'s `startRun` suite that supplies `agentExists: async () => true` alongside a known agent and asserts the call returns a run directory whose `state.json` carries that run's id, with no refusal thrown.
+- The tick-time `Missing key` guard remains, proven by a new test in `test/error-policy.test.ts` that supplies `agentExists: async () => false` on the deps it ticks with: one tick leaves the step record `failed` and writes a `dispatch_failed` log line carrying `class: "driver_error"`.
+- `macro_run` refuses an unknown agent with one `macro run:` line naming it, proven by a `test/tool.test.ts` case that calls the `macro_run` tool from `macroTools` over `makeService(deps, repo)` with `agentExists: async () => false` and a known macro, asserting the returned text is a single line beginning `macro run:` and containing the agent name.
