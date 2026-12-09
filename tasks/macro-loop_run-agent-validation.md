@@ -2,8 +2,8 @@
 description: "Refuse an unknown agent name before a run directory is created, so a typo fails synchronously in the caller's turn instead of at the first tick."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T13:02:30Z
-status: checked
+updated: 2026-12-09T13:33:41Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
