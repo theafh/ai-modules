@@ -2,8 +2,8 @@
 description: "Make tool output address the tool surface while the CLI and command keep their command hint, and relax the parity assertion to the rendered body."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T11:35:40Z
-status: open
+updated: 2026-12-09T12:18:04Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

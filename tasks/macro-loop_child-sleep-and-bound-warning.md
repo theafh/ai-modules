@@ -17,7 +17,7 @@ A macro child never sleeps, polls, or waits for a clock time inside its step, an
 
 - `src/prompt.ts` `renderPrompt` renders the per-step brief and already carries rule lines such as the commit rule, the push rule, and the summary-token rule. A brief rule is the reachable fix because the spawner's `state()` exposes only `outcome`, `idleAt`, `busyAt`, and `background`; it exposes no tool calls, so a direct sleep detector is not available through the current seam.
 - Incident: run `run-20261207144653-ace7d2`, step `s8@t1.w1.r1`, attempt 2 session `ses_dae25b451ffeVCvdKXyx5TDQ5i`. One shell call ran `python3` with `time.sleep` until `2026-12-07T20:52:00Z` and lasted `3,633 s` (60.5 minutes) inside a three-hour bound. Attempt 1 spent `30` to `42` minutes per serial `--vendor claude` eval run (`tests/git_auto_review/evals/run.py`), and both attempts were killed at the three-hour bound as lost children.
-- The bound overrun itself is owned by the [bounds-only hot swap task](macro-loop_bounds-only-hot-swap.md), which shipped the ability to extend a bound mid-run. This task covers the child behaviour and the warning, not the bound value.
+- The bound overrun itself is owned by the [bounds-only hot swap task](archive/macro-loop_bounds-only-hot-swap.md), which shipped the ability to extend a bound mid-run. This task covers the child behaviour and the warning, not the bound value.
 - `StepRecord` already carries per-attempt flags such as `background` and `recoverFresh`; a one-shot `boundWarned` flag fits the same shape and resets on dispatch.
 
 ## Approach

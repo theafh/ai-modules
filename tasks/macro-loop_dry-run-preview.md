@@ -2,8 +2,8 @@
 description: "Add a dry-run preview to the in-session run surface so a parameterized macro's work set can be inspected before any run directory exists."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T11:35:40Z
-status: open
+updated: 2026-12-09T12:37:08Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

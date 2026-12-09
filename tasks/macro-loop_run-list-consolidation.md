@@ -2,8 +2,8 @@
 description: "Merge macro_runs into macro_registry so one tool answers what runs exist, and rewrite the registry description to carry the repository-scoped case."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T11:35:40Z
-status: open
+updated: 2026-12-09T12:33:00Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
