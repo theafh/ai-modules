@@ -338,23 +338,29 @@ function openDispatchedWaits(state: RunState, now: number): void {
  * Mark an abandoned child's session archived at the host, falling back to
  * removing it when the host offers no archive or the archive rejects. Best
  * effort: a failed archive never fails the stop, because the abandoned record
- * and its log line are the durable half of the guard.
+ * and its log line are the durable half of the guard. Returns true when the
+ * host archived or removed the session, and false when no archive or remove
+ * method exists or both attempts threw.
  */
-async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Promise<void> {
+async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Promise<boolean> {
   const spawner = deps.spawner
   try {
     if (spawner.archiveSession !== undefined) {
       await spawner.archiveSession({ sessionID, archived: true })
-      return
+      return true
     }
   } catch {
     // Fall through to removal.
   }
   try {
-    if (spawner.removeSession !== undefined) await spawner.removeSession({ sessionID })
+    if (spawner.removeSession !== undefined) {
+      await spawner.removeSession({ sessionID })
+      return true
+    }
   } catch {
     // The host refused both; the abandoned record still guards the session.
   }
+  return false
 }
 
 /**
@@ -897,16 +903,18 @@ async function reconcile(
     if (record.retries < 1) {
       if (record.sessionID) {
         // The retry archives the attempt's session before re-dispatching, so it
-        // joins the guard, is archived, and is then cleared: the step's next
-        // attempt gets a fresh session and the old one needs no further guard.
+        // joins the guard, is archived, and is then cleared only when the host
+        // archived or removed it: the step's next attempt gets a fresh session,
+        // while a host that refused both keeps the record guarding the old one.
         recordAbandonedSession(state, record.sessionID, record.id)
         try {
           await deps.spawner.interrupt({ sessionID: record.sessionID })
         } catch {
           // The lost child is already gone.
         }
-        await archiveAbandonedChild(deps, record.sessionID)
-        clearAbandonedSession(state, record.sessionID)
+        if (await archiveAbandonedChild(deps, record.sessionID)) {
+          clearAbandonedSession(state, record.sessionID)
+        }
       }
       record.retries += 1
       record.status = "pending"

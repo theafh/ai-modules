@@ -193,6 +193,9 @@ export default Plugin.define({
   async setup(ctx) {
     const repo = ctx.location.directory
     const commandRepo = repoOf(repo)
+    // The run roots are a pure function of the setup directory, so they are
+    // resolved once and shared by both hooks rather than re-walked per event.
+    const runRoots = runRootsFor(repo)
     // The idle hook is the only place a child's background work is visible, so
     // the plugin keeps its own record: the sessions whose own shells or
     // subagents were still running at their last idle, and every session the
@@ -206,7 +209,7 @@ export default Plugin.define({
       // is not the instance ticking the run when a lane child works in another
       // worktree. A marker under the run directory carries that observation
       // across the boundary; the ticking instance reads it in `state` below.
-      const runDir = findRunDirForSession(runRootsFor(repo), sessionID)
+      const runDir = findRunDirForSession(runRoots, sessionID)
       if (event.background.length > 0) {
         background.add(sessionID)
         if (runDir !== null) writeBackgroundMarker(runDir, sessionID)
@@ -318,7 +321,7 @@ export default Plugin.define({
     // checkout's run the way the idle hook does.
     const promptHook = await ctx.session.hook("prompt", async (event) => {
       try {
-        await guardResumedSession(runRootsFor(repo), String(event.sessionID), deps)
+        await guardResumedSession(runRoots, String(event.sessionID), deps)
       } catch {
         // The guard is best effort; a failed read never blocks the prompt.
       }
