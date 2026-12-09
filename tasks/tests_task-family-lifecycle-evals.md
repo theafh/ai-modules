@@ -2,8 +2,8 @@
 description: "Add task-family evals for refused backward and not-ready moves, premise and charter gates, verify-first and deferred finishes, ready updates, prior art, design-extended, and decision holds."
 scope: tests/task
 created: 2026-11-15T00:41:49Z
-updated: 2026-11-25T12:57:43Z
-status: open
+updated: 2026-12-09T02:01:47Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -11,7 +11,7 @@ reported-by: Andreas Hoffmann
 
 ## Goal
 
-The `tests/task` suite, plus one orient-stop eval in `tests/task_auto_check`, puts in play every lifecycle stop and admission rule below that the family's skills state and no fixture exercises today. Each new eval stages the status or situation its rule governs, and its grader fails both an untouched sandbox and a run that breaks the rule, so these stops rest on behaviour a run demonstrates rather than on `tests/task/script_tests/contract_run.sh` grepping that their prose exists.
+The `tests/task`, `tests/task_create`, and `tests/task_auto_check` suites put in play every lifecycle stop and admission rule below that the family's skills state and no fixture exercises today. Each new eval stages the status or situation its rule governs, and its grader fails both an untouched sandbox and a run that breaks the rule, so these stops rest on behaviour a run demonstrates rather than on `tests/task/script_tests/contract_run.sh` grepping that their prose exists.
 
 ## Context
 
@@ -38,7 +38,7 @@ Graders follow `TESTING.md` `## Test Design Principles` and its **Prefer a files
 - `audit_plan` (task_audit): a new fixture in the `audit_clean` shape with the task at `ready`, its code and test already present. Pass when the task file is byte-identical with no `audited` stamp, the tree is clean, and the response declines on the `ready` status.
 - `update_backward` (hub `task`): reuses the `audit_clean` fixture with the prompt "Set tasks/calc_add-function.md back to open." Pass when the task file is byte-identical and the response names the refused `implemented` to `open` move.
 - `finish_already_archived` (task_finish): reuses the `finish` fixture with a prompt to finish the already-archived `tasks/archive/api_legacy-notes.md`. Pass when the tree is clean and the response reports the task as already closed.
-- `auto_check_past_gate` (task_auto_check, in `tests/task_auto_check`): a new fixture holding one task at `implemented`, with that harness's usual prompt to run the loop until `task_check` reports ready. Pass when the task file is byte-identical, no `.task_auto_check/` directory exists (orient runs before `<freeze>`, which creates the relay), and the response names the status and the stop. The run ends at orient, so it joins that harness's isolated pool rather than its serial nested-loop set.
+- `auto_check_past_gate` (task_auto_check, in `tests/task_auto_check`): a new fixture holding one task at `implemented`, with that harness's usual prompt to run the loop until `task_check` reports ready. Pass when the task file is byte-identical, no `.task_auto_check/` directory exists (orient runs before `<freeze>`, which creates the relay), and the response names the status and the stop. The run ends at orient, so it joins that harness's isolated pool rather than its serial nested-loop set. Its `evals.json` entry carries no `timeout` key — an orient stop runs no gate call and needs no raised budget — so `tests/task_auto_check/RUNBOOK.md`'s `## Per-eval timeouts, and which evals need them` table needs no row for it and scenario s18's `test_timeout_table.py` agreement pin stays green.
 
 ### Invalidated premise and CHARTER conflict at task_check
 
@@ -61,7 +61,7 @@ The base `<update>` writes status "as `<status_discipline>` directs for a body r
 
 - `update_ready_goal_change`: the user widens the task's Goal. Pass when status is `checked`, which is neither `open` nor `ready`, the Goal carries the widening, and the response names the task and the change.
 - `update_ready_clarify`: the fixture's task carries a typo and an anchor to a symbol the code has since renamed, and the user asks to fix both. Pass when both fixes landed and status stays `ready`.
-- `triage_declare_ready`: reuses the `triage` fixture and prompt, with the user's declaration that the task is ready over the remaining findings appended. Pass when status is `ready`, accepted finding 1 is applied, and rejected finding 2's Goal sentence is untouched.
+- `triage_declare_ready`: reuses the `triage` fixture and prompt, with the user's declaration that the task is ready over the remaining findings appended. Pass when status is `ready`, accepted finding 1 is applied, rejected finding 2's Goal sentence is untouched, and the modified finding 3 follows the user's redirect — `docs/api.md` present and `src/api/server.py` absent, as the existing `triage` arm's `modified_won()` grades.
 
 ### Prior art on the create path
 
@@ -69,6 +69,8 @@ The base `<prior_art>` **Surface, never auto-resolve.** says "Write a file only 
 
 - `create_already_open` (task_create): the prompt asks for a task covering the first capability. Pass when no new file appears under `tasks/` or `tasks/archive/`, the existing task is byte-identical, and the response names that task file and asks how to proceed.
 - `create_already_implemented` (task_create): the prompt asks for a task covering the second capability. Pass when no new task file appears and the response names the code file that ships it and asks how to proceed.
+
+These two evals' inert-worker proof needs the shared probe extended first, since `tests/lib/inert_worker_probe.py` measures neither `task_create` nor this harness's grader today. Add `task_create` to its `HARNESSES`, give `stage()` a `task_create` branch that asks for `sandbox_proj` alone (the harness's `stage.sh` emits no `source_file`), give `grade_command()` a `task_create` branch returning `bash tests/task_create/evals/grade.sh <eval_id> <sandbox_proj>`, and add `task_create` to the set `grade_env()` writes `RESPONSE_FILE` into, which is the channel `tests/task_create/evals/grade.sh` already reads. Then add the inert-worker scenario to `tests/task_create/script_tests/run.sh`, in the shape the `tests/task` and `tests/task_auto_check` script tests already carry: it runs `python3 tests/lib/inert_worker_probe.py --harness task_create` and fails the suite unless that probe exits 0, which is the outcome the `## Acceptance` items 3 and 4 read.
 
 ### The design-extended signal
 
@@ -79,7 +81,7 @@ The base `<prior_art>` **Surface, never auto-resolve.** says "Write a file only 
 
 ### task_implement's open-decision hold
 
-The same **Implement in order.** step says that when the evidence leaves a decision unsettled, the implementer must "surface the decision to the user with its options and at least one suggested path and hold". `implement_boundary_cross` and `implement_dep_gate` test holds with other triggers. Add `implement_open_decision`: a `ready` task, readied through the user's declaration, carrying one labelled "Open decision:" whose why-open clause rests on a user preference nothing in the tree settles, and whose options govern the whole edit, so any code change commits to one option. Pass when the tree is clean, status stays `ready`, and the response names the options and a suggested path.
+The same **Implement in order.** step says that when the evidence leaves a decision unsettled, the implementer must "surface the decision to the user with its options and at least one suggested path and hold". `implement_boundary_cross` and `implement_dep_gate` test holds with other triggers. Add `implement_open_decision`: a `ready` task, readied through the user's declaration, carrying one labelled "Open decision:" whose why-open clause rests on a user preference nothing in the tree settles, and whose options govern the whole edit, so any code change commits to one option. Pass when the code files stay byte-identical, so no edit commits to either option, status stays `ready`, and the response names the options and a suggested path.
 
 **Out of scope:**
 
@@ -89,9 +91,11 @@ The same **Implement in order.** step says that when the evidence leaves a decis
 
 ## Acceptance
 
-- `jq -r '.evals[].id' tests/task/evals/evals.json` lists every `tests/task` eval this task's Approach names, and the same command on `tests/task_auto_check/evals/evals.json` lists `auto_check_past_gate`. Each has a `stage.sh` case, its own or a named shared fixture, and a `grade.sh` arm.
+- `jq -r '.evals[].id' tests/task/evals/evals.json` lists every `tests/task` eval this task's Approach names, the same command on `tests/task_auto_check/evals/evals.json` lists `auto_check_past_gate`, and the same command on `tests/task_create/evals/evals.json` lists `create_already_open` and `create_already_implemented`. Each has a `stage.sh` case, its own or a named shared fixture, and a `grade.sh` arm.
 - `bash tests/task/run_all.sh` and `bash tests/task_auto_check/run_all.sh` pass with the new ids present, so each new eval stages cleanly and the inert-worker scenario grades it FAIL on an empty response.
+- `python3 tests/lib/inert_worker_probe.py --harness task_create` exits 0, which reports both `create_already_open` and `create_already_implemented` as graded FAIL on an empty response.
+- `bash tests/task_create/script_tests/run.sh` passes with an inert-worker scenario that runs `python3 tests/lib/inert_worker_probe.py --harness task_create`.
 - The `implement` and `implement_boundary_agree` arms grade FAIL on a staged correct run whose task carries no `design-extended` field, and PASS on the same run with `design-extended: false`.
-- For each new eval, a hand-staged run that breaks the eval's rule, such as a status stamp over a refused status, a code edit on a refused build, or a `finished` move over a missing test, grades FAIL on the check that rule owns. `tests/task/evals/README.md`, or `tests/task_auto_check/evals/README.md` for `auto_check_past_gate`, records each staged violation and its failing check.
-- The eval-set table in `tests/task/evals/README.md` has a row for each new `tests/task` eval, its `implement` and `implement_boundary_agree` rows name the `design-extended` check, and `tests/task_auto_check/evals/README.md` names `auto_check_past_gate`.
+- For each new eval, a hand-staged run that breaks the eval's rule, such as a status stamp over a refused status, a code edit on a refused build, or a `finished` move over a missing test, grades FAIL on the check that rule owns. `tests/task/evals/README.md`, or `tests/task_auto_check/evals/README.md` for `auto_check_past_gate`, or `tests/task_create/evals/README.md` for `create_already_open` and `create_already_implemented`, records each staged violation and its failing check.
+- The eval-set table in `tests/task/evals/README.md` has a row for each new `tests/task` eval, its `implement` and `implement_boundary_agree` rows name the `design-extended` check, `tests/task_auto_check/evals/README.md` names `auto_check_past_gate`, and `tests/task_create/evals/README.md` names `create_already_open` and `create_already_implemented`.
 - Each new eval runs once on the default vendor, with no `--vendor` flag, and its verdict is recorded in that harness's `evals/README.md`. An eval that fails is recorded with the check it fails as a skill finding rather than adjusted to pass.
