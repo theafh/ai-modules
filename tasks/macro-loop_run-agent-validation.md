@@ -1,0 +1,39 @@
+---
+description: "Refuse an unknown agent name before a run directory is created, so a typo fails synchronously in the caller's turn instead of at the first tick."
+scope: harness-plugins/opencode_v2/macro-loop
+created: 2026-12-09T11:35:40Z
+updated: 2026-12-09T11:35:40Z
+status: open
+reported-by: Andreas Hoffmann
+---
+
+# Validate the agent before a run directory exists
+
+## Goal
+
+`macro_run` and the CLI's `run` refuse an agent name the host does not know before any run directory or seed commit is created, so a typo fails synchronously in the caller's turn instead of surfacing at the first tick.
+
+## Context
+
+- `src/run.ts`'s `startRun` checks the spec, the repository scope, and the parameter set, then creates the run directory. It does not check the agent name.
+- `src/run.ts` states its own invariant beside the parameter check: parameter completeness is refused before the run directory is created, so a missing parameter leaves no trace on disk. The agent name is the one start input outside that invariant.
+- `src/deps.ts` declares an optional `agentExists` dependency, `src/index.ts` supplies it from the host, and `src/tick.ts` calls it at dispatch, throwing the `Missing key` error when the name is unknown.
+- `src/error-policy.ts` classifies the `agent: Missing key` message as a non-retryable driver error, so the run fails at its first tick rather than retrying.
+- Refusals in `startRun` are thrown errors, which the command and the tool already catch and return as one line.
+- Observed in real use: a run created with an unknown agent produced a run id, a seeded repository, and a run directory, and failed at dispatch rather than at creation.
+
+## Approach
+
+Call `deps.agentExists` inside `startRun`, before the run directory is created, when the dependency is present. Throw one actionable line naming the agent, in the shape the other pre-flight refusals use. Leave the tick-time check in place as the guard for a run resumed after the agent list changed.
+
+Keep the dependency optional so the CLI's `--server local` path, which runs without a host, keeps working.
+
+**Out of scope:** validating a child agent declared by a hot-swapped spec mid-run, which the tick-time check already covers; and the `--dry-run` preview, owned by [the dry-run task](macro-loop_dry-run-preview.md).
+
+## Acceptance
+
+- `startRun` with an unknown agent and `agentExists` present throws the refusal and creates no run directory, proven by asserting the run root is empty after the call.
+- The refusal names the agent, proven by asserting the message text.
+- `startRun` with an unknown agent and `agentExists` absent proceeds as it does today, proven by the existing CLI `--server local` suite passing.
+- A known agent still creates the run, proven by the existing `startRun` assertions passing.
+- The tick-time `Missing key` guard remains, proven by its existing test passing.
