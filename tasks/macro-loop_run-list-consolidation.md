@@ -2,7 +2,7 @@
 description: "Merge macro_runs into macro_registry so one tool answers what runs exist, and rewrite the registry description to carry the repository-scoped case."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T12:33:00Z
+updated: 2026-12-09T13:12:35Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -24,11 +24,11 @@ One tool answers what runs exist: `macro_registry`, with its existing `repo`, `s
 
 ## Approach
 
-Remove the `macro_runs` entry from `macroTools`. Keep the command's `list` verb and the CLI's `list` command, which serve the human surfaces and keep `formatRunList`.
+Remove the `macro_runs` entry from `macroTools`, and retire its three test sites in the same change: delete the `macro_runs lists a run` case and the `formatRunList` import it alone uses from `test/tool.test.ts`, drop the `macro_runs` row from that file's parity table, and drop `"macro_runs"` from `expectedTools` in `test/ticker.test.ts`. Keep the command's `list` verb and the CLI's `list` command, which serve the human surfaces and keep `formatRunList` in `src/snapshot.ts`.
 
 Rewrite the `macro_registry` description to lead with the question it answers, state that `repo` scopes it to one repository and its worktrees, and drop the comparison clause while keeping the documented `status` filter.
 
-Point the remaining prose at the surviving tool: the README's tool table drops the `macro_runs` row, and any text naming `macro_runs` as the repository-scoped option names `macro_registry` with its `repo` filter instead.
+Point the remaining prose at the surviving tool: the README's tool table drops the `macro_runs` row.
 
 **Out of scope:** the command's `list` verb and the CLI's `list` command, which stay unchanged; and the `repo` argument added to the run tools by [the cross-repo addressing task](macro-loop_cross-repo-run-addressing.md).
 
@@ -41,4 +41,5 @@ Point the remaining prose at the surviving tool: the README's tool table drops t
 - The README tool table lists no `macro_runs` row, proven by asserting the table content.
 - No tool description names `macro_runs`, proven by asserting the assembled descriptions of `macroTools`.
 - The `macro_registry` description leads with the question it answers and documents `repo` as the repository-and-worktree scope, proven by asserting its text.
+- The `macro_registry` description still documents its `status` filter and its overview-versus-detail split for `search` and `run`, proven by asserting its text carries the `status: "active"` narrowing and the no-filter overview beside the per-match detail block.
 - The parity table in `test/tool.test.ts` carries no `macro_runs` row, proven by the suite passing.
