@@ -12,7 +12,7 @@
 {"event":"verified","step":"s3","at":"2023-11-14T22:13:31.000Z"}
 {"event":"done","step":"s3","at":"2023-11-14T22:13:32.000Z"}
 {"event":"dispatch","step":"s4","verb":"audit","session":"child-s4-1","attempt":1,"at":"2023-11-14T22:13:33.000Z"}
-{"event":"lost_child","step":"s4","verb":"audit","attempt":1,"retries":1,"durationMs":1800000,"at":"2023-11-14T22:13:34.000Z"}
+{"event":"bound_overrun","step":"s4","verb":"audit","attempt":1,"retries":1,"durationMs":1800000,"at":"2023-11-14T22:13:34.000Z"}
 {"event":"dispatch","step":"s4","verb":"audit","session":"child-s4-2","attempt":2,"at":"2023-11-14T22:13:35.000Z"}
 {"event":"return","step":"s4","verb":"audit","attempt":2,"status":"ok","tokens":0,"durationMs":60000,"at":"2023-11-14T22:13:36.000Z"}
 {"event":"verified","step":"s4","at":"2023-11-14T22:13:37.000Z"}

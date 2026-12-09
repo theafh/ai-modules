@@ -9,7 +9,7 @@ import { createHash } from "node:crypto"
 import type { ParamValues } from "./language/ast.js"
 import { findPlaceholders, substitute } from "./language/placeholders.js"
 import { laneBranch, ownLaneKey } from "./lanes.js"
-import { mailboxPath, pickedStatusFilter, type RunState, type StepInstance } from "./state.js"
+import { mailboxPath, pickedStatusFilter, type PriorAttempt, type RunState, type StepInstance } from "./state.js"
 
 /**
  * Resolve one `$name` against the innermost enclosing foreach frame that binds
@@ -119,6 +119,8 @@ export function renderPrompt(input: {
   childSessionID: string
   answer?: string
   compacted?: boolean
+  /** The figures a bound-killed prior attempt left, for the retry it names. */
+  priorAttempt?: PriorAttempt
 }): string {
   const { instance, state, runDir, repo, childSessionID } = input
   const path = mailboxPath(runDir, instance.id)
@@ -215,6 +217,13 @@ export function renderPrompt(input: {
 
   if (input.answer !== undefined) {
     lines.push(`Operator answer to your earlier question: ${input.answer}`)
+  }
+
+  const prior = input.priorAttempt
+  if (prior !== undefined) {
+    lines.push(
+      `Prior attempt: attempt ${prior.forAttempt - 1} of verb "${prior.verb}" was killed at its bound after ${(prior.durationMs / 60_000).toFixed(1)} minutes with ${prior.tokens} tokens. Its checkpoint is ${prior.checkpointPath}. Read that checkpoint and the worktree first, then continue from what it established; do not repeat work it already completed.`,
+    )
   }
 
   lines.push(RETURN_CONTRACT(path, childSessionID))

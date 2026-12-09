@@ -270,7 +270,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_stats",
       description:
-        "Report one run's per-verb step durations: count, p50, p95, and max in minutes, plus each verb's lost-child count and censored overrun durations.",
+        "Report one run's per-verb step durations: count, p50, p95, and max in minutes, plus each verb's bound-overrun count and censored overrun durations.",
       input: object({ run: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")

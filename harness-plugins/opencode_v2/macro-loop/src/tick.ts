@@ -59,6 +59,7 @@ import { entryOf, publishSafely } from "./registry.js"
 import {
   appendLog,
   boundElapsedMs,
+  checkpointPath,
   clearAbandonedSession,
   closeBoundPause,
   controlPath,
@@ -916,21 +917,39 @@ async function reconcile(
           clearAbandonedSession(state, record.sessionID)
         }
       }
+      // Checkpoint the killed attempt before the retry is queued, so the retry
+      // can read what the previous attempt established instead of re-deriving
+      // it. A failed write leaves no path to hand over and does not block the
+      // retry; the overrun line then omits the path.
+      const overrunCheckpoint = checkpointOverrun(state, runDir, instance, record, now)
+      const overrunDuration = now - dispatchedAt
       record.retries += 1
+      if (overrunCheckpoint !== null) {
+        record.priorAttempt = {
+          verb: instance.verb,
+          durationMs: overrunDuration,
+          tokens: overrunTokens,
+          checkpointPath: overrunCheckpoint,
+          forAttempt: record.attempts + 1,
+        }
+      } else {
+        delete record.priorAttempt
+      }
       record.status = "pending"
       record.backoffUntil = undefined
       record.settledActionApplied = false
       appendLog(
         runDir,
         {
-          event: "lost_child",
+          event: "bound_overrun",
           step: record.id,
           verb: instance.verb,
           attempt: record.attempts,
           retries: record.retries,
           tokens: overrunTokens,
           tokenSource: overrunSource,
-          durationMs: now - dispatchedAt,
+          durationMs: overrunDuration,
+          ...(overrunCheckpoint !== null ? { checkpoint: overrunCheckpoint } : {}),
         },
         now,
       )
@@ -943,10 +962,11 @@ async function reconcile(
     // This branch interrupts nothing, so recording and archiving here is the
     // session's first guard.
     if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
+    const terminalCheckpoint = checkpointOverrun(state, runDir, instance, record, now)
     appendLog(
       runDir,
       {
-        event: "lost_child",
+        event: "bound_overrun",
         step: record.id,
         verb: instance.verb,
         attempt: record.attempts,
@@ -955,9 +975,35 @@ async function reconcile(
         tokenSource: overrunSource,
         durationMs: now - dispatchedAt,
         status: "failed",
+        ...(terminalCheckpoint !== null ? { checkpoint: terminalCheckpoint } : {}),
       },
       now,
     )
+  }
+}
+
+/**
+ * Checkpoint a bound-killed attempt and return the file it wrote, or null when
+ * the write failed. A failed write logs one `checkpoint_failed` line naming the
+ * step and the reason, matching `nudge_failed` and `route_failed`.
+ */
+function checkpointOverrun(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  now: number,
+): string | null {
+  try {
+    writeCheckpoint(runDir, record.id, repoOf(state, runDir, instance), now)
+    return checkpointPath(runDir, record.id)
+  } catch (error) {
+    appendLog(
+      runDir,
+      { event: "checkpoint_failed", step: record.id, reason: String(error) },
+      now,
+    )
+    return null
   }
 }
 
@@ -1270,6 +1316,11 @@ async function dispatch(
     childSessionID: sessionID,
     ...(record.pendingAnswer !== undefined ? { answer: record.pendingAnswer } : {}),
     ...(record.recoverFresh ? { compacted: true } : {}),
+    // A bound overrun checkpoints the attempt it killed and names the retry
+    // that will read it; a later re-dispatch never matches, so it gets no block.
+    ...(record.priorAttempt !== undefined && record.priorAttempt.forAttempt === record.attempts
+      ? { priorAttempt: record.priorAttempt }
+      : {}),
   })
 
   try {

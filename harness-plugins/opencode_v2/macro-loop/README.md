@@ -107,7 +107,7 @@ text.
 | `macro_runs` | `{}` | List the repository's runs with status, position as `step N/M`, and next step. |
 | `macro_registry` | `{ repo?, search?, status?, run? }` | List every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
 | `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
-| `macro_stats` | `{ run }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus lost-child counts and censored overrun durations. |
+| `macro_stats` | `{ run }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations. |
 | `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
 | `macro_answer` | `{ run, step, text }` | Answer a parked question. |
 | `macro_return` | `{ status, summary, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
@@ -265,7 +265,7 @@ stamped from the run's clock, and each duration-bearing event also carries `step
 `macro status` prints the run's elapsed time and the current step's elapsed time
 against its bound, and `macro stats <run>` reports each verb's completed step
 durations as count, p50, p95, and max in minutes, with a `lost` count and the
-censored `lostDurations` of every bound overrun beside the percentiles, so a
+censored `lostDurations` of every `bound_overrun` beside the percentiles, so a
 `bound=` comes from measured runs rather than a hand sample. Those durations are
 wall-clock dispatch-to-return deltas, so they include any operator wait the
 sampled step absorbed, while a `bound=` set from the p95 over-sets the
@@ -278,7 +278,16 @@ that goes idle without writing a return first gets one nudge after a 60-second
 grace period, naming the step, its session, and the mailbox path, and asking for
 its return without redoing work. If it still writes no return one more grace
 window after that nudge, the step fails and logs `return_missing` with its
-session, outcome, and idle time. The nudge is sent only when the runtime's own
+session, outcome, and idle time. A child that reaches its bound instead is
+killed and logs `bound_overrun` with its step, verb, attempt, retries, measured
+tokens, and duration, and its work is checkpointed under
+`<runDir>/checkpoint/<step-id>.json`. The retry's brief carries a prior-attempt
+block naming that checkpoint, the attempt's verb, duration, and tokens, and
+asks the child to read the checkpoint and the worktree first and continue from
+what it established instead of repeating completed work. A checkpoint write that
+fails logs `checkpoint_failed` with the step and the reason, hands no path to
+the retry, and does not block the retry. The second overrun fails the step and
+logs `bound_overrun` with `status` `failed`. The nudge is sent only when the runtime's own
 liveness read proves nothing is running: a definite empty session tree and no
 background work held, so a busy child, a retrying one, a child with a live
 subagent, and one with background work still running all keep waiting instead.
@@ -308,7 +317,7 @@ is ignored. The runtime writes
 Token totals are measured, not guessed: the runtime reads each child session's
 cumulative usage and counts it, and falls back to the child's self-reported
 `tokens` only when the session's usage is unreadable. Every `return`,
-`lost_child`, `stop`, and `dispatch_failed` log line names the source
+`bound_overrun`, `stop`, and `dispatch_failed` log line names the source
 (`measured`, `self_report`, or `unreadable`) beside the number, so a reader can
 tell a measurement from a report. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop

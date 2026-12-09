@@ -60,7 +60,7 @@ describe("step durations", () => {
     expect(returned?.attempt).toBe(dispatch?.attempt)
   })
 
-  test("both lost_child entries carry step, attempt, retries, and a duration past the bound", async () => {
+  test("both bound_overrun entries carry step, attempt, retries, and a duration past the bound", async () => {
     const { runDir, deps, child, clock } = await boot(`macro one
 step implement tasks/alpha.md bound=1s
 `)
@@ -71,7 +71,7 @@ step implement tasks/alpha.md bound=1s
     clock.advance(1_500)
     await tick(runDir, deps)
 
-    const lost = entries(runDir).filter((entry) => entry.event === "lost_child")
+    const lost = entries(runDir).filter((entry) => entry.event === "bound_overrun")
     expect(lost).toHaveLength(2)
     for (const entry of lost) {
       expect(entry.step).toBe("s1")

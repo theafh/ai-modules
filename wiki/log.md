@@ -2162,3 +2162,14 @@ half, keeps the host's resume policy as the unverified premise, and names the
 archive as the guard that prevents the resume.
 
 - concepts/macro-loop-run-ownership.md: `## Consequences for the harness` states the abandoned-child record, archive, and re-interrupt; `## Derived from` adds the terminal sites and the guard module; `updated:` bumped to 2026-12-09
+
+## [2026-12-09 11:17] update | A bound overrun is its own event and hands a checkpoint to its retry
+
+A child killed at its bound now logs `bound_overrun` with its step, verb,
+attempt, retries, tokens, and duration, and the killed attempt's work is
+checkpointed under the run directory. The retry's brief carries a prior-attempt
+block naming that checkpoint, the verb, duration, and tokens, so the new child
+continues from what the previous attempt established instead of repeating it. A
+failed checkpoint write logs `checkpoint_failed` and still retries.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the `bound_overrun` event, the checkpoint hand-off, the `priorAttempt` gate, and the `checkpoint_failed` fallback; `## Choosing a bound` names `bound_overrun`; `## Derived from` adds `checkpoint.ts` and the `priorAttempt` field; `updated:` bumped to 2026-12-09

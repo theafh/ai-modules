@@ -762,7 +762,7 @@ end
     expect(state.steps["s2@t2"].status).toBe("dispatched")
     const lost = readLog(runDir, 0)
       .map((line) => JSON.parse(line) as Record<string, unknown>)
-      .filter((entry) => entry.event === "lost_child" && entry.step === "s2@t2")
+      .filter((entry) => entry.event === "bound_overrun" && entry.step === "s2@t2")
     expect(lost).toHaveLength(0)
   })
 
@@ -792,7 +792,7 @@ end
     await tick(runDir, deps)
     const lost = readLog(runDir, 0)
       .map((line) => JSON.parse(line) as Record<string, unknown>)
-      .filter((entry) => entry.event === "lost_child" && entry.step === "s2@t2")
+      .filter((entry) => entry.event === "bound_overrun" && entry.step === "s2@t2")
     expect(lost).toHaveLength(1)
     // The bound kill re-dispatched the sibling once, as any overrun does.
     expect(child.dispatches.filter((dispatch) => dispatch.stepId === "s2@t2")).toHaveLength(2)

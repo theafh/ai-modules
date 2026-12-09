@@ -1,7 +1,7 @@
 ---
 title: Macro-loop step bounds and retry budget
 created: 2026-12-03
-updated: 2026-12-07
+updated: 2026-12-09
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -16,6 +16,8 @@ A `.macro` spec gives each step a wall-clock bound, and the macro-loop runtime k
 A step line may carry a literal `bound=`, and a step without one takes `DEFAULT_BOUND`, 30 minutes: [`ast.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/ast.ts) defines the constant and [`parser.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/parser.ts) gives it to a step that omits a bound. The bound measures active work, not wall-clock time from dispatch: the runtime excludes every stretch the run spends paused or awaiting an operator answer, and every stretch a dispatched child spends waiting on a host question prompt, so operator time never kills a running step. Within that active time the bound is a hard kill, not a soft deadline: the runtime interrupts the child rather than asking it to wrap up.
 
 The reconcile loop in [`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts) acts once the step's paused-excluded elapsed has passed its bound. [`state.ts`](../../harness-plugins/opencode_v2/macro-loop/src/state.ts) carries `boundElapsedMs`, which subtracts a record's banked and still-open excluded intervals from `now - dispatchedAt`, and reconcile compares that value to `boundMs` instead of a raw `dispatchedAt + boundMs`. On the first overrun it interrupts the child, increments `record.retries`, and re-dispatches it; a fresh dispatch resets the excluded time, so the retry gets the full bound. On the second overrun it marks the step `failed` with the summary "child produced no return past its bound". That one automatic re-dispatch is the runtime's bound retry.
+
+A bound kill is recorded as its own event, not as a generic lost child. Reconcile appends `bound_overrun` carrying the step, verb, attempt, retries, measured tokens, and duration, and it checkpoints the killed attempt to `checkpoint/<step-id>.json` under the run directory through [`checkpoint.ts`](../../harness-plugins/opencode_v2/macro-loop/src/checkpoint.ts). The record keeps that attempt's figures as `priorAttempt`, and the retry's brief carries a prior-attempt block naming the checkpoint path, the attempt's verb, duration, and tokens, and telling the child to read the checkpoint and the worktree first and continue from what the previous attempt established instead of repeating completed work. `dispatch` emits the block only for the attempt the checkpoint names (`forAttempt` equals the attempt being dispatched), so a later re-dispatch never receives a stale path. A checkpoint write that fails logs `checkpoint_failed` with the step and the reason, leaves `priorAttempt` unset, and does not block the retry. `aggregateStats` in [`stats.ts`](../../harness-plugins/opencode_v2/macro-loop/src/stats.ts) counts `bound_overrun` into the verb's `lost` count and `lostDurations`, so the renamed event still sizes a `bound=`.
 
 The excluded time is one interval per dispatch, held on `StepRecord` as `boundPausedAt` (the open interval's start) and `boundPausedMs` (the banked total). A `pause` control, a spent budget dimension, and a `park` open it at the transition instant; the per-tick check opens it when a child's session has a pending permission request whose `action` is `question`, and closes it once the wait ends. Whether the host surfaces a child blocked on its question prompt as such a permission request, rather than through its separate `form` event surface, is a verification gap rather than an established fact: the only evidence in the repository is the stub host in [`deps.test.ts`](../../harness-plugins/opencode_v2/macro-loop/test/deps.test.ts), which returns the request the test writes, and no provider documentation has been checked for it. The read fails safe, because an absent or unmatched request leaves that wait inside the bound clock instead of excluding it. A first-observed question opens at `run.lastTickAt`, the previous tick's instant, so a bound shorter than one tick interval never fires on the ask and a question left open across a plugin restart excludes the downtime. `macro status` reads the same paused-excluded elapsed, so the current step's time against its bound freezes while the operator is being waited on.
 
@@ -54,7 +56,7 @@ The base policy decides what happens after the retry budget is spent:
 
 ## Choosing a bound
 
-A bound is a measurement, not a round number. The runtime records completed step durations, and `macro stats` reports percentiles plus the censored durations of bound overruns, so a bound comes from observed runs rather than a hand sample ([request concurrency queue](request-concurrency-queue.md) is the sibling mechanism that sizes its admission window from measured usage). Where no run has measured a verb, the value is a stated default rather than a measurement.
+A bound is a measurement, not a round number. The runtime records completed step durations, and `macro stats` reports percentiles plus the censored durations of `bound_overrun` entries, so a bound comes from observed runs rather than a hand sample ([request concurrency queue](request-concurrency-queue.md) is the sibling mechanism that sizes its admission window from measured usage). Where no run has measured a verb, the value is a stated default rather than a measurement.
 
 ## Related concepts
 
@@ -66,7 +68,8 @@ A bound is a measurement, not a round number. The runtime records completed step
 
 - `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: the reconcile loop, the paused-excluded bound branch, the idle-without-return branch, the lost-return adoption in `dispatch`, and the policy retry branch.
 - `harness-plugins/opencode_v2/macro-loop/src/background.ts`: the cross-location marker, its pid and start-time check, and the combined background decision.
-- `harness-plugins/opencode_v2/macro-loop/src/state.ts`: `boundElapsedMs`, the `boundPausedAt`/`boundPausedMs` excluded-interval fields, and the `background`/`lostReturn` record flags.
+- `harness-plugins/opencode_v2/macro-loop/src/state.ts`: `boundElapsedMs`, the `boundPausedAt`/`boundPausedMs` excluded-interval fields, the `background`/`lostReturn` record flags, and the `priorAttempt` field a bound overrun hands to its retry.
+- `harness-plugins/opencode_v2/macro-loop/src/checkpoint.ts`: the `checkpoint/<step-id>.json` write a bound overrun and a stop both use.
 - `harness-plugins/opencode_v2/macro-loop/src/deps.ts`: the `ChildState` liveness seam and the `questionPending` child-question poll.
 - `harness-plugins/opencode_v2/macro-loop/src/index.ts`: the `experimental.idle` hook, the marker write, the `state` implementation, and the `questionPending` poll over `ctx.permission.list`.
 - `harness-plugins/opencode_v2/macro-loop/src/language/ast.ts`: the `DEFAULT_BOUND` of 30 minutes.
