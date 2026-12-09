@@ -2,8 +2,8 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-08T23:32:48Z
-status: checked
+updated: 2026-12-09T00:55:41Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -26,8 +26,8 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 ## Context
 
 - [`tests/run_all.sh`](../tests/run_all.sh) runs every harness surface serially
-  in one `while` loop through `run_file`. `bash tests/run_all.sh --list` shows
-  about 25 harnesses plus the `lib` surface.
+  in one `while` loop through `run_file`. `bash tests/run_all.sh --list` lists
+  every harness surface plus `lib`.
 - The full gate was measured on 2026-12-08 during the macro review: it started
   at 15:17:11 and returned passing 27 of 27 surfaces around 15:35, so roughly 15
   to 18 minutes. Single surfaces are much cheaper: `lint_frontmatter` took 32s
@@ -59,15 +59,21 @@ plugin-test` is renamed `test-packages` and kept as an alias.
 
 ## Approach
 
-1. **Put the mapping in a pure helper.** A function under `tests/lib/` takes a
-   list of changed paths and returns the selected harness names, package names,
-   whether lint runs, whether the full gate is forced, and the forcing reason.
-   Keep git and filesystem discovery in the caller so the helper tests need no
-   repository.
+1. **Put the mapping in a pure helper.** A function under `tests/lib/` takes the
+   changed paths, the discovered harness names, the harness-to-package map,
+   and the skill→harnesses relation, and returns the selected harness names,
+   package names, whether lint runs, whether the full gate is forced, and the
+   forcing reason. The caller supplies the discovery, so the helper tests need
+   no repository. The caller builds the skill→harnesses relation in that same
+   discovery pass: one scan of each harness's `script_tests/` and `evals/`
+   records which `plugins/<plugin>/skills/<skill>/` paths it references, so the
+   helper still reads no repository and the relation is measured rather than
+   hardcoded.
 
 2. **Map by path prefix, and fall back to full.** The rules are prefix-only and
-   the first match wins; there is no reader discovery, glob matching, or
-   per-fixture citation:
+   the first match wins; there is no per-path reader discovery, glob matching, or
+   per-fixture citation (the step-1 skill→harnesses scan is the one permitted
+   read):
    - `tests/lib/**`, `tests/run_all.sh`, `Makefile`, `toolchain.conf`,
      `scripts/**` → full.
    - `tests/<name>/**` → the `<name>` harness.
@@ -75,8 +81,15 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    - `harness-plugins/<harness>/<package>/**` → that package.
    - `harness-plugins/<harness>/{package.json,bun.lock,tsconfig*.json}` → every
      package under that harness.
-   - `plugins/<plugin>/skills/<skill>/**` → `tests/<skill>` when that harness
-     exists, otherwise full.
+   - `plugins/<plugin>/skills/<skill>/**` → the skill→harnesses relation is
+     checked inside this rule before `tests/<skill>` is selected: full when the
+     supplied relation lists more than one harness for that skill, because the
+     skill's own harness alone does not prove the shared behaviour; otherwise
+     `tests/<skill>` when that harness exists, otherwise full. The relation is
+     measured, not illustrated: `git_review` is exercised by `tests/git_review`
+     and by `tests/git_auto_review`, which asserts on `git_review/SKILL.md`'s
+     headings and tag set; `task` is exercised by `tests/task`,
+     `tests/task_auto_check`, and `tests/update_features`.
    - `plugins/<plugin>/**` outside a skill directory → full.
    - `styles/**` → full. A style's proof is its behavioral eval, which the
      deterministic gate never runs, so no harness selection proves it. Keep it
@@ -120,10 +133,9 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    header comment block (the `make test` line, the `make plugin-test` line, and
    the `Tooling required for plugin-test: bun.` line), the `##` help strings on
    the `test` and `plugin-test` recipe lines, and the `##` help strings on the
-   new `test-full`, `test-packages`, and `test-list` targets, and extend
-   `.PHONY` (today `test plugin-test`) to name every target (`test test-full
-   test-packages test-list plugin-test`), so no new target is left unlisted and
-   shadowable by a same-named file.
+   new `test-full`, `test-packages`, and `test-list` targets, and add `test-full`, `test-packages`, and `test-list` to the existing
+   `.PHONY` block while keeping every current entry, so no new target is left
+   unlisted and shadowable by a same-named file.
 
 5. **Test the selector.** Extend `tests/lib/test_run_all_gate.py` with exact-set
    unit cases for every rule in step 2, including the fail-safe rules
@@ -139,8 +151,8 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    fail-closed cases keep loading it.
 
 6. **Rewrite the docs.** In `TESTING.md`, rewrite `### Harness plugin packages`,
-   the gate-selection paragraph in `## Coverage Expectations`, and
-   `## Running Tests` so they state: `make test` is changed-only and includes
+   the first paragraph and the gate-selection paragraph in `## Coverage
+   Expectations`, and `## Running Tests` so they state: `make test` is changed-only and includes
    the matching package and lint, `make test-full` is the pre-merge and
    cross-cutting gate, `make test-packages` is the package gate, `plugin-test`
    is a deprecated alias, and the Bun-free promise holds for a change whose
@@ -158,6 +170,16 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    comment block's `make test` line) and the `run_all.sh` layout comment in
    `tests/README.md`, which still call `make test` the aggregate gate, so they
    state the changed-only meaning and name `test-full` and `test-packages`.
+   Rewrite the two per-harness `README.md` files whose text states that `make
+   test` runs every deterministic surface: in
+   `tests/ai_instruction_formatting/README.md` replace "`tests/run_all.sh`
+   discovers this harness at run time, so `make test` runs it with every other
+   deterministic surface" with a sentence saying `make test` runs this harness
+   when a change touches it and `make test-full` runs every surface; in
+   `tests/update_features/README.md` change the layout comment "deterministic
+   entrypoint (`make test` runs it)" to "(`make test` runs it when a change
+   touches this harness)" and the "the aggregate `tests/run_all.sh` gate
+   discovers" line to "the `tests/run_all.sh` gate discovers".
 
 7. **Do not parallelise the full gate here.** Record in `TESTING.md` that the
    full gate is unchanged and that parallelism is a separate improvement.
@@ -182,17 +204,22 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    only that package plus lint and completes in under three minutes, and every
    package-gate invocation it makes is `PKG=macro-loop` alone, with no
    workspace-wide `bun run test`.
-2. With one file changed under `plugins/ai_dev/skills/git_review/`,
-   `make test` selects the `git_review` harness and lint only.
+2. With one file changed under `plugins/ai_dev/skills/git_commit/` (a skill
+   exactly one harness exercises), `make test` selects the `git_commit` harness
+   and lint only.
 3. With a file changed under `tests/lib/`, with an unknown path, with an empty
    changed set, with an unresolvable base, and with `HEAD` on `main`, `make test`
    selects the full gate and `make test-list` names the forcing condition.
    The `tests/lib/`, unknown-path, and empty-changed-set cases are the unit
    cases step 5 adds; the unresolvable-base and `HEAD`-on-`main` cases run in
    the scratch git repository that step 5's integration cases stage, so no
-   commit, branch, or ref is created in this checkout.
-4. With only documentation markdown changed (a `.md` file outside `styles/`),
-   `make test` runs `make lint` and no harness or package surface.
+   commit, branch, or ref is created in this checkout. With a file changed under
+   `plugins/ai_dev/skills/git_review/` (exercised by both `tests/git_review` and
+   `tests/git_auto_review`), `make test` selects the full gate and `make
+   test-list` names the shared-skill forcing reason.
+4. With only a root-level documentation file that no prefix rule matches (for
+   example `README.md`) changed, `make test` runs `make lint` and no harness or
+   package surface.
 5. With only `styles/natural-language.md` changed, `make test` selects the full
    gate and `make test-list` names the styles rule.
 6. `make test-full` runs every harness surface and every package, and `make
@@ -203,11 +230,16 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    assertions, including the fail-safe rules, and fails when the map
    under-selects; the whole `tests/lib` surface stays green.
 9. `TESTING.md`, the repo rules, `README.md`, `tests/README.md`,
-   `tests/AGENTS.md`, `tests/CLAUDE.md`, and
+   `tests/ai_instruction_formatting/README.md`,
+   `tests/update_features/README.md`, `tests/AGENTS.md`,
+   `tests/CLAUDE.md`, and
    `wiki/concepts/verification-surfaces.md` state the changed-only and full
    gates, the package gate, the alias, and the narrowed Bun-free promise; the
-   `make test` / `aggregate deterministic gate` wording in `README.md` and
-   `tests/README.md` is gone; the
+   `make test` / `aggregate deterministic gate` / "runs it with every other
+   deterministic surface" wording in `README.md`, `tests/README.md`,
+   `tests/ai_instruction_formatting/README.md`, and
+   `tests/update_features/README.md` is gone; no aggregate-gate wording remains
+   in `TESTING.md`; the
    `Default / "run the tests"` bullet in `tests/AGENTS.md` and
    `tests/CLAUDE.md` names `make test`, `make test-full`, and `make
    test-packages`, its stale `over every harness` wording is gone from both, and
@@ -240,3 +272,12 @@ plugin-test` is renamed `test-packages` and kept as an alias.
     that duration and its selection, the run is repeated once, and a confirmed
     overrun is reported to the user as a miss against the `## Goal` budget, so
     the recorded numbers stand in place of the hoped-for ones.
+
+12. `make help` lists `test-full`, `test-packages`, and `test-list`, each with its
+    help text, and the `test` and `plugin-test` help strings state the
+    changed-only and deprecated-alias meanings; the `Makefile` header comment
+    block's `make test` line no longer calls it the every-surface gate, its
+    `make plugin-test` line names `test-packages` and the alias, and its
+    `Tooling required for plugin-test: bun.` line is updated to match; and
+    `.PHONY` names `test`, `test-full`, `test-packages`, `test-list`, and
+    `plugin-test` beside every target the block named before this change.
