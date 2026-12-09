@@ -194,6 +194,9 @@ export function renderPrompt(input: {
         lines.push("Push rule: run `git push` directly; no skill is involved.")
       }
     }
+    lines.push(
+      'Bound rule: never sleep, poll, or wait for a clock time inside a step. If a command or condition is blocked, write the return with `status: "failed"` and a question naming the blocker, or return `status: "ok"` with the partial result and what remains.',
+    )
     lines.push(`Budget: ${JSON.stringify(state.budget)}`)
     const summaryHint = predicateSummaryHint(instance, state, instance.roundEndIndex)
     if (summaryHint !== null) {

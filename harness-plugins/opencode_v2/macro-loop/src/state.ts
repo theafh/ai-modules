@@ -228,6 +228,14 @@ export interface StepRecord {
    */
   nudgedAt?: number
   /**
+   * Whether this dispatch has already sent its one `bound_warning` nudge. Set
+   * once the bound clock reaches `BOUND_WARN_FRACTION`, whether the warning
+   * prompt resolves or throws, so the warning fires once per attempt; a fresh
+   * dispatch clears it. It never gates the bound kill, which stays the only
+   * terminal action.
+   */
+  boundWarned?: boolean
+  /**
    * The figures of a bound-killed attempt, handed to the retry it was
    * checkpointed for. `dispatch` renders the prior-attempt block only when
    * `forAttempt` equals the attempt it is dispatching, so a later

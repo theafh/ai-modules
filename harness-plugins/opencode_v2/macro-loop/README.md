@@ -137,6 +137,14 @@ it reads a tool-written return. The tool serves macro children only; a parent
 session has no dispatched record to return, so its call answers with an error
 instead of writing a file.
 
+A child never sleeps, polls, or waits for a clock time inside a step. A bound
+measures active work, so a step blocked on a command or a condition returns
+instead of burning its bound on a wait: `status: "failed"` with a question naming
+the blocker, or `status: "ok"` with the partial result and what remains. A step
+that spends most of its bound without returning gets one `bound_warning` prompt
+asking it to checkpoint and return, so a wait that would otherwise run into the
+bound is visible to the operator first.
+
 ## Parameters
 
 A macro declares named parameters with a `param` line, placed after `macro` and
@@ -291,7 +299,13 @@ fails logs `checkpoint_failed` with the step and the reason, hands no path to
 the retry, and does not block the retry. The second overrun fails the step and
 logs `bound_overrun` with `status` `failed`; that branch interrupts nothing, so
 it records and archives the session and leaves the abandoned-session guard to
-hold it. The nudge is sent only when the runtime's own
+hold it. A dispatched child that reaches 75% of its bound with no return gets one
+`bound_warning` line carrying its step, verb, attempt, consumed milliseconds, and
+bound milliseconds, and one prompt asking it to checkpoint and return. That
+warning fires regardless of the liveness read, so it reaches a busy child that is
+burning its bound on a sleep or a stalled wait; it never fails, interrupts, or
+re-dispatches the step, and the bound stays the kill. The lost-return nudge is
+separate and is sent only when the runtime's own
 liveness read proves nothing is running: a definite empty session tree and no
 background work held, so a busy child, a retrying one, a child with a live
 subagent, and one with background work still running all keep waiting instead.
