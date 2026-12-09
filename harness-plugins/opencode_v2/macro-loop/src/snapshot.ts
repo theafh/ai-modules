@@ -132,6 +132,18 @@ export function latestRun(root: string, now: number): RunSnapshot | null {
   return runs.length > 0 ? runs[runs.length - 1] : null
 }
 
+/** The cross-repository finder every empty, repository-scoped answer names. */
+const REGISTRY_HINT = "macro_registry lists runs across every repository"
+
+/**
+ * Name the repository a lookup searched and the finder that spans repositories,
+ * so an empty answer never reads as a true negative when the run lives in
+ * another checkout or worktree.
+ */
+export function searchedRepo(repo: string): string {
+  return `in ${repo}; ${REGISTRY_HINT}`
+}
+
 export type RunResolution =
   | { readonly ok: true; readonly runId: string; readonly runDir: string }
   | { readonly ok: false; readonly error: string; readonly candidates?: string[] }
@@ -146,7 +158,9 @@ export function resolveRun(root: string, query: string, now: number): RunResolut
     const match = matches[0]
     return { ok: true, runId: match.id, runDir: join(runRootOf(root), match.id) }
   }
-  if (matches.length === 0) return { ok: false, error: `no run matches '${query}'` }
+  if (matches.length === 0) {
+    return { ok: false, error: `no run matches '${query}' ${searchedRepo(root)}` }
+  }
   return {
     ok: false,
     error: `'${query}' is ambiguous`,
@@ -218,9 +232,12 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   return lines.join("\n")
 }
 
-/** Render a run list as one line per run, or `no runs` for an empty list. */
-export function formatRunList(runs: readonly RunSnapshot[]): string {
-  if (runs.length === 0) return "no runs"
+/**
+ * Render a run list as one line per run. An empty list names `repo`, the
+ * repository searched, so it never reads as a true negative for a run elsewhere.
+ */
+export function formatRunList(runs: readonly RunSnapshot[], repo: string): string {
+  if (runs.length === 0) return `no runs ${searchedRepo(repo)}`
   return runs
     .map((run) => {
       const next = run.currentStep ? `${run.currentStep.verb} ${run.currentStep.id}` : "none"

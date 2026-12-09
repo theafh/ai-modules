@@ -10,7 +10,7 @@ import { writeAnswer } from "./inbox.js"
 import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
 import { isActiveRun, readLog, readState, runRootOf } from "./state.js"
-import { latestRun, listRuns, resolveRun, snapshotOf, type RunSnapshot } from "./snapshot.js"
+import { latestRun, listRuns, resolveRun, searchedRepo, snapshotOf, type RunSnapshot } from "./snapshot.js"
 import {
   discoverRepoRuns,
   overlaySnapshot,
@@ -104,7 +104,7 @@ export function createService(
       const now = deps.clock.now()
       if (input.run === undefined) {
         const latest = latestRun(repo, now)
-        return latest ?? { error: "no runs found" }
+        return latest ?? { error: `no runs found ${searchedRepo(repo)}` }
       }
       const found = resolve(repo, input.run, now)
       if (!found.ok) return { error: found.error }

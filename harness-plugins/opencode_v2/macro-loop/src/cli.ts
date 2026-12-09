@@ -244,7 +244,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (parsed.flags.has("json")) {
         console.log(JSON.stringify({ runs }, null, 2))
       } else {
-        console.log(formatRunList(runs))
+        console.log(formatRunList(runs, repo))
       }
       return 0
     }

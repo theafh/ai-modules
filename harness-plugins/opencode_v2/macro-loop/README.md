@@ -102,15 +102,21 @@ text.
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
-| `macro_run` | `{ macro, agent, params? }` | Start a run and return its id; `params` supplies the macro's declared parameters. |
-| `macro_status` | `{ run? }` | Report one run's snapshot, or the latest, with its position as `step N/M`. |
-| `macro_runs` | `{}` | List the repository's runs with status, position as `step N/M`, and next step. |
+| `macro_run` | `{ macro, agent, params?, repo? }` | Start a run and return its id; `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. |
+| `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`; `repo` widens the lookup to another checkout or worktree. |
+| `macro_runs` | `{ repo? }` | List the repository's runs with status, position as `step N/M`, and next step; `repo` lists another checkout's runs. |
 | `macro_registry` | `{ repo?, search?, status?, run? }` | List every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
-| `macro_logs` | `{ run, tail? }` | Return a run's log tail. |
-| `macro_stats` | `{ run }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations. |
-| `macro_stop` | `{ run }` | Write the stop control; the next tick applies it. |
-| `macro_answer` | `{ run, step, text }` | Answer a parked question. |
+| `macro_logs` | `{ run, tail?, repo? }` | Return a run's log tail; `repo` reads a run in another checkout. |
+| `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
+| `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
+| `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
+
+Every repository-scoped run tool accepts `repo`, a path resolved against the
+session's base directory, so an agent reaches a run in another checkout or
+worktree. An empty answer names the repository searched and points at
+`macro_registry` for the cross-repository view, so `no runs` never reads as a
+true negative.
 
 Updating a macro stays the agent's own file edit, guided by `macro_show`.
 

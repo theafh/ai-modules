@@ -215,8 +215,8 @@ describe("macro command run verbs", () => {
   })
 
   test("list renders one line per run", async () => {
-    const { response } = await run("list")
-    expect(response.text).toBe(formatRunList([SNAPSHOT]))
+    const { response, repo } = await run("list")
+    expect(response.text).toBe(formatRunList([SNAPSHOT], repo))
   })
 
   test("pause, stop, and resume call their service method and print the exact line", async () => {

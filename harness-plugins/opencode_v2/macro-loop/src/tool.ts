@@ -9,7 +9,7 @@
  */
 
 import { existsSync } from "node:fs"
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import { writeJsonAtomic } from "./atomic.js"
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
 import type { QuestionPayload } from "./inbox.js"
@@ -57,6 +57,17 @@ const object = (
 
 const string = { type: "string" } as const
 
+/**
+ * The repository a run tool targets: a supplied `repo` resolved against
+ * `baseDir`, else the server's own repo. The resolved path travels below as
+ * data, so it never has to survive command parsing.
+ */
+function repoOf(ctx: MacroToolContext, input: Record<string, unknown>): string {
+  const repo = text(input, "repo")
+  if (repo === undefined) return ctx.repo
+  return isAbsolute(repo) ? repo : resolve(ctx.baseDir, repo)
+}
+
 function text(input: Record<string, unknown>, key: string): string | undefined {
   const value = input[key]
   return typeof value === "string" && value.length > 0 ? value : undefined
@@ -102,15 +113,17 @@ const questionInput = object(
 async function viaCommand(
   ctx: MacroToolContext,
   invocation: string,
-  sessionID?: string,
+  options: { readonly repo?: string; readonly sessionID?: string } = {},
 ): Promise<string> {
   const response: CommandResponse = await executeCommand({
     text: invocation,
-    sessionID: sessionID ?? "tool",
+    sessionID: options.sessionID ?? "tool",
     service: ctx.service,
     roots: ctx.roots,
     baseDir: ctx.baseDir,
-    repo: ctx.repo,
+    // A supplied repo replaces the server's own, so the invocation reaches the
+    // run root of the repository the caller named.
+    repo: options.repo ?? ctx.repo,
     repoIsGit: ctx.repoIsGit,
     by: ctx.by,
   })
@@ -169,12 +182,13 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_run",
       description:
-        "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`.",
+        "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`. `repo` starts the run in another checkout, resolving the macro against that repository's store.",
       input: object(
         {
           macro: string,
           agent: string,
           params: { type: "object", additionalProperties: string },
+          repo: string,
         },
         ["macro", "agent"],
       ),
@@ -183,36 +197,43 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         const agent = text(input, "agent")
         if (macro === undefined) return Promise.resolve("macro run: a macro name or path is required")
         if (agent === undefined) return Promise.resolve("macro run: --agent NAME is required")
-        const found = resolveMacro(macro, ctx.roots, ctx.baseDir)
+        const repo = repoOf(ctx, input)
+        // The repo tier follows the target repository, so a project-tier macro of
+        // another checkout starts here as it does through `macro run --repo`.
+        const roots = { ...ctx.roots, repo: join(repo, ".opencode", "macros") }
+        const found = resolveMacro(macro, roots, ctx.baseDir)
         if (!found.ok) return Promise.resolve(`macro run: ${found.error}`)
         const params = paramsOf(input.params)
         return ctx.service
           .run({
             spec: found.macro.path,
             agent,
-            repo: ctx.repo,
+            repo,
             originSessionID: sessionID ?? "tool",
             ...(params !== undefined ? { params } : {}),
           })
-          .then(({ runId }) => `${runId}\ncheck with macro status ${runId} --repo ${ctx.repo}`)
+          .then(({ runId }) => `${runId}\ncheck with macro status ${runId} --repo ${repo}`)
           .catch((error) => `macro run: ${error instanceof Error ? error.message : String(error)}`)
       },
     },
     {
       name: "macro_status",
       description:
-        "Report one run's snapshot, or the latest run's when `run` is omitted, scoped to this checkout. A run living in another worktree is invisible here; use `macro_registry` to find it.",
-      input: object({ run: string }),
+        "Report one run's snapshot, or the latest run's when `run` is omitted, scoped to this checkout's run root. `repo` widens the lookup to another checkout or worktree; `macro_registry` lists runs across every repository.",
+      input: object({ run: string, repo: string }),
       execute: (input) => {
         const run = text(input, "run")
-        return viaCommand(ctx, run === undefined ? "status" : `status ${run}`)
+        return viaCommand(ctx, run === undefined ? "status" : `status ${run}`, {
+          repo: repoOf(ctx, input),
+        })
       },
     },
     {
       name: "macro_runs",
-      description: "List the repository's runs with status and next step.",
-      input: object({}),
-      execute: () => viaCommand(ctx, "list"),
+      description:
+        "List the repository's runs with status and next step. `repo` lists another checkout's runs.",
+      input: object({ repo: string }),
+      execute: (input) => viaCommand(ctx, "list", { repo: repoOf(ctx, input) }),
     },
     {
       name: "macro_registry",
@@ -257,40 +278,49 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     },
     {
       name: "macro_logs",
-      description: "Return a run's log tail, optionally limited to the last `tail` lines.",
-      input: object({ run: string, tail: { type: "integer", minimum: 1 } }, ["run"]),
+      description:
+        "Return a run's log tail, optionally limited to the last `tail` lines. `repo` reads a run in another checkout.",
+      input: object({ run: string, tail: { type: "integer", minimum: 1 }, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")
         if (run === undefined) return Promise.resolve("macro logs: a run id is required")
         const tail = input.tail
         const flag = typeof tail === "number" ? ` --tail ${tail}` : ""
-        return viaCommand(ctx, `logs ${run}${flag}`)
+        return viaCommand(ctx, `logs ${run}${flag}`, { repo: repoOf(ctx, input) })
       },
     },
     {
       name: "macro_stats",
       description:
-        "Report one run's per-verb step durations: count, p50, p95, and max in minutes, plus each verb's bound-overrun count and censored overrun durations.",
-      input: object({ run: string }, ["run"]),
+        "Report one run's per-verb step durations: count, p50, p95, and max in minutes, plus each verb's bound-overrun count and censored overrun durations. `repo` reads a run in another checkout.",
+      input: object({ run: string, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")
         if (run === undefined) return Promise.resolve("macro stats: a run id is required")
-        return viaCommand(ctx, `stats ${run}`)
+        return viaCommand(ctx, `stats ${run}`, { repo: repoOf(ctx, input) })
       },
     },
     {
       name: "macro_stop",
-      description: "Write the stop control for a run; the next tick applies it.",
-      input: object({ run: string }, ["run"]),
+      description:
+        "Write the stop control for a run; the next tick applies it. `repo` stops a run in another checkout.",
+      input: object({ run: string, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")
-        return viaCommand(ctx, run === undefined ? "stop" : `stop ${run}`)
+        return viaCommand(ctx, run === undefined ? "stop" : `stop ${run}`, {
+          repo: repoOf(ctx, input),
+        })
       },
     },
     {
       name: "macro_answer",
-      description: "Answer a parked question of a run with the given text.",
-      input: object({ run: string, step: string, text: string }, ["run", "step", "text"]),
+      description:
+        "Answer a parked question of a run with the given text. `repo` answers a run in another checkout.",
+      input: object({ run: string, step: string, text: string, repo: string }, [
+        "run",
+        "step",
+        "text",
+      ]),
       execute: (input) => {
         const run = text(input, "run")
         const step = text(input, "step")
@@ -302,7 +332,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           run,
           step,
           text: answer,
-          repo: ctx.repo,
+          repo: repoOf(ctx, input),
           by: ctx.by,
         })
         if (!result.ok) return Promise.resolve(result.error ?? "answer refused")
