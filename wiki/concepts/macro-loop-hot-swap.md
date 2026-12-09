@@ -1,7 +1,7 @@
 ---
 title: Macro-loop hot swap
 created: 2026-12-06
-updated: 2026-12-08
+updated: 2026-12-09
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -42,6 +42,8 @@ Records are then reconciled. A frozen record is kept verbatim. A surviving pendi
 `decidedRounds` holds `repeatKey#round` entries. The reload prunes entries whose repeat or round no longer exists, then drops every entry of a repeat whose `until`, `onUnmet`, or `maxRounds` changed while the repeat has not exited, so the round that failed the old `until` is re-decided under the new predicate. An `on_unmet: stop` repeat that ran out its cap is decided by `state.exhaustedRepeats` before that test only when its `max_rounds` grows, because its contiguous decided run looks exited while the rounds the widened cap materializes are still fresh. A change to `until` or `onUnmet` alone leaves the record out of that test: the exhausted repeat takes the ordinary exited path and keeps its entries.
 
 Exited-ness is read from `decidedRounds`, with the exhaustion record as its one exception. A repeat has exited when some round `r` has `key#r` through `key#maxRounds` all decided, the contiguous run `exitRepeat` records from the round it exits at. A round that ran out its `until` with rounds left records only its own entry, so it is decided but not exited. An `on_unmet: stop` repeat that ran out its cap records its key in `state.exhaustedRepeats` instead of exiting, and that record means "currently exhausted at its cap": `exitRepeat` clears it on every exit, the resume re-exit included, so a repeat that has exited is never marked. When a reload grows an exhausted repeat's `max_rounds`, it drops that repeat's `decidedRounds` entries and clears the record, so the newly materialized rounds stay `pending` and dispatch. A repeat that exited by meeting its `until` keeps its entries and never restarts; when its `max_rounds` is widened, the entries are extended to the new cap and the newly materialized rounds are marked `skipped`, so the widened repeat stays exited and dispatches no fresh round.
+
+A re-decided round runs against the deciding return of the round before it, so a reload that changes which step a predicate reads also changes which return the next round receives; [carried findings](macro-loop-findings-relay.md) states that channel.
 
 ## Budget
 

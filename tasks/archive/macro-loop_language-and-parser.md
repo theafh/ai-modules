@@ -40,7 +40,7 @@ the `ask` verb is defined by [the operator inbox](macro-loop_operator-inbox.md);
 owned by [the canonical specs task](macro-loop_canonical-specs.md). The verbs map onto shipped
 skills: `select` → `task_select`, `check` → `task_check`, `implement` → `task_implement`, `audit` →
 `task_audit`, `fix` → `task_fix`, `finish` → `task_finish`, `review` → `git_auto_review`, and
-`commit` → `git_commit`; `push` runs `git push` directly. [The autonomous implement loop](../task-family_autonomous-implement-loop.md)
+`commit` → `git_commit`; `push` runs `git push` directly. [The autonomous implement loop](task-family_autonomous-implement-loop.md)
 is the open task that describes the implement/audit cycle these verbs drive.
 
 ## Approach

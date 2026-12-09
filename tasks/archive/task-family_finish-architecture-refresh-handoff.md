@@ -94,7 +94,7 @@ whether the doc was refreshed, deliberately left alone, or absent.
   baseline. [The shared readiness checklist](task-family_shared-readiness-checklist.md)
   is the precedent for the shape: one canonical statement in the base, siblings
   assessing by reference rather than by copy.
-- [The autonomous implement-to-done loop](../task-family_autonomous-implement-loop.md)
+- [The autonomous implement-to-done loop](task-family_autonomous-implement-loop.md)
   orchestrates `task_implement` → `task_audit` → `task_finish` and reuses them by
   citation, so whatever carrier this task defines is what that loop passes along.
   Neither task blocks the other; the loop inherits the hand-off if this lands

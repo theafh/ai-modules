@@ -2201,3 +2201,19 @@ called the prompt unconditional recorded the state before this gate, and the
 concept page now states the gate.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the open-interval gate on the `bound_warning` branch and the first-tick observation condition (the first tick that observes the consumed time at or past the fraction); `## An idle child is a lost return` replaces "unconditional" with "independent of the liveness read" and names the open-interval suppression and the between-tick step-over (a bound whose last quarter falls entirely between two ticks steps past the window and sends no warning)
+
+## [2026-12-09 23:53] create | A repeat carries its audit findings into the next round
+
+A repeat's next round now receives the prior round's deciding return in its
+brief: the audit's return for `audit_stamped` or `findings_zero`, the review's
+for `review_clean` or `no_bugs`, and the round's last step for a
+`status_is(...)` token. The return contract gained an optional `findings`
+string beside the one-line `summary`, the step record persists it, and the brief
+renders it under `Carried findings from that return`, so a fixer works the
+audit's own verdict instead of re-deriving the gaps from the task text. The
+predicate still reads `summary` alone, so a findings value can never satisfy the
+repeat.
+
+- concepts/macro-loop-findings-relay.md: created; states the missing channel, the `findings` return field, the deciding-step selection, the brief's prior-round block, why a separate field keeps the verdict line apart from the work list, and the related repeat concepts
+- concepts/macro-loop-hot-swap.md: `## Re-deciding repeats` links the carried-findings channel and notes that a reload which changes the deciding step changes the return the next round receives; `updated:` bumped to 2026-12-09
+- index.md: added the page under Concepts

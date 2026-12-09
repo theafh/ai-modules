@@ -110,7 +110,7 @@ text.
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
-| `macro_return` | `{ status, summary, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
+| `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
 Every repository-scoped run tool accepts `repo`, a path resolved against the
 session's base directory, so an agent reaches a run in another checkout or
@@ -142,6 +142,15 @@ excludes `macro_return`: the child writes `mailbox/<step-id>.json` with the
 it reads a tool-written return. The tool serves macro children only; a parent
 session has no dispatched record to return, so its call answers with an error
 instead of writing a file.
+
+A return may also carry `findings`, the gap list a later step must work. A
+repeat's next round receives the prior round's deciding return in its brief: the
+audit's return for an `audit_stamped` or `findings_zero` repeat, the review's for
+`review_clean` or `no_bugs`, and the round's last step for a `status_is(...)`
+token. The brief carries that return's `summary` and `findings` verbatim, so a
+fixer works the audit's own verdict instead of re-deriving it from the task text.
+The repeat predicate still reads `summary` alone, so a `findings` value never
+satisfies it.
 
 A child never sleeps, polls, or waits for a clock time inside a step. A bound
 measures active work, so a step blocked on a command or a condition returns
@@ -230,7 +239,9 @@ at start, the position is derived from the lowest non-terminal record rather tha
 stored, a repeat's exit marks its not-run remainder `skipped`, and a `do` loop
 still splices one iteration at a time. A repeat round's successor dispatches only
 once that round is decided, so a round that already met its `until` never runs an
-extra round behind another lane's pending work. A stop abandons and interrupts
+extra round behind another lane's pending work, and the next round's brief
+carries the prior round's deciding return under `Carried findings` when that
+return supplied a `findings` list. A stop abandons and interrupts
 every dispatched child, and a pause lets in-flight returns land without
 dispatching new work.
 

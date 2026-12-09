@@ -175,6 +175,12 @@ export interface StepRecord {
   /** Set once a parked step's answer has been consumed. */
   answered?: boolean
   summary?: string
+  /**
+   * The gap list this return carried, when the child supplied one. A repeat's
+   * next round receives it in its brief, so an audit's findings reach the step
+   * that must fix them instead of living only in the audit child's transcript.
+   */
+  findings?: string
   /** The status the child's mailbox return carried. */
   returnStatus?: "ok" | "failed"
   /** The hash of the brief the current child was dispatched with. */
