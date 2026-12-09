@@ -2,8 +2,8 @@
 description: "Guard against a resumed abandoned macro child after its run stops: record the child as abandoned, archive its session, and re-interrupt a resumed turn with one post_stop_resume line."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-08T23:17:24Z
-updated: 2026-12-09T08:54:40Z
-status: implemented
+updated: 2026-12-09T09:06:50Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
 reported-by: Andreas Hoffmann
