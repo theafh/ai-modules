@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { writeControl } from "../src/control.js"
 import { renderPrompt } from "../src/prompt.js"
 import { startRun } from "../src/run.js"
 import { readLog, readState, type RunState } from "../src/state.js"
@@ -143,6 +144,31 @@ describe("bound_warning at the bound fraction", () => {
     expect(events(runDir, "bound_warning")).toHaveLength(0)
     const state = readState(runDir) as RunState
     expect(state.steps.s1.boundPausedAt).toBe(dispatchedAt)
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("a pause consumed on the tick that crosses the fraction sends no warning", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+
+    // Below the fraction: no warning yet, and no open interval.
+    clock.advance(7_000)
+    await tick(runDir, deps)
+    expect(events(runDir, "bound_warning")).toHaveLength(0)
+
+    // The operator pause opens the excluded interval at this tick's instant, so
+    // the elapsed value still charges the 7,600 ms since dispatch and would
+    // satisfy the fraction check on its own.
+    writeControl(runDir, "pause", clock.now())
+    clock.advance(600)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.steps.s1.boundPausedAt).toBeDefined()
+    expect(events(runDir, "bound_warning")).toHaveLength(0)
+    expect(warningPrompts(child)).toHaveLength(0)
     expect(state.steps.s1.status).toBe("dispatched")
   })
 

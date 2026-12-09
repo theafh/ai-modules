@@ -848,11 +848,16 @@ async function reconcile(
     // read, never sets `nudgedAt`, never fails the step, and swallows a failed
     // prompt so the record stays dispatched; the bound branch below is still the
     // only kill. The consumed value is the pause-excluded bound clock, so time
-    // spent paused or awaiting an operator answer never counts toward it.
+    // spent paused or awaiting an operator answer never counts toward it, and an
+    // open excluded interval suppresses the warning entirely: the elapsed value
+    // still charges the stretch since the previous tick, so a pause consumed on
+    // the tick that first crosses the fraction would otherwise warn a child
+    // whose clock the operator has just frozen.
     const boundConsumed = boundElapsedMs(record, now)
     if (
       record.boundWarned !== true &&
       record.sessionID !== undefined &&
+      record.boundPausedAt === undefined &&
       boundConsumed >= instance.boundMs * BOUND_WARN_FRACTION &&
       boundConsumed <= instance.boundMs
     ) {

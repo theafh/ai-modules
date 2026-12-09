@@ -2187,3 +2187,17 @@ step, and the README states that rule and separates the unconditional
 `bound_warning` prompt from the idle-gated lost-return nudge.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the `bound_warning` event, its 75% fraction, its one-shot `boundWarned` flag, and that the bound stays the kill; `## An idle child is a lost return` separates the unconditional `bound_warning` from the liveness-gated lost-return nudge; `## Derived from` names the warning branch and the `boundWarned` field; `updated:` bumped to 2026-12-09
+
+## [2026-12-09 16:41] update | A bound warning is suppressed while an excluded interval is open
+
+The `bound_warning` prompt at 75% of a step's bound is now gated on the record
+carrying no open excluded interval, so no warning is sent while the run is
+paused or awaiting an operator answer or the child is blocked on a host
+question prompt, and it fires on the first tick after the interval closes whose
+consumed time has reached the fraction, with the paused stretch banked out of
+the consumed time. The warning is still independent of the liveness read; the
+open interval, not liveness, is what suppresses it. The earlier entry that
+called the prompt unconditional recorded the state before this gate, and the
+concept page now states the gate.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the open-interval gate on the `bound_warning` branch and the first-tick observation condition (the first tick that observes the consumed time at or past the fraction); `## An idle child is a lost return` replaces "unconditional" with "independent of the liveness read" and names the open-interval suppression and the between-tick step-over (a bound whose last quarter falls entirely between two ticks steps past the window and sends no warning)
