@@ -16,11 +16,11 @@ import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
-/** The log's `lost_child` events, which a bound kill appends. */
-function lostChildLines(runDir: string): Array<Record<string, unknown>> {
+/** The log's `bound_overrun` events, which a bound kill appends. */
+function boundOverrunLines(runDir: string): Array<Record<string, unknown>> {
   return readLog(runDir, 0)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
-    .filter((entry) => entry.event === "lost_child")
+    .filter((entry) => entry.event === "bound_overrun")
 }
 
 async function boot(source: string, repo = tempRepo()) {
@@ -859,7 +859,7 @@ step implement tasks/alpha.md bound=1s
     await tick(runDir, deps)
     let state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
 
     writeControl(runDir, "resume", clock.now())
     await tick(runDir, deps)
@@ -872,7 +872,7 @@ step implement tasks/alpha.md bound=1s
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.steps.s1.retries).toBe(1)
-    expect(lostChildLines(runDir)).toHaveLength(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
   })
 
   test("a pending child question pauses the bound until the reply lands", async () => {
@@ -887,7 +887,7 @@ step implement tasks/alpha.md bound=1s
     await tick(runDir, deps)
     let state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
 
     // The tick that observes the cleared question closes the interval, so the
     // remaining bound is measured from that tick.
@@ -901,7 +901,7 @@ step implement tasks/alpha.md bound=1s
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.steps.s1.retries).toBe(1)
-    expect(lostChildLines(runDir)).toHaveLength(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
   })
 
   test("an operator pause overlapping a child question is excluded once", async () => {
@@ -934,7 +934,7 @@ step implement tasks/alpha.md bound=10s
     expect(state.steps.s1.status).toBe("dispatched")
     expect(state.steps.s1.boundPausedAt).toBeUndefined()
     expect(state.steps.s1.boundPausedMs).toBe(5_000)
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
   })
 
   test("a budget pause does not charge its wait to an in-flight step's bound", async () => {
@@ -959,7 +959,7 @@ end
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.steps["s2@t1"].status).toBe("dispatched")
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
 
     writeControl(runDir, "resume", clock.now())
     await tick(runDir, deps)
@@ -967,10 +967,10 @@ end
     expect(state.run.status).toBe("running")
     expect(state.steps["s2@t1"].status).toBe("dispatched")
     expect(state.steps["s2@t1"].boundPausedMs).toBe(60_000)
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
   })
 
-  test("a re-dispatch after a lost_child starts a fresh bound", async () => {
+  test("a re-dispatch after a bound_overrun starts a fresh bound", async () => {
     const { runDir, deps, child, clock } = await boot(BOUNDED)
     child.reply = () => null
     await tick(runDir, deps)
@@ -988,13 +988,13 @@ end
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")
-    expect(lostChildLines(runDir)).toHaveLength(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
 
     clock.advance(200)
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("failed")
-    expect(lostChildLines(runDir)).toHaveLength(2)
+    expect(boundOverrunLines(runDir)).toHaveLength(2)
   })
 
   test("a normally running step with no pause, question, or question method still dies at its bound", async () => {
@@ -1006,7 +1006,7 @@ end
     await tick(runDir, deps)
     let state = readState(runDir) as RunState
     expect(state.steps.s1.retries).toBe(1)
-    expect(lostChildLines(runDir)).toHaveLength(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
 
     // A spawner that does not model the question seam reads as no question.
     const bare = await boot(BOUNDED)
@@ -1017,7 +1017,7 @@ end
     await tick(bare.runDir, bare.deps)
     const bareState = readState(bare.runDir) as RunState
     expect(bareState.steps.s1.retries).toBe(1)
-    expect(lostChildLines(bare.runDir)).toHaveLength(1)
+    expect(boundOverrunLines(bare.runDir)).toHaveLength(1)
   })
 
   test("a first-observed question opens at the last tick, so a sub-tick bound never fires on the ask", async () => {
@@ -1038,7 +1038,7 @@ end
     expect(state.steps.s1.boundPausedAt).toBe(lastTickAt)
     expect(state.steps.s1.boundPausedAt).not.toBe(clock.now())
     expect(state.steps.s1.boundPausedAt).toBe(dispatchedAt)
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
 
     child.pendingQuestion = false
     await tick(runDir, deps)
@@ -1046,7 +1046,7 @@ end
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.steps.s1.retries).toBe(1)
-    expect(lostChildLines(runDir)).toHaveLength(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
   })
 })
 

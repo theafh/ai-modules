@@ -77,7 +77,7 @@ step implement tasks/alpha.md bound=1s
     await tick(runDir, restarted)
     let state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")
-    expect(lostChildLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
 
     // The tick that observes the reply closes the interval; the remaining bound
     // is measured from there.
@@ -87,15 +87,15 @@ step implement tasks/alpha.md bound=1s
     await tick(runDir, restarted)
     state = readState(runDir) as RunState
     expect(state.steps.s1.retries).toBe(1)
-    expect(lostChildLines(runDir)).toHaveLength(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
   })
 })
 
-/** The log's `lost_child` events, which a bound kill appends. */
-function lostChildLines(runDir: string): Array<Record<string, unknown>> {
+/** The log's `bound_overrun` events, which a bound kill appends. */
+function boundOverrunLines(runDir: string): Array<Record<string, unknown>> {
   return readLog(runDir, 0)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
-    .filter((entry) => entry.event === "lost_child")
+    .filter((entry) => entry.event === "bound_overrun")
 }
 
 describe("wind-down", () => {

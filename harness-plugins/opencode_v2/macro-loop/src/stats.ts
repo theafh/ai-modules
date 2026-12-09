@@ -18,7 +18,7 @@ export interface VerbStats {
   readonly p95: number | null
   /** The slowest completed duration in minutes, or null when none completed. */
   readonly max: number | null
-  /** Every `lost_child` entry for the verb, so two overruns count twice. */
+  /** Every `bound_overrun` entry for the verb, so two overruns count twice. */
   readonly lost: number
   /** The censored overrun durations in minutes, kept beside the percentiles. */
   readonly lostDurations: number[]
@@ -53,7 +53,7 @@ function parseLines(lines: readonly string[]): LogEntry[] {
 
 /**
  * Aggregate one run's whole log. A verb appears when it has a completed return
- * or a `lost_child` entry, in the order the log first names it. `lost_child`
+ * or a `bound_overrun` entry, in the order the log first names it. `bound_overrun`
  * durations are reported separately so a censored overrun informs the bound
  * without entering the percentiles; a recovered overrun contributes both one
  * `lost` entry and, once its retry returns, one completed duration.
@@ -89,7 +89,9 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
       if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
       continue
     }
-    if (entry.event === "lost_child") {
+    // `bound_overrun` is the current name; a `lost_child` entry in a log written
+    // before the rename still counts as the same censored overrun.
+    if (entry.event === "bound_overrun" || entry.event === "lost_child") {
       const verb = entry.verb
       if (verb === undefined) continue
       touch(verb)

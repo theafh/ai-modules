@@ -1,5 +1,5 @@
 {"event":"run_start","run":"run-fixture","agent":"build","steps":1,"work_items":0,"at":"2023-11-14T22:13:20.000Z"}
 {"event":"dispatch","step":"s1","verb":"audit","session":"child-s1-1","attempt":1,"at":"2023-11-14T22:13:21.000Z"}
-{"event":"lost_child","step":"s1","verb":"audit","attempt":1,"retries":1,"durationMs":5400000,"at":"2023-11-14T22:13:22.000Z"}
+{"event":"bound_overrun","step":"s1","verb":"audit","attempt":1,"retries":1,"durationMs":5400000,"at":"2023-11-14T22:13:22.000Z"}
 {"event":"dispatch","step":"s1","verb":"audit","session":"child-s1-2","attempt":2,"at":"2023-11-14T22:13:23.000Z"}
-{"event":"lost_child","step":"s1","verb":"audit","attempt":2,"retries":1,"durationMs":5700000,"status":"failed","at":"2023-11-14T22:13:24.000Z"}
+{"event":"bound_overrun","step":"s1","verb":"audit","attempt":2,"retries":1,"durationMs":5700000,"status":"failed","at":"2023-11-14T22:13:24.000Z"}

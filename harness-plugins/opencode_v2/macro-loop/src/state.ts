@@ -227,6 +227,24 @@ export interface StepRecord {
    * dispatch clears it so each attempt gets exactly one nudge.
    */
   nudgedAt?: number
+  /**
+   * The figures of a bound-killed attempt, handed to the retry it was
+   * checkpointed for. `dispatch` renders the prior-attempt block only when
+   * `forAttempt` equals the attempt it is dispatching, so a later
+   * re-dispatch never receives a stale checkpoint path.
+   */
+  priorAttempt?: PriorAttempt
+}
+
+/** One bound-killed attempt's measured figures and the checkpoint it left. */
+export interface PriorAttempt {
+  readonly verb: string
+  readonly durationMs: number
+  readonly tokens: number
+  /** The checkpoint file the overrunning attempt wrote under `<runDir>/checkpoint/`. */
+  readonly checkpointPath: string
+  /** The attempt number that will receive this block: `record.attempts + 1` at the kill. */
+  readonly forAttempt: number
 }
 
 /** One child session a stop or bound overrun left behind, with its step. */

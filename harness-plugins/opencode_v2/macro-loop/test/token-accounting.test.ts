@@ -86,7 +86,7 @@ step implement tasks/alpha.md bound=1s
     expect(state.spentTokens).toBe(40)
     expect(state.consumed.tokens).toBe(40)
 
-    const lost = event(runDir, "lost_child", "s1")
+    const lost = event(runDir, "bound_overrun", "s1")
     expect(lost?.tokens).toBe(40)
     expect(lost?.tokenSource).toBe("measured")
   })
@@ -309,7 +309,7 @@ step implement tasks/beta.md bound=1s
 })
 
 describe("log sources", () => {
-  test("return, lost_child, stop, and dispatch_failed name a source and carry the number", async () => {
+  test("return, bound_overrun, stop, and dispatch_failed name a source and carry the number", async () => {
     const returned = await boot(`macro source
 step implement tasks/alpha.md
 `)
@@ -328,7 +328,7 @@ step implement tasks/alpha.md bound=1s
     await tick(lost.runDir, lost.deps)
     lost.clock.advance(1_500)
     await tick(lost.runDir, lost.deps)
-    const lostLine = event(lost.runDir, "lost_child", "s1")
+    const lostLine = event(lost.runDir, "bound_overrun", "s1")
     expect(lostLine?.tokens).toBe(8)
     expect(lostLine?.tokenSource).toBe("measured")
 
