@@ -2,7 +2,7 @@
 description: "Apply a bound-only hot swap to a running macro even when the affected steps are frozen, so an operator can extend a too-short bound before it kills a live child."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-08T09:39:08Z
-updated: 2026-12-08T22:40:46Z
+updated: 2026-12-09T11:58:27Z
 status: implemented
 implemented-by: Andreas Hoffmann
 design-extended: false
