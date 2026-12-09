@@ -654,6 +654,21 @@ describe("macro_return", () => {
     expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
   })
 
+  test("a findings list is recorded on the mailbox and the step record", async () => {
+    const { f, deps, runDir, record, sessionID } = await dispatchedRun()
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+    const findings = "Gaps: 1. the description test asserts disconnected substrings"
+
+    await tool.execute({ status: "ok", summary: "gaps: weak proof", findings }, sessionID)
+
+    const returned = JSON.parse(readFileSync(record.returnPath, "utf8")) as Record<string, unknown>
+    expect(returned.findings).toBe(findings)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.findings).toBe(findings)
+  })
+
   test("a second call for the same session leaves the first return untouched", async () => {
     const { f, runDir, record, sessionID } = await dispatchedRun()
     const tool = tools(fakeService().service, f, {

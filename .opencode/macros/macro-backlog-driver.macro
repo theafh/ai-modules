@@ -60,10 +60,10 @@ do tasks(scope=harness-plugins/opencode_v2/macro-loop) as task
   step custom task_auto_check "Drive this task to ready. When its frontmatter status is already implemented or audited, do not run the readiness loop: make no edit and return status ok with summary already_past_readiness." bound=5h on_error stop
 
   # One round = implement, land it, then audit it. A round whose audit reports
-  # gaps repeats: the next implement re-reads ## Acceptance and fixes every
-  # unmet item as a named audit gap.
+  # gaps repeats: the next implement works the carried findings the brief
+  # relays from that audit, and re-reads ## Acceptance only when none came.
   repeat max_rounds=4 on_unmet stop
-    step implement "Implement this task. When its status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error stop
+    step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error stop
     step commit bound=1h on_error stop
     step audit bound=5h on_error stop
   until audit_stamped

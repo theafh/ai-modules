@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-07 | Total pages: 46
+> Last updated: 2026-12-09 | Total pages: 48
 
 ## Entities
 
@@ -36,6 +36,7 @@
 - [Macro-loop cross-repository run registry](concepts/macro-loop-run-registry.md): how every tick publishes one file per run into a store outside any checkout, the entry fields and their single sources, read-time liveness and the two-minute stale rule, the worktree-to-main-repository match, the disk fallback, the seven-day prune, and the tool, command, CLI, and RPC over one query.
 - [Macro-loop run ownership and restart](concepts/macro-loop-run-ownership.md): why only the process that started or resumed a run ticks it, why boot no longer adopts a crashed run and double-dispatches a resumed child, and how `macro resume` takes ownership.
 - [Macro-loop hot swap](concepts/macro-loop-hot-swap.md): how a running macro reloads an edited spec at the next tick: the hash trigger and reload point, the frozen definition that refuses rewriting executed or in-flight work, the merge and re-index of carried `do` iterations, the re-deciding of repeat rounds, and the budget lift.
+- [Macro-loop carried findings](concepts/macro-loop-findings-relay.md): how a repeat's audit verdict reaches the next round's fixer: the `findings` return field, the deciding step the relay reads, the brief's prior-round block, and why the predicate still reads `summary` alone.
 - [Macro-loop lane isolation](concepts/macro-loop-lane-isolation.md): how each parallel lane gets its own worktree and branch, the hierarchical lane key, deepest-first folding by cherry-pick, the seed commit, and the push retry and worktree-retention rules.
 - [Macro-loop step bounds and retry budget](concepts/macro-loop-bounds-and-retry-budget.md): how a step bound and an `on_error` retry cap share one counter, why `retry(1)` leaves the runtime bound retry as the only retry, the idle-without-return grace period that fails a finished child before its bound, the skip/escalate/stop postures, and why a bound comes from measured runs.
 - [OpenCode plugin loading](concepts/opencode-plugin-loading.md): how OpenCode 2 loads a plugin from a directory or the plugins array, why options arrive only through the array, and why a deployed package needs no node_modules.

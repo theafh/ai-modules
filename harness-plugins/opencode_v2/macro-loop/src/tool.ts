@@ -347,6 +347,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         {
           status: { type: "string", enum: ["ok", "failed"] },
           summary: string,
+          findings: string,
           artifacts: { type: "array", items: string },
           tokens: { type: "integer", minimum: 0 },
           selected: { type: ["string", "null"] },
@@ -374,6 +375,9 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           return Promise.resolve(`macro_return: the return for ${target.step} is already recorded`)
         }
         const payload: Record<string, unknown> = { status, summary }
+        if (typeof input.findings === "string" && input.findings.trim().length > 0) {
+          payload.findings = input.findings
+        }
         if (Array.isArray(input.artifacts)) {
           payload.artifacts = input.artifacts.filter(
             (artifact): artifact is string => typeof artifact === "string",

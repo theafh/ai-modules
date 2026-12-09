@@ -41,7 +41,7 @@ The language is [the macro language](macro-loop_language-and-parser.md); the run
 [the test harness](macro-loop_test-harness.md); `on_error` is defined by
 [the error and retry policy](macro-loop_error-policy-and-backoff.md) and `on_unmet` by
 [the macro language](macro-loop_language-and-parser.md)'s repeat bullet. The loop contracts the specs
-drive are [the autonomous implement loop](../task-family_autonomous-implement-loop.md),
+drive are [the autonomous implement loop](task-family_autonomous-implement-loop.md),
 `git_auto_review`, `task_auto_check`, and `task_select`.
 
 ## Approach

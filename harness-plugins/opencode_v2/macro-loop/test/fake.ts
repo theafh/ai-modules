@@ -53,6 +53,8 @@ export interface ReplyContext extends FakeDispatch {
 export interface FakeReply {
   status: "ok" | "failed"
   summary: string
+  /** The gap list a later step must work, written into the mailbox verbatim. */
+  findings?: string
   question?: { text: string; options?: string[]; default?: string; context?: string }
   /** A `pick` step's chosen repo-relative task path, or null for no work. */
   selected?: unknown
@@ -146,6 +148,7 @@ export class FakeChild implements ChildSpawner {
       session: input.sessionID,
       status: reply.status,
       summary: reply.summary,
+      ...(reply.findings !== undefined ? { findings: reply.findings } : {}),
       artifacts: [],
       ...(reply.question ? { question: reply.question } : {}),
       ...(reply.selected !== undefined ? { selected: reply.selected } : {}),

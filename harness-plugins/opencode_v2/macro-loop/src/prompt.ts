@@ -57,14 +57,15 @@ export function promptHash(instance: StepInstance, paramValues: ParamValues = {}
 
 const RETURN_CONTRACT = (path: string, sessionID: string) => `Return contract:
 As your last act, call the macro_return tool with this JSON object and then stop:
-{"status": "ok" | "failed", "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>, "selected": "<task path>" | null}
+{"status": "ok" | "failed", "summary": "<one line>", "findings": "<the gaps a later step must fix, when this step produces them>", "artifacts": ["<path>", ...], "tokens": <number>, "selected": "<task path>" | null}
+Include "findings" when your result is a list of gaps or defects another step must work: put the list there verbatim, and keep "summary" to its one line.
 Include "question" as a field of that same object when you need an operator decision, keeping the other fields.
 Set "selected" when the dispatch picks a task, and omit it otherwise.
 The tool fills in the run identifiers itself, so send only the fields above.
 If the macro_return tool is unavailable, use the file contract instead:
 As your last act, write the file ${path} with this JSON object and then stop:
 {"step": "<step id>", "session": "${sessionID}", "status": "ok" | "failed",
- "summary": "<one line>", "artifacts": ["<path>", ...], "tokens": <number>}
+ "summary": "<one line>", "findings": "<the gaps a later step must fix, when this step produces them>", "artifacts": ["<path>", ...], "tokens": <number>}
 Include "question" as a field of that same object when you need an operator decision, keeping the other fields:
 {"step": "<step id>", "session": "${sessionID}", "status": "ok", "summary": "<one line>", "question": {"text": "...", "options": ["..."], "default": "...", "context": "..."}}
 A return whose "session" is not your own session id is ignored.`
@@ -107,6 +108,67 @@ function handledItems(state: RunState): string[] {
     for (const key of loop.handled) keys.add(key)
   }
   return [...keys]
+}
+
+/** One repeat's absolute round bounds, read from the instance or a frame. */
+function roundBoundsOf(
+  instance: StepInstance,
+  key: string,
+): { start: number; end: number } | null {
+  if (instance.repeat?.key === key) {
+    return { start: instance.roundStartIndex, end: instance.roundEndIndex }
+  }
+  const frame = (instance.enclosing ?? []).find((candidate) => candidate.repeat.key === key)
+  return frame ? { start: frame.roundStartIndex, end: frame.roundEndIndex } : null
+}
+
+/** The verb a repeat predicate reads, or null when it reads the round's last step. */
+function decidingVerb(until: string): string | null {
+  if (until === "audit_stamped" || until === "findings_zero") return "audit"
+  if (until === "review_clean" || until === "no_bugs") return "review"
+  return null
+}
+
+/** The prior round's deciding return, as the brief's carried-findings block renders it. */
+interface PriorRound {
+  readonly round: number
+  readonly verb: string
+  readonly summary: string
+  readonly findings?: string
+}
+
+/**
+ * The deciding step of the round before this instance's, when one exists. A
+ * repeat's next round must work the verdict that ended the prior round, so this
+ * reads the step the predicate reads: the audit for `audit_stamped`, the review
+ * for `review_clean`, and the round's last step for a `status_is(...)` token.
+ */
+function priorRoundOf(state: RunState, instance: StepInstance): PriorRound | null {
+  const repeat = instance.repeat
+  if (!repeat || repeat.round <= 1) return null
+  const bounds = roundBoundsOf(instance, repeat.key)
+  if (!bounds || bounds.start <= 0) return null
+  const priorLast = state.instances[bounds.start - 1]
+  if (!priorLast) return null
+  const priorBounds = roundBoundsOf(priorLast, repeat.key)
+  if (!priorBounds) return null
+  const verb = decidingVerb(repeat.until)
+  const decider =
+    verb === null
+      ? priorLast
+      : (state.instances
+          .slice(priorBounds.start, priorBounds.end + 1)
+          .find((candidate) => candidate.verb === verb && candidate.repeat?.key === repeat.key) ??
+        priorLast)
+  const record = state.steps[decider.id]
+  if (!record || record.returnStatus !== "ok" || typeof record.summary !== "string") return null
+  const prior: PriorRound = {
+    round: repeat.round - 1,
+    verb: decider.verb,
+    summary: record.summary,
+    ...(record.findings !== undefined ? { findings: record.findings } : {}),
+  }
+  return prior
 }
 
 /** Render the brief for one step instance. */
@@ -216,6 +278,16 @@ export function renderPrompt(input: {
     }
   } else {
     lines.push("This is a compacted brief after a context-limit rejection; carry out the step and return.")
+  }
+
+  const priorRound = priorRoundOf(state, instance)
+  if (priorRound !== null) {
+    lines.push(
+      `Prior round: round ${priorRound.round} of this repeat ended with the ${priorRound.verb} returning "${priorRound.summary}".`,
+    )
+    if (priorRound.findings !== undefined) {
+      lines.push(`Carried findings from that return:\n${priorRound.findings}`)
+    }
   }
 
   if (input.answer !== undefined) {

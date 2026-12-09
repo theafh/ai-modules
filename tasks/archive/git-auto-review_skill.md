@@ -23,7 +23,7 @@ The gate is `plugins/ai_dev/skills/git_review/SKILL.md`. Its report sorts findin
 
 The shape to mirror is `plugins/ai_dev/skills/task_auto_check/SKILL.md`: `<single_gate>`, `<relay>`, `<verification_standard>`, `<audit_delta>`, `<concurrent_modification_guard>`, `<agent_failure_policy>`, and `<loop_bounds>`, with its agents under `plugins/ai_dev/agents/` and the doctrine in `wiki/concepts/agent-delegated-automation.md`.
 
-The boundary with [the autonomous implement loop](../task-family_autonomous-implement-loop.md): its `task_auto_implement` runs implement, audit, re-implement on findings, and finish, and its audit answers whether the task was built. `git_auto_review` answers whether the change is correct and mergeable. It runs after a clean audit, or on any change the user names with no task at all, and neither loop re-runs the other's gate.
+The boundary with [the autonomous implement loop](task-family_autonomous-implement-loop.md): its `task_auto_implement` runs implement, audit, re-implement on findings, and finish, and its audit answers whether the task was built. `git_auto_review` answers whether the change is correct and mergeable. It runs after a clean audit, or on any change the user names with no task at all, and neither loop re-runs the other's gate.
 
 ## Approach
 

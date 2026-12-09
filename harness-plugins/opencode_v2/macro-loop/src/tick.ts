@@ -110,6 +110,8 @@ interface MailboxReturn {
   readonly session: string
   readonly status: "ok" | "failed"
   readonly summary: string
+  /** Untrusted: the gap list a later step must work; readers validate it. */
+  readonly findings?: unknown
   readonly artifacts?: readonly string[]
   readonly question?: QuestionPayload
   /** A `pick` step's chosen repo-relative task path, or null for no work. */
@@ -647,6 +649,9 @@ async function acceptReturn(
   record.status = "returned"
   record.returnStatus = returned.status
   record.summary = returned.summary
+  if (typeof returned.findings === "string" && returned.findings.trim().length > 0) {
+    record.findings = returned.findings
+  }
   delete record.lostReturn
   // The session's measured usage wins; the mailbox's self-report is the
   // fallback when the session's usage is unreadable.
@@ -1431,6 +1436,7 @@ async function dispatch(
   record.question = undefined
   record.returnStatus = undefined
   record.summary = undefined
+  record.findings = undefined
   record.settledActionApplied = false
   record.settleAs = undefined
   record.owedAction = undefined
