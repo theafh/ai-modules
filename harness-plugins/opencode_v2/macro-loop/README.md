@@ -279,15 +279,19 @@ grace period, naming the step, its session, and the mailbox path, and asking for
 its return without redoing work. If it still writes no return one more grace
 window after that nudge, the step fails and logs `return_missing` with its
 session, outcome, and idle time. A child that reaches its bound instead is
-killed and logs `bound_overrun` with its step, verb, attempt, retries, measured
-tokens, and duration, and its work is checkpointed under
+killed and logs `bound_overrun` with its step, verb, attempt, retries, tokens
+with their source, and duration, and its work is checkpointed under
 `<runDir>/checkpoint/<step-id>.json`. The retry's brief carries a prior-attempt
 block naming that checkpoint, the attempt's verb, duration, and tokens, and
 asks the child to read the checkpoint and the worktree first and continue from
-what it established instead of repeating completed work. A checkpoint write that
+what it established instead of repeating completed work. When the session's
+usage could not be read, the block says the token count is unreadable instead
+of reporting it as zero. A checkpoint write that
 fails logs `checkpoint_failed` with the step and the reason, hands no path to
 the retry, and does not block the retry. The second overrun fails the step and
-logs `bound_overrun` with `status` `failed`. The nudge is sent only when the runtime's own
+logs `bound_overrun` with `status` `failed`; that branch interrupts nothing, so
+it records and archives the session and leaves the abandoned-session guard to
+hold it. The nudge is sent only when the runtime's own
 liveness read proves nothing is running: a definite empty session tree and no
 background work held, so a busy child, a retrying one, a child with a live
 subagent, and one with background work still running all keep waiting instead.
