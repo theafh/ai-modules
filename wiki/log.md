@@ -2174,3 +2174,16 @@ failed checkpoint write logs `checkpoint_failed` and still retries.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the `bound_overrun` event, the checkpoint hand-off, the `priorAttempt` gate, and the `checkpoint_failed` fallback; `## Choosing a bound` names `bound_overrun`; `## Derived from` adds `checkpoint.ts` and the `priorAttempt` field; `updated:` bumped to 2026-12-09
 - concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the event carries tokens with their source (`measured` or `unreadable`)
+
+## [2026-12-09 15:23] update | A bound warning asks a child to return before its bound kills it
+
+A dispatched macro child that reaches 75% of its bound with no return now emits
+one `bound_warning` line and receives one prompt asking it to checkpoint and
+return. The warning fires regardless of the liveness read, so a busy child
+burning its bound on a sleep or a stalled wait is warned; it never fails,
+interrupts, or re-dispatches the step, and the bound stays the only kill. The
+child brief now forbids sleeping, polling, or waiting for a clock time inside a
+step, and the README states that rule and separates the unconditional
+`bound_warning` prompt from the idle-gated lost-return nudge.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` states the `bound_warning` event, its 75% fraction, its one-shot `boundWarned` flag, and that the bound stays the kill; `## An idle child is a lost return` separates the unconditional `bound_warning` from the liveness-gated lost-return nudge; `## Derived from` names the warning branch and the `boundWarned` field; `updated:` bumped to 2026-12-09

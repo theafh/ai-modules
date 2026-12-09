@@ -95,6 +95,15 @@ import {
  */
 const RETURN_GRACE_MS = 60_000
 
+/**
+ * The fraction of a dispatched step's bound at which one `bound_warning` nudge
+ * goes out. A child that has spent this much of its bound with no return is
+ * visible to the operator before the bound kills it, instead of the loss
+ * surfacing only after a multi-hour attempt. The warning never changes the kill;
+ * the bound branch stays the only terminal action.
+ */
+const BOUND_WARN_FRACTION = 0.75
+
 /** The mailbox return a child writes as its last act. */
 interface MailboxReturn {
   readonly step: string
@@ -719,6 +728,29 @@ function nudgeText(runDir: string, record: StepRecord): string {
 }
 
 /**
+ * The one warning a dispatched child gets when it has consumed most of its bound
+ * with no return. It names the step, the consumed and bound time, asks for a
+ * checkpoint, and asks for the return now. It is advisory: the bound branch
+ * remains the only kill, so a legitimately long-running child is warned and then
+ * handled exactly as before.
+ */
+function boundWarningText(
+  runDir: string,
+  record: StepRecord,
+  consumedMs: number,
+  boundMs: number,
+): string {
+  return (
+    `Bound warning: Step id: ${record.id} has used ${(consumedMs / 60_000).toFixed(1)} of its ` +
+    `${(boundMs / 60_000).toFixed(1)} minute bound with no return. Stop waiting or sleeping, write a ` +
+    `checkpoint of what you have established, and return now: call the macro_return tool with ` +
+    `status "ok" and the partial result plus what remains, or status "failed" and a question naming ` +
+    `the blocker, or write the file ${mailboxPath(runDir, record.id)}. Do not poll or wait for a clock ` +
+    `time; the bound kills the step when it runs out.`
+  )
+}
+
+/**
  * Fail a dispatched record whose child went idle with no return. The second
  * grace window and a nudge whose prompt throws both land here, so the attempt's
  * measured usage is counted, the record is marked failed, and `owedAction`
@@ -809,6 +841,43 @@ async function reconcile(
       }
     } else if (record.boundPausedAt !== undefined) {
       closeBoundPause(record, now)
+    }
+    // A dispatched child that has consumed most of its bound with no return gets
+    // one warning, so a step burning its bound on a sleep or a stalled wait is
+    // visible before the bound kills it. It fires regardless of the liveness
+    // read, never sets `nudgedAt`, never fails the step, and swallows a failed
+    // prompt so the record stays dispatched; the bound branch below is still the
+    // only kill. The consumed value is the pause-excluded bound clock, so time
+    // spent paused or awaiting an operator answer never counts toward it.
+    const boundConsumed = boundElapsedMs(record, now)
+    if (
+      record.boundWarned !== true &&
+      record.sessionID !== undefined &&
+      boundConsumed >= instance.boundMs * BOUND_WARN_FRACTION &&
+      boundConsumed <= instance.boundMs
+    ) {
+      record.boundWarned = true
+      appendLog(
+        runDir,
+        {
+          event: "bound_warning",
+          step: record.id,
+          verb: instance.verb,
+          attempt: record.attempts,
+          consumedMs: boundConsumed,
+          boundMs: instance.boundMs,
+        },
+        now,
+      )
+      try {
+        await deps.spawner.prompt({
+          sessionID: record.sessionID,
+          text: boundWarningText(runDir, record, boundConsumed, instance.boundMs),
+        })
+      } catch {
+        // The warning is advisory; a session that cannot be woken stays
+        // dispatched and the bound branch below remains the only kill.
+      }
     }
     // A child that finished its turn and wrote no return is a lost return, not
     // work still in progress. Its session reports the outcome and busy/idle
@@ -1363,6 +1432,7 @@ async function dispatch(
   delete record.background
   delete record.lostReturn
   delete record.nudgedAt
+  delete record.boundWarned
   appendLog(
     runDir,
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },
