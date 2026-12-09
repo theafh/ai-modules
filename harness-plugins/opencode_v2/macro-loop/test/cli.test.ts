@@ -314,7 +314,9 @@ step implement tasks/alpha.md
     const repo = tempRepo()
     const result = cli(["logs", "absent", "--repo", repo], repo)
     expect(result.code).not.toBe(0)
-    expect(result.stderr.trim()).toBe("no run matches 'absent'")
+    expect(result.stderr.trim()).toBe(
+      `no run matches 'absent' in ${repo}; macro_registry lists runs across every repository`,
+    )
   })
 
   test("registry prints the cross-repository overview, detail, and --json", async () => {
@@ -339,7 +341,9 @@ step implement tasks/alpha.md
   test("list prints no runs for an empty repo", () => {
     const repo = tempRepo()
     const result = cli(["list", "--repo", repo], repo)
-    expect(result.stdout.trim()).toBe("no runs")
+    expect(result.stdout.trim()).toBe(
+      `no runs in ${repo}; macro_registry lists runs across every repository`,
+    )
   })
 
   test("logs prints the tail of log.jsonl", async () => {
@@ -528,7 +532,48 @@ describe("macro stats", () => {
     const logs = cli(["logs", "absent", "--repo", repo], repo)
     expect(stats.code).not.toBe(0)
     expect(stats.stderr.trim()).toBe(logs.stderr.trim())
-    expect(stats.stderr.trim()).toBe("no run matches 'absent'")
+    expect(stats.stderr.trim()).toBe(
+      `no run matches 'absent' in ${repo}; macro_registry lists runs across every repository`,
+    )
+  })
+})
+
+describe("macro empty answers name the repository searched", () => {
+  const rootsOf = (repo: string): MacroRoots => ({
+    user: join(repo, "user"),
+    repo: join(repo, ".opencode", "macros"),
+    shipped: SPECS,
+  })
+
+  test("the status empty answer matches the command and the CLI and names the repo", async () => {
+    const repo = tempRepo()
+    const ctx = fixtureContext(repo, rootsOf(repo))
+    const cliText = cli(["status", "--repo", repo], repo).stderr.trim()
+    const command = await executeCommand({ ...ctx, text: "status", sessionID: "tester" })
+    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_status")
+
+    expect(command.text).toBe(cliText)
+    expect(await tool?.execute({})).toBe(cliText)
+    expect(cliText).toContain(`in ${repo}`)
+    expect(cliText).toContain("macro_registry")
+  })
+
+  test("the run list empty answer matches the command and the CLI and names the repo", async () => {
+    const repo = tempRepo()
+    const empty = tempRepo()
+    const ctx = fixtureContext(repo, rootsOf(repo))
+    const cliText = cli(["list", "--repo", empty], empty).stdout.trim()
+    const command = await executeCommand({
+      ...ctx,
+      text: `list --repo ${empty}`,
+      sessionID: "tester",
+    })
+    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_runs")
+
+    expect(command.text).toBe(cliText)
+    expect(await tool?.execute({ repo: empty })).toBe(cliText)
+    expect(cliText).toContain(`in ${empty}`)
+    expect(cliText).toContain("macro_registry")
   })
 })
 

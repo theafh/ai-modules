@@ -144,7 +144,7 @@ describe("snapshot step position", () => {
   })
 
   test("the run list carries the same position on each line", () => {
-    const text = formatRunList([snapshotAt(0, 2), snapshotAt(2, 2)])
+    const text = formatRunList([snapshotAt(0, 2), snapshotAt(2, 2)], "/repo")
     const lines = text.split("\n")
     expect(lines[0]).toContain("step 1/2")
     expect(lines[0]).toContain("implement s1 0s")

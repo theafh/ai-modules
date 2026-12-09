@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { executeCommand, type CommandContext } from "../src/command.js"
 import type { MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
@@ -240,7 +240,7 @@ describe("macro tools happy paths", () => {
   test("macro_runs lists a run", async () => {
     const f = fixture()
     const { service } = fakeService()
-    expect(await tools(service, f)("macro_runs").execute({})).toBe(formatRunList([SNAPSHOT]))
+    expect(await tools(service, f)("macro_runs").execute({})).toBe(formatRunList([SNAPSHOT], f.repo))
   })
 
   test("macro_registry reads the cross-repository store", async () => {
@@ -288,6 +288,197 @@ describe("macro tools happy paths", () => {
     })
     expect(text).toBe("answered run-abc")
     expect(calls.answer[0]).toMatchObject({ run: "run-abc", step: "s1", text: "use the small plan" })
+  })
+})
+
+describe("macro tools reach a run in another checkout", () => {
+  /**
+   * The in-scope set, enumerated from `macroTools` when the repo argument was
+   * added: every repository-scoped tool that reads, starts, or acts on runs.
+   * `macro_return` is out (its target comes from the calling session) and so is
+   * `macro_registry` (it reads the cross-repository registry).
+   */
+  const REPO_SCOPED_RUN_TOOLS = [
+    "macro_run",
+    "macro_status",
+    "macro_runs",
+    "macro_logs",
+    "macro_stats",
+    "macro_stop",
+    "macro_answer",
+  ] as const
+
+  /** The subset that addresses a run by a caller-supplied id. */
+  const RUN_BY_ID_TOOLS = [
+    "macro_status",
+    "macro_logs",
+    "macro_stats",
+    "macro_stop",
+    "macro_answer",
+  ] as const
+
+  /** Start one real run in `repo`, returning its id. */
+  async function startIn(repo: string): Promise<string> {
+    const deps = makeDeps(new FakeClock(), new FakeChild())
+    const specPath = writeSpec(repo, "macro one\nstep implement tasks/alpha.md\n")
+    const { runId } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    return runId
+  }
+
+  /** A service over `repo`, so a lookup names the repository it searched. */
+  function serviceOver(repo: string): MacroService {
+    return makeService(makeDeps(new FakeClock(), new FakeChild()), repo)
+  }
+
+  test("every repository-scoped run tool declares repo as an optional string", () => {
+    const f = fixture()
+    const list = macroTools(toolContext(fakeService().service, f))
+    for (const name of REPO_SCOPED_RUN_TOOLS) {
+      const tool = list.find((candidate) => candidate.name === name)
+      expect(tool).toBeDefined()
+      const input = tool?.input as { properties: Record<string, unknown>; required: string[] }
+      expect(input.properties.repo).toEqual({ type: "string" })
+      expect(input.required).not.toContain("repo")
+    }
+    // The set is the rule: every other tool either derives its target from the
+    // calling session or reads the cross-repository registry.
+    const declared = list
+      .filter((tool) => "repo" in (tool.input as { properties: Record<string, unknown> }).properties)
+      .map((tool) => tool.name)
+      .sort()
+    expect(declared).toEqual([...REPO_SCOPED_RUN_TOOLS, "macro_registry"].sort())
+  })
+
+  test("each id-addressing tool reports or acts on a run in a second repository", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    const runId = await startIn(second)
+    const tool = tools(serviceOver(first.repo), first)
+    const withRepo = { run: runId, repo: second }
+
+    const rows: Array<{ tool: string; text: string }> = [
+      { tool: "macro_status", text: await tool("macro_status").execute(withRepo) },
+      { tool: "macro_logs", text: await tool("macro_logs").execute(withRepo) },
+      { tool: "macro_stats", text: await tool("macro_stats").execute(withRepo) },
+      { tool: "macro_stop", text: await tool("macro_stop").execute(withRepo) },
+      {
+        tool: "macro_answer",
+        text: await tool("macro_answer").execute({ ...withRepo, step: "s1", text: "go" }),
+      },
+    ]
+    expect(rows.map((row) => row.tool)).toEqual([...RUN_BY_ID_TOOLS])
+    const text = Object.fromEntries(rows.map((row) => [row.tool, row.text]))
+
+    expect(text.macro_status).toContain(`run ${runId} status`)
+    expect(text.macro_logs).toContain("run_start")
+    expect(text.macro_stats).toContain(`run ${runId}`)
+    expect(text.macro_stop).toBe(`stop requested for ${runId}; the next tick applies it`)
+    // The answer reached the run: it reports the missing question, not a miss.
+    expect(text.macro_answer).toBe("no open question 's1'")
+  })
+
+  test("a relative repo resolves against baseDir and the empty answer names the absolute path", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    const relativeRepo = relative(first.repo, second)
+    expect(relativeRepo.startsWith("/")).toBe(false)
+
+    const text = await tools(serviceOver(first.repo), first)("macro_status").execute({
+      repo: relativeRepo,
+    })
+    expect(text).toContain(second)
+    expect(text).not.toContain(relativeRepo)
+  })
+
+  test("a relative repo reaches a run placed in the repository it names", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    const runId = await startIn(second)
+
+    const text = await tools(serviceOver(first.repo), first)("macro_status").execute({
+      run: runId,
+      repo: relative(first.repo, second),
+    })
+    expect(text).toContain(`run ${runId} status`)
+  })
+
+  test("macro_run with repo set creates the run under that repository's run root", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    writeMacro(join(second, ".opencode", "macros"), "beta")
+
+    const text = await tools(serviceOver(first.repo), first)("macro_run").execute(
+      { macro: "beta", agent: "build", repo: second },
+      "sess-tool",
+    )
+    const runId = text.split("\n")[0]
+    expect(existsSync(join(second, ".macro-loop", runId))).toBe(true)
+    expect(existsSync(join(first.repo, ".macro-loop", runId))).toBe(false)
+  })
+
+  test("macro_run with repo set resolves the name against that repository's store", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    const path = writeMacro(join(second, ".opencode", "macros"), "beta")
+    const { service, calls } = fakeService()
+
+    await tools(service, first)("macro_run").execute(
+      { macro: "beta", agent: "build", repo: second },
+      "sess-tool",
+    )
+    expect(calls.run[0]).toMatchObject({ spec: path, repo: second })
+  })
+
+  test("macro_run's continuation sentence names the repository the run was created in", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    writeMacro(join(second, ".opencode", "macros"), "beta")
+    const { service } = fakeService()
+
+    const text = await tools(service, first)("macro_run").execute(
+      { macro: "beta", agent: "build", repo: second },
+      "sess-tool",
+    )
+    expect(text.match(/check with macro status/g)).toHaveLength(1)
+    expect(text.split("\n")[1]).toBe(`check with macro status run-abc --repo ${second}`)
+  })
+
+  test("macro_status's empty answer names the repository searched and macro_registry", async () => {
+    const f = fixture()
+    const text = await tools(serviceOver(f.repo), f)("macro_status").execute({})
+    expect(text).toContain(`in ${f.repo}`)
+    expect(text).toContain("macro_registry")
+  })
+
+  test("macro_status with a missing id names the repository and macro_registry", async () => {
+    const f = fixture()
+    const text = await tools(serviceOver(f.repo), f)("macro_status").execute({ run: "absent" })
+    expect(text).toContain("no run matches 'absent'")
+    expect(text).toContain(f.repo)
+    expect(text).toContain("macro_registry")
+  })
+
+  test("with repo omitted the tool keeps its repository scope and names it", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    await startIn(second)
+
+    const text = await tools(serviceOver(first.repo), first)("macro_status").execute({})
+    expect(text).toContain(`in ${first.repo}`)
+    expect(text).not.toContain(second)
+  })
+
+  test("macro_status's description states that repo widens the lookup", () => {
+    const f = fixture()
+    const description = tools(fakeService().service, f)("macro_status").description
+    expect(description).toContain("repo")
+    expect(description).toContain("widens")
   })
 })
 

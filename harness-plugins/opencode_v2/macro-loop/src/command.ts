@@ -168,7 +168,7 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
     }
 
     case "list": {
-      return answer(formatRunList(ctx.service.list({ repo })))
+      return answer(formatRunList(ctx.service.list({ repo }), repo))
     }
 
     case "pause":

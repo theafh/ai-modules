@@ -2,9 +2,11 @@
 description: "Give every macro run tool a repo argument and make an empty run list name the repository it searched, so an agent reaches a run in another checkout."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T14:28:01Z
-status: ready
+updated: 2026-12-09T18:20:33Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Reach a macro run in any checkout from the tool surface
@@ -24,7 +26,7 @@ Every macro run tool accepts an optional `repo` argument, so an agent inspects, 
 
 ## Approach
 
-Add an optional `repo` property to every run tool in `macroTools` and carry it through to the layer that resolves the run, resolving a relative value against `ctx.baseDir` the way `macro_registry` already resolves its `repo` filter. No new code path is needed below the tool layer.
+Add an optional `repo` property to every run tool in `macroTools` and carry it through to the layer that resolves the run, resolving a relative value against `ctx.baseDir` the way `macro_registry` already resolves its `repo` filter. Resolution is proven against a repository holding no runs, where the disclosure prints the resolved path; reaching a run through a relative value is proven separately, with the run placed in the repository the relative value names. No new code path is needed below the tool layer.
 
 **Repo carriage.** The tool resolves a supplied `repo` against `ctx.baseDir` into an absolute path and carries it below as data, never as synthesized command text: `viaCommand` takes an optional repo and passes it on the `CommandContext` it builds in place of `ctx.repo`, `repoFor` returns that value unchanged when the invocation carries no `--repo` flag, and the two tools that call the service directly (`macro_run`, `macro_answer`) pass it where they pass `ctx.repo`. `macro_run` resolves the macro name against the target repository's store, building its roots from the resolved repo as `{ ...ctx.roots, repo: join(repo, ".opencode", "macros") }` the way `src/command.ts`'s `runVerb` does, so a project-tier macro of the target repository starts through the tool as it does through `macro run --repo`. An omitted `repo` leaves every call on `ctx.repo`, so the default scope stays the server's git toplevel and never shifts to `ctx.location.directory`.
 
@@ -36,14 +38,16 @@ Make the empty answer disclose its scope. `src/service.ts`'s `status` returns th
 
 Rewrite the `macro_status` description so it states that the lookup is repository-scoped and that `repo` widens it, replacing the sentence that sends the reader to `macro_registry` with no follow-up.
 
-Ship this task after [the tool-surface completion task](macro-loop_tool-surface-completion.md), whose `macro_pause` and `macro_resume` add two repository-scoped tools that address a run by a caller-supplied id, so the `repo` work here reaches them too. Ship it before [the run-list consolidation task](macro-loop_run-list-consolidation.md), which removes `macro_runs`: the `## Acceptance` run-list parity leg drives that tool with `repo` set, so the tool is still in `macroTools` when this task lands, and the consolidation's sweep of every `macro_runs` site in the package's `test/` tree then retires the parity row this task adds.
+Ship this task after [the tool-surface completion task](macro-loop_tool-surface-completion.md), whose `macro_pause` and `macro_resume` add two repository-scoped tools that address a run by a caller-supplied id, so the `repo` work here reaches them too. Ship it before [the run-list consolidation task](macro-loop_run-list-consolidation.md), which consolidates `macro_runs` into `macro_registry`: the `## Acceptance` run-list parity leg drives that tool with `repo` set, so the tool is still in `macroTools` when this task lands, and the consolidation's sweep of every `macro_runs` site in the package's `test/` tree then retires the parity row this task adds.
 
-**Out of scope:** consolidating `macro_runs` into `macro_registry`, owned by [the run-list consolidation task](macro-loop_run-list-consolidation.md); and adding a `repo` argument to `macro_return`, whose target is derived from the calling child session rather than supplied by an operator.
+**Out of scope:** consolidating `macro_runs` into `macro_registry`, owned by the run-list consolidation task; and adding a `repo` argument to `macro_return`, whose target is derived from the calling child session rather than supplied by an operator.
 
 ## Acceptance
 
 - Each tool in the in-scope set stated in `## Approach` declares `repo` as an optional string property and honours it, proven in `test/tool.test.ts` by asserting `input.properties.repo` and that `required` omits `repo` on every such tool, then driving the tools against a run placed in a second temporary repository.
 - Every tool in the in-scope set stated in `## Approach` that addresses a run by a caller-supplied id reports or acts on the run placed in the second repository with `repo` set, proven in `test/tool.test.ts` by a test that asserts one row per member of that set, enumerated from `macroTools` at implementation time.
+- A relative `repo` value resolves against `ctx.baseDir` to the absolute path of the repository it names, proven in `test/tool.test.ts` by driving `macro_status` with no run against a second temporary repository that holds no runs, with a `baseDir` in the first temporary repository and `repo` set to the second repository's path relative to that `baseDir`: the empty answer names the second repository's absolute path and not the relative string.
+- A relative `repo` value reaches a run placed in the repository it names, proven in `test/tool.test.ts` by placing a run in a second temporary repository and driving an in-scope tool that addresses a run by a caller-supplied id with a `baseDir` in the first temporary repository and `repo` set to the second repository's path relative to that `baseDir`, asserting the tool reports or acts on that run.
 - `macro_run` with `repo` set creates the run directory under that repository's run root, proven by asserting the created path.
 - `macro_run` with `repo` set resolves the macro name against that repository's `.opencode/macros` store, proven in `test/tool.test.ts` by writing a macro into a second temporary repository's `.opencode/macros` store and driving `macro_run` with that name and `repo` set to that repository, asserting the `spec` handed to `service.run` is that repository's `<name>.macro` path.
 - `macro_run`'s continuation sentence names the repository the run was created in, proven in `test/tool.test.ts` by driving `macro_run` with `repo` set to a second temporary repository and asserting the answer carries exactly one `check with macro status` sentence and that sentence names that repository's path; the existing `check with macro status run-abc --repo <repo>` expectations in `macro_run returns the run id and passes the tool session as origin` and `macro_show and macro_run resolve a macro path containing a space` keep pinning the omitted-`repo` form.
