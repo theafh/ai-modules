@@ -744,6 +744,27 @@ step implement tasks/alpha.md bound=1s
     expect(state.steps.s1.sessionID).not.toBe(sessionID)
   })
 
+  test("a bound-overrun retry keeps the guard when the host refuses both archive and remove", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    child.archiveFails = true
+    child.removeSession = async () => {
+      throw new Error("remove rejected")
+    }
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    clock.advance(1_001)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    // Both host calls refused, so the record stays and still guards the session.
+    expect(state.abandonedSessions).toContainEqual({ sessionID, step: "s1" })
+  })
+
   test("a bound-overrun failure records its session, then the guard interrupts it", async () => {
     const { repo, runDir, clock, deps, child } = await boot(`macro one
 step implement tasks/alpha.md bound=1s

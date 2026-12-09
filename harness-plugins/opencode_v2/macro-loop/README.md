@@ -343,8 +343,10 @@ session and its step, so a host that resumes it anyway bounds the spend to the
 opening of one resumed turn. Whether the host's restart-resume sweep skips an
 archived session is OpenCode's policy, the same unverified premise the rest of
 this section records; the record, the archive, and the re-interrupt are the
-plugin's half. The set is cleared only at a bound-overrun retry, which archives
-the attempt's session before re-dispatching the step.
+plugin's half. The set is cleared only at a bound-overrun retry, and only when
+the host archived or removed the attempt's session: a host that refuses both
+keeps the record guarding that session while the step's next attempt dispatches
+a fresh one.
 
 ## Run registry
 
