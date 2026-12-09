@@ -2,8 +2,8 @@
 description: "Merge macro_runs into macro_registry so one tool answers what runs exist, and rewrite the registry description to carry the repository-scoped case."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T13:12:35Z
-status: checked
+updated: 2026-12-09T13:44:02Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -24,7 +24,7 @@ One tool answers what runs exist: `macro_registry`, with its existing `repo`, `s
 
 ## Approach
 
-Remove the `macro_runs` entry from `macroTools`, and retire its three test sites in the same change: delete the `macro_runs lists a run` case and the `formatRunList` import it alone uses from `test/tool.test.ts`, drop the `macro_runs` row from that file's parity table, and drop `"macro_runs"` from `expectedTools` in `test/ticker.test.ts`. Keep the command's `list` verb and the CLI's `list` command, which serve the human surfaces and keep `formatRunList` in `src/snapshot.ts`.
+Remove the `macro_runs` entry from `macroTools`, and retire every test that exercises `macro_runs` as a live tool in the same change, finding the sites at implementation time by searching the package's `test/` tree for the name. The current sites, as illustration: delete the `macro_runs lists a run` case and the `formatRunList` import it alone uses from `test/tool.test.ts`, drop the `macro_runs` row from that file's parity table, and drop `"macro_runs"` from `expectedTools` in `test/ticker.test.ts`. Keep the command's `list` verb and the CLI's `list` command, which serve the human surfaces and keep `formatRunList` in `src/snapshot.ts`.
 
 Rewrite the `macro_registry` description to lead with the question it answers, state that `repo` scopes it to one repository and its worktrees, and drop the comparison clause while keeping the documented `status` filter.
 
