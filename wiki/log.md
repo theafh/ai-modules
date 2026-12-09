@@ -2151,3 +2151,14 @@ that stopped the run, so a widened `max_rounds` still re-opens the rounds.
 
 - concepts/macro-loop-run-ownership.md: the tickable-set passage states that a stopped run is not active, and the resume passage records the early reload
 - concepts/macro-loop-hot-swap.md: the reload-point and refusal passages state that a stopped run is inert and receives its reload from `resume`
+
+## [2026-12-09 09:51] update | A stopped macro run's abandoned child is archived and re-interrupted
+
+A child a stop, a policy stop, a bound overrun, or a lost return left behind is
+now recorded in the run's `abandonedSessions` set and archived at the host, and
+the `prompt` hook re-interrupts it and logs `post_stop_resume` if the host
+resumes it anyway. The ownership page's consequence sentence states the plugin's
+half, keeps the host's resume policy as the unverified premise, and names the
+archive as the guard that prevents the resume.
+
+- concepts/macro-loop-run-ownership.md: `## Consequences for the harness` states the abandoned-child record, archive, and re-interrupt; `## Derived from` adds the terminal sites and the guard module; `updated:` bumped to 2026-12-09

@@ -59,6 +59,7 @@ import { entryOf, publishSafely } from "./registry.js"
 import {
   appendLog,
   boundElapsedMs,
+  clearAbandonedSession,
   closeBoundPause,
   controlPath,
   isTerminalStatus,
@@ -70,6 +71,7 @@ import {
   positionOf,
   readLog,
   readState,
+  recordAbandonedSession,
   writeState,
   setBackgroundFlag,
   type DoFrame,
@@ -332,6 +334,44 @@ function openDispatchedWaits(state: RunState, now: number): void {
   }
 }
 
+/**
+ * Mark an abandoned child's session archived at the host, falling back to
+ * removing it when the host offers no archive or the archive rejects. Best
+ * effort: a failed archive never fails the stop, because the abandoned record
+ * and its log line are the durable half of the guard.
+ */
+async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Promise<void> {
+  const spawner = deps.spawner
+  try {
+    if (spawner.archiveSession !== undefined) {
+      await spawner.archiveSession({ sessionID, archived: true })
+      return
+    }
+  } catch {
+    // Fall through to removal.
+  }
+  try {
+    if (spawner.removeSession !== undefined) await spawner.removeSession({ sessionID })
+  } catch {
+    // The host refused both; the abandoned record still guards the session.
+  }
+}
+
+/**
+ * Record a child session a terminal transition left behind, then archive it. The
+ * record keeps the step beside the id, so the `prompt` hook can name both when
+ * the host resumes the session after its run stopped.
+ */
+async function abandonChild(
+  state: RunState,
+  deps: RuntimeDeps,
+  sessionID: string,
+  step: string,
+): Promise<void> {
+  recordAbandonedSession(state, sessionID, step)
+  await archiveAbandonedChild(deps, sessionID)
+}
+
 /** Apply the single verb a control file holds, then delete it. */
 async function applyControl(
   state: RunState,
@@ -381,6 +421,9 @@ async function applyControl(
         } catch {
           // The child is already gone; the abandoned status still stands.
         }
+        // The stop abandons this child, so the guard records and archives it in
+        // the same transition that interrupts it.
+        await abandonChild(state, deps, record.sessionID, record.id)
       }
       record.status = "abandoned"
       appendLog(
@@ -694,6 +737,9 @@ async function failMissingReturn(
   record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
   record.owedAction = "failure"
   record.lostReturn = true
+  // A lost return is an interrupt-free terminal site, so this is the session's
+  // first guard; it is recorded and archived before the early return below.
+  if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
   if (!logMissing) return
   appendLog(
     runDir,
@@ -850,11 +896,17 @@ async function reconcile(
 
     if (record.retries < 1) {
       if (record.sessionID) {
+        // The retry archives the attempt's session before re-dispatching, so it
+        // joins the guard, is archived, and is then cleared: the step's next
+        // attempt gets a fresh session and the old one needs no further guard.
+        recordAbandonedSession(state, record.sessionID, record.id)
         try {
           await deps.spawner.interrupt({ sessionID: record.sessionID })
         } catch {
           // The lost child is already gone.
         }
+        await archiveAbandonedChild(deps, record.sessionID)
+        clearAbandonedSession(state, record.sessionID)
       }
       record.retries += 1
       record.status = "pending"
@@ -880,6 +932,9 @@ async function reconcile(
     record.returnStatus = "failed"
     record.summary = "child produced no return past its bound"
     record.owedAction = "failure"
+    // This branch interrupts nothing, so recording and archiving here is the
+    // session's first guard.
+    if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
     appendLog(
       runDir,
       {
@@ -1636,6 +1691,8 @@ async function abandonDispatched(
       } catch {
         // The child is already gone; the abandoned status still stands.
       }
+      // A policy stop abandons this child too, so its session joins the guard.
+      await abandonChild(state, deps, record.sessionID, record.id)
     }
     record.status = "abandoned"
     appendLog(

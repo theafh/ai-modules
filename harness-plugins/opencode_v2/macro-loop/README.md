@@ -334,6 +334,18 @@ ticks it, and only then is a lost child retried or the next step dispatched.
 `resume` therefore accepts a `running` run as well as a paused or stopped one,
 and refuses a `running` run this process already owns.
 
+A stop, a policy stop, a bound overrun, and a lost return each record the child's
+session in the run's `abandonedSessions` set and archive it at the host
+(`session.update` with `archived: true`, falling back to `session.remove` when
+archiving fails or is absent). The `prompt` hook re-interrupts an abandoned
+session the host brings back and appends a `post_stop_resume` log line naming the
+session and its step, so a host that resumes it anyway bounds the spend to the
+opening of one resumed turn. Whether the host's restart-resume sweep skips an
+archived session is OpenCode's policy, the same unverified premise the rest of
+this section records; the record, the archive, and the re-interrupt are the
+plugin's half. The set is cleared only at a bound-overrun retry, which archives
+the attempt's session before re-dispatching the step.
+
 ## Run registry
 
 A run directory is repository-scoped, so a run in a worktree or a second clone

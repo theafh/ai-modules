@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-08
+updated: 2026-12-09
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -83,10 +83,15 @@ execution.
 
 ## Consequences for the harness
 
-The plugin can stop itself from re-dispatching, but it cannot stop the host from
-resuming a busy session; that recovery belongs to OpenCode. The ownership rule
-removes the plugin's half of the collision (the duplicate dispatch) and makes the
-operator's intent explicit. The host's half is not a contract this page can cite:
+The plugin stops itself from re-dispatching, and it also interrupts an abandoned
+child the host resumes: a stop or bound overrun records the child as abandoned,
+and the plugin re-interrupts it and logs `post_stop_resume` when the host brings
+the session back. The host's decision to resume a busy session is still the
+unverified premise above and remains OpenCode's policy. The archive is the guard
+that prevents a resume outright, and the re-interrupt bounds a host that resumes
+anyway. The ownership rule removes the plugin's half of the collision (the
+duplicate dispatch) and makes the operator's intent explicit. The host's half is
+not a contract this page can cite:
 [OpenCode plugin loading](opencode-plugin-loading.md) records only that `setup`
 runs at every server start, and what the harness does with a busy session across
 that boundary is the unverified premise above.
@@ -101,5 +106,6 @@ that boundary is the unverified premise above.
 
 - `harness-plugins/opencode_v2/macro-loop/src/index.ts`: `tickableRuns`, `activeRuns`, and the `setup` ticker wiring.
 - `harness-plugins/opencode_v2/macro-loop/src/service.ts`: `runDirs` and the `resume` adoption path.
-- `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: `schedule` and `dispatch`, the paths a boot tick would have reached.
+- `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: `schedule` and `dispatch`, the paths a boot tick would have reached; `applyControl`, `abandonDispatched`, `reconcile`, and `failMissingReturn`, the sites that record and archive an abandoned child.
+- `harness-plugins/opencode_v2/macro-loop/src/abandoned.ts`: the abandoned-set scan and the `prompt` hook's re-interrupt guard.
 - `harness-plugins/opencode_v2/macro-loop/README.md`: the shipped restart and ownership passage.

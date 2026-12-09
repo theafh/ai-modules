@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process"
 import { readdirSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { Plugin } from "@opencode/plugin"
+import { guardResumedSession } from "./abandoned.js"
 import {
   backgroundDecision,
   clearBackgroundMarker,
@@ -287,6 +288,15 @@ export default Plugin.define({
         // A child blocked on the host's question prompt is waiting on the
         // operator, so its step's bound clock pauses until the reply lands.
         questionPending: makeQuestionPending(ctx),
+        // A stop or bound overrun archives the session it abandoned. Archiving
+        // is the plugin's half of the guard: whether the host's restart-resume
+        // sweep then skips it is OpenCode's policy.
+        archiveSession: async ({ sessionID, archived }) => {
+          await ctx.session.update({ sessionID, archived })
+        },
+        removeSession: async ({ sessionID }) => {
+          await ctx.session.remove({ sessionID })
+        },
       },
       runRoot: (directory) => runRootOf(directory),
       registry: createRegistry(defaultRegistryDir()),
@@ -300,6 +310,19 @@ export default Plugin.define({
         }
       },
     }
+
+    // The `prompt` hook fires for a prompt admitted to a session, so it is where
+    // the host's restart notice reaches the plugin. For a session a stop or bound
+    // overrun abandoned, the guard interrupts it again at that turn's opening;
+    // the run is resolved from the run roots, so a lane child reaches the main
+    // checkout's run the way the idle hook does.
+    const promptHook = await ctx.session.hook("prompt", async (event) => {
+      try {
+        await guardResumedSession(runRootsFor(repo), String(event.sessionID), deps)
+      } catch {
+        // The guard is best effort; a failed read never blocks the prompt.
+      }
+    })
 
     // Build the ticker before the service, so `run` and `resume` can route
     // through the same per-run gate the interval ticker uses.
@@ -379,6 +402,7 @@ export default Plugin.define({
     return async () => {
       clearInterval(timer)
       await idleHook.dispose()
+      await promptHook.dispose()
       await toolRegistration.dispose()
       await commandRegistration?.dispose()
       await registration.dispose()

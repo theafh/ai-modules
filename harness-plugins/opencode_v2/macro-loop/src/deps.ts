@@ -90,6 +90,15 @@ export interface ChildSpawner {
    * reads as `false`, so the bound applies as it did before.
    */
   questionPending?(input: { sessionID: string }): Promise<boolean>
+  /**
+   * Mark an abandoned child's session archived at the host, so its restart-resume
+   * sweep skips it. Optional for the same reason as `questionPending`: the
+   * `nullDeps` spawner in the CLI stays type-valid. A failed archive falls back
+   * to `removeSession`.
+   */
+  archiveSession?(input: { sessionID: string; archived: boolean }): Promise<void>
+  /** Remove an abandoned child's session when archiving it is unavailable. */
+  removeSession?(input: { sessionID: string }): Promise<void>
 }
 
 /**
