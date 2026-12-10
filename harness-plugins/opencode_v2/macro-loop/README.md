@@ -132,9 +132,10 @@ directory exists, and `--dry-run` previews the parameterized work set, refusing 
 missing required parameter before any run directory exists. The preview resolves
 a `foreach` selector at expansion and each top-level `do` selector at preview
 time, so a `do`-based macro prints one `item` line per work item it would drive;
-a `do` nested inside another loop contributes no item line, because its selector
-may reference the enclosing item. When the runtime
-supplies the host's agent lookup, `run` also refuses an agent name the host does
+a `do` nested inside another loop contributes no item line: a `foreach`-nested
+`do` may reference the enclosing item, and a `do` inside a `repeat` is left to the
+outermost work set the preview prints. When the runtime supplies the host's agent
+lookup, `run` also refuses an agent name the host does
 not know, with one line naming the agent, before any run directory or seed commit
 exists; the local `--server local` CLI runs without a host, so it cannot make
 that check and starts the run with the agent name unchecked; a run it creates
