@@ -1182,15 +1182,16 @@ def cmd_init(args):
 
 
 def probe_brief(route, token, bound):
+    slug = slugify(route)
     return (
         "# Probe brief\n\n"
         "Route: %s\n\n"
         "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
         "State each capability as established, assumed_absent, or unverified. Leave the read-only lever out: it is read from the route's declared role metadata.\n"
-        "Return a fenced json block ending with END probe:%s\n"
+        "Return a fenced json block ending with END probe:%s; the orchestrator relays that return with accept --probe probe:%s --stdin\n"
         "The return's `brief` key carries this token verbatim: %s\n"
         "Bound: %d seconds\n%s\n"
-        % (route, slugify(route), token, bound, token)
+        % (route, slug, slug, token, bound, token)
     )
 
 

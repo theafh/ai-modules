@@ -396,6 +396,56 @@ scenario_probe() {
     if grep -q '^probe:cheap' "$dir/.agent_spinner/roster.tsv"; then ok "init keeps probe rows"; else bad "init keeps probe rows"; fi
 }
 
+scenario_probe_accept_contract() {
+    dir="$1"
+    setup_repo "$dir"
+    skill="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner"
+    ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
+    brief="$dir/.agent_spinner/briefs/probe:cheap.txt"
+    token=$(token_of "$dir" probe:cheap)
+
+    # Parse the invocation out of the rendered brief rather than naming it.
+    line=$(grep -F 'accept --probe' "$brief" 2>/dev/null | head -1)
+    invocation=$(printf '%s\n' "$line" | sed -n 's/.*\(accept --probe probe:[a-z0-9._-]* --stdin\).*/\1/p')
+    check "the probe brief names the accept invocation for its own row" \
+        test "$invocation" = "accept --probe probe:cheap --stdin"
+    check "the probe brief still ends in the bare token" \
+        test "$(tail -1 "$brief")" = "$token"
+
+    for file in SKILL.md references/run-protocol.md; do
+        check "$file names the probe accept mode with the label ahead of --stdin" \
+            grep -Fq 'accept --probe probe:<slug> --stdin' "$skill/$file"
+        check "$file names the plain accept form with the label ahead of --stdin" \
+            grep -Fq 'accept <label> --stdin' "$skill/$file"
+    done
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    # shellcheck disable=SC2086  # the invocation parsed from the brief splits into argv on purpose
+    if ledger "$dir" $invocation < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1; then
+        ok "the invocation parsed from the brief accepts a relayed probe return"
+    else
+        bad "the invocation parsed from the brief accepts a relayed probe return"
+    fi
+    if grep -q '"delegation_surface": "established"' "$dir/.agent_spinner/probe.json"; then
+        ok "the derived invocation records the probe capability"
+    else
+        bad "the derived invocation records the probe capability"
+    fi
+
+    dir2="$dir/plain"
+    setup_repo "$dir2"
+    ledger "$dir2" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$dir2" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$dir2" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir2" check:r)
+    emit_return "$dir2" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir2" accept check:r --stdin < "$dir2/.agent_spinner/returns/check:r.md" >/dev/null 2>&1; then
+        ok "plain accept <label> --stdin still validates a standard checker return"
+    else
+        bad "plain accept <label> --stdin still validates a standard checker return"
+    fi
+}
+
 scenario_brief_lint() {
     dir="$1"
     setup_repo "$dir"
@@ -5050,6 +5100,7 @@ run_all_scenarios() {
     scenario_help "$root/help"
     scenario_slugs "$root/slugs"
     scenario_probe "$root/probe"
+    scenario_probe_accept_contract "$root/probe-accept-contract"
     scenario_brief_lint "$root/brief-lint"
     scenario_dispatch "$root/dispatch"
     scenario_spawn_recording "$root/spawn"
