@@ -1080,6 +1080,45 @@ step implement tasks/alpha.md
     expect(ignored.length).toBe(0)
   })
 
+  test("an unknown agent is refused before any run directory or seed commit exists", async () => {
+    // A dirty fixture: the task file is uncommitted, so a seed commit would
+    // carry it and move HEAD. The refusal must leave both facts untouched.
+    const repo = tempRepo({ "a.md": "x" })
+    const head = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+    const deps = { ...makeDeps(new FakeClock(), new FakeChild()), agentExists: async () => false }
+    const specPath = writeSpec(repo, SINGLE)
+
+    await expect(
+      startRun({ specPath, repo, agent: "bulid", originSessionID: "origin-1", deps }),
+    ).rejects.toThrow(/unknown agent 'bulid'/)
+
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+    expect(
+      execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    ).toBe(head)
+    expect(
+      execFileSync("git", ["-C", repo, "status", "--porcelain", "--untracked-files=all"], {
+        encoding: "utf8",
+      }),
+    ).toContain("tasks/a.md")
+  })
+
+  test("a known agent still creates the run when agentExists is present", async () => {
+    const repo = tempRepo()
+    const deps = { ...makeDeps(new FakeClock(), new FakeChild()), agentExists: async () => true }
+    const specPath = writeSpec(repo, SINGLE)
+
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const state = readState(started.runDir) as RunState
+    expect(state.run.id).toBe(started.runId)
+  })
+
   test("materializes the work set and the instance sequence once", async () => {
     const repo = tempRepo({
       "one_task.md": "---\nstatus: open\nscope: demo\ndescription: one\n---\n\n# One\n",

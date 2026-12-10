@@ -216,6 +216,22 @@ describe("macro tools happy paths", () => {
     expect(calls.run[0]).toMatchObject({ agent: "build", originSessionID: "sess-tool" })
   })
 
+  test("macro_run refuses an unknown agent as one macro run line naming it", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    const deps = { ...makeDeps(new FakeClock(), new FakeChild()), agentExists: async () => false }
+    const service = makeService(deps, f.repo)
+
+    const text = await tools(service, f)("macro_run").execute(
+      { macro: "alpha", agent: "bulid" },
+      "sess-tool",
+    )
+    expect(text.split("\n")).toHaveLength(1)
+    expect(text.startsWith("macro run:")).toBe(true)
+    expect(text).toContain("bulid")
+    expect(existsSync(join(f.repo, ".macro-loop"))).toBe(false)
+  })
+
   test("macro_show and macro_run resolve a macro path containing a space", async () => {
     const f = fixture()
     const path = writeMacro(join(f.repo, "with space"), "alpha")
