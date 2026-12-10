@@ -2,8 +2,8 @@
 description: "Medium-priority OpenCode V2 plugin that keeps a rolling summary and substitutes a compacted request only when the gateway's cold-context limit would force compaction."
 scope: harness-plugins/opencode_v2
 created: 2026-11-11T19:24:51Z
-updated: 2026-11-29T22:34:57Z
-status: open
+updated: 2026-12-10T01:35:40Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
@@ -98,7 +98,13 @@ Read options from `ctx.options` with these defaults, and read them from a dedica
   "autoCompact": false,
   "prepareMargin": 40000,
   "coldAfterHours": 4,
-  "minTailTurns": 2
+  "minTailTurns": 2,
+  "pinEntries": {
+    "guardrail:charter": "CHARTER.md",
+    "guardrail:architecture": "ARCHITECTURE.md",
+    "guardrail:testing": "TESTING.md",
+    "guardrail:security": "SECURITY.md"
+  }
 }
 ```
 
@@ -110,13 +116,13 @@ Compute the request size the way the native service does: take the measured toke
 
 ### Keep boundary
 
-Walk backward from the last message, accumulating the estimated tokens of each full turn, and stop before adding the next turn would exceed `keepSize`. Then move the cut forward to the nearest user message so the kept suffix starts a turn, and widen it to `minTailTurns` turns when the cut would otherwise leave fewer. Never split a tool call from its result. When the last turn alone exceeds `keepSize`, keep it whole and record a warning; the alternative is an invalid request. The result is the largest full-turn suffix whose size is at most `keepSize`, or the whole last turn when it alone is larger — the same shape as the native keep boundary.
+Walk backward from the last message, accumulating the estimated tokens of each full turn, and stop before adding the next turn would exceed `keepSize`. Snap the cut backward to the last user message at or before that index, so the kept suffix starts a full turn and no tool call is split from its result. The result is the largest full-turn suffix whose size is at most `keepSize`. Two cases are the only ones that may exceed it: widen the cut to `minTailTurns` turns when snapping back would otherwise leave fewer, and keep a last turn that alone exceeds `keepSize` whole while recording a warning, because the alternative is an invalid request. This is the native keep boundary's shape: it snaps to the last user message at or before the index and never yields an empty tail.
 
 ### Rolling summary
 
 Maintain one held summary per session in `ctx.storage`, keyed by the session ID, and record the covered range, the model reference, a hash of the initial instructions, the first message ID, and the tail length at preparation time.
 
-- Start preparation when the estimate reaches `triggerSize - prepareMargin`, after the turn's response has been delivered rather than inline with it, so summarization never sits on the critical path.
+- Start preparation when the estimate reaches `triggerSize - prepareMargin`, driven by a `session.step.ended` subscription through `ctx.event.subscribe({ types: ["session.step.ended"] })`: each completed step end is the point at which the turn's response has been delivered, so summarization never sits on the critical path. The subscription fires after every completed step whether or not the session goes idle, so a long autonomous loop that never idles still prepares a summary. Do not use `ctx.session.hook("experimental.idle", ...)` for preparation: it does not run after interruption, failure, or control-only work, so it would leave the plugin's own long-loop population without a summary.
 - Summarize everything before the keep boundary, using `ctx.experimental.generate.text`, which generates with a selected model "without creating a session, invoking tools, or adding to session history", so the summary request cannot pollute the transcript or trigger the session's own hooks. Prefer the session's model; allow the compaction agent's configured model, read through `ctx.agent.get("compaction")?.model`, to override it. Put the summarization instruction after the transcript, so the prompt stays a true prefix of the conversation and the warm prompt cache serves it; an instruction at the front changes the prefix and turns a cached read into a full-price request.
 - When new messages push the boundary forward, summarize only the delta and extend the held summary. Re-summarize from scratch when the model, the initial instructions, or the first message changed, because the prefix is no longer the one the summary covers.
 - Extend the summary from the stored original messages, never from the previous summary text: one level of compression applied to originals, so the held summary cannot become a summary of a summary.
@@ -125,7 +131,7 @@ Maintain one held summary per session in `ctx.storage`, keyed by the session ID,
 
 ### Applying the summary
 
-In the `context` hook, when the cold condition and the trigger both hold, replace `event.messages` with the summary plus the kept tail. This is a per-request view, not a rewrite of history: OpenCode's documented hook contract is that "changes affect only the outgoing model call, not persisted history or configuration", so the session keeps every original message and the substitution can be applied to one request and not the next. Append the summary to `event.system` as a `SystemPart` of type `text` rather than splicing a message into the transcript: the system part avoids role-alternation and tool-pairing constraints, and the native system prompt is already outside the summarized region. Pin the spec and guardrails with `ctx.session.instructions.entry.put`, which takes `{ sessionID, key, value }` and renders the entry as a `<context key="...">` block in the session's instructions, so they survive every substitution.
+In the `context` hook, when the cold condition and the trigger both hold, replace `event.messages` with the summary plus the kept tail. This is a per-request view, not a rewrite of history: OpenCode's documented hook contract is that "changes affect only the outgoing model call, not persisted history or configuration", so the session keeps every original message and the substitution can be applied to one request and not the next. Append the summary to `event.system` as a `SystemPart` of type `text` rather than splicing a message into the transcript: the system part avoids role-alternation and tool-pairing constraints, and the native system prompt is already outside the summarized region. Pin the spec and guardrails with `ctx.session.instructions.entry.put`, which takes `{ sessionID, key, value }`, so they survive every substitution. The pinned set comes from the `pinEntries` option, a map from entry key to a file path resolved against `ctx.location.directory`: its default pins each guardrail document that exists there — `CHARTER.md`, `ARCHITECTURE.md`, `TESTING.md`, and `SECURITY.md` — under the keys `guardrail:charter`, `guardrail:architecture`, `guardrail:testing`, and `guardrail:security`, and a user adds a `spec` key naming the task file the session works on. Write each entry on the first `context` call for the session, the first point where a `sessionID` is available.
 
 Register the substitution on `context` only. `context`, `compaction`, `generate`, and `title` are separate hooks for separate request kinds, and `context` alone covers the agent loop including tool-driven continuations; a plugin that also rewrote `compaction` or `title` requests would compact a compaction.
 
@@ -139,7 +145,7 @@ Because the native overflow path bypasses the `retry` hook, the plugin cannot wa
 
 ### Keep the native mechanisms out of the way
 
-Leave OpenCode's `compaction.auto` at `true` and keep its threshold unreachable: the model's declared 1M window with the default buffer yields roughly 850k, and the native background preparation then starts near 790k, so neither fires before a 350k cold rejection. The native overflow recovery remains as the safety net for a missed prediction. Do not set `auto: false`: it also disables the overflow recovery and the native background preparation, so a missed prediction becomes a hard error. Keep `compaction.keep.tokens` at 60k so the native fallback and a manual `/compact` retain the same tail the plugin uses.
+The plugin changes nothing outside its own package; the native compaction settings below are an operator precondition the package `README.md` documents, and neither value lives in this repository. The operator leaves OpenCode's `compaction.auto` at `true` and keeps its threshold unreachable: the model's declared 1M window with the default buffer yields roughly 850k, and the native background preparation then starts near 790k, so neither fires before a 350k cold rejection. The native overflow recovery remains as the safety net for a missed prediction. The operator never sets `auto: false`: it also disables the overflow recovery and the native background preparation, so a missed prediction becomes a hard error. The operator sets `compaction.keep.tokens` to 60000 so the native fallback and a manual `/compact` retain the same tail the plugin uses.
 
 **Out of scope:**
 
@@ -152,16 +158,16 @@ Leave OpenCode's `compaction.auto` at `true` and keep its threshold unreachable:
 ## Acceptance
 
 - `harness-plugins/opencode_v2/smart-compacting/` exists with a root `index.ts` default-exporting `./src/index.js`, `src/`, `test/`, `README.md`, `tsconfig.json`, and a `package.json` that carries `exports`, `files`, `scripts.test`, `scripts.typecheck`, and `@opencode/plugin: 2.4.2`; `harness-plugins/opencode_v2/package.json` lists `smart-compacting` in `workspaces`, `scripts.test`, and `scripts.typecheck`; `harness-plugins/opencode_v2/bun.lock` is refreshed so `bun install --frozen-lockfile` succeeds; the workspace `harness-plugins/opencode_v2/README.md` `## Plugins` table carries its row linking the package README; and `make plugin-test` runs its `test` and `typecheck` scripts.
-- A keep-boundary test over a fixture of user, assistant, and tool messages passes: the kept suffix begins at a user message, no tool-call/result pair is split, its estimated size is at most `keepSize`, it holds at least `minTailTurns` turns, and a single trailing turn larger than `keepSize` is kept whole and reported. The test fails against a naive tail slice.
-- An options test passes: the defaults apply with no configuration, `ctx.options` overrides them for a source install, and the config file overrides the defaults when `ctx.options` is absent.
+- A keep-boundary test over a fixture set of user, assistant, and tool messages passes: on a fixture where the naive cut would split a turn, the kept suffix begins at a user message, no tool-call/result pair is split, and its estimated size is at most `keepSize`; on a fixture where the `keepSize` cut would leave fewer than `minTailTurns` turns, the suffix widens to `minTailTurns` turns; on a fixture whose last turn alone exceeds `keepSize`, that turn is kept whole and a warning is recorded. The test fails against a naive tail slice.
+- An options test passes: the defaults apply with no configuration, `ctx.options` overrides them for a source install, the config file overrides the defaults when `ctx.options` is absent, and the `pinEntries` default names the four guardrail document paths.
 - An estimator test passes: the estimate equals the sum of the system, tools, and message estimates, and the measured value is taken from the last assistant message's usage.
-- A rolling-summary test passes: the held summary is reused when the model, instructions, first message, and tail are unchanged; it is extended by only the delta when the boundary moves; it is regenerated when the model, instructions, or first message changes; and it is invalidated when the tail exceeds `keepSize`.
+- A rolling-summary test passes: the held summary is reused when the model, instructions, first message, and tail are unchanged; it is extended by only the delta when the boundary moves; it is regenerated when the model, instructions, or first message changes; it is invalidated when the tail exceeds `keepSize`; with a fake clock preparation is not attempted while the estimate stays below `triggerSize - prepareMargin` and starts on the first estimate at or above it; and a `session.step.ended` event for a session that never goes idle starts preparation once the estimate reaches that threshold.
 - A trigger test with a fake clock passes: a session idle 3 hours and over `triggerSize` is not substituted with `autoCompact: false`; the same session idle 5 hours is substituted; `autoCompact: true` substitutes at `triggerSize` while warm; a warm session over `triggerSize` is left untouched with the default.
-- An apply test passes: the substituted request contains the system prompt, the summary as a `SystemPart` text part, and the kept tail; no tool pair is split; the summary text is the held summary, not a fresh model call; and the hook mutates only the event it receives and writes nothing back to the session's stored messages.
+- An apply test passes: the substituted request contains the system prompt, the summary as a `SystemPart` text part, and the kept tail; no tool pair is split; the summary text is the held summary, not a fresh model call; the hook mutates only the event it receives and writes nothing back to the session's stored messages, and each configured `pinEntries` entry is written through `instructions.entry.put` once on the first `context` call for the session with a second call writing nothing new, and the pinned entries appear in the substituted request's system parts with their `key` and text.
 - A hook-scope test passes: the plugin registers `context`, `compaction`, and `http.response`, and a compaction or title request is never rewritten.
 - A no-compounding test passes: extending the held summary summarizes only messages after the covered range, and the previous summary text is never passed to the summarizer.
 - A fallback test passes: a simulated 413 sets the force flag, the next request substitutes, and the `compaction` hook returns the held summary through `event.result` and skips the model call; a simulated 200 does not set the flag.
 - An integration test with a fake OpenAI-compatible provider passes: the provider rejects a request carrying more than 350,000 new tokens when the session has been idle more than 4 hours; the session grows past 350,000 tokens while warm without a substitution, idles, resumes, and the first resumed request is accepted; the fake provider records no rejected request.
 - `make plugin-test` passes at the repository root, and `bun test` plus `bun run typecheck` pass inside the package.
-- `README.md` states the option defaults and where they are read from, the cold-trigger rule, the native-versus-plugin delta for 2.4.2 including its background preparation starting near `threshold - 60k`, the conditions under which the plugin is worth enabling, and the measured basis from `## Goal` with its date.
+- `README.md` states the option defaults and where they are read from, the cold-trigger rule, the native-versus-plugin delta for 2.4.2 including its background preparation starting near `threshold - 60k`, the conditions under which the plugin is worth enabling, the measured basis from `## Goal` with its date, and the operator preconditions `compaction.auto: true` and `compaction.keep.tokens: 60000` with a statement that the plugin changes nothing outside its own package.
 - The working tree changes only under `harness-plugins/opencode_v2/smart-compacting/`, `harness-plugins/opencode_v2/package.json`, `harness-plugins/opencode_v2/README.md`, and `harness-plugins/opencode_v2/bun.lock`; the gateway and the OpenCode installation are untouched.

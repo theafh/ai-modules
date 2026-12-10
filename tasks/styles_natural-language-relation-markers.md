@@ -2,8 +2,8 @@
 description: Rewrite the natural-language style so a rewrite keeps each source relation's marker, even when it moves or splits the claim, and record a baseline and refined five-pass Claude measurement.
 scope: styles
 created: 2026-10-09T21:16:07Z
-updated: 2026-12-04T20:53:27Z
-status: open
+updated: 2026-12-10T01:14:38Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
