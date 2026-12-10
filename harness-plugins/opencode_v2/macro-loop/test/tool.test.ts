@@ -7,7 +7,7 @@ import { executeCommand, type CommandContext } from "../src/command.js"
 import type { MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
 import type { MacroService } from "../src/service.js"
-import { formatRunList, formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
+import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import { readLog, readState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { createRegistry } from "../src/registry.js"
@@ -253,12 +253,6 @@ describe("macro tools happy paths", () => {
     expect(await tool.execute({})).toBe(formatSnapshot(SNAPSHOT))
   })
 
-  test("macro_runs lists a run", async () => {
-    const f = fixture()
-    const { service } = fakeService()
-    expect(await tools(service, f)("macro_runs").execute({})).toBe(formatRunList([SNAPSHOT], f.repo))
-  })
-
   test("macro_registry reads the cross-repository store", async () => {
     const f = fixture()
     const dir = mkdtempSync(join(tmpdir(), "macro-loop-tool-registry-"))
@@ -307,6 +301,37 @@ describe("macro tools happy paths", () => {
   })
 })
 
+describe("the run-list tool surface", () => {
+  test("macroTools declares no macro_runs entry", () => {
+    const f = fixture()
+    const names = macroTools(toolContext(fakeService().service, f)).map((tool) => tool.name)
+    expect(names).not.toContain("macro_runs")
+  })
+
+  test("no tool description names macro_runs", () => {
+    const f = fixture()
+    const descriptions = macroTools(toolContext(fakeService().service, f)).map(
+      (tool) => tool.description,
+    )
+    expect(descriptions.join("\n")).not.toContain("macro_runs")
+  })
+
+  test("macro_registry's description leads with the question it answers and documents repo", () => {
+    const f = fixture()
+    const description = tools(fakeService().service, f)("macro_registry").description
+    expect(description.startsWith("Answer what macro runs exist")).toBe(true)
+    expect(description).toContain("one repository and its worktrees")
+  })
+
+  test("macro_registry's description keeps the status filter and the overview-versus-detail split", () => {
+    const f = fixture()
+    const description = tools(fakeService().service, f)("macro_registry").description
+    expect(description).toContain('status: "active"')
+    expect(description).toContain("no filter it prints the all-runs overview")
+    expect(description).toContain("detailed block for each match")
+  })
+})
+
 describe("macro tools reach a run in another checkout", () => {
   /**
    * The in-scope set, enumerated from `macroTools` when the repo argument was
@@ -317,7 +342,6 @@ describe("macro tools reach a run in another checkout", () => {
   const REPO_SCOPED_RUN_TOOLS = [
     "macro_run",
     "macro_status",
-    "macro_runs",
     "macro_logs",
     "macro_stats",
     "macro_stop",
@@ -409,18 +433,15 @@ describe("macro tools reach a run in another checkout", () => {
     expect(text.macro_answer).toBe("no open question 's1'")
   })
 
-  test("macro_runs with repo lists a run placed in a second repository", async () => {
+  test("macro_registry with repo reports a run placed in a second repository", async () => {
     const first = fixture()
     const second = tempRepo()
     const runId = await startIn(second)
 
-    const text = await tools(serviceOver(first.repo), first)("macro_runs").execute({
+    const text = await tools(serviceOver(first.repo), first)("macro_registry").execute({
       repo: second,
     })
     expect(text).toContain(runId)
-    // The same tool without `repo` stays on the first repository and lists nothing.
-    const scoped = await tools(serviceOver(first.repo), first)("macro_runs").execute({})
-    expect(scoped).not.toContain(runId)
   })
 
   test("a relative repo resolves against baseDir and the empty answer names the absolute path", async () => {
@@ -564,7 +585,6 @@ describe("macro tools match the command text", () => {
     { tool: "macro_run", input: { macro: "alpha", agent: "build" }, command: "run alpha --agent build", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
     { tool: "macro_status", input: { run: "run-abc" }, command: "status run-abc" },
     { tool: "macro_status", input: {}, command: "status" },
-    { tool: "macro_runs", input: {}, command: "list" },
     { tool: "macro_logs", input: { run: "run-abc", tail: 2 }, command: "logs run-abc --tail 2" },
     { tool: "macro_stats", input: { run: "run-abc" }, command: "stats run-abc" },
     { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },

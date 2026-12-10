@@ -2231,3 +2231,16 @@ tool, the command, and the CLI all read.
 
 - concepts/macro-loop-run-registry.md: `## Surfaces` states that every repository-scoped run tool declares `repo`, names `repoOf` and its `baseDir` resolution, `macro_run`'s target-store resolution, the session-derived `macro_return` exception, and the `searchedRepo` disclosure on the three empty answers; `updated:` bumped to 2026-12-10
 - index.md: the registry page's summary line names the `repo` argument and the empty answer; `Last updated:` bumped
+
+## [2026-12-10 09:17] update | One tool answers what runs exist
+
+`macro_runs` is gone: `macro_registry` is the one tool that answers what runs
+exist, and its `repo` filter scopes the answer to one repository and its
+worktrees, so the repository-scoped question reaches the same tool as the
+cross-repository one. The registry description now leads with the question it
+answers and drops the clause distinguishing it from the removed list tool. The
+command's `list` verb and the CLI's `list` command keep the repository-scoped run
+list for human use and still render through `formatRunList`.
+
+- concepts/macro-loop-run-registry.md: `## Surfaces` states that `macro_registry` is the one tool that answers what runs exist with `repo` scoping it to a repository and its worktrees, that the command and CLI `list` keep the human run list, and drops `macro_runs` from the run tools that take `repo`; `updated:` stays 2026-12-10
+- index.md: the registry page's summary line names `macro_registry` as the one run-list tool with its `repo` scope

@@ -577,10 +577,8 @@ describe("macro empty answers name the repository searched", () => {
       text: `list --repo ${empty}`,
       sessionID: "tester",
     })
-    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_runs")
 
     expect(command.text).toBe(cliText)
-    expect(await tool?.execute({ repo: empty })).toBe(cliText)
     expect(cliText).toContain(`in ${empty}`)
     expect(cliText).toContain("macro_registry")
   })

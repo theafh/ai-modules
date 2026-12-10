@@ -104,8 +104,7 @@ text.
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
 | `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`; `repo` widens the lookup to another checkout or worktree. |
-| `macro_runs` | `{ repo? }` | List the repository's runs with status, position as `step N/M`, and next step; `repo` lists another checkout's runs. |
-| `macro_registry` | `{ repo?, search?, status?, run? }` | List every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
+| `macro_registry` | `{ repo?, search?, status?, run? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
 | `macro_logs` | `{ run, tail?, repo? }` | Return a run's log tail; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |

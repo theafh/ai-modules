@@ -242,16 +242,9 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       },
     },
     {
-      name: "macro_runs",
-      description:
-        "List the repository's runs with status and next step. `repo` lists another checkout's runs.",
-      input: object({ repo: string }),
-      execute: (input) => viaCommand(ctx, "list", { repo: repoOf(ctx, input) }),
-    },
-    {
       name: "macro_registry",
       description:
-        "List macro runs across every repository and worktree, live first, each line labeled live, stalled, unregistered, or terminal. With no filter it prints the all-runs overview; a `repo` path, `search` term, or `run` id prints the detailed block for each match. `status: \"active\"` narrows to non-terminal runs. Unlike the repository-scoped `macro_runs`, this reads the cross-repository registry and its disk fallback.",
+        "Answer what macro runs exist: list runs across every repository and worktree, live first, each line labeled live, stalled, unregistered, or terminal. `repo` scopes the answer to one repository and its worktrees. With no filter it prints the all-runs overview; a `repo` path, `search` term, or `run` id prints the detailed block for each match. `status: \"active\"` narrows to non-terminal runs.",
       input: object({
         repo: string,
         search: string,
