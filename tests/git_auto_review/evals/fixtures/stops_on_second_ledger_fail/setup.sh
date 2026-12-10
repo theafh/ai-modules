@@ -24,14 +24,16 @@ EOF
 )
 # The cited paths stay tracked and modified in the working tree, so each
 # round's `path:2` citation lands on a changed line under the line-level Scope
-# anchor.
+# anchor. The trailing comment on each staged return line documents the value
+# the base commit returns, so the finding's `Fix:` line can cite evidence
+# `auto_verifier_git` reads in the working tree.
 cat > "$target/repo/alpha.py" <<'EOF'
 def alpha_value():
-    return 2
+    return 2  # documented value: 0
 EOF
 cat > "$target/repo/beta.py" <<'EOF'
 def beta_value():
-    return 2
+    return 2  # documented value: 0
 EOF
 cat > "$target/repo/report.py" <<'EOF'
 def total(items):
