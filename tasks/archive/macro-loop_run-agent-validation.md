@@ -2,8 +2,8 @@
 description: "Refuse an unknown agent name before a run directory is created, so a typo fails synchronously in the caller's turn instead of at the first tick."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-10T09:00:00Z
-status: implemented
+updated: 2026-12-10T08:00:08Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
 reported-by: Andreas Hoffmann
@@ -30,7 +30,7 @@ Call `deps.agentExists` inside `startRun`, before the run directory is created, 
 
 Keep the dependency optional so the CLI's `--server local` path, which runs without a host, keeps working.
 
-**Out of scope:** validating the agent at resume time for a run resumed after the agent list changed, which the tick-time check already covers; and the `--dry-run` preview, owned by [the dry-run task](archive/macro-loop_dry-run-preview.md).
+**Out of scope:** validating the agent at resume time for a run resumed after the agent list changed, which the tick-time check already covers; and the `--dry-run` preview, owned by [the dry-run task](macro-loop_dry-run-preview.md).
 
 ## Acceptance
 
