@@ -707,6 +707,11 @@ do tasks(status=open) as task
   step implement $task
 until no_work_left
 `
+  const DO_TASKS_CAPPED = `macro do-tasks-capped
+do tasks(status=open) as task max_rounds=1
+  step implement $task
+until no_work_left
+`
   const DO_SCOPED = `macro do-scoped
 param scope_arg
 do tasks(scope=$scope_arg) as task
@@ -736,6 +741,18 @@ until audit_stamped
     const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
     expect(result.code).toBe(0)
     expect(result.stdout).toBe("macro do-tasks agent build\nsteps 1\nitem a_task\nitem b_task\n")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a capped do previews only the items its max_rounds will drive", () => {
+    const repo = tempRepo({
+      "a_task.md": task("open", "a"),
+      "b_task.md": task("open", "b"),
+    })
+    const spec = writeSpec(repo, DO_TASKS_CAPPED)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe("macro do-tasks-capped agent build\nsteps 1\nitem a_task\n")
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })
 
