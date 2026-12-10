@@ -14,7 +14,10 @@ this run" is a separate question from "does this run exist". The ticker answers
 it with process ownership: a run is ticked only by the server process that
 started, resumed, or re-adopted it. `setup` re-adopts a stranded `running` run in
 supervise-only mode, so a recorded return is processed on the next tick while no
-step whose child the host may have resumed is ever failed or re-dispatched.
+child the run already carried when it was claimed is ever failed or re-dispatched.
+The guard is scoped to those pre-claim children because they are the ones the host
+may have resumed: a child this instance dispatches after the claim reconciles
+normally, so its lost return and its bound still fail it.
 
 ## The tickable set is process-local
 
@@ -71,8 +74,10 @@ a top-level session the plugin does not own across processes.
 
 Supervised boot adoption now returns under the guard rather than restoring the
 old tick: the re-adopted tick accepts a recorded return and advances a settled
-step, but never fails or re-dispatches a step whose child the host may have
-resumed, so the duplicate dispatch this section records cannot recur.
+step, but never fails or re-dispatches a child the run carried when it was
+claimed, so the duplicate dispatch this section records cannot recur. The claim
+instant is what scopes the guard: a child dispatched after it is this instance's
+own child, so its lost return and its bound still fail it.
 
 ## Resume is the adoption verb
 
@@ -132,7 +137,7 @@ that boundary is the unverified premise above.
 ## Derived from
 
 - `harness-plugins/opencode_v2/macro-loop/src/index.ts`: `tickableRuns`, `activeRuns`, `adoptStrandedRuns`, and the `setup` ticker wiring.
-- `harness-plugins/opencode_v2/macro-loop/src/supervision.ts`: the per-run lease and the supervise-only settle rule.
+- `harness-plugins/opencode_v2/macro-loop/src/supervision.ts`: the per-run lease, the claim instant that scopes the guard, and the supervise-only settle rule.
 - `harness-plugins/opencode_v2/macro-loop/src/service.ts`: `runDirs`, `adoptSupervised`, and the `resume` adoption and takeover paths.
 - `harness-plugins/opencode_v2/macro-loop/src/registry.ts`: `recoveryHintOf` and `livenessOf`, the stalled entry's resume-first recipe.
 - `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: `schedule` and `dispatch`, the paths a boot tick would have reached; `applyControl`, `abandonDispatched`, `reconcile`, and `failMissingReturn`, the sites that record and archive an abandoned child.

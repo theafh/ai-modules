@@ -135,6 +135,9 @@ export interface RuntimeDeps {
    * Whether one run is being ticked in supervise-only mode. Absent reads as
    * false, so every existing caller keeps normal dispatch. The predicate gates
    * the tick's re-dispatch paths and the single `spawner.create` call.
+   * `dispatchedAt` is the record's dispatch instant: the mode covers only the
+   * children the run already carried when this instance claimed it, so a record
+   * dispatched afterwards is this instance's own child and reads false.
    */
-  superviseOnly?(runDir: string): boolean
+  superviseOnly?(runDir: string, dispatchedAt?: number): boolean
 }

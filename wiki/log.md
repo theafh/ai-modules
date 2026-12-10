@@ -2300,3 +2300,13 @@ the takeover path instead.
 - concepts/macro-loop-run-ownership.md: the lede, `## The tickable set is process-local`, and `## Resume is the adoption verb` state setup adoption under the supervise-only guard, the per-run lease, the narrowed `run is running` refusal, and the resume-first recovery recipe; `## Why auto-adoption was removed` keeps its history and adds that supervised adoption returns under the guard; `## Consequences for the harness` names the re-adopted tick as the plugin's half of the collision; `updated:` becomes 2026-12-10
 - index.md: the ownership page's summary line names the supervise-only re-adoption and the recovery recipe
 - concepts/macro-loop-run-registry.md: `## Liveness is computed at read time` adds the stalled entry's recovery hint, its pid-keyed resume-first and adopt recipes, and the `macro status` parity; `updated:` stays 2026-12-10
+
+## [2026-12-10 19:23] update | The supervision guard covers only the children a run carried at its claim
+
+The supervise-only guard is now scoped to the claim instant: a child dispatched
+after this instance claimed the run is its own, so a lost return and a bound
+overrun still fail it, while a child the run already carried keeps the guard
+because the host may have resumed it. Without that scope a re-adopted run's own
+child could never be failed, leaving the run wedged until a manual `macro resume`.
+
+- concepts/macro-loop-run-ownership.md: the lede, `## Why auto-adoption was removed`, and `## Derived from` scope the guard to pre-claim children and name the claim instant that scopes it; `updated:` stays 2026-12-10
