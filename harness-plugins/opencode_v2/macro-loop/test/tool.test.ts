@@ -341,9 +341,9 @@ describe("macro tools reach a run in another checkout", () => {
     const list = macroTools(toolContext(fakeService().service, f))
     const propertiesOf = (tool: { input: Record<string, unknown> }): Record<string, unknown> =>
       (tool.input as { properties: Record<string, unknown> }).properties
-    // A run tool added later falls inside the rule without an edit here: any
-    // tool that addresses a run by id, the cross-repository registry aside,
-    // must be a member of the id-addressing set.
+    // The equality below forces every tool that declares `run`, the
+    // cross-repository registry aside, into `RUN_BY_ID_TOOLS`; the loop that
+    // follows requires `repo` on every name in that set.
     const idAddressing = list
       .filter((tool) => "run" in propertiesOf(tool) && tool.name !== "macro_registry")
       .map((tool) => tool.name)
