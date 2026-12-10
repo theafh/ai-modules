@@ -2,7 +2,7 @@
 description: "Make macro status and the registry position name the active do-loop iteration instead of the pending placeholder index, so a run deep inside a loop does not read as step 1 of 92."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-08T23:17:24Z
-updated: 2026-12-09T00:50:59Z
+updated: 2026-12-10T09:41:34Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -27,7 +27,7 @@ reported-by: Andreas Hoffmann
 3. **Keep the loop line.** The existing loop progress line (`s2 iterations N handled M`) stays; the new label names the inner step beside it.
 4. **Test the seam.** Build a `do` loop with one completed inner step and a live second iteration, assert the status and registry label name the inner step and its iteration, and assert a non-`do` run keeps the flat index.
 
-**Out of scope:** changing `positionOf` or any scheduling behaviour; the loop-progress line's existing shape; and the `iteration K` label on the `macro_runs` line (`formatRunList`), which keeps its `step N/M` token.
+**Out of scope:** changing `positionOf` or any scheduling behaviour; the loop-progress line's existing shape; and the `iteration K` label on the `list` line (`formatRunList`), which keeps its `step N/M` token.
 
 ## Acceptance
 

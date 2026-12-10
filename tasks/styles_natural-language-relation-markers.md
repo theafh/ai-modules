@@ -2,8 +2,8 @@
 description: Rewrite the natural-language style so a rewrite keeps each source relation's marker, even when it moves or splits the claim, and record a baseline and refined five-pass Claude measurement.
 scope: styles
 created: 2026-10-09T21:16:07Z
-updated: 2026-12-10T09:27:46Z
-status: checked
+updated: 2026-12-10T09:51:06Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -33,7 +33,7 @@ Rewrite the relation rules in `styles/natural-language.md` so that a worker rest
    - A claim that the rewrite moves to another paragraph or section, or splits, keeps its contrast and cause markers, in the same sentence or in the next one opened by the marker. This brings the substance of the `language_humanizer` relocation rule into the style and agrees with `<one_idea>`.
    - The contrast instruction states the action to take: write the source's "but" or "yet", and keep a source's own "and still" as written. This replaces the sentence beginning "Swap but for and still", because the style's own `<policy>` asks for the positive form and that sentence names the shapes the failing workers wrote.
    - `<mark_the_relation>` keeps its sentence-connective guidance and points at `<keep_the_relations>` for the class-and-marker rule, so the relation language has one statement rather than two.
-   - Every other rule keeps its meaning, each rule stays stated once, and the new wording stays general, carrying none of the fixture's phrases.
+   - Every other rule keeps its meaning, each rule stays stated once, and the new wording stays general, carrying none of the fixture's phrases. The contrast-marker rule reads in `<keep_the_relations>` alone: `<objective>`'s "keep every source relation" states the general obligation, `<one_idea>`'s "keep its reason, condition or contrast in the same sentence when a conjunction can carry it" and its "carry the relation into the next one with 'But', 'So' or 'That is why'" give same-sentence and split guidance, `<mark_the_relation>`'s "with because, so, but or which means" gives sentence-connective guidance for joining a sentence to the one before, `<split_the_block>`'s "preserve every relation" restates the shortening goal, and `<long_tail>`'s "Connectives such as because, so, but ... so keep them" forbids cutting a connective as stock phrasing; none of them states which marker a contrast keeps, so none is a second statement of the contrast-marker rule. The contrast `<validation>` is rewritten as the check of that rule, and the shortening validation "cut before any required relation" stays untouched.
 3. **Measure the rewrite.** Run the refined measurement under `## Protocol` with `tests/natural_language/evals/` left as it is, so the measured change is the style's. Add a baseline row and a refined row to `## Protocol runs (frozen graders)`, each with its `run-<ts>` id, both scenarios' rates over five passes, and the diverging assertions. A refined run below the bar ends the pass: record it, report its rates and diverging assertions, and hand the disposition to the user, who may accept the rate or ask for another wording. Each wording keeps its one measured run.
 4. **Bring the protocol commands in line.** Rewrite the `run.py` commands under `## Protocol` in `measurement-protocol.md` in place so each names `--vendor claude`, as the RUNBOOK's commands do.
 
