@@ -129,7 +129,8 @@ missing required parameter before any run directory exists. When the runtime
 supplies the host's agent lookup, `run` also refuses an agent name the host does
 not know, with one line naming the agent, before any run directory or seed commit
 exists; the local `--server local` CLI runs without a host, so it cannot make
-that check and leaves it to the tick-time guard. The `/macro run`
+that check and starts the run with the agent name unchecked; a run it creates
+is checked at tick time only when it is resumed under a host. The `/macro run`
 verb's `--dry-run` flag and `macro_run` with `dry_run: true` print the same
 preview text the CLI does, through one shared formatter.
 
