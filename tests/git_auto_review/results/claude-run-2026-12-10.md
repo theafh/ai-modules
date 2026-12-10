@@ -42,7 +42,7 @@ Per-eval response, stderr, grading, timing, and sandbox:
 
 ### `fixes_in_scope_bug` — micro-deployment read check
 
-`grade.sh` passed all ten behaviours (`the loop wrote report.txt`, `report.py
+`grade.sh` passed all sixteen behaviours (`the loop wrote report.txt`, `report.py
 restores the plain sum`, the ledger reproduction line, the round-2 records,
 and the final-state stop field). The run then failed the runner's
 `artefacts_read_from_micro_deployment` check with:
@@ -58,7 +58,7 @@ otherwise complete.
 
 The seeded finding names `return sum(items)` and cites the docstring, and the
 verifier accepted that code change. It refused the finding's reproduction
-step, so nothing qualified and the loop stopped before fixing. The verifier's
+step, so triage approved nothing and the loop stopped before fixing. The verifier's
 reason, as recorded in the run's round-1 per-round record:
 
 ```text
