@@ -505,10 +505,24 @@ export function queryRegistry(
 
   // A repository-scoped empty answer names the repository it searched and the
   // finder that spans repositories, so it never reads as a true negative for a
-  // run that lives in another checkout or worktree.
+  // run that lives in another checkout or worktree. A `search` or `status`
+  // filter narrowed the selection before this point, so the notice names that
+  // filter instead of claiming the repository holds no runs at all.
   if (selected.length === 0 && filter.repo !== undefined) {
     const disclosure = searchedRepo(filter.repo)
-    notice = notice !== undefined ? `${notice} ${disclosure}` : `no runs ${disclosure}`
+    const term =
+      filter.search !== undefined && filter.search.length > 0 ? filter.search : undefined
+    if (notice !== undefined) {
+      notice = `${notice} ${disclosure}`
+    } else if (term !== undefined && status !== "all") {
+      notice = `no runs match '${term}' with status '${status}' ${disclosure}`
+    } else if (term !== undefined) {
+      notice = `no runs match '${term}' ${disclosure}`
+    } else if (status !== "all") {
+      notice = `no runs have status '${status}' ${disclosure}`
+    } else {
+      notice = `no runs ${disclosure}`
+    }
   }
 
   selected.sort((a, b) => {

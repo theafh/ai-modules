@@ -2,7 +2,7 @@
 description: "Add the missing validate, pause, and resume tools and a drift guard that fails when a dispatcher verb outside the named exceptions has no tool."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-10T10:36:53Z
+updated: 2026-12-10T10:58:14Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -11,7 +11,7 @@ reported-by: Andreas Hoffmann
 
 ## Goal
 
-Every verb the `/macro` dispatcher accepts has a tool, except the ones whose audience is not the model, so an agent validates a macro, pauses a run, and resumes a paused or stopped run without leaving the tool surface. A drift guard fails when a dispatcher verb gains no tool and is not on the named exception list.
+Every verb the `/macro` dispatcher accepts has a tool, except `update`, whose delivery is a prompt to the agent, and `list`, whose capability `macro_registry` carries, so an agent validates a macro, pauses a run, and resumes a paused or stopped run without leaving the tool surface. A drift guard fails when a dispatcher verb gains no tool and is not one of that named exception pair.
 
 ## Context
 

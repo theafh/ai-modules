@@ -2244,3 +2244,16 @@ list for human use and still render through `formatRunList`.
 
 - concepts/macro-loop-run-registry.md: `## Surfaces` states that `macro_registry` is the one tool that answers what runs exist with `repo` scoping it to a repository and its worktrees, that the command and CLI `list` keep the human run list, and drops `macro_runs` from the run tools that take `repo`; `updated:` stays 2026-12-10
 - index.md: the registry page's summary line names `macro_registry` as the one run-list tool with its `repo` scope
+
+## [2026-12-10 11:58] update | The repository-filtered empty registry answer names the repository it searched
+
+The registry's repository-filtered empty answer now carries the same disclosure as
+the run-list, status, and run-resolution empty answers, so a bare `no runs` no
+longer reads as a true negative to an agent whose run lives in another checkout
+or worktree. `queryRegistry` appends `searchedRepo`'s
+`in <repo>; macro_registry lists runs across every repository` to a
+repository-filtered answer that finds nothing, and `formatRegistryReport`
+renders it, so the tool, the command, and the CLI gain the sentence from one
+implementation.
+
+- concepts/macro-loop-run-registry.md: `## Surfaces` adds the repository-filtered empty answer `queryRegistry` sets on the report and `formatRegistryReport` renders to the `searchedRepo` disclosure list, beside the `formatRunList`, `status`, and `resolveRun` texts; `updated:` stays 2026-12-10
