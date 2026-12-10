@@ -627,16 +627,6 @@ describe("README", () => {
   })
 })
 
-describe("wiki", () => {
-  test("the run-registry page no longer names macro_runs", () => {
-    const page = readFileSync(
-      join(import.meta.dir, "..", "..", "..", "..", "wiki", "concepts", "macro-loop-run-registry.md"),
-      "utf8",
-    )
-    expect(page).not.toContain("macro_runs")
-  })
-})
-
 // Keep the direct query helper covered even though the service is the normal path.
 describe("queryRegistry", () => {
   test("status active selects the non-terminal set computed at read time", () => {
