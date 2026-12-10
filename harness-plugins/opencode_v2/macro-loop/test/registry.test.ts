@@ -723,5 +723,15 @@ describe("queryRegistry", () => {
     expect(formatRegistryReport(queryRegistry(held, { repo, run: "run-nope" }, NOW))).toBe(
       `no run matches 'run-nope' ${hint}`,
     )
+    // The notice echoes the term the user supplied, exactly as the
+    // repository-filtered notice does; only the search filter lowercases it.
+    expect(
+      formatRegistryReport(queryRegistry(held, { repo, run: "run-nope", search: "ZZZ" }, NOW)),
+    ).toBe(`no run matches 'run-nope' matching 'ZZZ' ${hint}`)
+    expect(
+      formatRegistryReport(
+        queryRegistry(held, { repo, run: "run-nope", search: "ZZZ", status: "terminal" }, NOW),
+      ),
+    ).toBe(`no run matches 'run-nope' with status 'terminal' matching 'ZZZ' ${hint}`)
   })
 })

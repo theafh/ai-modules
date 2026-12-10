@@ -496,11 +496,11 @@ export function queryRegistry(
         selected = []
         // A `status` or `search` filter narrowed the selection before this
         // lookup, so a miss names the filter that emptied it rather than
-        // claiming the queried run is absent from the whole repository.
+        // claiming the queried run is absent from the whole repository. The
+        // notice echoes the term as supplied; only the search filter itself
+        // lowercases it.
         const term =
-          filter.search !== undefined && filter.search.length > 0
-            ? filter.search.toLowerCase()
-            : undefined
+          filter.search !== undefined && filter.search.length > 0 ? filter.search : undefined
         if (term !== undefined && status !== "all") {
           notice = `no run matches '${query}' with status '${status}' matching '${term}'`
         } else if (term !== undefined) {
