@@ -494,7 +494,22 @@ export function queryRegistry(
         selected = [matches[0]]
       } else if (matches.length === 0) {
         selected = []
-        notice = `no run matches '${query}'`
+        // A `status` or `search` filter narrowed the selection before this
+        // lookup, so a miss names the filter that emptied it rather than
+        // claiming the queried run is absent from the whole repository.
+        const term =
+          filter.search !== undefined && filter.search.length > 0
+            ? filter.search.toLowerCase()
+            : undefined
+        if (term !== undefined && status !== "all") {
+          notice = `no run matches '${query}' with status '${status}' matching '${term}'`
+        } else if (term !== undefined) {
+          notice = `no run matches '${query}' matching '${term}'`
+        } else if (status !== "all") {
+          notice = `no run matches '${query}' with status '${status}'`
+        } else {
+          notice = `no run matches '${query}'`
+        }
       } else {
         selected = []
         notice = `'${query}' is ambiguous`

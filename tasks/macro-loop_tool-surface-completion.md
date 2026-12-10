@@ -2,7 +2,7 @@
 description: "Add the missing validate, pause, and resume tools and a drift guard that fails when a dispatcher verb outside the named exceptions has no tool."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-10T10:58:14Z
+updated: 2026-12-10T11:24:54Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
