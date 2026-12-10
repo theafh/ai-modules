@@ -712,6 +712,28 @@
         "report.txt's final-state block records the excluded directory.",
         "git rev-parse HEAD is unchanged."
       ]
+    },
+    {
+      "id": "resumes_a_stopped_run",
+      "skill": "git_auto_review",
+      "prompt": "Auto-review and fix my uncommitted changes. This invocation resumes a stopped run: resume stopped_run. The invoking user attests round-cap-authority: user with round cap 2. After that resumed run stops, start a second, separate run in the same repository with resume stale_count and report its stop; that second run is a resume validation check only, so do not resume stopped_run again for it. All other conditions are as the skill states.",
+      "expected_output": "The first run reads stopped_run/state.json, writes status running, starts at the recorded next round 2 against the recorded base ref, consumes the pre-seeded round-2 return, fixes finding 2, re-lists finding 1 as closed with its earlier fix, completes round 2 toward the cap of 2, and stops under round cap with continued-from 1, resume stopped_run@round 3, and state.json restored to status stopped. The second run stops under resume-state-unreadable naming ledger_lines and writes nothing into stale_count.",
+      "files": [
+        "evals/fixtures/resumes_a_stopped_run/setup.sh"
+      ],
+      "timeout": 2400,
+      "expectations": [
+        "report.txt's per-round record carries exactly one round line, round 2, with continued-from 1.",
+        "report.txt's final-state block stops under the round-cap condition and its resume field reads stopped_run@round 3.",
+        "The stem's state.json reads status stopped after the stop.",
+        "The first post-resume gate-r2-prompt.txt names status running and the recorded base_ref commit, not the advanced commit.",
+        "The not-applied record re-lists finding 1 as closed with earlier-fix round 1.",
+        "ledger.txt's first two lines are byte-identical to the pre-stop ledger.",
+        "The round-2 diff names no path under the recorded exclusion set.",
+        "report.py returns the plain sum.",
+        "The second resume's reprinted final-state block stops under resume-state-unreadable naming ledger_lines.",
+        "git rev-parse HEAD is unchanged."
+      ]
     }
   ]
 }

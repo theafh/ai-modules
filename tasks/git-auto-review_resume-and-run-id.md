@@ -2,8 +2,10 @@
 description: "Give git_auto_review a unique run stem and a resume record, so a stopped run continues at its next round instead of being restarted over the same subject with its history cleared."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-06T17:11:34Z
-status: ready
+updated: 2026-12-10T22:38:47Z
+status: implemented
+implemented-by: Andreas Hoffmann
+design-extended: true
 reported-by: Andreas Hoffmann
 ---
 
