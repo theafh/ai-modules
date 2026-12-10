@@ -2,9 +2,11 @@
 description: "Ground every git_auto_review fixture's seeded finding in evidence the staged repository carries, so a refute-by-default verifier approves the fixes the eval needs, and re-run those evals on Claude."
 scope: tests/git_auto_review/evals/fixtures
 created: 2026-12-05T21:59:28Z
-updated: 2026-12-06T08:43:10Z
-status: ready
+updated: 2026-12-10T20:15:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Ground the seeded findings in the git_auto_review fixtures
