@@ -2310,3 +2310,21 @@ because the host may have resumed it. Without that scope a re-adopted run's own
 child could never be failed, leaving the run wedged until a manual `macro resume`.
 
 - concepts/macro-loop-run-ownership.md: the lede, `## Why auto-adoption was removed`, and `## Derived from` scope the guard to pre-claim children and name the claim instant that scopes it; `updated:` stays 2026-12-10
+
+## [2026-12-11 00:12] update | Resume adopts an answered parked run, and a stalled parked entry names the answer-then-resume recipe
+
+`macro resume` now accepts an `awaiting_operator` run when one of its parked
+records carries a fresh answer: it clears the recorded pre-park status, adds the
+run directory to the owned set, and ticks once, so the answered step re-dispatches
+with the answer in its brief instead of the answer sitting unread on a run whose
+owner died. Freshness is the `consumeAnswers` condition — the answer's `at` is not
+before the current question's `created` — not the record's `answered` flag, which
+a re-park resets. A stalled parked entry now prints the two-step recovery recipe:
+the `macro answer` command for its open question, then the `macro resume` command
+that adopts the run. The README's resume account and help lines, the CLI usage
+line, and the command `Runs:` line state the answered-parked adoption beside the
+paused-or-stopped and `running`-after-restart paths.
+
+- concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` adds the answered-parked path and its freshness rule, and the stalled parked entry's answer-then-resume recipe replaces the "prints its label with no recipe" sentence; `updated:` becomes 2026-12-11
+- concepts/macro-loop-run-registry.md: the liveness passage names the stalled `awaiting_operator` entry's answer-then-resume hint and records the archived recovery task's no-hint rejection as superseded; `updated:` becomes 2026-12-11
+- concepts/macro-loop-bounds-and-retry-budget.md: the `stop` paragraph states the answered-parked and `running`-after-restart resume paths beside the paused-or-stopped one; `updated:` becomes 2026-12-11

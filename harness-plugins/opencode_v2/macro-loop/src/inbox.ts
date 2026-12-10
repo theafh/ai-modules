@@ -96,6 +96,24 @@ export function answerMatches(answer: AnswerRecord, stepId: string): boolean {
   return answer.id === stepId
 }
 
+/**
+ * Whether a recorded answer would settle this step on the next tick. An answer
+ * is fresh when its `at` is not before the current question's `created`, the
+ * same condition `consumeAnswers` applies before it settles a step: a re-park
+ * leaves the consumed answer file on disk, so only a fresh one is evidence that
+ * the run can advance.
+ */
+export function hasFreshAnswer(runDir: string, stepId: string): boolean {
+  const answer = readAnswer(runDir, stepId)
+  if (answer === null) return false
+  const question = readQuestion(runDir, stepId)
+  if (question === null) return true
+  const answeredAt = Date.parse(answer.at)
+  const createdAt = Date.parse(question.created)
+  if (Number.isNaN(answeredAt) || Number.isNaN(createdAt)) return true
+  return answeredAt >= createdAt
+}
+
 /** The prompt text that routes a question to the operator's session. */
 export function routeText(record: QuestionRecord): string {
   const lines = [`Question ${record.id}: ${record.question}`]

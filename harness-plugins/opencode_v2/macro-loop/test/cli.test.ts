@@ -108,12 +108,13 @@ describe("macro CLI", () => {
     }
   })
 
-  test("--help describes resume as taking a paused or stopped run and a running one left by a restart", () => {
+  test("--help describes resume as taking a paused or stopped run, an answered parked one, and a running one left by a restart", () => {
     const repo = tempRepo()
     const result = cli(["--help"], repo)
     expect(result.code).toBe(0)
     const line = result.stdout.split("\n").find((entry) => entry.trimStart().startsWith("resume "))
     expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("answered parked")
     expect(line).toContain("running after a restart")
   })
 

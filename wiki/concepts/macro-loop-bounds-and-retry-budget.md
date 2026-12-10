@@ -1,7 +1,7 @@
 ---
 title: Macro-loop step bounds and retry budget
 created: 2026-12-03
-updated: 2026-12-10
+updated: 2026-12-11
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -66,7 +66,7 @@ A step-level `skip` is lane-scoped, not step-scoped. Inside a `foreach` it marks
 
 Two boundaries qualify the ladder. A step outside any `foreach` or `do` has no lane to abandon, so its `skip` marks only itself and the next top-level step runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet stop` or `abandon` as its guard. And a step-level `skip` abandons the innermost item only, so inside nested `foreach` blocks the enclosing item's later steps still run.
 
-`stop` halts the run at the failing step and leaves it resumable: `resume` accepts a paused or stopped run and continues it from its cursor ([`service.ts`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) refuses anything else), so the halt hands the run to the operator rather than discarding it. A failed `commit` or `push` takes `stop` because a half-landed change should not be papered over without a human look.
+`stop` halts the run at the failing step and leaves it resumable: `resume` accepts a paused or stopped run and continues it from its cursor, adopts an `awaiting_operator` run whose parked step carries a fresh answer, and adopts a `running` run left behind by a restart ([`service.ts`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) refuses anything else), so the halt hands the run to the operator rather than discarding it. A failed `commit` or `push` takes `stop` because a half-landed change should not be papered over without a human look.
 
 ## Choosing a bound
 

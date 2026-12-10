@@ -215,23 +215,28 @@ describe("recovery hints", () => {
     expect(hint).not.toContain("--repo /repo ")
   })
 
-  test("a live entry and a stalled awaiting-operator entry carry no hint", () => {
+  test("a live entry carries no hint", () => {
     const live = fakeEntry({ runId: "run-fresh", pid: process.pid, heartbeatAt: new Date(NOW).toISOString() })
     expect(recoveryHintOf(live, NOW)).toBeNull()
+  })
+
+  test("a stalled awaiting-operator entry carries the answer-then-resume recipe", () => {
     const parked = fakeEntry({
       runId: "run-parked",
       status: "awaiting_operator",
       pid: process.pid,
       heartbeatAt: new Date(NOW - STALE).toISOString(),
+      openQuestions: ["s2"],
     })
-    expect(recoveryHintOf(parked, NOW)).toBeNull()
+    const hint =
+      `run is awaiting an operator answer; run 'macro answer run-parked s2 "<answer>" --repo /repo', then 'macro resume run-parked --repo /repo' to adopt`
+    expect(recoveryHintOf(parked, NOW)).toBe(hint)
     const report = queryRegistry([parked], {}, NOW)
     const overview = formatRegistryReport(report)
     expect(overview).toContain("run-parked stalled")
-    expect(overview).not.toContain("macro resume")
+    expect(overview).toContain(hint)
     const detail = formatRegistryDetail(report.entries[0], NOW)
-    expect(detail.split("\n")[0]).toBe("run run-parked status awaiting_operator stalled")
-    expect(detail).not.toContain("macro resume")
+    expect(detail.split("\n")[0]).toBe(`run run-parked status awaiting_operator stalled; ${hint}`)
     const snapshot: RunSnapshot = {
       id: "run-parked",
       status: "awaiting_operator",
@@ -244,12 +249,45 @@ describe("recovery hints", () => {
       tokens: { used: 0, total: null },
       consecutiveErrors: { used: 0, total: 3 },
       currentStep: null,
-      openQuestions: ["s1"],
+      openQuestions: ["s2"],
       liveness: "stalled",
+      recoveryHint: hint,
     }
-    const text = formatSnapshot(snapshot)
-    expect(text.split("\n")[0]).toBe("run run-parked status awaiting_operator stalled")
-    expect(text).not.toContain("macro resume")
+    expect(formatSnapshot(snapshot)).toContain(hint)
+  })
+
+  test("the parked recipe falls back to the current step and names the entry's own checkout", () => {
+    const entry = fakeEntry({
+      runId: "run-wt",
+      status: "awaiting_operator",
+      repo: "/repo/wt",
+      repoRoot: "/repo",
+      worktree: true,
+      pid: process.pid,
+      heartbeatAt: new Date(NOW - STALE).toISOString(),
+      currentStep: {
+        id: "s3",
+        verb: "implement",
+        attempts: 1,
+        dispatchedAt: null,
+        elapsedMs: 0,
+        boundMs: 0,
+      },
+    })
+    const hint = recoveryHintOf(entry, NOW)
+    expect(hint).toContain(`macro answer run-wt s3 "<answer>" --repo /repo/wt`)
+    expect(hint).toContain(`macro resume run-wt --repo /repo/wt`)
+  })
+
+  test("a live awaiting-operator entry carries no hint", () => {
+    const live = fakeEntry({
+      runId: "run-live-parked",
+      status: "awaiting_operator",
+      pid: process.pid,
+      heartbeatAt: new Date(NOW).toISOString(),
+      openQuestions: ["s2"],
+    })
+    expect(recoveryHintOf(live, NOW)).toBeNull()
   })
 
   test("a paused stalled entry carries a hint", () => {
