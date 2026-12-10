@@ -2,7 +2,7 @@
 description: "Make tool output address the tool surface while the CLI and command keep their command hint, and relax the parity assertion to the rendered body."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-09T15:00:48Z
+updated: 2026-12-10T03:56:34Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -24,7 +24,7 @@ A tool answer names the tool that continues the work, while the CLI and the `/ma
 
 Split the hint by audience. The CLI and the `/macro` command keep the `macro status` sentence, because their reader has a terminal. The tool answers with the run id and names `macro_status` as the call that continues, together with the run's repository as the value to pass it so a run created in another checkout stays reachable.
 
-This task owns the tool answer's continuation wording, and it ships after [the cross-repo run addressing task](macro-loop_cross-repo-run-addressing.md), which widens that same `src/tool.ts` sentence to name a resolved `repo` and whose acceptance keeps the exact-literal expectations in the tests `macro_run returns the run id and passes the tool session as origin` and `macro_show and macro_run resolve a macro path containing a space` pinning that sentence. This rewrite supersedes that task's continuation-sentence paragraph, its two-test pin, and its Acceptance row for the continuation sentence; the second-repository continuation test that row adds is re-derived by this task to assert that `macro_run`'s tool answer names `macro_status` and the run's repository and carries no `macro` command invocation, in place of the `check with macro status` sentence, and the repository that paragraph names carries through as the repository argument this answer tells the reader to pass to `macro_status`.
+This task owns the tool answer's continuation wording, and it ships after [the cross-repo run addressing task](archive/macro-loop_cross-repo-run-addressing.md), which widens that same `src/tool.ts` sentence to name a resolved `repo` and whose acceptance keeps the exact-literal expectations in the tests `macro_run returns the run id and passes the tool session as origin` and `macro_show and macro_run resolve a macro path containing a space` pinning that sentence. This rewrite supersedes that task's continuation-sentence paragraph, its two-test pin, and its Acceptance row for the continuation sentence; the second-repository continuation test that row adds is re-derived by this task to assert that `macro_run`'s tool answer names `macro_status` and the run's repository and carries no `macro` command invocation, in place of the `check with macro status` sentence, and the repository that paragraph names carries through as the repository argument this answer tells the reader to pass to `macro_status`.
 
 Relax the parity assertion to the rendered body. The parity set is the tool/command parity table in `test/tool.test.ts`, which pairs each tool answer with its `/macro` command, and each body in it is produced by code both surfaces already share: `status` and `list` through `formatSnapshot` and `formatRunList`, `logs` and `stats` through `viaCommand` into the command's own cases. Keep every body byte-for-byte equal, the run answer's run-id line included, and stop asserting equality only over the run answer's continuation sentence, so the two surfaces cannot drift on what they report.
 
