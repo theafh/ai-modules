@@ -2,8 +2,8 @@
 description: "Exclude `.git/` and `.task_auto_check/` from the gate's mandated `rg --hidden` walker, so a readiness run stops aborting on an isolation violation its own search rule creates."
 scope: plugins/ai_dev/agents
 created: 2026-12-10T11:56:53Z
-updated: 2026-12-10T11:56:53Z
-status: open
+updated: 2026-12-10T16:17:58Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

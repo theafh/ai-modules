@@ -11,6 +11,9 @@ const EXEMPT = new Set([
   "ticker.test.ts",
   "cli.test.ts",
   "registry.test.ts",
+  // Pins the plugin entry's setup adoption, its interval, and the lease release
+  // on dispose, so it reads the entry and the timer deliberately.
+  "supervise.test.ts",
   "seam.test.ts",
   // Pins the plugin entry's `makeQuestionPending` mapping over a stub host, so
   // it reads the entry deliberately, like `ticker.test.ts`.

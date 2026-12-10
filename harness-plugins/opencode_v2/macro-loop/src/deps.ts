@@ -131,4 +131,10 @@ export interface RuntimeDeps {
   macroRoots?(repo: string): MacroRoots
   /** The cross-repository run registry; absent skips publishing and pruning. */
   registry?: Registry
+  /**
+   * Whether one run is being ticked in supervise-only mode. Absent reads as
+   * false, so every existing caller keeps normal dispatch. The predicate gates
+   * the tick's re-dispatch paths and the single `spawner.create` call.
+   */
+  superviseOnly?(runDir: string): boolean
 }

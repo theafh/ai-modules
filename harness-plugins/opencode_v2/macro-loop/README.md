@@ -4,8 +4,11 @@ A durable, session-independent macro runner for OpenCode 2. The operator writes 
 declarative `.macro` spec, starts it once, and the runtime keeps working through a
 work list by driving **one fresh agent session per step** with its whole state on
 disk, so a run survives a crash, a restart, a context-limit rejection, and a
-compaction without losing its place. A restart never re-runs a run on its own:
-`macro resume` adopts it, and the resumed run continues from the state on disk.
+compaction without losing its place. A restart re-adopts a stranded run only under
+a supervision guard: `setup` re-adopts a stranded `running` run in supervise-only
+mode, which processes a recorded return and advances a settled step but never
+fails or re-dispatches a step whose child the host may have resumed, and
+`macro resume` clears that mode as the operator's explicit takeover.
 
 The package ships these surfaces:
 
@@ -77,8 +80,10 @@ macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|sta
 ```
 
 `resume` accepts a paused run, a stopped one, and a `running` run left behind by a
-server that restarted; the last is adopted rather than re-dispatched on boot. A stopped run keeps its cursor,
-its finished steps, and its history: a failed or abandoned step is re-dispatched
+server that restarted. `setup` already supervises a stranded run while
+`macro resume` clears that mode as the operator's explicit takeover. A stopped run
+keeps its cursor, its finished steps, and its history: a failed or abandoned step
+is re-dispatched
 with a cleared retry counter, an unmet repeat is exited rather than re-run, a
 `do` loop already at its `max_rounds` gets one more round before the cap
 re-evaluates, and every enclosing repeat still decides its own round. Only the
@@ -277,6 +282,40 @@ runs, so a task step that skips still advances to the task the pick already
 chose. A pick that returns an unknown path fails the step; a pick that returns
 `null` ends the loop.
 
+## Failure policies
+
+A step's `on_error` decides what happens once its retry budget is spent, and a
+loop's `on_unmet` decides what happens when its `until` is still false at
+`max_rounds`. The two sets are one ladder at different scopes, so how far up a
+failure travels is a choice of name rather than a count:
+
+| Construct | After the failure |
+| --- | --- |
+| `on_error retry(n)` | Re-dispatch up to `n` times, then fall through to the base policy named after it, `stop` when none is named. |
+| `on_error skip` | Abandon the rest of the innermost work item and continue with the next one. |
+| `on_error escalate` | Park the step for a human decision instead of discarding the work. |
+| `on_error stop` | Halt the run. |
+| `on_unmet skip` | Exit the loop and let the work item's later steps run. |
+| `on_unmet abandon` | Leave the work item entirely, the way a step-level `skip` does. Repeat only. |
+| `on_unmet escalate` | Park the loop's unmet round for a human decision. |
+| `on_unmet stop` | Halt the run at the round cap. |
+
+A step-level `skip` is scoped to the lane, not to the step. Inside a `foreach` it
+marks every later step in that item `skipped` and decides that item's later repeat
+rounds, so an item that fails `implement` never reaches `commit`, `audit`,
+`finish`, or `push`; a `do` iteration is abandoned the same way. That is what
+keeps an unaudited task from being finished: `stacked-task-loop.macro` pairs an
+`audit` carrying `on_error skip` with an implement/audit repeat carrying
+`on_unmet abandon`, so a task that cannot be audited leaves the work set before
+its `finish` step.
+
+Two boundaries qualify the ladder. A step outside any `foreach` or `do` has no
+lane to abandon, so its `skip` marks only itself and the next top-level step
+runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet
+stop` or `abandon` as its guard. And a step-level `skip` abandons the innermost
+item only, so inside nested `foreach` blocks the enclosing item's later steps
+still run.
+
 ## Run directory
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds
@@ -376,23 +415,44 @@ resume clears.
 
 ## Restart and ownership
 
-A run is ticked only by the server process that started or resumed it. The
-30-second ticker visits `service.runDirs()`, the runs this process owns, and
-nothing else, so a run found on disk after a restart is never adopted on boot.
+A run is ticked only by the server process that started, resumed, or re-adopted
+it. The 30-second ticker visits `service.runDirs()`, and `setup` adds a stranded
+`running` run to that set by re-adopting it in **supervise-only** mode. A fresh
+heartbeat means another instance owns the run, so it is skipped; a paused or
+awaiting-operator run keeps its explicit-resume path. Two plugin instances in one
+host process are kept apart by an exclusive per-run lease in the run directory, so
+a recorded return is processed on the next tick instead of waiting for a manual
+`macro resume`, and no second child is ever created.
 
-That is deliberate. A crash or a restart leaves each dispatched step's child
-session behind, and the design assumes OpenCode resumes a busy session on the
-next start by telling it to continue. That resume behaviour is a verification
-gap rather than an established fact: neither provider documentation nor the
-OpenCode source has been checked for it, and the only evidence in the repository
-is a run whose resumed children's turns made model requests on several launches.
-Auto-dispatching the run at boot would race that resumed child with a second one
-for the same step, and a run left `running` would start spending immediately
-without the operator asking. So after a restart the run waits: `macro status`
-and `macro registry` still show it, `macro resume <run>` takes ownership and
-ticks it, and only then is a lost child retried or the next step dispatched.
-`resume` therefore accepts a `running` run as well as a paused or stopped one,
-and refuses a `running` run this process already owns.
+Supervise-only means the tick runs its control, reconcile, hot-swap, answer,
+reminder, and settlement phases, so a recorded return is accepted and a settled
+step still advances, but the tick never fails or re-dispatches a step whose child
+the host may have resumed. The mode clears once no step still holds a recorded
+child in `dispatched`, or when the operator runs `macro resume`. A child observed
+busy is not an exit: the host has resumed it, so the run keeps supervising that
+child and processing its return. A recorded child that reaches a terminal state
+and writes no return keeps its step in `dispatched`, and the run stays
+supervise-only until `macro resume` lets normal reconciliation fail the step and
+re-dispatch it.
+
+That guard rests on a verification gap rather than an established fact: neither
+provider documentation nor the OpenCode source has been checked for the claim
+that OpenCode resumes a busy session on the next start. The only evidence in the
+repository is a run whose resumed children's turns made model requests on several
+launches. The supervise-only mode is the plugin's half of the collision: it lets
+the host's resumed child finish and records its return, and it never creates the
+second child a normal boot tick would.
+
+A run left behind by a dead server is still visible: `macro status` and
+`macro registry` show it, and `macro registry` labels it `stalled` once its
+heartbeat passes the two-minute stale window. `macro resume <run>` takes ownership
+of a stranded run this process does not track and ticks it. `resume` refuses a
+`running` run this process already tracks and is not supervise-only. That refusal
+is the one signal that separates "no live owner, resume it" from "owned but
+wedged, reload first": when a tracked run is not advancing, an unfinished host
+call has wedged the ticker, so reload the plugin and then resume. A reload is
+never the first step for a run with no live owner, because `resume` alone adopts
+it.
 
 A stop, a policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host

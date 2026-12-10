@@ -416,14 +416,49 @@ export function discoverRepoRuns(repo: string, now: number): RegistryEntry[] {
   return [...byId.values()]
 }
 
+/**
+ * Whether a process id still runs. `process.kill(pid, 0)` sends no signal: a
+ * normal return or an `EPERM` throw means the process exists, while an `ESRCH`
+ * throw means it does not.
+ */
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
 /** The liveness label for one entry at read time. */
-function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness {
+export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness {
   if (!entry.active) return "terminal"
   if (entry.source === "disk") return "unregistered"
   if (entry.heartbeatAt === null) return "stalled"
   const at = Date.parse(entry.heartbeatAt)
   if (Number.isNaN(at)) return "stalled"
   return now - at <= STALE_MS ? "live" : "stalled"
+}
+
+/**
+ * The operator-facing recovery recipe for one stalled entry, or null. The hint
+ * keys only on the entry's own published `pid` and whether that pid still runs,
+ * never on the rendering process, so `macro status` and `macro registry` in the
+ * shell print the same hint as the server-side `macro_status` for one entry. A
+ * live pid gets the resume-first recipe, because `resume` refuses a run this
+ * process tracks and adopts one it does not; a dead or absent pid gets the
+ * adopt recipe. Only a `stalled` entry whose status is `running` or `paused`
+ * carries a hint, so a parked `awaiting_operator` run names no command that
+ * would not advance it.
+ */
+export function recoveryHintOf(entry: RegistryEntry, now: number): string | null {
+  if (livenessOf(entry, now) !== "stalled") return null
+  if (entry.status !== "running" && entry.status !== "paused") return null
+  const resume = `macro resume ${entry.runId} --repo ${entry.repo}`
+  if (entry.pid === null || !processAlive(entry.pid)) {
+    return `no live owner; run '${resume}' to adopt`
+  }
+  return `run '${resume}' first; if it refuses with "run is running", reload the plugin, then resume`
 }
 
 /** The sort rank: live first, then stalled, unregistered, and terminal. */
@@ -581,14 +616,18 @@ function overviewLine(entry: RegistryReportEntry, now: number): string {
         entry.currentStep.elapsedMs,
       )}/${boundText(entry.currentStep.boundMs)}${overBound(entry.currentStep) ? " over bound" : ""}`
     : `step ${positionOf(entry.stepIndex, entry.totalSteps)} none`
-  return `${entry.runId} ${entry.liveness} ${where} ${step} heartbeat ${heartbeatAge(entry, now)}`
+  const hint = recoveryHintOf(entry, now)
+  return `${entry.runId} ${entry.liveness} ${where} ${step} heartbeat ${heartbeatAge(entry, now)}${
+    hint !== null ? `; ${hint}` : ""
+  }`
 }
 
 /** One full detail block for a run, including its budgets and open questions. */
 export function formatRegistryDetail(entry: RegistryReportEntry, now: number): string {
   const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
+  const hint = recoveryHintOf(entry, now)
   const lines = [
-    `run ${entry.runId} status ${entry.status} ${entry.liveness}`,
+    `run ${entry.runId} status ${entry.status} ${entry.liveness}${hint !== null ? `; ${hint}` : ""}`,
     `repo ${where}`,
     `spec ${entry.specName.length > 0 ? entry.specName : "-"} ${entry.specPath}`,
     `agent ${entry.agent}`,

@@ -7,6 +7,7 @@ import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { boundElapsedMs, positionOf as derivedPosition, readState, runRootOf, type RunState } from "./state.js"
 import { readQuestion } from "./inbox.js"
+import type { RegistryLiveness } from "./registry.js"
 
 export interface BudgetView {
   readonly used: number
@@ -46,6 +47,14 @@ export interface RunSnapshot {
   readonly openQuestions: string[]
   /** The progress of every live `do` loop, so a growing total is not the only read. */
   readonly loops?: readonly DoLoopView[]
+  /**
+   * The run's registry liveness label, attached by `service.status` when a
+   * registry entry names the run. `snapshotOf` never sets it, so a caller with
+   * no registry keeps the unchanged snapshot.
+   */
+  readonly liveness?: RegistryLiveness
+  /** The operator-facing recovery recipe for a stalled run, when one applies. */
+  readonly recoveryHint?: string
 }
 
 /** Milliseconds elapsed from `startedAt` to `now`, never negative. */
@@ -204,6 +213,8 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   const lines = [
     `run ${snapshot.id} status ${snapshot.status}${
       snapshot.stopReason ? ` (${snapshot.stopReason})` : ""
+    }${snapshot.liveness !== undefined ? ` ${snapshot.liveness}` : ""}${
+      snapshot.recoveryHint !== undefined ? `; ${snapshot.recoveryHint}` : ""
     }`,
     `step ${positionOf(snapshot.stepIndex, snapshot.totalSteps)} elapsed ${elapsedText(snapshot.elapsedMs)}`,
     `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
