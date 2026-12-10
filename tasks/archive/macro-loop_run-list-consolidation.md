@@ -2,8 +2,8 @@
 description: "Merge macro_runs into macro_registry so one tool answers what runs exist, and rewrite the registry description to carry the repository-scoped case."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-10T09:45:12Z
-status: implemented
+updated: 2026-12-10T10:05:34Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -32,7 +32,7 @@ Rewrite the `macro_registry` description to lead with the question it answers, s
 
 Point the remaining prose at the surviving tool: the README's tool table drops the `macro_runs` row, and `wiki/concepts/macro-loop-run-registry.md` drops `macro_runs` from the run tools it lists as each taking an optional `repo`.
 
-**Out of scope:** the command's `list` verb and the CLI's `list` command, which stay unchanged; and the `repo` argument added to the run tools by [the cross-repo addressing task](archive/macro-loop_cross-repo-run-addressing.md).
+**Out of scope:** the command's `list` verb and the CLI's `list` command, which stay unchanged; and the `repo` argument added to the run tools by [the cross-repo addressing task](macro-loop_cross-repo-run-addressing.md).
 
 ## Acceptance
 

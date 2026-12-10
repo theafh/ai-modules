@@ -2,7 +2,7 @@
 description: "Medium-priority OpenCode V2 plugin that keeps a rolling summary and substitutes a compacted request only when the gateway's cold-context limit would force compaction."
 scope: harness-plugins/opencode_v2
 created: 2026-11-11T19:24:51Z
-updated: 2026-12-10T09:48:04Z
+updated: 2026-12-10T09:59:26Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
