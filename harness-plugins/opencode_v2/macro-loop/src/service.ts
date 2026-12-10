@@ -6,10 +6,10 @@
 
 import { join } from "node:path"
 import type { RuntimeDeps } from "./deps.js"
-import { writeAnswer } from "./inbox.js"
+import { hasFreshAnswer, writeAnswer } from "./inbox.js"
 import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
-import { isActiveRun, readLog, readState, runRootOf } from "./state.js"
+import { isActiveRun, readLog, readState, runRootOf, writeState } from "./state.js"
 import { latestRun, listRuns, resolveRun, searchedRepo, snapshotOf, type RunSnapshot } from "./snapshot.js"
 import {
   discoverRepoRuns,
@@ -163,7 +163,24 @@ export function createService(
       const state = readState(found.runDir)
       if (!state) return { ok: false, error: "run state is unreadable" }
       if (state.run.status === "awaiting_operator") {
-        const open = Object.values(state.steps).find((step) => step.status === "parked")
+        const parked = Object.values(state.steps).filter((step) => step.status === "parked")
+        // An answered parked run is adopted here: `answer` records the answer but
+        // never ticks, so a run whose owner died would otherwise hold an answer
+        // no tick reads. Adoption looks at every parked record because `answer`
+        // accepts a question for any of them, and it tests answer freshness
+        // rather than the record's `answered` flag, which a re-park resets while
+        // the consumed answer file stays on disk.
+        if (parked.some((step) => hasFreshAnswer(found.runDir, step.id))) {
+          // The park recorded the status it interrupted. Clearing it makes the
+          // adoption tick restore `running`, so that same tick re-dispatches the
+          // answered step instead of stopping at a restored `paused`.
+          for (const step of parked) step.preParkStatus = undefined
+          writeState(found.runDir, state)
+          trackedRunDirs.add(found.runDir)
+          await tickOne(found.runDir)
+          return { ok: true }
+        }
+        const open = parked[0]
         return {
           ok: false,
           error: `run is awaiting an operator answer${

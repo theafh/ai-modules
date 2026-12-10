@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-10
+updated: 2026-12-11
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -101,6 +101,22 @@ because a stop already abandoned every dispatched child. Because the run is owne
 from then on, the interval ticker keeps it in `service.runDirs()` and continues
 it.
 
+An `awaiting_operator` run is the fourth accepted state, and only when one of its
+parked records carries a fresh answer: `answer` writes the answer and never
+ticks, so a parked run whose owner died would otherwise hold an answer no tick
+reads. `resume` looks for a fresh answer on any parked record, not only the first
+one the refusal names, because `answer` accepts a question for any of them. An
+answer is fresh when its `at` is not before the current question's `created`, the
+same condition `consumeAnswers` applies; the record's `answered` flag is not the
+test, because a re-park resets it while the consumed answer file stays on disk.
+When a fresh answer exists, resume clears the recorded pre-park status so the tick
+restores `running` rather than the `paused` the park interrupted, adds the run
+directory to the owned set, and ticks it once, so that same tick consumes the
+answer and re-dispatches the answered step with the answer in its brief. A run
+whose other records stay parked stays `awaiting_operator`, because
+`consumeAnswers` returns before its restore step while any record is still
+parked. With no fresh answer, the `use 'macro answer'` refusal stands.
+
 A run left behind by a dead server is still visible: `macro status` reads its
 state, and [`macro registry`](macro-loop-run-registry.md) reports it as
 `stalled` once its heartbeat passes the two-minute stale window, because no
@@ -108,8 +124,9 @@ process is publishing new ticks for it. Visibility and control stay separate fro
 execution. A stalled entry whose status is `running` or `paused` prints the
 recovery recipe: resume first, and reload the plugin only when `resume` refuses
 with `run is running` because this process owns the run and a tick is wedged. A
-parked `awaiting_operator` run prints its label with no recipe, because neither
-command advances it.
+stalled parked entry prints the answer-then-resume recipe instead — `macro answer`
+for its open question, then `macro resume` to adopt the run — because the answer
+alone does not advance a run no process owns.
 
 ## Consequences for the harness
 

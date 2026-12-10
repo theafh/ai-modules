@@ -1,0 +1,63 @@
+import { describe, expect, test } from "bun:test"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
+/**
+ * The repository wiki travels with the checkout, not with the published
+ * package, so a package test outside the repository skips these assertions
+ * instead of failing on a path it cannot read.
+ */
+const WIKI = join(import.meta.dir, "..", "..", "..", "..", "wiki")
+const CONCEPTS = join(WIKI, "concepts")
+const present = existsSync(CONCEPTS)
+
+function page(name: string): string {
+  return readFileSync(join(CONCEPTS, name), "utf8").replace(/\s+/g, " ")
+}
+
+const suite = present ? describe : describe.skip
+
+suite("the wiki states the answered-parked resume path and the parked recipe", () => {
+  test("the run-ownership resume passage carries the two-step recipe and drops the no-recipe claim", () => {
+    const text = page("macro-loop-run-ownership.md")
+    expect(text).toContain("An `awaiting_operator` run is the fourth accepted state")
+    expect(text).toContain("`macro answer` for its open question, then `macro resume` to adopt the run")
+    expect(text).not.toContain("prints its label with no recipe, because neither command advances it")
+  })
+
+  test("the registry hint passage names the parked entry's answer-then-resume hint", () => {
+    const text = page("macro-loop-run-registry.md")
+    expect(text).toContain(
+      "A stalled `awaiting_operator` entry carries the answer-then-resume recipe instead",
+    )
+    expect(text).toContain("the answered-parked adoption supersedes that rejection")
+    expect(text).not.toContain(
+      "A parked `awaiting_operator` entry and every non-stalled entry carry no hint",
+    )
+  })
+
+  test("the bounds stop passage states every accepted resume path", () => {
+    const text = page("macro-loop-bounds-and-retry-budget.md")
+    expect(text).toContain("adopts an `awaiting_operator` run whose parked step carries a fresh answer")
+    expect(text).toContain("and adopts a `running` run left behind by a restart")
+    expect(text).not.toContain("accepts a paused or stopped run and continues it from its cursor ([`service.ts`]")
+  })
+
+  test("the wiki log carries one entry naming every edited page", () => {
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("Resume adopts an answered parked run")
+    expect(log).toContain("concepts/macro-loop-run-ownership.md")
+    expect(log).toContain("concepts/macro-loop-run-registry.md")
+    expect(log).toContain("concepts/macro-loop-bounds-and-retry-budget.md")
+  })
+
+  test("every edited page bumps its updated field", () => {
+    for (const name of [
+      "macro-loop-run-ownership.md",
+      "macro-loop-run-registry.md",
+      "macro-loop-bounds-and-retry-budget.md",
+    ]) {
+      expect(page(name)).toContain("updated: 2026-12-11")
+    }
+  })
+})

@@ -6,7 +6,7 @@ import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import { createService } from "../src/service.js"
-import { readLog, readState, positionOf, writeState, type RunState } from "../src/state.js"
+import { readLog, readState, positionOf, mailboxPath, runRootOf, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
@@ -574,5 +574,212 @@ step push
     expect(unmet).toContainEqual(
       expect.objectContaining({ event: "repeat_unmet", repeat: "s1", policy: "skip" }),
     )
+  })
+})
+
+describe("resume adopts an answered parked run", () => {
+  const ONE = `macro one
+step implement tasks/alpha.md
+`
+
+  /** A child that answers with a question on every dispatch. */
+  const askEveryTime = () => ({ status: "ok" as const, summary: "need a decision", question: { text: "Pick one" } })
+
+  /** A mailbox return that carries a question, matching the dispatch's session. */
+  function parkMailbox(runDir: string, dispatch: { sessionID: string; stepId: string }): void {
+    writeJsonAtomic(mailboxPath(runDir, dispatch.stepId), {
+      step: dispatch.stepId,
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "need a decision",
+      artifacts: [],
+      question: { text: "Pick one" },
+    })
+  }
+
+  test("a parked run with a recorded answer is adopted and re-dispatches the answered step", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(ONE)
+    child.reply = askEveryTime
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    const resumed = await makeService(deps, repo).resume({ run: runId, repo })
+    expect(resumed).toEqual({ ok: true })
+
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.answered).toBe(true)
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].stepId).toBe("s1")
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("a paused run that parks in flight restores running and re-dispatches on one resume", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(ONE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (dispatch === undefined) throw new Error("no dispatch")
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    // The paused run's dispatched child returns a question: the park records
+    // the `paused` status it interrupted.
+    parkMailbox(runDir, { sessionID: dispatch.sessionID, stepId: "s1" })
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.steps.s1.preParkStatus).toBe("paused")
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    const resumed = await makeService(deps, repo).resume({ run: runId, repo })
+    expect(resumed).toEqual({ ok: true })
+
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.preParkStatus).toBeUndefined()
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("an answer older than the current question does not adopt the run", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(ONE)
+    child.reply = askEveryTime
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("parked")
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    // The answer is consumed and the step re-dispatches, then re-parks on a new
+    // question created after the answer.
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+    clock.advance(1_000)
+    await tick(runDir, deps)
+    const reparked = readState(runDir) as RunState
+    expect(reparked.run.status).toBe("awaiting_operator")
+    expect(reparked.steps.s1.status).toBe("parked")
+
+    const resumed = await makeService(deps, repo).resume({ run: runId, repo })
+    expect(resumed.ok).toBe(false)
+    expect(resumed.error).toContain("use 'macro answer'")
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+  })
+
+  test("answering one of two parked steps adopts the run and leaves the other parked", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child, clock, runId } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  step implement $task on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = () => null
+    await tick(runDir, deps)
+    const first = child.dispatches.find((dispatch) => dispatch.stepId === "s2@t1")
+    const second = child.dispatches.find((dispatch) => dispatch.stepId === "s2@t2")
+    if (first === undefined || second === undefined) throw new Error("missing dispatch")
+    parkMailbox(runDir, first)
+    parkMailbox(runDir, second)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("parked")
+    expect(state.steps["s2@t2"].status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s2@t2",
+      answer: "b first",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    const resumed = await makeService(deps, repo).resume({ run: runId, repo })
+    expect(resumed).toEqual({ ok: true })
+
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].answered).toBe(true)
+    expect(state.steps["s2@t2"].status).not.toBe("parked")
+    expect(state.steps["s2@t1"].status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+  })
+
+  test("a parked run with no recorded answer keeps the refusal and its parked step", async () => {
+    const { runDir, deps, child, repo, runId } = await boot(ONE)
+    child.reply = askEveryTime
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("parked")
+
+    const resumed = await makeService(deps, repo).resume({ run: runId, repo })
+    expect(resumed.ok).toBe(false)
+    expect(resumed.error).toContain("use 'macro answer'")
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a parked run this process already tracks and whose answer is recorded advances", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, ONE)
+    child.reply = askEveryTime
+    const service = makeService(deps, repo)
+    const { runId } = await service.run({ spec: specPath, agent: "build" })
+    const runDir = `${runRootOf(repo)}/${runId}`
+    // The dispatch's return carries a question, so the next tick parks it while
+    // the service still tracks the run.
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("parked")
+
+    clock.advance(1_000)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date(clock.now()).toISOString(),
+    })
+    const resumed = await service.resume({ run: runId, repo })
+    expect(resumed).toEqual({ ok: true })
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
   })
 })

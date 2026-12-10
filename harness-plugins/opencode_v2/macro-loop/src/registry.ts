@@ -447,12 +447,17 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  * shell print the same hint as the server-side `macro_status` for one entry. A
  * live pid gets the resume-first recipe, because `resume` refuses a run this
  * process tracks and adopts one it does not; a dead or absent pid gets the
- * adopt recipe. Only a `stalled` entry whose status is `running` or `paused`
- * carries a hint, so a parked `awaiting_operator` run names no command that
- * would not advance it.
+ * adopt recipe. A stalled `awaiting_operator` entry gets the two-step recipe
+ * instead: `answer` records the answer and `resume` adopts the answered run, so
+ * a parked run whose owner died advances. Every other status, and every
+ * non-stalled entry, carries no hint.
  */
 export function recoveryHintOf(entry: RegistryEntry, now: number): string | null {
   if (livenessOf(entry, now) !== "stalled") return null
+  if (entry.status === "awaiting_operator") {
+    const step = entry.openQuestions[0] ?? entry.currentStep?.id ?? ""
+    return `run is awaiting an operator answer; run 'macro answer ${entry.runId} ${step} "<answer>" --repo ${entry.repo}', then 'macro resume ${entry.runId} --repo ${entry.repo}' to adopt`
+  }
   if (entry.status !== "running" && entry.status !== "paused") return null
   const resume = `macro resume ${entry.runId} --repo ${entry.repo}`
   if (entry.pid === null || !processAlive(entry.pid)) {

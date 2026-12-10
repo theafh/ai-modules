@@ -18,6 +18,9 @@ const EXEMPT = new Set([
   // Pins the plugin entry's `makeQuestionPending` mapping over a stub host, so
   // it reads the entry deliberately, like `ticker.test.ts`.
   "deps.test.ts",
+  // Pins the entry's pure `tickableRuns` helper for an adopted parked run, so it
+  // reads the entry deliberately without constructing real wiring.
+  "adoption.test.ts",
 ])
 
 /** The deterministic suites that must never construct real wiring or read real time. */

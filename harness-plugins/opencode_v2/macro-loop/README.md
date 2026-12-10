@@ -50,7 +50,7 @@ committed with it.
 /macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
-/macro resume <run> [--repo DIR]   resume a paused or stopped run, or adopt one left running by a restart
+/macro resume <run> [--repo DIR]   resume a paused or stopped run, adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
@@ -70,7 +70,7 @@ The CLI keeps its terminal surface:
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
-macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run, or adopt one left running by a restart
+macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run, adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
@@ -79,8 +79,12 @@ macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
-`resume` accepts a paused run, a stopped one, and a `running` run left behind by a
-server that restarted. `setup` already supervises a stranded run while
+`resume` accepts a paused run, a stopped one, an `awaiting_operator` run that
+carries a recorded answer for one of its parked steps, and a `running` run left
+behind by a server that restarted. The answered-parked path is the recovery for a
+run whose owner died while a question was open: `macro answer` records the answer,
+and `macro resume` adopts the run and ticks it, so the answered step re-dispatches
+with the answer in its brief. `setup` already supervises a stranded run while
 `macro resume` clears that mode as the operator's explicit takeover. A stopped run
 keeps its cursor, its finished steps, and its history: a failed or abandoned step
 is re-dispatched
@@ -461,6 +465,13 @@ wedged, reload first": when a tracked run is not advancing, an unfinished host
 call has wedged the ticker, so reload the plugin and then resume. A reload is
 never the first step for a run with no live owner, because `resume` alone adopts
 it.
+
+A parked `awaiting_operator` run splits the recovery across two commands, because
+`macro answer` records the answer and never ticks: `macro answer <run> <step>
+"<answer>" --repo <repo>` records it, then `macro resume <run> --repo <repo>`
+adopts the run and ticks it, so the answered step re-dispatches with the answer in
+its brief. Without the second command an answer on a run no process owns sits
+unread. A stalled parked entry prints exactly that two-step recipe.
 
 A stop, a policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host

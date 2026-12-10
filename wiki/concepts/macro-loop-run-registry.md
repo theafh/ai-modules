@@ -1,7 +1,7 @@
 ---
 title: Macro-loop cross-repository run registry
 created: 2026-12-07
-updated: 2026-12-10
+updated: 2026-12-11
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -27,7 +27,9 @@ Both paths go through `publishSafely`, which swallows every error: a read-only o
 
 Nothing in the store decides whether a run is alive; the reader does, from `active` and the heartbeat age. A run whose `active` is false is `terminal`. A disk-discovered entry is `unregistered`. Otherwise the entry is `live` while its heartbeat is at most `STALE_MS` old and `stalled` past it. `STALE_MS` is two minutes, four missed 30-second ticks, so a stalled run is distinguishable from a live one without reading its process. The report sorts live first, then stalled, unregistered, and terminal, and its `total`, `active`, and `stalled` counters are computed from the same labels rather than summed from the per-entry flag.
 
-A `stalled` entry whose status is `running` or `paused` also carries a recovery hint from `recoveryHintOf`, keyed on the entry's own published `pid` and whether that process still runs rather than on the rendering process. A live pid gets the resume-first recipe, with a plugin reload named only as the fallback when `resume` refuses with `run is running`; a dead or absent pid gets the adopt recipe. A parked `awaiting_operator` entry and every non-stalled entry carry no hint, and `macro status` renders the same label and hint through `livenessOf` and `recoveryHintOf`.
+A `stalled` entry whose status is `running` or `paused` also carries a recovery hint from `recoveryHintOf`, keyed on the entry's own published `pid` and whether that process still runs rather than on the rendering process. A live pid gets the resume-first recipe, with a plugin reload named only as the fallback when `resume` refuses with `run is running`; a dead or absent pid gets the adopt recipe. A stalled `awaiting_operator` entry carries the answer-then-resume recipe instead: the `macro answer` command for its open question, followed by the `macro resume` command that adopts the run, and every non-stalled entry carries no hint. `macro status` renders the same label and hint through `livenessOf` and `recoveryHintOf`.
+
+The archived `macro-loop_recovery-recipe` task pinned a no-hint assertion on a parked entry; the answered-parked adoption supersedes that rejection, so the current account of a parked entry's hint lives on this page rather than in that task's Acceptance.
 
 ## Repository and worktree identity
 
