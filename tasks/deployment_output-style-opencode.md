@@ -2,8 +2,8 @@
 description: Deploy the output style to OpenCode through the additive instructions list in its configuration tree, and record why the base-prompt swap was rejected.
 scope: deployment
 created: 2026-08-07T21:39:03Z
-updated: 2026-11-17T10:15:03Z
-status: open
+updated: 2026-12-09T23:50:46Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

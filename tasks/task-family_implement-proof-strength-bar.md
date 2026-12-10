@@ -2,7 +2,7 @@
 description: "Give task_implement the audit's proof-strength bar, so a self-audited acceptance item cannot pass on an assertion a false statement also satisfies."
 scope: plugins/ai_dev
 created: 2026-12-09T22:30:37Z
-updated: 2026-12-09T22:30:37Z
+updated: 2026-12-09T23:59:14Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -18,7 +18,7 @@ reported-by: Andreas Hoffmann
 - [`task_implement`](../../plugins/ai_dev/skills/task_implement/SKILL.md) carries the workflow steps that build the tests and cross-check the acceptance items. Its cross-check confirms each item against the code and the suite, but it states no bar for what makes a named proof actually prove its claim.
 - [`task_audit`](../../plugins/ai_dev/skills/task_audit/SKILL.md) already audits the test surface at that bar, treating a missing or incomplete test as a gap. The repo's standing rules already require a check to observe the defect it claims to catch; this task makes the implementer apply that same bar during its own cross-check.
 - Failure shape this closes: an acceptance item required a description to state that a `repo` argument widens a lookup, and the proof asserted the separate words `repo` and `widens` occur in the text. A description saying `repo` is ignored and never widens anything satisfies both assertions. Implement declared the item met in two consecutive rounds while audit rejected it in both.
-- [The macro relay task](macro-loop_audit-findings-relay.md) delivers the audit's gaps to the fixer. This task makes the implementer's own judgment match the audit's, so a relayed gap is fixed rather than re-judged.
+- [The macro relay task](archive/macro-loop_audit-findings-relay.md) delivers the audit's gaps to the fixer. This task makes the implementer's own judgment match the audit's, so a relayed gap is fixed rather than re-judged.
 - The `implement` eval in [`evals.json`](../../tests/task/evals/evals.json) is the behavioral harness this task extends; the eval table in [`evals/README.md`](../../tests/task/evals/README.md) lists every id.
 
 ## Approach
