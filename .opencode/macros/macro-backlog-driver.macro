@@ -35,17 +35,31 @@
 # gaps, the next round's brief carries them, so the fixer works the audit's own
 # verdict instead of re-deriving it. Both step briefs carry that status rule.
 #
-# ERROR POSTURE. The run is unattended: every step is `on_error skip` and every
-# repeat is `on_unmet abandon`. A step that fails after the runtime's own
-# retryable classes have been exhausted abandons its `do` iteration, so the
-# item's later steps never run, its task file stays in `tasks/` (nothing is
-# archived), and the loop moves to the next live task. A repeat that runs out
-# its round cap abandons the item the same way. A failed commit, review, or push
-# likewise leaves the item's remaining steps unrun, so a later task's commit or
-# push carries any local commit the skipped step left behind. Only the classes no
-# retry can fix still stop the run: a fail-fast driver error such as a missing
-# tool, and an escalate decision such as a protected CHARTER.md. Resume a
-# stopped run with `macro resume <run>`.
+# ERROR POSTURE. The run is unattended: every step is `on_error skip`, and the
+# implement, audit, review, commit, and push steps declare `retry(2)` so a
+# transient failure gets two more attempts before the step is skipped. Every
+# repeat is `on_unmet abandon`. A step that fails after those retries are spent
+# abandons its `do` iteration, so the item's later steps never run and the loop
+# moves to the next live task. A step before `finish` leaves the item's task
+# file unarchived in `tasks/`, while a failure in the review repeat or in the
+# final commit and push leaves the item already archived as finished with its
+# remaining steps unrun. A repeat that runs out its round cap abandons the item
+# the same way. A failed review or push carries the local commit an earlier
+# commit step left, so a later task's push lands it; a failed commit leaves
+# uncommitted changes that the next task's commit folds into its own commit. The
+# two recoverable classes consume no retry cap: a provider circuit (`provider
+# circuit open`) or an exhausted concurrency queue (`no slot within`) re-dispatches
+# on a jittered backoff, while a context limit (`session context limit exceeded`)
+# re-dispatches immediately with a fresh, compacted brief. Either class leaves the
+# item `pending`, so its later steps wait rather than skip, and every one of them
+# counts toward the consecutive-failure budget: three consecutive failures pause
+# the run at the budget gate that `consecutive_errors=3` sets. The classes that
+# stop the run outright are a `fail_fast` driver error such as a missing tool
+# (`No tool named "…"`) and an `escalate` decision such as a protected CHARTER.md,
+# while either recoverable class stops it only through that budget gate.
+# A missing child-agent key is a non-retryable `driver_error` that does not stop
+# the run: it skips the step, so every item is skipped and the run ends with the
+# backlog undriven. Resume a stopped run with `macro resume <run>`.
 #
 # BOUNDS. `bound=` is a wall-clock kill limit, not an estimate. The operator
 # asked for 5h of headroom on the readiness, audit, and review steps; implement
@@ -54,7 +68,7 @@
 # the default branch git_auto_review reviews the local commits ahead of the
 # upstream, so the just-committed task change is its subject.
 macro macro-backlog-driver
-budget iterations=500 wallclock=30d consecutive_errors=1
+budget iterations=500 wallclock=30d consecutive_errors=3
 
 do tasks(scope=harness-plugins/opencode_v2/macro-loop) as task
   # task_select gates the yielded item: accept any status, and set the item
@@ -70,25 +84,25 @@ do tasks(scope=harness-plugins/opencode_v2/macro-loop) as task
   # relays from that audit, and re-reads ## Acceptance only when none came. A
   # repeat that never stamps the audit abandons the item at its cap.
   repeat max_rounds=4 on_unmet abandon
-    step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error skip
-    step commit bound=1h on_error skip
-    step audit bound=5h on_error skip
+    step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(2) skip
+    step commit bound=1h on_error retry(2) skip
+    step audit bound=5h on_error retry(2) skip
   until audit_stamped
 
   # task_finish moves the task file into tasks/archive/.
   step finish bound=1h on_error skip
   # Land the implemented, audited, finished task before the review reads the tree.
-  step commit bound=1h on_error skip
+  step commit bound=1h on_error retry(2) skip
 
   # git_auto_review fixes bugs and issues and git_commit lands each round.
   # Task-file changes stay out of scope for the review. A review that never
   # reports clean abandons the item at its cap.
   repeat max_rounds=6 on_unmet abandon
-    step review "ignore changes to task files" bound=5h on_error skip
-    step commit bound=1h on_error skip
+    step review "ignore changes to task files" bound=5h on_error retry(2) skip
+    step commit bound=1h on_error retry(2) skip
   until review_clean
 
   # Final commit for anything the last review round left, then push.
-  step commit bound=1h on_error skip
-  step push bound=1h on_error skip
+  step commit bound=1h on_error retry(2) skip
+  step push bound=1h on_error retry(2) skip
 until no_work_left
