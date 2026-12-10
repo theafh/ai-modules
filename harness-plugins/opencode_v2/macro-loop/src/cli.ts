@@ -183,8 +183,8 @@ export async function runCli(argv: string[]): Promise<number> {
       }
       if (parsed.flags.has("dry-run")) {
         try {
-          const { spec: parsedSpec, expansion } = dryRun(spec, repo, params)
-          console.log(formatDryRun(parsedSpec.ast.name, agent, expansion))
+          const { spec: parsedSpec, expansion, items } = dryRun(spec, repo, params)
+          console.log(formatDryRun(parsedSpec.ast.name, agent, expansion, items))
           return 0
         } catch (error) {
           console.error(String(error))

@@ -153,8 +153,8 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       // the CLI uses, so a session and a terminal print identical text.
       if (parsed.flags.has("dry-run")) {
         try {
-          const { spec: parsedSpec, expansion } = dryRun(found.macro.path, repo, params)
-          return answer(formatDryRun(parsedSpec.ast.name, agent, expansion))
+          const { spec: parsedSpec, expansion, items } = dryRun(found.macro.path, repo, params)
+          return answer(formatDryRun(parsedSpec.ast.name, agent, expansion, items))
         } catch (error) {
           return answer(`macro run: ${error instanceof Error ? error.message : String(error)}`)
         }
