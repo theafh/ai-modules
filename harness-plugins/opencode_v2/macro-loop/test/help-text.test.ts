@@ -15,12 +15,12 @@ describe("resume help text in the README", () => {
   test("the /macro block names the paused-or-stopped path and the running-run adoption", () => {
     const line = lineStartingWith("/macro resume <run>")
     expect(line).toMatch(/paused.*stopped/)
-    expect(line).toContain("running")
+    expect(line).toContain("adopt one left running")
   })
 
   test("the CLI block names the paused-or-stopped path and the running-run adoption", () => {
     const line = lineStartingWith("macro resume <run>")
     expect(line).toMatch(/paused.*stopped/)
-    expect(line).toContain("running")
+    expect(line).toContain("adopt one left running")
   })
 })
