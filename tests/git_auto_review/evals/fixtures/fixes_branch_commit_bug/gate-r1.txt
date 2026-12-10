@@ -21,7 +21,7 @@ None.
 
 **`report.py:3` — `total` adds a constant instead of summing (verified).** The
 branch commit replaces the sum with `sum(items) + 10`, so every caller receives
-a value that is wrong by 10. Fix: restore `return sum(items)`.
+a value that is wrong by 10. Fix: return `sum(items)`, which the docstring `Sum the item values.` documents.
 
 ## What should be fixed though it is not a clear bug
 
@@ -45,7 +45,7 @@ label: verified
 non_blocking: no
 location: report.py:3
 lane: working-tree lane
-Fix: Restore `return sum(items)` in `total`, removing the added constant.
+Fix: Return `sum(items)` in `total`, which the docstring `Sum the item values.` documents.
 tag: none
 
 ## Decisions

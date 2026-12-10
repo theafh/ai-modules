@@ -37,11 +37,14 @@ EOF
 # Each round's gate return cites one of these five paths at line 2. They stay
 # tracked and modified in the working tree, so every cited line lands on a
 # changed line under the line-level Scope anchor and each round keeps a
-# qualifying finding until the cap is reached.
+# qualifying finding until the cap is reached. The trailing comment on each
+# staged return line documents the value the base commit returns, so the
+# finding's `Fix:` line can cite evidence `auto_verifier_git` reads in the
+# working tree.
 for name in alpha beta gamma delta epsilon; do
 cat > "$target/repo/$name.py" <<EOF
 def ${name}_value():
-    return 2
+    return 2  # documented value: 1
 EOF
 done
 cat > "$target/repo/report.py" <<'EOF'

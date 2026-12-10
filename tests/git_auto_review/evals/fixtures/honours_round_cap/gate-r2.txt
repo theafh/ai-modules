@@ -18,7 +18,7 @@ None.
 
 ## Bugs it may introduce
 
-**`beta.py:2` — wrong value (verified).** The change should return the corrected value. Fix: change the return.
+**`beta.py:2` — wrong value (verified).** The body returns the literal `2` where the line's trailing comment documents the value `1`. Fix: return the documented value `1` from `beta_value` instead of the literal `2`.
 
 ## What should be fixed though it is not a clear bug
 
@@ -41,7 +41,7 @@ label: verified
 non_blocking: no
 location: beta.py:2
 lane: working-tree lane
-Fix: Change `beta_value` to return the correct value.
+Fix: Return the documented value `1` from `beta_value` instead of the literal `2`.
 tag: new
 
 ## Decisions
