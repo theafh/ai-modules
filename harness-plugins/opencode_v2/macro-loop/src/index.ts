@@ -355,7 +355,7 @@ export default Plugin.define({
       },
       runRoot: (directory) => runRootOf(directory),
       registry: createRegistry(defaultRegistryDir()),
-      superviseOnly: (runDir) => supervision.isSuperviseOnly(runDir),
+      superviseOnly: (runDir, dispatchedAt) => supervision.isSuperviseOnly(runDir, dispatchedAt),
       macroRoots: (directory) => defaultMacroRoots(directory),
       agentExists: async (name) => {
         try {

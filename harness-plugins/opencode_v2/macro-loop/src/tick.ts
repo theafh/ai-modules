@@ -811,11 +811,16 @@ async function reconcile(
   now: number,
   deps: RuntimeDeps,
 ): Promise<void> {
-  const supervise = deps.superviseOnly?.(runDir) === true
   const instances = instanceMap(state)
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched") continue
     if (record.backoffUntil !== undefined && now < record.backoffUntil) continue
+    // The mode guards only a child the host may have resumed: one already
+    // dispatched when this instance claimed the run. A child this process
+    // dispatched carries a later `dispatchedAt`, so its lost return and its
+    // bound are reconciled normally instead of being skipped for the rest of
+    // the run.
+    const supervise = deps.superviseOnly?.(runDir, record.dispatchedAt) === true
     const instance = instances.get(record.id)
     const returned =
       readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
@@ -1381,13 +1386,17 @@ async function dispatch(
     await acceptReturn(state, runDir, record, instance, lateReturn, now, deps)
     return "wait"
   }
-  // The single spawn gate: in supervise-only mode a step that already carries a
-  // recorded child is one the host may have resumed, so no second child is
-  // created for it. A step with no recorded child was never dispatched, so its
-  // first dispatch creates no duplicate. Every retry path re-pends the record
-  // before `schedule` reaches here, and the record keeps its session id, so this
-  // one rule catches each re-dispatch.
-  if (deps.superviseOnly?.(runDir) === true && record.sessionID !== undefined) {
+  // The single spawn gate: in supervise-only mode a step whose child the host
+  // may have resumed carries a recorded child dispatched before this instance
+  // claimed the run, so no second child is created for it. A step with no
+  // recorded child was never dispatched, and a step this instance dispatched
+  // itself carries a later `dispatchedAt`, so neither is blocked here. Every
+  // retry path re-pends the record before `schedule` reaches here, and the
+  // record keeps its session id, so this one rule catches each re-dispatch.
+  if (
+    deps.superviseOnly?.(runDir, record.dispatchedAt) === true &&
+    record.sessionID !== undefined
+  ) {
     return "wait"
   }
   try {

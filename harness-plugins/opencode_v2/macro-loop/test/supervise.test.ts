@@ -24,6 +24,10 @@ const TWO = `macro two
 step implement tasks/alpha.md
 step implement tasks/beta.md
 `
+const TWO_SKIP = `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md on_error skip
+`
 const WIDTH = `macro width
 foreach tasks(status=open) as task parallel 2
   step implement $task
@@ -57,7 +61,10 @@ async function stranded(
 
 /** Runtime deps whose supervise-only predicate reads one supervision state. */
 function supervisedDeps(base: RuntimeDeps, supervision: Supervision): RuntimeDeps {
-  return { ...base, superviseOnly: (runDir) => supervision.isSuperviseOnly(runDir) }
+  return {
+    ...base,
+    superviseOnly: (runDir, dispatchedAt) => supervision.isSuperviseOnly(runDir, dispatchedAt),
+  }
 }
 
 /** A service wired exactly as `setup` wires one: gate, hooks, and supervision. */
@@ -133,6 +140,56 @@ describe("supervise-only adoption on setup", () => {
     expect(after.steps.s2.status).toBe("dispatched")
     expect(eventsFor(runDir, "s1").filter((event) => event === "dispatch")).toHaveLength(1)
     expect(eventsFor(runDir, "s2").filter((event) => event === "dispatch")).toHaveLength(1)
+  })
+
+  test("a child this instance dispatches after adoption is reconciled when it dies without a return", async () => {
+    const { repo, clock, child, deps, runDir } = await stranded(TWO_SKIP)
+    const before = readState(runDir) as RunState
+    writeReturn(before, runDir, "s1")
+    // A reload later than the stale window: the entry has no live owner.
+    clock.advance(STALE_MS + 1)
+
+    const supervision = createSupervision()
+    const live = supervisedDeps(deps, supervision)
+    const service = supervisedService(live, repo, supervision)
+    expect(adopt(live, service, repo, supervision)).toContain(runDir)
+    // The tick that dispatches s2's child runs after the claim.
+    clock.advance(1)
+
+    const ticker = createTicker(() => [runDir], live, {
+      beforeTick: (dir) => supervision.refresh(dir, live.clock.now()),
+      afterTick: (dir) => supervision.settle(dir),
+    })
+    // The recorded return settles and this instance dispatches s2's own child.
+    child.reply = () => null
+    await ticker.tick()
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s2.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(supervision.isSuperviseOnly(runDir)).toBe(true)
+
+    // The child this instance dispatched dies without writing a return. The
+    // guard covers only the children the run carried when the run was claimed,
+    // so this one is nudged and failed like any normal dispatch.
+    const idleAt = clock.now()
+    child.stateOf = () => ({
+      outcome: "succeeded",
+      idleAt,
+      busyAt: null,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: false,
+    })
+    clock.advance(61_000)
+    await ticker.tick()
+    clock.advance(61_000)
+    await ticker.tick()
+
+    state = readState(runDir) as RunState
+    expect(state.steps.s2.status).toBe("skipped")
+    expect(eventsFor(runDir, "s2")).toContain("return_missing")
+    expect(child.dispatches).toHaveLength(2)
   })
 
   test("a dispatched step with no return is never failed or re-dispatched past its grace and bound", async () => {

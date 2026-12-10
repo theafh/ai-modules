@@ -123,13 +123,22 @@ export function releaseLease(runDir: string, token: string): void {
 
 /**
  * The service's supervision state: the runs this instance re-adopted in
- * supervise-only mode, the lease token that distinguishes it from another
- * instance in the same process, and the settle rule that clears the mode once
- * no step still holds a recorded child.
+ * supervise-only mode, the instant each was claimed, the lease token that
+ * distinguishes it from another instance in the same process, and the settle
+ * rule that clears the mode once no step still holds a recorded child.
  */
 export interface Supervision {
   readonly token: string
-  isSuperviseOnly(runDir: string): boolean
+  /**
+   * Whether `runDir` is supervised and the child named by `dispatchedAt` was
+   * already dispatched when this instance claimed the run. The mode exists for
+   * the child the host may have resumed, so a record dispatched after the claim
+   * is this instance's own child and reads false: its lost return and its bound
+   * reconcile normally. A dispatch at the claim instant itself belongs to the
+   * run as it arrived, and an absent instant cannot be told apart from a
+   * pre-claim child, so both keep the guard.
+   */
+  isSuperviseOnly(runDir: string, dispatchedAt?: number): boolean
   /** Claim and mark one run; false when a live holder already owns it. */
   adopt(runDir: string, now: number): boolean
   /** Clear the mode and release the lease. */
@@ -147,15 +156,18 @@ export interface Supervision {
 /** Build the supervision state for one plugin instance. */
 export function createSupervision(): Supervision {
   const token = randomBytes(8).toString("hex")
-  const supervised = new Set<string>()
+  const supervised = new Map<string, number>()
   return {
     token,
-    isSuperviseOnly(runDir) {
-      return supervised.has(runDir)
+    isSuperviseOnly(runDir, dispatchedAt) {
+      const adoptedAt = supervised.get(runDir)
+      if (adoptedAt === undefined) return false
+      if (dispatchedAt === undefined) return true
+      return dispatchedAt <= adoptedAt
     },
     adopt(runDir, now) {
       if (!acquireLease(runDir, token, now)) return false
-      supervised.add(runDir)
+      supervised.set(runDir, now)
       return true
     },
     leave(runDir) {
@@ -189,7 +201,7 @@ export function createSupervision(): Supervision {
       }
     },
     releaseAll() {
-      for (const runDir of [...supervised]) releaseLease(runDir, token)
+      for (const runDir of [...supervised.keys()]) releaseLease(runDir, token)
       supervised.clear()
     },
   }

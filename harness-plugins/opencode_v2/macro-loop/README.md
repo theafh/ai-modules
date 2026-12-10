@@ -7,7 +7,7 @@ disk, so a run survives a crash, a restart, a context-limit rejection, and a
 compaction without losing its place. A restart re-adopts a stranded run only under
 a supervision guard: `setup` re-adopts a stranded `running` run in supervise-only
 mode, which processes a recorded return and advances a settled step but never
-fails or re-dispatches a step whose child the host may have resumed, and
+fails or re-dispatches a child the run carried when it was claimed, and
 `macro resume` clears that mode as the operator's explicit takeover.
 
 The package ships these surfaces:
@@ -426,14 +426,17 @@ a recorded return is processed on the next tick instead of waiting for a manual
 
 Supervise-only means the tick runs its control, reconcile, hot-swap, answer,
 reminder, and settlement phases, so a recorded return is accepted and a settled
-step still advances, but the tick never fails or re-dispatches a step whose child
-the host may have resumed. The mode clears once no step still holds a recorded
-child in `dispatched`, or when the operator runs `macro resume`. A child observed
-busy is not an exit: the host has resumed it, so the run keeps supervising that
-child and processing its return. A recorded child that reaches a terminal state
-and writes no return keeps its step in `dispatched`, and the run stays
-supervise-only until `macro resume` lets normal reconciliation fail the step and
-re-dispatch it.
+step still advances, but the tick never fails or re-dispatches a child the run
+already carried when this instance claimed it. The guard is scoped to those
+children because they are the ones the host may have resumed: a child this
+instance dispatched after the claim carries a later `dispatchedAt`, so its lost
+return and its bound reconcile normally. The mode clears once no step still holds
+a recorded child in `dispatched`, or when the operator runs `macro resume`. A
+child observed busy is not an exit: the host has resumed it, so the run keeps
+supervising that child and processing its return. A pre-claim recorded child that
+reaches a terminal state and writes no return keeps its step in `dispatched`, and
+the run stays supervise-only until `macro resume` lets normal reconciliation fail
+the step and re-dispatch it.
 
 That guard rests on a verification gap rather than an established fact: neither
 provider documentation nor the OpenCode source has been checked for the claim
