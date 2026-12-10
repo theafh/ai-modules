@@ -687,4 +687,41 @@ describe("queryRegistry", () => {
       "over bound",
     )
   })
+
+  test("a repository-filtered empty answer names the filter that emptied it", () => {
+    const repo = "/repo"
+    const held = [fakeEntry({ runId: "run-live-1" })]
+    const hint = `in ${repo}; macro_registry lists runs across every repository`
+
+    expect(formatRegistryReport(queryRegistry(held, { repo, status: "terminal" }, NOW))).toBe(
+      `no runs have status 'terminal' ${hint}`,
+    )
+    expect(formatRegistryReport(queryRegistry(held, { repo, search: "zzz" }, NOW))).toBe(
+      `no runs match 'zzz' ${hint}`,
+    )
+    expect(
+      formatRegistryReport(queryRegistry(held, { repo, search: "zzz", status: "terminal" }, NOW)),
+    ).toBe(`no runs match 'zzz' with status 'terminal' ${hint}`)
+  })
+
+  test("a run-filter miss names the status and search that narrowed the selection", () => {
+    const repo = "/repo"
+    const held = [fakeEntry({ runId: "run-live-1" })]
+    const hint = `in ${repo}; macro_registry lists runs across every repository`
+
+    expect(
+      formatRegistryReport(queryRegistry(held, { repo, run: "run-nope", status: "terminal" }, NOW)),
+    ).toBe(`no run matches 'run-nope' with status 'terminal' ${hint}`)
+    expect(
+      formatRegistryReport(queryRegistry(held, { repo, run: "run-nope", search: "zzz" }, NOW)),
+    ).toBe(`no run matches 'run-nope' matching 'zzz' ${hint}`)
+    expect(
+      formatRegistryReport(
+        queryRegistry(held, { repo, run: "run-nope", search: "zzz", status: "terminal" }, NOW),
+      ),
+    ).toBe(`no run matches 'run-nope' with status 'terminal' matching 'zzz' ${hint}`)
+    expect(formatRegistryReport(queryRegistry(held, { repo, run: "run-nope" }, NOW))).toBe(
+      `no run matches 'run-nope' ${hint}`,
+    )
+  })
 })

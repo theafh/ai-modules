@@ -2257,3 +2257,15 @@ renders it, so the tool, the command, and the CLI gain the sentence from one
 implementation.
 
 - concepts/macro-loop-run-registry.md: `## Surfaces` adds the repository-filtered empty answer `queryRegistry` sets on the report and `formatRegistryReport` renders to the `searchedRepo` disclosure list, beside the `formatRunList`, `status`, and `resolveRun` texts; `updated:` stays 2026-12-10
+
+## [2026-12-10 12:51] update | A filter-narrowed run miss names the filters that emptied it
+
+A `macro_registry` query that carries a `run` filter now words a miss for what
+emptied the selection: when a `status` or `search` filter ran first, the
+`no run matches '<query>'` notice names that status and/or search term instead of
+claiming the run is absent from the whole repository. An unnarrowed miss keeps
+the plain sentence, and a repository-filtered miss still appends the
+`searchedRepo` disclosure, so the answer reports the filter rather than a false
+true-negative.
+
+- concepts/macro-loop-run-registry.md: `## Surfaces` states that an unmatched `run` query names the `status` and `search` filter that narrowed the selection, beside the ambiguous notice and the repository-filtered empty-answer disclosure; `updated:` stays 2026-12-10
