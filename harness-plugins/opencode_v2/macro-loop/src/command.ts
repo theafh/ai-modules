@@ -44,7 +44,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
+Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped, or running after a restart) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
 const VALUELESS_FLAGS = new Set(["local", "help", "dry-run"])

@@ -99,6 +99,15 @@ describe("macro CLI", () => {
     }
   })
 
+  test("--help describes resume as taking a paused or stopped run and a running one left by a restart", () => {
+    const repo = tempRepo()
+    const result = cli(["--help"], repo)
+    expect(result.code).toBe(0)
+    const line = result.stdout.split("\n").find((entry) => entry.trimStart().startsWith("resume "))
+    expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("running after a restart")
+  })
+
   test("run --dry-run prints the plan and creates no run directory", () => {
     const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
     const result = cli(
