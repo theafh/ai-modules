@@ -339,7 +339,17 @@ describe("macro tools reach a run in another checkout", () => {
   test("every repository-scoped run tool declares repo as an optional string", () => {
     const f = fixture()
     const list = macroTools(toolContext(fakeService().service, f))
-    for (const name of REPO_SCOPED_RUN_TOOLS) {
+    const propertiesOf = (tool: { input: Record<string, unknown> }): Record<string, unknown> =>
+      (tool.input as { properties: Record<string, unknown> }).properties
+    // A run tool added later falls inside the rule without an edit here: any
+    // tool that addresses a run by id, the cross-repository registry aside,
+    // must be a member of the id-addressing set.
+    const idAddressing = list
+      .filter((tool) => "run" in propertiesOf(tool) && tool.name !== "macro_registry")
+      .map((tool) => tool.name)
+      .sort()
+    expect(idAddressing).toEqual([...RUN_BY_ID_TOOLS].sort())
+    for (const name of new Set([...REPO_SCOPED_RUN_TOOLS, ...RUN_BY_ID_TOOLS])) {
       const tool = list.find((candidate) => candidate.name === name)
       expect(tool).toBeDefined()
       const input = tool?.input as { properties: Record<string, unknown>; required: string[] }
@@ -349,7 +359,7 @@ describe("macro tools reach a run in another checkout", () => {
     // The set is the rule: every other tool either derives its target from the
     // calling session or reads the cross-repository registry.
     const declared = list
-      .filter((tool) => "repo" in (tool.input as { properties: Record<string, unknown> }).properties)
+      .filter((tool) => "repo" in propertiesOf(tool))
       .map((tool) => tool.name)
       .sort()
     expect(declared).toEqual([...REPO_SCOPED_RUN_TOOLS, "macro_registry"].sort())
