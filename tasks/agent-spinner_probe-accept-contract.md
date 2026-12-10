@@ -2,7 +2,7 @@
 description: "Render the accept mode and return schema into the capability-probe brief so a probe return is accepted, instead of rejected by plain accept as status 'completed' outside done|inability."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-09T22:04:45Z
-updated: 2026-12-09T23:37:44Z
+updated: 2026-12-09T23:52:21Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -21,11 +21,11 @@ Observed on 2026-12-09, run `20261209-205750-2d53`: plain `accept probe:auto_che
 
 ## Approach
 
-Add one line to `probe_brief()` naming the accept invocation, for example `Relay this return with accept --probe --stdin.`, so the brief states the mode the ledger expects. Keep the probe's own return vocabulary (`route`, `capabilities`, `observations`, `notes`) unchanged.
+Rewrite the existing relay sentence in `SKILL.md`'s `<helper_failure>` rule ("Relay that message verbatim to `accept --stdin`") in place, so a probe row's return is relayed with `accept --probe probe:<slug> --stdin` and every other row keeps plain `accept --stdin`. Rewrite `probe_brief()`'s existing line `Return a fenced json block ending with END probe:%s` in place, rather than appending a new line, so it also states in the helper's own voice that the orchestrator relays that return with `accept --probe probe:%s --stdin` — third-person about the orchestrator, so it stays consistent with the brief's "Report what you observed without writing a file". Keep that rewritten sentence above `"Bound: %d seconds\n%s\n"` so the rendered brief still ends in the bare token that the `token_of()` reader in `tests/agent_spinner/script_tests/ledger_run.sh` takes from `tail -1`, and put the label before the flags, because `accept`'s `label` and `--stdin` are both `nargs="?"` in `run_ledger.py`'s `accept` argument parser, so `--stdin probe:<slug>` would swallow the label. Keep the probe's own return vocabulary (`route`, `capabilities`, `observations`, `notes`) unchanged.
 
-The alternative, having `accept` detect a probe-shaped return by its `capabilities` key and route to the probe validator, is acceptable if the rendered brief stays the single contract; pick whichever keeps the brief and the validator in agreement, and record the choice in the body of this task before implementing.
+The rendered brief stays the single contract: the accept mode is named in the brief and in the relay rule the orchestrator follows, and `accept` keeps its current validator unchanged.
 
 ## Acceptance
 
-- A probe brief rendered by `init --probe` contains the accept-mode instruction, proven by a script test in `tests/agent_spinner/script_tests/ledger_run.sh` that asserts the rendered brief names `accept --probe`.
-- A probe-shaped return piped to the named accept invocation is accepted, and a standard checker return still validates through plain `accept`, both proven in the same harness.
+- A probe brief rendered by `init --probe` names the accept invocation for its own row, including the `probe:<slug>` label, and still ends in the bare token; and `SKILL.md`'s relay rule names `accept --probe` with the probe label for a probe row while keeping plain `accept --stdin` for every other row. Each is proven by a script test in `tests/agent_spinner/script_tests/ledger_run.sh` that parses the invocation out of the rendered brief, asserts its label and the brief's bare-token last line, and asserts the relay sentence names the probe mode.
+- The harness derives the accept invocation from the rendered brief: it parses the command the brief names, runs that command (with the brief's `--probe` mode and `probe:<slug>` label) against a relayed probe return, and asserts the return is accepted, so the check fails before the instruction exists and passes after. The same derived check keeps the plain-`accept` regression: a standard checker return still validates through plain `accept`.
