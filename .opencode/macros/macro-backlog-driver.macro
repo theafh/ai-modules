@@ -51,7 +51,7 @@
 # circuit open`) or an exhausted concurrency queue (`no slot within`) re-dispatches
 # on a jittered backoff, while a context limit (`session context limit exceeded`)
 # re-dispatches immediately with a fresh, compacted brief. Either class leaves the
-# item `pending`, so its later steps wait rather than skip. `applyFailure`
+# step `pending`, so its later steps wait rather than skip. `applyFailure`
 # counts every failure it settles, unconditionally after it classifies, so a
 # returned `provider circuit open`, `no slot within`, or `session context limit
 # exceeded` is counted and three consecutive returned ones pause the run at
