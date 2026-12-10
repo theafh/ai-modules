@@ -2,8 +2,8 @@
 description: "Give every macro run tool a repo argument and make an empty run list name the repository it searched, so an agent reaches a run in another checkout."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-09T11:35:40Z
-updated: 2026-12-10T03:33:44Z
-status: implemented
+updated: 2026-12-10T03:56:34Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -38,7 +38,7 @@ Make the empty answer disclose its scope. `src/service.ts`'s `status` returns th
 
 Rewrite the `macro_status` description so it states that the lookup is repository-scoped and that `repo` widens it, replacing the sentence that sends the reader to `macro_registry` with no follow-up.
 
-Ship this task after [the tool-surface completion task](macro-loop_tool-surface-completion.md), whose `macro_pause` and `macro_resume` add two repository-scoped tools that address a run by a caller-supplied id, so the `repo` work here reaches them too. Ship it before [the run-list consolidation task](macro-loop_run-list-consolidation.md), which consolidates `macro_runs` into `macro_registry`: the `## Acceptance` run-list parity leg drives that tool with `repo` set, so the tool is still in `macroTools` when this task lands, and the consolidation's sweep of every `macro_runs` site in the package's `test/` tree then retires the parity row this task adds.
+Ship this task after [the tool-surface completion task](../macro-loop_tool-surface-completion.md), whose `macro_pause` and `macro_resume` add two repository-scoped tools that address a run by a caller-supplied id, so the `repo` work here reaches them too. Ship it before [the run-list consolidation task](../macro-loop_run-list-consolidation.md), which consolidates `macro_runs` into `macro_registry`: the `## Acceptance` run-list parity leg drives that tool with `repo` set, so the tool is still in `macroTools` when this task lands, and the consolidation's sweep of every `macro_runs` site in the package's `test/` tree then retires the parity row this task adds.
 
 **Out of scope:** consolidating `macro_runs` into `macro_registry`, owned by the run-list consolidation task; and adding a `repo` argument to `macro_return`, whose target is derived from the calling child session rather than supplied by an operator.
 

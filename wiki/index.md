@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-09 | Total pages: 48
+> Last updated: 2026-12-10 | Total pages: 48
 
 ## Entities
 
@@ -33,7 +33,7 @@
 - [Interpreter and tool-path portability](concepts/interpreter-and-tool-path-portability.md): the interpreter floor for bundled scripts and agent-run snippets: stock macOS bash 3.2.57, python3 3.9.6, the login-shell PATH trap, the constructs that fail, and zsh pitfalls.
 - [Orchestration failure families](concepts/orchestration-failure-families.md): the run evidence behind agent_spinner's recipes: 23 failure families with counts and base rates, 16 cases, per-recipe family sets, and the families each protocol step answers.
 - [Output style delivery design](concepts/output-style-delivery-design.md): the decision record behind the `styles/` source, the per-target delivery matrix including Cursor's project-only `.mdc` write, the marked-block write, and the scope rejections.
-- [Macro-loop cross-repository run registry](concepts/macro-loop-run-registry.md): how every tick publishes one file per run into a store outside any checkout, the entry fields and their single sources, read-time liveness and the two-minute stale rule, the worktree-to-main-repository match, the disk fallback, the seven-day prune, and the tool, command, CLI, and RPC over one query.
+- [Macro-loop cross-repository run registry](concepts/macro-loop-run-registry.md): how every tick publishes one file per run into a store outside any checkout, the entry fields and their single sources, read-time liveness and the two-minute stale rule, the worktree-to-main-repository match, the disk fallback, the seven-day prune, the tool, command, CLI, and RPC over one query, and the `repo` argument every repository-scoped run tool takes with the empty answer that names the repository it searched.
 - [Macro-loop run ownership and restart](concepts/macro-loop-run-ownership.md): why only the process that started or resumed a run ticks it, why boot no longer adopts a crashed run and double-dispatches a resumed child, and how `macro resume` takes ownership.
 - [Macro-loop hot swap](concepts/macro-loop-hot-swap.md): how a running macro reloads an edited spec at the next tick: the hash trigger and reload point, the frozen definition that refuses rewriting executed or in-flight work, the merge and re-index of carried `do` iterations, the re-deciding of repeat rounds, and the budget lift.
 - [Macro-loop carried findings](concepts/macro-loop-findings-relay.md): how a repeat's audit verdict reaches the next round's fixer: the `findings` return field, the deciding step the relay reads, the brief's prior-round block, and why the predicate still reads `summary` alone.

@@ -1,7 +1,7 @@
 ---
 title: Macro-loop cross-repository run registry
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-10
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -40,6 +40,10 @@ A run started before the registry existed, or one whose store write failed, stil
 One service method backs every surface, so the tool, the command, the CLI, and the RPC share one formatter and one filter path: `macro_registry` in [`tool.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tool.ts), the `registry` verb in [`command.ts`](../../harness-plugins/opencode_v2/macro-loop/src/command.ts), `macro registry` with `--json` in [`cli.ts`](../../harness-plugins/opencode_v2/macro-loop/src/cli.ts), and the `registry` RPC method in [`rpc.ts`](../../harness-plugins/opencode_v2/macro-loop/src/rpc.ts). A query with no `repo`, `search`, or `run` renders the overview: one line per run with id, liveness, repository and worktree, position, verb, elapsed against the bound, and heartbeat age. A query carrying one of them renders the detail block: spec, agent, start, heartbeat, pid, current step, child session, work item, budgets, and open questions. The `run` filter resolves exactly first and then by unique prefix, and an ambiguous or unmatched query carries `resolveRun`'s error text in the report's `notice` with no detail block.
 
 The registry is read-only across repositories on purpose. Control (`stop`, `pause`, `answer`) stays with the repository-scoped service, and a cross-machine store is out of scope because the store is the local user's runtime directory.
+
+Acting on a run the registry found is the run tools' job, and each of them takes an optional `repo`. `repoOf` in [`tool.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tool.ts) resolves a supplied value against the server's `baseDir` and hands the absolute path to the same `CommandContext.repo` or service call the tool would otherwise fill with the server's own checkout, so `macro_status`, `macro_runs`, `macro_logs`, `macro_stats`, `macro_stop`, `macro_answer`, and `macro_run` reach a run in a named checkout or worktree with no new path below the tool layer. The set is a rule rather than a list: every repository-scoped tool that reads, starts, or acts on a run declares `repo`, `macro_return` excepted because its target comes from the calling child session, so a run tool added later joins the set without an edit to the mechanism. `macro_run` additionally resolves the macro name against that repository's `.opencode/macros` store, so a project-tier macro of the target checkout starts as it does through `macro run --repo`. An omitted `repo` keeps the server's git toplevel as the scope.
+
+The empty answer discloses what it searched, because a bare `no runs found` reads as a true negative to an agent whose run lives elsewhere. `searchedRepo` in [`snapshot.ts`](../../harness-plugins/opencode_v2/macro-loop/src/snapshot.ts) appends `in <repo>; macro_registry lists runs across every repository` to the `no runs` text from `formatRunList`, the `no runs found` error from `service.ts`'s `status`, and the `no run matches '<id>'` text from `resolveRun`. The tool, the command, and the CLI share those renderers, so the disclosure reaches all three from one implementation, and `macro_status`'s description states that the lookup is repository-scoped and that `repo` widens it.
 
 ## Related concepts
 

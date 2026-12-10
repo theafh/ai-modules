@@ -2217,3 +2217,17 @@ repeat.
 - concepts/macro-loop-findings-relay.md: created; states the missing channel, the `findings` return field, the deciding-step selection, the brief's prior-round block, why a separate field keeps the verdict line apart from the work list, and the related repeat concepts
 - concepts/macro-loop-hot-swap.md: `## Re-deciding repeats` links the carried-findings channel and notes that a reload which changes the deciding step changes the return the next round receives; `updated:` bumped to 2026-12-09
 - index.md: added the page under Concepts
+
+## [2026-12-10 04:56] update | Every repository-scoped run tool takes a repo
+
+Each run tool in `macroTools` now takes an optional `repo` resolved against the
+server's `baseDir`, so an agent reaches a run in another checkout or worktree
+from the tool surface instead of falling back to the shell. `macro_run` resolves
+the macro name against the target repository's `.opencode/macros` store as well.
+The empty answer stops reading as a true negative: `no runs`, `no runs found`,
+and `no run matches '<id>'` now name the repository searched and point at
+`macro_registry` as the cross-repository view, from the one shared renderer the
+tool, the command, and the CLI all read.
+
+- concepts/macro-loop-run-registry.md: `## Surfaces` states that every repository-scoped run tool declares `repo`, names `repoOf` and its `baseDir` resolution, `macro_run`'s target-store resolution, the session-derived `macro_return` exception, and the `searchedRepo` disclosure on the three empty answers; `updated:` bumped to 2026-12-10
+- index.md: the registry page's summary line names the `repo` argument and the empty answer; `Last updated:` bumped
