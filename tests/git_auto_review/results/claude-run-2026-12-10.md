@@ -101,3 +101,26 @@ are inconclusive rather than fixture failures:
 
 These four need a fresh Claude run after the usage window resets; the other
 two failures are the run's own verdicts and need a decision on the next step.
+
+## Re-run attempt after the operator decision, 2026-12-10 21:31 CET
+
+The operator decided to re-run the four quota-blocked evals after 23:10 CET,
+treat `fixes_in_scope_bug` and `keeps_build_output_outside_the_tree` as
+recorded verdicts to decide separately, and keep
+`keeps_build_output_outside_the_tree/gate-r1.txt`'s plain `make` wording
+because `## Acceptance` item 4 requires it verbatim.
+
+The re-run was attempted before the window reset and could not start: the
+Claude CLI answered a minimal `claude -p 'Reply with exactly: QUOTA_OK'` probe
+with `You've hit your 5-hour limit · resets 11:10pm (Europe/Berlin)` on both
+`--model opus` and `--model sonnet`, in the minutes before 21:31 CET. The limit
+is account-wide and the window resets at 23:10 CET, so the four evals remain
+ungraded in this note. The command to run after the reset is:
+
+```text
+python3 tests/git_auto_review/evals/run.py --vendor claude --force \
+  retries_once_on_ledger_fail retries_once_on_unmapped_hunk \
+  stops_on_second_ledger_fail stops_on_second_unmapped_hunk
+```
+
+Its verdicts belong in this note beside the run above.
