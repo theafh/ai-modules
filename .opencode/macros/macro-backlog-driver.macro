@@ -51,12 +51,25 @@
 # circuit open`) or an exhausted concurrency queue (`no slot within`) re-dispatches
 # on a jittered backoff, while a context limit (`session context limit exceeded`)
 # re-dispatches immediately with a fresh, compacted brief. Either class leaves the
-# item `pending`, so its later steps wait rather than skip, and every one of them
-# counts toward the consecutive-failure budget: three consecutive failures pause
-# the run at the budget gate that `consecutive_errors=3` sets. The classes that
-# stop the run outright are a `fail_fast` driver error such as a missing tool
-# (`No tool named "…"`) and an `escalate` decision such as a protected CHARTER.md,
-# while either recoverable class stops it only through that budget gate.
+# item `pending`, so its later steps wait rather than skip. `applyFailure`
+# counts every failure it settles, unconditionally after it classifies, so a
+# returned `provider circuit open`, `no slot within`, or `session context limit
+# exceeded` is counted and three consecutive returned ones pause the run at
+# the `consecutive_errors=3` gate. The same recoverable classes thrown while
+# creating or prompting a child take the other path: `handleDispatchError`'s
+# `run_backoff` and `recover_fresh` branches return before any count, so the
+# step stays `pending` and re-dispatches on a jittered backoff for the circuit
+# and no-slot classes and immediately for the context-limit class until the
+# iterations, tokens, or wallclock budget ends the run; a prompt-thrown
+# failure has already charged its iteration and any measured tokens, where a
+# create-thrown failure charges neither. A thrown non-recoverable failure,
+# such as the `driver_error` below, reaches `applyFailure` through its owed
+# action and is counted like a returned one.
+# The classes that stop the run outright are a `fail_fast` driver error such
+# as a missing tool (`No tool named "…"`) and an `escalate` decision such
+# as a protected CHARTER.md. A returned recoverable failure stops the run
+# only through the `consecutive_errors=3` gate, while a thrown one stops it
+# only when the iterations, tokens, or wallclock budget runs out.
 # A missing child-agent key is a non-retryable `driver_error` that does not stop
 # the run: it skips the step, so every item is skipped and the run ends with the
 # backlog undriven. Resume a stopped run with `macro resume <run>`.

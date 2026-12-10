@@ -2,8 +2,8 @@
 description: "Settle the spr non-overlap bar: align the skill's one-concept, non-overlapping bullet rule with the judge's non_overlap rubric so both evals can pass, and record a Claude and Cursor run."
 scope: "spr skill, its behavioural judge, and the spr harness (fixtures, script tests, results, and its docs)"
 created: 2026-12-04T20:52:40Z
-updated: 2026-12-10T01:58:48Z
-status: checked
+updated: 2026-12-10T02:03:57Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
