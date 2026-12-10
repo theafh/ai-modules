@@ -13,7 +13,7 @@ import { resolve as resolvePath } from "node:path"
 import { createService } from "./service.js"
 import type { MacroService } from "./service.js"
 import { createTicker } from "./ticker.js"
-import { dryRun } from "./run.js"
+import { dryRun, formatDryRun } from "./run.js"
 import { parseParamFlags } from "./params.js"
 import { runRootOf } from "./state.js"
 import {
@@ -184,9 +184,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (parsed.flags.has("dry-run")) {
         try {
           const { spec: parsedSpec, expansion } = dryRun(spec, repo, params)
-          console.log(`macro ${parsedSpec.ast.name} agent ${agent}`)
-          console.log(`steps ${expansion.instances.length}`)
-          for (const item of expansion.workSet) console.log(`item ${item.id}`)
+          console.log(formatDryRun(parsedSpec.ast.name, agent, expansion))
           return 0
         } catch (error) {
           console.error(String(error))

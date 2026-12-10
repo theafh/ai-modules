@@ -15,6 +15,7 @@ import { executeCommand, type CommandContext, type CommandResponse } from "./com
 import type { QuestionPayload } from "./inbox.js"
 import { createMacro, readMacro, resolveMacro } from "./macros.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
+import { dryRun, formatDryRun } from "./run.js"
 import type { MacroService } from "./service.js"
 import { appendLog } from "./state.js"
 
@@ -182,13 +183,14 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_run",
       description:
-        "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`. `repo` starts the run in another checkout, resolving the macro against that repository's store.",
+        "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`. `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead: the macro name, the agent, the step count, and each work item id, the same text `/macro run --dry-run` prints.",
       input: object(
         {
           macro: string,
           agent: string,
           params: { type: "object", additionalProperties: string },
           repo: string,
+          dry_run: { type: "boolean" },
         },
         ["macro", "agent"],
       ),
@@ -204,6 +206,17 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         const found = resolveMacro(macro, roots, ctx.baseDir)
         if (!found.ok) return Promise.resolve(`macro run: ${found.error}`)
         const params = paramsOf(input.params)
+        // A preview resolves the parameter set and expands the work set without
+        // creating a run directory, then renders through the same formatter the
+        // command and the CLI call, so every surface returns one text.
+        if (input.dry_run === true) {
+          try {
+            const { spec: parsedSpec, expansion } = dryRun(found.macro.path, repo, params)
+            return Promise.resolve(formatDryRun(parsedSpec.ast.name, agent, expansion))
+          } catch (error) {
+            return Promise.resolve(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
         return ctx.service
           .run({
             spec: found.macro.path,
