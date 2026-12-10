@@ -2,8 +2,8 @@
 description: "Correct the three user-facing descriptions of `macro resume` that still say it accepts only a paused or stopped run, after the ownership fix made it adopt a running run too."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-08T15:57:42Z
-updated: 2026-12-10T06:25:53Z
-status: implemented
+updated: 2026-12-10T06:38:23Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
