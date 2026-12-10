@@ -12,7 +12,14 @@ import { existsSync, readdirSync, realpathSync, statSync, unlinkSync } from "nod
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { readJson, writeJsonAtomic } from "./atomic.js"
-import { boundText, elapsedText, positionOf, snapshotOf, type BudgetView } from "./snapshot.js"
+import {
+  boundText,
+  elapsedText,
+  positionOf,
+  searchedRepo,
+  snapshotOf,
+  type BudgetView,
+} from "./snapshot.js"
 import {
   isActiveRun,
   readSpec,
@@ -494,6 +501,14 @@ export function queryRegistry(
         candidates = matches.map((entry) => entry.runId)
       }
     }
+  }
+
+  // A repository-scoped empty answer names the repository it searched and the
+  // finder that spans repositories, so it never reads as a true negative for a
+  // run that lives in another checkout or worktree.
+  if (selected.length === 0 && filter.repo !== undefined) {
+    const disclosure = searchedRepo(filter.repo)
+    notice = notice !== undefined ? `${notice} ${disclosure}` : `no runs ${disclosure}`
   }
 
   selected.sort((a, b) => {
