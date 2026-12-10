@@ -97,11 +97,16 @@ function previewItems(expansion: Expansion, repo: string): WorkItem[] {
   const seen = new Set(items.map((item) => item.id))
   for (const instance of expansion.instances) {
     const frame = instance.do
-    // Only the outermost `do` is previewed: a `do` inside a `repeat` or
-    // `foreach` carries that frame and its selector may reference the item.
+    // Only the outermost `do` is previewed: a `foreach`-nested `do` may
+    // reference the enclosing item, and a `do` inside a `repeat` is left to the
+    // outermost work set the preview prints.
     if (!frame || instance.frames.length > 0) continue
     if (frame.selector.kind === "picked") continue
-    for (const item of resolveSelector(frame.selector, repo)) {
+    // A capped `do` drives at most `max_rounds` items, so the preview stops
+    // there too; an uncapped `do` has no `maxRounds` and lists every item.
+    const resolved = resolveSelector(frame.selector, repo)
+    const driven = frame.maxRounds === undefined ? resolved : resolved.slice(0, frame.maxRounds)
+    for (const item of driven) {
       if (seen.has(item.id)) continue
       seen.add(item.id)
       items.push(item)
