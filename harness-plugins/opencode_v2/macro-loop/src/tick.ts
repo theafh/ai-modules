@@ -811,6 +811,7 @@ async function reconcile(
   now: number,
   deps: RuntimeDeps,
 ): Promise<void> {
+  const supervise = deps.superviseOnly?.(runDir) === true
   const instances = instanceMap(state)
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched") continue
@@ -860,6 +861,7 @@ async function reconcile(
     // whose clock the operator has just frozen.
     const boundConsumed = boundElapsedMs(record, now)
     if (
+      !supervise &&
       record.boundWarned !== true &&
       record.sessionID !== undefined &&
       record.boundPausedAt === undefined &&
@@ -909,6 +911,10 @@ async function reconcile(
         } else if (childState.backgroundObserved) {
           setBackgroundFlag(state, record.sessionID, false)
         }
+        // In supervise-only mode this read is the whole point: the background
+        // flags stay current, but the nudge and the lost-return failure are the
+        // re-dispatch paths the mode exists to keep off.
+        if (supervise) continue
         // A marker-held lane child, a hook-reported shell, and an unreadable
         // session tree each hold the step. `liveDescendant === null` is an
         // unknown read, not an idle tree, so it neither fails the child nor
@@ -969,6 +975,10 @@ async function reconcile(
       }
     }
     if (boundElapsedMs(record, now) <= instance.boundMs) continue
+    // A supervised child may be the one the host resumed, so the bound never
+    // interrupts, archives, re-pends, or fails it here. The operator's
+    // `macro resume` clears the mode and lets this path run normally.
+    if (supervise) continue
 
     // An attempt killed at its bound is counted here, before the record is
     // retried or failed, whether or not this branch interrupts it. A `null`
@@ -1369,6 +1379,15 @@ async function dispatch(
     record.settledActionApplied = false
     delete record.background
     await acceptReturn(state, runDir, record, instance, lateReturn, now, deps)
+    return "wait"
+  }
+  // The single spawn gate: in supervise-only mode a step that already carries a
+  // recorded child is one the host may have resumed, so no second child is
+  // created for it. A step with no recorded child was never dispatched, so its
+  // first dispatch creates no duplicate. Every retry path re-pends the record
+  // before `schedule` reaches here, and the record keeps its session id, so this
+  // one rule catches each re-dispatch.
+  if (deps.superviseOnly?.(runDir) === true && record.sessionID !== undefined) {
     return "wait"
   }
   try {

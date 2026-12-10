@@ -13,14 +13,17 @@ import { isActiveRun, readLog, readState, runRootOf } from "./state.js"
 import { latestRun, listRuns, resolveRun, searchedRepo, snapshotOf, type RunSnapshot } from "./snapshot.js"
 import {
   discoverRepoRuns,
+  livenessOf,
   overlaySnapshot,
   queryRegistry,
+  recoveryHintOf,
   type RegistryEntry,
   type RegistryReport,
   type RegistryStatusFilter,
 } from "./registry.js"
 import { aggregateStats, formatStats } from "./stats.js"
 import { writeControl, type ControlVerb } from "./control.js"
+import type { Supervision } from "./supervision.js"
 
 export interface ServiceResult {
   readonly ok: boolean
@@ -55,6 +58,13 @@ export interface MacroService {
   }): RegistryReport
   /** Every run directory this service has started or resumed, for the ticker. */
   runDirs(): string[]
+  /**
+   * Re-adopt a stranded run in supervise-only mode, called by `setup` after it
+   * claims the run's lease. The run is tracked, so the ticker visits it, but the
+   * tick never fails or re-dispatches a step whose child the host may have
+   * resumed.
+   */
+  adoptSupervised?(runDir: string): void
 }
 
 function resolve(
@@ -79,9 +89,24 @@ export function createService(
   deps: RuntimeDeps,
   defaultRepo: string,
   tickOne: (runDir: string) => Promise<boolean>,
+  options: { readonly supervision?: Supervision } = {},
 ): MacroService {
   const repoOf = (repo?: string) => repo ?? defaultRepo
   const trackedRunDirs = new Set<string>()
+
+  // Attach the registry's read-time label and recovery hint to a snapshot. A
+  // service with no registry, or one holding no entry for the run, returns the
+  // snapshot unchanged, so the line renders exactly as it did before.
+  const withLiveness = (snapshot: RunSnapshot, now: number): RunSnapshot => {
+    const entry = deps.registry?.read().find((candidate) => candidate.runId === snapshot.id)
+    if (entry === undefined) return snapshot
+    const hint = recoveryHintOf(entry, now)
+    return {
+      ...snapshot,
+      liveness: livenessOf(entry, now),
+      ...(hint !== null ? { recoveryHint: hint } : {}),
+    }
+  }
 
   return {
     async run(input) {
@@ -104,12 +129,14 @@ export function createService(
       const now = deps.clock.now()
       if (input.run === undefined) {
         const latest = latestRun(repo, now)
-        return latest ?? { error: `no runs found ${searchedRepo(repo)}` }
+        return latest !== null ? withLiveness(latest, now) : { error: `no runs found ${searchedRepo(repo)}` }
       }
       const found = resolve(repo, input.run, now)
       if (!found.ok) return { error: found.error }
       const state = readState(found.runDir)
-      return state ? snapshotOf(state, found.runDir, now) : { error: "run state is unreadable" }
+      return state
+        ? withLiveness(snapshotOf(state, found.runDir, now), now)
+        : { error: "run state is unreadable" }
     },
 
     list(input) {
@@ -149,7 +176,23 @@ export function createService(
       // restart never re-dispatches a crashed run's children on its own.
       if (state.run.status === "running") {
         if (trackedRunDirs.has(found.runDir)) {
-          return { ok: false, error: "run is running" }
+          // A supervised run is the operator's explicit takeover: clear the mode
+          // and tick normally, so the next tick may fail a lost child or
+          // dispatch fresh work.
+          if (options.supervision?.isSuperviseOnly(found.runDir) === true) {
+            options.supervision.leave(found.runDir)
+            await tickOne(found.runDir)
+            return { ok: true }
+          }
+          // A tracked run this process already owns is not a stranded one. The
+          // message names the state and the next step: a wedged tick means a
+          // host call never finished, so the plugin must be reloaded before the
+          // resume can advance the run. Keep `run is running` greppable.
+          return {
+            ok: false,
+            error:
+              'run is running: this process already owns it; if it is not advancing, the ticker is wedged by an unfinished host call, so reload the plugin, then resume',
+          }
         }
         trackedRunDirs.add(found.runDir)
         await tickOne(found.runDir)
@@ -242,6 +285,10 @@ export function createService(
         live.push(runDir)
       }
       return live
+    },
+
+    adoptSupervised(runDir) {
+      trackedRunDirs.add(runDir)
     },
   }
 }

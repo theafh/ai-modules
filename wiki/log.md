@@ -2269,3 +2269,34 @@ the plain sentence, and a repository-filtered miss still appends the
 true-negative.
 
 - concepts/macro-loop-run-registry.md: `## Surfaces` states that an unmatched `run` query names the `status` and `search` filter that narrowed the selection, beside the ambiguous notice and the repository-filtered empty-answer disclosure; `updated:` stays 2026-12-10
+
+## [2026-12-10 16:33] update | Macro-loop failure policies stated as one ladder
+
+The failure-policy section now records the full ladder rather than three base
+policies: a step-level `skip` abandons the rest of the innermost work item and
+its later repeat rounds, `on_unmet skip` exits a loop and lets the item's later
+steps run, `on_unmet abandon` leaves the item, `stop` halts the run, and
+`escalate` parks either scope. Two boundaries are stated: a lane-less top-level
+step's `skip` marks only itself so the next top-level step runs, and a nested
+`foreach` skip abandons the innermost item only. The shipped backlog loop's
+audit/`finish` pairing is named as the worked case.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: `## Failure postures` replaces the three-bullet base-policy list with the policy-ladder table, the lane-scoped skip mechanism, the two boundaries, and the `stop` paragraph corrected to the paused-or-stopped resume path; `updated:` becomes 2026-12-10
+- index.md: the page's description names the failure-policy ladder and its lane and top-level boundaries
+
+## [2026-12-10 17:05] update | A stranded run is re-adopted under a supervision guard, and a stall names the right recovery
+
+`setup` now re-adopts a stranded `running` run in supervise-only mode: it claims
+an exclusive per-run lease, ticks the run so a recorded return is processed and a
+settled step advances, but never fails or re-dispatches a step whose child the
+host may have resumed. The mode clears once no step still holds a recorded child
+in `dispatched`, or when the operator runs `macro resume`. A `stalled` entry in
+`macro status` and `macro registry` now prints the recovery recipe: resume first,
+and reload the plugin only when `resume` refuses with `run is running` on a run
+this process owns whose tick is wedged. `service.resume` names that
+reload-then-resume path in its refusal, and a tracked supervise-only run takes
+the takeover path instead.
+
+- concepts/macro-loop-run-ownership.md: the lede, `## The tickable set is process-local`, and `## Resume is the adoption verb` state setup adoption under the supervise-only guard, the per-run lease, the narrowed `run is running` refusal, and the resume-first recovery recipe; `## Why auto-adoption was removed` keeps its history and adds that supervised adoption returns under the guard; `## Consequences for the harness` names the re-adopted tick as the plugin's half of the collision; `updated:` becomes 2026-12-10
+- index.md: the ownership page's summary line names the supervise-only re-adoption and the recovery recipe
+- concepts/macro-loop-run-registry.md: `## Liveness is computed at read time` adds the stalled entry's recovery hint, its pid-keyed resume-first and adopt recipes, and the `macro status` parity; `updated:` stays 2026-12-10

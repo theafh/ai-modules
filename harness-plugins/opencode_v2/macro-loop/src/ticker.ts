@@ -19,15 +19,27 @@ export interface GatedTicker {
   tickOne: (runDir: string) => Promise<boolean>
 }
 
+/** Per-run work the supervision state runs around each gated tick. */
+export interface TickHooks {
+  beforeTick?(runDir: string): void
+  afterTick?(runDir: string): void
+}
+
 /** Build a single-flight ticker over a run-directory source. */
-export function createTicker(listRuns: () => string[], deps: RuntimeDeps): GatedTicker {
+export function createTicker(
+  listRuns: () => string[],
+  deps: RuntimeDeps,
+  hooks?: TickHooks,
+): GatedTicker {
   const inFlight = new Set<string>()
 
   const tickOne = async (runDir: string): Promise<boolean> => {
     if (inFlight.has(runDir)) return false
     inFlight.add(runDir)
     try {
+      hooks?.beforeTick?.(runDir)
       await tick(runDir, deps)
+      hooks?.afterTick?.(runDir)
       return true
     } catch {
       // One failing run must not wedge the ticker or the other runs.

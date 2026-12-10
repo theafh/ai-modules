@@ -1,7 +1,7 @@
 ---
 title: Macro-loop step bounds and retry budget
 created: 2026-12-03
-updated: 2026-12-09
+updated: 2026-12-10
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -50,11 +50,23 @@ So a bound and a retry cap are one budget split across two mechanisms, and `retr
 
 ## Failure postures
 
-The base policy decides what happens after the retry budget is spent:
+The base policy decides what happens after the retry budget is spent, and the same names form a ladder from "next work item" up to "whole run":
 
-- `skip` abandons the current work item and lets the run continue with the next one. A backlog loop uses it so one stuck item does not stop the run.
-- `escalate` parks the step for a human decision instead of discarding the work.
-- `stop` halts the run. It is terminal in practice: the resume control is accepted only for a `paused` run, so a stopped run is replaced rather than continued. A failed `commit` or `push` takes `stop` because a half-landed change should not be papered over.
+| Construct | After the failure |
+| --- | --- |
+| `on_error skip` | Abandon the rest of the innermost work item and continue with the next one. |
+| `on_error escalate` | Park the step for a human decision instead of discarding the work. |
+| `on_error stop` | Halt the run. |
+| `on_unmet skip` | Exit the loop and let the work item's later steps run. |
+| `on_unmet abandon` | Leave the work item entirely, as a step-level `skip` does. Repeat only. |
+| `on_unmet escalate` | Park the unmet round for a human decision. |
+| `on_unmet stop` | Halt the run at the round cap. |
+
+A step-level `skip` is lane-scoped, not step-scoped. Inside a `foreach` it marks every later step in that item `skipped` and decides the item's later repeat rounds, so an item whose `implement` fails never reaches `commit`, `audit`, `finish`, or `push`; a `do` iteration is abandoned the same way. That is what makes an unaudited task safe to leave in a backlog loop: `stacked-task-loop.macro` pairs an `audit` carrying `on_error skip` with an implement/audit repeat carrying `on_unmet abandon`, so a task that cannot be audited leaves the work set before its `finish` step.
+
+Two boundaries qualify the ladder. A step outside any `foreach` or `do` has no lane to abandon, so its `skip` marks only itself and the next top-level step runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet stop` or `abandon` as its guard. And a step-level `skip` abandons the innermost item only, so inside nested `foreach` blocks the enclosing item's later steps still run.
+
+`stop` halts the run at the failing step and leaves it resumable: `resume` accepts a paused or stopped run and continues it from its cursor ([`service.ts`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) refuses anything else), so the halt hands the run to the operator rather than discarding it. A failed `commit` or `push` takes `stop` because a half-landed change should not be papered over without a human look.
 
 ## Choosing a bound
 

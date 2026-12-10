@@ -1,10 +1,11 @@
 /**
  * The macro-loop server part: it wires the real clock, the real child spawner,
  * and the real run-root access, registers the `macro` RPC surface, and hosts the
- * single-flight 30-second tick. `setup` runs at every server start, but a run is
- * ticked only after this process has started or resumed it: a run left behind by
- * a crashed or restarted server waits for an explicit `macro resume` instead of
- * re-dispatching its children on boot.
+ * single-flight 30-second tick. `setup` runs at every server start. A run this
+ * process started or resumed is ticked normally; a run left `running` by a
+ * reload is re-adopted in supervise-only mode, which processes a recorded return
+ * and advances a settled step but never re-dispatches a step whose child the
+ * host may have resumed.
  */
 
 import { execFileSync } from "node:child_process"
@@ -24,7 +25,8 @@ import { executeCommand } from "./command.js"
 import { questionPendingFrom, usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
-import { createRegistry, defaultRegistryDir } from "./registry.js"
+import { createRegistry, defaultRegistryDir, STALE_MS } from "./registry.js"
+import { createSupervision, type Supervision } from "./supervision.js"
 import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { repoIdentity } from "./run.js"
@@ -106,12 +108,59 @@ export function activeRunsIn(root: string): string[] {
 
 /**
  * Every run directory the ticker should visit: only the runs this process has
- * started or resumed. A run discovered on disk but owned by no live process is
- * deliberately absent, so a server restart never adopts a crashed run and
- * re-dispatches its children; the operator resumes it explicitly.
+ * started, resumed, or re-adopted. A run discovered on disk but owned by no live
+ * process is absent until `setup` adopts it in supervise-only mode or the
+ * operator resumes it explicitly.
  */
 export function tickableRuns(service: { runDirs(): string[] }): string[] {
   return [...new Set(service.runDirs())]
+}
+
+/** The service surface adoption needs, kept narrow so a test can pass a fake. */
+export interface AdoptionService {
+  adoptSupervised?(runDir: string): void
+}
+
+/** What `setup` reads to decide which stranded runs to adopt. */
+export interface AdoptInput {
+  readonly service: AdoptionService
+  readonly deps: RuntimeDeps
+  readonly roots: readonly string[]
+  readonly supervision: Supervision
+  readonly now: number
+}
+
+/**
+ * Adopt every stranded run under this instance's run roots. A candidate is a
+ * published entry whose status is `running` and whose heartbeat is stale or
+ * absent, so a fresh heartbeat means another instance owns the run and a
+ * paused or awaiting-operator run keeps its explicit-resume path. A live lease
+ * also skips it, so two plugin instances in one host process cannot both claim
+ * one run. Returns the adopted run directories.
+ */
+export function adoptStrandedRuns(input: AdoptInput): string[] {
+  const { service, deps, roots, supervision, now } = input
+  const registry = deps.registry
+  if (registry === undefined) return []
+  const inRoots = new Set<string>()
+  for (const root of roots) {
+    for (const runDir of activeRunsIn(root)) inRoots.add(runDir)
+  }
+  const adopted: string[] = []
+  for (const entry of registry.read()) {
+    if (!inRoots.has(entry.runDir)) continue
+    if (entry.status !== "running") continue
+    const state = readState(entry.runDir)
+    if (state === null || state.run.status !== "running") continue
+    if (entry.heartbeatAt !== null) {
+      const at = Date.parse(entry.heartbeatAt)
+      if (!Number.isNaN(at) && now - at <= STALE_MS) continue
+    }
+    if (!supervision.adopt(entry.runDir, now)) continue
+    service.adoptSupervised?.(entry.runDir)
+    adopted.push(entry.runDir)
+  }
+  return adopted
 }
 
 /**
@@ -202,6 +251,9 @@ export default Plugin.define({
     // hook has reported. `state()` reads both, and the tick persists the flag.
     const background = new Set<string>()
     const backgroundObserved = new Set<string>()
+    // One lease token per plugin instance, so two instances in one host process
+    // cannot both claim a stranded run. `setup` adopts stranded runs below.
+    const supervision = createSupervision()
     const idleHook = await ctx.session.hook("experimental.idle", (event) => {
       const sessionID = String(event.sessionID)
       backgroundObserved.add(sessionID)
@@ -303,6 +355,7 @@ export default Plugin.define({
       },
       runRoot: (directory) => runRootOf(directory),
       registry: createRegistry(defaultRegistryDir()),
+      superviseOnly: (runDir) => supervision.isSuperviseOnly(runDir),
       macroRoots: (directory) => defaultMacroRoots(directory),
       agentExists: async (name) => {
         try {
@@ -328,10 +381,24 @@ export default Plugin.define({
     })
 
     // Build the ticker before the service, so `run` and `resume` can route
-    // through the same per-run gate the interval ticker uses.
+    // through the same per-run gate the interval ticker uses. The hooks keep a
+    // supervised run's lease fresh and clear the mode once no child is held.
     let service: ReturnType<typeof createService>
-    const gated = createTicker(() => tickableRuns(service), deps)
-    service = createService(deps, repo, gated.tickOne)
+    const gated = createTicker(() => tickableRuns(service), deps, {
+      beforeTick: (runDir) => supervision.refresh(runDir, deps.clock.now()),
+      afterTick: (runDir) => supervision.settle(runDir),
+    })
+    service = createService(deps, repo, gated.tickOne, { supervision })
+    // Re-adopt stranded runs now, before the first interval tick, so a recorded
+    // return sitting unread is processed on the next tick instead of waiting
+    // for a manual `macro resume`.
+    adoptStrandedRuns({
+      service,
+      deps,
+      roots: runRoots,
+      supervision,
+      now: deps.clock.now(),
+    })
     const rootsFor = (directory: string) => (deps.macroRoots ?? defaultMacroRoots)(directory)
     const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
 
@@ -404,6 +471,7 @@ export default Plugin.define({
 
     return async () => {
       clearInterval(timer)
+      supervision.releaseAll()
       await idleHook.dispose()
       await promptHook.dispose()
       await toolRegistration.dispose()

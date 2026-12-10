@@ -63,6 +63,15 @@ step implement tasks/alpha.md
 step implement tasks/beta.md
 `
 
+/**
+ * Blank every elapsed token so two renders taken on different clocks compare
+ * exactly on everything else. `elapsedText` rounds to whole seconds, so a run
+ * started sub-second before the render lands on either side of a boundary.
+ */
+function withoutElapsed(text: string): string {
+  return text.replace(/ elapsed \d+(?:h \d+m|m \d+s|s)/g, " elapsed <t>")
+}
+
 /** Copy a committed run fixture into `repo/.macro-loop/<runId>`. */
 function copyFixture(repo: string, axis: string, runId = "run-fixture"): string {
   const source = join(import.meta.dir, "fixtures", "runs", axis)
@@ -183,10 +192,17 @@ describe("macro CLI", () => {
   test("status prints exactly formatSnapshot's text", async () => {
     const repo = tempRepo()
     await makeRun(repo, TWO)
-    const result = cli(["status", "--repo", repo], repo)
+    // Both processes must read the one published entry, so the liveness label
+    // and recovery hint the service attaches match the CLI's render.
+    const result = cli(["status", "--repo", repo], repo, {
+      MACRO_LOOP_REGISTRY_DIR: TEST_REGISTRY_DIR,
+    })
     const expected = makeService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo).status({ repo })
     expect("error" in expected).toBe(false)
-    expect(result.stdout.trim()).toBe(formatSnapshot(expected as RunSnapshot))
+    // The spawned CLI and the in-test service read different clocks, so a
+    // sub-second start can leave their elapsed tokens on opposite sides of a
+    // second boundary. Every other token is compared exactly.
+    expect(withoutElapsed(result.stdout.trim())).toBe(withoutElapsed(formatSnapshot(expected as RunSnapshot)))
   })
 
   test("status exits non-zero for a stopped run", async () => {
@@ -372,7 +388,11 @@ step implement tasks/alpha.md
     const runId = runDir.split("/").pop() as string
     const service = makeService(makeDeps(new FakeClock(Date.now()), new FakeChild()), repo)
     const snapshot = service.status({ run: runId, repo }) as RunSnapshot
-    const result = cli(["status", runId, "--repo", repo, "--json"], repo)
+    // The spawned CLI must read the same registry store as the in-test service,
+    // so both attach the same liveness label and recovery hint.
+    const result = cli(["status", runId, "--repo", repo, "--json"], repo, {
+      MACRO_LOOP_REGISTRY_DIR: TEST_REGISTRY_DIR,
+    })
     expect(result.code).toBe(0)
     const parsed = JSON.parse(result.stdout) as RunSnapshot
     // The CLI subprocess and the in-test service read different clocks, so every

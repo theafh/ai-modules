@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-09
+updated: 2026-12-10
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -11,9 +11,10 @@ confidence: medium
 
 A macro run is a directory of state on disk, not a live object, so "who ticks
 this run" is a separate question from "does this run exist". The ticker answers
-it with process ownership: only the server process that started or resumed a run
-visits it, and a run discovered after a restart waits for an explicit
-`macro resume` instead of being adopted on boot.
+it with process ownership: a run is ticked only by the server process that
+started, resumed, or re-adopted it. `setup` re-adopts a stranded `running` run in
+supervise-only mode, so a recorded return is processed on the next tick while no
+step whose child the host may have resumed is ever failed or re-dispatched.
 
 ## The tickable set is process-local
 
@@ -21,17 +22,24 @@ visits it, and a run discovered after a restart waits for an explicit
 builds the 30-second ticker over `tickableRuns(service)`, and that function
 returns exactly `service.runDirs()`. The service's
 [`runDirs()`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) is the
-set of run directories this process added through `run` or `resume`, pruned to
-the ones whose state is still active. A stopped run is not active: `isActiveRun`
-returns true only for `running`, `paused`, and `awaiting_operator`, so the stop
-tick is the last one a stopped run receives. Its pending records stay pending,
-which is what keeps its cursor for a later `resume`. Disk discovery is
-deliberately not part of the ticker's list: `activeRunsIn(root)` serves
-`findReturnTarget` (a lane child resolving its own step), and `isActiveRun(state)`
-is the registry's disk discovery (`discoverRepoRuns`), never the ticker's list.
+set of run directories this process added through `run`, `resume`, or a
+supervise-only re-adoption, pruned to the ones whose state is still active. A
+stopped run is not active: `isActiveRun` returns true only for `running`,
+`paused`, and `awaiting_operator`, so the stop tick is the last one a stopped run
+receives. Its pending records stay pending, which is what keeps its cursor for a
+later `resume`. Disk discovery is deliberately not part of the ticker's list:
+`activeRunsIn(root)` serves `findReturnTarget` (a lane child resolving its own
+step), `isActiveRun(state)` is the registry's disk discovery
+(`discoverRepoRuns`), and `adoptStrandedRuns` reads the registry entries whose
+run directories sit under the instance's run roots.
 
-`setup` registers the interval but does not tick once on the way out, so a fresh
-server process has an empty owned set and dispatches nothing at boot.
+`setup` registers the interval and, before the first tick, re-adopts each
+stranded `running` run under its run roots in supervise-only mode. A fresh
+heartbeat means another instance owns the run, so it is skipped; a paused or
+awaiting-operator run keeps its explicit-resume path. Two plugin instances in one
+host process are kept apart by an exclusive per-run lease in the run directory,
+and a lease left by a dead holder or one whose timestamp has not advanced for the
+two-minute stale window is taken over.
 
 ## Why auto-adoption was removed
 
@@ -61,25 +69,42 @@ launches, and the boot stalled while those resumed turns made model requests.
 The run state alone cannot tell a live child from an orphan, because the child is
 a top-level session the plugin does not own across processes.
 
+Supervised boot adoption now returns under the guard rather than restoring the
+old tick: the re-adopted tick accepts a recorded return and advances a settled
+step, but never fails or re-dispatches a step whose child the host may have
+resumed, so the duplicate dispatch this section records cannot recur.
+
 ## Resume is the adoption verb
 
 [`service.resume`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts)
-now accepts a `running` run as well as a `paused` or `stopped` one. For a running
-run this process does not already track, it adds the run directory to the owned
-set and ticks it once; for a running run it already tracks it refuses with
-`run is running`. The paused and stopped paths keep their control-file
-transition and their cursor-preserving semantics. A stopped resume applies a
-pending spec edit before `resumeStopped` re-exits the repeat that stopped the
-run, so a widened cap re-opens the rounds instead of the resume exiting them;
-that early reload is safe because a stop already abandoned every dispatched
-child. Because the run is owned from then on, the interval ticker keeps it in
-`service.runDirs()` and continues it.
+accepts a `running` run as well as a `paused` or `stopped` one. `setup` already
+supervises a stranded run while `macro resume` clears that mode as the operator's
+explicit takeover: the run stays tracked, the supervise-only flag clears, and the
+tick runs normally, so the next tick may fail a lost child or dispatch fresh
+work. For a running run this process does not track, resume adds the run
+directory to the owned set and ticks it once. For a running run it already tracks
+that is not supervise-only, it refuses with `run is running`. That refusal is the
+one signal that separates "no live owner, resume it" from "owned but wedged,
+reload first": when a tracked run is not advancing, an unfinished host call has
+wedged the ticker, so reload the plugin and then resume. A reload is never the
+first step for a run with no live owner, because `resume` alone adopts it. The
+paused and stopped paths keep their control-file transition and their
+cursor-preserving semantics. A stopped resume applies a pending spec edit before
+`resumeStopped` re-exits the repeat that stopped the run, so a widened cap
+re-opens the rounds instead of the resume exiting them; that early reload is safe
+because a stop already abandoned every dispatched child. Because the run is owned
+from then on, the interval ticker keeps it in `service.runDirs()` and continues
+it.
 
 A run left behind by a dead server is still visible: `macro status` reads its
 state, and [`macro registry`](macro-loop-run-registry.md) reports it as
 `stalled` once its heartbeat passes the two-minute stale window, because no
 process is publishing new ticks for it. Visibility and control stay separate from
-execution.
+execution. A stalled entry whose status is `running` or `paused` prints the
+recovery recipe: resume first, and reload the plugin only when `resume` refuses
+with `run is running` because this process owns the run and a tick is wedged. A
+parked `awaiting_operator` run prints its label with no recipe, because neither
+command advances it.
 
 ## Consequences for the harness
 
@@ -89,9 +114,11 @@ and the plugin re-interrupts it and logs `post_stop_resume` when the host brings
 the session back. The host's decision to resume a busy session is still the
 unverified premise above and remains OpenCode's policy. The archive is the guard
 that prevents a resume outright, and the re-interrupt bounds a host that resumes
-anyway. The ownership rule removes the plugin's half of the collision (the
-duplicate dispatch) and makes the operator's intent explicit. The host's half is
-not a contract this page can cite:
+anyway. The ownership rule and its supervised boot adoption remove the plugin's
+half of the collision (the duplicate dispatch): the re-adopted tick records the
+resumed child's return and never creates a second child, while `macro resume`
+remains the operator's explicit takeover. The host's half is not a contract this
+page can cite:
 [OpenCode plugin loading](opencode-plugin-loading.md) records only that `setup`
 runs at every server start, and what the harness does with a busy session across
 that boundary is the unverified premise above.
@@ -104,8 +131,10 @@ that boundary is the unverified premise above.
 
 ## Derived from
 
-- `harness-plugins/opencode_v2/macro-loop/src/index.ts`: `tickableRuns`, `activeRuns`, and the `setup` ticker wiring.
-- `harness-plugins/opencode_v2/macro-loop/src/service.ts`: `runDirs` and the `resume` adoption path.
+- `harness-plugins/opencode_v2/macro-loop/src/index.ts`: `tickableRuns`, `activeRuns`, `adoptStrandedRuns`, and the `setup` ticker wiring.
+- `harness-plugins/opencode_v2/macro-loop/src/supervision.ts`: the per-run lease and the supervise-only settle rule.
+- `harness-plugins/opencode_v2/macro-loop/src/service.ts`: `runDirs`, `adoptSupervised`, and the `resume` adoption and takeover paths.
+- `harness-plugins/opencode_v2/macro-loop/src/registry.ts`: `recoveryHintOf` and `livenessOf`, the stalled entry's resume-first recipe.
 - `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: `schedule` and `dispatch`, the paths a boot tick would have reached; `applyControl`, `abandonDispatched`, `reconcile`, and `failMissingReturn`, the sites that record and archive an abandoned child.
 - `harness-plugins/opencode_v2/macro-loop/src/abandoned.ts`: the abandoned-set scan and the `prompt` hook's re-interrupt guard.
 - `harness-plugins/opencode_v2/macro-loop/README.md`: the shipped restart and ownership passage.
