@@ -67,7 +67,7 @@ The CLI keeps its terminal surface:
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
-macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run
+macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
