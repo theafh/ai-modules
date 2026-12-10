@@ -28,7 +28,7 @@ Call `deps.agentExists` inside `startRun`, before the run directory is created, 
 
 Keep the dependency optional so the CLI's `--server local` path, which runs without a host, keeps working.
 
-**Out of scope:** validating a child agent declared by a hot-swapped spec mid-run, which the tick-time check already covers; and the `--dry-run` preview, owned by [the dry-run task](macro-loop_dry-run-preview.md).
+**Out of scope:** validating a child agent declared by a hot-swapped spec mid-run, which the tick-time check already covers; and the `--dry-run` preview, owned by [the dry-run task](archive/macro-loop_dry-run-preview.md).
 
 ## Acceptance
 

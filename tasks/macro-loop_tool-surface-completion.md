@@ -29,7 +29,7 @@ Rewrite the README tool section's exclusion sentence ("Updating a macro stays th
 
 Add a drift guard to `test/tool.test.ts` that reads `AUTHORING` and `RUN_VERBS` from `src/command.ts`, maps each verb to its tool through one explicit mapping table, and asserts a tool exists for every member outside a named exception set. The table holds the dispatcher's one irregular mapping, `new → macro_create`, and derives every other checked verb as `macro_<verb>`; the two exception-set verbs in the next sentence never reach that derivation. The exception set holds `update`, whose delivery is a prompt, and `list`, whose capability the run-list tool carries: `macro_runs` before [the run-list consolidation task](macro-loop_run-list-consolidation.md) lands and `macro_registry` after it, so the guard passes in either order. Export `AUTHORING` and `RUN_VERBS` from `src/command.ts`, and write the guard as a function that takes the verb sets and the tool names as parameters, so the test can pass it a synthetic set; the production call passes the exported sets, so a verb added to the dispatcher reaches the guard.
 
-**Out of scope:** a tool for `update`, whose delivery is an agent prompt; a tool that edits a macro's source, since the agent's own edit tools do it once `macro_show` names the file; and the dry-run preview, owned by [the dry-run task](macro-loop_dry-run-preview.md).
+**Out of scope:** a tool for `update`, whose delivery is an agent prompt; a tool that edits a macro's source, since the agent's own edit tools do it once `macro_show` names the file; and the dry-run preview, owned by [the dry-run task](archive/macro-loop_dry-run-preview.md).
 
 ## Acceptance
 
