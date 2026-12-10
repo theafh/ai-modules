@@ -2,7 +2,7 @@
 description: "Build the ghost_writer skill: rules for writing and especially editing strong prose, with one ruleset per genre — scientific, essays, blog posts, social media, case studies."
 scope: "ai_editorial plugin"
 created: 2026-06-01T21:31:06Z
-updated: 2026-12-09T23:59:28Z
+updated: 2026-12-10T00:36:41Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
