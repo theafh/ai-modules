@@ -2,8 +2,8 @@
 description: "Re-adopt stranded active runs on setup in a supervision-only mode that processes recorded returns and answers but never re-dispatches a child the host may have resumed."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-10T08:57:03Z
-updated: 2026-12-10T08:57:03Z
-status: open
+updated: 2026-12-10T10:01:22Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
