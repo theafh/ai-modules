@@ -187,4 +187,15 @@ describe("run scope from storage location", () => {
     )
     expect(existsSync(join(other, ".macro-loop"))).toBe(false)
   })
+
+  test("the RPC run method refuses an unknown agent and writes no run directory", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock(NOW)
+    const deps = { ...makeDeps(clock, new FakeChild()), agentExists: async () => false }
+    const handlers = rpcHandlers(makeService(deps, repo))
+    await expect(
+      handlers.run({ spec: looseMacro(), agent: "build", repo }),
+    ).rejects.toThrow(/unknown agent 'build'/)
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
 })

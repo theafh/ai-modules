@@ -17,7 +17,7 @@ import {
   exceedsBudget,
 } from "../src/budget.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
-import { readState, type RunState } from "../src/state.js"
+import { readLog, readState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -250,6 +250,23 @@ step implement tasks/alpha.md
     expect(child.dispatches[0].text).toContain("compacted brief")
     expect(state.steps.s1.status).toBe("dispatched")
     expect(state.steps.s1.recoverFresh).toBe(false)
+  })
+
+  test("the tick-time agent check fails the step as a driver error", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    // The run was created without the check; a tick after the agent list
+    // changed still refuses the unknown agent through the tick-time guard.
+    const ticking = { ...deps, agentExists: async () => false }
+    await tick(runDir, ticking)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(child.dispatches).toHaveLength(0)
+    const failed = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.event === "dispatch_failed")
+    expect(failed?.class).toBe("driver_error")
   })
 
   test("a spawn rejection is a driver error, not a retried child failure", async () => {

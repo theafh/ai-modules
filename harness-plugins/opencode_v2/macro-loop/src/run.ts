@@ -172,6 +172,14 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
   // Parameter completeness is refused here, before `mkdirSync` creates a run
   // directory, so a missing required parameter leaves no trace on disk.
   const paramValues = resolveParamValues(spec.ast.params, input.params)
+  // An agent the host does not know is refused on the same terms: before the
+  // run directory and the seed commit exist, so a typo fails in the caller's
+  // turn instead of at the first tick. The dependency is optional because the
+  // local CLI runs without a host, and the tick-time check stays as the guard
+  // for a run resumed after the agent list changed.
+  if (input.deps.agentExists && !(await input.deps.agentExists(input.agent))) {
+    throw new Error(`unknown agent '${input.agent}' (pass --agent with a configured agent name)`)
+  }
   const expansion = expand(spec.ast, input.repo, paramValues)
 
   const now = input.deps.clock.now()

@@ -125,7 +125,11 @@ worktree of the repository counts as the same repository. A macro in the user
 store, the shipped `specs/`, or an explicit path outside a store runs anywhere.
 `run` refuses a foreign repository with one `macro run: …` line before any run
 directory exists, and `--dry-run` previews the parameterized work set, refusing a
-missing required parameter before any run directory exists. The `/macro run`
+missing required parameter before any run directory exists. When the runtime
+supplies the host's agent lookup, `run` also refuses an agent name the host does
+not know, with one line naming the agent, before any run directory or seed commit
+exists; the local `--server local` CLI runs without a host, so it cannot make
+that check and leaves it to the tick-time guard. The `/macro run`
 verb's `--dry-run` flag and `macro_run` with `dry_run: true` print the same
 preview text the CLI does, through one shared formatter.
 
