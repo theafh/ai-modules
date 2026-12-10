@@ -456,7 +456,6 @@ describe("macro command registration", () => {
       "macro_create",
       "macro_run",
       "macro_status",
-      "macro_runs",
       "macro_registry",
       "macro_logs",
       "macro_stats",

@@ -618,6 +618,23 @@ describe("README", () => {
       expect(readme.toLowerCase()).toContain(term)
     }
   })
+
+  test("the tool table lists no macro_runs row", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
+    const rows = readme.split("\n").filter((line) => line.startsWith("| `macro_"))
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.some((row) => row.startsWith("| `macro_runs`"))).toBe(false)
+  })
+})
+
+describe("wiki", () => {
+  test("the run-registry page no longer names macro_runs", () => {
+    const page = readFileSync(
+      join(import.meta.dir, "..", "..", "..", "..", "wiki", "concepts", "macro-loop-run-registry.md"),
+      "utf8",
+    )
+    expect(page).not.toContain("macro_runs")
+  })
 })
 
 // Keep the direct query helper covered even though the service is the normal path.
