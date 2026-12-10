@@ -694,6 +694,156 @@ describe("dry-run preview parity across the CLI, the command, and macro_run", ()
   })
 })
 
+describe("do loop dry-run preview", () => {
+  const ROOTS = (repo: string): MacroRoots => ({
+    user: join(repo, "user"),
+    repo: join(repo, ".opencode", "macros"),
+    shipped: SPECS,
+  })
+  const task = (status: string, description: string) =>
+    `---\nstatus: ${status}\ndescription: ${description}\n---\n\n# ${description}\n`
+  const DO_TASKS = `macro do-tasks
+do tasks(status=open) as task
+  step implement $task
+until no_work_left
+`
+  const DO_SCOPED = `macro do-scoped
+param scope_arg
+do tasks(scope=$scope_arg) as task
+  step implement $task
+until no_work_left
+`
+  const DO_FILES = `macro do-files
+do files(glob=src/*.ts) as file
+  step implement $file
+until no_work_left
+`
+  const REPEAT_DO = `macro repeat-do
+repeat max_rounds=2 on_unmet stop
+  do tasks(status=open) as task max_rounds=10
+    step implement $task
+  until no_work_left
+until audit_stamped
+`
+
+  test("a do tasks selector previews one item line per matching task in path order", () => {
+    const repo = tempRepo({
+      "b_task.md": task("open", "b"),
+      "a_task.md": task("open", "a"),
+      "c_task.md": task("done", "c"),
+    })
+    const spec = writeSpec(repo, DO_TASKS)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe("macro do-tasks agent build\nsteps 1\nitem a_task\nitem b_task\n")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a do selector that matches nothing prints the steps line and no item line", () => {
+    const repo = tempRepo({ "c_task.md": task("done", "c") })
+    const spec = writeSpec(repo, DO_TASKS)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe("macro do-tasks agent build\nsteps 1\n")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a do selector that takes its scope from a parameter resolves in the preview", () => {
+    const repo = tempRepo({
+      "a_task.md": "---\nstatus: open\nscope: pkg/one\ndescription: a\n---\n\n# A\n",
+      "b_task.md": "---\nstatus: open\nscope: pkg/one\ndescription: b\n---\n\n# B\n",
+      "c_task.md": "---\nstatus: open\nscope: pkg/two\ndescription: c\n---\n\n# C\n",
+    })
+    const spec = writeSpec(repo, DO_SCOPED)
+    const result = cli(
+      ["run", spec, "--agent", "build", "--repo", repo, "--param", "scope_arg=pkg/one", "--dry-run"],
+      repo,
+    )
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe("macro do-scoped agent build\nsteps 1\nitem a_task\nitem b_task\n")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a do files selector previews one item path per matching file in path order", () => {
+    const repo = tempRepo()
+    mkdirSync(join(repo, "src"), { recursive: true })
+    writeFileSync(join(repo, "src", "b.ts"), "export {}\n")
+    writeFileSync(join(repo, "src", "a.ts"), "export {}\n")
+    writeFileSync(join(repo, "src", "c.md"), "# c\n")
+    const spec = writeSpec(repo, DO_FILES)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe(
+      "macro do-files agent build\nsteps 1\nitem src/a.ts\nitem src/b.ts\n",
+    )
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("the stacked-task-loop foreach preview is byte-for-byte unchanged", () => {
+    const repo = tempRepo({
+      "a_task.md": task("open", "a"),
+      "b_task.md": task("ready", "b"),
+    })
+    const result = cli(
+      [
+        "run",
+        join(SPECS, "stacked-task-loop.macro"),
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--dry-run",
+      ],
+      repo,
+    )
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe(
+      "macro stacked-task-loop agent build\nsteps 44\nitem a_task\nitem b_task\n",
+    )
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a do inside a repeat contributes no item line to the outermost preview", () => {
+    const repo = tempRepo({ "a_task.md": task("open", "a") })
+    const spec = writeSpec(repo, REPEAT_DO)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe("macro repeat-do agent build\nsteps 2\n")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("the run command and macro_run return the CLI's do preview text", async () => {
+    const repo = tempRepo({
+      "a_task.md": task("open", "a"),
+      "b_task.md": task("open", "b"),
+    })
+    const store = join(repo, ".opencode", "macros")
+    mkdirSync(store, { recursive: true })
+    const spec = join(store, "do-tasks.macro")
+    writeFileSync(spec, DO_TASKS)
+    const cliText = cli(
+      ["run", spec, "--agent", "build", "--repo", repo, "--dry-run"],
+      repo,
+    ).stdout.trim()
+    expect(cliText).toBe("macro do-tasks agent build\nsteps 1\nitem a_task\nitem b_task")
+    const ctx = fixtureContext(repo, ROOTS(repo))
+
+    const command = await executeCommand({
+      ...ctx,
+      text: "run do-tasks --agent build --dry-run",
+      sessionID: "tester",
+    })
+    expect(command.text).toBe(cliText)
+
+    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_run")
+    expect(tool).toBeDefined()
+    expect(
+      await tool?.execute({ macro: "do-tasks", agent: "build", dry_run: true }),
+    ).toBe(cliText)
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+})
+
 describe("canonical spec dry runs", () => {
   test("run --dry-run validates every shipped spec and creates no run directory", () => {
     const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })

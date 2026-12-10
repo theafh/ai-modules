@@ -14,6 +14,7 @@ import { expand, type Expansion } from "./expander.js"
 import { entryOf, publishSafely } from "./registry.js"
 import { isGitRepo, seedRepo } from "./lanes.js"
 import { parse } from "./language/parser.js"
+import { resolveSelector, type WorkItem } from "./language/selector.js"
 import type { ParamValues, ParsedSpec } from "./language/ast.js"
 import {
   appendLog,
@@ -76,18 +77,52 @@ export function resolveParamValues(
   return values
 }
 
+/** The result of resolving a spec against a repo for a preview. */
+export interface DryRunResult {
+  readonly spec: ParsedSpec
+  readonly expansion: Expansion
+  readonly paramValues: ParamValues
+  /** The work items the preview prints, in the order it prints them. */
+  readonly items: WorkItem[]
+}
+
+/**
+ * The work items a preview prints. The expanded `foreach` work set comes first;
+ * each top-level `do` placeholder then contributes the set its selector resolves
+ * to at preview time, because a `do` is never pre-expanded. A `picked()` loop is
+ * left out: its item comes from a `pick` step's run state, and no pick has run.
+ */
+function previewItems(expansion: Expansion, repo: string): WorkItem[] {
+  const items = [...expansion.workSet]
+  const seen = new Set(items.map((item) => item.id))
+  for (const instance of expansion.instances) {
+    const frame = instance.do
+    // Only the outermost `do` is previewed: a `do` inside a `repeat` or
+    // `foreach` carries that frame and its selector may reference the item.
+    if (!frame || instance.frames.length > 0) continue
+    if (frame.selector.kind === "picked") continue
+    for (const item of resolveSelector(frame.selector, repo)) {
+      if (seen.has(item.id)) continue
+      seen.add(item.id)
+      items.push(item)
+    }
+  }
+  return items
+}
+
 /** Resolve a spec against a repo without creating any run directory. */
 export function dryRun(
   specPath: string,
   repo: string,
   params: ParamValues = {},
-): { spec: ParsedSpec; expansion: Expansion; paramValues: ParamValues } {
+): DryRunResult {
   const source = readFileSync(specPath, "utf8")
   const spec = parse(source)
   // The preview refuses the same incomplete parameter set a real run does, so
   // it never prints a silent zero-instance work set.
   const paramValues = resolveParamValues(spec.ast.params, params)
-  return { spec, expansion: expand(spec.ast, repo, paramValues), paramValues }
+  const expansion = expand(spec.ast, repo, paramValues)
+  return { spec, expansion, paramValues, items: previewItems(expansion, repo) }
 }
 
 /**
@@ -96,9 +131,14 @@ export function dryRun(
  * the `/macro run` verb, and `macro_run` all call this, so a preview cannot drift
  * between a terminal and a session.
  */
-export function formatDryRun(name: string, agent: string, expansion: Expansion): string {
+export function formatDryRun(
+  name: string,
+  agent: string,
+  expansion: Expansion,
+  items: readonly WorkItem[],
+): string {
   const lines = [`macro ${name} agent ${agent}`, `steps ${expansion.instances.length}`]
-  for (const item of expansion.workSet) lines.push(`item ${item.id}`)
+  for (const item of items) lines.push(`item ${item.id}`)
   return lines.join("\n")
 }
 

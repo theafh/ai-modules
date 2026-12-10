@@ -211,8 +211,8 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         // command and the CLI call, so every surface returns one text.
         if (input.dry_run === true) {
           try {
-            const { spec: parsedSpec, expansion } = dryRun(found.macro.path, repo, params)
-            return Promise.resolve(formatDryRun(parsedSpec.ast.name, agent, expansion))
+            const { spec: parsedSpec, expansion, items } = dryRun(found.macro.path, repo, params)
+            return Promise.resolve(formatDryRun(parsedSpec.ast.name, agent, expansion, items))
           } catch (error) {
             return Promise.resolve(`macro run: ${error instanceof Error ? error.message : String(error)}`)
           }
