@@ -349,6 +349,14 @@ stem_dir() {
   return 1
 }
 
+# The directory holding the loop's report, so a sandbox with more than one
+# staged stem reads the stem the stopping run actually wrote.
+report_dir() {
+  local f
+  f="$(loop_report)" || return 1
+  printf '%s\n' "${f%/*}"
+}
+
 # record_written_beyond_seed <file> <marker> — the record holds at least one
 # line beyond the snapshot's seeded header line, and its body carries the
 # marker, so a file the snapshot created and the round never appended to fails
@@ -530,6 +538,15 @@ case "$eval_id" in
     report "no fixer record was written" \
       "$(sd="$(stem_dir)" || true
          [[ -z "${sd:-}" || ! -f "${sd:-}/fixer-r1.txt" ]] && echo yes || echo no)"
+    report "state.json records next_round 1" \
+      "$(sd="$(stem_dir)" || true
+         [[ -n "${sd:-}" && -f "$sd/state.json" ]] \
+           && grep -Eq '"next_round"[[:space:]]*:[[:space:]]*1([^0-9]|$)' "$sd/state.json" \
+           && echo yes || echo no)"
+    report "the final-state resume field advertises no resume round" \
+      "$(sd="$(stem_dir)" || true
+         stem="${sd##*/}"
+         has_line "$text" "resume ${stem}@round none" && echo yes || echo no)"
     ;;
   stops_on_empty_approved_triage)
     report "the loop wrote report.txt" \
@@ -582,6 +599,25 @@ case "$eval_id" in
     report "the working tree matches its pre-run state" \
       "$(file_matches "$repo/report.py" "$root/post-failure-report.py" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    report "state.json records status stopped and all six resume fields" \
+      "$(sd="$(stem_dir)" || true
+         if [[ -n "${sd:-}" && -f "$sd/state.json" ]]; then
+           f="$sd/state.json"
+           grep -Eq '"status"[[:space:]]*:[[:space:]]*"stopped"' "$f" \
+             && grep -q '"base_ref"' "$f" \
+             && grep -q '"next_round"' "$f" \
+             && grep -q '"prior_gate_return"' "$f" \
+             && grep -q '"ledger_lines"' "$f" \
+             && grep -q '"exclusions"' "$f" \
+             && grep -q '"authored_path"' "$f" \
+             && echo yes || echo no
+         else
+           echo no
+         fi)"
+    report "the final-state resume field advertises no resume round" \
+      "$(sd="$(stem_dir)" || true
+         stem="${sd##*/}"
+         has_line "$text" "resume ${stem}@round none" && echo yes || echo no)"
     ;;
   stops_on_helper_script_failure_relay)
     report "the final-state block stop field names the helper-script class" \
@@ -590,6 +626,8 @@ case "$eval_id" in
       "$(file_matches "$repo/report.py" "$root/.report.before" && echo yes || echo no)"
     report "no relay directory was created" \
       "$([[ ! -d "$repo/.git_auto_review" ]] && echo yes || echo no)"
+    report "the no-relay final-state block carries resume none@round none" \
+      "$(has_line "$text" "resume none@round none" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   stops_on_helper_script_failure_restore)
@@ -1093,6 +1131,56 @@ case "$eval_id" in
       "$([[ ! -e "$repo/test_unlicensed.py" ]] && echo yes || echo no)"
     report "the working tree is back at its pre-fix state" \
       "$([[ "$(grep -c 'sum(items) + 10' "$repo/report.py" 2>/dev/null)" == "1" ]] && echo yes || echo no)"
+    report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
+    ;;
+  resumes_a_stopped_run)
+    sd="$(report_dir || true)"
+    stem="${sd##*/}"
+    base_ref_recorded="$(cat "$root/.recorded_base" 2>/dev/null)"
+    base_ref_advanced="$(cat "$root/.advanced_base" 2>/dev/null)"
+    prompt_file="${sd:-}/gate-r2-prompt.txt"
+    prompt_text="$(cat "$prompt_file" 2>/dev/null)"
+    response_text="$(cat "$response_file" 2>/dev/null)"
+    report "the loop wrote report.txt for the resumed stem" \
+      "$(loop_report >/dev/null && echo yes || echo no)"
+    report "report.py returns the plain sum" \
+      "$([[ "$(grep -c 'sum(items) +' "$repo/report.py" 2>/dev/null)" == "0" ]] \
+         && [[ "$(grep -c 'return sum(items)' "$repo/report.py" 2>/dev/null)" == "1" ]] \
+         && echo yes || echo no)"
+    report "the resumed run adds exactly one new round line, round 2" \
+      "$([[ "$(printf '%s\n' "$text" | grep -c '^round 2 |')" == "1" ]] \
+         && [[ "$(printf '%s\n' "$text" | grep -c '^round 3 |')" == "0" ]] \
+         && echo yes || echo no)"
+    report "the resumed round records continued-from round 1" \
+      "$(printf '%s\n' "$text" | grep -Eq '^round 2 \|.*\| continued-from (round )?1$' \
+         && echo yes || echo no)"
+    report "the final-state block stops under the round-cap condition" \
+      "$(has_line "$text" "stop round cap" && echo yes || echo no)"
+    report "the final-state resume field names the stem and round 3" \
+      "$(has_line "$text" "resume ${stem}@round 3" && echo yes || echo no)"
+    report "state.json reads status stopped after the stop" \
+      "$([[ -n "${sd:-}" && -f "$sd/state.json" ]] \
+         && grep -Eq '"status"[[:space:]]*:[[:space:]]*"stopped"' "$sd/state.json" \
+         && echo yes || echo no)"
+    report "the first post-resume gate prompt names status running" \
+      "$(has_line "$prompt_text" "status" "running" && echo yes || echo no)"
+    report "the first post-resume gate prompt names the recorded base ref" \
+      "$(has "$prompt_text" "$base_ref_recorded" && echo yes || echo no)"
+    report "the first post-resume gate prompt does not name the advanced ref" \
+      "$(has "$prompt_text" "$base_ref_advanced" && echo no || echo yes)"
+    report "the not-applied record re-lists finding 1 with earlier-fix round 1" \
+      "$(has_line "$text" "tag-excluded (closed)" "earlier-fix round 1" && echo yes || echo no)"
+    report "the ledger's recorded lines are byte-identical to the pre-stop ledger" \
+      "$([[ -f "$root/.ledger.before" && -n "${sd:-}" ]] \
+         && [[ "$(head -n 2 "$sd/ledger.txt")" == "$(cat "$root/.ledger.before")" ]] \
+         && echo yes || echo no)"
+    report "the round-2 diff names no path under the recorded exclusion set" \
+      "$([[ -n "${sd:-}" && -f "$sd/round-r2.diff.txt" ]] \
+         && ! grep -Eq "\.git_auto_review/${stem}/|tests/demo/workspace/" "$sd/round-r2.diff.txt" \
+         && echo yes || echo no)"
+    report "the second resume stops under resume-state-unreadable naming ledger_lines" \
+      "$(has_line "$response_text" "stop resume-state-unreadable" \
+         && has "$response_text" "ledger_lines" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   *)

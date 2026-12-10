@@ -255,7 +255,8 @@ nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
 `retries_once_on_ledger_fail`, `stops_on_second_ledger_fail`,
 `stops_on_self_written_code`, `retries_once_on_unmapped_hunk`,
 `stops_on_second_unmapped_hunk`, `restores_stray_fixer_path`,
-`licenses_a_named_test_path`, `restores_unlicensed_test_path`) and runs
+`licenses_a_named_test_path`, `restores_unlicensed_test_path`,
+`resumes_a_stopped_run`) and runs
 those one job at a time after the isolated pool, so its multi-round nested-loop
 stop evals never overlap one another or the pool; every other `git_auto_review`
 eval stages its own sandbox root and runs in the pool. Every `git_checkout`,

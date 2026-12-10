@@ -6,14 +6,22 @@
 # left there except the deliberately pre-seeded marked gate-return pairs, and
 # writes the empty ledger the run's first fixer appends to.
 #
-# The stem is `--stem` when it is given, otherwise the optional task file's
-# basename without its extension, or `default` when neither is given. `--task`
-# and `--stem` are mutually exclusive. A task path that does not resolve to a
-# readable regular file is rejected as an environment error before any relay
-# state is created. Every `--exclude <pathspec>` occurrence is validated the
-# same way: the pathspec must be a plain path, a directory, or a glob, because
-# the run wraps it as its own `:(exclude)<pathspec>` git pathspec, so a value
-# beginning with `:` is rejected before any relay state exists.
+# The stem is `--stem` when it is given. Otherwise it is the verbatim value of
+# a `.git_auto_review/STEM` marker when one exists, a harness-only seam that
+# keeps staged fixtures on their fixed stems and the only stem allowed to
+# repeat across runs; absent the marker it is the optional task file's basename
+# without its extension, or `default` when no task file is given, followed by
+# `-<8 hex>`, eight lowercase hex digits read from `/dev/urandom`, so two runs
+# started in the same second still derive distinct stems. `--task` and `--stem`
+# are mutually exclusive. A task path that does not resolve to a readable
+# regular file is rejected as an environment error before any relay state is
+# created. A stem whose `state.json` records `status running` is refused before
+# any relay write, so a live run's stem is never cleared; deleting that
+# `state.json` lets the next initialise proceed. Every `--exclude <pathspec>`
+# occurrence is validated the same way: the pathspec must be a plain path, a
+# directory, or a glob, because the run wraps it as its own
+# `:(exclude)<pathspec>` git pathspec, so a value beginning with `:` is
+# rejected before any relay state exists.
 #
 # Usage:
 #   run_relay.sh [--stem <name>] [--task <path>] [--root <dir>] [--cwd <dir>] [--exclude <pathspec>]...
@@ -47,12 +55,18 @@ Behavior:
   - Resolves the repository root with `git rev-parse --show-toplevel`, or uses
     --root when it is given (-C style override for harnesses). --cwd is an
     alias of --root.
-  - Uses the run stem from --stem when it is given, otherwise derives it from
-    --task's basename without its extension, or uses `default` when neither is
-    given. --stem and --task are mutually exclusive.
+  - Uses the run stem from --stem when it is given, otherwise the verbatim
+    value of a `.git_auto_review/STEM` marker when one exists (a harness-only
+    seam that keeps staged fixtures on their fixed stems), and otherwise the
+    --task basename without its extension, or `default` when no task file is
+    given, followed by -<8 hex> read from /dev/urandom. --stem and --task are
+    mutually exclusive.
   - Rejects --task as an environment error before creating any relay state
     when the path does not resolve to a readable regular file, resolving a
     relative value against the repository root.
+  - Refuses a stem whose `state.json` records `status running` before any
+    relay write, so a live run's stem is never cleared. Deleting that
+    `state.json` lets the next initialise proceed.
   - Validates every --exclude <pathspec> before creating any relay state, one
     pathspec per occurrence. The pathspec is a plain path, a directory, or a
     glob; a value beginning with `:` carries git pathspec magic and is
@@ -109,6 +123,32 @@ clear_stem() {
         fi
         rm -rf -- "$name"
     done
+}
+
+# Eight lowercase hex digits from four bytes of /dev/urandom, so two runs
+# started in the same second derive distinct stems without a clock input.
+unique_suffix() {
+    od -An -N4 -tx1 /dev/urandom | tr -d ' \n'
+}
+
+# state_is_running <state.json> — the record's `status` field reads `running`.
+# python3 parses the JSON; a host without it falls back to a literal match, so
+# the refusal still fires on the shape the skill writes.
+state_is_running() {
+    local state_file=$1
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$state_file" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        record = json.load(handle)
+except Exception:
+    sys.exit(1)
+sys.exit(0 if record.get("status") == "running" else 1)
+PY
+        return $?
+    fi
+    grep -Eq '"status"[[:space:]]*:[[:space:]]*"running"' "$state_file"
 }
 
 main() {
@@ -173,18 +213,32 @@ main() {
     # so it is refused here, before clear_stem runs, as an environment error.
     local stem
     if [[ -n "$STEM" ]]; then
-        case "$STEM" in
-            -*|.|..|*/*)
-                die_env "stem must be a single path segment, not a path, a relative element, or an option: $STEM"
-                ;;
-        esac
         stem="$STEM"
+    elif [[ -f "$repo_root/.git_auto_review/STEM" ]]; then
+        # The harness seam: a fixture that stages a fixed stem writes this
+        # marker so the run it stages into keeps that stem verbatim.
+        stem="$(head -n 1 "$repo_root/.git_auto_review/STEM" 2>/dev/null)"
     elif [[ -n "$TASK" ]]; then
         stem="${TASK##*/}"
         stem="${stem%.*}"
         [[ -n "$stem" ]] || stem="default"
+        stem="${stem}-$(unique_suffix)"
     else
-        stem="default"
+        stem="default-$(unique_suffix)"
+    fi
+
+    case "$stem" in
+        -*|.|..|*/*|"")
+            die_env "stem must be a single path segment, not a path, a relative element, or an option: $stem"
+            ;;
+    esac
+
+    # A live run owns its stem. Refuse to clear it before any relay write, so
+    # the refusal leaves no `.git_auto_review/` directory and no `.gitignore`
+    # behind and the live run's record stays untouched.
+    local state_file="$repo_root/.git_auto_review/$stem/state.json"
+    if [[ -f "$state_file" ]] && state_is_running "$state_file"; then
+        die_env "stem is owned by a live run (state.json records status running): $stem; delete $state_file to start a fresh run on it"
     fi
 
     mkdir -p "$repo_root/.git_auto_review" \
