@@ -403,6 +403,10 @@ scenario_probe_accept_contract() {
     ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
     brief="$dir/.agent_spinner/briefs/probe:cheap.txt"
     token=$(token_of "$dir" probe:cheap)
+    # Read the expected token from the brief's own declared-token line, not from
+    # its last line: token_of's probe branch is that same last line, so a check
+    # built on it could never go red.
+    declared_token=$(sed -n 's/.*carries this token verbatim: //p' "$brief" | head -1)
 
     # Parse the invocation out of the rendered brief rather than naming it.
     line=$(grep -F 'accept --probe' "$brief" 2>/dev/null | head -1)
@@ -410,7 +414,7 @@ scenario_probe_accept_contract() {
     check "the probe brief names the accept invocation for its own row" \
         test "$invocation" = "accept --probe probe:cheap --stdin"
     check "the probe brief still ends in the bare token" \
-        test "$(tail -1 "$brief")" = "$token"
+        test "$(tail -1 "$brief")" = "$declared_token"
 
     for file in SKILL.md references/run-protocol.md; do
         check "$file names the probe accept mode with the label ahead of --stdin" \
