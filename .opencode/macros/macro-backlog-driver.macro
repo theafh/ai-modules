@@ -65,14 +65,16 @@
 # create-thrown failure charges neither. A thrown non-recoverable failure,
 # such as the `driver_error` below, reaches `applyFailure` through its owed
 # action and is counted like a returned one.
-# The classes that stop the run outright are a `fail_fast` driver error such
-# as a missing tool (`No tool named "…"`) and an `escalate` decision such
-# as a protected CHARTER.md. A returned recoverable failure stops the run
-# only through the `consecutive_errors=3` gate, while a thrown one stops it
-# only when the iterations, tokens, or wallclock budget runs out.
+# The classes that halt the run are a `fail_fast` driver error such as a
+# missing tool (`No tool named "…"`), which stops it at `stopped`, and an
+# `escalate` decision such as a protected CHARTER.md, which parks it at
+# `awaiting_operator` with an inbox question. A returned recoverable failure
+# stops the run only through the `consecutive_errors=3` gate, while a thrown
+# one stops it only when the iterations, tokens, or wallclock budget runs out.
 # A missing child-agent key is a non-retryable `driver_error` that does not stop
 # the run: it skips the step, so every item is skipped and the run ends with the
-# backlog undriven. Resume a stopped run with `macro resume <run>`.
+# backlog undriven. Resume a `stopped` or `paused` run with `macro resume <run>`,
+# and answer a parked one with `macro answer <run> <step> "TEXT"`.
 #
 # BOUNDS. `bound=` is a wall-clock kill limit, not an estimate. The operator
 # asked for 5h of headroom on the readiness, audit, and review steps; implement
