@@ -2,8 +2,8 @@
 description: "Make the dry-run preview resolve a do loop's selector and print its work items, so a do-based macro previews the tasks it would drive instead of an empty set."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-10T14:16:02Z
-updated: 2026-12-10T19:19:46Z
-status: implemented
+updated: 2026-12-10T19:34:34Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -20,7 +20,7 @@ The dry-run preview prints the work items a `do`-based macro would drive, so `ma
 - `src/run.ts`'s `dryRun` parses the spec, resolves the parameter set, and calls `expand`; `formatDryRun` then prints `macro <name> agent <agent>`, `steps N`, and one `item <id>` line per entry of `expansion.workSet`.
 - `src/expander.ts`'s `collectDrafts` resolves a `foreach` selector while expanding (the `resolveSelector` call in its `foreach` branch) and records the items in `workSet`. Its `do` branch pushes the loop placeholder and returns without resolving, because a `do` re-resolves its selector once per iteration at run time, in `src/do-loop.ts`.
 - The consequence: for a `do`-based macro the preview prints `steps 1` and no item line whatever the selector matches. Observed on `.opencode/macros/macro-backlog-driver.macro`, whose `tasks(scope=harness-plugins/opencode_v2/macro-loop)` selector matched six live tasks while the preview listed none.
-- The shipped preview was proven only over a `foreach` fixture: [the dry-run preview task](archive/macro-loop_dry-run-preview.md) builds its acceptance on `single-task-implement-audit.macro`, whose work set comes from a `foreach`.
+- The shipped preview was proven only over a `foreach` fixture: [the dry-run preview task](macro-loop_dry-run-preview.md) builds its acceptance on `single-task-implement-audit.macro`, whose work set comes from a `foreach`.
 
 ## Approach
 
