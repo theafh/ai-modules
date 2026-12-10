@@ -44,7 +44,7 @@ committed with it.
 /macro specs                                  list repo, user, and shipped macros with their origin
 /macro update <ref> <instruction>             ask the agent to edit that macro in this session
 
-/macro run <ref> --agent NAME [--repo DIR] [--param key=value ...]
+/macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
 /macro resume <run> [--repo DIR]   resume a paused or stopped run, or adopt one left running by a restart
@@ -102,7 +102,7 @@ text.
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
-| `macro_run` | `{ macro, agent, params?, repo? }` | Start a run and return its id; `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. |
+| `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
 | `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`; `repo` widens the lookup to another checkout or worktree. |
 | `macro_runs` | `{ repo? }` | List the repository's runs with status, position as `step N/M`, and next step; `repo` lists another checkout's runs. |
 | `macro_registry` | `{ repo?, search?, status?, run? }` | List every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
@@ -125,7 +125,9 @@ worktree of the repository counts as the same repository. A macro in the user
 store, the shipped `specs/`, or an explicit path outside a store runs anywhere.
 `run` refuses a foreign repository with one `macro run: …` line before any run
 directory exists, and `--dry-run` previews the parameterized work set, refusing a
-missing required parameter before any run directory exists.
+missing required parameter before any run directory exists. The `/macro run`
+verb's `--dry-run` flag and `macro_run` with `dry_run: true` print the same
+preview text the CLI does, through one shared formatter.
 
 #### Return contract
 

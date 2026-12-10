@@ -91,6 +91,18 @@ export function dryRun(
 }
 
 /**
+ * Render a previewed work set as the one text every dry-run surface prints: the
+ * macro name and agent, the step count, then one line per work item id. The CLI,
+ * the `/macro run` verb, and `macro_run` all call this, so a preview cannot drift
+ * between a terminal and a session.
+ */
+export function formatDryRun(name: string, agent: string, expansion: Expansion): string {
+  const lines = [`macro ${name} agent ${agent}`, `steps ${expansion.instances.length}`]
+  for (const item of expansion.workSet) lines.push(`item ${item.id}`)
+  return lines.join("\n")
+}
+
+/**
  * The repository a spec path is scoped to by its store location, or `null` when
  * the path is unrestricted. A path under `<X>/.opencode/macros/` is scoped to
  * `X`; every other path (the user store, the shipped `specs/`, or an explicit

@@ -172,6 +172,38 @@ describe("macro command run verbs", () => {
     })
   })
 
+  test("run --dry-run prints the previewed plan and creates no run directory", async () => {
+    const f = fixture()
+    const { response, calls } = await run(
+      "run single-task-implement-audit --dry-run --agent build --param task_file=alpha",
+      {},
+      f,
+    )
+    expect(response.kind).toBe("synthetic")
+    const lines = response.text.split("\n")
+    expect(lines[0]).toBe("macro single-task-implement-audit agent build")
+    // A non-zero step count proves the preview expanded the work set, not just
+    // echoed the name; the fixture's one task yields one work item.
+    expect(lines[1]).toMatch(/^steps [1-9]\d*$/)
+    expect(lines.slice(2)).toEqual(["item tasks/alpha.md"])
+    expect(calls.run).toHaveLength(0)
+    expect(existsSync(join(f.repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("run --dry-run refuses a missing required parameter with the run prefix", async () => {
+    const f = fixture()
+    const { response, calls } = await run(
+      "run single-task-implement-audit --agent build --dry-run",
+      {},
+      f,
+    )
+    expect(response.text).toBe(
+      "macro run: missing required parameter 'task_file' (pass --param task_file=…)",
+    )
+    expect(calls.run).toHaveLength(0)
+    expect(existsSync(join(f.repo, ".macro-loop"))).toBe(false)
+  })
+
   test("a bare --param answers one line and calls no service", async () => {
     const f = fixture()
     writeMacro(f.roots.repo, "alpha")

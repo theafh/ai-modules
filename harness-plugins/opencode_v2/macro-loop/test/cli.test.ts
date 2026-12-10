@@ -577,6 +577,96 @@ describe("macro empty answers name the repository searched", () => {
   })
 })
 
+describe("dry-run preview parity across the CLI, the command, and macro_run", () => {
+  const ROOTS = (repo: string): MacroRoots => ({
+    user: join(repo, "user"),
+    repo: join(repo, ".opencode", "macros"),
+    shipped: SPECS,
+  })
+  const FIXTURE = { "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" }
+  const SPEC = join(SPECS, "single-task-implement-audit.macro")
+
+  test("run --dry-run output is the recorded three-line plan, unchanged", () => {
+    const repo = tempRepo(FIXTURE)
+    const result = cli(
+      [
+        "run",
+        SPEC,
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--param",
+        "task_file=a_task",
+        "--dry-run",
+      ],
+      repo,
+    )
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe(
+      "macro single-task-implement-audit agent build\nsteps 11\nitem tasks/a_task.md\n",
+    )
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("the run command and macro_run return the CLI's dry-run text", async () => {
+    const repo = tempRepo(FIXTURE)
+    const cliText = cli(
+      [
+        "run",
+        SPEC,
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--param",
+        "task_file=a_task",
+        "--dry-run",
+      ],
+      repo,
+    ).stdout.trim()
+    const ctx = fixtureContext(repo, ROOTS(repo))
+
+    const command = await executeCommand({
+      ...ctx,
+      text: "run single-task-implement-audit --agent build --param task_file=a_task --dry-run",
+      sessionID: "tester",
+    })
+    expect(command.text).toBe(cliText)
+
+    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_run")
+    expect(tool).toBeDefined()
+    expect(
+      await tool?.execute({
+        macro: "single-task-implement-audit",
+        agent: "build",
+        params: { task_file: "a_task" },
+        dry_run: true,
+      }),
+    ).toBe(cliText)
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a missing required parameter refuses with the run prefix on both in-session surfaces", async () => {
+    const repo = tempRepo(FIXTURE)
+    const ctx = fixtureContext(repo, ROOTS(repo))
+    const expected = "macro run: missing required parameter 'task_file' (pass --param task_file=…)"
+
+    const command = await executeCommand({
+      ...ctx,
+      text: "run single-task-implement-audit --agent build --dry-run",
+      sessionID: "tester",
+    })
+    expect(command.text).toBe(expected)
+
+    const tool = macroTools(ctx).find((candidate) => candidate.name === "macro_run")
+    expect(
+      await tool?.execute({ macro: "single-task-implement-audit", agent: "build", dry_run: true }),
+    ).toBe(expected)
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+})
+
 describe("canonical spec dry runs", () => {
   test("run --dry-run validates every shipped spec and creates no run directory", () => {
     const repo = tempRepo({ "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })

@@ -17,6 +17,7 @@ import {
 import type { MacroService } from "./service.js"
 import { parseParamFlags } from "./params.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
+import { dryRun, formatDryRun } from "./run.js"
 import { formatRunList, formatSnapshot } from "./snapshot.js"
 
 export interface CommandContext {
@@ -43,10 +44,10 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
+Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | list | resume <run> (paused or stopped) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
-const VALUELESS_FLAGS = new Set(["local", "help"])
+const VALUELESS_FLAGS = new Set(["local", "help", "dry-run"])
 const REPEATABLE_FLAGS = new Set(["param"])
 
 interface Parsed {
@@ -146,6 +147,17 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
         params = parseParamFlags(parsed.multi.get("param"))
       } catch (error) {
         return answer(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+      }
+      // The preview resolves the same parameter set a real run does and expands
+      // the work set without creating a run directory, through the one formatter
+      // the CLI uses, so a session and a terminal print identical text.
+      if (parsed.flags.has("dry-run")) {
+        try {
+          const { spec: parsedSpec, expansion } = dryRun(found.macro.path, repo, params)
+          return answer(formatDryRun(parsedSpec.ast.name, agent, expansion))
+        } catch (error) {
+          return answer(`macro run: ${error instanceof Error ? error.message : String(error)}`)
+        }
       }
       try {
         const { runId } = await ctx.service.run({
