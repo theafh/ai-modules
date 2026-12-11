@@ -450,10 +450,12 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  * adopt recipe. A stalled `awaiting_operator` entry gets the two-step recipe
  * instead: `answer` records the answer and `resume` adopts the answered run, so
  * a parked run whose owner died advances. The step comes from the entry's first
- * open question alone, because that is the only step `macro answer` accepts;
- * when no open question is readable the hint drops the answer clause and keeps
- * the resume clause, rather than naming a step no answer will settle. Every
- * other status, and every non-stalled entry, carries no hint.
+ * open question alone, because `openQuestions` is the only set of step ids the
+ * entry publishes that `macro answer` is guaranteed to accept: `answer` takes
+ * any parked record's id, while `currentStep` may name a sibling step still in
+ * flight. When no open question is readable the hint drops the answer clause and
+ * keeps the resume clause, rather than naming a step no answer will settle.
+ * Every other status, and every non-stalled entry, carries no hint.
  */
 export function recoveryHintOf(entry: RegistryEntry, now: number): string | null {
   if (livenessOf(entry, now) !== "stalled") return null
