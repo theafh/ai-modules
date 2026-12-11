@@ -21,7 +21,7 @@ The skill's `<inputs>` block defines one target and three optional inputs: a nam
 
 The exclusion is nevertheless composed by every driver. Machine-composed briefs carry "ignore changes to task files", and operator messages ask for it repeatedly, in forms such as "repeat the git auto review and exclude the task tasks/smart-compacting_plugin.md from it". The drivers implement it by rewriting the diff command themselves, so the gate prompt, the subject the orchestrator names, and the qualification filter can disagree, and `report.txt` cannot say what was excluded.
 
-The sibling [git-review_delta-open-only-default.md](../git-review_delta-open-only-default.md) owns the delta re-review report default; this task leaves the report's heading rendering alone.
+The sibling [git-review_delta-open-only-default.md](git-review_delta-open-only-default.md) owns the delta re-review report default; this task leaves the report's heading rendering alone.
 
 ## Approach
 
