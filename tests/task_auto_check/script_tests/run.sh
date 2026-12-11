@@ -663,8 +663,10 @@ s21_frozen_text_routing_consistency() {
     "a routed finding is re-raised there on every later call while the frozen passage still stands" || ok=false
   assert_contains "classing names the base bar as the sole order statement" "$check" \
     "take that bar as the sole statement of which findings block and of the order between its predicates" || ok=false
+  assert_contains "classing states the within-Goal boundary directly" "$check" \
+    "its subject is no broader than the Goal's named scope and its claim is no more general than the Goal's stated behaviour" || ok=false
   assert_contains "classing routes a frozen item that names a behaviour the Goal does not state" "$check" \
-    "an item whose wording names a behaviour the Goal does not state promises more than the Goal and routes" || ok=false
+    'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header' || ok=false
   assert_contains "the verification standard routes a retry-behavior item beside a header Goal" "$SKILL" \
     'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
   assert_contains "the verifier routes a retry-behavior item beside a header Goal" "$AGENTS_DIR/auto_verifier_task.md" \
