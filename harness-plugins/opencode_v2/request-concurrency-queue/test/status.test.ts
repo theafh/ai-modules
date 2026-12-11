@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import type { ProviderStatus, SessionDetail, StatusSnapshot, TransitionRecord } from "../src/rpc.js"
 import { statusRpc } from "../src/rpc.js"
+import { configSnapshot, resolveTokenBudgets } from "../src/index.js"
 import { createStore, snapshotOf } from "../src/store.js"
+import { SubagentGate } from "../src/subagents.js"
 import {
   blockedLabel,
   COALESCE_WINDOW_MS,
+  formatTokens,
   loadColor,
   providerRows,
   subagentRow,
@@ -645,30 +648,122 @@ describe("statusRpc", () => {
     first.release()
     second.release()
   })
+
+  test("declares the token domain the loader accepts, and a loaded config reports inside it", () => {
+    type TokenFieldSchema = {
+      type?: string
+      minimum?: number
+      exclusiveMinimum?: number
+      maximum?: number
+    }
+    // The same object `save.input` carries, so asserting here covers both ends.
+    const tokensSchema = (
+      statusRpc.methods.config.output as {
+        properties: {
+          tokens: { additionalProperties: { properties: Record<string, TokenFieldSchema> } }
+        }
+      }
+    ).properties.tokens.additionalProperties
+    const fields = ["capacity", "refillPerMinute", "safetyFactor"] as const
+
+    for (const key of fields) {
+      const field = tokensSchema.properties[key]
+      expect(field.type).toBe("number")
+      // Exclusive zero is the whole lower bound: 0 and every negative value are
+      // outside the domain the loader and the bucket both accept.
+      expect(field.exclusiveMinimum).toBe(0)
+      expect(field.minimum).toBeUndefined()
+      // No upper bound, so a large safety factor loads and reports back.
+      expect(field.maximum).toBeUndefined()
+    }
+
+    const fileConfig = {
+      tokens: {
+        acme: { capacity: 123_456.5, refillPerMinute: 98_765.25, safetyFactor: 0.05 },
+        other: { capacity: 0.5, refillPerMinute: 1.5, safetyFactor: 20 },
+      },
+    }
+    const budgets = resolveTokenBudgets({}, fileConfig)
+    expect(budgets.size).toBe(2)
+    const store = createStore(
+      new Map([
+        ["acme", 2],
+        ["other", 2],
+      ]),
+      budgets,
+    )
+
+    const snapshot = configSnapshot(store, fileConfig)
+    expect(Object.keys(snapshot.tokens).sort()).toEqual(["acme", "other"])
+    for (const budget of Object.values(snapshot.tokens)) {
+      for (const key of fields) {
+        const field = tokensSchema.properties[key]
+        const value = budget[key]
+        expect(Number.isFinite(value)).toBe(true)
+        expect(value).toBeGreaterThan(field.exclusiveMinimum!)
+        expect(field.maximum === undefined || value <= field.maximum).toBe(true)
+      }
+    }
+  })
 })
 
 describe("subagentRow", () => {
-  test("renders the live and waiting counts", () => {
+  test("renders the child count beside the permit ceiling", () => {
     expect(subagentRow({ live: 6, calling: 4, queued: 2, max: 8, capacity: 8 })).toEqual({
       live: 6,
       calling: 4,
       queued: 2,
       max: 8,
       capacity: 8,
-      label: "6/8 live · 4 calling · 2 waiting",
+      label: "6 children · 8 permit ceiling · 4 calling · 2 waiting",
     })
   })
 
-  test("shows the host-limited capacity when it is below the ceiling", () => {
+  test("shows the host-limited capacity as a permit ceiling below the maximum", () => {
     expect(subagentRow({ live: 2, calling: 1, queued: 1, max: 8, capacity: 3 })?.label).toBe(
-      "2/3 of 8 live · 1 calling · 1 waiting",
+      "2 children · 3 of 8 permit ceiling · 1 calling · 1 waiting",
     )
   })
 
   test("omits the waiting part when nothing waits", () => {
     expect(subagentRow({ live: 8, calling: 7, queued: 0, max: 64, capacity: 64 })?.label).toBe(
-      "8/64 live · 7 calling",
+      "8 children · 64 permit ceiling · 7 calling",
     )
+  })
+
+  test("renders the child count beside a permit ceiling rather than one ratio", async () => {
+    // Two permits bound to one child: `max` bounds permits, so the label must
+    // not render the child count over the ceiling as `1/2 live`.
+    const twoPermits = new SubagentGate({ max: 2 })
+    const first = await twoPermits.acquire("parent")
+    const second = await twoPermits.acquire("parent")
+    first.bind("ses_shared")
+    second.bind("ses_shared")
+
+    expect(subagentRow(twoPermits.status())?.label).toBe("1 child · 2 permit ceiling · 0 calling")
+    expect(subagentRow(twoPermits.status())?.live).toBe(1)
+    expect(subagentRow(twoPermits.status())?.capacity).toBe(2)
+
+    // The host-limited form keeps the `${capacity} of ${max}` ceiling shape.
+    const hostLimited = new SubagentGate({
+      max: 8,
+      hostAware: true,
+      probe: () => ({ cores: 4, load1: 1, freeMemoryGB: 10 }),
+    })
+    const third = await hostLimited.acquire("parent")
+    const fourth = await hostLimited.acquire("parent")
+    third.bind("ses_shared")
+    fourth.bind("ses_shared")
+    expect(hostLimited.capacity()).toBe(3)
+
+    expect(subagentRow(hostLimited.status())?.label).toBe(
+      "1 child · 3 of 8 permit ceiling · 0 calling",
+    )
+
+    first.release()
+    second.release()
+    third.release()
+    fourth.release()
   })
 
   test("is absent when fan-out gating is off", () => {
@@ -844,5 +939,33 @@ describe("subscribeStatus coalescing and dedupe", () => {
     await new Promise((resolve) => setTimeout(resolve, 15))
     expect(deliveries).toBe(2)
     unsubscribe()
+  })
+})
+
+describe("formatTokens", () => {
+  test("never renders a rounded thousand as 1000k", () => {
+    expect(formatTokens(999_999)).toBe("1m")
+    expect(formatTokens(999_500)).toBe("1m")
+    expect(formatTokens(999_499)).toBe("999k")
+    expect(formatTokens(1_000_000)).toBe("1m")
+    expect(formatTokens(1_234_000)).toBe("1.2m")
+  })
+})
+
+describe("transitionRows' window", () => {
+  const record: TransitionRecord = {
+    timestamp: Date.UTC(2026, 0, 1, 12, 0, 0),
+    providerID: "acme",
+    kind: "acquired",
+    sessionID: "ses_aaaaaaaa1",
+    active: 1,
+    queued: 0,
+  }
+
+  test("returns no rows for a zero or negative limit", () => {
+    const base: StatusSnapshot = { providers: [], transitions: [record] }
+
+    expect(transitionRows(base, 0)).toEqual([])
+    expect(transitionRows(base, -1)).toEqual([])
   })
 })

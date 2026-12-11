@@ -2042,6 +2042,61 @@ leaves the wait inside the bound clock.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the excluded-interval passage qualifies how a child question is detected
 
+## [2026-12-07 16:55] update | The queue page records the runtime and load-path edges
+
+A new passage states the edges the package now pins: a `wait`-mode open arms the
+cooldown timer through `schedule`, `agingMs: 0` disables the aging window in both
+gates, a straggler stall leaves the reported consecutive-stall count unchanged,
+a `contextCeiling` below a positive `contextCapacity` is rejected on the load path
+and clamped in a direct construction, a `429` body is read under a 250 ms bound,
+a malformed config file leaves the plugin on its defaults, and
+`subagents.max: 0` loads as no gate.
+
+- concepts/request-concurrency-queue.md: the runtime-edge passage added after the breaker and subagent paragraphs; verified against the scheduler, config, budget, store, and plugin tests
+
+## [2026-12-07 18:26] update | The queue page covers a 429 body another consumer holds
+
+The `429` passage now says a body another consumer already holds is classified
+as capacity pressure on the same path as a body that never emits, because its
+clone cannot be read either.
+
+- concepts/request-concurrency-queue.md: the `429` body sentence extended with the held-body case; verified against the package's plugin test
+
+## [2026-12-07 19:03] update | The queue page covers bounded session lookups and tab persistence
+
+The `sessionDetails` passage now says each session has at most one lookup in
+flight and each lookup is bounded to 2 s, below the 5 s refetch interval, so a
+hung lookup renders the bare ID for that round and the next round retries it.
+The dialog passage says both tab panels stay mounted behind an inline `display`,
+so a tab switch keeps unsaved config edits, and a failed config load offers a
+Retry control.
+
+- concepts/request-concurrency-queue.md: the `sessionDetails` paragraph extended with the single-flight and timeout bound; the config-tab sentence extended with tab persistence and the retry control; verified against the package's sessions and panel tests
+
+## [2026-12-07 20:21] update | The queue page states what a bounded session lookup does when it times out
+
+The `sessionDetails` passage now describes the single-flight lookup by what it
+does rather than by an in-flight counter: overlapping refreshes share the one
+lookup while it runs, a lookup that exceeds the 2 s bound is abandoned, its
+result is discarded, it renders the bare ID for that round, and the next round
+starts a fresh `get`.
+
+- concepts/request-concurrency-queue.md: the `sessionDetails` paragraph restated around the abandoned-lookup and fresh-retry behaviour; verified against the package's sessions describer and its comment on the lookup bound
+
+## [2026-12-07 21:05] update | The queue page states the fan-out ceiling in live permits
+
+The `subagents` sentence now says the plugin caps how many live child-session
+permits exist at once and that `hostAware` lowers that permit ceiling from the
+host's load average, so the ceiling's unit matches the package's corrected help
+text and JSDoc, which count permits rather than child sessions. The paragraph
+also records the gate's permit accounting and lifecycle: two permits bound to
+one child occupy two slots while the panel counts one child, dropping the
+`subagents` section cancels every queued launch, and the early-idle set is
+capped at 256 entries whose eviction leaves the session holding its permit
+until its next idle event.
+
+- concepts/request-concurrency-queue.md: the `subagents` sentence restated in live permits, and the gate's permit accounting, cancellation, and early-idle bound recorded beside it; verified against the package's subagent gate, its panel tests, and its README
+
 ## [2026-12-07 22:34] update | Background work crosses the plugin-location boundary
 
 The liveness account now names the location boundary: the idle hook runs in the
@@ -2057,6 +2112,16 @@ new passage records the retry dispatch adopting a valid late return for a
 lost-return failure instead of re-dispatching.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the liveness paragraph and a late-return passage rewritten; derived-from names `background.ts` and the new record flags
+
+## [2026-12-07 22:52] update | The queue page narrows its forgiving load to a file that fails to parse or whose root is not a JSON object
+
+The load-path sentence now limits the forgiving load to a config file that fails
+to parse or whose root is not a JSON object, which leaves the plugin on its
+defaults and reports the failure, while a file whose values fail validation still
+rejects setup with the validator's message. That matches the guarded
+`loadConfigFile()` call and the resolvers that run outside it.
+
+- concepts/request-concurrency-queue.md: the forgiving-load sentence narrowed to a file that fails to parse or whose root is not a JSON object, with value-invalid files recorded as still fatal; verified against the package's load path and plugin test
 
 ## [2026-12-07 23:58] create | Macro runs are owned by the process that started them
 

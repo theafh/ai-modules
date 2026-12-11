@@ -943,3 +943,117 @@ describe("RequestScheduler auxiliary lane", () => {
     scheduler.cancelAll()
   })
 })
+
+describe("RequestScheduler runtime edges", () => {
+  // Real clock: the defect is a cooldown timer that `open` never armed, and a
+  // frozen clock cannot show a missing wake-up.
+  test("a wait-mode queue wakes at the cooldown remainder, not the recheck", async () => {
+    const scheduler = new RequestScheduler({
+      maxSlots: 2,
+      breaker: { threshold: 1, cooldownMs: 300, mode: "wait" },
+    })
+    // Open the circuit, then let the cooldown pass so a probe may run.
+    scheduler.recordStall()
+    await new Promise((resolve) => setTimeout(resolve, 350))
+
+    // The probe takes one slot and stays in flight past the next cooldown, so a
+    // slot stays free and only the breaker gate can hold the waiter.
+    const probe = await scheduler.acquire("probe", { newTokens: 0, contextTokens: 0 })
+    const waiting = scheduler.acquire("waiter", { newTokens: 0, contextTokens: 0 })
+    expect(await settled(waiting)).toBe(false)
+    expect(scheduler.blocked().breaker).toBe(1)
+
+    // The probe's own stall re-opens the circuit while it keeps its slot.
+    scheduler.recordStall()
+    expect(scheduler.status().breaker).toBe("open")
+
+    // Admitted at the 300 ms cooldown remainder, well inside the 2 s recheck the
+    // unarmed timer would have left it waiting for.
+    expect(await settlesWithin(waiting, 1_200)).toBe(true)
+    ;(await waiting).release()
+    probe.release()
+    scheduler.cancelAll()
+  })
+
+  test("agingMs 0 keeps the context cap strict however long a waiter waits", async () => {
+    const now = { value: 0 }
+    const scheduler = new RequestScheduler({
+      maxSlots: 4,
+      contextCapacity: 1_000,
+      agingMs: 0,
+      now: () => now.value,
+    })
+    const big = await scheduler.acquire("big", { newTokens: 0, contextTokens: 900 })
+    const small = scheduler.acquire("small", { newTokens: 0, contextTokens: 200 })
+    expect(await settled(small)).toBe(false)
+
+    // Far past any aging window the default would grant: no aging means no
+    // escape from the cap, so the small request still waits.
+    now.value = 3_600_000
+    scheduler.reconfigure({})
+    expect(await settled(small)).toBe(false)
+    expect(scheduler.blocked().context).toBe(1)
+
+    scheduler.cancelSession("small")
+    await expect(small).rejects.toThrow("session ended")
+    big.release()
+    scheduler.cancelAll()
+  })
+
+  test("agingMs 0 lifts the reserve only when the bucket refills", async () => {
+    // Ten tokens per millisecond.
+    const budget = new TokenBudget({ capacity: 1000, refillPerMinute: 600_000 })
+    const scheduler = new RequestScheduler({
+      maxSlots: 4,
+      budget,
+      reserveShare: 0.25,
+      smallShare: 0.1,
+      agingMs: 0,
+    })
+    budget.spend(900)
+
+    // A large waiter makes the reserve apply to the small request behind it. The
+    // large request needs 800 tokens, so it stays queued while the reserve lifts.
+    const large = scheduler.acquire("large", { newTokens: 900, contextTokens: 0 })
+    const small = scheduler.acquire("small", { newTokens: 50, contextTokens: 0 })
+    // A disabled aging window must not read as "already aged": today's zero
+    // setting returns 0 from `reserveDelay` and admits the small request at once.
+    expect(await settled(small)).toBe(false)
+
+    // The reserve lifts on the refill alone: 50 tokens plus the 250 held back.
+    expect(await settlesWithin(small, 1_000)).toBe(true)
+    ;(await small).release()
+
+    scheduler.cancelSession("large")
+    await expect(large).rejects.toThrow("session ended")
+    scheduler.cancelAll()
+  })
+
+  test("a ceiling below the capacity clamps the constructed cap", () => {
+    const scheduler = new RequestScheduler({
+      maxSlots: 2,
+      contextCapacity: 500_000,
+      contextCeiling: 400_000,
+    })
+    expect(scheduler.status().contextCapacity).toBe(400_000)
+    scheduler.cancelAll()
+  })
+
+  test("a straggler stall during the cooldown leaves the stall count unchanged", () => {
+    const now = { value: 0 }
+    const scheduler = new RequestScheduler({
+      maxSlots: 2,
+      breaker: { threshold: 1, cooldownMs: 10_000, mode: "wait" },
+      now: () => now.value,
+    })
+    scheduler.recordStall()
+    expect(scheduler.status().stalls).toBe(1)
+
+    // The suppressed stall is a straggler admitted before the circuit opened, so
+    // it must not raise the consecutive-stall counter the status reports.
+    now.value = 5_000
+    scheduler.recordStall()
+    expect(scheduler.status().stalls).toBe(1)
+    scheduler.cancelAll()
+  })
+})

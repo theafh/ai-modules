@@ -19,6 +19,7 @@ import {
   TRANSITION_LIMIT,
 } from "../src/store.js"
 import type { TransitionRecord } from "../src/rpc.js"
+import { providerRow } from "../src/status.js"
 
 function transition(index: number): TransitionRecord {
   return {
@@ -277,6 +278,30 @@ describe("live subagent config", () => {
 
     expect(store.subagents).toBeUndefined()
   })
+
+  test("a save that clears the setting rejects a launch waiting on the dropped gate", async () => {
+    const store = createStore(new Map([["acme", 1]]), new Map(), undefined, { max: 1 })
+    const gate = store.subagents!
+    const held = await gate.acquire("parent")
+    held.bind("ses_a")
+
+    let error: Error | undefined
+    const waiting = gate.acquire("parent").catch((err: Error) => {
+      error = err
+    })
+    expect(gate.queuedCount).toBe(1)
+
+    applyConfig(store, {
+      providers: new Map([["acme", 1]]),
+      tokens: new Map(),
+      subagents: undefined,
+      adaptive: false,
+    })
+
+    await waiting
+    expect(error?.message).toContain("the fan-out gate was turned off")
+    expect(store.subagents).toBeUndefined()
+  })
 })
 
 describe("adopting process-wide settings on a genuine reload", () => {
@@ -304,6 +329,29 @@ describe("adopting process-wide settings on a genuine reload", () => {
     releaseStore(store, 100)
     const reloaded = adoptStore(limits)
 
+    expect(reloaded.subagents).toBeUndefined()
+    releaseStore(reloaded, 0)
+  })
+
+  test("a reload that drops the section rejects a launch waiting on the dropped gate", async () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(limits, new Map(), undefined, { max: 1 })
+    const gate = store.subagents!
+    const held = await gate.acquire("parent")
+    held.bind("ses_a")
+
+    let error: Error | undefined
+    const waiting = gate.acquire("parent").catch((err: Error) => {
+      error = err
+    })
+    expect(gate.queuedCount).toBe(1)
+
+    releaseStore(store, 100)
+    const reloaded = adoptStore(limits)
+
+    await waiting
+    expect(error?.message).toContain("the fan-out gate was turned off")
+    expect(reloaded).toBe(store)
     expect(reloaded.subagents).toBeUndefined()
     releaseStore(reloaded, 0)
   })
@@ -523,6 +571,35 @@ describe("a saved provider maximum is the new ceiling", () => {
 })
 
 describe("summaryOf", () => {
+  test("publishes integer token fields for a fractional capacity and pause", () => {
+    const store = createStore(
+      new Map([["acme", 1]]),
+      new Map([["acme", { capacity: 400_000.75, refillPerMinute: 600_000 }]]),
+    )
+    // A fractional `Retry-After` produces a fractional pause instant.
+    store.providers.get("acme")!.scheduler.pauseBudget(1.2345)
+
+    const provider = summaryOf(store).providers[0]
+    expect(provider.tokensCapacity).toBe(400_000)
+    expect(Number.isInteger(provider.tokensCapacity)).toBe(true)
+    expect(Number.isInteger(provider.tokensPausedUntil)).toBe(true)
+    expect(provider.tokensPausedUntil).toBeGreaterThan(0)
+  })
+
+  test("reports a sub-1 capacity as the smallest budget and renders a token label", () => {
+    const store = createStore(
+      new Map([["acme", 2]]),
+      new Map([["acme", { capacity: 0.5, refillPerMinute: 1.5, safetyFactor: 1 }]]),
+    )
+
+    const provider = summaryOf(store).providers[0]
+    // Zero is the sentinel every consumer reads as "no token budget configured",
+    // so a configured sub-1 budget reports the smallest reportable count instead.
+    expect(provider.tokensCapacity).toBe(1)
+    expect(Number.isInteger(provider.tokensCapacity)).toBe(true)
+    expect(providerRow(provider).tokensLabel).toBe("0 / 1")
+  })
+
   test("equals the full snapshot minus the feed and session details", async () => {
     const store = createStore(new Map([["acme", 2]]), new Map(), undefined, { max: 4, hostAware: false })
     const slot = await store.providers.get("acme")!.scheduler.acquire("ses_a")
@@ -769,5 +846,27 @@ describe("genuine reload settings", () => {
     expect(snapshot.scheduler.contextCapacity).toBe(4_000)
 
     clearGlobalStore()
+  })
+})
+
+describe("releaseStore documentation", () => {
+  test("describes the grace path and no longer claims the registry was cleared", () => {
+    const source = readFileSync(join(import.meta.dir, "..", "src", "store.ts"), "utf8")
+    // The stale sentence said a `true` return meant the registry was gone, which
+    // the grace path contradicts: it returns `true` while the store stays
+    // registered and adoptable.
+    expect(source).not.toContain("the process-wide registry was cleared")
+
+    const at = source.indexOf("export function releaseStore")
+    expect(at).toBeGreaterThan(-1)
+    const docStart = source.lastIndexOf("/**", at)
+    const docEnd = source.lastIndexOf("*/", at)
+    expect(docStart).toBeGreaterThan(-1)
+    const doc = source.slice(docStart, docEnd + 2)
+
+    expect(doc).toContain("graceMs")
+    expect(doc).toContain("grace timer")
+    expect(doc).toContain("`true`")
+    expect(doc).toContain("adopt")
   })
 })

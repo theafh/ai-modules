@@ -71,6 +71,10 @@ export class TokenBudget {
         `token budget refillPerMinute must be positive, got ${String(options.refillPerMinute)}`,
       )
     }
+    // Credit the interval since the last refill at the old rate before the new
+    // one applies: otherwise a raise pays the elapsed time at the new rate and
+    // invents tokens the provider never allowed.
+    this.refill(this.now())
     this.capacity = options.capacity
     this.refillPerMinute = options.refillPerMinute
     this.refillPerMs = options.refillPerMinute / 60_000
@@ -90,10 +94,16 @@ export class TokenBudget {
     return Math.ceil((tokens - this.available) / this.refillPerMs)
   }
 
-  /** Spends `tokens`. Call only when `waitFor` returned 0. */
+  /**
+   * Spends `tokens`. Call only when `waitFor` returned 0. A negative or
+   * non-finite argument is ignored rather than credited back, and the bucket
+   * never holds more than its capacity, so a spend cannot leave it outside
+   * `[0, capacity]`.
+   */
   spend(tokens: number, now = this.now()): void {
     this.refill(now)
-    this.available = Math.max(0, this.available - tokens)
+    if (!Number.isFinite(tokens) || tokens <= 0) return
+    this.available = Math.max(0, Math.min(this.capacity, this.available - tokens))
   }
 
   /** Pauses every request for `seconds`, as a provider `Retry-After` asks. */
@@ -107,7 +117,10 @@ export class TokenBudget {
     return {
       available: Math.max(0, Math.floor(this.available)),
       capacity: this.capacity,
-      pausedUntil: this.pausedUntil,
+      // `pausedUntil` is written once and never reset, so an expired pause must
+      // be reported as the field's documented "not paused" value rather than
+      // leaving a past epoch on the status surface.
+      pausedUntil: now < this.pausedUntil ? this.pausedUntil : 0,
     }
   }
 

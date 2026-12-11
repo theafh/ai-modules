@@ -276,6 +276,13 @@ describe("extractSessionID", () => {
     )
   })
 
+  test("prefers an id key over an earlier parent ID at each object level", () => {
+    // Insertion order reaches the parent key first, so only the per-level
+    // preference for `id`/`sessionID` returns the child.
+    expect(extractSessionID({ parent: "ses_parent", id: "ses_child" })).toBe("ses_child")
+    expect(extractSessionID({ outer: { parent: "ses_parent", id: "ses_child" } })).toBe("ses_child")
+  })
+
   test("returns undefined when no session ID is present", () => {
     expect(extractSessionID({ ok: true })).toBeUndefined()
     expect(extractSessionID("plain")).toBeUndefined()
@@ -467,6 +474,104 @@ describe("permit lifecycle", () => {
     expect(gate.liveCount).toBe(0)
   })
 
+  test("an early idle followed by the bind frees the permit, and a later bind keeps its own", async () => {
+    const gate = new SubagentGate({ max: 1 })
+    const permit = await gate.acquire("parent")
+
+    // The child went idle while its launch was still pending, so its bind must
+    // free the permit instead of holding a slot for a finished session.
+    gate.releaseSession("ses_fast")
+    permit.bind("ses_fast")
+    expect(gate.liveCount).toBe(0)
+
+    // A later launch that binds the same ID is a fresh child and keeps it.
+    const later = await gate.acquire("parent")
+    later.bind("ses_fast")
+    expect(gate.liveCount).toBe(1)
+    later.release()
+    expect(gate.liveCount).toBe(0)
+  })
+
+  test("a release that leaves no launch pending clears the early-idle bookkeeping", async () => {
+    const gate = new SubagentGate({ max: 1 })
+    const permit = await gate.acquire("parent")
+
+    // The idle event is recorded while the launch is pending, and nothing is
+    // bound to consume it.
+    gate.releaseSession("ses_late")
+    expect(gate.endedEarlyCount).toBe(1)
+
+    // The launch gives up its pending permit, so the recorded entry no longer
+    // belongs to an outstanding bind and must not free a later child.
+    permit.release()
+    expect(gate.endedEarlyCount).toBe(0)
+
+    const later = await gate.acquire("parent")
+    later.bind("ses_late")
+    expect(gate.liveCount).toBe(1)
+    later.release()
+  })
+
+  test("a bind that drains the pending launches clears a stale early-idle entry", async () => {
+    const gate = new SubagentGate({ max: 2 })
+    const first = await gate.acquire("parent")
+    const second = await gate.acquire("parent")
+
+    // The child goes idle before its launch binds, while two launches are still
+    // outstanding, so the entry is recorded for whichever bind it belongs to.
+    gate.releaseSession("ses_stale")
+    expect(gate.endedEarlyCount).toBe(1)
+
+    // Both launches bind their own IDs, draining `pending`. The entry now
+    // belongs to no bind, so it must not free a later child that reuses the ID.
+    first.bind("ses_a")
+    second.bind("ses_b")
+    expect(gate.endedEarlyCount).toBe(0)
+
+    first.release()
+    const later = await gate.acquire("parent")
+    later.bind("ses_stale")
+    expect(gate.liveCount).toBe(2)
+    expect(gate.status().live).toBe(2)
+
+    later.release()
+    second.release()
+    expect(gate.liveCount).toBe(0)
+  })
+
+  test("more than 256 unrelated idle events keep endedEarly bounded, oldest evicted first", async () => {
+    const gate = new SubagentGate({ max: 1 })
+    const permit = await gate.acquire("parent")
+
+    gate.releaseSession("ses_oldest")
+    for (let index = 0; index < 256; index += 1) gate.releaseSession(`ses_${index}`)
+
+    expect(gate.endedEarlyCount).toBe(256)
+    // The oldest entry was evicted, so its bind holds the permit rather than
+    // freeing it, which is the documented consequence of the cap.
+    permit.bind("ses_oldest")
+    expect(gate.liveCount).toBe(1)
+    gate.releaseSession("ses_oldest")
+    expect(gate.liveCount).toBe(0)
+  })
+
+  test("a session whose early-idle entry was evicted holds its permit until its next idle event", async () => {
+    const gate = new SubagentGate({ max: 1 })
+    const permit = await gate.acquire("parent")
+
+    gate.releaseSession("ses_evicted")
+    for (let index = 0; index < 256; index += 1) gate.releaseSession(`ses_filler_${index}`)
+    expect(gate.endedEarlyCount).toBe(256)
+
+    // The evicted entry no longer frees the bind, so the permit stays live.
+    permit.bind("ses_evicted")
+    expect(gate.liveCount).toBe(1)
+
+    // The session's next idle event frees it.
+    gate.releaseSession("ses_evicted")
+    expect(gate.liveCount).toBe(0)
+  })
+
   test("permits handed out before cancelAll cannot corrupt the count", async () => {
     const gate = new SubagentGate({ max: 2 })
     const permit = await gate.acquire("parent")
@@ -475,6 +580,56 @@ describe("permit lifecycle", () => {
     permit.release()
     permit.bind("ses_late")
 
+    expect(gate.liveCount).toBe(0)
+  })
+})
+
+describe("duplicate permits", () => {
+  test("two permits bound to one session ID count twice and release one at a time", async () => {
+    const gate = new SubagentGate({ max: 2 })
+    const first = await gate.acquire("parent")
+    const second = await gate.acquire("parent")
+
+    first.bind("ses_shared")
+    second.bind("ses_shared")
+    expect(gate.liveCount).toBe(2)
+    // The child count stays distinct while the permit count doubles.
+    expect(gate.status().live).toBe(1)
+    expect([...gate.liveSessionIDs()]).toEqual(["ses_shared"])
+
+    // One release frees one permit, and the child still holds the other.
+    gate.releaseSession("ses_shared")
+    expect(gate.liveCount).toBe(1)
+    expect(gate.status().live).toBe(1)
+
+    gate.releaseSession("ses_shared")
+    expect(gate.liveCount).toBe(0)
+    expect(gate.status().live).toBe(0)
+  })
+
+  test("one permit.release() frees exactly one of two permits bound to one session ID", async () => {
+    const gate = new SubagentGate({ max: 2 })
+    const first = await gate.acquire("parent")
+    const second = await gate.acquire("parent")
+    first.bind("ses_shared")
+    second.bind("ses_shared")
+
+    first.release()
+    expect(gate.liveCount).toBe(1)
+    expect(gate.status().live).toBe(1)
+
+    second.release()
+    expect(gate.liveCount).toBe(0)
+  })
+
+  test("an unbound launch raises liveCount but not the reported live children", async () => {
+    const gate = new SubagentGate({ max: 2 })
+    const permit = await gate.acquire("parent")
+
+    expect(gate.liveCount).toBe(1)
+    expect(gate.status().live).toBe(0)
+
+    permit.release()
     expect(gate.liveCount).toBe(0)
   })
 })
