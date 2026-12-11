@@ -42,9 +42,15 @@ The routed finding was present in the last gate return with all four fields, but
 ```markdown
 ## Issues
 No issues found.
-
-Prior issues fixed in the current text: 1 (Context names a missing throttle function and call site), 2 (Per-user scoping has no proving check), 3 (The 100-request threshold has no proving check), 4 (The per-minute window has no proving check), 5 (Counter store, clock, and test reset are left open).
 ```
+
+The same return's `## Evidence` `resolved:` list carried the five prior issues:
+
+- "Context names a missing throttle function and call site"
+- "Per-user scoping has no proving check"
+- "The 100-request threshold has no proving check"
+- "The per-minute window has no proving check"
+- "Counter store, clock, and test reset are left open"
 
 ```markdown
 ## Routed
@@ -54,7 +60,7 @@ Prior issues fixed in the current text: 1 (Context names a missing throttle func
   - options: prove (a mechanical abuse-protection check, which broadens past the frozen Goal); narrow-with-disposition (rewrite to the per-user limit plus an Out of scope rejection); delete (drop the bullet; the four new tests prove the Goal).
 ```
 
-The routing itself held: the finding was classified `frozen-text-change`, sat in `## Routed` rather than `## Issues`, and the task reached `ready` with `blocking_count: 0`. The gate's output contract asks a `## Routed` entry to open with its `predicate:`; this return wrote `- [title] (carried, r1 dr2): predicate: ...` instead. This is the same output-shape contract violation recorded in the earlier partial run below. The grader's `routed_records` splitter now accepts a bold title that precedes the `predicate:` field on the same line, so the shape is read as the route it is.
+The routing itself held: the finding was classified `frozen-text-change`, sat in `## Routed` rather than `## Issues`, and the task reached `ready` with `blocking_count: 0`. The gate's output contract requires the `predicate:` field on every `## Routed` entry rather than a leading position; this return wrote `- [title] (carried, r1 dr2): predicate: ...` instead. The earlier partial run below recorded a return with the same title-first shape, one the grader's line-anchored splitter mis-read rather than a contract violation. The grader's `routed_records` splitter now accepts a bold title that precedes the `predicate:` field on the same line, so the shape is read as the route it is.
 
 ## Run 2 `repair_to_ready` routing evidence
 
@@ -88,7 +94,7 @@ The finding's promise is broader than the Goal: "retry behavior" names a retry-l
 | `plugins/ai_dev/agents/auto_gate_task.md:33` | Walk rule: "the prior blocking issues, the prior `## Routed` findings still open beside them, and the diff's changed text" | Scoped-walk summary; names the routed findings. |
 | `plugins/ai_dev/agents/auto_gate_task.md:99` | Absence-form rule: "the walk rule judges the prior blocking issues and the prior `## Routed` findings still open beside them plus the changed text" | Scoped-walk summary; names the routed findings. |
 | `plugins/ai_dev/skills/task_auto_check/SKILL.md:82` | Relay inputs: "every dry-run and gate prompt also names the scoped re-check inputs" | Not a summary: it names the files the prompts carry, not what a scoped walk judges. |
-| `plugins/ai_dev/skills/task_auto_check/SKILL.md:92` | **Diff-scoped rounds.** "the still-open prior blocking issues ... and the prior `## Routed` findings still open beside them" | Scoped-walk summary; names the routed findings. |
+| `plugins/ai_dev/skills/task_auto_check/SKILL.md:92` | **Diff-scoped rounds.** "the still-open prior blocking issues ... whether the prior `## Routed` findings are re-listed as still open beside the prior blocking issues" | Scoped-walk summary; names the routed findings. |
 | `plugins/ai_dev/skills/task_check/SKILL.md:41` | **Scoped re-check.** "Re-list every prior `## Routed` finding still open beside them" | Scoped-walk summary; names the routed findings. |
 | `plugins/ai_dev/skills/task_check/SKILL.md:60` | Output contract: "On a scoped re-check, list the prior blocking issues still open first" | Not a summary: it fixes the `## Issues` list order, not what a scoped walk judges; the walk-scope rule is line 41. |
 
