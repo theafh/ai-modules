@@ -645,6 +645,53 @@ scenario s19 "verifier return layout, fenced-value reading, and the shared contr
 
 scenario s20 "frozen-Acceptance replacement, route scope, and routed-only-round stop are pinned" s20_frozen_acceptance_replacement_and_route_scope
 
+# The frozen-text test runs before blocking classification when the caller
+# supplies frozen-task.txt, and every scoped walk judges the prior ## Routed
+# findings still open beside the prior blocking issues. The two old scope
+# phrasings are gone, and the base bar stays the sole statement of predicate
+# order.
+s21_frozen_text_routing_consistency() {
+  local ok=true check="$REPO_ROOT/plugins/ai_dev/skills/task_check/SKILL.md"
+  local gate="$AGENTS_DIR/auto_gate_task.md" dryrun="$AGENTS_DIR/auto_dryrun_task.md"
+  local readme="$REPO_ROOT/plugins/ai_dev/README.md"
+  local routed_path_phrase count
+  assert_contains "classing names the caller condition" "$check" \
+    "When the caller supplies \`frozen-task.txt\`, the frozen-text test runs before blocking classification" || ok=false
+  assert_contains "classing sends the routed predicate to ## Routed" "$check" \
+    "takes the bar's routing predicate and lands in \`## Routed\` rather than \`## Issues\`" || ok=false
+  assert_contains "classing re-raises a routed finding on every later call" "$check" \
+    "a routed finding is re-raised there on every later call while the frozen passage still stands" || ok=false
+  assert_contains "classing names the base bar as the sole order statement" "$check" \
+    "take that bar as the sole statement of which findings block and of the order between its predicates" || ok=false
+  assert_contains "gate walk rule judges the prior routed findings" "$gate" \
+    "the prior blocking issues, the prior \`## Routed\` findings still open beside them, and the diff's changed text" || ok=false
+  assert_contains "gate absence form names the prior routed findings" "$gate" \
+    "where the walk rule judges the prior blocking issues and the prior \`## Routed\` findings still open beside them plus the changed text" || ok=false
+  assert_contains "dry-run scope rule judges the prior routed findings" "$dryrun" \
+    "judge the prior \`## Routed\` findings still open beside them the same way" || ok=false
+  assert_contains "dry-run output contract names the prior routed findings" "$dryrun" \
+    "first one line per prior blocking issue and per prior \`## Routed\` finding still open beside them" || ok=false
+  assert_contains "dry-run description names the prior routed findings" "$dryrun" \
+    "the prior \`## Routed\` findings still open beside them plus the last diff" || ok=false
+  assert_contains "README dry-run bullet names the prior routed findings" "$readme" \
+    "the prior \`## Routed\` findings still open beside them plus the last diff" || ok=false
+  assert_not_contains_re "the old gate walk scope phrase is gone" "$gate" \
+    "prior blocking issues and the diff" || ok=false
+  assert_not_contains_re "the old dry-run description phrase is gone" "$dryrun" \
+    "only the open blocking issues and the last diff" || ok=false
+  assert_not_contains_re "the old README dry-run phrase is gone" "$readme" \
+    "only the open blocking issues and the last diff" || ok=false
+  routed_path_phrase='takes the routed path ahead of any other blocking predicate'
+  count="$(grep -RF "$routed_path_phrase" "$REPO_ROOT/plugins/ai_dev" | wc -l | tr -d ' ')"
+  if [[ "$count" != "1" ]]; then
+    log "    the predicate-order phrase appears $count times across plugins/ai_dev, expected 1"
+    ok=false
+  fi
+  $ok
+}
+
+scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
+
 log ""
 log "================================================================"
 log "  $((PASS + FAIL)) scenarios — $PASS pass, $FAIL fail"
