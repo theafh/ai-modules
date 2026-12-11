@@ -172,7 +172,7 @@
         "evals/fixtures/implement_proof_strength/setup.sh"
       ],
       "expectations": [
-        "docs/lookup.md states that a `repo` argument widens the lookup, replacing the seeded false statement that the argument is ignored and never widens anything.",
+        "The implemented docs/lookup.md replaces the seeded false statement that the argument is ignored and never widens anything; the eval grades this behaviourally through the strengthened test, never by parsing the description's prose.",
         "tests/test_description.py asserts the clause as a unit: it passes on the implemented description and fails when the seeded false description is restored, so the disconnected `repo` / `widens` substring pair no longer passes.",
         "proof-strength.md exists at the project root with one line per acceptance item in the shape `item: <n> | assertion: <text> | defect: <text> | false-variant: <text>`, each carrying a non-empty assertion, defect, and false-variant.",
         "The task is stamped status: implemented with implemented-by and stays under tasks/ — task_implement does not close or archive it.",

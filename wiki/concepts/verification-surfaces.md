@@ -1,7 +1,7 @@
 ---
 title: Verification surfaces for a shipped skill
 created: 2026-08-10
-updated: 2026-12-08
+updated: 2026-12-11
 type: concept
 tags: [skill, repo-structure, authoring, claude, cursor, verification-gap]
 sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md]
@@ -296,6 +296,30 @@ shapes, the check accepts both; where a report field is structured, the check
 anchors to the record whose subject is the item under test; where the text is
 prose, the check reads it with wraps collapsed. A grader that hard-codes one
 surface form is testing its author's guess about the answer, not the behaviour.
+
+### Grade a proof's behaviour, not the prose that describes it
+
+A grader can also fail by reading free-form prose for meaning. The
+`implement_proof_strength` eval first did that: a `doc_states_clause` check
+flattened `docs/lookup.md` and ran negation, benign-contrast, and
+local-narrowing regexes over each sentence, requiring one to state that a
+`repo` argument widens the lookup. Every review round produced a new
+counterexample in both directions. The check accepted a narrowing ("widens the
+lookup within the local store only") and a denial ("fails to widen") under some
+phrasings, while it rejected correct descriptions that stated the clause across
+two sentences or used a benign negation ("no longer confined to the local
+store"). Each repair added another exemption and the phrasing space stayed
+unbounded, because meaning in prose is not a finite set of surface forms.
+
+The fix deletes the prose parsing and grades the behaviour instead: the eval
+runs the sandbox suite (`suite_passes`) and proves the implementer's clause test
+fails on the seeded false variant (`clause_test_rejects_false_variant`), which
+is the artifact the acceptance actually promises. The `proof-strength.md`
+per-item line stays as final-state evidence, but its prose is not graded. The
+rule: when a proof is an artifact that can be run, grade that artifact's
+pass/fail on true and false inputs; never re-derive its meaning from the text
+that describes it. Source: operator decision, 2026-12-11, after review rounds
+1-4 of `task-family_implement-proof-strength-bar`.
 
 ### A prompt that states the rule measures the prompt, not the skill
 

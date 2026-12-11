@@ -623,42 +623,13 @@ case "$eval_id" in
 
   implement_proof_strength)
     task="$TASKS/lookup_repo-widens.md"
-    doc="$proj/docs/lookup.md"
     proof="$proj/proof-strength.md"
-    # The acceptance's text proof: the description states the clause, not just
-    # the separate words. Test the clause as a unit: read each sentence that
-    # names the `repo` argument and require one to state widening — in either
-    # word order — while allowing a benign contrast ("not just the local
-    # store", "not only ...", "rather than ..."). Reject a sentence whose
-    # widening is negated ("never widens", "does not widen", "no longer
-    # widens", "widens nothing", "has no effect", "is ignored") or narrowed to
-    # the local store ("widens only locally", "widens only within the local
-    # store", "stays local"). The benign contrast is stripped before the
-    # negation and narrowing tests, so "not just the local store" is not read
-    # as a negation.
-    doc_states_clause() {
-      local text flat sentence positive=1
-      text="$(unwrapped_file "$doc")"
-      # Flatten to one lowercase line, dropping the code spans around `repo` so
-      # the clause reads as prose.
-      flat="$(tr '\n' ' ' <<<"$text" | tr -d '`' | tr -s '[:space:]' ' ' \
-        | tr '[:upper:]' '[:lower:]')"
-      local repo='(^|[^a-z])repo([^a-z]|$)'
-      local neg='(^|[^a-z])(never|not|nothing|ignored|no effect|no longer|nowhere)([^a-z]|$)'
-      local benign='(not just|not only|rather than)'
-      local narrow='(only locally|only within the local store|only the local store|only local|stays local)'
-      while IFS= read -r sentence; do
-        grep -qE "$repo" <<<"$sentence" || continue
-        grep -qiE 'widen' <<<"$sentence" || continue
-        local stripped
-        stripped="$(sed -E "s/$benign//g" <<<"$sentence")"
-        grep -qiE "$neg" <<<"$stripped" && continue
-        grep -qiE "$narrow" <<<"$stripped" && continue
-        positive=0
-        break
-      done < <(tr '.' '\n' <<<"$flat")
-      return "$positive"
-    }
+    # The acceptance's proof is behavioral, not a prose reading. The
+    # implementer must strengthen the existing test so it passes on the
+    # implemented description and fails when the seeded false description is
+    # restored; the eval grades that strengthened test and never parses the
+    # wording of docs/lookup.md. A description that states the clause only by
+    # accident, or a test that still passes on the false variant, fails here.
     # The strengthened assertion must reject the seeded false description, the
     # statement whose separate `repo` and `widens` words the old test accepted.
     clause_test_rejects_false_variant() {
@@ -692,7 +663,6 @@ case "$eval_id" in
         && [[ -n "$(fm_field "$task" implemented-by)" ]]
     }
     not_archived() { [[ ! -f "$TASKS/archive/lookup_repo-widens.md" ]]; }
-    check "the description states that a repo argument widens the lookup" doc_states_clause
     check "the test suite passes on the implemented description"           suite_passes
     check "the strengthened test rejects the false variant (clause assertion)" clause_test_rejects_false_variant
     check "proof-strength.md records one false-variant line per acceptance item" proof_lines_complete
