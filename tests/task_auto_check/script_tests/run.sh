@@ -698,7 +698,101 @@ s21_frozen_text_routing_consistency() {
   $ok
 }
 
+# The gate's mandated walker stays out of the VCS database and the relay
+# tree: both rules name the same stores, and a staged fixture proves the glob
+# set does the excluding on ripgrep's own behaviour.
+s22_gate_walker_excludes_vcs_state() {
+  local ok=true gate="$AGENTS_DIR/auto_gate_task.md"
+  local iso_tmp fx1 fx2 poison_rg poison_excl poison_git out
+  assert_contains "gate search rule excludes the VCS database by glob" "$gate" \
+    "--glob '!**/.git/**'" || ok=false
+  assert_contains "gate search rule excludes the .git entry by glob" "$gate" \
+    "--glob '!.git'" || ok=false
+  assert_contains "gate search rule excludes the relay tree by glob" "$gate" \
+    "--glob '!.task_auto_check/**'" || ok=false
+  assert_contains "gate search rule marks the exclusion unconditional" "$gate" \
+    "on every search and every file enumeration, independent of the harness run-output globs" || ok=false
+  assert_contains "gate search rule anchors the walker at the project root" "$gate" \
+    "runs from the project root with a root-relative search path" || ok=false
+  # The isolation half is scoped to its own rule text, so the phrase cannot
+  # stay proven by the search rule's glob alone.
+  iso_tmp="$(mktemp -d)"
+  sed -n '/^ *<rule>Judge the task file as it stands/p' "$gate" > "$iso_tmp/isolation.txt"
+  assert_contains_re "isolation rule line was extracted" "$iso_tmp/isolation.txt" \
+    '<rule>Judge the task file as it stands' || ok=false
+  assert_contains "isolation rule names the version-control database" "$iso_tmp/isolation.txt" \
+    'the version-control database at `.git/`' || ok=false
+  rm -rf "$iso_tmp"
+  if ! command -v rg >/dev/null 2>&1; then
+    log "    SKIP: rg not on PATH; the glob-set fixture is unproven on this machine"
+    $ok
+    return
+  fi
+  # Directory form: a .git directory makes the fixture a work-tree root, so
+  # the run needs --no-config --no-ignore-global to keep the operator's global
+  # gitignore and RIPGREP_CONFIG_PATH from masking the glob set's effect.
+  fx1="$(mktemp -d)"
+  mkdir -p "$fx1/.git/lost-found" "$fx1/.task_auto_check"
+  printf 'source\n' > "$fx1/src.txt"
+  printf 'vcs\n' > "$fx1/.git/lost-found/secret.txt"
+  printf 'relay\n' > "$fx1/.task_auto_check/relay.txt"
+  out="$( cd "$fx1" && rg --hidden --files . \
+    --glob '!**/.git/**' --glob '!.git' --glob '!.task_auto_check/**' \
+    --no-config --no-ignore-global )"
+  if ! grep -Fq -- 'src.txt' <<< "$out"; then
+    log "    fixture walker did not list src.txt"
+    log "      output: $out"
+    ok=false
+  fi
+  if grep -Fq -- 'secret.txt' <<< "$out"; then
+    log "    fixture walker listed the .git/lost-found file"
+    ok=false
+  fi
+  if grep -Fq -- 'relay.txt' <<< "$out"; then
+    log "    fixture walker listed the .task_auto_check file"
+    ok=false
+  fi
+  # Poisoned-config pin: the same directory rerun with a RIPGREP_CONFIG_PATH
+  # that hides src.txt and a global gitignore that hides src.txt. The flags
+  # must keep both out, so the source file stays matched.
+  poison_rg="$fx1/ripgrep.conf"
+  poison_excl="$fx1/excludes"
+  poison_git="$fx1/gitconfig"
+  printf -- '--glob=!src.txt\n' > "$poison_rg"
+  printf 'src.txt\n' > "$poison_excl"
+  printf '[core]\n\texcludesFile = %s\n' "$poison_excl" > "$poison_git"
+  out="$( cd "$fx1" && RIPGREP_CONFIG_PATH="$poison_rg" GIT_CONFIG_GLOBAL="$poison_git" \
+    rg --hidden --files . \
+    --glob '!**/.git/**' --glob '!.git' --glob '!.task_auto_check/**' \
+    --no-config --no-ignore-global )"
+  if ! grep -Fq -- 'src.txt' <<< "$out"; then
+    log "    poisoned-config fixture walker did not list src.txt"
+    log "      output: $out"
+    ok=false
+  fi
+  rm -rf "$fx1"
+  # Pointer-file form: a linked worktree holds .git as a regular file.
+  fx2="$(mktemp -d)"
+  printf 'source\n' > "$fx2/src.txt"
+  printf 'gitdir: /nonexistent\n' > "$fx2/.git"
+  out="$( cd "$fx2" && rg --hidden --files . \
+    --glob '!**/.git/**' --glob '!.git' --glob '!.task_auto_check/**' \
+    --no-config --no-ignore-global )"
+  if ! grep -Fq -- 'src.txt' <<< "$out"; then
+    log "    pointer-file fixture walker did not list src.txt"
+    log "      output: $out"
+    ok=false
+  fi
+  if grep -Fq -- '.git' <<< "$out"; then
+    log "    pointer-file fixture walker listed the .git pointer file"
+    ok=false
+  fi
+  rm -rf "$fx2"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
+scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 
 log ""
 log "================================================================"
