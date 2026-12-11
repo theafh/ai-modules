@@ -2,7 +2,7 @@
 description: "Let macro resume adopt an answered awaiting_operator run so a parked run whose owner died advances, and have the stalled hint name the answer-then-resume recipe."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-10T15:09:33Z
-updated: 2026-12-11T00:57:06Z
+updated: 2026-12-11T12:43:17Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -23,7 +23,7 @@ A run parked on an operator question whose owner died becomes recoverable: `macr
 - The tick's `consumeAnswers` phase applies a recorded answer to its parked step and re-pends it, after which `schedule` dispatches the step again with the answer in its brief.
 - Precedent for widening the same seam: [resuming a stopped run](macro-loop_resume-from-stopped.md) taught `service.resume` and the tick's resume control to accept a status they previously refused.
 - [The recovery recipe task](macro-loop_recovery-recipe.md) owns the stalled-entry hint wording and bounds the parked case out as a rejection, because `answer` never advances a dead-owner run: its `## Approach` step 2 returns `null` for an entry whose `status` is `awaiting_operator`, and its Acceptance 9 pins a no-hint assertion on the same `test/recovery.test.ts` case that step 2 below rewrites. This task lands after it, re-widens that case now that adoption exists, and supersedes that `## Approach` step 2 clause in code, so the sibling's pre-change gate is read as superseded here rather than as an instruction for this build.
-- [The supervise-only readoption task](../macro-loop_supervise-only-readoption.md) excludes adopting a `paused` or `awaiting_operator` run on `setup`, so setup-time adoption stays outside this task.
+- [The supervise-only readoption task](macro-loop_supervise-only-readoption.md) excludes adopting a `paused` or `awaiting_operator` run on `setup`, so setup-time adoption stays outside this task.
 
 ## Approach
 
