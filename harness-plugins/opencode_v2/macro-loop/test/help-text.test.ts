@@ -28,7 +28,7 @@ describe("resume help text in the README", () => {
 
   test("the commands prose names the answered-parked adoption beside the other accepted states", () => {
     const text = README.replace(/\s+/g, " ")
-    expect(text).toContain("`resume` accepts a paused run, a stopped one, an `awaiting_operator` run that carries a recorded answer")
+    expect(text).toContain("`resume` accepts a paused run, a stopped one, an `awaiting_operator` run whose parked step carries a recorded answer no older than that step's current question")
     expect(text).toContain("and a `running` run left behind by a server that restarted")
   })
 

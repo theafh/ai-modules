@@ -22,13 +22,22 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
     const text = page("macro-loop-run-ownership.md")
     expect(text).toContain("An `awaiting_operator` run is the fourth accepted state")
     expect(text).toContain("`macro answer` for its open question, then `macro resume` to adopt the run")
+    expect(text).toContain(
+      "stalled parked entry with a readable open question prints the answer-then-resume",
+    )
+    expect(text).toContain(
+      "when no open question is readable, the hint drops the `macro answer` clause and keeps the `macro resume` step alone",
+    )
     expect(text).not.toContain("prints its label with no recipe, because neither command advances it")
   })
 
   test("the registry hint passage names the parked entry's answer-then-resume hint", () => {
     const text = page("macro-loop-run-registry.md")
     expect(text).toContain(
-      "A stalled `awaiting_operator` entry carries the answer-then-resume recipe instead",
+      "A stalled `awaiting_operator` entry with a readable open question carries the answer-then-resume recipe instead",
+    )
+    expect(text).toContain(
+      "When no open question is readable, the hint drops the `macro answer` clause and keeps the `macro resume` step alone",
     )
     expect(text).toContain("the answered-parked adoption supersedes that rejection")
     expect(text).not.toContain(

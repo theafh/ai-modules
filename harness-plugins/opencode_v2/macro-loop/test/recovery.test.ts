@@ -256,7 +256,7 @@ describe("recovery hints", () => {
     expect(formatSnapshot(snapshot)).toContain(hint)
   })
 
-  test("the parked recipe falls back to the current step and names the entry's own checkout", () => {
+  test("the parked recipe names no step when no open question is readable", () => {
     const entry = fakeEntry({
       runId: "run-wt",
       status: "awaiting_operator",
@@ -265,6 +265,7 @@ describe("recovery hints", () => {
       worktree: true,
       pid: process.pid,
       heartbeatAt: new Date(NOW - STALE).toISOString(),
+      openQuestions: [],
       currentStep: {
         id: "s3",
         verb: "implement",
@@ -275,7 +276,10 @@ describe("recovery hints", () => {
       },
     })
     const hint = recoveryHintOf(entry, NOW)
-    expect(hint).toContain(`macro answer run-wt s3 "<answer>" --repo /repo/wt`)
+    // `macro answer` refuses any step that is not parked, so the dispatched
+    // sibling `currentStep` names must never reach the printed command.
+    expect(hint).not.toContain("macro answer")
+    expect(hint).not.toContain("s3")
     expect(hint).toContain(`macro resume run-wt --repo /repo/wt`)
   })
 

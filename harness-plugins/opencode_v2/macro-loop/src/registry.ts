@@ -449,17 +449,23 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  * process tracks and adopts one it does not; a dead or absent pid gets the
  * adopt recipe. A stalled `awaiting_operator` entry gets the two-step recipe
  * instead: `answer` records the answer and `resume` adopts the answered run, so
- * a parked run whose owner died advances. Every other status, and every
- * non-stalled entry, carries no hint.
+ * a parked run whose owner died advances. The step comes from the entry's first
+ * open question alone, because that is the only step `macro answer` accepts;
+ * when no open question is readable the hint drops the answer clause and keeps
+ * the resume clause, rather than naming a step no answer will settle. Every
+ * other status, and every non-stalled entry, carries no hint.
  */
 export function recoveryHintOf(entry: RegistryEntry, now: number): string | null {
   if (livenessOf(entry, now) !== "stalled") return null
+  const resume = `macro resume ${entry.runId} --repo ${entry.repo}`
   if (entry.status === "awaiting_operator") {
-    const step = entry.openQuestions[0] ?? entry.currentStep?.id ?? ""
-    return `run is awaiting an operator answer; run 'macro answer ${entry.runId} ${step} "<answer>" --repo ${entry.repo}', then 'macro resume ${entry.runId} --repo ${entry.repo}' to adopt`
+    const question = entry.openQuestions[0]
+    if (question === undefined) {
+      return `run is awaiting an operator answer but no open question is readable; run '${resume}' to adopt once the answer is recorded`
+    }
+    return `run is awaiting an operator answer; run 'macro answer ${entry.runId} ${question} "<answer>" --repo ${entry.repo}', then '${resume}' to adopt`
   }
   if (entry.status !== "running" && entry.status !== "paused") return null
-  const resume = `macro resume ${entry.runId} --repo ${entry.repo}`
   if (entry.pid === null || !processAlive(entry.pid)) {
     return `no live owner; run '${resume}' to adopt`
   }
