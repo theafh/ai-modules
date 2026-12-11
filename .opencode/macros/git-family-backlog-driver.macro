@@ -89,7 +89,7 @@ do tasks(path=tasks/git-*.md) as task
   # reports clean stops the run at its cap, so no merge follows an unreviewed
   # change.
   repeat max_rounds=6 on_unmet stop
-    step review "ignore changes to task files" bound=12h on_error retry(2) stop
+    step review "Auto-review and fix this branch. exclude tasks/" bound=12h on_error retry(2) stop
     step commit bound=2h on_error retry(2) stop
   until review_clean
 
