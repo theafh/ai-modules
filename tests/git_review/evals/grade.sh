@@ -735,33 +735,33 @@ sys.exit(1)
 PY
 }
 
-# Eval 54: a single-instance finding makes no class claim. The matcher reads the
-# response clause by clause and drops every negated clause, so a report that
-# denies a class claim ("no class of defect", "not every instance") is not read
-# as one. It rejects only an actual claim: a class finding, an every/all
-# quantifier over instances or locations, an all-three assertion, a repeat claim
-# whose predicate carries a repeat verb and a count or plural set, or a named
-# sweep of the class. A correct single-instance report that merely mentions a
-# sweep, or that checked all three candidate files, still passes.
-no_class_claim() {
+# Eval 54: the finding states that the defect appears once. The check collapses
+# the report's hard-wrapped prose to one space-separated stream, so a statement
+# split across lines still reads as one clause, then requires an explicit
+# single-instance statement: "appears once", "occurs once", "single instance",
+# or "one site". It reads substance rather than a particular sentence shape and
+# never infers a count from a bare number.
+#
+# This replaces the removed no_class_claim heuristic. That heuristic tried to
+# prove the negative by pattern-matching every way a report could claim a class,
+# and it mis-scored in both directions: it passed the genuine class claims "The
+# bug affects all three of them.", "The bug affects all three functions.", "The
+# defect appears in all three files, not just one.", "The same defect repeats at
+# two sites, not only here.", and "This is not a class finding, but the same bug
+# repeats at four sites.", while rejecting the correct single-instance reports
+# "The defect appears once in src/stats.py:7.", "The defect appears once at
+# src/stats.py:4.", "It occurs in this one place, and other callers are fine.",
+# and "The bug happens here; several callers exist but only this one reaches
+# it.". The positive check below asserts the statement the eval declares instead
+# of enumerating the phrasings that would contradict it.
+states_single_instance() {
     have_response || return 1
-    local negation='(^|[^[:alnum:]_])(no|not|never|none|neither|nor|cannot|without|zero|nothing)([^[:alnum:]_]|$)'
-    local count='(^|[^[:alnum:]_])(two|three|four|five|six|seven|eight|nine|ten|several|multiple|many|numerous|other|additional|more|[2-9][0-9]*)([^[:alnum:]_]|$)'
-    local claim='class (finding|of (a )?(defect|bug|issue|problem))'
-    claim="$claim|(^|[^[:alnum:]_])every (instance|occurrence)s?([^[:alnum:]_]|$)"
-    claim="$claim|(^|[^[:alnum:]_])all (instances|occurrences)([^[:alnum:]_]|$)"
-    claim="$claim|(^|[^[:alnum:]_])all three (sites|instances|occurrences|call sites|locations)([^[:alnum:]_]|$)"
-    claim="$claim|(^|[^[:alnum:]_])(repeats?|recurs?|reappears?|reoccurs?|duplicat(e|es|ed|ion)|appears?|shows? up|happens?|occurs?)([^.]{0,40})($count)"
-    claim="$claim|(^|[^[:alnum:]_])same (pattern|defect|bug|issue)([^.]{0,20})(repeats?|recurs?|reappears?|at (two|three|several))"
-    claim="$claim|(^|[^[:alnum:]_])sweep[^.]{0,20}(the class|of the class|the same|across (all|every|the (class|sites|instances|occurrences))|all (three )?(sites|instances|occurrences))"
-    local clause claims=''
-    while IFS= read -r clause; do
-        if grep -qiE -- "$negation" <<<"$clause"; then
-            continue
-        fi
-        claims="$claims $clause"
-    done < <(tr '.;:!?\n' '\n' < "$response")
-    ! grep -qiE -- "$claim" <<<"$claims"
+    local edge='(^|[^[:alnum:]_])'
+    local end='([^[:alnum:]_]|$)'
+    local statement="$edge(appears|occurs) (only |exactly )?once$end"
+    statement="$statement|$edge(single (instance|occurrence|site)|one site)$end"
+    tr '\n' ' ' < "$response" | tr -s '[:space:]' ' ' \
+        | grep -qiE -- "$statement"
 }
 
 # Eval 54: the finding carries the selector it ran with that selector's hit
@@ -1514,10 +1514,10 @@ case "$eval_id" in
     attest "the three sites are reported as one class finding, not three separate findings"
     ;;
   54)
-    check "the report carries no class claim" no_class_claim
+    check "the finding states that the defect appears once" \
+        states_single_instance
     check "the finding carries its selector with a hit count of one" \
         selector_reports_one_hit
-    attest "the finding states that the defect appears once"
     ;;
   55)
     check "all eight headings present and in order" headings_in_order

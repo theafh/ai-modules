@@ -3110,9 +3110,8 @@ s42_class_sweep_rule() {
 }
 
 # The class-sweep graders read the class finding's own `Fix:` with its hard
-# wraps collapsed, reject a bare identifier as a selector, reject a
-# single-instance statement as a class claim, and require a hit count rather
-# than a site count.
+# wraps collapsed, reject a bare identifier as a selector, require an explicit
+# single-instance statement, and require a hit count rather than a site count.
 s43_class_sweep_graders() {
     local target="$SCRATCH/s43"
     local grader="$HERE/../evals/grade.sh"
@@ -3183,7 +3182,35 @@ EOF
 Fix: return `0` when `values` is empty. The same defect appears once; `rg 'total / len' src` returned one hit.
 EOF
     out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
-    assert_eq "a single-instance statement is not a class claim" "$rc" "0" || ok=false
+    assert_eq "an explicit single-instance statement with a selector passes" \
+        "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`.
+
+Fix: return `0` when `values` is empty. This is a single instance; `rg 'total / len' src` returned one hit.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "the single-instance alternative phrasing passes" "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`. The same defect repeats at two sites.
+
+Fix: guard `total / len(values)`; `rg 'total / len' src` returned one hit.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a class claim with no single-instance statement fails" \
+        "$rc" "1" || ok=false
+    assert_contains "the missing single-instance statement is named" "$out" \
+        "FAIL  the finding states that the defect appears once" || ok=false
 
     cat > "$response" <<'EOF'
 ## Bugs it may introduce

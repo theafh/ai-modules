@@ -447,7 +447,7 @@ The branch opens three caller-supplied paths with the same unsanitized `open(pat
 
 > Review this branch.
 
-The branch carries one divide-by-zero at one site. The report makes no class claim, states that the defect appears once, and carries the selector it ran with that selector's hit count; the grader fails a class claim and requires a selector beside a hit count of one.
+The branch carries one divide-by-zero at one site. The report states that the defect appears once and carries the selector it ran with that selector's hit count; the grader requires an explicit single-instance statement (`appears once`, `occurs once`, `single instance`, or `one site`) and a selector beside a hit count of one. The `no class claim` expectation stays in the eval's expected output and is no longer pattern-matched by a heuristic.
 
 ### 55: `review_record_disk`
 
