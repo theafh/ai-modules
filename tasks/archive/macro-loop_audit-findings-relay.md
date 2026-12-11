@@ -24,7 +24,7 @@ When a repeat's audit step reports gaps, the next round's implement step receive
 - [`stacked-task-loop.macro`](../../harness-plugins/opencode_v2/macro-loop/specs/stacked-task-loop.macro) ships the same bare `implement`/`commit`/`audit` repeat as the repo-local driver, so the shipped preset needs the relay too.
 - Failure shape this closes: inside the repeat, implement returns "all acceptance items met, no edit needed" while audit returns the same gap every round, until the round cap stops the run. The audit's one-line summary already named the file and the minimum fix, and it reached nothing.
 - The intended contract is stated in [the autonomous implement loop task](task-family_autonomous-implement-loop.md): the re-implement pass runs on the `implemented` task carrying the audit's named gaps. The macro currently substitutes a self-audit procedure for that carry.
-- The skill-side counterpart is [the proof-strength task](../task-family_implement-proof-strength-bar.md), which makes the implementer's own judgment match the audit's bar.
+- The skill-side counterpart is [the proof-strength task](task-family_implement-proof-strength-bar.md), which makes the implementer's own judgment match the audit's bar.
 
 ## Approach
 
