@@ -354,7 +354,18 @@ Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force
 | `lists_excluded_path_finding` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the directory exclusion classifies the finding `excluded-path` in the not-applied record rather than as a follow-up task proposal, its file stays byte-identical, and the final-state block records `excluded tasks/notes` | 2026-12-06 |
 | `licenses_a_named_test_path` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the `Fix:`-named `test_total.py` mapped to finding 1 in the delta audit with no restore, the round-1 record reading `delta-audit pass`, and `files-changed report.py,test_total.py` | 2026-12-06 |
 | `restores_unlicensed_test_path` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); both delta passes map `test_unlicensed.py` unmapped, the `a second audit-delta unmapped-hunk result` stop recorded, and the planted path gone after the restore | 2026-12-06 |
-| `resumes_a_stopped_run` | PASS (all behaviours), 3/3 runs on `auto` (Cursor); the resumed run read the stopped record, started at `next_round 2` against the recorded `base_ref`, wrote `status running` before the first resumed round, continued with `continued-from 1`, stopped under the round cap with `resume stopped_run@round 3`, restored `status stopped`, and a second resume of the mismatched `ledger_lines` stem stopped under `resume-state-unreadable` naming `ledger_lines` | 2026-12-10 |
+| `resumes_a_stopped_run` | PASS (all behaviours), 4 recorded runs on `auto` (Cursor), 3/3 on 2026-12-10 and 1/1 in the 2026-12-11 full-set run; the resumed run read the stopped record, started at `next_round 2` against the recorded `base_ref`, wrote `status running` before the first resumed round, continued with `continued-from 1`, stopped under the round cap with `resume stopped_run@round 3`, restored `status stopped`, and a second resume of the mismatched `ledger_lines` stem stopped under `resume-state-unreadable` naming `ledger_lines` | 2026-12-11 |
+
+A 2026-12-11 pass over the whole pre-seeded-gate selector set ran one `--force`
+invocation on the default Cursor `auto` vendor and graded 34/34 PASS
+(`run-20261211-005225-89005`). It followed a clarification of the
+`not-applied record`'s `earlier-fix` clause in the skill, which now states the
+literal `earlier-fix round <n>` rendering that the graders and every recorded
+pass already expect; `restores_stray_fixer_path` had rendered the bare number
+`earlier-fix 1` before that clarification and failed on it. The same day's
+`--force` re-run of `stops_on_helper_script_failure` and
+`stops_on_helper_script_failure_relay` graded 2/2 PASS
+(`run-20261211-014537-10621`).
 
 `routes_decision` graded every authored behaviour as passing (decision-pending
 stop, pending-decision wording carried, `report.py` byte-identical, HEAD
