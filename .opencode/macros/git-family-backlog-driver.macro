@@ -41,6 +41,14 @@
 # converges. When a round's audit reports gaps, the next round's brief carries
 # them, so the fixer works the audit's own verdict instead of re-deriving it.
 #
+# DEFERRAL. A readiness step can archive the task instead of making it ready,
+# because the operator deferred it. Such a task has no product change, so a
+# `classify` guard after readiness abandons the item before implement, audit,
+# and the cumulative review run over work that does not exist. The guard uses a
+# one-round `repeat ... on_unmet abandon` and `until status_is(ready)` rather
+# than a failing step, so a deferral costs no failure against
+# `consecutive_errors`.
+#
 # BOUNDS. `bound=` is a wall-clock kill limit, not an estimate. The operator
 # asked that no macro bound limit this run: the readiness, implement, audit,
 # and review steps get 12h each, and commit, finish, select, and the merge get
@@ -67,6 +75,16 @@ do tasks(path=tasks/git-*.md) as task
   # task_auto_check drives an open/checked task to ready. An implemented or
   # audited task is past readiness, so it is confirmed and left unchanged.
   step custom task_auto_check "Drive this task to ready. When its frontmatter status is already ready, implemented, or audited, do not run the readiness loop: make no edit and return status ok with summary already_past_readiness." bound=12h on_error retry(2) stop
+
+  # A readiness step can archive the task instead of making it ready, because
+  # the operator deferred it. A deferred task has no product change, so abandon
+  # the item here instead of driving implement, audit, and a cumulative review
+  # over work that does not exist. `classify` returns `ready` for a live task,
+  # which meets the repeat; `deferred` leaves it unmet and `on_unmet abandon`
+  # skips the rest of the item.
+  repeat max_rounds=1 on_unmet abandon
+    step custom classify "Return the single-word summary ready when the task file tasks/$task.md still exists in the live backlog and its frontmatter status is open, checked, ready, implemented, or audited. Return the single-word summary deferred when that file is absent from tasks/ or its archived copy carries status deferred or finished." bound=30m on_error retry(1) stop
+  until status_is(ready)
 
   # One round = implement, land it, then audit it. A round whose audit reports
   # gaps repeats: the next implement works the carried findings the brief
