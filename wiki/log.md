@@ -2319,9 +2319,11 @@ run directory to the owned set, and ticks once, so the answered step re-dispatch
 with the answer in its brief instead of the answer sitting unread on a run whose
 owner died. Freshness is the `consumeAnswers` condition — the answer's `at` is not
 before the current question's `created` — not the record's `answered` flag, which
-a re-park resets. A stalled parked entry now prints the two-step recovery recipe:
-the `macro answer` command for its open question, then the `macro resume` command
-that adopts the run. The README's resume account and help lines, the CLI usage
+a re-park resets. A stalled parked entry with a readable open question now prints
+the two-step recovery recipe: the `macro answer` command for its open question,
+then the `macro resume` command that adopts the run; when no open question is
+readable, the hint drops the `macro answer` clause and keeps the `macro resume`
+step alone. The README's resume account and help lines, the CLI usage
 line, and the command `Runs:` line state the answered-parked adoption beside the
 paused-or-stopped and `running`-after-restart paths.
 

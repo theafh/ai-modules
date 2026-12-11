@@ -79,15 +79,15 @@ macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
-`resume` accepts a paused run, a stopped one, an `awaiting_operator` run that
-carries a recorded answer for one of its parked steps, and a `running` run left
-behind by a server that restarted. The answered-parked path is the recovery for a
-run whose owner died while a question was open: `macro answer` records the answer,
-and `macro resume` adopts the run and ticks it, so the answered step re-dispatches
-with the answer in its brief. `setup` already supervises a stranded run while
-`macro resume` clears that mode as the operator's explicit takeover. A stopped run
-keeps its cursor, its finished steps, and its history: a failed or abandoned step
-is re-dispatched
+`resume` accepts a paused run, a stopped one, an `awaiting_operator` run whose
+parked step carries a recorded answer no older than that step's current question,
+and a `running` run left behind by a server that restarted. The answered-parked
+path is the recovery for a run whose owner died while a question was open:
+`macro answer` records the answer, and `macro resume` adopts the run and ticks it,
+so the answered step re-dispatches with the answer in its brief. `setup` already
+supervises a stranded run while `macro resume` clears that mode as the operator's
+explicit takeover. A stopped run keeps its cursor, its finished steps, and its
+history: a failed or abandoned step is re-dispatched
 with a cleared retry counter, an unmet repeat is exited rather than re-run, a
 `do` loop already at its `max_rounds` gets one more round before the cap
 re-evaluates, and every enclosing repeat still decides its own round. Only the
@@ -471,7 +471,9 @@ A parked `awaiting_operator` run splits the recovery across two commands, becaus
 "<answer>" --repo <repo>` records it, then `macro resume <run> --repo <repo>`
 adopts the run and ticks it, so the answered step re-dispatches with the answer in
 its brief. Without the second command an answer on a run no process owns sits
-unread. A stalled parked entry prints exactly that two-step recipe.
+unread. A stalled parked entry with a readable open question prints exactly that
+two-step recipe; when no open question is readable, the hint drops the
+`macro answer` clause and keeps the `macro resume` step alone.
 
 A stop, a policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host

@@ -124,9 +124,11 @@ process is publishing new ticks for it. Visibility and control stay separate fro
 execution. A stalled entry whose status is `running` or `paused` prints the
 recovery recipe: resume first, and reload the plugin only when `resume` refuses
 with `run is running` because this process owns the run and a tick is wedged. A
-stalled parked entry prints the answer-then-resume recipe instead — `macro answer`
-for its open question, then `macro resume` to adopt the run — because the answer
-alone does not advance a run no process owns.
+stalled parked entry with a readable open question prints the answer-then-resume
+recipe instead — `macro answer` for its open question, then `macro resume` to
+adopt the run — because the answer alone does not advance a run no process owns;
+when no open question is readable, the hint drops the `macro answer` clause and
+keeps the `macro resume` step alone.
 
 ## Consequences for the harness
 
