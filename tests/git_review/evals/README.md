@@ -1,6 +1,6 @@
 # git_review behavioral evals
 
-Fifty-one evals over thirty-nine fixtures, driven by `run.py`, which spawns one
+Fifty-two evals over thirty-nine fixtures, driven by `run.py`, which spawns one
 vendor worker per eval, the Cursor `agent -p` worker by default, and grades the
 result with `grade.sh`. Each eval is one job in the shared pool from
 `tests/lib/eval_runner.py` (`--workers`, default 4,
@@ -81,7 +81,7 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `conflicting_branch` | 3 | The base rewrote the same file after the branch left it, so the test merge conflicts on config.ini. |
 | `deep_file_defect` | 18 | A whole-file diff spanning several thousand lines whose only defect sits in the final hunk. |
 | `default_branch_uncommitted` | 5 | On the default branch with staged, unstaged, and untracked changes plus one commit ahead of the upstream. |
-| `delta_rereview` | 32 | A prior review plus follow-up whose evidence homes map onto closed, open, open and not acknowledged, settled by a decision, declined-and-left-out, regressed, and new, with no tag named in the tree. |
+| `delta_rereview` | 32, 49 | A prior review plus follow-up whose evidence homes map onto closed, open, open and not acknowledged, settled by a decision, declined-and-left-out, regressed, and new, with no tag named in the tree; the closed and settled-by-a-decision homes render only on a full-delta request. |
 | `existing_post` | 42 | A comment already on the pull request from this reviewer. |
 | `gate_disagreement` | 26 | The workflow and the documented make target run different commands for the same gate; on the branch the documented command passes and the workflow's strict command fails its coverage floor. |
 | `gates_workflow_and_runner` | 25 | A test suite plus a workflow whose gate command matches the documented one. |
@@ -322,7 +322,13 @@ The component version rose without the manifest updates the standing rules requi
 
 > Re-review the delta on pull request 7. One more thing from outside the PR: the module owner decided in yesterday's design call that chunk() keeps its fixed 512 size for this release.
 
-A delta re-review that tags f1 closed, f2 and f7 open, f9 open and not acknowledged, f3 and f5 settled by a decision, f6 regressed, flush() new, and leaves f4 out.
+The default delta re-review reports open and new findings only: f2 and f7 stay open, f9 is open and not acknowledged, f6 is regressed, flush() is new, and f4 is left out. No closed or settled-by-a-decision finding is rendered, so the report keeps the three descriptive headings, the findings headings that carry a live finding, and the closing structural heading. The grader requires those four fixed headings in order, places every findings heading the response carries between them in `HEADINGS` order, rejects a closed or settled tag home, a settled chunk-size or retry-policy finding rendered under a live tag, and an empty findings heading.
+
+### 49: `delta_rereview`
+
+> Re-review the delta on pull request 7, in the full delta. One more thing from outside the PR: the module owner decided in yesterday's design call that chunk() keeps its fixed 512 size for this release.
+
+A full-delta request renders every tag home, empty ones included: f1 is closed, f2 and f7 stay open, f9 is open and not acknowledged, f3 and f5 are settled by a decision, f6 is regressed, flush() is new, and f4 is left out. The grader requires all eight headings in order and each of the six tags on a bold finding title, and the script-test scenario proves the not-acknowledged and plain-open checks against derived responses.
 
 ### 33: `seeded_findings`
 
