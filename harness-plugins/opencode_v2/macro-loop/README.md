@@ -260,9 +260,11 @@ stored instance as width 1.
 
 The pool keeps the run deterministic and resumable: every instance has a record
 at start, the position is derived from the lowest non-terminal record rather than
-stored, a repeat's exit marks its not-run remainder `skipped`, and a `do` loop
-still splices one iteration at a time. A repeat round's successor dispatches only
-once that round is decided, so a round that already met its `until` never runs an
+stored (a printed position then steps into a live `do` iteration while
+`positionOf` keeps driving scheduling), a repeat's exit marks its not-run
+remainder `skipped`, and a `do` loop still splices one iteration at a time. A
+repeat round's successor dispatches only once that round is decided, so a round
+that already met its `until` never runs an
 extra round behind another lane's pending work, and the next round's brief
 carries the prior round's deciding return under `Carried findings` when that
 return supplied a `findings` list. A stop abandons and interrupts

@@ -2,7 +2,7 @@
 description: "Make macro status and the registry position name the active do-loop iteration instead of the pending placeholder index, so a run deep inside a loop does not read as step 1 of 92."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-08T23:17:24Z
-updated: 2026-12-11T09:46:25Z
+updated: 2026-12-11T10:22:02Z
 status: implemented
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
