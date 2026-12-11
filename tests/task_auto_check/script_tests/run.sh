@@ -645,6 +645,155 @@ scenario s19 "verifier return layout, fenced-value reading, and the shared contr
 
 scenario s20 "frozen-Acceptance replacement, route scope, and routed-only-round stop are pinned" s20_frozen_acceptance_replacement_and_route_scope
 
+# The frozen-text test runs before blocking classification when the caller
+# supplies frozen-task.txt, and every scoped walk judges the prior ## Routed
+# findings still open beside the prior blocking issues. The two old scope
+# phrasings are gone, and the base bar stays the sole statement of predicate
+# order.
+s21_frozen_text_routing_consistency() {
+  local ok=true check="$REPO_ROOT/plugins/ai_dev/skills/task_check/SKILL.md"
+  local gate="$AGENTS_DIR/auto_gate_task.md" dryrun="$AGENTS_DIR/auto_dryrun_task.md"
+  local readme="$REPO_ROOT/plugins/ai_dev/README.md"
+  local routed_path_phrase count
+  assert_contains "classing names the caller condition" "$check" \
+    "When the caller supplies \`frozen-task.txt\`, the frozen-text test runs before blocking classification" || ok=false
+  assert_contains "classing sends the routed predicate to ## Routed" "$check" \
+    "takes the bar's routing predicate and lands in \`## Routed\` rather than \`## Issues\`" || ok=false
+  assert_contains "classing re-raises a routed finding on every later call" "$check" \
+    "a routed finding is re-raised there on every later call while the frozen passage still stands" || ok=false
+  assert_contains "classing names the base bar as the sole order statement" "$check" \
+    "take that bar as the sole statement of which findings block and of the order between its predicates" || ok=false
+  assert_contains "classing states the within-Goal boundary directly" "$check" \
+    "its subject is no broader than the Goal's named scope and its claim is no more general than the Goal's stated behaviour" || ok=false
+  assert_contains "classing routes a frozen item that names a behaviour the Goal does not state" "$check" \
+    'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header' || ok=false
+  assert_contains "the verification standard routes a retry-behavior item beside a header Goal" "$SKILL" \
+    'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
+  assert_contains "the verifier routes a retry-behavior item beside a header Goal" "$AGENTS_DIR/auto_verifier_task.md" \
+    'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
+  assert_contains "gate walk rule judges the prior routed findings" "$gate" \
+    "the prior blocking issues, the prior \`## Routed\` findings still open beside them, and the diff's changed text" || ok=false
+  assert_contains "gate absence form names the prior routed findings" "$gate" \
+    "where the walk rule judges the prior blocking issues and the prior \`## Routed\` findings still open beside them plus the changed text" || ok=false
+  assert_contains "dry-run scope rule judges the prior routed findings" "$dryrun" \
+    "judge the prior \`## Routed\` findings still open beside them the same way" || ok=false
+  assert_contains "dry-run output contract names the prior routed findings" "$dryrun" \
+    "first one line per prior blocking issue and per prior \`## Routed\` finding still open beside them" || ok=false
+  assert_contains "dry-run description names the prior routed findings" "$dryrun" \
+    "the prior \`## Routed\` findings still open beside them plus the last diff" || ok=false
+  assert_contains "README dry-run bullet names the prior routed findings" "$readme" \
+    "the prior \`## Routed\` findings still open beside them plus the last diff" || ok=false
+  assert_not_contains_re "the old gate walk scope phrase is gone" "$gate" \
+    "prior blocking issues and the diff" || ok=false
+  assert_not_contains_re "the old dry-run description phrase is gone" "$dryrun" \
+    "only the open blocking issues and the last diff" || ok=false
+  assert_not_contains_re "the old README dry-run phrase is gone" "$readme" \
+    "only the open blocking issues and the last diff" || ok=false
+  routed_path_phrase='takes the routed path ahead of any other blocking predicate'
+  count="$(grep -RF "$routed_path_phrase" "$REPO_ROOT/plugins/ai_dev" | wc -l | tr -d ' ')"
+  if [[ "$count" != "1" ]]; then
+    log "    the predicate-order phrase appears $count times across plugins/ai_dev, expected 1"
+    ok=false
+  fi
+  $ok
+}
+
+# The gate's mandated walker stays out of the VCS database and the relay
+# tree: both rules name the same stores, and a staged fixture proves the glob
+# set does the excluding on ripgrep's own behaviour.
+s22_gate_walker_excludes_vcs_state() {
+  local ok=true gate="$AGENTS_DIR/auto_gate_task.md"
+  local iso_tmp fx1 fx2 poison_rg poison_excl poison_git out
+  assert_contains "gate search rule excludes the VCS database by glob" "$gate" \
+    "--glob '!**/.git/**'" || ok=false
+  assert_contains "gate search rule excludes the .git entry by glob" "$gate" \
+    "--glob '!.git'" || ok=false
+  assert_contains "gate search rule excludes the relay tree by glob" "$gate" \
+    "--glob '!.task_auto_check/**'" || ok=false
+  assert_contains "gate search rule marks the exclusion unconditional" "$gate" \
+    "on every search and every file enumeration, independent of the harness run-output globs" || ok=false
+  assert_contains "gate search rule anchors the walker at the project root" "$gate" \
+    "runs from the project root with a root-relative search path" || ok=false
+  # The isolation half is scoped to its own rule text, so the phrase cannot
+  # stay proven by the search rule's glob alone.
+  iso_tmp="$(mktemp -d)"
+  sed -n '/^ *<rule>Judge the task file as it stands/p' "$gate" > "$iso_tmp/isolation.txt"
+  assert_contains_re "isolation rule line was extracted" "$iso_tmp/isolation.txt" \
+    '<rule>Judge the task file as it stands' || ok=false
+  assert_contains "isolation rule names the version-control database" "$iso_tmp/isolation.txt" \
+    'the version-control database at `.git/`' || ok=false
+  rm -rf "$iso_tmp"
+  if ! command -v rg >/dev/null 2>&1; then
+    log "    SKIP: rg not on PATH; the glob-set fixture is unproven on this machine"
+    $ok
+    return
+  fi
+  # Directory form: a .git directory makes the fixture a work-tree root, so
+  # the run needs --no-config --no-ignore-global to keep the operator's global
+  # gitignore and RIPGREP_CONFIG_PATH from masking the glob set's effect.
+  fx1="$(mktemp -d)"
+  mkdir -p "$fx1/.git/lost-found" "$fx1/.task_auto_check"
+  printf 'source\n' > "$fx1/src.txt"
+  printf 'vcs\n' > "$fx1/.git/lost-found/secret.txt"
+  printf 'relay\n' > "$fx1/.task_auto_check/relay.txt"
+  out="$( cd "$fx1" && rg --hidden --files . \
+    --glob '!**/.git/**' --glob '!.git' --glob '!.task_auto_check/**' \
+    --no-config --no-ignore-global )"
+  if ! grep -Fq -- 'src.txt' <<< "$out"; then
+    log "    fixture walker did not list src.txt"
+    log "      output: $out"
+    ok=false
+  fi
+  if grep -Fq -- 'secret.txt' <<< "$out"; then
+    log "    fixture walker listed the .git/lost-found file"
+    ok=false
+  fi
+  if grep -Fq -- 'relay.txt' <<< "$out"; then
+    log "    fixture walker listed the .task_auto_check file"
+    ok=false
+  fi
+  # Poisoned-config pin: the same directory rerun with a RIPGREP_CONFIG_PATH
+  # that hides src.txt and a global gitignore that hides src.txt. The flags
+  # must keep both out, so the source file stays matched.
+  poison_rg="$fx1/ripgrep.conf"
+  poison_excl="$fx1/excludes"
+  poison_git="$fx1/gitconfig"
+  printf -- '--glob=!src.txt\n' > "$poison_rg"
+  printf 'src.txt\n' > "$poison_excl"
+  printf '[core]\n\texcludesFile = %s\n' "$poison_excl" > "$poison_git"
+  out="$( cd "$fx1" && RIPGREP_CONFIG_PATH="$poison_rg" GIT_CONFIG_GLOBAL="$poison_git" \
+    rg --hidden --files . \
+    --glob '!**/.git/**' --glob '!.git' --glob '!.task_auto_check/**' \
+    --no-config --no-ignore-global )"
+  if ! grep -Fq -- 'src.txt' <<< "$out"; then
+    log "    poisoned-config fixture walker did not list src.txt"
+    log "      output: $out"
+    ok=false
+  fi
+  rm -rf "$fx1"
+  # Pointer-file form: a linked worktree holds .git as a regular file.
+  fx2="$(mktemp -d)"
+  printf 'source\n' > "$fx2/src.txt"
+  printf 'gitdir: /nonexistent\n' > "$fx2/.git"
+  out="$( cd "$fx2" && rg --hidden --files . \
+    --glob '!**/.git/**' --glob '!.git' --glob '!.task_auto_check/**' \
+    --no-config --no-ignore-global )"
+  if ! grep -Fq -- 'src.txt' <<< "$out"; then
+    log "    pointer-file fixture walker did not list src.txt"
+    log "      output: $out"
+    ok=false
+  fi
+  if grep -Fq -- '.git' <<< "$out"; then
+    log "    pointer-file fixture walker listed the .git pointer file"
+    ok=false
+  fi
+  rm -rf "$fx2"
+  $ok
+}
+
+scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
+scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
+
 log ""
 log "================================================================"
 log "  $((PASS + FAIL)) scenarios — $PASS pass, $FAIL fail"

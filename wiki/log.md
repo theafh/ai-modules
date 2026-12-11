@@ -2311,6 +2311,18 @@ child could never be failed, leaving the run wedged until a manual `macro resume
 
 - concepts/macro-loop-run-ownership.md: the lede, `## Why auto-adoption was removed`, and `## Derived from` scope the guard to pre-claim children and name the claim instant that scopes it; `updated:` stays 2026-12-10
 
+## [2026-12-10 20:48] update | Frozen-text routing runs ahead of blocking classification on every call
+
+The gate's frozen-text test is now stated as a step that runs before blocking
+classification whenever the caller supplies the frozen task, so a finding whose
+only fixes narrow a frozen passage lands in `## Routed` rather than `## Issues`,
+is re-raised there on every later call while the passage stands, and a scoped
+round re-lists the routed findings still open beside the prior blocking issues.
+Before this, the same finding could stay blocking, or drop out of a scoped
+walk, depending on the draw.
+
+- concepts/agent-delegated-automation.md: `## Nothing is resolved silently` states the frozen-text test's place ahead of blocking classification, the per-call re-raise, and the scoped round's routed re-list; `updated:` becomes 2026-12-10
+
 ## [2026-12-11 00:12] update | Resume adopts an answered parked run, and a stalled parked entry names the answer-then-resume recipe
 
 `macro resume` now accepts an `awaiting_operator` run when one of its parked
@@ -2343,6 +2355,19 @@ named stem.
 - concepts/git-auto-review-run-identity-and-resume.md: new page covering the collision evidence, the derivation order, the record's field roles, the refusal and stop labels, and the `resume`/`continued-from` report fields
 - concepts/macro-loop-run-ownership.md: `## Related concepts` links the new page as the analogous resume question one layer down; `updated:` becomes 2026-12-11
 - index.md: the new concept's summary line under Concepts; the page count and last-updated date follow
+
+## [2026-12-11 02:34] update | A frozen item that names a behaviour the Goal does not state routes
+
+The fourth ordinary-path kind now states the boundary that keeps it from
+swallowing a broader frozen promise: replacing an uncheckable frozen Acceptance
+item stays ordinary only while the item's promise stays within the Goal, and an
+item whose wording names a behaviour the Goal does not state, such as "retry
+behavior" beside a Goal that only names a `Retry-After` header, routes to the
+user. The `routed_records` grader also reads a route whose bold title precedes
+its `predicate:` field on the same line, so a correctly routed finding grades
+as routed regardless of that output shape.
+
+- concepts/agent-delegated-automation.md: `## Nothing is resolved silently` names the within-Goal boundary and the broader-wording route; `updated:` becomes 2026-12-11
 
 ## [2026-12-11 03:36] update | A parked hint with no readable open question keeps the resume step alone
 
@@ -2383,6 +2408,31 @@ and `macro status`, the registry overview, and the registry detail block render
 
 - concepts/macro-loop-run-registry.md: adds `## The published position is display-only`, recording `displayStepOf`, the optional `loopIteration`, and which surfaces render `iteration K`; `## Derived from` adds `src/state.ts` and `src/snapshot.ts`; `updated:` stays 2026-12-11
 
+## [2026-12-11 13:25] update | The gate's hidden walker excludes the VCS database and relay state
+
+The readiness gate's evidence walker now names the stores its isolation rule
+keeps out in its own mandated glob set. `rg --hidden` descends `.git/`, so a
+search whose terms appear in a commit message, a reflog entry, or a stashed blob
+returned a `.git/` file and the gate reported an out-of-bounds read its own
+mechanism created, aborting clean tasks. A slashless `--glob '!.git'` covers both
+the directory a clone holds and the `gitdir:` pointer file a linked worktree
+holds, and the relay directory's root-anchored glob excludes its tree only
+because the walker runs from the project root.
+
+- concepts/agent-delegated-automation.md: the readiness-gate evidence paragraph under `### The verifier refutes by default` adds the walker's mandated exclusions, the `.git/` reach of `--hidden`, the two VCS forms the slashless glob covers, and the root-anchoring the relay glob needs; `updated:` stays 2026-12-11
+
+## [2026-12-11 13:50] update | task_implement's cross-check applies the audit's falsifiability bar
+
+The implementer's own cross-check now requires every acceptance proof to be
+able to fail: name the defect it must catch and confirm a deliberately wrong
+variant fails it, asserting a claim as a unit. The rule was added after two
+rounds declared a description item met on separate `repo` and `widens` matches
+that a false statement satisfied. The canonical bar stays in `TESTING.md`'s
+**State the fail branch.** and the audit-side gap stays with `task_audit` step
+4's **Audit the tests as first-class.**
+
+- concepts/task-lifecycle-and-status-rules.md: adds `### The implementer's cross-check applies the audit's falsifiability bar` and names the `implement_proof_strength` eval; `updated:` becomes 2026-12-11
+
 ## [2026-12-11 14:05] create | git_review report materiality and the exotic list
 
 `git_review` gained a materiality bar that decides where a finding sits rather
@@ -2417,3 +2467,16 @@ run answer's continuation, and a guard test fails any tool answer that carries
 a runnable `macro <verb>` invocation.
 
 - concepts/macro-loop-run-registry.md: the `## Surfaces` section records the audience split, the parity exemption, and the invocation guard; `updated:` stays 2026-12-11
+
+## [2026-12-11 20:04] update | A proof's behaviour is graded, not the prose that describes it
+
+The `implement_proof_strength` eval's natural-language clause check was replaced
+by behavioural grading after four review rounds could not converge on it. The
+`doc_states_clause` heuristic accepted a narrowing and a denial under some
+phrasings while rejecting correct descriptions stated across two sentences, and
+each repair added another exemption. The eval now runs the sandbox suite
+(`suite_passes`) and proves the implementer's clause test fails on the seeded
+false variant (`clause_test_rejects_false_variant`); `proof-strength.md` keeps
+its per-item line as final-state evidence but its prose is not graded.
+
+- concepts/verification-surfaces.md: adds `### Grade a proof's behaviour, not the prose that describes it`; `updated:` becomes 2026-12-11

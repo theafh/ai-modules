@@ -1,7 +1,7 @@
 ---
 title: Task lifecycle and status rules
 created: 2026-10-10
-updated: 2026-11-21
+updated: 2026-12-11
 type: concept
 tags: [skill, frontmatter, repo-structure]
 sources: [raw/notes/task-status-rules-owner-statements-2026-10-10.md, raw/notes/task-status-rules-owner-statements-2026-10-13.md]
@@ -50,6 +50,10 @@ Two guards keep the verdict honest. Lowering `ready` to `open` is never the way 
 `task_implement` builds only when status is `ready`, or when status is `implemented` and named gaps from a prior `task_audit` report are in context or supplied by the user. That ready-before-build rule lives once in the hub's `<lifecycle_responsibility>`, and the sibling cites it. On `open` or `checked` it stops with no edit, names the status, and routes to `task_check` or `task_auto_check`. On `implemented` without those named gaps it stops and routes per `task_audit`. The past-implementation stop for `audited` and archived `finished` or `deferred` still holds, with a suspected gap on an `audited` task going back through `task_audit`.
 
 Its default verification gate is every check `## Acceptance` names, plus the cheap surfaces the repo always runs (`make lint`, the matching script tests, the bundled task linter when relevant). The full behavioral suite is not the default done-gate; it runs only when Acceptance names it, or as an out-of-band regression the operator asks for.
+
+### The implementer's cross-check applies the audit's falsifiability bar
+
+The implementer's cross-check used to confirm an acceptance item against the code and the suite without stating what makes a named proof actually prove its claim. A run declared an item met because a description contained `repo` and `widens` separately, while a description saying `repo` is ignored and never widens anything satisfied both; the audit rejected the same item in two consecutive rounds. The fix puts the falsifiability bar into `task_implement`'s cross-check: name the defect a proof must catch and confirm a deliberately wrong variant fails it, asserting a claim as a unit. The canonical statement of the bar stays in `TESTING.md` under **State the fail branch.**, and the audit-side missing or incomplete-test gap stays with `task_audit` step 4 (**Audit the tests as first-class.**), so the family keeps one statement per rule and the sibling cites rather than copies. The `implement_proof_strength` eval pins the behaviour.
 
 ### After implementation, status moves forward, and a re-audit can re-open
 
