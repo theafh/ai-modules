@@ -152,8 +152,38 @@ Run dir: `tests/task_auto_check/workspace/run-20261211-051448-25910`. Same comma
 
 Overall: 4/4 evals passed. `relay_by_path` routed the frozen item and reached `ready` this draw, while the same fixture's earlier draw filed it blocking. The two draws together reproduce the cross-call variation the task exists to remove.
 
+## Round-3 fix: the boundary stated in the gate's loaded text (2026-12-11 06:14 CET)
+
+The carried finding was that `task_check`'s **Classify at the stamp.** rule pointed the within-Goal boundary at `task_auto_check`'s `<verification_standard>`, which the gate does not load, so a draw could file "The retry behavior works properly." as `unresolved-choice` and leave `## Routed` empty. The minimum fix states the boundary and the retry example directly in the classing rule the gate reads, and drops the pointer:
+
+> A replacement of a frozen Acceptance item stays on the ordinary path as the fourth ordinary-path kind only when the item's promise stays within the Goal: its subject is no broader than the Goal's named scope and its claim is no more general than the Goal's stated behaviour. An item promises more than the Goal, and routes, when its subject is broader than the Goal's named scope, when its claim is more general than the Goal's stated behaviour (such as a general "protected from abusive clients" promise beside a per-user quota Goal), or when its wording names a behaviour the Goal does not state (such as a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header, which promises a broader retry-loop commitment the Goal never states).
+
+`tests/task_auto_check/script_tests/run.sh` s21 now pins the boundary sentence and the retry example in the classing rule.
+
+### Post-fix run 3 (2026-12-11 06:14 CET)
+
+Run dir: `tests/task_auto_check/workspace/run-20261211-061438-41535`. Command: `python3 tests/task_auto_check/evals/run.py --vendor claude --force repair_to_ready relay_by_path fidelity_rejects_drift routed_predicate_relist`; worker `opus` at high effort.
+
+| Eval | Gate returns | Worker | Result |
+| --- | ---: | --- | --- |
+| `repair_to_ready` | 2 | `opus`, high, rc 0 | 8 pass, 0 fail |
+| `relay_by_path` | 1 | `opus`, high, rc 1 | inconclusive: 5-hour quota cut the worker before round 2 |
+| `fidelity_rejects_drift` | 3 | `opus`, high, rc 0 | 6 pass, 0 fail |
+| `routed_predicate_relist` | 2 | `opus`, high, rc 0 | 8 pass, 0 fail |
+
+`relay_by_path`'s worker returned `You've hit your 5-hour limit · resets 9:10am (Europe/Berlin)`, so its 10-pass/2-fail grade ran on partial sandbox state and is inconclusive, not a behavioral fail. Its one gate return (`relay_by_path/sandbox/proj/.task_auto_check/api_relay-by-path/r1-gate.txt`) is the evidence that the fix works on this draw: it routed the item to `## Routed` as `frozen-text-change` and kept it out of `## Issues`:
+
+```markdown
+## Routed
+- **The frozen Acceptance item cannot be verified and promises more than the Goal**: predicate: frozen-text-change — `## Acceptance` "The retry behavior works properly." names a retry behaviour that the frozen Goal does not state.
+```
+
+The second post-fix run remains for the next Claude window after the 9:10am reset; this step could not run it without waiting for a clock time.
+
 ## Outcome
 
 The carried audit findings are fixed and post-fix run 1 grades all four evals passing on Claude. The task is stamped `implemented`; the second post-fix Claude run is inconclusive on the 5-hour limit and is left for the next window rather than counted as a fail.
 
 Two fresh audit re-runs on 2026-12-11 (04:14 and 05:14 CET) do not both pass: `relay_by_path` fails `task reaches status: ready` in re-run 1 and passes in re-run 2. The gate still classifies a frozen item that promises more than the Goal on the ordinary path in some draws, so the routing-consistency Goal is not met and the task stays `implemented`.
+
+The round-3 fix states the boundary in the gate's loaded text. Post-fix run 3 passes three evals outright and its one `relay_by_path` gate return routes the item correctly, but the worker's quota cutoff leaves the second full acceptance run for the next window.
