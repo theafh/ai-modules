@@ -77,6 +77,9 @@ describe("the README states the display position", () => {
   test("the macro_status row, the pool passage, and the registry overview name the do-iteration label", () => {
     const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
     expect(readme).toContain("or `iteration K` while the run executes a live `do` iteration")
+    expect(readme).toContain(
+      "the position is derived from the lowest non-terminal record rather than stored (a printed position then steps into a live `do` iteration while `positionOf` keeps driving scheduling)",
+    )
     expect(readme).toContain("while `positionOf` keeps driving scheduling")
     expect(readme).toContain("`step N/M` (or `iteration K` while the run executes a live `do` iteration)")
   })
