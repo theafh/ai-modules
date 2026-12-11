@@ -1,0 +1,135 @@
+/**
+ * The pure builders behind the desktop bar and flyout. `summaryFrom` is the one
+ * producer of the bar's count line and health state, `barStateFrom` turns the
+ * fetched summary (or a failed fetch) into what the bar renders, and
+ * `flyoutRows` maps the registry report plus each run's own `stats` result onto
+ * the flyout's rows. None of them touches the host or a live server, so a test
+ * drives them directly.
+ */
+
+import type { RegistryLiveness, RegistryReport } from "./registry.js"
+import { elapsedText, positionOf } from "./snapshot.js"
+
+/** The bar's health state. `green` is all live, `amber` a stalled run, `red` an outage. */
+export type Health = "green" | "amber" | "red"
+
+/** The compact payload the bar polls: its health, counts, and display text. */
+export interface Summary {
+  readonly health: Health
+  /** Active entries whose liveness is `live`. */
+  readonly running: number
+  /** Active entries whose liveness is `stalled` or `unregistered`. */
+  readonly stalled: number
+  /** The bar's display line, `N running · M stalled`. */
+  readonly text: string
+}
+
+/** What the bar renders: the health state and the display line. */
+export interface BarState {
+  readonly health: Health
+  readonly text: string
+}
+
+/** The text the bar and flyout show when the summary fetch fails. */
+export const STATUS_UNAVAILABLE = "Status unavailable"
+
+/**
+ * Maps a registry report to the bar's counts and health state. `terminal`
+ * entries never count, a `live` entry is running, and a `stalled` or
+ * `unregistered` entry is stalled, so a run with no live owner reads as stalled
+ * in the bar. Health is green when every active run is live and amber when any
+ * is stalled; with no active run the bar reads green and `0 running · 0 stalled`.
+ */
+export function summaryFrom(report: RegistryReport): Summary {
+  const active = report.entries.filter((entry) => entry.liveness !== "terminal")
+  const running = active.filter((entry) => entry.liveness === "live").length
+  const stalled = active.filter(
+    (entry) => entry.liveness === "stalled" || entry.liveness === "unregistered",
+  ).length
+  const health: Health = stalled > 0 ? "amber" : "green"
+  return { health, running, stalled, text: `${running} running · ${stalled} stalled` }
+}
+
+/**
+ * Decides what the bar renders from the fetched summary alone. A `null` summary
+ * is a failed fetch, so the bar reports the outage in red instead of leaving
+ * stale or zeroed rows on screen; otherwise the summary's own health and text
+ * pass through unchanged.
+ */
+export function barStateFrom(summary: Summary | null): BarState {
+  if (summary === null) return { health: "red", text: STATUS_UNAVAILABLE }
+  return { health: summary.health, text: summary.text }
+}
+
+/** One run's `stats` result as the flyout reads it: text, or an error string. */
+export type StatsResult = { readonly text: string } | { readonly error: string }
+
+/** The part of the macro RPC client the flyout's per-run statistics need. */
+export interface StatsClient {
+  stats(input: { run: string; repo?: string }): Promise<StatsResult>
+}
+
+/** The payload the `runs` method returns: the structured report and each run's hint. */
+export interface RunsPayload {
+  readonly report: RegistryReport
+  readonly hints: Record<string, string | null>
+}
+
+/** The macro RPC methods the desktop bar and flyout call. */
+export interface MacroClient extends StatsClient {
+  summary(input: Record<string, never>): Promise<Summary>
+  runs(input: Record<string, never>): Promise<RunsPayload>
+}
+
+/** One run as the flyout renders it. */
+export interface StatusFlyoutRow {
+  readonly runId: string
+  /** The run's checkout, which may be a worktree. */
+  readonly repo: string
+  readonly liveness: RegistryLiveness
+  /** The one-based step position, `N/total`. */
+  readonly position: string
+  /** The heartbeat age, or `none`/`unknown` when it cannot be read. */
+  readonly heartbeatAge: string
+  /** That run's formatted per-verb statistics, or its `stats` error string. */
+  readonly stats: string
+  /** That run's recovery hint, or null when it has none. */
+  readonly hint: string | null
+}
+
+/** One duration as the registry's overview renders a heartbeat age. */
+function heartbeatAgeOf(entry: RegistryReport["entries"][number], now: number): string {
+  if (entry.heartbeatAt === null) return "none"
+  const at = Date.parse(entry.heartbeatAt)
+  if (Number.isNaN(at)) return "unknown"
+  return elapsedText(Math.max(0, now - at))
+}
+
+/**
+ * Builds the flyout's rows. It issues one `stats` call per report entry with
+ * that entry's own `run` and `repo`, so a run in another repository or worktree
+ * resolves under its own checkout, and places the result's `text`, or its
+ * `error` string, in that row's statistics slot. Each row takes its hint from
+ * the `runs` payload's `hints` map, so a `stalled` run carries its builder's
+ * text and a `live` run carries null.
+ */
+export async function flyoutRows(
+  client: StatsClient,
+  report: RegistryReport,
+  hints: Record<string, string | null>,
+): Promise<StatusFlyoutRow[]> {
+  return Promise.all(
+    report.entries.map(async (entry) => {
+      const result = await client.stats({ run: entry.runId, repo: entry.repo })
+      return {
+        runId: entry.runId,
+        repo: entry.repo,
+        liveness: entry.liveness,
+        position: positionOf(entry.stepIndex, entry.totalSteps),
+        heartbeatAge: heartbeatAgeOf(entry, report.now),
+        stats: "text" in result ? result.text : result.error,
+        hint: hints[entry.runId] ?? null,
+      }
+    }),
+  )
+}

@@ -1,17 +1,19 @@
 {
   "name": "macro-loop",
-  "version": "4.2.2",
+  "version": "4.3.0",
   "description": "A durable, session-independent macro runner for OpenCode 2: one fresh agent session per step, state on disk, and a resumable tick.",
   "type": "module",
   "license": "MIT",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./gui-experimental": "./dist/gui.cjs"
   },
   "files": [
     "index.ts",
     "src",
     "bin",
     "specs",
+    "dist",
     "README.md"
   ],
   "bin": {
@@ -19,7 +21,8 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:gui": "vite build"
   },
   "dependencies": {
     "@opencode/client": "2.2.5",
@@ -27,6 +30,9 @@
   },
   "devDependencies": {
     "@types/bun": "^1.2.0",
-    "typescript": "^5.9.0"
+    "solid-js": "^1.9.17",
+    "typescript": "^5.9.0",
+    "vite": "^7.3.7",
+    "vite-plugin-solid": "^2.11.10"
   }
 }
