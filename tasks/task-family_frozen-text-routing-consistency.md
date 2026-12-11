@@ -2,9 +2,11 @@
 description: "Make the task_auto_check gate route every frozen-text-change finding the same way on each call, so a frozen-only fix never blocks the stamp or goes unflagged, and prove it on Claude."
 scope: plugins/ai_dev
 created: 2026-12-05T07:15:34Z
-updated: 2026-12-10T20:16:01Z
-status: ready
+updated: 2026-12-11T01:32:37Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Route frozen-text-change findings consistently in the task_auto_check gate

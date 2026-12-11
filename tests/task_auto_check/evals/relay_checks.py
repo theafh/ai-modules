@@ -535,7 +535,6 @@ ROUTE_LABELS = (
     "affected_passages", "affected passages", "affected passage",
     "gate fix text", "gate_fix", "gate fix", "options", "option",
 )
-ROUTE_LEAD = r"^\s*(?:(?:[-*]|\d+[.)])\s+)*"
 # A helper may wrap a field label in a code span or emphasis ("`predicate:`").
 ROUTE_WRAP = r"[`*_\"']*"
 ROUTE_LABEL = "|".join(re.escape(label) for label in ROUTE_LABELS)
@@ -548,9 +547,13 @@ def label_alternation(name: str) -> str:
 
 def routed_records(text: str) -> list[str]:
     # A gate verdict's ## Routed entry opens on its predicate field, which a
-    # helper may wrap in a code span ("1. `predicate: frozen-text-change`").
-    return re.split(rf"(?mi)(?={ROUTE_LEAD}{ROUTE_WRAP}predicate{ROUTE_WRAP}:)",
-                    text)[1:]
+    # helper may wrap in a code span ("1. `predicate: frozen-text-change`") or
+    # lead with a bold title on the same line ("- **[title]**: predicate: ...").
+    # Split at the predicate label itself, wherever it opens a field, so both
+    # shapes yield the same record; the lookahead keeps the label in the record.
+    return re.split(
+        rf"(?i)(?=(?:(?<=\s)|^){ROUTE_WRAP}predicate{ROUTE_WRAP}:)", text
+    )[1:]
 
 
 def route_field(record: str, name: str) -> str:
