@@ -84,6 +84,7 @@ SERIAL_NESTED_LOOP_IDS = (
     "restores_stray_fixer_path",
     "licenses_a_named_test_path",
     "restores_unlicensed_test_path",
+    "resumes_a_stopped_run",
 )
 
 DEFAULT_IDS = eval_runner.load_eval_ids(EVALS)

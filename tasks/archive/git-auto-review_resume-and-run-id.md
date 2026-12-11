@@ -2,8 +2,10 @@
 description: "Give git_auto_review a unique run stem and a resume record, so a stopped run continues at its next round instead of being restarted over the same subject with its history cleared."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-06T17:11:34Z
-status: ready
+updated: 2026-12-11T01:11:18Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: true
 reported-by: Andreas Hoffmann
 ---
 
@@ -34,7 +36,7 @@ The cost of no resume is recorded. One brief describes a run restarted over the 
 
 **Out of scope:**
 
-- The flag vocabulary across the five scripts, including the `--stem` flag added to `scripts/run_relay.sh`; [the script-contract-parity task](archive/git-auto-review_script-contract-parity.md) owns that surface, and its own `**Out of scope:**` names this task as owner of the resume record and run-id derivation. This task's stem derivation therefore applies to the `--task` input and the no-task `default` case, adding no script flag of its own.
+- The flag vocabulary across the five scripts, including the `--stem` flag added to `scripts/run_relay.sh`; [the script-contract-parity task](git-auto-review_script-contract-parity.md) owns that surface, and its own `**Out of scope:**` names this task as owner of the resume record and run-id derivation. This task's stem derivation therefore applies to the `--task` input and the no-task `default` case, adding no script flag of its own.
 - A Claude-side or macro-loop driver that calls the resume input.
 
 ## Acceptance

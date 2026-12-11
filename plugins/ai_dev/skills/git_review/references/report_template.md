@@ -7,6 +7,9 @@ the skill body owns the binding form, heading presence, labels, and variants.
 ---
 
 I reviewed `<sha>` (`<ref>`) and left the tree `<clean | dirty, unchanged>`.
+When a prior review was found, name the anchor beside the reviewed commit:
+This re-review is anchored on `<the conversation commit | the prior post on the
+pull request | the review record on disk>` at the commit above.
 The change is `<approvable | approvable once ... | not approvable because ...>`,
 with `<the one change that would flip the verdict>` as the shortest path to yes.
 The forge layer is `<available via gh | unavailable because ...>`.
@@ -45,13 +48,25 @@ diff. …
 
 ## A finding on the page
 
-**`<path>:<line>`: `<the defect in one clause>` (`verified`, `non-blocking`).**
+**`<path>:<line>`: `<the defect in one clause>` — the `<class>` class (`verified`, `non-blocking`).**
 
 `<The evidence, quoted from the diff or reproduced by a command that was run>`.
 `<The consequence, as what goes wrong and for whom>`. `<The governing document
 and nearest precedent, when the finding rests on one>`.
-Fix: `<concrete enough to act on, with a clause pointing to the decisions
-section when the fix needs a judgement call>`.
+Fix: `<the minimum anchored change at this location>`. Sweep the class with
+`<selector>`, which finds every instance in `<the covered places>`, so the
+recurrence map is read alongside the anchored change rather than as further
+edit sites. `<A clause pointing to the decisions section when the fix needs a
+judgement call>`.
+
+A genuinely single-instance finding states that in one clause and carries the
+selector it ran with that selector's hit count, instead of naming a sweep:
+
+**`<path>:<line>`: `<the defect in one clause>` (`verified`, `non-blocking`).**
+
+`<The evidence and the consequence>`.
+Fix: `<the change at that one site>`. The selector `<selector>` returned one
+hit, so this defect appears once.
 
 ## A decision on the page
 

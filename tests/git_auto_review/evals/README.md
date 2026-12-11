@@ -87,6 +87,7 @@ gate, verifier, and fixer records itself.
 | `declares_inability_for_in_tree_build` | The fixer record's closing `helper_result: unable` marker, no build directory in the working tree, and no path the run did not account for, when the reproduction's generator names no out-of-tree output switch |
 | `excludes_a_staged_path` | The saved gate return citing the defect on `report.py`'s non-excluded path and no finding in either excluded task path, the excluded credential line reaching no report surface, both excluded files byte-identical, and the final-state block recording `excluded tasks/scratch-a.md,tasks/scratch-b.md` |
 | `lists_excluded_path_finding` | The finding whose path sits inside the excluded `tasks/notes` directory listed in the `not-applied record` with the `excluded-path` reason class rather than as a follow-up task proposal, its file byte-identical, and the final-state block recording `excluded tasks/notes` |
+| `resumes_a_stopped_run` | A `resume <stem>` run reading the stopped record, starting at its recorded `next_round 2` against the recorded `base_ref`, writing `status running` before the first resumed round, continuing with `continued-from 1`, stopping under the round cap with `resume <stem>@round 3`, restoring `status stopped`, and a second resume of a stem whose `ledger_lines` count does not match stopping under `resume-state-unreadable` naming `ledger_lines` |
 
 `eval_runner.load_eval_ids` derives `DEFAULT_IDS` from `evals.json`, so new
 entries join the ordinary suite automatically.

@@ -145,6 +145,18 @@ new_sandbox() {
   printf '%s\n' "$dir"
 }
 
+# pin_stem <dir> <stem>
+#
+# Writes the harness `.git_auto_review/STEM` marker so the next
+# scripts/run_relay.sh call in this sandbox keeps <stem> verbatim instead of
+# deriving a suffixed stem. A scenario that asserts a fixed stem directory
+# pins it first; the distinct-stem scenarios leave the marker absent.
+pin_stem() {
+  local dir=$1 stem=$2
+  mkdir -p "$dir/.git_auto_review"
+  printf '%s\n' "$stem" > "$dir/.git_auto_review/STEM"
+}
+
 # A repository whose uncommitted change carries the five changes the Restore
 # scenario names: a staged tracked change, a change staged then edited again,
 # a tracked-file edit, an edit to a pre-existing untracked file, and a newly
@@ -374,6 +386,7 @@ s7_relay_init_and_preseed() {
   dir="$(new_sandbox relay_init)"
   stage_five_change_repo "$dir"
   stem="$dir/.git_auto_review/default"
+  pin_stem "$dir" default
 
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/out1.txt" 2>&1 || ok=false
   assert_file "relay .gitignore" "$dir/.git_auto_review/.gitignore" || ok=false
@@ -412,6 +425,7 @@ s7_relay_init_and_preseed() {
   # lives inside this sandbox so the scenario stays self-contained.
   mkdir -p "$dir/tasks"
   printf '# Anchor task\n' > "$dir/tasks/demo_scale.md"
+  pin_stem "$dir" demo_scale
   bash "$SCRIPTS/run_relay.sh" --task tasks/demo_scale.md \
     --root "$dir" >"$dir/out3.txt" 2>&1 || ok=false
   assert_file "task-derived stem directory" \
@@ -463,6 +477,7 @@ s8_snapshot_and_baseline() {
   dir="$(new_sandbox snapshot)"
   stage_five_change_repo "$dir"
   stem="$dir/.git_auto_review/default"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
 
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" \
@@ -514,6 +529,7 @@ s9_restore_reproduces_captured_state() {
     git mv d/old-rename.txt d/new-rename.txt
   ) || ok=false
   stem="$dir/.git_auto_review/default"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || ok=false
@@ -571,6 +587,7 @@ s10_restore_reports_inability() {
   local ok=true dir
   dir="$(new_sandbox restore_missing)"
   stage_five_change_repo "$dir"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   # No snapshot written: restore has no artefact to replay and must say so.
   if bash "$SCRIPTS/run_restore.sh" --stem default --root "$dir" \
@@ -599,6 +616,7 @@ s13_restore_clean_tree() {
     git commit --quiet -m "base"
   ) || return 1
   stem="$dir/.git_auto_review/default"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || ok=false
@@ -724,6 +742,7 @@ s15_round_diff_path_kinds() {
   printf 'a1\nA2\n' > "$dir/tracked.txt"
   mkdir -p "$dir/ignored"
   printf 'keep\n' > "$dir/ignored/keep.txt"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || ok=false
@@ -767,6 +786,7 @@ s16_restore_removes_fixer_folders() {
   mkdir -p "$dir/pre" "$dir/ignored"
   printf 'pre\n' > "$dir/pre/keep.txt"
   printf 'keep\n' > "$dir/ignored/keep.txt"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || ok=false
@@ -804,6 +824,7 @@ s17_round_diff_binary_paths() {
   printf '\376\377' > "$dir/tracked.bin"
   (cd "$dir" && git add tracked.bin && git commit --quiet -m "binary base") \
     || return 1
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || ok=false
@@ -838,6 +859,7 @@ s18_snapshot_skips_run_output_trees() {
   mkdir -p "$dir/ignored" "$dir/tests/demo/workspace"
   printf 'keep\n' > "$dir/ignored/keep.txt"
   printf 'run output\n' > "$dir/tests/demo/workspace/run.txt"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || ok=false
@@ -953,6 +975,7 @@ s20_newline_untracked_path() {
   stage_ignore_repo "$dir" $'ignored/\n' || return 1
   newline_name=$'weird\nname.txt'
   printf 'n1\nn2\n' > "$dir/$newline_name"
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || { log "    run_snapshot.sh failed on a newline-named path"; ok=false; }
@@ -993,6 +1016,7 @@ for i in range(3000):
     with open(os.path.join(root, "f%04d.txt" % i), "w", encoding="utf-8") as handle:
         handle.write("content %d\n" % i)
 PY
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   stem="$dir/.git_auto_review/default"
 
@@ -1043,6 +1067,7 @@ PY
 stage_compare_fail_repo() {
   local dir=$1
   stage_five_change_repo "$dir" || return 1
+  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || return 1
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
     || return 1
@@ -1453,6 +1478,7 @@ s31_legacy_flag_aliases() {
   printf '# Anchor task\n' > "$dir/tasks/demo_scale.md"
   stem="$dir/.git_auto_review/demo_scale"
 
+  pin_stem "$dir" demo_scale
   bash "$SCRIPTS/run_relay.sh" --task tasks/demo_scale.md --root "$dir" \
     >"$dir/relay.out" 2>&1 \
     || { log "    run_relay.sh --task/--root exited non-zero"; ok=false; }
@@ -1705,6 +1731,105 @@ s37_fix_named_path_licensing() {
   $ok
 }
 
+# The unique-stem derivation and the live-stem refusal. Two no-task runs and
+# two task-file runs in one repository each derive a distinct suffixed stem,
+# and a stem whose state.json records status running is refused before any
+# relay write, leaving its record and the repository untouched.
+s38_unique_stem_and_live_refusal() {
+  local ok=true dir s1 s2 t1 t2 rc live stopped
+  dir="$(new_sandbox stem_unique)"
+  stage_five_change_repo "$dir"
+
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/no_task_1.out" 2>&1 || ok=false
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/no_task_2.out" 2>&1 || ok=false
+  s1="$(tail -n 1 "$dir/no_task_1.out")"
+  s2="$(tail -n 1 "$dir/no_task_2.out")"
+  [[ "${s1##*/}" =~ ^default-[0-9a-f]{8}$ ]] \
+    || { log "    first no-task stem is not default-<8 hex>: ${s1##*/}"; ok=false; }
+  [[ "${s2##*/}" =~ ^default-[0-9a-f]{8}$ ]] \
+    || { log "    second no-task stem is not default-<8 hex>: ${s2##*/}"; ok=false; }
+  [[ "$s1" != "$s2" ]] \
+    || { log "    two no-task runs shared one stem"; ok=false; }
+  [[ -d "$s1" && -d "$s2" ]] \
+    || { log "    a derived no-task stem directory is absent"; ok=false; }
+
+  mkdir -p "$dir/tasks"
+  printf '# Anchor task\n' > "$dir/tasks/demo_unique.md"
+  bash "$SCRIPTS/run_relay.sh" --task tasks/demo_unique.md --root "$dir" \
+    >"$dir/task_1.out" 2>&1 || ok=false
+  bash "$SCRIPTS/run_relay.sh" --task tasks/demo_unique.md --root "$dir" \
+    >"$dir/task_2.out" 2>&1 || ok=false
+  t1="$(tail -n 1 "$dir/task_1.out")"
+  t2="$(tail -n 1 "$dir/task_2.out")"
+  [[ "${t1##*/}" =~ ^demo_unique-[0-9a-f]{8}$ ]] \
+    || { log "    first task stem is not <task>-<8 hex>: ${t1##*/}"; ok=false; }
+  [[ "${t2##*/}" =~ ^demo_unique-[0-9a-f]{8}$ ]] \
+    || { log "    second task stem is not <task>-<8 hex>: ${t2##*/}"; ok=false; }
+  [[ "$t1" != "$t2" ]] \
+    || { log "    two task-file runs shared one stem"; ok=false; }
+
+  # A live stem is refused before any relay write. The staged stem carries a
+  # running record and no repository .gitignore; the refusal must leave both
+  # as it found them.
+  live="$dir/.git_auto_review/live_stem"
+  mkdir -p "$live"
+  printf '{"status": "running", "next_round": 2}\n' > "$live/state.json"
+  cp "$live/state.json" "$dir/live.before"
+  rm -f "$dir/.git_auto_review/.gitignore"
+  pin_stem "$dir" live_stem
+  rc=0
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/live.out" 2>&1 || rc=$?
+  [[ "$rc" -ne 0 ]] \
+    || { log "    re-initialising a live stem exited 0"; ok=false; }
+  assert_contains "live record carries status running before the refusal" \
+    "$dir/live.before" '"status": "running"' || ok=false
+  [[ ! -e "$dir/.git_auto_review/.gitignore" ]] \
+    || { log "    the live-stem refusal wrote .git_auto_review/.gitignore"; ok=false; }
+  cmp -s "$live/state.json" "$dir/live.before" \
+    || { log "    the live-stem refusal changed state.json"; ok=false; }
+
+  # A stopped record is not refused: the same staged shape carrying stopped is
+  # cleared and re-initialised.
+  stopped="$dir/.git_auto_review/stopped_stem"
+  mkdir -p "$stopped"
+  printf '{"status": "stopped", "next_round": 2}\n' > "$stopped/state.json"
+  assert_contains "stopped fixture carries status stopped" \
+    "$stopped/state.json" '"status": "stopped"' || ok=false
+  pin_stem "$dir" stopped_stem
+  rc=0
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/stopped.out" 2>&1 || rc=$?
+  [[ "$rc" -eq 0 ]] \
+    || { log "    a stopped stem was refused (rc=$rc)"; ok=false; }
+  assert_file "the stopped stem is re-initialised" "$stopped/ledger.txt" || ok=false
+  $ok
+}
+
+# The `.git_auto_review/STEM` marker is the derivation's first source: a run
+# reports that stem verbatim, and the same run with the marker removed derives
+# a suffixed stem.
+s39_marker_stem_precedence() {
+  local ok=true dir stem
+  dir="$(new_sandbox stem_marker)"
+  stage_five_change_repo "$dir"
+  mkdir -p "$dir/.git_auto_review"
+  printf 'marker_stem\n' > "$dir/.git_auto_review/STEM"
+
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/marker.out" 2>&1 || ok=false
+  stem="$(tail -n 1 "$dir/marker.out")"
+  assert_eq "the marker stem is reported verbatim" \
+    "$stem" "$dir/.git_auto_review/marker_stem" || ok=false
+  assert_file "the marker stem directory exists" "$stem/ledger.txt" || ok=false
+  [[ -e "$dir/.git_auto_review/default" ]] \
+    && { log "    a default stem was created beside the marker stem"; ok=false; }
+
+  rm -f "$dir/.git_auto_review/STEM"
+  bash "$SCRIPTS/run_relay.sh" --root "$dir" >"$dir/derived.out" 2>&1 || ok=false
+  stem="$(tail -n 1 "$dir/derived.out")"
+  [[ "${stem##*/}" =~ ^default-[0-9a-f]{8}$ ]] \
+    || { log "    the markerless run did not derive default-<8 hex>: ${stem##*/}"; ok=false; }
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -1753,6 +1878,8 @@ scenario s34 "the snapshot seeds the verifier record before the triage pair land
 scenario s35 "run_ledger.sh --stem runs each command from --root" s35_ledger_stem_runs_from_root
 scenario s36 "the exclude input is documented, classified, and refused at init when it carries magic" s36_exclude_input_contract
 scenario s37 "the Fix-named path licenses the hunk and the fixer names every path it writes" s37_fix_named_path_licensing
+scenario s38 "each run derives a unique stem and a live stem is refused before any relay write" s38_unique_stem_and_live_refusal
+scenario s39 "the .git_auto_review/STEM marker is the derivation's first source" s39_marker_stem_precedence
 
 log ""
 log "================================================================"

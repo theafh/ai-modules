@@ -2,9 +2,11 @@
 description: "Give git_review a materiality bar and a labelled exotic-but-reproduced list, so a report ranks what a reader can act on without re-opening the auto-review severity decision."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-06T09:56:16Z
-status: ready
+updated: 2026-12-11T13:04:49Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Ledger Tests
+design-extended: true
 ---
 
 # State a materiality bar and separate the exotic-but-reproduced cases

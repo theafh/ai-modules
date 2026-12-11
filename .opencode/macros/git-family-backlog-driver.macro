@@ -1,0 +1,122 @@
+# Sequential, unattended backlog driver for the repository's git* task family.
+#
+# Walks every live task whose file matches `tasks/git-*.md` and drives each one,
+# one child session at a time, through the landing pipeline:
+#
+#   select -> task_auto_check -> implement -> commit -> audit,
+#   repeating implement/commit/audit until the audit stamps the task audited,
+#   then finish -> commit -> git_auto_review (repeating review/commit until the
+#   review is clean) -> final commit. When the whole family is done, one last
+#   step merges this branch into the primary worktree's main and pushes it.
+#
+# Every step runs in its own fresh child session (one agent session per step),
+# so task_select, task_auto_check, task_implement, task_audit, git_commit, and
+# git_auto_review are each a sub-agent run.
+#
+# SEQUENTIAL. This macro carries no `parallel` clause, so the runtime runs one
+# child at a time; the `do` loop holds each iteration until the prior one is
+# terminal.
+#
+# SELECTION. `tasks(path=tasks/git-*.md)` hard-filters the work set to the
+# git* family by task-file path, so a task outside that family can never enter
+# the loop. The glob is a better family key than `match=git`, which would also
+# catch an unrelated task whose description merely mentions `.git/`. The `do`
+# loop re-resolves the selector each iteration, so a task `task_finish`
+# archives leaves the work set and the loop ends when no live git* task
+# remains.
+#
+# FAIL-FAST. The operator asked that this branch be merged into main only after
+# every git-family task is implemented and the run succeeded, so this macro
+# does not use the skip-and-continue posture of `macro-backlog-driver`. Every
+# core step is `on_error retry(2) stop` and both repeats are `on_unmet stop`:
+# a task that cannot become ready, be implemented, be audited, or be reviewed
+# clean halts the run, and the final merge step never runs. The task files stay
+# in `tasks/` for a later resume.
+#
+# STATUS HANDLING. All git* tasks start at `ready`. A task at `open`/`checked`
+# is driven to `ready` by task_auto_check. A task already at `implemented` or
+# `audited` is past readiness, so the readiness step confirms it without
+# editing, and its implement round re-reads ## Acceptance, treating every
+# unmet item as a named audit gap, so the implement/audit repeat still
+# converges. When a round's audit reports gaps, the next round's brief carries
+# them, so the fixer works the audit's own verdict instead of re-deriving it.
+#
+# DEFERRAL. A readiness step can archive the task instead of making it ready,
+# because the operator deferred it. Such a task has no product change, so a
+# `classify` guard after readiness abandons the item before implement, audit,
+# and the cumulative review run over work that does not exist. The guard uses a
+# one-round `repeat ... on_unmet abandon` and `until status_is(ready)` rather
+# than a failing step, so a deferral costs no failure against
+# `consecutive_errors`.
+#
+# BOUNDS. `bound=` is a wall-clock kill limit, not an estimate. The operator
+# asked that no macro bound limit this run: the readiness, implement, audit,
+# and review steps get 12h each, and commit, finish, select, and the merge get
+# 2h. A Claude eval re-run of the whole git_auto_review family can spend hours
+# inside one implement step, so a 5h bound was too short. On this non-default
+# branch git_auto_review reviews the branch change from the merge base of
+# origin/main and HEAD plus the working tree, so the just-committed task change
+# is inside its subject.
+#
+# MERGE AND PUSH. The final `custom` step runs in this worktree. It merges the
+# checked-out branch into main in the primary worktree (the first entry of
+# `git worktree list`, where main is checked out) and pushes main to origin. It
+# never switches this worktree's branch, and it aborts rather than discarding
+# any uncommitted change it finds in the primary worktree.
+macro git-family-backlog-driver
+budget iterations=2000 wallclock=60d consecutive_errors=3
+
+do tasks(path=tasks/git-*.md) as task
+  # task_select gates the yielded item. Accept every git* task; an Open
+  # decision the task itself defers to implementation evidence is not an
+  # unresolved operator decision, so it must not fail the step.
+  step select "Accept this git-family task and let it proceed through the pipeline whatever its frontmatter status, including implemented. An Open decision whose resolution the task's own Approach defers to implementation evidence or to a later run is not an unresolved operator decision; do not fail on it. Fail with summary needs_operator_decision only when the task requires a user choice before any implementation work can start." bound=2h on_error retry(2) stop
+
+  # task_auto_check drives an open/checked task to ready. An implemented or
+  # audited task is past readiness, so it is confirmed and left unchanged.
+  step custom task_auto_check "Drive this task to ready. When its frontmatter status is already ready, implemented, or audited, do not run the readiness loop: make no edit and return status ok with summary already_past_readiness." bound=12h on_error retry(2) stop
+
+  # A readiness step can archive the task instead of making it ready, because
+  # the operator deferred it. A deferred task has no product change, so abandon
+  # the item here instead of driving implement, audit, and a cumulative review
+  # over work that does not exist. `classify` returns `ready` for a live task,
+  # which meets the repeat; `deferred` leaves it unmet and `on_unmet abandon`
+  # skips the rest of the item.
+  repeat max_rounds=1 on_unmet abandon
+    step custom classify "Return the single-word summary ready when the task file tasks/$task.md still exists in the live backlog and its frontmatter status is open, checked, ready, implemented, or audited. Return the single-word summary deferred when that file is absent from tasks/ or its archived copy carries status deferred or finished." bound=30m on_error retry(1) stop
+  until status_is(ready)
+
+  # One round = implement, land it, then audit it. A round whose audit reports
+  # gaps repeats: the next implement works the carried findings the brief
+  # relays from that audit, and re-reads ## Acceptance only when none came. A
+  # repeat that never stamps the audit stops the run at its cap, so no merge
+  # follows an unaudited task.
+  repeat max_rounds=4 on_unmet stop
+    step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=12h on_error retry(2) stop
+    step commit bound=2h on_error retry(2) stop
+    step audit bound=12h on_error retry(2) stop
+  until audit_stamped
+
+  # task_finish moves the task file into tasks/archive/.
+  step finish bound=2h on_error retry(2) stop
+  # Land the implemented, audited, finished task before the review reads the tree.
+  step commit bound=2h on_error retry(2) stop
+
+  # git_auto_review fixes bugs and issues and git_commit lands each round.
+  # Task-file changes stay out of scope for the review. A review that never
+  # reports clean stops the run at its cap, so no merge follows an unreviewed
+  # change.
+  repeat max_rounds=6 on_unmet stop
+    step review "Auto-review and fix this branch. exclude tasks/" bound=12h on_error retry(2) stop
+    step commit bound=2h on_error retry(2) stop
+  until review_clean
+
+  # Final commit for anything the last review round left.
+  step commit bound=2h on_error retry(2) stop
+until no_work_left
+
+# Merge the finished family into main and push it, once every git* task has
+# landed. A custom step names its own brief: this one needs no skill, only
+# direct git. It aborts on a conflicting uncommitted change in the primary
+# worktree instead of discarding it.
+step custom git_merge "The git-family backlog run is complete: every task in tasks/git-*.md was implemented, audited, finished, and reviewed clean, and its work is committed on this worktree's branch. Merge that branch into main and push main to origin. Steps: (1) Read the branch name with `git rev-parse --abbrev-ref HEAD` in this worktree. (2) Find the primary worktree as the first entry of `git worktree list`; main is checked out there. (3) In that primary worktree, verify its checked-out branch is `main` with `git rev-parse --abbrev-ref HEAD`; if it is not `main`, run no merge and return status failed naming the branch it is on. (4) In that primary worktree run `git merge --no-ff <branch>`. If the merge is refused because uncommitted changes conflict with it, run `git merge --abort` and return status failed naming the conflicting paths; never discard or stash the operator's uncommitted changes. (5) After a clean merge, run `git push origin main` from the primary worktree. (6) Leave this worktree on its own branch; do not switch it. Return status ok with summary naming the merge commit and the pushed main ref." bound=2h on_error retry(2) stop

@@ -2,9 +2,11 @@
 description: "Make git_review's delta re-review report open and new findings by default instead of re-listing every prior heading, and keep closed or settled findings on a full-delta request."
 scope: plugins/ai_dev
 created: 2026-12-05T16:23:48Z
-updated: 2026-12-09T01:56:56Z
-status: ready
+updated: 2026-12-11T04:39:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Ledger Tests
+design-extended: false
 ---
 
 # Default the delta re-review report to open and new findings
@@ -19,7 +21,7 @@ A delta re-review reports open and new findings by default instead of re-listing
 
 `<delta_presence>` currently says "On a delta re-review, keep all eight headings in that order as tag homes even where a heading holds no remaining finding." (`plugins/ai_dev/skills/git_review/SKILL.md`), so a delta re-review re-lists every prior heading. `<tags>` requires a tagged entry for every prior finding `<dispositions>` keeps, "a closed finding included". The gate report's heading presence follows `<delta_presence>` "as written" (`plugins/ai_dev/skills/git_auto_review/SKILL.md` `<qualification>`), so the report surface inherits the same default.
 
-The sibling [git-auto-review_subject-exclude-input.md](archive/git-auto-review_subject-exclude-input.md) owns the `exclude <pathspec>` input; this task leaves the review subject, the collector, and the final-state record untouched.
+The sibling [git-auto-review_subject-exclude-input.md](git-auto-review_subject-exclude-input.md) owns the `exclude <pathspec>` input; this task leaves the review subject, the collector, and the final-state record untouched.
 
 ## Approach
 
