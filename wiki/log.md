@@ -2310,3 +2310,15 @@ because the host may have resumed it. Without that scope a re-adopted run's own
 child could never be failed, leaving the run wedged until a manual `macro resume`.
 
 - concepts/macro-loop-run-ownership.md: the lede, `## Why auto-adoption was removed`, and `## Derived from` scope the guard to pre-claim children and name the claim instant that scopes it; `updated:` stays 2026-12-10
+
+## [2026-12-10 20:48] update | Frozen-text routing runs ahead of blocking classification on every call
+
+The gate's frozen-text test is now stated as a step that runs before blocking
+classification whenever the caller supplies the frozen task, so a finding whose
+only fixes narrow a frozen passage lands in `## Routed` rather than `## Issues`,
+is re-raised there on every later call while the passage stands, and a scoped
+round re-lists the routed findings still open beside the prior blocking issues.
+Before this, the same finding could stay blocking, or drop out of a scoped
+walk, depending on the draw.
+
+- concepts/agent-delegated-automation.md: `## Nothing is resolved silently` states the frozen-text test's place ahead of blocking classification, the per-call re-raise, and the scoped round's routed re-list; `updated:` becomes 2026-12-10

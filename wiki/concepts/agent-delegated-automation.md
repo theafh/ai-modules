@@ -1,7 +1,7 @@
 ---
 title: Agent-delegated automation
 created: 2026-08-29
-updated: 2026-12-05
+updated: 2026-12-10
 type: concept
 tags: [skill, agent, authoring, repo-structure]
 sources: [raw/notes/agent-spinner-run-evidence-2026-09.md]
@@ -119,8 +119,14 @@ rule, constraint, promise, or Acceptance item. A smaller edit cannot silently
 win by promising less. The complete frozen task supplies the comparison, and
 the route carries the original passages, the gate's fix, and the options to
 prove the commitment, narrow it with an owned deferral or explicit rejection,
-or delete it. Code-moved detail refreshes, required interaction supersessions,
-and edits to text added during the run remain ordinary repairs. Picking one
+or delete it. That test runs before blocking classification whenever the caller
+supplies the frozen task: a finding whose only fixes narrow a frozen passage
+takes the routing predicate ahead of any blocking predicate it also fires, the
+gate re-raises it on every later call while the passage stands, and a scoped
+round re-lists the routed findings still open beside the prior blocking issues
+rather than dropping them from the walk. Code-moved detail refreshes, required
+interaction supersessions, and edits to text added during the run remain
+ordinary repairs. Picking one
 side of a real fork or resolving an unsettled contradiction also belongs to the
 user. The wiki
 agent marks a contradiction between pages as contested and reports both sides
