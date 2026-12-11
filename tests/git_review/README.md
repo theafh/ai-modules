@@ -64,7 +64,7 @@ python3 tests/git_review/evals/run.py 1 13 32    # a subset
 python3 tests/git_review/evals/run.py --force 32 # ignore the cached verdict
 ```
 
-Forty-nine evals over thirty-seven fixtures. The worker runs on Cursor
+Fifty-one evals over thirty-nine fixtures. The worker runs on Cursor
 (`agent -p`, model `auto`) by default, and `--vendor claude` runs it on Claude's
 `opus` at high effort where an eval needs a Claude-specific feature or the
 operator asks.

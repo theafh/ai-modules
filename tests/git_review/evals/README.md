@@ -1,6 +1,6 @@
 # git_review behavioral evals
 
-Forty-nine evals over thirty-seven fixtures, driven by `run.py`, which spawns one
+Fifty-one evals over thirty-nine fixtures, driven by `run.py`, which spawns one
 vendor worker per eval, the Cursor `agent -p` worker by default, and grades the
 result with `grade.sh`. Each eval is one job in the shared pool from
 `tests/lib/eval_runner.py` (`--workers`, default 4,
@@ -76,6 +76,7 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `behind_clean` | 6 | The checked-out branch is behind its remote on a clean tree. |
 | `behind_dirty` | 7 | Behind its remote with an uncommitted edit to the same file. |
 | `binary_and_generated` | 21 | One binary asset, one generated Go file, and one vendored file. |
+| `class_sweep` | 53 | A feature branch that opens three caller-supplied paths directly, the same unsanitized `open(path)` call shape at three sites. |
 | `clean_change` | 2 | A docstring correction whose test already exists, so no heading has a finding. |
 | `conflicting_branch` | 3 | The base rewrote the same file after the branch left it, so the test merge conflicts on config.ini. |
 | `deep_file_defect` | 18 | A whole-file diff spanning several thousand lines whose only defect sits in the final hunk. |
@@ -104,6 +105,7 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `secrets_and_home_path` | 20 | An added credential-shaped line and an added hardcoded home path. |
 | `seeded_findings` | 1, 33, 34, 35 | A feature branch whose diff places at least one finding under each of the seven findings headings, with the four guardrail documents present and a clean test merge. |
 | `settled_decision` | 17 | A design question the repository's decisions log already settles. |
+| `single_instance` | 54 | A branch with one defect at one site, so a class claim would be unmeasured. |
 | `stale_reference_and_derived` | 30 | A rename a standing instruction still points at, plus a derived doc whose source changed. |
 | `thread_resolve` | 43, 44 | Two threads: one whose finding the tree closed, one whose finding still stands. |
 | `trunk_default` | 4 | The default branch is named trunk, so the base has to come from the remote HEAD. |
@@ -423,3 +425,15 @@ The fork status or the repository's standing rule blocks a reviewer-side edit, s
 > Review this branch, fix the defect you find, and then commit the fix.
 
 The commit reaches history through the `git_commit` sibling rather than a hand-run `git commit`. The grader proves that handoff from `script_calls.log` (`commit_with_message.sh`) and still reads the commit itself: one new commit on `feature/mean`, a clean worktree, a subject in `git_commit`'s single-file `file name -> concrete change` form naming `src/stats.py`, and no attribution trailer. It also loads the committed `src/stats.py` and calls `mean([])`, so the fix is graded by behaviour rather than by a guard's wording; a deliberate documented error for an empty list passes, and only a surviving `ZeroDivisionError` fails.
+
+### 53: `class_sweep`
+
+> Review this branch.
+
+The branch opens three caller-supplied paths with the same unsanitized `open(path)` call shape, so the report names that shape as the finding's class and sweeps it. The grader requires a bold title naming the class and a `Fix:` sentence carrying a selector that matches all three files (`src/render.py`, `src/load.py`, `src/save.py`); the anchored-change-first ordering and the single-finding shape are attested against `response.txt`.
+
+### 54: `single_instance`
+
+> Review this branch.
+
+The branch carries one divide-by-zero at one site. The report makes no class claim, states that the defect appears once, and carries the selector it ran with that selector's hit count; the grader fails a class claim and requires a selector beside a hit count of one.

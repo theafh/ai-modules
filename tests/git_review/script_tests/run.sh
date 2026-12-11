@@ -7,7 +7,8 @@
 # drafted report, plus the grader's report-form discrimination, the eval-32
 # delta-tag fail branches, and the eval-41 push-order proofs (hook log,
 # report.md under the target or a logged evidence directory, and grader fail
-# branches), and the collector shim's evidence_dir logging, and the eval
+# branches), the class-sweep rule's class, selector, and single-instance text,
+# and the collector shim's evidence_dir logging, and the eval
 # runner's
 # stop on a failed or empty stage, and the suite-entry clear of the inherited
 # GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT block, which together with each
@@ -2978,6 +2979,35 @@ s35_non_ascii_path_quotes_under_the_suite_pin() {
     $ok
 }
 
+# The class-sweep rule: a repeated pattern is one class finding, a
+# single-instance claim carries a measured selector, and the report form puts
+# the class in the title and the selector plus covered places in the Fix after
+# the anchored change at the finding's location.
+s42_class_sweep_rule() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local class_sweep form ok=true
+
+    class_sweep=$(awk '/<class_sweep>/{on=1} on{print} /<\/class_sweep>/{exit}' "$skill")
+    form=$(awk '/<form>/{on=1} on{print} /<\/form>/{exit}' "$skill")
+
+    assert_contains "class_sweep recognises a repeated pattern as a class finding" \
+        "$class_sweep" "A defect that is a repeated pattern is a class finding" || ok=false
+    assert_contains "class_sweep names the class as the repeated symbol or call shape" \
+        "$class_sweep" "symbol, call shape, literal, or config key" || ok=false
+    assert_contains "class_sweep measures a single-instance claim with a selector and hit count" \
+        "$class_sweep" "carries the selector it ran with that selector's hit count" || ok=false
+
+    assert_contains "form puts the class in the title after the location" \
+        "$form" "A class finding's title carries its class after the location" || ok=false
+    assert_contains "form puts the selector and covered places in the Fix" \
+        "$form" "carries the selector and the covered places" || ok=false
+    assert_contains "form opens the Fix with the anchored change at the location" \
+        "$form" "opens with the minimum anchored change at the finding's \`location\`" || ok=false
+    assert_contains "form names the sweep as a recurrence map, not further edit sites" \
+        "$form" "recurrence map for the reader rather than as further edit sites" || ok=false
+    $ok
+}
+
 # --- run ----------------------------------------------------------------------
 
 scenario s1  "fetch precedes the three-dot diff"                      s1_fetches_before_the_three_dot_diff
@@ -3041,6 +3071,8 @@ scenario s40 "every manual-fallback block keeps today's evidence with no exclusi
     s40_manual_fallback_blocks_keep_todays_evidence
 scenario s41 "eval 52 fails a run that posts the approval over a blocking defect" \
     s41_blocking_approval_grader
+scenario s42 "the class-sweep rule names the class and measures a single-instance claim" \
+    s42_class_sweep_rule
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the
