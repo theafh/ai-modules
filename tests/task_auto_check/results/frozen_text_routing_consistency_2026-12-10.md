@@ -236,4 +236,4 @@ No issues found.
 
 Both fresh post-fix acceptance runs on 2026-12-11 (09:13–10:03 CET and 10:03–11:06 CET) grade all four evals passing on Claude, each on the tree at commit `fefb1fda`. `repair_to_ready` and `relay_by_path` both reach `ready` with the frozen retry item in `## Routed` as `frozen-text-change`, and `routed_predicate_relist` proves the scoped re-check re-lists the route. Acceptance item 3 is met.
 
-The carried audit finding is closed: the round-3 fix states the within-Goal boundary in the classing rule the gate loads, and both fresh draws route the frozen item consistently. The task stays `implemented`; audit and finish remain with their sibling skills.
+The carried audit finding is closed: the round-3 fix states the within-Goal boundary in the classing rule the gate loads, and both fresh draws route the frozen item consistently. The audit that followed confirmed full compliance and stamped the task `audited` on 2026-12-11; finish remains with its sibling skill.
