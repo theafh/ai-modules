@@ -546,8 +546,10 @@ heartbeat age, liveness, per-verb statistics, and the same recovery hint
 `macro status` prints. The flyout reads a `runs` method that returns the
 structured registry report plus one hint per run, and fetches each run's own
 `stats` under that run's `repo`, so a run in another repository or worktree
-resolves under its own checkout. Both surfaces stay hidden until their first
-fetch settles, success or failure.
+resolves under its own checkout. The bar stays hidden until its first poll
+settles, success or failure; the flyout shows a `Loading…` line until its own
+first poll settles and then the `Status unavailable` message when that fetch
+fails.
 
 ## Hot swap
 

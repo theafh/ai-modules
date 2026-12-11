@@ -33,6 +33,11 @@ let viteCacheDir: string
 let panelModule: {
   StatusBarBody: (props: { summary: Summary | null; onOpen: () => void }) => unknown
   StatusFlyoutBody: (props: { rows: StatusFlyoutRow[] }) => unknown
+  startPolling: <T>(
+    read: () => Promise<T>,
+    deliver: (value: T | null) => void,
+    intervalMs?: number,
+  ) => () => void
 }
 
 beforeAll(async () => {
@@ -264,6 +269,14 @@ describe("the window-bottom bar", () => {
     expect(html).toContain('data-health="red"')
   })
 
+  /**
+   * This check matches source text, so it proves the literals exist in
+   * `src/gui.tsx` but not that the click reaches `props.onOpen`, that the
+   * dialog opens, or that the close button closes it — a reordered or dead
+   * handler still passes. A behavioural replacement needs a DOM test
+   * environment this package does not have; that harness is tracked as
+   * `tasks/macro-loop_gui-dom-wiring-test.md`.
+   */
   test("binds the open control and the dialog frame in the source", () => {
     const source = readFileSync(resolve(packageDir, "src", "gui.tsx"), "utf8")
 
@@ -391,5 +404,99 @@ describe("flyoutRows", () => {
 
     expect(rows.find((row) => row.runId === "run-stalled")?.hint).toContain("no live owner")
     expect(rows.find((row) => row.runId === "run-live")?.hint).toBeNull()
+  })
+})
+
+/** Resolves once `check` holds, re-reading it on a short real-timer pause. */
+function waitFor(check: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  return new Promise((resolve, reject) => {
+    const tick = (): void => {
+      if (check()) {
+        resolve()
+        return
+      }
+      if (Date.now() > deadline) {
+        reject(new Error("timed out waiting for the poll"))
+        return
+      }
+      setTimeout(tick, 1)
+    }
+    tick()
+  })
+}
+
+describe("startPolling", () => {
+  /**
+   * The newest request wins. Two polls are in flight and the older one settles
+   * last, so a guard on `request === latest` is the only thing that keeps the
+   * stale summary from overwriting the fresh one.
+   */
+  test("delivers only the newest result when an earlier request settles last", async () => {
+    const pending: Array<(value: string) => void> = []
+    const delivered: Array<string | null> = []
+    const stop = panelModule.startPolling(
+      () =>
+        new Promise<string>((resolve) => {
+          pending.push(resolve)
+        }),
+      (value) => delivered.push(value),
+      50,
+    )
+    try {
+      await waitFor(() => pending.length >= 2)
+      const [older, newer] = pending
+      newer("newer")
+      await waitFor(() => delivered.length === 1)
+      older("older")
+      await new Promise((resolve) => setTimeout(resolve, 10))
+
+      expect(delivered).toEqual(["newer"])
+    } finally {
+      stop()
+    }
+  })
+
+  test("delivers a rejected fetch as null", async () => {
+    const pending: Array<{ reject: (error: unknown) => void }> = []
+    const delivered: Array<string | null> = []
+    const stop = panelModule.startPolling(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          pending.push({ reject })
+        }),
+      (value) => delivered.push(value),
+      60_000,
+    )
+    try {
+      await waitFor(() => pending.length === 1)
+      pending[0].reject(new Error("registry unreachable"))
+      await waitFor(() => delivered.length === 1)
+
+      expect(delivered).toEqual([null])
+    } finally {
+      stop()
+    }
+  })
+
+  test("stops delivering and clears the interval when the returned function runs", async () => {
+    let reads = 0
+    const delivered: number[] = []
+    const stop = panelModule.startPolling(
+      async () => ++reads,
+      (value) => {
+        if (value !== null) delivered.push(value)
+      },
+      10,
+    )
+    await waitFor(() => delivered.length >= 2)
+    stop()
+    const deliveredAtStop = delivered.length
+    const readsAtStop = reads
+
+    await new Promise((resolve) => setTimeout(resolve, 60))
+
+    expect(delivered.length).toBe(deliveredAtStop)
+    expect(reads).toBe(readsAtStop)
   })
 })
