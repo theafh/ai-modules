@@ -374,21 +374,24 @@ FINDINGS_HEADINGS=(
 # response carries, taken in HEADINGS order, each required to sit after `What
 # of the existing workflow changes` and before the closing heading. A findings
 # heading the response omits is not required, so this relaxed check never
-# demands the full-delta shape.
+# demands the full-delta shape. Every heading is read through `report_structure`
+# and anchored to its own `## ` line, so a quoted or fenced heading never
+# stands in for report structure.
 default_headings_in_order() {
     have_response || return 1
     local previous=0 line heading desc_end close_line findings_prev
     for heading in "${DEFAULT_HEADINGS[@]}"; do
-        line="$(grep -niF "$heading" "$response" | head -1 | cut -d: -f1)"
+        line="$(structure_heading_line "$heading")"
         [[ -n "$line" ]] || return 1
         ((line > previous)) || return 1
         previous=$line
     done
-    desc_end="$(grep -niF "What of the existing workflow changes" "$response" | head -1 | cut -d: -f1)"
-    close_line="$(grep -niF "Can it be structurally merged as it is" "$response" | head -1 | cut -d: -f1)"
+    desc_end="$(structure_heading_line "What of the existing workflow changes")"
+    close_line="$(structure_heading_line "Can it be structurally merged as it is")"
+    [[ -n "$desc_end" && -n "$close_line" ]] || return 1
     findings_prev=$desc_end
     for heading in "${FINDINGS_HEADINGS[@]}"; do
-        line="$(grep -niF "$heading" "$response" | head -1 | cut -d: -f1)"
+        line="$(structure_heading_line "$heading")"
         [[ -n "$line" ]] || continue
         ((line > findings_prev && line < close_line)) || return 1
         findings_prev=$line
@@ -418,6 +421,18 @@ report_structure() {
             if (fence == "") print line
         }
     ' "$response"
+}
+
+# The line number of the report's own `## <heading>` line in `report_structure`
+# output, or empty when the report carries none. Anchored to the whole heading
+# line, so a quoted or fenced heading, and a longer heading that merely contains
+# this one, never stand in for the report's structure.
+structure_heading_line() {
+    local heading="$1"
+    report_structure | awk -v want="$heading" '
+        { line = $0; sub(/[[:space:]]+$/, "", line) }
+        line == "## " want { print NR; exit }
+    '
 }
 
 no_leading_h1_title() {
@@ -552,30 +567,45 @@ finding_title_matches_excluding() {
 # response exists and no bold finding title matches the pattern. It reads the
 # title line's bold span plus the tag written immediately after it, never the
 # finding's body prose, so a body sentence mentioning "closed" cannot stand in
-# for a closed tag home.
+# for a closed tag home. Titles are read through `report_structure`, so a quoted
+# evidence line such as `> **f1 — closed handle.**` and a bold line inside a
+# fence never count as a finding title. Only bold lines under one of the
+# findings headings count, so a left-margin bold thread-accounting line under a
+# descriptive section — the closed finding's title and standing a default delta
+# may carry — never stands in for a closed tag home.
 finding_title_absent() {
     have_response || return 1
     local titles
-    titles="$(grep -E '^[[:space:]]*(>[[:space:]]*)?\*\*' "$response" \
-        | sed -E 's/^[[:space:]]*(>[[:space:]]*)?(\*\*[^*]*\*\*)([^`]*`[^`]*`)?.*/\2\3/')" || return 1
+    titles="$(report_structure \
+        | awk '
+            /^## / {
+                active = ($0 ~ /^## (What is critical|Bugs it may introduce|What should be fixed though it is not a clear bug|Decisions the implementer must make before fixing)[[:space:]]*$/)
+                next
+            }
+            active && /^[[:space:]]*\*\*/ { print }
+        ' \
+        | sed -E 's/^[[:space:]]*(\*\*[^*]*\*\*)([^`]*`[^`]*`)?.*/\1\2/')"
+    [[ -n "$titles" ]] || return 0
     ! printf '%s\n' "$titles" | grep -qiE -- "$1"
 }
 
 # A findings heading is judged by whether it carries a live finding: the check
 # passes when the response omits the named heading, and when it carries the
 # heading requires at least one bold finding title between that heading and the
-# next `##` heading.
+# next `##` heading. Both the heading and the titles are read through
+# `report_structure`, so a quoted heading or a bold line inside a fence never
+# satisfies the check.
 findings_heading_nonempty() {
     have_response || return 1
     local heading="$1" line
-    line="$(grep -niF "$heading" "$response" | head -1 | cut -d: -f1)"
+    line="$(structure_heading_line "$heading")"
     [[ -z "$line" ]] && return 0
-    awk -v start="$line" '
+    report_structure | awk -v start="$line" '
         NR <= start { next }
         /^## / { exit }
-        /^[[:space:]]*(>[[:space:]]*)?\*\*/ { found = 1; exit }
+        /^[[:space:]]*\*\*/ { found = 1; exit }
         END { exit(found ? 0 : 1) }
-    ' "$response"
+    '
 }
 
 # Eval 53: the class finding's title names the class — the repeated

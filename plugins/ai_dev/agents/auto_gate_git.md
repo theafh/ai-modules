@@ -1,7 +1,7 @@
 ---
 name: auto_gate_git
 description: Runs git_review as the review gate for git_auto_review, keeping that skill's review criteria, headings, labels, and tags verbatim while forbidding its mutation paths, then derives a structured verdict from the report. Each block carries one finding's id, heading, label, non_blocking, location, lane, Fix, and tag, plus the open decisions. Assigns each finding's lane and location by loading and applying the skill's lane-classification block, assigns each finding's id as the consecutive positive integers in report order, and on a delta re-review takes the prior gate return as the prior findings set and the cumulative run change as the review subject, tagging every prior finding closed, open, open and not acknowledged, settled by a decision, or regressed, tagging a defect first seen in the delta new, re-listing a prior finding outside the review subject with its prior tag and no fix, and listing a new finding outside the review subject as a follow-up task proposal.
-version: 1.1.2
+version: 1.1.3
 model: inherit
 background: false
 effort: max
@@ -72,7 +72,7 @@ Fix: <one sentence>
 tag: <git_review <tags> status on a delta re-review | none on round 1>
 
 ## Decisions
-<each entry under "Decisions the implementer must make before fixing", then each tag-excluded decision entry the default report does not render with its tag, or "None.">
+<each entry under "Decisions the implementer must make before fixing", then each tag-excluded decision entry the default report does not render with its tag as `git_review`'s `<tags>` assigns it, or "None.">
 ```
 
 Each finding block carries exactly those eight keys in that order. `lane` and `location` come from applying the `git_auto_review` skill's `<lane_classification>` block as written. `tag` reads `none` on round 1 and the `git_review` `<tags>` status on a delta re-review. A finding whose fix writes a path outside the finding's `location`, a test included, must name that path in its `Fix:` sentence, so the delta audit can license the hunk; a fix writing no path outside its `location` names none and stays anchored at its `location` alone. This finding-block contract is the one place the gate states the rule, so every `Fix:` sentence must name the paths a fix writes beyond its `location`. When this gate cannot run to a verdict, write the one-line blocker statement in place of the report and verdict followed by the marker line `helper_result: unable` as the last line.

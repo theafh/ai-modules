@@ -1639,12 +1639,15 @@ s21_delta_rereview_tag_grader() {
     local empty_headings="$target/empty_headings.md"
     local stripped="$target/missing_not_acknowledged.md"
     local only_not_ack="$target/only_not_acknowledged.md"
-    python3 - "$complete" "$new_default" "$settled_findings" "$empty_headings" <<'PY'
+    local thread_accounting="$target/thread_accounting.md"
+    python3 - "$complete" "$new_default" "$settled_findings" "$empty_headings" \
+        "$thread_accounting" <<'PY'
 import pathlib, re, sys
 src = pathlib.Path(sys.argv[1]).read_text()
 new_default_path = pathlib.Path(sys.argv[2])
 settled_path = pathlib.Path(sys.argv[3])
 empty_path = pathlib.Path(sys.argv[4])
+thread_path = pathlib.Path(sys.argv[5])
 
 # A default delta drops every closed or settled finding, and the should-fix
 # heading it leaves empty.
@@ -1692,6 +1695,17 @@ for line in new_default.splitlines():
         continue
     empty.append(line)
 empty_path.write_text('\n'.join(empty) + '\n')
+
+# A default that names a closed finding's title and standing as a left-margin
+# bold thread-accounting line under a descriptive section. The line is not a
+# closed tag home, so the grader must still accept the report.
+accounting = '**f1 — closed handle.** The tree no longer dereferences the closed handle.\n'
+thread = new_default.replace(
+    '## What of the existing workflow changes\n\n',
+    '## What of the existing workflow changes\n\n' + accounting + '\n',
+    1,
+)
+thread_path.write_text(thread)
 PY
 
     # The eight-heading fixture is a full-delta response and grades clean
@@ -1713,6 +1727,11 @@ PY
     assert_contains "default delta response tags open" "$out" "a finding is tagged open" || ok=false
     assert_contains "default delta response keeps no closed tag home" "$out" \
         "no closed tag home by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$thread_accounting" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta with a descriptive-section bold line grades clean" "$rc" "0" || ok=false
+    assert_contains "descriptive-section bold line keeps no closed tag home" "$out" \
+        "PASS  no closed tag home by default" || ok=false
 
     out=$(bash "$grader" 32 "$target/repo" "$settled_findings" 2>&1) && rc=0 || rc=$?
     assert_eq "default delta keeping a settled finding fails grading" "$rc" "1" || ok=false
