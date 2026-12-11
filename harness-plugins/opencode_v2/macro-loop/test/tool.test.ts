@@ -967,6 +967,7 @@ describe("the tool-answer audience guard", () => {
       if (pair.tool === "macro_resume") continue
       record(pair.tool, await toolNamed(pair.tool).execute(pair.input))
     }
+    record("macro_help", await toolNamed("macro_help").execute({}))
     record("macro_create", await toolNamed("macro_create").execute({ name: "fresh" }))
     record("macro_validate", await toolNamed("macro_validate").execute({ macro: "alpha" }))
     record("macro_registry", await toolNamed("macro_registry").execute({}))

@@ -115,6 +115,7 @@ child's return and answers with its own confirmation or error text.
 
 | Tool | Input | Answers |
 | --- | --- | --- |
+| `macro_help` | `{}` | Explain how a run works from the agent's side and render the macro language reference from the parser's exported constants. |
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
@@ -141,6 +142,11 @@ an edit to the agent, which makes it with its own file tools guided by
 `macro_show`. `list` has no tool of its own because `macro_registry` carries its
 capability. A verb with no tool of its own and no carrying tool is a gap, not a
 design choice.
+
+`macro_help` is the tool surface's discovery entry point and has no dispatcher
+verb behind it: it renders the run model and the language reference, the latter
+from the parser's exported constants, so a grammar addition reaches help without
+a second edit.
 
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user
