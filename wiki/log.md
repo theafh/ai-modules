@@ -2360,3 +2360,16 @@ that a false statement satisfied. The canonical bar stays in `TESTING.md`'s
 4's **Audit the tests as first-class.**
 
 - concepts/task-lifecycle-and-status-rules.md: adds `### The implementer's cross-check applies the audit's falsifiability bar` and names the `implement_proof_strength` eval; `updated:` becomes 2026-12-11
+
+## [2026-12-11 20:04] update | A proof's behaviour is graded, not the prose that describes it
+
+The `implement_proof_strength` eval's natural-language clause check was replaced
+by behavioural grading after four review rounds could not converge on it. The
+`doc_states_clause` heuristic accepted a narrowing and a denial under some
+phrasings while rejecting correct descriptions stated across two sentences, and
+each repair added another exemption. The eval now runs the sandbox suite
+(`suite_passes`) and proves the implementer's clause test fails on the seeded
+false variant (`clause_test_rejects_false_variant`); `proof-strength.md` keeps
+its per-item line as final-state evidence but its prose is not graded.
+
+- concepts/verification-surfaces.md: adds `### Grade a proof's behaviour, not the prose that describes it`; `updated:` becomes 2026-12-11
