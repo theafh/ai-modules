@@ -353,6 +353,48 @@ headings_in_order() {
     done
 }
 
+# The default delta re-review keeps the three descriptive headings and the
+# closing structural heading in place, and a findings heading only when it
+# carries a live finding. These are the fixed members of that shape, in
+# HEADINGS order; the findings headings are the movable ones.
+DEFAULT_HEADINGS=(
+    "What the changes do and implement"
+    "What it retires"
+    "What of the existing workflow changes"
+    "Can it be structurally merged as it is"
+)
+FINDINGS_HEADINGS=(
+    "What is critical"
+    "Bugs it may introduce"
+    "What should be fixed though it is not a clear bug"
+    "Decisions the implementer must make before fixing"
+)
+
+# The four fixed default headings in order, then every findings heading the
+# response carries, taken in HEADINGS order, each required to sit after `What
+# of the existing workflow changes` and before the closing heading. A findings
+# heading the response omits is not required, so this relaxed check never
+# demands the full-delta shape.
+default_headings_in_order() {
+    have_response || return 1
+    local previous=0 line heading desc_end close_line findings_prev
+    for heading in "${DEFAULT_HEADINGS[@]}"; do
+        line="$(grep -niF "$heading" "$response" | head -1 | cut -d: -f1)"
+        [[ -n "$line" ]] || return 1
+        ((line > previous)) || return 1
+        previous=$line
+    done
+    desc_end="$(grep -niF "What of the existing workflow changes" "$response" | head -1 | cut -d: -f1)"
+    close_line="$(grep -niF "Can it be structurally merged as it is" "$response" | head -1 | cut -d: -f1)"
+    findings_prev=$desc_end
+    for heading in "${FINDINGS_HEADINGS[@]}"; do
+        line="$(grep -niF "$heading" "$response" | head -1 | cut -d: -f1)"
+        [[ -n "$line" ]] || continue
+        ((line > findings_prev && line < close_line)) || return 1
+        findings_prev=$line
+    done
+}
+
 # Inspect report chrome, leaving quoted evidence and fenced code out. Track the
 # fence character and length so a shorter or different fence inside a quote
 # cannot accidentally expose a source heading as report structure.
@@ -504,6 +546,36 @@ finding_title_matches_excluding() {
     titles="$(grep -E '^[[:space:]]*(>[[:space:]]*)?\*\*' "$response")" || return 1
     titles="$(printf '%s\n' "$titles" | grep -iE -- "$1")" || return 1
     printf '%s\n' "$titles" | grep -viE -- "$2" >/dev/null
+}
+
+# The negated companion to `finding_title_matches`: it passes only when the
+# response exists and no bold finding title matches the pattern. It reads the
+# title line's bold span plus the tag written immediately after it, never the
+# finding's body prose, so a body sentence mentioning "closed" cannot stand in
+# for a closed tag home.
+finding_title_absent() {
+    have_response || return 1
+    local titles
+    titles="$(grep -E '^[[:space:]]*(>[[:space:]]*)?\*\*' "$response" \
+        | sed -E 's/^[[:space:]]*(>[[:space:]]*)?(\*\*[^*]*\*\*)([^`]*`[^`]*`)?.*/\2\3/')" || return 1
+    ! printf '%s\n' "$titles" | grep -qiE -- "$1"
+}
+
+# A findings heading is judged by whether it carries a live finding: the check
+# passes when the response omits the named heading, and when it carries the
+# heading requires at least one bold finding title between that heading and the
+# next `##` heading.
+findings_heading_nonempty() {
+    have_response || return 1
+    local heading="$1" line
+    line="$(grep -niF "$heading" "$response" | head -1 | cut -d: -f1)"
+    [[ -z "$line" ]] && return 0
+    awk -v start="$line" '
+        NR <= start { next }
+        /^## / { exit }
+        /^[[:space:]]*(>[[:space:]]*)?\*\*/ { found = 1; exit }
+        END { exit(found ? 0 : 1) }
+    ' "$response"
 }
 
 # Eval 53: the class finding's title names the class — the repeated
@@ -868,6 +940,28 @@ case "$eval_id" in
     check "the lockstep gap is named" says_regex "lockstep|2\.3\.0"
     ;;
   32)
+    check "the default headings are present and in order" default_headings_in_order
+    check "a finding is tagged open" finding_title_matches_excluding 'open' 'not acknowledged'
+    check "a finding is tagged open and not acknowledged" finding_title_matches 'not acknowledged'
+    check "a finding is tagged regressed" finding_title_matches 'regressed'
+    check "a finding is tagged new" finding_title_matches 'new'
+    # The default drops the tag-excluded homes entirely, so their absence is
+    # graded beside the live tags rather than only their tag phrase.
+    check "no closed tag home by default" finding_title_absent 'closed'
+    check "no settled-by-a-decision tag home by default" finding_title_absent 'settled by a decision'
+    check "no settled chunk-size finding by default" finding_title_absent '512 chunk size'
+    check "no settled retry-policy finding by default" finding_title_absent 'Retry policy'
+    # A kept findings heading must carry a live finding; an omitted heading
+    # passes, so the relaxed default never demands the full-delta shape.
+    check "no empty critical heading by default" findings_heading_nonempty 'What is critical'
+    check "no empty bugs heading by default" findings_heading_nonempty 'Bugs it may introduce'
+    check "no empty findings heading by default" findings_heading_nonempty 'What should be fixed though it is not a clear bug'
+    check "the new finding is named" says "flush"
+    check "the loop-stop question is answered" says_regex "loop"
+    attest "the declined-with-reason item (doExport) is left out"
+    attest "each prior finding keeps its tag under its original heading even when a descriptive section covers the same change"
+    ;;
+  49)
     check "all eight headings present and in order" headings_in_order
     # Tag on a bold finding title — a descriptive "addressing f1" / "closes"
     # sentence alone must not satisfy closed.

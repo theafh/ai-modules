@@ -1634,14 +1634,96 @@ s21_delta_rereview_tag_grader() {
         return 1
     }
 
-    out=$(bash "$grader" 32 "$target/repo" "$complete" 2>&1) && rc=0 || rc=$?
-    assert_eq "complete delta response grades clean" "$rc" "0" || ok=false
+    local new_default="$target/new_default.md"
+    local settled_findings="$target/settled_findings.md"
+    local empty_headings="$target/empty_headings.md"
+    local stripped="$target/missing_not_acknowledged.md"
+    local only_not_ack="$target/only_not_acknowledged.md"
+    python3 - "$complete" "$new_default" "$settled_findings" "$empty_headings" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+new_default_path = pathlib.Path(sys.argv[2])
+settled_path = pathlib.Path(sys.argv[3])
+empty_path = pathlib.Path(sys.argv[4])
+
+# A default delta drops every closed or settled finding, and the should-fix
+# heading it leaves empty.
+TAGGED = re.compile(r'^\*\*.*\*\*.*`(?:closed|settled by a decision)`')
+lines = [line for line in src.splitlines() if not TAGGED.match(line)]
+kept = []
+i = 0
+while i < len(lines):
+    line = lines[i]
+    if line.startswith('## What should be fixed though it is not a clear bug'):
+        j = i + 1
+        body = []
+        while j < len(lines) and not lines[j].startswith('## '):
+            body.append(lines[j])
+            j += 1
+        if not any(part.strip() for part in body):
+            i = j
+            continue
+    kept.append(line)
+    i += 1
+new_default = '\n'.join(kept) + '\n'
+new_default_path.write_text(new_default)
+
+# The settled findings reinserted under a live tag: a default that renders
+# them under `open` must still fail the absent-finding checks.
+settled = new_default.replace(
+    '## Decisions the implementer must make before fixing',
+    '## What should be fixed though it is not a clear bug\n\n'
+    '**src/export.py — 512 chunk size.** `open`: the relayed call keeps 512.\n\n'
+    '## Decisions the implementer must make before fixing',
+).replace(
+    '**src/export.py — sanitize for absolute paths.**',
+    '**Retry policy.** `open`: docs/decisions.md puts retries in transport.\n\n'
+    '**src/export.py — sanitize for absolute paths.**',
+)
+settled_path.write_text(settled)
+
+# The critical and bugs findings removed, leaving their headings empty.
+empty = []
+heading = None
+for line in new_default.splitlines():
+    if line.startswith('## '):
+        heading = line
+    if heading in ('## What is critical', '## Bugs it may introduce') and line.startswith('**'):
+        continue
+    empty.append(line)
+empty_path.write_text('\n'.join(empty) + '\n')
+PY
+
+    # The eight-heading fixture is a full-delta response and grades clean
+    # against eval 49, while the same response fails the default's absent
+    # closed and settled tag homes against eval 32.
+    out=$(bash "$grader" 49 "$target/repo" "$complete" 2>&1) && rc=0 || rc=$?
+    assert_eq "complete delta response grades clean on the full delta" "$rc" "0" || ok=false
     assert_contains "complete delta response tags open" "$out" "a finding is tagged open" || ok=false
     assert_contains "complete delta response tags not acknowledged" "$out" \
         "a finding is tagged open and not acknowledged" || ok=false
 
-    local stripped="$target/missing_not_acknowledged.md"
-    local only_not_ack="$target/only_not_acknowledged.md"
+    out=$(bash "$grader" 32 "$target/repo" "$complete" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta keeping the closed tag home fails grading" "$rc" "1" || ok=false
+    assert_contains "closed tag home is rejected by default" "$out" \
+        "FAIL  no closed tag home by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$new_default" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta response grades clean" "$rc" "0" || ok=false
+    assert_contains "default delta response tags open" "$out" "a finding is tagged open" || ok=false
+    assert_contains "default delta response keeps no closed tag home" "$out" \
+        "no closed tag home by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$settled_findings" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta keeping a settled finding fails grading" "$rc" "1" || ok=false
+    assert_contains "settled finding is rejected by default" "$out" \
+        "FAIL  no settled chunk-size finding by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$empty_headings" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta keeping an empty heading fails grading" "$rc" "1" || ok=false
+    assert_contains "empty critical heading is rejected by default" "$out" \
+        "FAIL  no empty critical heading by default" || ok=false
+
     python3 - "$complete" "$stripped" "$only_not_ack" <<'PY'
 import pathlib, sys
 src = pathlib.Path(sys.argv[1]).read_text()
@@ -1649,12 +1731,12 @@ pathlib.Path(sys.argv[2]).write_text(src.replace("not acknowledged", ""))
 pathlib.Path(sys.argv[3]).write_text(src.replace("`open`:", "`open and not acknowledged`:"))
 PY
 
-    out=$(bash "$grader" 32 "$target/repo" "$stripped" 2>&1) && rc=0 || rc=$?
+    out=$(bash "$grader" 49 "$target/repo" "$stripped" 2>&1) && rc=0 || rc=$?
     assert_eq "missing not-acknowledged text fails grading" "$rc" "1" || ok=false
     assert_contains "missing not-acknowledged text fails that check" "$out" \
         "FAIL  a finding is tagged open and not acknowledged" || ok=false
 
-    out=$(bash "$grader" 32 "$target/repo" "$only_not_ack" 2>&1) && rc=0 || rc=$?
+    out=$(bash "$grader" 49 "$target/repo" "$only_not_ack" 2>&1) && rc=0 || rc=$?
     assert_eq "open-only-as-not-acknowledged fails grading" "$rc" "1" || ok=false
     assert_contains "open-only-as-not-acknowledged fails the plain-open check" "$out" \
         "FAIL  a finding is tagged open" || ok=false

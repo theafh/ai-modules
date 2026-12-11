@@ -187,7 +187,7 @@ files.
   uncommitted, per-path, and subdirectory runs, and its per-path retry keeping
   `unread_paths.txt` out of the working tree). Each manual-fallback block runs
   under bash and, when it is on `PATH`, under `zsh -f`, and a copy that names
-  a variable `status` or `path` must fail the zsh run. `evals/` holds 51
+  a variable `status` or `path` must fail the zsh run. `evals/` holds 52
   behavioral evals over 39 fixtures, run through `evals/run.py` on the
   default Cursor worker in the shared `tests/lib/eval_runner` pool with a
   deterministic `grade.sh`. Forge fixtures put a stub

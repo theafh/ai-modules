@@ -2,9 +2,11 @@
 description: "Make git_review's delta re-review report open and new findings by default instead of re-listing every prior heading, and keep closed or settled findings on a full-delta request."
 scope: plugins/ai_dev
 created: 2026-12-05T16:23:48Z
-updated: 2026-12-09T01:56:56Z
-status: ready
+updated: 2026-12-11T04:03:41Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Ledger Tests
+design-extended: false
 ---
 
 # Default the delta re-review report to open and new findings

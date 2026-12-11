@@ -14,7 +14,7 @@ failure on top of a red script test is almost always the script, not the skill.
 
 ## Run one eval before running all of them
 
-Fifty-one evals at up to ten minutes each is a long, expensive run. Validate a
+Fifty-two evals at up to ten minutes each is a long, expensive run. Validate a
 fixture with a single eval first:
 
 ```bash
