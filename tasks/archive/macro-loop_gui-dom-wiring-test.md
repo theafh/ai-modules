@@ -2,8 +2,8 @@
 description: "Give the macro-loop GUI a real DOM wiring test: a click on the open control reaches StatusBarBody's onOpen and the opened dialog's close button closes the flyout."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-11T06:50:44Z
-updated: 2026-12-11T08:18:50Z
-status: implemented
+updated: 2026-12-11T08:57:22Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
