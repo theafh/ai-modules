@@ -2,7 +2,7 @@
 description: "Make macro status and macro resume name the right recovery: resume alone adopts a stranded run, and a plugin reload is only for a run this process owns but is not advancing."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-10T08:57:03Z
-updated: 2026-12-11T12:43:17Z
+updated: 2026-12-11T17:46:23Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -20,7 +20,7 @@ The operator-facing recovery path names the right action for a stranded run: `ma
 - The registry labels liveness from a two-minute stale window (`STALE_MS` and `livenessOf` in `src/registry.ts`) and prints `heartbeat <age>` in `overviewLine` and `formatRegistryDetail` (`src/registry.ts`). `formatRegistryReport` assembles the report text (`src/registry.ts`).
 - The README's `## Restart and ownership` passage states the ownership rule and the resume path, and `wiki/concepts/macro-loop-run-ownership.md` records the same decision.
 - The recipe in use, "force a plugin reload, then macro resume", over-broadens: for ownership loss the reload does nothing because `resume` is the adoption verb. The reload matters only when a hung tick holds the per-run `inFlight` gate (`src/ticker.ts`), where `resume` reports `run is running` and changes nothing.
-- Sibling tasks share this surface: `macro-loop_supervise-only-readoption.md` owns the supervise-only adoption path that changes what a stranded run does on reload, and [the tool-surface task](../macro-loop_tool-surface-completion.md) owns adding the `macro_resume` tool as a dispatcher delegate, so once that task lands `macro_resume` returns the same refusal text this task's `resume` diagnostic carries. This task owns the message that names each state.
+- Sibling tasks share this surface: `macro-loop_supervise-only-readoption.md` owns the supervise-only adoption path that changes what a stranded run does on reload, and [the tool-surface task](macro-loop_tool-surface-completion.md) owns adding the `macro_resume` tool as a dispatcher delegate, so once that task lands `macro_resume` returns the same refusal text this task's `resume` diagnostic carries. This task owns the message that names each state.
 
 ## Approach
 
