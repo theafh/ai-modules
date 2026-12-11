@@ -2335,3 +2335,16 @@ its `predicate:` field on the same line, so a correctly routed finding grades
 as routed regardless of that output shape.
 
 - concepts/agent-delegated-automation.md: `## Nothing is resolved silently` names the within-Goal boundary and the broader-wording route; `updated:` becomes 2026-12-11
+
+## [2026-12-11 13:25] update | The gate's hidden walker excludes the VCS database and relay state
+
+The readiness gate's evidence walker now names the stores its isolation rule
+keeps out in its own mandated glob set. `rg --hidden` descends `.git/`, so a
+search whose terms appear in a commit message, a reflog entry, or a stashed blob
+returned a `.git/` file and the gate reported an out-of-bounds read its own
+mechanism created, aborting clean tasks. A slashless `--glob '!.git'` covers both
+the directory a clone holds and the `gitdir:` pointer file a linked worktree
+holds, and the relay directory's root-anchored glob excludes its tree only
+because the walker runs from the project root.
+
+- concepts/agent-delegated-automation.md: the readiness-gate evidence paragraph under `### The verifier refutes by default` adds the walker's mandated exclusions, the `.git/` reach of `--hidden`, the two VCS forms the slashless glob covers, and the root-anchoring the relay glob needs; `updated:` stays 2026-12-11

@@ -107,7 +107,14 @@ citation pass. At the cap, refuted citations get one re-gate and a stuck report,
 with no further body repair. Each gate walks the current task from admitted
 inputs and checklist-reached code; earlier verdicts and helper transcripts stay
 outside its evidence. Its isolation declaration makes an out-of-bounds read
-visible and causes one fresh replacement assessment.
+visible and causes one fresh replacement assessment. The walker that feeds that
+evidence therefore excludes the same stores, in its own mandated glob set:
+`rg --hidden` descends `.git/`, so a search whose terms appear in a commit
+message, a reflog entry, or a stashed blob returns a `.git/` file and the gate
+must report an out-of-bounds read its own mechanism created. A slashless
+`--glob '!.git'` matches both the directory a clone checkout holds and the
+`gitdir:` pointer file a linked worktree holds, and a root-anchored relay glob
+excludes its tree only because the walker runs from the project root.
 
 ### Nothing is resolved silently
 

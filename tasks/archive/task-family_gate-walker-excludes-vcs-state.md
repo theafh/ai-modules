@@ -2,8 +2,8 @@
 description: "Exclude `.git` (directory and worktree pointer file) and `.task_auto_check/` from the gate's `rg --hidden` walker, so a readiness run stops aborting on an isolation violation its own rule creates."
 scope: plugins/ai_dev/agents
 created: 2026-12-10T11:56:53Z
-updated: 2026-12-11T12:17:08Z
-status: implemented
+updated: 2026-12-11T12:24:37Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -31,7 +31,7 @@ design-extended: false
   In a linked worktree `.git` is a regular file holding a `gitdir:` pointer, which the same `--hidden` walker also lists and matches. So the mandated walker sees the whole `.git/` tree, and any search whose terms appear in a commit message, a reflog entry, or a stashed blob returns that file.
 - **The failure it causes.** Two readiness runs on 2026-12-10 stopped on `<agent_failure_policy>` after both the gate call and its identical-prompt isolation replacement reported `out-of-bounds read: .git/lost-found/other/… — via rg --hidden` (task `macro-loop_tool-surface-completion`) and `out-of-bounds read: .git/COMMIT_EDITMSG` / `.git/logs/refs/heads/main` (task `deployment_opencode-readonly-agent-tool-containment`). Both tasks were clean: the discarded verdicts carried `blocking_count: 0`. The abort is intermittent because a search whose terms never match a `.git/` file crosses the directory and returns nothing from it, which the isolation rule already exempts.
 - **The shape the fix keeps.** The mechanism stays `rg --hidden` with an explicit glob set, so the rule's other guarantees — one ignore-aware walker chosen before the first search, no `find`/`grep -r`/`ls -R` fallback, the `search mechanisms:` self-audit — stay exactly as they are.
-- **Precedent.** The archived [gate isolation pin](archive/tests_task-auto-check-gate-isolation-pin.md) fixed the same class of defect one layer up: it repointed a script-test needle at the search rule the gate actually carries, rather than at a retired recipe.
+- **Precedent.** The archived [gate isolation pin](tests_task-auto-check-gate-isolation-pin.md) fixed the same class of defect one layer up: it repointed a script-test needle at the search rule the gate actually carries, rather than at a retired recipe.
 
 ## Approach
 
