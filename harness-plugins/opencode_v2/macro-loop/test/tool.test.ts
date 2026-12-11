@@ -3,12 +3,12 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
-import { executeCommand, type CommandContext } from "../src/command.js"
+import { executeCommand, AUTHORING, RUN_VERBS, type CommandContext } from "../src/command.js"
 import type { MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
 import type { MacroService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { readLog, readState, type RunState } from "../src/state.js"
+import { controlPath, readLog, readState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { createRegistry } from "../src/registry.js"
 import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
@@ -190,6 +190,24 @@ describe("macro tools happy paths", () => {
     expect(await tools(service, f)("macro_show").execute({ macro: "alpha" })).toBe(MACRO)
   })
 
+  test("macro_validate answers valid for a good macro and a line-numbered error for a broken one", async () => {
+    const f = fixture()
+    writeMacro(f.roots.repo, "alpha")
+    writeMacro(f.roots.repo, "broken", "macro broken\nstep nope tasks/alpha.md\n")
+    const { service } = fakeService()
+    const tool = tools(service, f)("macro_validate")
+
+    expect(await tool.execute({ macro: "alpha" })).toBe("valid")
+    expect(await tool.execute({ macro: "broken" })).toMatch(/^line 2: /)
+  })
+
+  test("macro_validate validates a macro path containing a space", async () => {
+    const f = fixture()
+    const path = writeMacro(join(f.repo, "with space"), "alpha")
+    const { service } = fakeService()
+    expect(await tools(service, f)("macro_validate").execute({ macro: path })).toBe("valid")
+  })
+
   test("macro_create writes the user store, the repo store for project scope, and refuses an existing path", async () => {
     const f = fixture({ git: true })
     const { service } = fakeService()
@@ -212,7 +230,7 @@ describe("macro tools happy paths", () => {
     writeMacro(f.roots.repo, "alpha")
     const { service, calls } = fakeService()
     const text = await tools(service, f)("macro_run").execute({ macro: "alpha", agent: "build" }, "sess-tool")
-    expect(text).toBe(`run-abc\ncheck with macro status run-abc --repo ${f.repo}`)
+    expect(text).toBe(`run-abc\ncontinue with macro_status: pass run run-abc and repo ${f.repo}`)
     expect(calls.run[0]).toMatchObject({ agent: "build", originSessionID: "sess-tool" })
   })
 
@@ -241,7 +259,7 @@ describe("macro tools happy paths", () => {
     expect(await tool("macro_show").execute({ macro: path })).toBe(MACRO)
 
     const text = await tool("macro_run").execute({ macro: path, agent: "build" }, "sess-tool")
-    expect(text).toBe(`run-abc\ncheck with macro status run-abc --repo ${f.repo}`)
+    expect(text).toBe(`run-abc\ncontinue with macro_status: pass run run-abc and repo ${f.repo}`)
     expect(calls.run[0]).toMatchObject({ spec: path, agent: "build", originSessionID: "sess-tool" })
   })
 
@@ -286,6 +304,63 @@ describe("macro tools happy paths", () => {
     const text = await tools(service, f)("macro_stop").execute({ run: "run-abc" })
     expect(text).toBe("stop requested for run-abc; the next tick applies it")
     expect(calls.stop[0]).toMatchObject({ run: "run-abc" })
+  })
+
+  test("macro_pause writes the pause control and macro_resume resumes the paused run", async () => {
+    const f = fixture()
+    const child = new FakeChild()
+    const deps = makeDeps(new FakeClock(), child)
+    const service = makeService(deps, f.repo)
+    const specPath = writeSpec(f.repo, "macro one\nstep implement tasks/alpha.md\n")
+    const { runId, runDir } = await startRun({
+      specPath,
+      repo: f.repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const tool = tools(service, f)
+
+    expect(await tool("macro_pause").execute({ run: runId })).toBe(`paused ${runId}`)
+    expect(existsSync(controlPath(runDir))).toBe(true)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+    expect(existsSync(controlPath(runDir))).toBe(false)
+
+    child.reply = () => null
+    expect(await tool("macro_resume").execute({ run: runId })).toBe(`resumed ${runId}`)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+  })
+
+  test("macro_resume adopts a stopped run without leaving a step abandoned", async () => {
+    const f = fixture()
+    const child = new FakeChild()
+    const deps = makeDeps(new FakeClock(), child)
+    const service = makeService(deps, f.repo)
+    const specPath = writeSpec(f.repo, "macro one\nstep implement tasks/alpha.md\n")
+    const { runId, runDir } = await startRun({
+      specPath,
+      repo: f.repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    child.reply = () => null
+    await tick(runDir, deps)
+    const tool = tools(service, f)
+
+    expect(await tool("macro_stop").execute({ run: runId })).toBe(
+      `stop requested for ${runId}; the next tick applies it`,
+    )
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(Object.values(state.steps).some((step) => step.status === "dispatched")).toBe(false)
+
+    expect(await tool("macro_resume").execute({ run: runId })).toBe(`resumed ${runId}`)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(Object.values(state.steps).some((step) => step.status === "abandoned")).toBe(false)
   })
 
   test("macro_answer passes its text through", async () => {
@@ -345,11 +420,24 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_logs",
     "macro_stats",
     "macro_stop",
+    "macro_pause",
+    "macro_resume",
     "macro_answer",
   ] as const
 
   /** The subset that addresses a run by a caller-supplied id. */
   const RUN_BY_ID_TOOLS = [
+    "macro_status",
+    "macro_logs",
+    "macro_stats",
+    "macro_stop",
+    "macro_pause",
+    "macro_resume",
+    "macro_answer",
+  ] as const
+
+  /** The id-addressing tools the one-run drive test covers; pause and resume drive their own fresh runs below. */
+  const RUN_BY_ID_DRIVE_ROWS = [
     "macro_status",
     "macro_logs",
     "macro_stats",
@@ -422,7 +510,7 @@ describe("macro tools reach a run in another checkout", () => {
         text: await tool("macro_answer").execute({ ...withRepo, step: "s1", text: "go" }),
       },
     ]
-    expect(rows.map((row) => row.tool)).toEqual([...RUN_BY_ID_TOOLS])
+    expect(rows.map((row) => row.tool)).toEqual([...RUN_BY_ID_DRIVE_ROWS])
     const text = Object.fromEntries(rows.map((row) => [row.tool, row.text]))
 
     expect(text.macro_status).toContain(`run ${runId} status`)
@@ -431,6 +519,33 @@ describe("macro tools reach a run in another checkout", () => {
     expect(text.macro_stop).toBe(`stop requested for ${runId}; the next tick applies it`)
     // The answer reached the run: it reports the missing question, not a miss.
     expect(text.macro_answer).toBe("no open question 's1'")
+  })
+
+  test("macro_pause and macro_resume act on a run in a second repository", async () => {
+    const first = fixture()
+    const second = tempRepo()
+    const child = new FakeChild()
+    const deps = makeDeps(new FakeClock(), child)
+    const tool = tools(makeService(deps, first.repo), first)
+
+    const paused = await startIn(second)
+    const pausedDir = join(second, ".macro-loop", paused)
+    expect(await tool("macro_pause").execute({ run: paused, repo: second })).toBe(`paused ${paused}`)
+    expect(existsSync(controlPath(pausedDir))).toBe(true)
+
+    const resumed = await startIn(second)
+    const resumedDir = join(second, ".macro-loop", resumed)
+    await tool("macro_pause").execute({ run: resumed, repo: second })
+    await tick(resumedDir, deps)
+    expect((readState(resumedDir) as RunState).run.status).toBe("paused")
+    expect(existsSync(controlPath(resumedDir))).toBe(false)
+
+    // Withhold the child's reply so the adopted run stays running after the resume.
+    child.reply = () => null
+    expect(await tool("macro_resume").execute({ run: resumed, repo: second })).toBe(
+      `resumed ${resumed}`,
+    )
+    expect((readState(resumedDir) as RunState).run.status).toBe("running")
   })
 
   test("macro_registry with repo reports a run placed in a second repository", async () => {
@@ -496,7 +611,7 @@ describe("macro tools reach a run in another checkout", () => {
     expect(calls.run[0]).toMatchObject({ spec: path, repo: second })
   })
 
-  test("macro_run's continuation sentence names the repository the run was created in", async () => {
+  test("macro_run's tool answer names macro_status and the repository the run was created in", async () => {
     const first = fixture()
     const second = tempRepo()
     writeMacro(join(second, ".opencode", "macros"), "beta")
@@ -506,8 +621,9 @@ describe("macro tools reach a run in another checkout", () => {
       { macro: "beta", agent: "build", repo: second },
       "sess-tool",
     )
-    expect(text.match(/check with macro status/g)).toHaveLength(1)
-    expect(text.split("\n")[1]).toBe(`check with macro status run-abc --repo ${second}`)
+    expect(text).toContain("macro_status")
+    expect(text).toContain(second)
+    expect(carriesMacroInvocation(text, DISPATCHED_VERBS)).toBe(false)
   })
 
   test("macro_status's empty answer names the repository searched and macro_registry", async () => {
@@ -576,23 +692,35 @@ describe("macro tools failure paths", () => {
     })
     expect(text).toBe("no open question 's9'")
   })
+
+  test("macro_validate, macro_pause, and macro_resume return their refusal as content", async () => {
+    const f = fixture()
+    const { service } = fakeService()
+    const tool = tools(service, f)
+    expect(await tool("macro_validate").execute({})).toContain("macro validate:")
+    expect(await tool("macro_pause").execute({})).toContain("macro pause:")
+    expect(await tool("macro_resume").execute({})).toContain("macro resume:")
+  })
 })
 
-describe("macro tools match the command text", () => {
-  const pairs: Array<{ tool: string; input: Record<string, unknown>; command: string; seed?: (f: Fixture) => void }> = [
-    { tool: "macro_specs", input: {}, command: "specs", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
-    { tool: "macro_show", input: { macro: "alpha" }, command: "show alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
-    { tool: "macro_run", input: { macro: "alpha", agent: "build" }, command: "run alpha --agent build", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
-    { tool: "macro_status", input: { run: "run-abc" }, command: "status run-abc" },
-    { tool: "macro_status", input: {}, command: "status" },
-    { tool: "macro_logs", input: { run: "run-abc", tail: 2 }, command: "logs run-abc --tail 2" },
-    { tool: "macro_stats", input: { run: "run-abc" }, command: "stats run-abc" },
-    { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
-    { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
-  ]
+/** The tool/command parity set: each tool answer beside the `/macro` command that renders the same body. */
+const pairs: Array<{ tool: string; input: Record<string, unknown>; command: string; seed?: (f: Fixture) => void }> = [
+  { tool: "macro_specs", input: {}, command: "specs", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+  { tool: "macro_show", input: { macro: "alpha" }, command: "show alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+  { tool: "macro_run", input: { macro: "alpha", agent: "build" }, command: "run alpha --agent build", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+  { tool: "macro_status", input: { run: "run-abc" }, command: "status run-abc" },
+  { tool: "macro_status", input: {}, command: "status" },
+  { tool: "macro_logs", input: { run: "run-abc", tail: 2 }, command: "logs run-abc --tail 2" },
+  { tool: "macro_stats", input: { run: "run-abc" }, command: "stats run-abc" },
+  { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
+  { tool: "macro_pause", input: { run: "run-abc" }, command: "pause run-abc" },
+  { tool: "macro_resume", input: { run: "run-abc" }, command: "resume run-abc" },
+  { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
+]
 
+describe("macro tools match the command text", () => {
   for (const pair of pairs) {
-    test(`${pair.tool} equals the command's text`, async () => {
+    test(`${pair.tool} matches the command's text`, async () => {
       const toolFixture = fixture()
       pair.seed?.(toolFixture)
       const toolService = fakeService()
@@ -607,7 +735,17 @@ describe("macro tools match the command text", () => {
 
       const normalize = (value: string) =>
         value.split(toolFixture.repo).join("<repo>").split(commandFixture.repo).join("<repo>")
-      expect(normalize(toolText)).toBe(normalize(commandText))
+      const toolBody = normalize(toolText)
+      const commandBody = normalize(commandText)
+      if (pair.tool === "macro_run") {
+        // The run answer's continuation sentence addresses each surface's reader:
+        // the command names the CLI hint, the tool names the tool call. Their
+        // run-id line stays byte-for-byte equal.
+        expect(toolBody.split("\n")[0]).toBe(commandBody.split("\n")[0])
+        expect(commandBody.split("\n")[1]).toBe("check with macro status run-abc --repo <repo>")
+      } else {
+        expect(toolBody).toBe(commandBody)
+      }
     })
   }
 
@@ -623,6 +761,258 @@ describe("macro tools match the command text", () => {
     expect(toolText.replace(toolFixture.roots.user, "<user>")).toBe(
       commandText.replace(commandFixture.roots.user, "<user>"),
     )
+  })
+})
+
+describe("the tool set covers the dispatcher", () => {
+  /** The dispatcher verbs that stay asymmetric by design: an agent prompt and a carried capability. */
+  const EXCEPTIONS: ReadonlySet<string> = new Set(["update", "list"])
+  /** The dispatcher's one irregular verb-to-tool mapping. */
+  const MAPPING: Readonly<Record<string, string>> = { new: "macro_create" }
+
+  /** Every dispatcher verb outside the exception pair that has no tool, in the order given. */
+  function driftGap(verbs: Iterable<string>, toolNames: Iterable<string>): string[] {
+    const names = new Set(toolNames)
+    const gaps: string[] = []
+    for (const verb of verbs) {
+      if (EXCEPTIONS.has(verb)) continue
+      const tool = MAPPING[verb] ?? `macro_${verb}`
+      if (!names.has(tool)) gaps.push(verb)
+    }
+    return gaps
+  }
+
+  function toolNamesOf(service: MacroService, f: Fixture): string[] {
+    return macroTools(toolContext(service, f)).map((tool) => tool.name)
+  }
+
+  test("every dispatcher verb outside the asymmetric pair has a tool", () => {
+    const f = fixture()
+    expect(driftGap([...AUTHORING, ...RUN_VERBS], toolNamesOf(fakeService().service, f))).toEqual([])
+  })
+
+  test("the guard reports a verb with no tool by name", () => {
+    const f = fixture()
+    const names = toolNamesOf(fakeService().service, f)
+    expect(driftGap([...AUTHORING, ...RUN_VERBS, "frobnicate"], names)).toEqual(["frobnicate"])
+  })
+
+  test("the guard fails when a tool is dropped from the set", () => {
+    const f = fixture()
+    const names = toolNamesOf(fakeService().service, f).filter((name) => name !== "macro_pause")
+    expect(driftGap([...AUTHORING, ...RUN_VERBS], names)).toEqual(["pause"])
+  })
+
+  test("new maps to macro_create and is not excused", () => {
+    expect(driftGap(["new"], ["macro_create"])).toEqual([])
+    expect(driftGap(["new"], [])).toEqual(["new"])
+  })
+})
+
+describe("the README tool section", () => {
+  const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
+
+  test("names only update and the run-list-carried list as asymmetric", () => {
+    expect(readme).toContain("`update` hands")
+    expect(readme).toContain("`list` has no tool of its own because `macro_registry` carries")
+    expect(readme).toContain("A verb with no tool of its own and no carrying tool is a gap")
+  })
+
+  test("lists a row for every tool macroTools registers", () => {
+    const rows = [...readme.matchAll(/^\| `(macro_[a-z_]+)` \|/gm)].map((match) => match[1])
+    const names = macroTools(toolContext(fakeService().service, fixture())).map((tool) => tool.name)
+    expect(rows).toEqual(names)
+  })
+})
+
+/** Strip a `#` comment that is not inside a double-quoted span, as the parser does. */
+function stripComment(line: string): string {
+  let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quoted && ch === "\\") {
+      i++
+      continue
+    }
+    if (ch === '"') quoted = !quoted
+    else if (ch === "#" && !quoted) return line.slice(0, i)
+  }
+  return line
+}
+
+/** Split a line into tokens, honouring double quotes and `\"` escapes, as the parser does. */
+function tokenize(line: string): string[] {
+  const tokens: string[] = []
+  let current = ""
+  let quoted = false
+  let started = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quoted) {
+      if (ch === "\\" && line[i + 1] === '"') {
+        current += '"'
+        i++
+      } else if (ch === '"') {
+        quoted = false
+      } else {
+        current += ch
+      }
+      started = true
+      continue
+    }
+    if (ch === '"') {
+      quoted = true
+      started = true
+    } else if (/\s/.test(ch)) {
+      if (started) {
+        tokens.push(current)
+        current = ""
+        started = false
+      }
+    } else {
+      current += ch
+      started = true
+    }
+  }
+  if (started) tokens.push(current)
+  return tokens
+}
+
+/** Blank every backtick- or single-quoted span, so only prose stays matchable. */
+function maskQuoted(line: string): string {
+  const chars = [...line]
+  let backtick = false
+  let single = false
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]
+    if (backtick) {
+      chars[i] = " "
+      if (ch === "`") backtick = false
+      continue
+    }
+    if (single) {
+      chars[i] = " "
+      if (ch === "'") single = false
+      continue
+    }
+    if (ch === "`") {
+      backtick = true
+      chars[i] = " "
+    } else if (ch === "'") {
+      single = true
+      chars[i] = " "
+    }
+  }
+  return chars.join("")
+}
+
+/** Whether one answer carries a runnable `macro <verb> …` command invocation. */
+function carriesMacroInvocation(answer: string, verbs: ReadonlySet<string>): boolean {
+  const alternatives = [...verbs].sort((a, b) => b.length - a.length).join("|")
+  const pattern = new RegExp(`(^|[^A-Za-z0-9_])macro[ \\t]+(?:${alternatives})[ \\t]+\\S`)
+  for (const raw of answer.split(/\r?\n/)) {
+    const line = stripComment(raw)
+    // A `macro <verb>` declaration line names the macro, not an invocation.
+    if (tokenize(line)[0] === "macro") continue
+    if (pattern.test(maskQuoted(line))) return true
+  }
+  return false
+}
+
+/** The verbs `/macro` dispatches, taken from the dispatcher's own sets. */
+const DISPATCHED_VERBS: ReadonlySet<string> = new Set([...AUTHORING, ...RUN_VERBS])
+
+describe("the tool-answer audience guard", () => {
+  test("flags a copied CLI hint", () => {
+    expect(carriesMacroInvocation("check with macro status run-1 --repo /tmp/x", DISPATCHED_VERBS)).toBe(
+      true,
+    )
+  })
+
+  test("clears macro_status, a refusal, a usage template, and a single-quoted recovery recipe", () => {
+    const answer = [
+      "run-abc",
+      "continue with macro_status: pass run run-abc and repo /tmp/x",
+      "macro run: --agent NAME is required",
+      'macro answer: usage is `macro answer <run> <step> TEXT`',
+      "run 'macro resume run-1 --repo /tmp/x' to adopt",
+    ].join("\n")
+    expect(carriesMacroInvocation(answer, DISPATCHED_VERBS)).toBe(false)
+  })
+
+  test("clears stored-source declaration lines that name a verb", () => {
+    for (const source of ["macro list", "macro list # note", "macro list extra"]) {
+      expect(carriesMacroInvocation(`${source}\nparam x`, DISPATCHED_VERBS)).toBe(false)
+    }
+  })
+
+  test("no tool answer carries a runnable macro command invocation", async () => {
+    const answers: Array<{ tool: string; text: string }> = []
+    const record = (tool: string, text: string) => answers.push({ tool, text })
+
+    // One fixture serves every tool that reads the repo or user store, so the
+    // guard stays cheap: one seed covers show, run, and validate.
+    const f = fixture({ git: true })
+    writeMacro(f.roots.repo, "alpha")
+    const list = macroTools(toolContext(fakeService().service, f, { repoIsGit: true }))
+    const toolNamed = (name: string): MacroTool => {
+      const found = list.find((tool) => tool.name === name)
+      if (!found) throw new Error(`no tool ${name}`)
+      return found
+    }
+
+    // The parity table's input for every tool it rows, then the inputs the other
+    // tools' own tests drive. `macro_resume` is driven below against a paused run.
+    for (const pair of pairs) {
+      if (pair.tool === "macro_resume") continue
+      record(pair.tool, await toolNamed(pair.tool).execute(pair.input))
+    }
+    record("macro_create", await toolNamed("macro_create").execute({ name: "fresh" }))
+    record("macro_validate", await toolNamed("macro_validate").execute({ macro: "alpha" }))
+    record("macro_registry", await toolNamed("macro_registry").execute({}))
+
+    // macro_resume against a paused run: pause it, apply the control on a tick,
+    // then resume with the run's repository named.
+    const resumedRepo = tempRepo()
+    const child = new FakeChild()
+    const deps = makeDeps(new FakeClock(), child)
+    const specPath = writeSpec(resumedRepo, "macro one\nstep implement tasks/alpha.md\n")
+    const { runId, runDir } = await startRun({
+      specPath,
+      repo: resumedRepo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const resumedTools = tools(makeService(deps, f.repo), f)
+    await resumedTools("macro_pause").execute({ run: runId, repo: resumedRepo })
+    await tick(runDir, deps)
+    child.reply = () => null
+    record("macro_resume", await resumedTools("macro_resume").execute({ run: runId, repo: resumedRepo }))
+
+    const dispatched = await dispatchedRun()
+    record(
+      "macro_return",
+      await tools(fakeService().service, dispatched.f, {
+        findReturnTarget: returnTargetOf(dispatched.runDir),
+      })("macro_return").execute({ status: "ok", summary: "ok" }, dispatched.sessionID),
+    )
+
+    const expected = macroTools(toolContext(fakeService().service, fixture())).map(
+      (tool) => tool.name,
+    )
+    expect([...new Set(answers.map((answer) => answer.tool))].sort()).toEqual([...expected].sort())
+    for (const answer of answers) {
+      expect({ tool: answer.tool, invocation: carriesMacroInvocation(answer.text, DISPATCHED_VERBS) }).toEqual({
+        tool: answer.tool,
+        invocation: false,
+      })
+    }
+  })
+
+  test("the guard fails when a collected answer carries a copied hint", () => {
+    const seeded = ["run-abc", "check with macro status run-1 --repo /tmp/x"]
+    expect(seeded.some((text) => carriesMacroInvocation(text, DISPATCHED_VERBS))).toBe(true)
   })
 })
 

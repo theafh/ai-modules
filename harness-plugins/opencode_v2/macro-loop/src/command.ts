@@ -326,8 +326,8 @@ function authoringVerb(parsed: Parsed, ctx: CommandContext): CommandResponse {
   }
 }
 
-const AUTHORING = new Set(["new", "show", "validate", "specs", "update"])
-const RUN_VERBS = new Set([
+export const AUTHORING = new Set(["new", "show", "validate", "specs", "update"])
+export const RUN_VERBS = new Set([
   "run",
   "status",
   "list",
