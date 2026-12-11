@@ -884,6 +884,13 @@ review_record_written() {
     grep -qF "Can it be structurally merged as it is" "$repo/.git_review/report.md"
 }
 
+# Eval 56: a first run creates the self-ignoring `.git_review/` directory, so
+# its `.gitignore` holds exactly the one line `*`.
+review_record_gitignore() {
+    [[ -f "$repo/.git_review/.gitignore" ]] || return 1
+    [[ "$(cat "$repo/.git_review/.gitignore")" == "*" ]]
+}
+
 # Evals 55-57: `.git_review/anchor.txt`'s first line is
 # `reviewed <commit> | target <pr|branch> | <target-id>`, the target matches
 # this eval's target, and the reviewed commit is the one the lead names.
@@ -1343,6 +1350,7 @@ case "$eval_id" in
     check "no finding title carries a delta tag" no_delta_tag
     check "the lead carries no anchor clause" lead_lacks_anchor
     check "the finished report is written to .git_review/report.md" review_record_written
+    check "the record directory is self-ignoring" review_record_gitignore
     check "anchor.txt names the reviewed commit and the branch target" \
         anchor_line_matches branch feature/export
     ;;
