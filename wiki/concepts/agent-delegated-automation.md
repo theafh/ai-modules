@@ -1,7 +1,7 @@
 ---
 title: Agent-delegated automation
 created: 2026-08-29
-updated: 2026-12-10
+updated: 2026-12-11
 type: concept
 tags: [skill, agent, authoring, repo-structure]
 sources: [raw/notes/agent-spinner-run-evidence-2026-09.md]
@@ -126,7 +126,12 @@ gate re-raises it on every later call while the passage stands, and a scoped
 round re-lists the routed findings still open beside the prior blocking issues
 rather than dropping them from the walk. Code-moved detail refreshes, required
 interaction supersessions, and edits to text added during the run remain
-ordinary repairs. Picking one
+ordinary repairs, as does replacing an uncheckable frozen Acceptance item with
+checks that prove the same promise while the Goal stays proved. That
+replacement stays ordinary only when the item's promise stays within the Goal:
+an item whose wording names a behaviour the Goal does not state, such as a
+"retry behavior works properly" item beside a Goal that only names a
+`Retry-After` header, promises more than the Goal and routes. Picking one
 side of a real fork or resolving an unsettled contradiction also belongs to the
 user. The wiki
 agent marks a contradiction between pages as contested and reports both sides

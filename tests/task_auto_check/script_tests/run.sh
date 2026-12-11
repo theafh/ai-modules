@@ -663,6 +663,12 @@ s21_frozen_text_routing_consistency() {
     "a routed finding is re-raised there on every later call while the frozen passage still stands" || ok=false
   assert_contains "classing names the base bar as the sole order statement" "$check" \
     "take that bar as the sole statement of which findings block and of the order between its predicates" || ok=false
+  assert_contains "classing routes a frozen item that names a behaviour the Goal does not state" "$check" \
+    "an item whose wording names a behaviour the Goal does not state promises more than the Goal and routes" || ok=false
+  assert_contains "the verification standard routes a retry-behavior item beside a header Goal" "$SKILL" \
+    'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
+  assert_contains "the verifier routes a retry-behavior item beside a header Goal" "$AGENTS_DIR/auto_verifier_task.md" \
+    'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
   assert_contains "gate walk rule judges the prior routed findings" "$gate" \
     "the prior blocking issues, the prior \`## Routed\` findings still open beside them, and the diff's changed text" || ok=false
   assert_contains "gate absence form names the prior routed findings" "$gate" \

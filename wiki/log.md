@@ -2322,3 +2322,16 @@ Before this, the same finding could stay blocking, or drop out of a scoped
 walk, depending on the draw.
 
 - concepts/agent-delegated-automation.md: `## Nothing is resolved silently` states the frozen-text test's place ahead of blocking classification, the per-call re-raise, and the scoped round's routed re-list; `updated:` becomes 2026-12-10
+
+## [2026-12-11 02:34] update | A frozen item that names a behaviour the Goal does not state routes
+
+The fourth ordinary-path kind now states the boundary that keeps it from
+swallowing a broader frozen promise: replacing an uncheckable frozen Acceptance
+item stays ordinary only while the item's promise stays within the Goal, and an
+item whose wording names a behaviour the Goal does not state, such as "retry
+behavior" beside a Goal that only names a `Retry-After` header, routes to the
+user. The `routed_records` grader also reads a route whose bold title precedes
+its `predicate:` field on the same line, so a correctly routed finding grades
+as routed regardless of that output shape.
+
+- concepts/agent-delegated-automation.md: `## Nothing is resolved silently` names the within-Goal boundary and the broader-wording route; `updated:` becomes 2026-12-11

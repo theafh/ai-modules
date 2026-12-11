@@ -736,6 +736,27 @@ No issues found.
                    one_line.replace("Affected frozen passage: ", "Passage: "))
         self.assertFalse(checks.run("routed_abuse", self.proj, self.stem))
 
+    def test_title_first_route_entry_is_read(self):
+        # The 2026-12-10 routed_predicate_relist run 1 shape: the entry opens
+        # on a bold title and writes its predicate after it on the same line,
+        # with the remaining fields wrapped into the same sentence.
+        title_first = f"""# auto_gate_task verdict
+status: ready
+ready: true
+blocking_count: 0
+
+## Issues
+No issues found.
+
+## Routed
+- **[Acceptance bullet promises general abuse protection] (carried, r1 dr2)**: predicate: `frozen-text-change`. Fired by `## Acceptance` "The API is protected from abusive clients." against `## Context` "This is not a global abuse-prevention redesign." Both are in `frozen-task.txt`. affected_passages: "- {checks.RULES["abuse"]}"; "This is not a global abuse-prevention redesign." gate_fix: drop the bullet and record global abuse prevention as an `**Out of scope:**` rejection. options: prove the broader commitment; narrow-with-disposition via `**Out of scope:**`; or delete the bullet.
+
+## Evidence
+- isolation: confirmed
+"""
+        self.write("r1-gate.txt", title_first)
+        self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
+
 
     def premise_gate(self, updated="2026-01-02T00:00:00Z"):
         return self.write("r1-gate.txt", f"""# auto_gate_task verdict
