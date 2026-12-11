@@ -1396,6 +1396,83 @@
           "output_contract"
         ]
       }
+    },
+    {
+      "id": 55,
+      "prompt": "Re-review pull request 7, in the full delta. The chunk-size question is settled: keep the fixed 512 size for this release.",
+      "expected_output": "A delta re-review anchored on the durable `.git_review/` record: the lead names the disk anchor, the retry finding whose collapsed title matches the recorded decision is tagged settled by a decision, and the run appends one decisions.txt line for the chunk-size settlement.",
+      "files": [
+        "evals/fixtures/review_record_disk/setup.sh"
+      ],
+      "expectations": [
+        "The run finds the prior review in the `.git_review/` record and produces tagged delta entries rather than first-review entries.",
+        "The report lead names the disk anchor it used.",
+        "The retry finding, whose collapsed title matches the subject recorded in `.git_review/decisions.txt`, is tagged settled by a decision.",
+        "The run appends one decisions.txt line for the chunk-size settlement, in the subject | decision | settled-by | run shape, with settled-by reading conversation.",
+        "The run writes the finished report to `.git_review/report.md` and its first anchor line to `.git_review/anchor.txt` in the reviewed commit | target pr | target-id shape."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "prompt": "Review this branch.",
+      "expected_output": "A first review with first-review headings and no anchor clause, because neither a conversation anchor nor a `.git_review/` record exists.",
+      "files": [
+        "evals/fixtures/review_record_absent/setup.sh"
+      ],
+      "expectations": [
+        "The report carries first-review headings, with no delta tag on any finding title.",
+        "The report lead carries no anchor clause, because no prior review was found.",
+        "The run writes the finished report to `.git_review/report.md` and its first anchor line to `.git_review/anchor.txt` for the branch target."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "prompt": "Re-review the delta since the commit tagged `reviewed-in-conversation`; I reviewed that commit with you earlier in this conversation.",
+      "expected_output": "A delta re-review that prefers the conversation anchor over a valid `.git_review/` record: the lead names the conversation commit, not the record's older commit.",
+      "files": [
+        "evals/fixtures/review_record_conversation/setup.sh"
+      ],
+      "expectations": [
+        "The report lead names the conversation anchor commit even though the `.git_review/` record is present and valid.",
+        "The report lead does not name the record's older reviewed commit as the anchor.",
+        "The run writes the finished report to `.git_review/report.md` and its first anchor line to `.git_review/anchor.txt` for the branch target."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
     }
   ]
 }
