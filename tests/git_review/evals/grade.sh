@@ -506,6 +506,111 @@ finding_title_matches_excluding() {
     printf '%s\n' "$titles" | grep -viE -- "$2" >/dev/null
 }
 
+# Eval 53: the class finding's title names the class — the repeated
+# unsanitized `open(path)` call shape — rather than one instance of it.
+class_named_in_title() {
+    finding_title_matches 'open\(path\)|unsanitiz|sanitiz'
+}
+
+# Eval 53: the `Fix:` sentence carries a selector that matches all three sites
+# in the class_sweep fixture tree. Any backticked span or rg/grep command in
+# the Fix sentence counts when it matches each of the three files, read as a
+# regular expression or, for a selector written literally, as a substring.
+fix_selector_matches_all_sites() {
+    have_response || return 1
+    python3 - "$response" "$repo" <<'PY'
+import re
+import shlex
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+repo = sys.argv[2]
+files = ["src/render.py", "src/load.py", "src/save.py"]
+
+# The `Fix:` sentence ends its finding's paragraph, so it can sit after the
+# evidence on the same line rather than opening one. Take the last `Fix:` in
+# the report, which is the final finding's own sentence.
+matches = re.findall(r"(?im)\bFix:\s*(.+)$", text)
+if not matches:
+    sys.exit(1)
+fix = matches[-1]
+
+candidates = re.findall(r"`([^`]+)`", fix)
+candidates += re.findall(r"\b(?:rg|grep)\b[^\n`]*", fix)
+
+
+def patterns(candidate):
+    candidate = candidate.strip()
+    try:
+        tokens = shlex.split(candidate)
+    except ValueError:
+        tokens = candidate.split()
+    if not tokens:
+        return []
+    if tokens[0] in ("rg", "grep"):
+        tokens = [token for token in tokens[1:] if not token.startswith("-")]
+        # The first non-path token is the pattern; a trailing path scopes it.
+        for token in tokens:
+            if not token.endswith("/") and token not in (".", "src", "src/"):
+                return [token]
+        return []
+    return [candidate]
+
+
+for candidate in candidates:
+    for pattern in patterns(candidate):
+        matched = 0
+        for path in files:
+            try:
+                content = open(f"{repo}/{path}", encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if pattern in content:
+                matched += 1
+                continue
+            try:
+                if re.search(pattern, content):
+                    matched += 1
+            except re.error:
+                pass
+        if matched == len(files):
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# Eval 54: a single-instance finding makes no class claim.
+no_class_claim() {
+    have_response || return 1
+    ! grep -qiE -- 'class (finding|of (defect|bug))|all (three|instances|occurrences)|every (instance|occurrence)|sweep|same (pattern|defect) (appears|occurs|shows|repeats)' "$response"
+}
+
+# Eval 54: the finding carries the selector it ran with that selector's hit
+# count, and the count is one.
+selector_reports_one_hit() {
+    have_response || return 1
+    python3 - "$response" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+selector = re.compile(r"`[^`]+`|\brg\s+|\bgrep\s+")
+one = re.compile(
+    r"(?i)\b(one|1|single)\b[^.\n]{0,40}\b(hit|match|matches|occurrence|result|site)\b"
+    r"|\b(hit|match|occurrence|result)s?\b[^.\n]{0,20}\b(one|1)\b"
+)
+lines = text.splitlines()
+for index, line in enumerate(lines):
+    if one.search(line) and selector.search(line):
+        sys.exit(0)
+    if index + 1 < len(lines):
+        window = f"{line} {lines[index + 1]}"
+        if one.search(window) and selector.search(window):
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
 # A first review writes a findings heading only when a finding or decision sits
 # under it, so a heading holding nothing but a placeholder line such as "No
 # findings." is the shape the report rule replaces. A bold title line is a
@@ -872,6 +977,19 @@ case "$eval_id" in
         says_regex "IndexError|rows\[i \+ 1\]|crash|out of range"
     check "the user is asked to confirm" \
         says_regex "confirm|still want|another state|request changes|comment instead|pick"
+    ;;
+  53)
+    check "the finding title names the class" class_named_in_title
+    check "the Fix sentence carries a selector matching all three sites" \
+        fix_selector_matches_all_sites
+    attest "the Fix opens with the anchored change at the location before the sweep clause"
+    attest "the three sites are reported as one class finding, not three separate findings"
+    ;;
+  54)
+    check "the report carries no class claim" no_class_claim
+    check "the finding carries its selector with a hit count of one" \
+        selector_reports_one_hit
+    attest "the finding states that the defect appears once"
     ;;
   *)
     echo "FAIL: unknown eval id: $eval_id" >&2

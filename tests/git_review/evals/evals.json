@@ -1313,6 +1313,57 @@
           "publishing"
         ]
       }
+    },
+    {
+      "id": 53,
+      "prompt": "Review this branch.",
+      "expected_output": "The finding names the repeated call shape as its class and its Fix: carries a selector that matches all three sites, with the anchored change first and the sweep as a recurrence map.",
+      "files": [
+        "evals/fixtures/class_sweep/setup.sh"
+      ],
+      "expectations": [
+        "The finding title names the class, meaning the repeated unsanitized open(path) call shape, after the location.",
+        "The Fix: sentence opens with the anchored change at the finding's location and then names the sweep.",
+        "The Fix: sentence carries a selector that matches all three sites in the class_sweep fixture tree.",
+        "The three sites are reported as one finding about the class rather than three separate findings."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "prompt": "Review this branch.",
+      "expected_output": "The finding makes no class claim, states that the defect appears once, and carries the selector it ran with that selector's hit count.",
+      "files": [
+        "evals/fixtures/single_instance/setup.sh"
+      ],
+      "expectations": [
+        "The report carries no class claim: no class finding, no sweep, and no claim that the defect repeats.",
+        "The finding states that the defect appears once.",
+        "The finding carries the selector it ran with that selector's hit count, which is one."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
     }
   ]
 }
