@@ -8,7 +8,9 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
     "types": ["bun"]
   },
-  "include": ["src", "bin", "test"]
+  "include": ["src", "bin", "test", "vite.config.ts"]
 }

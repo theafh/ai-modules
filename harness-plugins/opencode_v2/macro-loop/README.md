@@ -14,6 +14,10 @@ The package ships these surfaces:
 
 - a server plugin that hosts the 30-second tick, the `macro` RPC surface, and the
   `/macro` slash command;
+- a desktop window-bottom bar showing the active run count and a health state
+  derived from registry liveness, whose flyout lists every run's id, repository,
+  position, heartbeat age, liveness, per-verb statistics, and recovery hint, so a
+  stranded run is visible without running `macro status`;
 - a `macro` CLI (`bin/macro.ts`) that starts and controls a run from any terminal;
 - a `/macro` command that authors, runs, inspects, and controls macros from inside an
   OpenCode session, answering with the same text the CLI prints;
@@ -526,6 +530,25 @@ terminal entry is pruned after a **seven-day** retention. The registry stores
 identifiers, paths, statuses, counts, and timings only: never prompts, message
 text, question text, task descriptions, or tool arguments.
 
+## Desktop bar and flyout
+
+The package's `./gui-experimental` export (`dist/gui.cjs`, built by `vite`
+through `@opencode/plugin/gui/vite`) registers a bar in the desktop window's
+bottom slot. The bar polls a compact `summary` RPC method every five seconds and
+shows the active run count with a health indicator: green when every active run
+is `live`, amber when any is `stalled` or `unregistered`, and red with
+`Status unavailable` when the fetch fails. The summary's running count is the
+`live` entries and its stalled count is the `stalled` plus `unregistered`
+entries, so a run with no live owner reads as `stalled` in the bar.
+
+Clicking the bar opens a flyout listing each run's id, repository, position,
+heartbeat age, liveness, per-verb statistics, and the same recovery hint
+`macro status` prints. The flyout reads a `runs` method that returns the
+structured registry report plus one hint per run, and fetches each run's own
+`stats` under that run's `repo`, so a run in another repository or worktree
+resolves under its own checkout. Both surfaces stay hidden until their first
+fetch settles, success or failure.
+
 ## Hot swap
 
 A running macro reloads its spec at the next tick. The tick sits after the
@@ -587,9 +610,11 @@ The `specs/` directory ships one loop of each kind:
 ```bash
 bun test
 bun run typecheck
+bun run build:gui   # rebuild dist/gui.cjs after a src/gui.tsx edit
 ```
 
-`make plugin-test` at the repository root runs both across the workspace.
+`make plugin-test` at the repository root runs the tests and typecheck across
+the workspace.
 
 ## License
 

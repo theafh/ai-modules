@@ -4,8 +4,9 @@
  */
 
 import type { Rpc } from "@opencode/plugin"
-import { formatRegistryReport } from "./registry.js"
+import { formatRegistryReport, recoveryHintOf } from "./registry.js"
 import type { MacroService } from "./service.js"
+import { summaryFrom } from "./summary.js"
 
 const objectSchema = { type: "object", additionalProperties: true } as const
 
@@ -49,6 +50,8 @@ export const macroRpc = {
     logs: { input: objectSchema, output: objectSchema },
     stats: { input: objectSchema, output: objectSchema },
     registry: { input: objectSchema, output: objectSchema },
+    summary: { input: objectSchema, output: objectSchema },
+    runs: { input: objectSchema, output: objectSchema },
   },
   events: {
     changed: { schema: emptySchema },
@@ -88,5 +91,17 @@ export function rpcHandlers(service: MacroService) {
     registry: async (input: unknown) => ({
       text: formatRegistryReport(service.registry(input as RegistryInput)),
     }),
+    // The bar polls only its counts and health, never the full report.
+    summary: async (input: unknown) => summaryFrom(service.registry(input as RegistryInput)),
+    // The flyout reads the structured entries and one hint per run, built from
+    // the report's own `now` so the hint matches the liveness it explains.
+    runs: async (input: unknown) => {
+      const report = service.registry(input as RegistryInput)
+      const hints: Record<string, string | null> = {}
+      for (const entry of report.entries) {
+        hints[entry.runId] = recoveryHintOf(entry, report.now)
+      }
+      return { report, hints }
+    },
   }
 }

@@ -2341,3 +2341,15 @@ resume account carries the same qualification.
 
 - concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` qualifies the parked two-step recipe on a readable open question and states the resume-only hint for a parked entry with none; `updated:` stays 2026-12-11
 - concepts/macro-loop-run-registry.md: the liveness passage carries the same qualification and names why `openQuestions` is the only published set of step ids `macro answer` is guaranteed to accept; `updated:` stays 2026-12-11
+
+## [2026-12-11 06:01] update | The registry's desktop bar and flyout
+
+The registry now backs a desktop surface: a window-bottom bar polling a compact
+`summary` method and a flyout reading the structured `runs` method plus each
+run's own `stats`. The health indicator and the `N running · M stalled` line are
+derived once by `summaryFrom`, with `barStateFrom` reporting a failed fetch in
+red, and a run with no live owner reads as stalled in the bar. The flyout renders
+the same `recoveryHintOf` text as `macro status` and resolves each run's
+statistics under that run's own `repo`.
+
+- concepts/macro-loop-run-registry.md: the `## Surfaces` section gains the desktop bar and flyout paragraph, naming the `summary`/`runs` methods, the health rules, the pure builders, and the five-second poll; `## Derived from` adds `src/gui.tsx`, `src/summary.ts`, and `src/rpc.ts`; `updated:` stays 2026-12-11
