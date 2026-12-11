@@ -3008,6 +3008,99 @@ s42_class_sweep_rule() {
     $ok
 }
 
+# The class-sweep graders read the class finding's own `Fix:` with its hard
+# wraps collapsed, reject a bare identifier as a selector, reject a
+# single-instance statement as a class claim, and require a hit count rather
+# than a site count.
+s43_class_sweep_graders() {
+    local target="$SCRATCH/s43"
+    local grader="$HERE/../evals/grade.sh"
+    local response="$target/response.md"
+    local out rc ok=true
+
+    rm -rf "$target"
+    mkdir -p "$target"
+    bash "$HERE/../evals/stage.sh" 53 "$target/e53" >/dev/null || return 1
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/load.py:3`: direct `open(path)` on caller input — the `open(path)` class (`verified`, `non-blocking`).**
+
+`SECURITY.md` requires every path through the sanitizer.
+
+Fix: at `src/load.py:3`, open `sanitize(path)`. Sweep the class with
+`open(path)`, which finds every instance in `src/load.py:3`, `src/render.py:3`,
+and `src/save.py:3`.
+
+**`src/save.py:3`: the commit subject names one file for a three-file commit (`inferred`, `non-blocking`).**
+
+The subject says `src/render.py` while the commit adds three readers.
+
+Fix: name all three readers in the subject.
+EOF
+    out=$(bash "$grader" 53 "$target/e53/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a wrapped class Fix with a later finding passes" "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/load.py:3`: direct `open(path)` on caller input — the `open(path)` class (`verified`, `non-blocking`).**
+
+`SECURITY.md` requires every path through the sanitizer.
+
+Fix: at `src/load.py:3`, pass the caller's `path` through the sanitizer.
+EOF
+    out=$(bash "$grader" 53 "$target/e53/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a bare identifier is not a selector" "$rc" "1" || ok=false
+    assert_contains "the missing selector is named" "$out" \
+        "FAIL  the Fix sentence carries a selector" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/load.py:3`: the sanitizer is bypassed (`verified`, `non-blocking`).**
+
+`SECURITY.md` requires every path through the sanitizer.
+
+Fix: at `src/load.py:3`, open `sanitize(path)`. Sweep the class with `open(path)`.
+EOF
+    out=$(bash "$grader" 53 "$target/e53/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a sanitizer-only title is not the class" "$rc" "1" || ok=false
+    assert_contains "the unnamed class is named" "$out" \
+        "FAIL  the finding title names the class" || ok=false
+
+    bash "$HERE/../evals/stage.sh" 54 "$target/e54" >/dev/null || return 1
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`.
+
+Fix: return `0` when `values` is empty. The same defect appears once; `rg 'total / len' src` returned one hit.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a single-instance statement is not a class claim" "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`.
+
+Fix: guard `total / len(values)` at this one site.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a site count with no selector fails" "$rc" "1" || ok=false
+    assert_contains "the missing hit count is named" "$out" \
+        "FAIL  the finding carries its selector" || ok=false
+
+    $ok
+}
+
 # --- run ----------------------------------------------------------------------
 
 scenario s1  "fetch precedes the three-dot diff"                      s1_fetches_before_the_three_dot_diff
@@ -3073,6 +3166,8 @@ scenario s41 "eval 52 fails a run that posts the approval over a blocking defect
     s41_blocking_approval_grader
 scenario s42 "the class-sweep rule names the class and measures a single-instance claim" \
     s42_class_sweep_rule
+scenario s43 "the class-sweep graders read the class Fix, the selector, and the hit count" \
+    s43_class_sweep_graders
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the

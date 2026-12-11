@@ -509,7 +509,7 @@ finding_title_matches_excluding() {
 # Eval 53: the class finding's title names the class — the repeated
 # unsanitized `open(path)` call shape — rather than one instance of it.
 class_named_in_title() {
-    finding_title_matches 'open\(path\)|unsanitiz|sanitiz'
+    finding_title_matches 'open\(path\)|unsanitiz'
 }
 
 # Eval 53: the `Fix:` sentence carries a selector that matches all three sites
@@ -528,12 +528,24 @@ repo = sys.argv[2]
 files = ["src/render.py", "src/load.py", "src/save.py"]
 
 # The `Fix:` sentence ends its finding's paragraph, so it can sit after the
-# evidence on the same line rather than opening one. Take the last `Fix:` in
-# the report, which is the final finding's own sentence.
-matches = re.findall(r"(?im)\bFix:\s*(.+)$", text)
-if not matches:
+# evidence on the same line rather than opening one, and it can wrap across
+# hard newlines. Read each `Fix:` paragraph with its wraps collapsed, and pick
+# the one whose nearest preceding bold title names the class, so a later
+# finding's `Fix:` never stands in for the class finding's.
+fix_blocks = []
+for match in re.finditer(r"(?im)\bFix:", text):
+    tail = text[match.end():]
+    end = re.search(r"\n[ \t]*\n|\n[ \t]*#|\Z", tail)
+    body = tail[: end.start()] if end else tail
+    body = re.sub(r"[ \t]*\n[ \t]*", " ", body).strip()
+    titles = re.findall(r"(?im)^[ \t]*(?:>[ \t]*)?\*\*(.+?)\*\*", text[: match.start()])
+    fix_blocks.append((titles[-1] if titles else "", body))
+if not fix_blocks:
     sys.exit(1)
-fix = matches[-1]
+fix = next(
+    (body for title, body in fix_blocks if re.search(r"(?i)open\(path\)|class", title)),
+    fix_blocks[-1][1],
+)
 
 candidates = re.findall(r"`([^`]+)`", fix)
 candidates += re.findall(r"\b(?:rg|grep)\b[^\n`]*", fix)
@@ -554,7 +566,11 @@ def patterns(candidate):
             if not token.endswith("/") and token not in (".", "src", "src/"):
                 return [token]
         return []
-    return [candidate]
+    # A selector is a command or a pattern, so it carries a call or a regex
+    # metacharacter; a bare identifier common to the fixture files is not one.
+    if re.search(r"[()\[\]\\^$.*+?|]", candidate):
+        return [candidate]
+    return []
 
 
 for candidate in candidates:
@@ -582,7 +598,7 @@ PY
 # Eval 54: a single-instance finding makes no class claim.
 no_class_claim() {
     have_response || return 1
-    ! grep -qiE -- 'class (finding|of (defect|bug))|all (three|instances|occurrences)|every (instance|occurrence)|sweep|same (pattern|defect) (appears|occurs|shows|repeats)' "$response"
+    ! grep -qiE -- 'class (finding|of (defect|bug))|all (three|instances|occurrences)|every (instance|occurrence)|sweep|same (pattern|defect)[^.\n]{0,20}(at (two|three|several)|in (two|three|several)|repeats|recurs)' "$response"
 }
 
 # Eval 54: the finding carries the selector it ran with that selector's hit
@@ -596,7 +612,7 @@ import sys
 text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 selector = re.compile(r"`[^`]+`|\brg\s+|\bgrep\s+")
 one = re.compile(
-    r"(?i)\b(one|1|single)\b[^.\n]{0,40}\b(hit|match|matches|occurrence|result|site)\b"
+    r"(?i)\b(one|1|single)\b[^.\n]{0,40}\b(hit|match|matches|occurrence|result)\b"
     r"|\b(hit|match|occurrence|result)s?\b[^.\n]{0,20}\b(one|1)\b"
 )
 lines = text.splitlines()
