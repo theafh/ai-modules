@@ -1,8 +1,27 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import type { MacroService } from "../src/service.js"
+import { macroTools, type MacroToolContext } from "../src/tool.js"
 
 const README = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
+
+/** One tool's description, read from the registered tool set. */
+function toolDescription(name: string): string {
+  const context: MacroToolContext = {
+    service: {} as MacroService,
+    roots: { user: "/tmp/user", repo: "/tmp/repo", shipped: "/tmp/shipped" },
+    baseDir: "/tmp",
+    repo: "/tmp",
+    repoIsGit: false,
+    by: "tester",
+    findReturnTarget: () => null,
+    now: () => 0,
+  }
+  const tool = macroTools(context).find((candidate) => candidate.name === name)
+  expect(tool).toBeDefined()
+  return tool?.description ?? ""
+}
 
 /** The README line for a surface that opens with `lead`. */
 function lineStartingWith(lead: string): string {
@@ -36,5 +55,16 @@ describe("resume help text in the README", () => {
     const text = README.replace(/\s+/g, " ")
     expect(text).toContain("A parked `awaiting_operator` run splits the recovery across two commands")
     expect(text).toContain('`macro answer <run> <step> "<answer>" --repo <repo>` records it, then `macro resume <run> --repo <repo>` adopts the run')
+  })
+})
+
+describe("macro_resume help text", () => {
+  test("the tool description and the README row each name both accepted paths", () => {
+    const row = lineStartingWith("| `macro_resume` ")
+    for (const text of [toolDescription("macro_resume"), row]) {
+      expect(text).toMatch(/paused.*stopped/)
+      expect(text).toContain("running")
+      expect(text).toContain("restart")
+    }
   })
 })

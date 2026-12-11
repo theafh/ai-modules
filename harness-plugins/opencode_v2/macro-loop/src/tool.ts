@@ -1,8 +1,9 @@
 /**
- * The agent-callable `macro_*` tools. The `create`, `answer`, `show`, and `run`
- * verbs call the same handlers the `/macro` command calls — `createMacro`,
- * `service.answer`, `resolveMacro`/`readMacro`, and `service.run` — so a macro
- * path containing whitespace survives, and every other command-mirroring tool
+ * The agent-callable `macro_*` tools. The `create`, `answer`, `show`, `validate`,
+ * and `run` verbs call the same handlers the `/macro` command calls —
+ * `createMacro`, `service.answer`, `resolveMacro`/`readMacro`,
+ * `validate`/`readMacro`, and `service.run` — so a macro path containing
+ * whitespace survives, and every other command-mirroring tool
  * delegates to `/macro` through `executeCommand`, so a tool and its command
  * return one text. `macro_return` is the exception: it writes the child's return
  * to the run's mailbox and answers with its own confirmation or error text.
@@ -13,6 +14,7 @@ import { isAbsolute, join, resolve } from "node:path"
 import { writeJsonAtomic } from "./atomic.js"
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
 import type { QuestionPayload } from "./inbox.js"
+import { validate } from "./language/parser.js"
 import { createMacro, readMacro, resolveMacro } from "./macros.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
 import { dryRun, formatDryRun } from "./run.js"
@@ -181,6 +183,23 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       },
     },
     {
+      name: "macro_validate",
+      description:
+        "Validate one macro, resolved by name or path, answering `valid` or each error as `line N: message`.",
+      input: object({ macro: string }, ["macro"]),
+      execute: (input) => {
+        const macro = text(input, "macro")
+        if (macro === undefined) {
+          return Promise.resolve("macro validate: a macro name or path is required")
+        }
+        const found = resolveMacro(macro, ctx.roots, ctx.baseDir)
+        if (!found.ok) return Promise.resolve(`macro validate: ${found.error}`)
+        const errors = validate(readMacro(found.macro.path))
+        if (errors.length === 0) return Promise.resolve("valid")
+        return Promise.resolve(errors.map((error) => `line ${error.line}: ${error.message}`).join("\n"))
+      },
+    },
+    {
       name: "macro_run",
       description:
         "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`. `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead: the macro name, the agent, the step count, and each work item id, the same text `/macro run --dry-run` prints.",
@@ -225,7 +244,10 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
             originSessionID: sessionID ?? "tool",
             ...(params !== undefined ? { params } : {}),
           })
-          .then(({ runId }) => `${runId}\ncheck with macro status ${runId} --repo ${repo}`)
+          .then(
+            ({ runId }) =>
+              `${runId}\ncontinue with macro_status: pass run ${runId} and repo ${repo}`,
+          )
           .catch((error) => `macro run: ${error instanceof Error ? error.message : String(error)}`)
       },
     },
@@ -314,6 +336,30 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       execute: (input) => {
         const run = text(input, "run")
         return viaCommand(ctx, run === undefined ? "stop" : `stop ${run}`, {
+          repo: repoOf(ctx, input),
+        })
+      },
+    },
+    {
+      name: "macro_pause",
+      description:
+        "Write the pause control for a run; the next tick applies it. `repo` pauses a run in another checkout.",
+      input: object({ run: string, repo: string }, ["run"]),
+      execute: (input) => {
+        const run = text(input, "run")
+        return viaCommand(ctx, run === undefined ? "pause" : `pause ${run}`, {
+          repo: repoOf(ctx, input),
+        })
+      },
+    },
+    {
+      name: "macro_resume",
+      description:
+        "Resume a paused or stopped run, or adopt a `running` run left behind by a restart. `repo` resumes a run in another checkout.",
+      input: object({ run: string, repo: string }, ["run"]),
+      execute: (input) => {
+        const run = text(input, "run")
+        return viaCommand(ctx, run === undefined ? "resume" : `resume ${run}`, {
           repo: repoOf(ctx, input),
         })
       },

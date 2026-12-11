@@ -2367,3 +2367,13 @@ and `macro status`, the registry overview, and the registry detail block render
 `iteration K` in place of `step N/M`; the run list and flyout keep the count.
 
 - concepts/macro-loop-run-registry.md: adds `## The published position is display-only`, recording `displayStepOf`, the optional `loopIteration`, and which surfaces render `iteration K`; `## Derived from` adds `src/state.ts` and `src/snapshot.ts`; `updated:` stays 2026-12-11
+
+## [2026-12-11 17:05] update | The tool surface covers validate, pause, and resume
+
+The tool set now projects every dispatcher verb except the asymmetric pair:
+`macro_validate` answers `valid` or each line-numbered error, and `macro_pause`
+and `macro_resume` delegate to the dispatcher, each taking the optional `repo`
+the other run tools take. The repository-scoped run-tool enumeration therefore
+grows by both new verbs.
+
+- concepts/macro-loop-run-registry.md: the `## Surfaces` sentence listing the repository-scoped run tools adds `macro_pause` and `macro_resume`; `updated:` stays 2026-12-11

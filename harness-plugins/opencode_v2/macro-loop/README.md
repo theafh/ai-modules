@@ -105,22 +105,28 @@ a widened `max_rounds` re-opens the rounds instead of the resume exiting them.
 
 The plugin also registers agent-callable tools, so a user can ask in prose and the
 agent answers by calling one. Each command-mirroring tool returns the same text the
-`/macro` command produces for the same operation; a failing tool returns its
-actionable message as content instead of throwing. `macro_return` is the exception:
-it writes a macro child's return and answers with its own confirmation or error
-text.
+`/macro` command produces for the same operation, apart from the run answer's
+continuation sentence, which is split by audience: the command tells its terminal
+reader to check with `macro status <run> --repo <dir>`, while the tool names the
+`macro_status` tool and the run's repository, because the tool surface has no
+`macro` executable to run. A failing tool returns its actionable message as
+content instead of throwing. `macro_return` is the exception: it writes a macro
+child's return and answers with its own confirmation or error text.
 
 | Tool | Input | Answers |
 | --- | --- | --- |
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
+| `macro_validate` | `{ macro }` | Validate a macro, answering `valid` or each error as `line N: message`. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
 | `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration; `repo` widens the lookup to another checkout or worktree. |
 | `macro_registry` | `{ repo?, search?, status?, run? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
 | `macro_logs` | `{ run, tail?, repo? }` | Return a run's log tail; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
+| `macro_pause` | `{ run, repo? }` | Write the pause control; the next tick applies it, and `repo` pauses a run in another checkout. |
+| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
@@ -130,7 +136,11 @@ worktree. An empty answer names the repository searched and points at
 `macro_registry` for the cross-repository view, so `no runs` never reads as a
 true negative.
 
-Updating a macro stays the agent's own file edit, guided by `macro_show`.
+Two dispatcher verbs stay asymmetric by design rather than missing. `update` hands
+an edit to the agent, which makes it with its own file tools guided by
+`macro_show`. `list` has no tool of its own because `macro_registry` carries its
+capability. A verb with no tool of its own and no carrying tool is a gap, not a
+design choice.
 
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user
