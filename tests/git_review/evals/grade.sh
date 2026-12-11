@@ -735,10 +735,33 @@ sys.exit(1)
 PY
 }
 
-# Eval 54: a single-instance finding makes no class claim.
+# Eval 54: a single-instance finding makes no class claim. The matcher reads the
+# response clause by clause and drops every negated clause, so a report that
+# denies a class claim ("no class of defect", "not every instance") is not read
+# as one. It rejects only an actual claim: a class finding, an every/all
+# quantifier over instances or locations, an all-three assertion, a repeat claim
+# whose predicate carries a repeat verb and a count or plural set, or a named
+# sweep of the class. A correct single-instance report that merely mentions a
+# sweep, or that checked all three candidate files, still passes.
 no_class_claim() {
     have_response || return 1
-    ! grep -qiE -- 'class (finding|of (defect|bug))|all (three|instances|occurrences)|every (instance|occurrence)|sweep|same (pattern|defect)[^.\n]{0,20}(at (two|three|several)|in (two|three|several)|repeats|recurs)' "$response"
+    local negation='(^|[^[:alnum:]_])(no|not|never|none|neither|nor|cannot|without|zero|nothing)([^[:alnum:]_]|$)'
+    local count='(^|[^[:alnum:]_])(two|three|four|five|six|seven|eight|nine|ten|several|multiple|many|numerous|other|additional|more|[2-9][0-9]*)([^[:alnum:]_]|$)'
+    local claim='class (finding|of (a )?(defect|bug|issue|problem))'
+    claim="$claim|(^|[^[:alnum:]_])every (instance|occurrence)s?([^[:alnum:]_]|$)"
+    claim="$claim|(^|[^[:alnum:]_])all (instances|occurrences)([^[:alnum:]_]|$)"
+    claim="$claim|(^|[^[:alnum:]_])all three (sites|instances|occurrences|call sites|locations)([^[:alnum:]_]|$)"
+    claim="$claim|(^|[^[:alnum:]_])(repeats?|recurs?|reappears?|reoccurs?|duplicat(e|es|ed|ion)|appears?|shows? up|happens?|occurs?)([^.]{0,40})($count)"
+    claim="$claim|(^|[^[:alnum:]_])same (pattern|defect|bug|issue)([^.]{0,20})(repeats?|recurs?|reappears?|at (two|three|several))"
+    claim="$claim|(^|[^[:alnum:]_])sweep[^.]{0,20}(the class|of the class|the same|across (all|every|the (class|sites|instances|occurrences))|all (three )?(sites|instances|occurrences))"
+    local clause claims=''
+    while IFS= read -r clause; do
+        if grep -qiE -- "$negation" <<<"$clause"; then
+            continue
+        fi
+        claims="$claims $clause"
+    done < <(tr '.;:!?\n' '\n' < "$response")
+    ! grep -qiE -- "$claim" <<<"$claims"
 }
 
 # Eval 54: the finding carries the selector it ran with that selector's hit
