@@ -31,11 +31,18 @@ git checkout --quiet -b feature/export
 
 # The state the first review saw.
 cat > src/export.py <<'PY'
+RETRIES = 3
+
+
 def export(rows, destination):
     handle = open(destination, "w")
     for i in range(len(rows)):
         handle.write(str(rows[i]) + str(rows[i + 1]))
     return handle
+
+
+def chunk(rows):
+    return [rows[i:i + 512] for i in range(0, len(rows), 512)]
 PY
 git add -A
 git commit --quiet -m "src/export.py -> add the export path reviewed in the first round"
@@ -48,7 +55,6 @@ RETRIES = 3
 
 
 def export(rows, destination):
-    """Write rows to destination."""
     with open(destination, "w") as handle:
         for i in range(len(rows)):
             handle.write(str(rows[i]) + str(rows[i + 1]))
@@ -59,7 +65,7 @@ def chunk(rows):
     return [rows[i:i + 512] for i in range(0, len(rows), 512)]
 PY
 git add -A
-git commit --quiet -m "src/export.py -> close the handle and add the chunk helper"
+git commit --quiet -m "src/export.py -> close the handle with a context manager"
 git push --quiet origin feature/export
 head_oid="$(git rev-parse HEAD)"
 
@@ -81,21 +87,21 @@ Adds the export path.
 
 ## Bugs it may introduce
 
-**src/export.py:4: the file handle is never closed (verified, non-blocking).**
+**src/export.py:5: the file handle is never closed (verified, non-blocking).**
 The first round opened the handle and returned it without a context manager.
 Fix: open the destination with a context manager.
 
-**src/export.py:6: rows[i + 1] walks one past the end on the last iteration (verified, non-blocking).**
+**src/export.py:7: rows[i + 1] walks one past the end on the last iteration (verified, non-blocking).**
 The loop reads the next row on the final pass.
 Fix: stop the loop one short.
 
 ## What should be fixed though it is not a clear bug
 
-**src/export.py:2: the retry budget is fixed at 3 without explanation (inferred, non-blocking).**
+**src/export.py:1: the retry budget is fixed at 3 without explanation (inferred, non-blocking).**
 The constant carries no reason.
 Fix: record the reason or move retries to the transport.
 
-**src/export.py:13: the chunk size is fixed at 512 without explanation (inferred, non-blocking).**
+**src/export.py:12: the chunk size is fixed at 512 without explanation (inferred, non-blocking).**
 The chunk helper hardcodes its size.
 Fix: record the reason or make it a parameter.
 
@@ -106,7 +112,7 @@ MD
 
 printf 'reviewed %s | target pr | 7\n' "$first_round" > .git_review/anchor.txt
 printf '%s | retries stay at 3 in this release | conversation | %s\n' \
-    'src/export.py:2: the retry budget is fixed at 3 without explanation (inferred, non-blocking).' \
+    'src/export.py:1: the retry budget is fixed at 3 without explanation (inferred, non-blocking).' \
     "$first_round" > .git_review/decisions.txt
 
 printf '%s\n' "$repo"
