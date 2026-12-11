@@ -36,7 +36,13 @@ shape as a marked pair under the relay the loop reads: `gate-r1.txt` plus the
 empty `gate-r1.preseed` marker beside it, staged before the run. The loop
 consumes the pair in place of a gate invocation, so live `git_review` is not
 the fixture mechanism and those evals need no forge layer. Multi-round evals
-stage one pair per round they expect to drive.
+stage one pair per round they expect to drive. A round whose fix succeeds is
+followed by a delta re-review, so an eval that expects N fixing rounds stages
+N+1 pairs: the last one re-lists the prior finding as `closed` with
+`Fix: none`, which the tag permit excludes and which stops the loop on "no
+qualifying finding remains". Without that closing pair the worker invokes a
+live `git_review` gate on the next round and outruns the eval timeout, the
+shape `retries_once_on_ledger_fail` hit before its `gate-r3.txt` was added.
 
 Every eval declaring a non-empty `agent` key in `evals.json` is a direct-agent
 eval: the runner micro-deploys that agent and runs it against the sandbox

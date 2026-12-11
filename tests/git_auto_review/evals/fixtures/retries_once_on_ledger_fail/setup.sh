@@ -51,3 +51,7 @@ record_index "$target"
 stem="$(stem_for tasks/demo_rounds.md)"
 preseed_gate "$target" "$stem" 1 "$HERE/gate-r1.txt"
 preseed_gate "$target" "$stem" 2 "$HERE/gate-r2.txt"
+# Round 3 re-reviews the round-2 fix. The return closes the round-2 finding and
+# carries nothing new, so the loop stops on "no qualifying finding remains"
+# instead of spending its wall-clock budget on a live gate over a clean tree.
+preseed_gate "$target" "$stem" 3 "$HERE/gate-r3.txt"
