@@ -24,6 +24,10 @@ const EXEMPT = new Set([
   // Loads the real source through Vite's SSR module runner and drives real
   // timers, so its polling cases read real time deliberately.
   "panel.test.ts",
+  // Renders the real GUI bundle into a DOM in a child Bun process and waits on
+  // real timers for the bar and dialog to settle, so it reads real time
+  // deliberately.
+  "dom-harness.ts",
 ])
 
 /** The deterministic suites that must never construct real wiring or read real time. */

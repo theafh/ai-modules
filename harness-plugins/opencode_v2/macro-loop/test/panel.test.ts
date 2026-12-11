@@ -154,6 +154,50 @@ function importGuiBundle(path: string): { exitCode: number; stdout: string; stde
   }
 }
 
+/**
+ * The DOM harness is a child Bun process: the test runner's JSX transform is
+ * not Solid's, and a click needs Solid's client build, which the app's
+ * `browser` and `import` conditions select for both the committed GUI bundle
+ * and `solid-js/web`. The child registers happy-dom itself before it imports
+ * the build, so no suite preload is involved.
+ */
+function runDomHarness(env: Record<string, string> = {}): {
+  exitCode: number
+  stdout: string
+  stderr: string
+} {
+  const result = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--conditions=browser",
+      "--conditions=import",
+      resolve(packageDir, "test", "dom-harness.ts"),
+    ],
+    cwd: packageDir,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  return {
+    exitCode: result.exitCode ?? 1,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }
+}
+
+/** The DOM harness runs once; its observations serve every assertion on them. */
+let domRun: Record<string, unknown> | null = null
+
+function domObservations(): Record<string, unknown> {
+  if (domRun === null) {
+    const run = runDomHarness()
+    expect(run.stderr).toBe("")
+    expect(run.exitCode).toBe(0)
+    domRun = JSON.parse(run.stdout.trim()) as Record<string, unknown>
+  }
+  return domRun
+}
+
 describe("the macro-loop desktop surfaces", () => {
   test("exports no side-region panel", () => {
     const exported = gui as unknown as Record<string, unknown>
@@ -269,23 +313,32 @@ describe("the window-bottom bar", () => {
     expect(html).toContain('data-health="red"')
   })
 
-  /**
-   * This check matches source text, so it proves the literals exist in
-   * `src/gui.tsx` but not that the click reaches `props.onOpen`, that the
-   * dialog opens, or that the close button closes it — a reordered or dead
-   * handler still passes. A behavioural replacement needs a DOM test
-   * environment this package does not have; that harness is tracked as
-   * `tasks/macro-loop_gui-dom-wiring-test.md`.
-   */
-  test("binds the open control and the dialog frame in the source", () => {
-    const source = readFileSync(resolve(packageDir, "src", "gui.tsx"), "utf8")
+  test("delivers a real click on the open control to StatusBarBody's onOpen", () => {
+    const seen = domObservations()
 
-    expect(source).toContain("on:click={() => props.onOpen()}")
-    expect(source).toContain("ctx.dialogs.open((dialog) => (")
-    expect(source).toContain("<ctx.ui.Dialog")
-    expect(source).toContain('title="Macro loop"')
-    expect(source).toContain("<StatusFlyout client={macroClient} />")
-    expect(source).toContain("onClick={dialog.close}")
+    expect(seen.openControlLabel).toBe("Open macro loop details")
+    expect(seen.openClicks).toBe(1)
+  })
+
+  test("opens the flyout dialog from the bar and closes it with the dialog's close button", () => {
+    const seen = domObservations()
+
+    expect(seen.dialogTitle).toBe("Macro loop")
+    expect(seen.flyoutRows).toBe(1)
+    expect(seen.flyoutStats).toBe("implement count 1 p50 0.5 p95 0.5 max 0.5 lost 0")
+    expect(seen.dialogClosed).toBe(true)
+  })
+
+  /**
+   * The harness renders from Solid's client build, which needs the DOM the
+   * child registers for itself. Removing that registration must fail rather
+   * than fall back to a server render that cannot carry the click.
+   */
+  test("renders the DOM only with the child's happy-dom registration", () => {
+    const run = runDomHarness({ MACRO_LOOP_SKIP_DOM_REGISTRATION: "1" })
+
+    expect(run.exitCode).not.toBe(0)
+    expect(run.stderr).toContain("document is not defined")
   })
 })
 
