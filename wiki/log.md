@@ -2353,3 +2353,17 @@ the same `recoveryHintOf` text as `macro status` and resolves each run's
 statistics under that run's own `repo`.
 
 - concepts/macro-loop-run-registry.md: the `## Surfaces` section gains the desktop bar and flyout paragraph, naming the `summary`/`runs` methods, the health rules, the pure builders, and the five-second poll; `## Derived from` adds `src/gui.tsx`, `src/summary.ts`, and `src/rpc.ts`; `updated:` stays 2026-12-11
+
+## [2026-12-11 10:39] update | A live do iteration is the published position
+
+The position a status or registry line prints now names the step executing
+inside a live `do` iteration instead of the pending loop placeholder. The flat
+`positionOf` still drives scheduling; a display walk steps from that index into
+the lowest-index non-terminal instance of each live iteration, recursing past a
+nested placeholder and keeping the lowest index when a parallel body has several
+in flight. `snapshotOf` publishes the walked index as `stepIndex` and the
+innermost iteration as `currentStep.loopIteration`, the registry entry copies it,
+and `macro status`, the registry overview, and the registry detail block render
+`iteration K` in place of `step N/M`; the run list and flyout keep the count.
+
+- concepts/macro-loop-run-registry.md: adds `## The published position is display-only`, recording `displayStepOf`, the optional `loopIteration`, and which surfaces render `iteration K`; `## Derived from` adds `src/state.ts` and `src/snapshot.ts`; `updated:` stays 2026-12-11

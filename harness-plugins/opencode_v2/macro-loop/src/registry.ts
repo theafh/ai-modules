@@ -15,7 +15,7 @@ import { readJson, writeJsonAtomic } from "./atomic.js"
 import {
   boundText,
   elapsedText,
-  positionOf,
+  positionLabel,
   searchedRepo,
   snapshotOf,
   type BudgetView,
@@ -64,6 +64,8 @@ export interface RegistryStep {
   readonly dispatchedAt: string | null
   readonly elapsedMs: number
   readonly boundMs: number
+  /** The live `do` iteration the step runs in, absent outside a loop. */
+  readonly loopIteration?: number
   /** The child session id once the step dispatches. */
   readonly session?: string
 }
@@ -92,6 +94,10 @@ export interface RegistryEntry {
   readonly originSessionID: string | null
   /** Whether the run is still tickable. */
   readonly active: boolean
+  /**
+   * The displayed step's zero-based instance index: a live `do` iteration's
+   * executing step rather than the pending placeholder.
+   */
   readonly stepIndex: number
   readonly totalSteps: number
   readonly currentStep: RegistryStep | null
@@ -212,6 +218,9 @@ export function entryOf(input: {
             : null,
         elapsedMs: snapshot.currentStep.elapsedMs,
         boundMs: snapshot.currentStep.boundMs,
+        ...(snapshot.currentStep.loopIteration !== undefined
+          ? { loopIteration: snapshot.currentStep.loopIteration }
+          : {}),
         ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
       }
     : null
@@ -273,6 +282,9 @@ export function overlaySnapshot(
             : null,
         elapsedMs: snapshot.currentStep.elapsedMs,
         boundMs: snapshot.currentStep.boundMs,
+        ...(snapshot.currentStep.loopIteration !== undefined
+          ? { loopIteration: snapshot.currentStep.loopIteration }
+          : {}),
         ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
       }
     : null
@@ -625,10 +637,10 @@ function overBound(step: RegistryStep): boolean {
 function overviewLine(entry: RegistryReportEntry, now: number): string {
   const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
   const step = entry.currentStep
-    ? `step ${positionOf(entry.stepIndex, entry.totalSteps)} ${entry.currentStep.verb} ${elapsedText(
+    ? `${positionLabel(entry.stepIndex, entry.totalSteps, entry.currentStep.loopIteration)} ${entry.currentStep.verb} ${elapsedText(
         entry.currentStep.elapsedMs,
       )}/${boundText(entry.currentStep.boundMs)}${overBound(entry.currentStep) ? " over bound" : ""}`
-    : `step ${positionOf(entry.stepIndex, entry.totalSteps)} none`
+    : `${positionLabel(entry.stepIndex, entry.totalSteps)} none`
   const hint = recoveryHintOf(entry, now)
   return `${entry.runId} ${entry.liveness} ${where} ${step} heartbeat ${heartbeatAge(entry, now)}${
     hint !== null ? `; ${hint}` : ""
@@ -651,7 +663,7 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
   if (entry.currentStep !== null) {
     const step = entry.currentStep
     lines.push(
-      `step ${positionOf(entry.stepIndex, entry.totalSteps)} ${step.id} ${step.verb} attempts ${
+      `${positionLabel(entry.stepIndex, entry.totalSteps, step.loopIteration)} ${step.id} ${step.verb} attempts ${
         step.attempts
       } elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(step.boundMs)}${
         overBound(step) ? " over bound" : ""
@@ -659,7 +671,7 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     )
     lines.push(`child session ${step.session ?? "none"}`)
   } else {
-    lines.push(`step ${positionOf(entry.stepIndex, entry.totalSteps)} none`)
+    lines.push(`${positionLabel(entry.stepIndex, entry.totalSteps)} none`)
   }
   if (entry.currentWorkItem !== undefined) lines.push(`work item ${entry.currentWorkItem}`)
   const budget = (label: string, used: number, total: number | null) =>

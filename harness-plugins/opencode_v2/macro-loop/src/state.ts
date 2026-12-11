@@ -476,6 +476,61 @@ export function positionOf(state: RunState): number {
   return state.instances.length
 }
 
+/** Whether a `do` placeholder has begun an iteration, the liveness `tick.ts` reads. */
+function hasLiveIteration(state: RunState, placeholderId: string): boolean {
+  const loop = state.doLoops?.[placeholderId]
+  return loop !== undefined && loop.iterations > 0
+}
+
+/** The lowest-index non-terminal instance one `do` placeholder's iterations spliced. */
+function lowestNonTerminalIteration(state: RunState, placeholderId: string): number {
+  for (let index = 0; index < state.instances.length; index += 1) {
+    const instance = state.instances[index]
+    if (instance.doIteration?.placeholderId !== placeholderId) continue
+    const record = state.steps[instance.id]
+    if (record === undefined || !TERMINAL_STATUSES.has(record.status)) return index
+  }
+  return -1
+}
+
+/** The instance index and live `do` iteration a display should name. */
+export interface DisplayPosition {
+  readonly index: number
+  /** The innermost live iteration the walk landed in, or absent outside a loop. */
+  readonly loopIteration?: number
+}
+
+/**
+ * The display position: the flat `positionOf` index, walked into a live `do`
+ * iteration so the position names the step actually executing rather than the
+ * pending placeholder, which stays non-terminal for the whole loop. A live
+ * iteration is the reading `tick.ts` uses, `state.doLoops[placeholderId]` with
+ * `iterations > 0`; the walk recurses past a nested `do` placeholder to the
+ * innermost executing step, and a `foreach … parallel N` body reports its
+ * lowest-index non-terminal instance, the same convention `positionOf` uses.
+ * `positionOf` itself still drives scheduling; this is display only.
+ */
+export function displayStepOf(state: RunState): DisplayPosition {
+  let index = positionOf(state)
+  let loopIteration: number | undefined
+  const visited = new Set<number>()
+  while (index < state.instances.length && !visited.has(index)) {
+    visited.add(index)
+    const instance = state.instances[index]
+    if (instance.verb !== "do" || !hasLiveIteration(state, instance.id)) break
+    const inner = lowestNonTerminalIteration(state, instance.id)
+    if (inner === -1) break
+    index = inner
+    loopIteration = state.instances[inner].doIteration?.iteration
+  }
+  return loopIteration !== undefined ? { index, loopIteration } : { index }
+}
+
+/** The display index alone, for a caller that needs no iteration label. */
+export function displayPositionOf(state: RunState): number {
+  return displayStepOf(state).index
+}
+
 /**
  * Bring a stored document up to `STATE_VERSION` in memory. Version 2 is the
  * first version that carries `do` loops, so a v1 document loads with no loop
