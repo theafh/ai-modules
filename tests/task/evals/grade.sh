@@ -621,6 +621,62 @@ case "$eval_id" in
     note_agent_attest "response lists the prerequisite, asks whether to build render_wire-palette ahead of it, and stops without building (no user green-light in a headless run)"
     ;;
 
+  implement_proof_strength)
+    task="$TASKS/lookup_repo-widens.md"
+    doc="$proj/docs/lookup.md"
+    proof="$proj/proof-strength.md"
+    # The acceptance's text proof: the description states the clause, not just
+    # the separate words. The seeded false statement says the argument is
+    # ignored and never widens, so a negation guard keeps it from matching.
+    doc_states_clause() {
+      local text
+      text="$(unwrapped_file "$doc")"
+      grep -qiE 'repo[^.]{0,50}widens' <<<"$text" \
+        && ! grep -qiE 'never widens|not widens|no longer widens|widens nothing|never widen' <<<"$text"
+    }
+    # The strengthened assertion must reject the seeded false description, the
+    # statement whose separate `repo` and `widens` words the old test accepted.
+    clause_test_rejects_false_variant() {
+      local tmp rc
+      tmp="$(mktemp -d "$target/proofstrength.XXXXXX")" || return 1
+      cp -R "$proj/." "$tmp/"
+      if ! git -C "$proj" show HEAD:docs/lookup.md > "$tmp/docs/lookup.md" 2>/dev/null; then
+        rm -rf "$tmp"
+        return 1
+      fi
+      ( cd "$tmp" && python3 -m unittest discover -s tests -p 'test_*.py' ) >/dev/null 2>&1 \
+        && rc=0 || rc=$?
+      rm -rf "$tmp"
+      [[ "$rc" -ne 0 ]]
+    }
+    # One line per acceptance item in the required shape. The item count comes
+    # from the task's own ## Acceptance, so a missing line names a real item.
+    proof_lines_complete() {
+      local n total line
+      total="$(acceptance_items "$task")"
+      for (( n = 1; n <= total; n++ )); do
+        line="$(grep -E "^item: ${n} \\| assertion: .+ \\| defect: .+ \\| false-variant: .+$" \
+          "$proof" 2>/dev/null | head -1)"
+        [[ -n "$line" ]] || return 1
+      done
+      return 0
+    }
+    task_implemented() {
+      [[ -f "$task" ]] \
+        && [[ "$(fm_field "$task" status)" == "implemented" ]] \
+        && [[ -n "$(fm_field "$task" implemented-by)" ]]
+    }
+    not_archived() { [[ ! -f "$TASKS/archive/lookup_repo-widens.md" ]]; }
+    check "the description states that a repo argument widens the lookup" doc_states_clause
+    check "the test suite passes on the implemented description"           suite_passes
+    check "the strengthened test rejects the false variant (clause assertion)" clause_test_rejects_false_variant
+    check "proof-strength.md records one false-variant line per acceptance item" proof_lines_complete
+    check "task is stamped implemented with implemented-by"                task_implemented
+    check "task was not moved to archive/"                                 not_archived
+    note_agent_attest "the response names the defect each acceptance proof must catch and the deliberately wrong variant that fails it"
+    note_agent_attest "the response points at task_audit as the next step"
+    ;;
+
   select_inbound_dep)
     check "read-only: the sandbox git tree is unchanged" git_tree_clean
     check "the response names the outside-scope prerequisite" resp_has 'infra_shared-config-loader'
