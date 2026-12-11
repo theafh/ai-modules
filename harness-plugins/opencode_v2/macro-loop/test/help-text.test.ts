@@ -59,10 +59,12 @@ describe("resume help text in the README", () => {
 })
 
 describe("macro_resume help text", () => {
-  test("the tool description and the README row each name both accepted paths", () => {
+  test("the tool description and the README row each name all three accepted paths", () => {
     const row = lineStartingWith("| `macro_resume` ")
     for (const text of [toolDescription("macro_resume"), row]) {
       expect(text).toMatch(/paused.*stopped/)
+      expect(text).toContain("answered parked")
+      expect(text).toContain("awaiting_operator")
       expect(text).toContain("running")
       expect(text).toContain("restart")
     }

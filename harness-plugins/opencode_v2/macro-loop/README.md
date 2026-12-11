@@ -126,7 +126,7 @@ child's return and answers with its own confirmation or error text.
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Write the pause control; the next tick applies it, and `repo` pauses a run in another checkout. |
-| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
+| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run, adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 

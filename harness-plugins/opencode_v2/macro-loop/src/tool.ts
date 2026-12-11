@@ -5,8 +5,13 @@
  * `validate`/`readMacro`, and `service.run` — so a macro path containing
  * whitespace survives, and every other command-mirroring tool
  * delegates to `/macro` through `executeCommand`, so a tool and its command
- * return one text. `macro_return` is the exception: it writes the child's return
- * to the run's mailbox and answers with its own confirmation or error text.
+ * return one text. Two divergences are deliberate. `macro_return` writes the
+ * child's return to the run's mailbox and answers with its own confirmation or
+ * error text, and the run answer's continuation sentence names the `macro_status`
+ * tool and the run's repository where the command names the CLI hint, because the
+ * tool surface has no `macro` executable to run. The tool/command parity table
+ * exempts that continuation, and the tool-answer audience guard keeps every other
+ * tool answer free of a runnable `macro` invocation.
  */
 
 import { existsSync } from "node:fs"
@@ -355,7 +360,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_resume",
       description:
-        "Resume a paused or stopped run, or adopt a `running` run left behind by a restart. `repo` resumes a run in another checkout.",
+        "Resume a paused or stopped run, adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart. `repo` resumes a run in another checkout.",
       input: object({ run: string, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")
