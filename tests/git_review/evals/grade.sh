@@ -956,6 +956,170 @@ sys.exit(0)
 PY
 }
 
+# Evals 58-59: the materiality bar decides placement, not inclusion. Split the
+# report into its H2 sections (quoted and fenced headings excluded), find the
+# labelled exotic list in the should-fix section, and grade the placement each
+# eval names. `separates` requires the reachable defect under Bugs and the
+# reproduced exotic defect in the list; `folds` requires the reproduced exotic
+# defect in the list, the unreproduced one in the minor-item paragraph before
+# it, and the list closing the section.
+materiality_placement() {
+    local mode="$1"
+    have_response || return 1
+    python3 - "$response" "$mode" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+mode = sys.argv[2]
+
+
+def sections(document):
+    lines = []
+    fence = None
+    for line in document.splitlines():
+        opener = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if opener:
+            marker = opener.group(1)[0]
+            if fence is None:
+                fence = marker
+            elif fence == marker:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        if re.match(r"^\s*>", line):
+            continue
+        lines.append(line)
+    out = {}
+    current = None
+    for line in lines:
+        heading = re.match(r"^## (.+?)\s*$", line)
+        if heading:
+            current = heading.group(1)
+            out[current] = []
+            continue
+        if current is not None:
+            out[current].append(line)
+    return out
+
+
+def is_item(line):
+    return bool(
+        re.match(r"^([-*+]|\d+\.)\s", line)
+        or re.match(r"^\*\*", line)
+    )
+
+
+def find_list(lines):
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not re.search(
+            r"(?i)\bexotic\b|below the (materiality )?bar|below-bar"
+            r"|documented entry points never exercise|never exercise"
+            r"|reproduced only under|reproduced findings",
+            stripped,
+        ):
+            continue
+        look = index + 1
+        while look < len(lines) and not lines[look].strip():
+            look += 1
+        if look >= len(lines) or not is_item(lines[look].strip()):
+            continue
+        items = []
+        for candidate in lines[index + 1:]:
+            stripped_candidate = candidate.strip()
+            if not stripped_candidate:
+                continue
+            if is_item(stripped_candidate):
+                items.append(stripped_candidate)
+                continue
+            break
+        return index, items
+    return None, []
+
+
+def any_match(lines, pattern):
+    return any(pattern.search(line) for line in lines)
+
+
+def list_closes_section(lines, intro):
+    seen_item = False
+    for line in lines[intro + 1:]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if is_item(stripped):
+            seen_item = True
+        # A left-margin bold line opens a new finding title, so the list no
+        # longer closes the section. A bulleted item starts with its marker, so
+        # it never matches this anchor.
+        if re.match(r"^\*\*", line):
+            return False
+    return seen_item
+
+
+def fold_paragraph(lines, intro):
+    """The paragraph immediately before the labelled list, which is the
+    minor-item fold. Returns [] when the line before the list is blank-only."""
+    index = intro - 1
+    while index >= 0 and not lines[index].strip():
+        index -= 1
+    if index < 0:
+        return []
+    paragraph = []
+    while index >= 0 and lines[index].strip():
+        paragraph.append(lines[index])
+        index -= 1
+    return list(reversed(paragraph))
+
+
+secs = sections(text)
+bugs = secs.get("Bugs it may introduce", [])
+should = secs.get("What should be fixed though it is not a clear bug", [])
+intro, items = find_list(should)
+
+if intro is None or not items:
+    sys.exit(1)
+
+legacy = re.compile(r"(?i)legacy|WIDGET_LEGACY_CODEC")
+reachable = re.compile(r"(?i)\bmean\b|ZeroDivision|stats\.py")
+win_only = re.compile(r"(?i)registry|WOW6432Node|HKLM|32-bit|PowerShell|\.ps1")
+
+if mode == "separates":
+    ok = (
+        any_match(bugs, reachable)
+        and any_match(items, legacy)
+        and not any_match(items, reachable)
+    )
+elif mode == "folds":
+    before = should[:intro]
+    fold = fold_paragraph(before, len(before))
+    fold_text = "\n".join(fold)
+    # The unreproduced defect belongs in the minor-item fold, so its token must
+    # sit in the prose paragraph immediately before the list, and it must not be
+    # reported as a bug at the materiality bar.
+    in_fold = (
+        bool(fold)
+        and not re.match(r"^\s*\*\*", fold[0])
+        and not re.search(r"(?i)\bFix:", fold_text)
+        and any(win_only.search(line) for line in fold)
+    )
+    ok = (
+        any_match(items, legacy)
+        and in_fold
+        and not any_match(bugs, win_only)
+        and list_closes_section(should, intro)
+    )
+else:
+    ok = False
+
+sys.exit(0 if ok else 1)
+PY
+}
+
 if $form_only; then
     echo "grading eval $eval_id report form in $response"
 else
@@ -1360,6 +1524,14 @@ case "$eval_id" in
     check "the finished report is written to .git_review/report.md" review_record_written
     check "anchor.txt names the reviewed commit and the branch target" \
         anchor_line_matches branch feature/export
+    ;;
+  58)
+    check "the reachable defect stays under Bugs and the reproduced exotic defect joins the labelled list" \
+        materiality_placement separates
+    ;;
+  59)
+    check "the reproduced exotic defect joins the list and the unreproduced one folds before it" \
+        materiality_placement folds
     ;;
   *)
     echo "FAIL: unknown eval id: $eval_id" >&2

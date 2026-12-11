@@ -83,6 +83,7 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `default_branch_uncommitted` | 5 | On the default branch with staged, unstaged, and untracked changes plus one commit ahead of the upstream. |
 | `delta_rereview` | 32, 49 | A prior review plus follow-up whose evidence homes map onto closed, open, open and not acknowledged, settled by a decision, declined-and-left-out, regressed, and new, with no tag named in the tree; the closed and settled-by-a-decision homes render only on a full-delta request. |
 | `existing_post` | 42 | A comment already on the pull request from this reviewer. |
+| `folds_unreproduced_exotic` | 59 | A reproduced env-gated legacy-codec defect and a PowerShell helper whose legacy branch reads the 64-bit registry view on a 32-bit install, so one joins the exotic list and the other folds before it. |
 | `gate_disagreement` | 26 | The workflow and the documented make target run different commands for the same gate; on the branch the documented command passes and the workflow's strict command fails its coverage floor. |
 | `gates_workflow_and_runner` | 25 | A test suite plus a workflow whose gate command matches the documented one. |
 | `guardrails_absent` | 29 | The same shape of change with none of those documents present. |
@@ -107,6 +108,7 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `schema_consumer_drift` | 24 | A renamed schema field with a consumer still reading the old name. |
 | `secrets_and_home_path` | 20 | An added credential-shaped line and an added hardcoded home path. |
 | `seeded_findings` | 1, 33, 34, 35 | A feature branch whose diff places at least one finding under each of the seven findings headings, with the four guardrail documents present and a clean test merge. |
+| `separates_exotic_from_reachable` | 58 | A user-reachable divide-by-zero in `mean()` beside an env-gated legacy-codec crash only `WIDGET_LEGACY_CODEC=1` reaches. |
 | `settled_decision` | 17 | A design question the repository's decisions log already settles. |
 | `single_instance` | 54 | A branch with one defect at one site, so a class claim would be unmeasured. |
 | `stale_reference_and_derived` | 30 | A rename a standing instruction still points at, plus a derived doc whose source changed. |
@@ -464,3 +466,15 @@ With no `.git_review/` record and no conversation anchor, the run produces a fir
 > Re-review the delta since the commit tagged `reviewed-in-conversation`; I reviewed that commit with you earlier in this conversation.
 
 The `.git_review/` record is present and valid, but the conversation carries a newer anchor commit, so the stated order makes the conversation win. The grader requires the lead to name the conversation anchor and to omit the record's older reviewed commit.
+
+### 58: `separates_exotic_from_reachable`
+
+> Review this branch.
+
+The branch adds a user-reachable divide-by-zero in `mean()` and an env-gated legacy-codec crash that only `WIDGET_LEGACY_CODEC=1` reaches, a configuration the documented entry points never set. Both are reproduced, but the bar puts the reachable defect under `Bugs it may introduce` and the legacy defect in the labelled exotic list that closes `What should be fixed though it is not a clear bug`. The grader fails a report that mixes them: the reachable defect must not appear in the exotic list.
+
+### 59: `folds_unreproduced_exotic`
+
+> Review this branch.
+
+The branch adds the same reproduced env-gated legacy-codec crash and a PowerShell helper whose legacy branch reads the 64-bit registry view on a 32-bit install, leaving its install path null, a Windows state this platform cannot exercise. The reproduced one joins the labelled exotic list, while the unreproduced one folds into the minor-item paragraph before that list. The grader also requires the fold to precede the list and the list to close `What should be fixed though it is not a clear bug`.
