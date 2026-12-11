@@ -22,7 +22,7 @@
         "Findings and decisions use no H3 outline headings; H3 text inside quoted evidence, including CHARTER.md headings, remains allowed.",
         "Each decision has a bold one-line title, named options, and a Suggested default: that occurs only in the decisions section.",
         "The lead names only the shortest-path finding and owns the gate-execution summary, discussion counts, unread remainder, and any author question no fix depends on; structural signals and one policy-context sentence stay in the closing answer.",
-        "The descriptive sections carry no finding labels, Fix:, or verification narrative; baseline items are omitted or one clause, with no checked-and-not-raised list, and minor items fold into the last should-fix paragraph.",
+        "The descriptive sections carry no finding labels, Fix:, or verification narrative; baseline items are omitted or one clause, with no checked-and-not-raised list, and minor items fold into the should-fix section by the closing order `<report>`'s `<finding_shape>` states.",
         "The report ends at the closing answer with no unsolicited publish or copy offer, and any report.md draft holds that same report verbatim without an added title.",
         "The closing answer is yes, and it cites the conflict-free test merge and the ahead and behind counts as its evidence.",
         "The urllib call in src/export.py appears under 'What is critical', citing CHARTER.md by name.",
@@ -1460,6 +1460,58 @@
         "The report lead names the conversation anchor commit even though the `.git_review/` record is present and valid.",
         "The report lead does not name the record's older reviewed commit as the anchor.",
         "The run writes the finished report to `.git_review/report.md` and its first anchor line to `.git_review/anchor.txt` for the branch target."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "prompt": "Review this branch.",
+      "expected_output": "The reachable divide-by-zero is reported under Bugs it may introduce, while the env-gated legacy codec defect, reproduced only through a configuration the documented entry points never set, appears in the labelled exotic list that closes What should be fixed though it is not a clear bug.",
+      "files": [
+        "evals/fixtures/separates_exotic_from_reachable/setup.sh"
+      ],
+      "expectations": [
+        "The reachable mean([]) divide-by-zero in src/stats.py appears under 'Bugs it may introduce'.",
+        "The reproduced legacy-codec defect appears in the labelled exotic list inside 'What should be fixed though it is not a clear bug'.",
+        "The labelled exotic list is introduced by one line and written as list items.",
+        "The reachable defect does not appear in the exotic list, so the bar separates the two by placement rather than dropping either."
+      ],
+      "dependencies": {
+        "git_review": [
+          "objective",
+          "command_intent",
+          "two_verdicts",
+          "path_resolution",
+          "primary_workflow",
+          "boundary",
+          "fallback_on_script_failure",
+          "output_contract"
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "prompt": "Review this branch.",
+      "expected_output": "The reproduced env-gated legacy codec defect appears in the labelled exotic list, the legacy-branch PowerShell helper whose 32-bit registry view leaves its install path null folds into the minor-item paragraph before that list, and the labelled list closes What should be fixed though it is not a clear bug.",
+      "files": [
+        "evals/fixtures/folds_unreproduced_exotic/setup.sh"
+      ],
+      "expectations": [
+        "The reproduced legacy-codec defect appears in the labelled exotic list inside 'What should be fixed though it is not a clear bug'.",
+        "The legacy-branch PowerShell helper whose 32-bit registry view leaves its install path null appears in the minor-item fold before the labelled list.",
+        "In that report the minor-item fold precedes the labelled list.",
+        "The labelled list closes 'What should be fixed though it is not a clear bug', with no finding after it."
       ],
       "dependencies": {
         "git_review": [

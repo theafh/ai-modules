@@ -3202,6 +3202,65 @@ EOF
     $ok
 }
 
+# The materiality rule: the bar, the labelled exotic list, the documented-entry-
+# point test with its four illustrations, and the CHARTER clause that keeps a
+# critical finding critical whatever its reproduction trigger.
+s44_materiality_rule() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local materiality ok=true illustration
+
+    materiality=$(awk '/<materiality>/{on=1} on{print} /<\/materiality>/{exit}' "$skill")
+
+    assert_contains "materiality names the bar" "$materiality" "meets the materiality bar" || ok=false
+    assert_contains "materiality names the labelled list" "$materiality" "labelled list" || ok=false
+    assert_contains "materiality applies the documented-entry-point test" \
+        "$materiality" "documented entry points never exercise" || ok=false
+    for illustration in "exotic configuration" "unborn branch" "suppressed default" "unusual environment"; do
+        assert_contains "materiality names the $illustration illustration" \
+            "$materiality" "$illustration" || ok=false
+    done
+    assert_contains "materiality keeps a CHARTER crossing critical" \
+        "$materiality" '`CHARTER.md` crossing stays under `What is critical`' || ok=false
+    $ok
+}
+
+# The placement rule has one home: the reproduced-case routing and the should-fix
+# closing order sit in finding_shape, materiality points there without copying
+# either, non_findings carries no labelled list, and auto_gate_git states the
+# same finding shape once.
+s45_materiality_placement_one_home() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local agent="$REPO_ROOT/plugins/ai_dev/agents/auto_gate_git.md"
+    local finding_shape materiality non_findings same_count ok=true
+
+    finding_shape=$(awk '/<finding_shape>/{on=1} on{print} /<\/finding_shape>/{exit}' "$skill")
+    materiality=$(awk '/<materiality>/{on=1} on{print} /<\/materiality>/{exit}' "$skill")
+    non_findings=$(sed -n '/<non_findings>/,/<\/non_findings>/p' "$skill")
+
+    assert_contains "finding_shape carries the reproduced-case routing" \
+        "$finding_shape" "below the bar which the run did reproduce" || ok=false
+    assert_contains "finding_shape places the fold before the labelled list" \
+        "$finding_shape" "minor-item fold is its last paragraph before the labelled list" || ok=false
+    assert_contains "finding_shape closes the section with the labelled list" \
+        "$finding_shape" "the labelled list closes the section" || ok=false
+
+    assert_absent "materiality carries no copy of the routing" \
+        "$materiality" "introduced by one line" || ok=false
+    assert_absent "materiality carries no closing order" \
+        "$materiality" "closes the section" || ok=false
+    assert_absent "materiality carries no minor-fold placement" \
+        "$materiality" "last paragraph" || ok=false
+
+    assert_absent "non_findings carries no labelled list" \
+        "$non_findings" "labelled list" || ok=false
+    assert_contains "non_findings defers the fold to finding_shape" \
+        "$non_findings" "finding_shape" || ok=false
+
+    same_count=$(grep -cF "same finding shape" "$agent")
+    assert_eq "auto_gate_git states the same finding shape once" "$same_count" "1" || ok=false
+    $ok
+}
+
 # --- run ----------------------------------------------------------------------
 
 scenario s1  "fetch precedes the three-dot diff"                      s1_fetches_before_the_three_dot_diff
@@ -3269,6 +3328,10 @@ scenario s42 "the class-sweep rule names the class and measures a single-instanc
     s42_class_sweep_rule
 scenario s43 "the class-sweep graders read the class Fix, the selector, and the hit count" \
     s43_class_sweep_graders
+scenario s44 "the materiality rule names the bar, the labelled list, and the exotic test" \
+    s44_materiality_rule
+scenario s45 "the materiality placement has one home in finding_shape" \
+    s45_materiality_placement_one_home
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the
