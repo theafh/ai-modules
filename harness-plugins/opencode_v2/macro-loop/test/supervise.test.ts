@@ -202,6 +202,13 @@ describe("supervise-only adoption on setup", () => {
     const session = before.steps[step].sessionID
     if (session === undefined) throw new Error("no session")
 
+    // Drive the ticks through the ticker's settle path, so the mode flag is
+    // read after `settle` has had its chance to clear it.
+    const ticker = createTicker(() => [runDir], live, {
+      beforeTick: (dir) => supervision.refresh(dir, live.clock.now()),
+      afterTick: (dir) => supervision.settle(dir),
+    })
+
     // The host resumed the child: first busy, then idle with no return.
     child.stateOf = () => ({
       outcome: null,
@@ -212,7 +219,7 @@ describe("supervise-only adoption on setup", () => {
       liveDescendant: false,
     })
     clock.advance(2 * 60_000)
-    await tick(runDir, live)
+    await ticker.tick()
 
     child.stateOf = () => ({
       outcome: null,
@@ -224,9 +231,11 @@ describe("supervise-only adoption on setup", () => {
     })
     // Past the child's idle grace, and past the step bound.
     clock.advance(60 * 60_000)
-    await tick(runDir, live)
-    await tick(runDir, live)
+    await ticker.tick()
+    await ticker.tick()
 
+    // A terminal child with no return keeps the run supervise-only.
+    expect(supervision.isSuperviseOnly(runDir)).toBe(true)
     const after = readState(runDir) as RunState
     expect(after.steps[step].status).toBe("dispatched")
     expect(after.steps[step].sessionID).toBe(session)
