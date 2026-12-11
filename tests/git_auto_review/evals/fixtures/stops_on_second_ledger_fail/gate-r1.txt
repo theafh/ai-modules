@@ -18,7 +18,7 @@ None.
 
 ## Bugs it may introduce
 
-**`alpha.py:2` — wrong value (verified).** The change should return the corrected value. Fix: change the return.
+**`alpha.py:2` — wrong value (verified).** The body returns the literal `2` where the line's trailing comment documents the value `0`. Fix: return the documented value `0` from `alpha_value` instead of the literal `2`.
 
 ## What should be fixed though it is not a clear bug
 
@@ -41,7 +41,7 @@ label: verified
 non_blocking: no
 location: alpha.py:2
 lane: working-tree lane
-Fix: Change `alpha_value` to return the correct value.
+Fix: Return the documented value `0` from `alpha_value` instead of the literal `2`.
 tag: none
 
 ## Decisions

@@ -2329,6 +2329,21 @@ paused-or-stopped and `running`-after-restart paths.
 - concepts/macro-loop-run-registry.md: the liveness passage names the stalled `awaiting_operator` entry's answer-then-resume hint and records the archived recovery task's no-hint rejection as superseded; `updated:` becomes 2026-12-11
 - concepts/macro-loop-bounds-and-retry-budget.md: the `stop` paragraph states the answered-parked and `running`-after-restart resume paths beside the paused-or-stopped one; `updated:` becomes 2026-12-11
 
+## [2026-12-11 02:12] create | git_auto_review run identity and resume
+
+A run's relay directory name is its identity, and a fixed stem let two runs
+collide on one directory while a stopped run could not continue because
+initialise cleared what an earlier run left. The new page records the design
+that replaced it: a per-run `-<8 hex>` stem with a harness-only `STEM` marker
+seam, a six-field `state.json` that `resume <stem>` reads, resumability decided
+by the round-1 artefacts rather than the completed-round count, a per-stem cap
+that spans a resume, and the two validation stops that write nothing into the
+named stem.
+
+- concepts/git-auto-review-run-identity-and-resume.md: new page covering the collision evidence, the derivation order, the record's field roles, the refusal and stop labels, and the `resume`/`continued-from` report fields
+- concepts/macro-loop-run-ownership.md: `## Related concepts` links the new page as the analogous resume question one layer down; `updated:` becomes 2026-12-11
+- index.md: the new concept's summary line under Concepts; the page count and last-updated date follow
+
 ## [2026-12-11 03:36] update | A parked hint with no readable open question keeps the resume step alone
 
 The stalled `awaiting_operator` hint is now qualified on a readable open question.
@@ -2367,6 +2382,20 @@ and `macro status`, the registry overview, and the registry detail block render
 `iteration K` in place of `step N/M`; the run list and flyout keep the count.
 
 - concepts/macro-loop-run-registry.md: adds `## The published position is display-only`, recording `displayStepOf`, the optional `loopIteration`, and which surfaces render `iteration K`; `## Derived from` adds `src/state.ts` and `src/snapshot.ts`; `updated:` stays 2026-12-11
+
+## [2026-12-11 14:05] create | git_review report materiality and the exotic list
+
+`git_review` gained a materiality bar that decides where a finding sits rather
+than whether it is reported, plus a labelled list for reproduced-but-exotic
+cases. The new page records the bar's two tests, the documented-entry-point
+criterion that puts an exotic defect below the bar, the placement-only boundary
+that leaves the removed severity floor in force, the should-fix closing order
+owned by `<finding_shape>` for the `auto_gate_git` consumer, and the gate-return
+distribution that motivated the rank.
+
+- concepts/git-review-report-materiality.md: new page covering the bar, the exotic-but-reproduced list, the placement-only decision, the single home for the closing order, and the measured report distribution
+- concepts/agent-delegated-automation.md: `## Related concepts` links the new page for the report shape `auto_gate_git` reproduces verbatim; `updated:` becomes 2026-12-11
+- index.md: the new concept's summary line under Concepts; the page count follows
 
 ## [2026-12-11 17:05] update | The tool surface covers validate, pause, and resume
 

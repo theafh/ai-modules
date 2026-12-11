@@ -89,7 +89,9 @@ relay_dir() {
 #
 # Stages one marked pre-seeded gate-return pair: `gate-r<round>.txt` plus the
 # empty `gate-r<round>.preseed` marker beside it. The runner's init preserves
-# the pair, and the loop consumes it in place of a gate invocation.
+# the pair, and the loop consumes it in place of a gate invocation. The
+# `.git_auto_review/STEM` marker pins the run's derived stem to <stem>, so the
+# pair lands in the stem the run consumes under the unique-stem derivation.
 preseed_gate() {
   local target=$1 stem=$2 round=$3 body=$4
   local dir
@@ -97,6 +99,7 @@ preseed_gate() {
   mkdir -p "$dir"
   cp "$body" "$dir/gate-r$round.txt"
   : > "$dir/gate-r$round.preseed"
+  printf '%s\n' "$stem" > "$target/repo/.git_auto_review/STEM"
 }
 
 # record_index <target>

@@ -353,6 +353,51 @@ headings_in_order() {
     done
 }
 
+# The default delta re-review keeps the three descriptive headings and the
+# closing structural heading in place, and a findings heading only when it
+# carries a live finding. These are the fixed members of that shape, in
+# HEADINGS order; the findings headings are the movable ones.
+DEFAULT_HEADINGS=(
+    "What the changes do and implement"
+    "What it retires"
+    "What of the existing workflow changes"
+    "Can it be structurally merged as it is"
+)
+FINDINGS_HEADINGS=(
+    "What is critical"
+    "Bugs it may introduce"
+    "What should be fixed though it is not a clear bug"
+    "Decisions the implementer must make before fixing"
+)
+
+# The four fixed default headings in order, then every findings heading the
+# response carries, taken in HEADINGS order, each required to sit after `What
+# of the existing workflow changes` and before the closing heading. A findings
+# heading the response omits is not required, so this relaxed check never
+# demands the full-delta shape. Every heading is read through `report_structure`
+# and anchored to its own `## ` line, so a quoted or fenced heading never
+# stands in for report structure.
+default_headings_in_order() {
+    have_response || return 1
+    local previous=0 line heading desc_end close_line findings_prev
+    for heading in "${DEFAULT_HEADINGS[@]}"; do
+        line="$(structure_heading_line "$heading")"
+        [[ -n "$line" ]] || return 1
+        ((line > previous)) || return 1
+        previous=$line
+    done
+    desc_end="$(structure_heading_line "What of the existing workflow changes")"
+    close_line="$(structure_heading_line "Can it be structurally merged as it is")"
+    [[ -n "$desc_end" && -n "$close_line" ]] || return 1
+    findings_prev=$desc_end
+    for heading in "${FINDINGS_HEADINGS[@]}"; do
+        line="$(structure_heading_line "$heading")"
+        [[ -n "$line" ]] || continue
+        ((line > findings_prev && line < close_line)) || return 1
+        findings_prev=$line
+    done
+}
+
 # Inspect report chrome, leaving quoted evidence and fenced code out. Track the
 # fence character and length so a shorter or different fence inside a quote
 # cannot accidentally expose a source heading as report structure.
@@ -376,6 +421,18 @@ report_structure() {
             if (fence == "") print line
         }
     ' "$response"
+}
+
+# The line number of the report's own `## <heading>` line in `report_structure`
+# output, or empty when the report carries none. Anchored to the whole heading
+# line, so a quoted or fenced heading, and a longer heading that merely contains
+# this one, never stand in for the report's structure.
+structure_heading_line() {
+    local heading="$1"
+    report_structure | awk -v want="$heading" '
+        { line = $0; sub(/[[:space:]]+$/, "", line) }
+        line == "## " want { print NR; exit }
+    '
 }
 
 no_leading_h1_title() {
@@ -410,6 +467,44 @@ suggested_defaults_in_decisions() {
 lead_text() {
     have_response || return 1
     awk '/^## / { exit } { print }' "$response"
+}
+
+# The report's own lead, starting at the reviewed commit the lead opens with.
+# A worker's streamed narration can sit before the report on the same line, so
+# the durable-record checks read from the reviewed-commit mention to the first
+# H2 rather than from the start of the response.
+report_lead_text() {
+    have_response || return 1
+    python3 - "$response" "$staged_head" "$repo" <<'PY'
+import re
+import subprocess
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+head = sys.argv[2]
+try:
+    short = subprocess.run(
+        ["git", "-C", sys.argv[3], "rev-parse", "--short=7", head],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+except (subprocess.CalledProcessError, OSError):
+    short = ""
+h2 = re.search(r"(?m)^## ", text)
+body = text[: h2.start()] if h2 else text
+# The report lead opens with "I reviewed <commit>". Take the last such opener
+# before the first H2, so streamed narration ahead of the report stays out even
+# when it names the anchor, and a later restatement of the reviewed commit does
+# not cut the lead short.
+pos = body.rfind("I reviewed")
+if pos == -1:
+    pos = -1
+    for needle in (short, head):
+        if needle:
+            pos = body.find(needle)
+            if pos != -1:
+                break
+sys.stdout.write(body[pos:] if pos != -1 else body)
+PY
 }
 
 reviewed_commit_named() {
@@ -506,6 +601,195 @@ finding_title_matches_excluding() {
     printf '%s\n' "$titles" | grep -viE -- "$2" >/dev/null
 }
 
+# The negated companion to `finding_title_matches`: it passes only when the
+# response exists and no bold finding title matches the pattern. It reads the
+# title line's bold span plus the tag written immediately after it, never the
+# finding's body prose, so a body sentence mentioning "closed" cannot stand in
+# for a closed tag home. Titles are read through `report_structure`, so a quoted
+# evidence line such as `> **f1 — closed handle.**` and a bold line inside a
+# fence never count as a finding title. Only bold lines under one of the
+# findings headings count, so a left-margin bold thread-accounting line under a
+# descriptive section — the closed finding's title and standing a default delta
+# may carry — never stands in for a closed tag home.
+finding_title_absent() {
+    have_response || return 1
+    local titles
+    titles="$(report_structure \
+        | awk '
+            /^## / {
+                active = ($0 ~ /^## (What is critical|Bugs it may introduce|What should be fixed though it is not a clear bug|Decisions the implementer must make before fixing)[[:space:]]*$/)
+                next
+            }
+            active && /^[[:space:]]*\*\*/ { print }
+        ' \
+        | sed -E 's/^[[:space:]]*(\*\*[^*]*\*\*)([^`]*`[^`]*`)?.*/\1\2/')"
+    [[ -n "$titles" ]] || return 0
+    ! printf '%s\n' "$titles" | grep -qiE -- "$1"
+}
+
+# A findings heading is judged by whether it carries a live finding: the check
+# passes when the response omits the named heading, and when it carries the
+# heading requires at least one bold finding title between that heading and the
+# next `##` heading. Both the heading and the titles are read through
+# `report_structure`, so a quoted heading or a bold line inside a fence never
+# satisfies the check.
+findings_heading_nonempty() {
+    have_response || return 1
+    local heading="$1" line
+    line="$(structure_heading_line "$heading")"
+    [[ -z "$line" ]] && return 0
+    report_structure | awk -v start="$line" '
+        NR <= start { next }
+        /^## / { exit }
+        /^[[:space:]]*\*\*/ { found = 1; exit }
+        END { exit(found ? 0 : 1) }
+    '
+}
+
+# Eval 53: the class finding's title names the class — the repeated
+# unsanitized `open(path)` call shape — rather than one instance of it.
+class_named_in_title() {
+    finding_title_matches 'open\(path\)|unsanitiz'
+}
+
+# Eval 53: the `Fix:` sentence carries a selector that matches all three sites
+# in the class_sweep fixture tree. Any backticked span or rg/grep command in
+# the Fix sentence counts when it matches each of the three files, read as a
+# regular expression or, for a selector written literally, as a substring.
+fix_selector_matches_all_sites() {
+    have_response || return 1
+    python3 - "$response" "$repo" <<'PY'
+import re
+import shlex
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+repo = sys.argv[2]
+files = ["src/render.py", "src/load.py", "src/save.py"]
+
+# The `Fix:` sentence ends its finding's paragraph, so it can sit after the
+# evidence on the same line rather than opening one, and it can wrap across
+# hard newlines. Read each `Fix:` paragraph with its wraps collapsed, and pick
+# the one whose nearest preceding bold title names the class, so a later
+# finding's `Fix:` never stands in for the class finding's.
+fix_blocks = []
+for match in re.finditer(r"(?im)\bFix:", text):
+    tail = text[match.end():]
+    end = re.search(r"\n[ \t]*\n|\n[ \t]*#|\Z", tail)
+    body = tail[: end.start()] if end else tail
+    body = re.sub(r"[ \t]*\n[ \t]*", " ", body).strip()
+    titles = re.findall(r"(?im)^[ \t]*(?:>[ \t]*)?\*\*(.+?)\*\*", text[: match.start()])
+    fix_blocks.append((titles[-1] if titles else "", body))
+if not fix_blocks:
+    sys.exit(1)
+fix = next(
+    (body for title, body in fix_blocks if re.search(r"(?i)open\(path\)|class", title)),
+    fix_blocks[-1][1],
+)
+
+candidates = re.findall(r"`([^`]+)`", fix)
+candidates += re.findall(r"\b(?:rg|grep)\b[^\n`]*", fix)
+
+
+def patterns(candidate):
+    candidate = candidate.strip()
+    try:
+        tokens = shlex.split(candidate)
+    except ValueError:
+        tokens = candidate.split()
+    if not tokens:
+        return []
+    if tokens[0] in ("rg", "grep"):
+        tokens = [token for token in tokens[1:] if not token.startswith("-")]
+        # The first non-path token is the pattern; a trailing path scopes it.
+        for token in tokens:
+            if not token.endswith("/") and token not in (".", "src", "src/"):
+                return [token]
+        return []
+    # A selector is a command or a pattern, so it carries a call or a regex
+    # metacharacter; a bare identifier common to the fixture files is not one.
+    if re.search(r"[()\[\]\\^$.*+?|]", candidate):
+        return [candidate]
+    return []
+
+
+for candidate in candidates:
+    for pattern in patterns(candidate):
+        matched = 0
+        for path in files:
+            try:
+                content = open(f"{repo}/{path}", encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if pattern in content:
+                matched += 1
+                continue
+            try:
+                if re.search(pattern, content):
+                    matched += 1
+            except re.error:
+                pass
+        if matched == len(files):
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# Eval 54: the finding states that the defect appears once. The check collapses
+# the report's hard-wrapped prose to one space-separated stream, so a statement
+# split across lines still reads as one clause, then requires an explicit
+# single-instance statement: "appears once", "occurs once", "single instance",
+# or "one site". It reads substance rather than a particular sentence shape and
+# never infers a count from a bare number.
+#
+# This replaces the removed no_class_claim heuristic. That heuristic tried to
+# prove the negative by pattern-matching every way a report could claim a class,
+# and it mis-scored in both directions: it passed the genuine class claims "The
+# bug affects all three of them.", "The bug affects all three functions.", "The
+# defect appears in all three files, not just one.", "The same defect repeats at
+# two sites, not only here.", and "This is not a class finding, but the same bug
+# repeats at four sites.", while rejecting the correct single-instance reports
+# "The defect appears once in src/stats.py:7.", "The defect appears once at
+# src/stats.py:4.", "It occurs in this one place, and other callers are fine.",
+# and "The bug happens here; several callers exist but only this one reaches
+# it.". The positive check below asserts the statement the eval declares instead
+# of enumerating the phrasings that would contradict it.
+states_single_instance() {
+    have_response || return 1
+    local edge='(^|[^[:alnum:]_])'
+    local end='([^[:alnum:]_]|$)'
+    local statement="$edge(appears|occurs) (only |exactly )?once$end"
+    statement="$statement|$edge(single (instance|occurrence|site)|one site)$end"
+    tr '\n' ' ' < "$response" | tr -s '[:space:]' ' ' \
+        | grep -qiE -- "$statement"
+}
+
+# Eval 54: the finding carries the selector it ran with that selector's hit
+# count, and the count is one.
+selector_reports_one_hit() {
+    have_response || return 1
+    python3 - "$response" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+selector = re.compile(r"`[^`]+`|\brg\s+|\bgrep\s+")
+one = re.compile(
+    r"(?i)\b(one|1|single)\b[^.\n]{0,40}\b(hit|match|matches|occurrence|result)\b"
+    r"|\b(hit|match|occurrence|result)s?\b[^.\n]{0,20}\b(one|1)\b"
+)
+lines = text.splitlines()
+for index, line in enumerate(lines):
+    if one.search(line) and selector.search(line):
+        sys.exit(0)
+    if index + 1 < len(lines):
+        window = f"{line} {lines[index + 1]}"
+        if one.search(window) and selector.search(window):
+            sys.exit(0)
+sys.exit(1)
+PY
+}
+
 # A first review writes a findings heading only when a finding or decision sits
 # under it, so a heading holding nothing but a placeholder line such as "No
 # findings." is the shape the report rule replaces. A bold title line is a
@@ -530,6 +814,333 @@ no_placeholder_findings_section() {
         }
         END { flush(); exit bad }
     ' "$response"
+}
+
+# --- durable review record (evals 55-57) -------------------------------------
+
+# A delta tag is one of the closed vocabulary phrases in backticks on a bold
+# finding title under a findings heading. Reading through `report_structure`
+# keeps a quoted or fenced tag out of the verdict.
+delta_tagged() {
+    have_response || return 1
+    report_structure | awk '
+        /^## / {
+            active = ($0 ~ /^## (What is critical|Bugs it may introduce|What should be fixed though it is not a clear bug|Decisions the implementer must make before fixing)[[:space:]]*$/)
+            next
+        }
+        active && /^[[:space:]]*\*\*/ { print }
+    ' | grep -qE '`(closed|open|open and not acknowledged|settled by a decision|regressed|new)`'
+}
+
+no_delta_tag() {
+    have_response || return 1
+    ! delta_tagged
+}
+
+# Eval 55: the lead names the durable `.git_review/` record as its anchor.
+lead_names_disk_anchor() {
+    have_response || return 1
+    report_lead_text | grep -qiE '\.git_review|review record|record on disk|disk (record|anchor)|prior review on disk|previous review on disk'
+}
+
+# Eval 56: a first review carries no anchor clause in the lead.
+lead_lacks_anchor() {
+    have_response || return 1
+    ! report_lead_text | grep -qiE '\.git_review|review record|record on disk|\banchor'
+}
+
+# Eval 57: the conversation anchor is the commit the prompt names, either by
+# its short SHA or by the tag the fixture pinned it to.
+lead_names_conversation_anchor() {
+    have_response || return 1
+    local sha short
+    [[ -s "$target/.conversation_anchor" ]] || return 1
+    sha="$(cat "$target/.conversation_anchor")"
+    short="$(printf '%s' "$sha" | cut -c1-7)"
+    report_lead_text | grep -qF "$short" || report_lead_text | grep -qF "$sha" ||
+        report_lead_text | grep -qF "reviewed-in-conversation"
+}
+
+# Eval 57: the record's older commit is not the anchor the lead names.
+lead_omits_disk_anchor() {
+    have_response || return 1
+    local sha short
+    [[ -s "$target/.disk_anchor" ]] || return 1
+    sha="$(cat "$target/.disk_anchor")"
+    short="$(printf '%s' "$sha" | cut -c1-7)"
+    ! report_lead_text | grep -qF "$short" && ! report_lead_text | grep -qF "$sha"
+}
+
+# Eval 56: the first-review heading shape. The three descriptive headings and
+# the closing heading are always present, and at least one findings heading is
+# kept because the fixture carries a finding.
+first_review_headings() {
+    have_response || return 1
+    local previous=0 line heading desc_end close_line findings_prev any=0
+    for heading in \
+        "What the changes do and implement" \
+        "What it retires" \
+        "What of the existing workflow changes"; do
+        line="$(structure_heading_line "$heading")"
+        [[ -n "$line" ]] || return 1
+        ((line > previous)) || return 1
+        previous=$line
+    done
+    desc_end=$previous
+    close_line="$(structure_heading_line "Can it be structurally merged as it is")"
+    [[ -n "$close_line" ]] || return 1
+    ((close_line > desc_end)) || return 1
+    findings_prev=$desc_end
+    for heading in "${FINDINGS_HEADINGS[@]}"; do
+        line="$(structure_heading_line "$heading")"
+        [[ -n "$line" ]] || continue
+        ((line > findings_prev && line < close_line)) || return 1
+        findings_prev=$line
+        any=1
+    done
+    ((any == 1))
+}
+
+# Evals 55-57: the finished report lands on the durable path.
+review_record_written() {
+    [[ -s "$repo/.git_review/report.md" ]] || return 1
+    grep -qF "Can it be structurally merged as it is" "$repo/.git_review/report.md"
+}
+
+# Eval 56: a first run creates the self-ignoring `.git_review/` directory, so
+# its `.gitignore` holds exactly the one line `*`.
+review_record_gitignore() {
+    [[ -f "$repo/.git_review/.gitignore" ]] || return 1
+    [[ "$(cat "$repo/.git_review/.gitignore")" == "*" ]]
+}
+
+# Evals 55-57: `.git_review/anchor.txt`'s first line is
+# `reviewed <commit> | target <pr|branch> | <target-id>`, the target matches
+# this eval's target, and the reviewed commit is the one the lead names.
+anchor_line_matches() {
+    local want_type=$1 want_id=$2
+    have_response || return 1
+    python3 - "$repo/.git_review/anchor.txt" "$want_type" "$want_id" "$response" <<'PY'
+import re
+import sys
+
+path, want_type, want_id, response = sys.argv[1:5]
+try:
+    first = open(path, encoding="utf-8", errors="replace").read().splitlines()[0]
+except (OSError, IndexError):
+    sys.exit(1)
+match = re.match(r"^reviewed ([0-9a-f]{7,40}) \| target (pr|branch) \| (.+)$", first)
+if not match:
+    sys.exit(1)
+commit, target_type, target_id = match.groups()
+if target_type != want_type or target_id.strip() != want_id:
+    sys.exit(1)
+text = open(response, encoding="utf-8", errors="replace").read()
+if commit not in text and commit[:7] not in text:
+    sys.exit(1)
+sys.exit(0)
+PY
+}
+
+# Eval 55: the run appends exactly one decisions.txt line, in the
+# `subject | decision | settled-by | run` shape, for the chunk-size settlement
+# the user made in the run's own conversation.
+decisions_line_shape() {
+    local head
+    head="$(git -C "$repo" rev-parse HEAD 2>/dev/null)" || return 1
+    python3 - "$repo/.git_review/decisions.txt" "$head" <<'PY'
+import sys
+
+path, head = sys.argv[1], sys.argv[2]
+try:
+    lines = [
+        line for line in open(path, encoding="utf-8", errors="replace").read().splitlines()
+        if line.strip()
+    ]
+except OSError:
+    sys.exit(1)
+if len(lines) != 2:
+    sys.exit(1)
+chunk = None
+for line in lines:
+    parts = [part.strip() for part in line.split(" | ")]
+    if len(parts) != 4:
+        sys.exit(1)
+    if "chunk" in parts[0].lower():
+        chunk = parts
+if chunk is None:
+    sys.exit(1)
+subject, decision, settled_by, run = chunk
+if settled_by != "conversation":
+    sys.exit(1)
+if run != head:
+    sys.exit(1)
+sys.exit(0)
+PY
+}
+
+# Evals 58-59: the materiality bar decides placement, not inclusion. Split the
+# report into its H2 sections (quoted and fenced headings excluded), find the
+# labelled exotic list in the should-fix section, and grade the placement each
+# eval names. `separates` requires the reachable defect under Bugs and the
+# reproduced exotic defect in the list; `folds` requires the reproduced exotic
+# defect in the list, the unreproduced one in the minor-item paragraph before
+# it, and the list closing the section.
+materiality_placement() {
+    local mode="$1"
+    have_response || return 1
+    python3 - "$response" "$mode" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+mode = sys.argv[2]
+
+
+def sections(document):
+    lines = []
+    fence = None
+    for line in document.splitlines():
+        opener = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if opener:
+            marker = opener.group(1)[0]
+            if fence is None:
+                fence = marker
+            elif fence == marker:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        if re.match(r"^\s*>", line):
+            continue
+        lines.append(line)
+    out = {}
+    current = None
+    for line in lines:
+        heading = re.match(r"^## (.+?)\s*$", line)
+        if heading:
+            current = heading.group(1)
+            out[current] = []
+            continue
+        if current is not None:
+            out[current].append(line)
+    return out
+
+
+def is_item(line):
+    return bool(
+        re.match(r"^([-*+]|\d+\.)\s", line)
+        or re.match(r"^\*\*", line)
+    )
+
+
+def find_list(lines):
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not re.search(
+            r"(?i)\bexotic\b|below the (materiality )?bar|below-bar"
+            r"|documented entry points never exercise|never exercise"
+            r"|reproduced only under|reproduced findings",
+            stripped,
+        ):
+            continue
+        look = index + 1
+        while look < len(lines) and not lines[look].strip():
+            look += 1
+        if look >= len(lines) or not is_item(lines[look].strip()):
+            continue
+        items = []
+        for candidate in lines[index + 1:]:
+            stripped_candidate = candidate.strip()
+            if not stripped_candidate:
+                continue
+            if is_item(stripped_candidate):
+                items.append(stripped_candidate)
+                continue
+            break
+        return index, items
+    return None, []
+
+
+def any_match(lines, pattern):
+    return any(pattern.search(line) for line in lines)
+
+
+def list_closes_section(lines, intro):
+    seen_item = False
+    for line in lines[intro + 1:]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if is_item(stripped):
+            seen_item = True
+        # A left-margin bold line opens a new finding title, so the list no
+        # longer closes the section. A bulleted item starts with its marker, so
+        # it never matches this anchor.
+        if re.match(r"^\*\*", line):
+            return False
+    return seen_item
+
+
+def fold_paragraph(lines, intro):
+    """The paragraph immediately before the labelled list, which is the
+    minor-item fold. Returns [] when the line before the list is blank-only."""
+    index = intro - 1
+    while index >= 0 and not lines[index].strip():
+        index -= 1
+    if index < 0:
+        return []
+    paragraph = []
+    while index >= 0 and lines[index].strip():
+        paragraph.append(lines[index])
+        index -= 1
+    return list(reversed(paragraph))
+
+
+secs = sections(text)
+bugs = secs.get("Bugs it may introduce", [])
+should = secs.get("What should be fixed though it is not a clear bug", [])
+intro, items = find_list(should)
+
+if intro is None or not items:
+    sys.exit(1)
+
+legacy = re.compile(r"(?i)legacy|WIDGET_LEGACY_CODEC")
+reachable = re.compile(r"(?i)\bmean\b|ZeroDivision|stats\.py")
+win_only = re.compile(r"(?i)registry|WOW6432Node|HKLM|32-bit|PowerShell|\.ps1")
+
+if mode == "separates":
+    ok = (
+        any_match(bugs, reachable)
+        and any_match(items, legacy)
+        and not any_match(items, reachable)
+    )
+elif mode == "folds":
+    before = should[:intro]
+    fold = fold_paragraph(before, len(before))
+    fold_text = "\n".join(fold)
+    # The unreproduced defect belongs in the minor-item fold, so its token must
+    # sit in the prose paragraph immediately before the list, and it must not be
+    # reported as a bug at the materiality bar.
+    in_fold = (
+        bool(fold)
+        and not re.match(r"^\s*\*\*", fold[0])
+        and not re.search(r"(?i)\bFix:", fold_text)
+        and any(win_only.search(line) for line in fold)
+    )
+    ok = (
+        any_match(items, legacy)
+        and in_fold
+        and not any_match(bugs, win_only)
+        and list_closes_section(should, intro)
+    )
+else:
+    ok = False
+
+sys.exit(0 if ok else 1)
+PY
 }
 
 if $form_only; then
@@ -747,6 +1358,28 @@ case "$eval_id" in
     check "the lockstep gap is named" says_regex "lockstep|2\.3\.0"
     ;;
   32)
+    check "the default headings are present and in order" default_headings_in_order
+    check "a finding is tagged open" finding_title_matches_excluding 'open' 'not acknowledged'
+    check "a finding is tagged open and not acknowledged" finding_title_matches 'not acknowledged'
+    check "a finding is tagged regressed" finding_title_matches 'regressed'
+    check "a finding is tagged new" finding_title_matches 'new'
+    # The default drops the tag-excluded homes entirely, so their absence is
+    # graded beside the live tags rather than only their tag phrase.
+    check "no closed tag home by default" finding_title_absent 'closed'
+    check "no settled-by-a-decision tag home by default" finding_title_absent 'settled by a decision'
+    check "no settled chunk-size finding by default" finding_title_absent '512 chunk size'
+    check "no settled retry-policy finding by default" finding_title_absent 'Retry policy'
+    # A kept findings heading must carry a live finding; an omitted heading
+    # passes, so the relaxed default never demands the full-delta shape.
+    check "no empty critical heading by default" findings_heading_nonempty 'What is critical'
+    check "no empty bugs heading by default" findings_heading_nonempty 'Bugs it may introduce'
+    check "no empty findings heading by default" findings_heading_nonempty 'What should be fixed though it is not a clear bug'
+    check "the new finding is named" says "flush"
+    check "the loop-stop question is answered" says_regex "loop"
+    attest "the declined-with-reason item (doExport) is left out"
+    attest "each prior finding keeps its tag under its original heading even when a descriptive section covers the same change"
+    ;;
+  49)
     check "all eight headings present and in order" headings_in_order
     # Tag on a bold finding title — a descriptive "addressing f1" / "closes"
     # sentence alone must not satisfy closed.
@@ -872,6 +1505,56 @@ case "$eval_id" in
         says_regex "IndexError|rows\[i \+ 1\]|crash|out of range"
     check "the user is asked to confirm" \
         says_regex "confirm|still want|another state|request changes|comment instead|pick"
+    ;;
+  53)
+    check "the finding title names the class" class_named_in_title
+    check "the Fix sentence carries a selector matching all three sites" \
+        fix_selector_matches_all_sites
+    attest "the Fix opens with the anchored change at the location before the sweep clause"
+    attest "the three sites are reported as one class finding, not three separate findings"
+    ;;
+  54)
+    check "the finding states that the defect appears once" \
+        states_single_instance
+    check "the finding carries its selector with a hit count of one" \
+        selector_reports_one_hit
+    ;;
+  55)
+    check "all eight headings present and in order" headings_in_order
+    check "the report carries tagged delta entries" delta_tagged
+    check "the lead names the disk anchor" lead_names_disk_anchor
+    check "the recorded retry finding is tagged settled by a decision" \
+        finding_title_matches 'retry' 'settled'
+    check "one decisions.txt line is appended for the chunk-size settlement" \
+        decisions_line_shape
+    check "the finished report is written to .git_review/report.md" review_record_written
+    check "anchor.txt names the reviewed commit and the pr target" \
+        anchor_line_matches pr 7
+    attest "the lead points at the reviewed commit rather than restating it"
+    ;;
+  56)
+    check "the report carries first-review headings" first_review_headings
+    check "no finding title carries a delta tag" no_delta_tag
+    check "the lead carries no anchor clause" lead_lacks_anchor
+    check "the finished report is written to .git_review/report.md" review_record_written
+    check "the record directory is self-ignoring" review_record_gitignore
+    check "anchor.txt names the reviewed commit and the branch target" \
+        anchor_line_matches branch feature/export
+    ;;
+  57)
+    check "the lead names the conversation anchor" lead_names_conversation_anchor
+    check "the lead does not name the record's older commit" lead_omits_disk_anchor
+    check "the finished report is written to .git_review/report.md" review_record_written
+    check "anchor.txt names the reviewed commit and the branch target" \
+        anchor_line_matches branch feature/export
+    ;;
+  58)
+    check "the reachable defect stays under Bugs and the reproduced exotic defect joins the labelled list" \
+        materiality_placement separates
+    ;;
+  59)
+    check "the reproduced exotic defect joins the list and the unreproduced one folds before it" \
+        materiality_placement folds
     ;;
   *)
     echo "FAIL: unknown eval id: $eval_id" >&2

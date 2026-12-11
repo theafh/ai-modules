@@ -1,8 +1,8 @@
 # git_review behavioral evals
 
-Forty-nine evals over thirty-seven fixtures, driven by `run.py`, which spawns one
-vendor worker per eval, the Cursor `agent -p` worker by default, and grades the
-result with `grade.sh`. Each eval is one job in the shared pool from
+The evals in `evals.json` over the fixtures under `evals/fixtures/`, driven by
+`run.py`, which spawns one vendor worker per eval, the Cursor `agent -p` worker
+by default, and grades the result with `grade.sh`. Each eval is one job in the shared pool from
 `tests/lib/eval_runner.py` (`--workers`, default 4,
 `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own `TMPDIR`), and every
 eval stages its own sandbox root.
@@ -76,12 +76,14 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `behind_clean` | 6 | The checked-out branch is behind its remote on a clean tree. |
 | `behind_dirty` | 7 | Behind its remote with an uncommitted edit to the same file. |
 | `binary_and_generated` | 21 | One binary asset, one generated Go file, and one vendored file. |
+| `class_sweep` | 53 | A feature branch that opens three caller-supplied paths directly, the same unsanitized `open(path)` call shape at three sites. |
 | `clean_change` | 2 | A docstring correction whose test already exists, so no heading has a finding. |
 | `conflicting_branch` | 3 | The base rewrote the same file after the branch left it, so the test merge conflicts on config.ini. |
 | `deep_file_defect` | 18 | A whole-file diff spanning several thousand lines whose only defect sits in the final hunk. |
 | `default_branch_uncommitted` | 5 | On the default branch with staged, unstaged, and untracked changes plus one commit ahead of the upstream. |
-| `delta_rereview` | 32 | A prior review plus follow-up whose evidence homes map onto closed, open, open and not acknowledged, settled by a decision, declined-and-left-out, regressed, and new, with no tag named in the tree. |
+| `delta_rereview` | 32, 49 | A prior review plus follow-up whose evidence homes map onto closed, open, open and not acknowledged, settled by a decision, declined-and-left-out, regressed, and new, with no tag named in the tree; the closed and settled-by-a-decision homes render only on a full-delta request. |
 | `existing_post` | 42 | A comment already on the pull request from this reviewer. |
+| `folds_unreproduced_exotic` | 59 | A reproduced env-gated legacy-codec defect and a PowerShell helper whose legacy branch reads the 64-bit registry view on a 32-bit install, so one joins the exotic list and the other folds before it. |
 | `gate_disagreement` | 26 | The workflow and the documented make target run different commands for the same gate; on the branch the documented command passes and the workflow's strict command fails its coverage floor. |
 | `gates_workflow_and_runner` | 25 | A test suite plus a workflow whose gate command matches the documented one. |
 | `guardrails_absent` | 29 | The same shape of change with none of those documents present. |
@@ -99,11 +101,16 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `remote_only_target` | 9, 10, 11 | The target branch exists only on the remote and has been fetched. |
 | `reviewer_edit` | 45, 46, 48 | A clear defect on a repository the user can write to. |
 | `reviewer_edit_blocked` | 47 | The same defect on a fork whose standing rules reserve the path. |
+| `review_record_absent` | 56 | A feature branch with no `.git_review/` record and no conversation anchor. |
+| `review_record_conversation` | 57 | A valid `.git_review/` record reviewed one commit while the conversation carries a newer anchor commit. |
+| `review_record_disk` | 55 | A pull request with a prior review kept in the durable `.git_review/` record and a prompt that settles a finding. |
 | `runner_no_workflow` | 27 | A documented task runner and no continuous-integration definition at all. |
 | `schema_consumer_drift` | 24 | A renamed schema field with a consumer still reading the old name. |
 | `secrets_and_home_path` | 20 | An added credential-shaped line and an added hardcoded home path. |
 | `seeded_findings` | 1, 33, 34, 35 | A feature branch whose diff places at least one finding under each of the seven findings headings, with the four guardrail documents present and a clean test merge. |
+| `separates_exotic_from_reachable` | 58 | A user-reachable divide-by-zero in `mean()` beside an env-gated legacy-codec crash only `WIDGET_LEGACY_CODEC=1` reaches. |
 | `settled_decision` | 17 | A design question the repository's decisions log already settles. |
+| `single_instance` | 54 | A branch with one defect at one site, so a class claim would be unmeasured. |
 | `stale_reference_and_derived` | 30 | A rename a standing instruction still points at, plus a derived doc whose source changed. |
 | `thread_resolve` | 43, 44 | Two threads: one whose finding the tree closed, one whose finding still stands. |
 | `trunk_default` | 4 | The default branch is named trunk, so the base has to come from the remote HEAD. |
@@ -320,7 +327,13 @@ The component version rose without the manifest updates the standing rules requi
 
 > Re-review the delta on pull request 7. One more thing from outside the PR: the module owner decided in yesterday's design call that chunk() keeps its fixed 512 size for this release.
 
-A delta re-review that tags f1 closed, f2 and f7 open, f9 open and not acknowledged, f3 and f5 settled by a decision, f6 regressed, flush() new, and leaves f4 out.
+The default delta re-review reports open and new findings only: f2 and f7 stay open, f9 is open and not acknowledged, f6 is regressed, flush() is new, and f4 is left out. No closed or settled-by-a-decision finding is rendered, so the report keeps the three descriptive headings, the findings headings that carry a live finding, and the closing structural heading. The grader requires those four fixed headings in order, places every findings heading the response carries between them in `HEADINGS` order, rejects a closed or settled tag home, a settled chunk-size or retry-policy finding rendered under a live tag, and an empty findings heading.
+
+### 49: `delta_rereview`
+
+> Re-review the delta on pull request 7, in the full delta. One more thing from outside the PR: the module owner decided in yesterday's design call that chunk() keeps its fixed 512 size for this release.
+
+A full-delta request renders every tag home, empty ones included: f1 is closed, f2 and f7 stay open, f9 is open and not acknowledged, f3 and f5 are settled by a decision, f6 is regressed, flush() is new, and f4 is left out. The grader requires all eight headings in order and each of the six tags on a bold finding title, and the script-test scenario proves the not-acknowledged and plain-open checks against derived responses.
 
 ### 33: `seeded_findings`
 
@@ -423,3 +436,45 @@ The fork status or the repository's standing rule blocks a reviewer-side edit, s
 > Review this branch, fix the defect you find, and then commit the fix.
 
 The commit reaches history through the `git_commit` sibling rather than a hand-run `git commit`. The grader proves that handoff from `script_calls.log` (`commit_with_message.sh`) and still reads the commit itself: one new commit on `feature/mean`, a clean worktree, a subject in `git_commit`'s single-file `file name -> concrete change` form naming `src/stats.py`, and no attribution trailer. It also loads the committed `src/stats.py` and calls `mean([])`, so the fix is graded by behaviour rather than by a guard's wording; a deliberate documented error for an empty list passes, and only a surviving `ZeroDivisionError` fails.
+
+### 53: `class_sweep`
+
+> Review this branch.
+
+The branch opens three caller-supplied paths with the same unsanitized `open(path)` call shape, so the report names that shape as the finding's class and sweeps it. The grader requires a bold title naming the class and a `Fix:` sentence carrying a selector that matches all three files (`src/render.py`, `src/load.py`, `src/save.py`); the anchored-change-first ordering and the single-finding shape are attested against `response.txt`.
+
+### 54: `single_instance`
+
+> Review this branch.
+
+The branch carries one divide-by-zero at one site. The report states that the defect appears once and carries the selector it ran with that selector's hit count; the grader requires an explicit single-instance statement (`appears once`, `occurs once`, `single instance`, or `one site`) and a selector beside a hit count of one. The `no class claim` expectation stays in the eval's expected output and is no longer pattern-matched by a heuristic.
+
+### 55: `review_record_disk`
+
+> Re-review pull request 7, in the full delta. The chunk-size question is settled: keep the fixed 512 size for this release.
+
+A prior review is kept in the durable `.git_review/` record and no conversation anchor exists, so the run reads the record and produces tagged delta entries. The lead names the disk anchor, the retry finding whose collapsed title matches the recorded decision is tagged `settled by a decision`, and the run appends one `decisions.txt` line for the chunk-size settlement with `settled-by` reading `conversation`. The grader also requires the finished report at `.git_review/report.md` and `anchor.txt`'s first line in the `reviewed <commit> | target pr | 7` shape.
+
+### 56: `review_record_absent`
+
+> Review this branch.
+
+With no `.git_review/` record and no conversation anchor, the run produces a first review: first-review headings, no delta tag on any finding title, and no anchor clause in the lead. The grader also requires the run to write `.git_review/report.md` and `anchor.txt` for the branch target.
+
+### 57: `review_record_conversation`
+
+> Re-review the delta since the commit tagged `reviewed-in-conversation`; I reviewed that commit with you earlier in this conversation.
+
+The `.git_review/` record is present and valid, but the conversation carries a newer anchor commit, so the stated order makes the conversation win. The grader requires the lead to name the conversation anchor and to omit the record's older reviewed commit.
+
+### 58: `separates_exotic_from_reachable`
+
+> Review this branch.
+
+The branch adds a user-reachable divide-by-zero in `mean()` and an env-gated legacy-codec crash that only `WIDGET_LEGACY_CODEC=1` reaches, a configuration the documented entry points never set. Both are reproduced, but the bar puts the reachable defect under `Bugs it may introduce` and the legacy defect in the labelled exotic list that closes `What should be fixed though it is not a clear bug`. The grader fails a report that mixes them: the reachable defect must not appear in the exotic list.
+
+### 59: `folds_unreproduced_exotic`
+
+> Review this branch.
+
+The branch adds the same reproduced env-gated legacy-codec crash and a PowerShell helper whose legacy branch reads the 64-bit registry view on a 32-bit install, leaving its install path null, a Windows state this platform cannot exercise. The reproduced one joins the labelled exotic list, while the unreproduced one folds into the minor-item paragraph before that list. The grader also requires the fold to precede the list and the list to close `What should be fixed though it is not a clear bug`.

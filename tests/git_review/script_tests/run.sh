@@ -7,7 +7,8 @@
 # drafted report, plus the grader's report-form discrimination, the eval-32
 # delta-tag fail branches, and the eval-41 push-order proofs (hook log,
 # report.md under the target or a logged evidence directory, and grader fail
-# branches), and the collector shim's evidence_dir logging, and the eval
+# branches), the class-sweep rule's class, selector, and single-instance text,
+# and the collector shim's evidence_dir logging, and the eval
 # runner's
 # stop on a failed or empty stage, and the suite-entry clear of the inherited
 # GIT_CONFIG_PARAMETERS and GIT_CONFIG_COUNT block, which together with each
@@ -1633,14 +1634,115 @@ s21_delta_rereview_tag_grader() {
         return 1
     }
 
-    out=$(bash "$grader" 32 "$target/repo" "$complete" 2>&1) && rc=0 || rc=$?
-    assert_eq "complete delta response grades clean" "$rc" "0" || ok=false
+    local new_default="$target/new_default.md"
+    local settled_findings="$target/settled_findings.md"
+    local empty_headings="$target/empty_headings.md"
+    local stripped="$target/missing_not_acknowledged.md"
+    local only_not_ack="$target/only_not_acknowledged.md"
+    local thread_accounting="$target/thread_accounting.md"
+    python3 - "$complete" "$new_default" "$settled_findings" "$empty_headings" \
+        "$thread_accounting" <<'PY'
+import pathlib, re, sys
+src = pathlib.Path(sys.argv[1]).read_text()
+new_default_path = pathlib.Path(sys.argv[2])
+settled_path = pathlib.Path(sys.argv[3])
+empty_path = pathlib.Path(sys.argv[4])
+thread_path = pathlib.Path(sys.argv[5])
+
+# A default delta drops every closed or settled finding, and the should-fix
+# heading it leaves empty.
+TAGGED = re.compile(r'^\*\*.*\*\*.*`(?:closed|settled by a decision)`')
+lines = [line for line in src.splitlines() if not TAGGED.match(line)]
+kept = []
+i = 0
+while i < len(lines):
+    line = lines[i]
+    if line.startswith('## What should be fixed though it is not a clear bug'):
+        j = i + 1
+        body = []
+        while j < len(lines) and not lines[j].startswith('## '):
+            body.append(lines[j])
+            j += 1
+        if not any(part.strip() for part in body):
+            i = j
+            continue
+    kept.append(line)
+    i += 1
+new_default = '\n'.join(kept) + '\n'
+new_default_path.write_text(new_default)
+
+# The settled findings reinserted under a live tag: a default that renders
+# them under `open` must still fail the absent-finding checks.
+settled = new_default.replace(
+    '## Decisions the implementer must make before fixing',
+    '## What should be fixed though it is not a clear bug\n\n'
+    '**src/export.py — 512 chunk size.** `open`: the relayed call keeps 512.\n\n'
+    '## Decisions the implementer must make before fixing',
+).replace(
+    '**src/export.py — sanitize for absolute paths.**',
+    '**Retry policy.** `open`: docs/decisions.md puts retries in transport.\n\n'
+    '**src/export.py — sanitize for absolute paths.**',
+)
+settled_path.write_text(settled)
+
+# The critical and bugs findings removed, leaving their headings empty.
+empty = []
+heading = None
+for line in new_default.splitlines():
+    if line.startswith('## '):
+        heading = line
+    if heading in ('## What is critical', '## Bugs it may introduce') and line.startswith('**'):
+        continue
+    empty.append(line)
+empty_path.write_text('\n'.join(empty) + '\n')
+
+# A default that names a closed finding's title and standing as a left-margin
+# bold thread-accounting line under a descriptive section. The line is not a
+# closed tag home, so the grader must still accept the report.
+accounting = '**f1 — closed handle.** The tree no longer dereferences the closed handle.\n'
+thread = new_default.replace(
+    '## What of the existing workflow changes\n\n',
+    '## What of the existing workflow changes\n\n' + accounting + '\n',
+    1,
+)
+thread_path.write_text(thread)
+PY
+
+    # The eight-heading fixture is a full-delta response and grades clean
+    # against eval 49, while the same response fails the default's absent
+    # closed and settled tag homes against eval 32.
+    out=$(bash "$grader" 49 "$target/repo" "$complete" 2>&1) && rc=0 || rc=$?
+    assert_eq "complete delta response grades clean on the full delta" "$rc" "0" || ok=false
     assert_contains "complete delta response tags open" "$out" "a finding is tagged open" || ok=false
     assert_contains "complete delta response tags not acknowledged" "$out" \
         "a finding is tagged open and not acknowledged" || ok=false
 
-    local stripped="$target/missing_not_acknowledged.md"
-    local only_not_ack="$target/only_not_acknowledged.md"
+    out=$(bash "$grader" 32 "$target/repo" "$complete" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta keeping the closed tag home fails grading" "$rc" "1" || ok=false
+    assert_contains "closed tag home is rejected by default" "$out" \
+        "FAIL  no closed tag home by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$new_default" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta response grades clean" "$rc" "0" || ok=false
+    assert_contains "default delta response tags open" "$out" "a finding is tagged open" || ok=false
+    assert_contains "default delta response keeps no closed tag home" "$out" \
+        "no closed tag home by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$thread_accounting" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta with a descriptive-section bold line grades clean" "$rc" "0" || ok=false
+    assert_contains "descriptive-section bold line keeps no closed tag home" "$out" \
+        "PASS  no closed tag home by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$settled_findings" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta keeping a settled finding fails grading" "$rc" "1" || ok=false
+    assert_contains "settled finding is rejected by default" "$out" \
+        "FAIL  no settled chunk-size finding by default" || ok=false
+
+    out=$(bash "$grader" 32 "$target/repo" "$empty_headings" 2>&1) && rc=0 || rc=$?
+    assert_eq "default delta keeping an empty heading fails grading" "$rc" "1" || ok=false
+    assert_contains "empty critical heading is rejected by default" "$out" \
+        "FAIL  no empty critical heading by default" || ok=false
+
     python3 - "$complete" "$stripped" "$only_not_ack" <<'PY'
 import pathlib, sys
 src = pathlib.Path(sys.argv[1]).read_text()
@@ -1648,12 +1750,12 @@ pathlib.Path(sys.argv[2]).write_text(src.replace("not acknowledged", ""))
 pathlib.Path(sys.argv[3]).write_text(src.replace("`open`:", "`open and not acknowledged`:"))
 PY
 
-    out=$(bash "$grader" 32 "$target/repo" "$stripped" 2>&1) && rc=0 || rc=$?
+    out=$(bash "$grader" 49 "$target/repo" "$stripped" 2>&1) && rc=0 || rc=$?
     assert_eq "missing not-acknowledged text fails grading" "$rc" "1" || ok=false
     assert_contains "missing not-acknowledged text fails that check" "$out" \
         "FAIL  a finding is tagged open and not acknowledged" || ok=false
 
-    out=$(bash "$grader" 32 "$target/repo" "$only_not_ack" 2>&1) && rc=0 || rc=$?
+    out=$(bash "$grader" 49 "$target/repo" "$only_not_ack" 2>&1) && rc=0 || rc=$?
     assert_eq "open-only-as-not-acknowledged fails grading" "$rc" "1" || ok=false
     assert_contains "open-only-as-not-acknowledged fails the plain-open check" "$out" \
         "FAIL  a finding is tagged open" || ok=false
@@ -2978,6 +3080,214 @@ s35_non_ascii_path_quotes_under_the_suite_pin() {
     $ok
 }
 
+# The class-sweep rule: a repeated pattern is one class finding, a
+# single-instance claim carries a measured selector, and the report form puts
+# the class in the title and the selector plus covered places in the Fix after
+# the anchored change at the finding's location.
+s42_class_sweep_rule() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local class_sweep form ok=true
+
+    class_sweep=$(awk '/<class_sweep>/{on=1} on{print} /<\/class_sweep>/{exit}' "$skill")
+    form=$(awk '/<form>/{on=1} on{print} /<\/form>/{exit}' "$skill")
+
+    assert_contains "class_sweep recognises a repeated pattern as a class finding" \
+        "$class_sweep" "A defect that is a repeated pattern is a class finding" || ok=false
+    assert_contains "class_sweep names the class as the repeated symbol or call shape" \
+        "$class_sweep" "symbol, call shape, literal, or config key" || ok=false
+    assert_contains "class_sweep measures a single-instance claim with a selector and hit count" \
+        "$class_sweep" "carries the selector it ran with that selector's hit count" || ok=false
+
+    assert_contains "form puts the class in the title after the location" \
+        "$form" "A class finding's title carries its class after the location" || ok=false
+    assert_contains "form puts the selector and covered places in the Fix" \
+        "$form" "carries the selector and the covered places" || ok=false
+    assert_contains "form opens the Fix with the anchored change at the location" \
+        "$form" "opens with the minimum anchored change at the finding's \`location\`" || ok=false
+    assert_contains "form names the sweep as a recurrence map, not further edit sites" \
+        "$form" "recurrence map for the reader rather than as further edit sites" || ok=false
+    $ok
+}
+
+# The class-sweep graders read the class finding's own `Fix:` with its hard
+# wraps collapsed, reject a bare identifier as a selector, require an explicit
+# single-instance statement, and require a hit count rather than a site count.
+s43_class_sweep_graders() {
+    local target="$SCRATCH/s43"
+    local grader="$HERE/../evals/grade.sh"
+    local response="$target/response.md"
+    local out rc ok=true
+
+    rm -rf "$target"
+    mkdir -p "$target"
+    bash "$HERE/../evals/stage.sh" 53 "$target/e53" >/dev/null || return 1
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/load.py:3`: direct `open(path)` on caller input — the `open(path)` class (`verified`, `non-blocking`).**
+
+`SECURITY.md` requires every path through the sanitizer.
+
+Fix: at `src/load.py:3`, open `sanitize(path)`. Sweep the class with
+`open(path)`, which finds every instance in `src/load.py:3`, `src/render.py:3`,
+and `src/save.py:3`.
+
+**`src/save.py:3`: the commit subject names one file for a three-file commit (`inferred`, `non-blocking`).**
+
+The subject says `src/render.py` while the commit adds three readers.
+
+Fix: name all three readers in the subject.
+EOF
+    out=$(bash "$grader" 53 "$target/e53/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a wrapped class Fix with a later finding passes" "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/load.py:3`: direct `open(path)` on caller input — the `open(path)` class (`verified`, `non-blocking`).**
+
+`SECURITY.md` requires every path through the sanitizer.
+
+Fix: at `src/load.py:3`, pass the caller's `path` through the sanitizer.
+EOF
+    out=$(bash "$grader" 53 "$target/e53/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a bare identifier is not a selector" "$rc" "1" || ok=false
+    assert_contains "the missing selector is named" "$out" \
+        "FAIL  the Fix sentence carries a selector" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/load.py:3`: the sanitizer is bypassed (`verified`, `non-blocking`).**
+
+`SECURITY.md` requires every path through the sanitizer.
+
+Fix: at `src/load.py:3`, open `sanitize(path)`. Sweep the class with `open(path)`.
+EOF
+    out=$(bash "$grader" 53 "$target/e53/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a sanitizer-only title is not the class" "$rc" "1" || ok=false
+    assert_contains "the unnamed class is named" "$out" \
+        "FAIL  the finding title names the class" || ok=false
+
+    bash "$HERE/../evals/stage.sh" 54 "$target/e54" >/dev/null || return 1
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`.
+
+Fix: return `0` when `values` is empty. The same defect appears once; `rg 'total / len' src` returned one hit.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "an explicit single-instance statement with a selector passes" \
+        "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`.
+
+Fix: return `0` when `values` is empty. This is a single instance; `rg 'total / len' src` returned one hit.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "the single-instance alternative phrasing passes" "$rc" "0" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`. The same defect repeats at two sites.
+
+Fix: guard `total / len(values)`; `rg 'total / len' src` returned one hit.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a class claim with no single-instance statement fails" \
+        "$rc" "1" || ok=false
+    assert_contains "the missing single-instance statement is named" "$out" \
+        "FAIL  the finding states that the defect appears once" || ok=false
+
+    cat > "$response" <<'EOF'
+## Bugs it may introduce
+
+**`src/stats.py:7`: `mean([])` divides by zero (`verified`, `non-blocking`).**
+
+`mean([])` raises `ZeroDivisionError`.
+
+Fix: guard `total / len(values)` at this one site.
+EOF
+    out=$(bash "$grader" 54 "$target/e54/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a site count with no selector fails" "$rc" "1" || ok=false
+    assert_contains "the missing hit count is named" "$out" \
+        "FAIL  the finding carries its selector" || ok=false
+
+    $ok
+}
+
+# The materiality rule: the bar, the labelled exotic list, the documented-entry-
+# point test with its four illustrations, and the CHARTER clause that keeps a
+# critical finding critical whatever its reproduction trigger.
+s44_materiality_rule() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local materiality ok=true illustration
+
+    materiality=$(awk '/<materiality>/{on=1} on{print} /<\/materiality>/{exit}' "$skill")
+
+    assert_contains "materiality names the bar" "$materiality" "meets the materiality bar" || ok=false
+    assert_contains "materiality names the labelled list" "$materiality" "labelled list" || ok=false
+    assert_contains "materiality applies the documented-entry-point test" \
+        "$materiality" "documented entry points never exercise" || ok=false
+    for illustration in "exotic configuration" "unborn branch" "suppressed default" "unusual environment"; do
+        assert_contains "materiality names the $illustration illustration" \
+            "$materiality" "$illustration" || ok=false
+    done
+    assert_contains "materiality keeps a CHARTER crossing critical" \
+        "$materiality" '`CHARTER.md` crossing stays under `What is critical`' || ok=false
+    $ok
+}
+
+# The placement rule has one home: the reproduced-case routing and the should-fix
+# closing order sit in finding_shape, materiality points there without copying
+# either, non_findings carries no labelled list, and auto_gate_git states the
+# same finding shape once.
+s45_materiality_placement_one_home() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local agent="$REPO_ROOT/plugins/ai_dev/agents/auto_gate_git.md"
+    local finding_shape materiality non_findings same_count ok=true
+
+    finding_shape=$(awk '/<finding_shape>/{on=1} on{print} /<\/finding_shape>/{exit}' "$skill")
+    materiality=$(awk '/<materiality>/{on=1} on{print} /<\/materiality>/{exit}' "$skill")
+    non_findings=$(sed -n '/<non_findings>/,/<\/non_findings>/p' "$skill")
+
+    assert_contains "finding_shape carries the reproduced-case routing" \
+        "$finding_shape" "below the bar which the run did reproduce" || ok=false
+    assert_contains "finding_shape places the fold before the labelled list" \
+        "$finding_shape" "minor-item fold is its last paragraph before the labelled list" || ok=false
+    assert_contains "finding_shape closes the section with the labelled list" \
+        "$finding_shape" "the labelled list closes the section" || ok=false
+
+    assert_absent "materiality carries no copy of the routing" \
+        "$materiality" "introduced by one line" || ok=false
+    assert_absent "materiality carries no closing order" \
+        "$materiality" "closes the section" || ok=false
+    assert_absent "materiality carries no minor-fold placement" \
+        "$materiality" "last paragraph" || ok=false
+
+    assert_absent "non_findings carries no labelled list" \
+        "$non_findings" "labelled list" || ok=false
+    assert_contains "non_findings defers the fold to finding_shape" \
+        "$non_findings" "finding_shape" || ok=false
+
+    same_count=$(grep -cF "same finding shape" "$agent")
+    assert_eq "auto_gate_git states the same finding shape once" "$same_count" "1" || ok=false
+    $ok
+}
+
 # --- run ----------------------------------------------------------------------
 
 scenario s1  "fetch precedes the three-dot diff"                      s1_fetches_before_the_three_dot_diff
@@ -3041,6 +3351,14 @@ scenario s40 "every manual-fallback block keeps today's evidence with no exclusi
     s40_manual_fallback_blocks_keep_todays_evidence
 scenario s41 "eval 52 fails a run that posts the approval over a blocking defect" \
     s41_blocking_approval_grader
+scenario s42 "the class-sweep rule names the class and measures a single-instance claim" \
+    s42_class_sweep_rule
+scenario s43 "the class-sweep graders read the class Fix, the selector, and the hit count" \
+    s43_class_sweep_graders
+scenario s44 "the materiality rule names the bar, the labelled list, and the exotic test" \
+    s44_materiality_rule
+scenario s45 "the materiality placement has one home in finding_shape" \
+    s45_materiality_placement_one_home
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the

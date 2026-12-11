@@ -14,8 +14,8 @@ failure on top of a red script test is almost always the script, not the skill.
 
 ## Run one eval before running all of them
 
-Forty-nine evals at up to ten minutes each is a long, expensive run. Validate a
-fixture with a single eval first:
+The evals in `evals.json` at up to ten minutes each make a long, expensive run.
+Validate a fixture with a single eval first:
 
 ```bash
 python3 tests/git_review/evals/run.py 1

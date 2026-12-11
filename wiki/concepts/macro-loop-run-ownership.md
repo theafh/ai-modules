@@ -150,6 +150,7 @@ that boundary is the unverified premise above.
 ## Related concepts
 
 - [Macro-loop cross-repository run registry](macro-loop-run-registry.md): the heartbeat whose staleness marks a run with no live owner.
+- [git_auto_review run identity and resume](git-auto-review-run-identity-and-resume.md): the analogous resume question one layer down, where a run's relay directory and `state.json` carry the position a `resume` reads.
 - [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): how a lost child is retried once the run is owned and ticked again.
 - [OpenCode plugin loading](opencode-plugin-loading.md): when `setup` runs at each server start.
 
