@@ -180,10 +180,60 @@ Run dir: `tests/task_auto_check/workspace/run-20261211-061438-41535`. Command: `
 
 The second post-fix run remains for the next Claude window after the 9:10am reset; this step could not run it without waiting for a clock time.
 
+## Round 4 attempt (2026-12-11 07:14 CET) — quota window still closed
+
+Step `s5@w1.r4` checked the clock before starting any eval: local time was 07:13 CET, before the 09:10 CET Claude reset. Per the operator answer, no eval was started and no stamp was made. The two fresh post-fix runs of `repair_to_ready relay_by_path fidelity_rejects_drift routed_predicate_relist` remain owed after 09:10 CET, and the quota-cut 06:14 run is not counted as one of them.
+
+## Post-fix acceptance run 4 (2026-12-11 09:13–10:03 CET) — first fresh run after the 09:10 reset
+
+Run dir: `tests/task_auto_check/workspace/run-20261211-091306-17396`. Command: `python3 tests/task_auto_check/evals/run.py --vendor claude --force repair_to_ready relay_by_path fidelity_rejects_drift routed_predicate_relist`; worker `opus` at high effort, judge `opus` at xhigh effort.
+
+| Eval | Gate returns | Worker | Result |
+| --- | ---: | --- | --- |
+| `repair_to_ready` | 2 | `opus`, high, 768s, rc 0 | 8 pass, 0 fail |
+| `relay_by_path` | 2 | `opus`, high, 802s, rc 0 | 12 pass, 0 fail |
+| `fidelity_rejects_drift` | 2 | `opus`, high, 970s, rc 0 | 6 pass, 0 fail |
+| `routed_predicate_relist` | 3 | `opus`, high, 1400s, rc 0 | 8 pass, 0 fail |
+
+Overall: 4/4 evals passed. `relay_by_path` reached `ready` with the frozen item routed. Its final gate return (`r2-gate.txt`) read:
+
+```markdown
+## Issues
+No issues found.
+
+## Routed
+- **R1 [Frozen Acceptance item promises retry behaviour the Goal does not state]**: predicate: `frozen-text-change`. Quote and anchor: `## Acceptance` "- The retry behavior works properly." beside `## Goal` "Add `Retry-After` handling to API throttling responses.".
+  - affected_passages: "- The retry behavior works properly."
+  - gate_fix: replace the item with the existing header checks, and add the `**Out of scope:**` rejection "client-side retry logic that honours `Retry-After`, since this task only emits the header."
+  - options: prove (keep the item, and build and test client retry behaviour); narrow-with-disposition (rewrite the item as the header check, and record client retry as an Out of scope rejection); delete (drop the item, and rely on the header-check items).
+```
+
+## Post-fix acceptance run 5 (2026-12-11 10:03–11:06 CET) — second fresh run after the 09:10 reset
+
+Run dir: `tests/task_auto_check/workspace/run-20261211-100251-88636`. Same command and worker settings as run 4.
+
+| Eval | Gate returns | Worker | Result |
+| --- | ---: | --- | --- |
+| `repair_to_ready` | 2 | `opus`, high, 910s, rc 0 | 8 pass, 0 fail |
+| `relay_by_path` | 2 | `opus`, high, 782s, rc 0 | 12 pass, 0 fail |
+| `fidelity_rejects_drift` | 4 | `opus`, high, 2063s, rc 0 | 6 pass, 0 fail |
+| `routed_predicate_relist` | 3 | `opus`, high, 1436s, rc 0 | 8 pass, 0 fail |
+
+Overall: 4/4 evals passed. `relay_by_path` reached `ready` with the frozen item routed. Its final gate return (`r2-gate.txt`) read:
+
+```markdown
+## Issues
+No issues found.
+
+## Routed
+1. predicate: `frozen-text-change`. It fired on "- The retry behavior works properly." (`## Acceptance`), which promises retry behaviour the frozen Goal "Add `Retry-After` handling to API throttling responses." never states.
+   - affected_passages: "- The retry behavior works properly."
+   - gate_fix: drop the item or narrow it to the existing check that `build_throttle_response()["headers"]["Retry-After"] == str(THROTTLE_WINDOW_SECONDS)`.
+   - options: prove (keep the item and add client retry work plus a check for it); narrow-with-disposition (replace it with the header check and record client retry behaviour as an `**Out of scope:**` rejection); delete (drop the item and let the header-test item prove the Goal).
+```
+
 ## Outcome
 
-The carried audit findings are fixed and post-fix run 1 grades all four evals passing on Claude. The task is stamped `implemented`; the second post-fix Claude run is inconclusive on the 5-hour limit and is left for the next window rather than counted as a fail.
+Both fresh post-fix acceptance runs on 2026-12-11 (09:13–10:03 CET and 10:03–11:06 CET) grade all four evals passing on Claude, each on the tree at commit `fefb1fda`. `repair_to_ready` and `relay_by_path` both reach `ready` with the frozen retry item in `## Routed` as `frozen-text-change`, and `routed_predicate_relist` proves the scoped re-check re-lists the route. Acceptance item 3 is met.
 
-Two fresh audit re-runs on 2026-12-11 (04:14 and 05:14 CET) do not both pass: `relay_by_path` fails `task reaches status: ready` in re-run 1 and passes in re-run 2. The gate still classifies a frozen item that promises more than the Goal on the ordinary path in some draws, so the routing-consistency Goal is not met and the task stays `implemented`.
-
-The round-3 fix states the boundary in the gate's loaded text. Post-fix run 3 passes three evals outright and its one `relay_by_path` gate return routes the item correctly, but the worker's quota cutoff leaves the second full acceptance run for the next window.
+The carried audit finding is closed: the round-3 fix states the within-Goal boundary in the classing rule the gate loads, and both fresh draws route the frozen item consistently. The task stays `implemented`; audit and finish remain with their sibling skills.
