@@ -259,17 +259,16 @@ clause keeps the one-child-at-a-time order, and a resumed v1 run reads every
 stored instance as width 1.
 
 The pool keeps the run deterministic and resumable: every instance has a record
-at start, the position is derived from the lowest non-terminal record rather than
-stored (a printed position then steps into a live `do` iteration while
+at start, the position is derived from the lowest non-terminal record rather
+than stored (a printed position then steps into a live `do` iteration while
 `positionOf` keeps driving scheduling), a repeat's exit marks its not-run
 remainder `skipped`, and a `do` loop still splices one iteration at a time. A
 repeat round's successor dispatches only once that round is decided, so a round
-that already met its `until` never runs an
-extra round behind another lane's pending work, and the next round's brief
-carries the prior round's deciding return under `Carried findings` when that
-return supplied a `findings` list. A stop abandons and interrupts
-every dispatched child, and a pause lets in-flight returns land without
-dispatching new work.
+that already met its `until` never runs an extra round behind another lane's
+pending work, and the next round's brief carries the prior round's deciding
+return under `Carried findings` when that return supplied a `findings` list. A
+stop abandons and interrupts every dispatched child, and a pause lets in-flight
+returns land without dispatching new work.
 
 The position a status or registry line prints is display-only: while the flat
 index lands on a pending `do` placeholder with a live iteration, it steps into the
