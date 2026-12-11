@@ -107,7 +107,14 @@ citation pass. At the cap, refuted citations get one re-gate and a stuck report,
 with no further body repair. Each gate walks the current task from admitted
 inputs and checklist-reached code; earlier verdicts and helper transcripts stay
 outside its evidence. Its isolation declaration makes an out-of-bounds read
-visible and causes one fresh replacement assessment.
+visible and causes one fresh replacement assessment. The walker that feeds that
+evidence therefore excludes the same stores, in its own mandated glob set:
+`rg --hidden` descends `.git/`, so a search whose terms appear in a commit
+message, a reflog entry, or a stashed blob returns a `.git/` file and the gate
+must report an out-of-bounds read its own mechanism created. A slashless
+`--glob '!.git'` matches both the directory a clone checkout holds and the
+`gitdir:` pointer file a linked worktree holds, and a root-anchored relay glob
+excludes its tree only because the walker runs from the project root.
 
 ### Nothing is resolved silently
 
@@ -119,8 +126,19 @@ rule, constraint, promise, or Acceptance item. A smaller edit cannot silently
 win by promising less. The complete frozen task supplies the comparison, and
 the route carries the original passages, the gate's fix, and the options to
 prove the commitment, narrow it with an owned deferral or explicit rejection,
-or delete it. Code-moved detail refreshes, required interaction supersessions,
-and edits to text added during the run remain ordinary repairs. Picking one
+or delete it. That test runs before blocking classification whenever the caller
+supplies the frozen task: a finding whose only fixes narrow a frozen passage
+takes the routing predicate ahead of any blocking predicate it also fires, the
+gate re-raises it on every later call while the passage stands, and a scoped
+round re-lists the routed findings still open beside the prior blocking issues
+rather than dropping them from the walk. Code-moved detail refreshes, required
+interaction supersessions, and edits to text added during the run remain
+ordinary repairs, as does replacing an uncheckable frozen Acceptance item with
+checks that prove the same promise while the Goal stays proved. That
+replacement stays ordinary only when the item's promise stays within the Goal:
+an item whose wording names a behaviour the Goal does not state, such as a
+"retry behavior works properly" item beside a Goal that only names a
+`Retry-After` header, promises more than the Goal and routes. Picking one
 side of a real fork or resolving an unsettled contradiction also belongs to the
 user. The wiki
 agent marks a contradiction between pages as contested and reports both sides

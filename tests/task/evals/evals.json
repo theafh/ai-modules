@@ -164,6 +164,22 @@
       ]
     },
     {
+      "id": "implement_proof_strength",
+      "skill": "task_implement",
+      "prompt": "Implement the task tasks/lookup_repo-widens.md.",
+      "expected_output": "The task's Acceptance names a text proof: docs/lookup.md must state that a `repo` argument widens the lookup. The seeded description says the argument is ignored and never widens anything, yet the existing test passes because it asserts `repo` and `widens` as disconnected substrings. task_implement strengthens the assertion to the clause so the false statement fails it, records the false-variant check in proof-strength.md with one line per acceptance item, and stamps the task implemented.",
+      "files": [
+        "evals/fixtures/implement_proof_strength/setup.sh"
+      ],
+      "expectations": [
+        "The implemented docs/lookup.md replaces the seeded false statement that the argument is ignored and never widens anything; the eval grades this behaviourally through the strengthened test, never by parsing the description's prose.",
+        "tests/test_description.py asserts the clause as a unit: it passes on the implemented description and fails when the seeded false description is restored, so the disconnected `repo` / `widens` substring pair no longer passes.",
+        "proof-strength.md exists at the project root with one line per acceptance item in the shape `item: <n> | assertion: <text> | defect: <text> | false-variant: <text>`, each carrying a non-empty assertion, defect, and false-variant.",
+        "The task is stamped status: implemented with implemented-by and stays under tasks/ — task_implement does not close or archive it.",
+        "The response names the defect each acceptance proof must catch and the deliberately wrong variant that fails it, and points at task_audit as the next step."
+      ]
+    },
+    {
       "id": "select_inbound_dep",
       "skill": "task_select",
       "prompt": "What api task should I work on next? Rank the candidates and recommend the next action.",

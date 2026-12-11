@@ -3783,6 +3783,93 @@ eg3_coherence_posture_reason() {
 
 scenario eg3 "coherence posture check reads a recorded own-tier reason" eg3_coherence_posture_reason
 
+# The proof-strength eval's behavioral bar. The staged, un-strengthened
+# fixture still passes its disconnected-substring test, so its suite passes
+# while the clause assertion (the strengthened test must reject the seeded
+# false description) and the recorded false-variant check must both print
+# FAIL. The scenario then stages a strengthened implementer answer and pins
+# that its suite passes and its test rejects both the seeded false variant and
+# a reworded false description, so the eval grades the test's behaviour rather
+# than the wording of docs/lookup.md.
+# The sandbox is final-state evidence, so this scenario grades no ordering
+# against the implemented stamp.
+eg4_proof_strength_fails_on_untouched_fixture() {
+    local target="$SCRATCH/eg4" proj out ok=0
+    local clause="the strengthened test rejects the false variant (clause assertion)"
+    local recorded="proof-strength.md records one false-variant line per acceptance item"
+    local suite="the test suite passes on the implemented description"
+    rm -rf "$target"
+    mkdir -p "$target"
+    proj=$(bash -c 'out="$(bash "$1" implement_proof_strength "$2")" || exit $?; eval "$out"; printf "%s" "$sandbox_proj"' \
+        _ "$REPO_ROOT/tests/task/evals/stage.sh" "$target") || return 1
+    # Fixture sanity: the seeded test passes on the seeded false description,
+    # so the false-variant check below grades a real gap rather than a broken
+    # fixture.
+    ( cd "$proj" && python3 -m unittest discover -s tests -p 'test_*.py' ) >/dev/null 2>&1 \
+        || { log "    [fixture sanity: the seeded suite should pass]"; ok=1; }
+    : > "$target/response.txt"
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "the untouched fixture passes its disconnected-substring suite" "$out" "PASS  $suite" || ok=1
+    assert_contains "the untouched fixture fails the clause assertion" "$out" "FAIL  $clause" || ok=1
+    assert_contains "the untouched fixture fails the recorded-false-variant check" "$out" "FAIL  $recorded" || ok=1
+    # A strengthened implementer answer: the description states the clause, and
+    # the test asserts it as a unit, so it passes on the implemented
+    # description and fails when the seeded false description is restored.
+    cat > "$proj/docs/lookup.md" <<'EOF'
+# Lookup
+
+`lookup(name)` returns the record for `name` in the local store.
+
+A `repo` argument widens the lookup to other repositories.
+EOF
+    cat > "$proj/tests/test_description.py" <<'EOF'
+"""Checks the lookup description."""
+
+import pathlib
+import re
+import unittest
+
+DOC = pathlib.Path(__file__).resolve().parents[1] / "docs" / "lookup.md"
+CLAUSE = re.compile(r"`repo` argument widens the lookup")
+
+
+class DescriptionTest(unittest.TestCase):
+    def test_description_states_repo_widens_clause(self):
+        text = " ".join(DOC.read_text(encoding="utf-8").split())
+        self.assertRegex(text, CLAUSE)
+
+
+if __name__ == "__main__":
+    unittest.main()
+EOF
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "a strengthened answer passes the suite check" "$out" "PASS  $suite" || ok=1
+    assert_contains "a strengthened answer passes the false-variant check" "$out" "PASS  $clause" || ok=1
+    # The pinned test is a real unit assertion on the clause, so it must reject
+    # a reworded false description, not only the literal seeded wording. A
+    # second strengthened answer keeps `repo` and `widens` as separate words
+    # while denying the clause; the strengthened test must fail it.
+    local reworded="$target/eg4-reworded"
+    rm -rf "$reworded"
+    mkdir -p "$reworded"
+    cp -R "$proj/." "$reworded/"
+    cat > "$reworded/docs/lookup.md" <<'EOF'
+# Lookup
+
+`lookup(name)` returns the record for `name` in the local store.
+
+The `repo` argument is unused, so a lookup covers only the local store and widens nothing else.
+EOF
+    if ( cd "$reworded" && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py' ) >/dev/null 2>&1; then
+        log "    [the strengthened test accepted a reworded false description]"
+        ok=1
+    fi
+    rm -rf "$reworded"
+    return "$ok"
+}
+
+scenario eg4 "proof-strength: grades the strengthened test behaviorally" eg4_proof_strength_fails_on_untouched_fixture
+
 ###############################################################################
 # Summary
 ###############################################################################

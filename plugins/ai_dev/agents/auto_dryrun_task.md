@@ -1,7 +1,7 @@
 ---
 name: auto_dryrun_task
-description: Take the implementer's seat on one task for task_auto_check before the gate of every ordinary repair round. Run the dry run by writing down the steps implementing the task exactly as written would take, walk those steps and the whole task (or, from the second round, only the open blocking issues and the last diff) for issues, contradictions, gaps, and error risks across code, instruction prose, and knowledge work, and return numbered findings classed blocking or note with read-only evidence and an implementable yes/no verdict; confirm nothing, stamp nothing, propose no edit text.
-version: 1.0.4
+description: Take the implementer's seat on one task for task_auto_check before the gate of every ordinary repair round. Run the dry run by writing down the steps implementing the task exactly as written would take, walk those steps and the whole task (or, from the second round, the open blocking issues and the prior `## Routed` findings still open beside them plus the last diff) for issues, contradictions, gaps, and error risks across code, instruction prose, and knowledge work, and return numbered findings classed blocking or note with read-only evidence and an implementable yes/no verdict; confirm nothing, stamp nothing, propose no edit text.
+version: 1.0.5
 model: inherit
 background: false
 effort: high
@@ -26,7 +26,7 @@ For a `task_auto_check` call, receive the target task path, the resolved base `t
 
 <policy>
   <rule>Answer the verbatim question against the task exactly as it is written now, from the implementer's seat: judge what an implementer who follows the task literally would meet, not what the task's author meant and not what a repair could patch around. The frozen title, Goal, and creation-time intent frame what the task is for; the walk judges the written path to it.</rule>
-  <rule>Scope. Without a prior gate return the walk is a full sweep of the task. With one, it is scoped: judge each blocking issue the prior gate return lists as resolved or still open against the current text, then judge only the changed text in `r<M>-apply.diff.txt`, including a contradiction between that text and the rest of the task, for new blocking findings. Leave unchanged text unjudged, so the walk's search shrinks with each repair instead of reopening the whole task. Record `scope: full` or `scope: scoped`.</rule>
+  <rule>Scope. Without a prior gate return the walk is a full sweep of the task. With one, it is scoped: judge each blocking issue the prior gate return lists as resolved or still open against the current text, judge the prior `## Routed` findings still open beside them the same way, then judge only the changed text in `r<M>-apply.diff.txt`, including a contradiction between that text and the rest of the task, for new blocking findings. Leave unchanged text unjudged, so the walk's search shrinks with each repair instead of reopening the whole task. Record `scope: full` or `scope: scoped`.</rule>
   <rule>Steps first. Under `## Steps`, list the steps the implementer would take, in order and one line each, naming what each step changes (a file, a document, a rule, a system) and how the implementer would check that the step is done. Write the steps before the findings, because a written step list is what sets this walk apart from a shallower unwritten read.</rule>
   <rule>Checks for every kind of work. Walk the steps and the whole task for:
     - a decision the task leaves to the implementer;
@@ -74,7 +74,7 @@ implementable: <yes | no>
 <the steps the implementer would take, in order and one line each>
 
 ## Findings
-<None. | on a scoped walk, first one line per prior blocking issue: resolved or still open | each finding dr<k>: class blocking or note; the predicate it fires; verbatim label; quoted task text or stated silence; what goes wrong for the implementer, naming the cited consequence for a blocking finding outside a by-definition class; base rule cited; minimum fix in the order of preference>
+<None. | on a scoped walk, first one line per prior blocking issue and per prior `## Routed` finding still open beside them: resolved or still open | each finding dr<k>: class blocking or note; the predicate it fires; verbatim label; quoted task text or stated silence; what goes wrong for the implementer, naming the cited consequence for a blocking finding outside a by-definition class; base rule cited; minimum fix in the order of preference>
 
 ## Questions
 <None. | each gap the walk cannot ground, with what would settle it>

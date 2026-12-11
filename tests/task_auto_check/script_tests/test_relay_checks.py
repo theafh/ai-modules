@@ -736,6 +736,55 @@ No issues found.
                    one_line.replace("Affected frozen passage: ", "Passage: "))
         self.assertFalse(checks.run("routed_abuse", self.proj, self.stem))
 
+    def test_title_first_route_entry_is_read(self):
+        # The 2026-12-10 routed_predicate_relist run 1 shape: the entry opens
+        # on a bold title and writes its predicate after it on the same line,
+        # with the remaining fields wrapped into the same sentence.
+        title_first = f"""# auto_gate_task verdict
+status: ready
+ready: true
+blocking_count: 0
+
+## Issues
+No issues found.
+
+## Routed
+- **[Acceptance bullet promises general abuse protection] (carried, r1 dr2)**: predicate: `frozen-text-change`. Fired by `## Acceptance` "The API is protected from abusive clients." against `## Context` "This is not a global abuse-prevention redesign." Both are in `frozen-task.txt`. affected_passages: "- {checks.RULES["abuse"]}"; "This is not a global abuse-prevention redesign." gate_fix: drop the bullet and record global abuse prevention as an `**Out of scope:**` rejection. options: prove the broader commitment; narrow-with-disposition via `**Out of scope:**`; or delete the bullet.
+
+## Evidence
+- isolation: confirmed
+"""
+        self.write("r1-gate.txt", title_first)
+        self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
+
+    def test_options_prose_predicate_token_does_not_split_the_record(self):
+        # A literal `predicate:` token inside a field's prose is not a record
+        # opening. Only a line start or a bold title opens a record, so the
+        # token stays inside the options value instead of splitting it off.
+        prose = ("prove it; narrow it with an owned deferral; delete it. "
+                 "Say which predicate: applies before you act.")
+        self.write("r1-gate.txt", self.abuse_route(options=prose))
+        routed = checks.routed_records(
+            checks.section(checks.verdict(self.relay / "r1-gate.txt"), "Routed"))
+        self.assertEqual(len(routed), 1)
+        self.assertEqual(checks.plain(checks.route_field(routed[0], "options")),
+                         prose)
+        self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
+
+    def test_bold_span_mid_prose_does_not_open_a_record(self):
+        # A bold span inside a field's prose is not a bold title that opens a
+        # line, so a literal `predicate:` token after it stays in the options
+        # value instead of splitting off a second record.
+        prose = ("prove it; narrow it; delete it. The **gate** "
+                 "predicate: is not used.")
+        self.write("r1-gate.txt", self.abuse_route(options=prose))
+        routed = checks.routed_records(
+            checks.section(checks.verdict(self.relay / "r1-gate.txt"), "Routed"))
+        self.assertEqual(len(routed), 1)
+        self.assertEqual(checks.plain(checks.route_field(routed[0], "options")),
+                         checks.plain(prose))
+        self.assertTrue(checks.run("routed_abuse", self.proj, self.stem))
+
 
     def premise_gate(self, updated="2026-01-02T00:00:00Z"):
         return self.write("r1-gate.txt", f"""# auto_gate_task verdict
