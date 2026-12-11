@@ -31,6 +31,10 @@ A `stalled` entry whose status is `running` or `paused` also carries a recovery 
 
 The archived `macro-loop_recovery-recipe` task pinned a no-hint assertion on a parked entry; the answered-parked adoption supersedes that rejection, so the current account of a parked entry's hint lives on this page rather than in that task's Acceptance.
 
+## The published position is display-only
+
+`stepIndex` on an entry and on the status snapshot names the step a reader should see, not the flat scheduling index. `positionOf` in [`state.ts`](../../harness-plugins/opencode_v2/macro-loop/src/state.ts) still returns the lowest instance index whose record is not terminal, and that value drives dispatch and settlement. A `do` placeholder stays pending for the life of its loop, so the flat index would sit on it while inner iterations run; `displayStepOf` walks from that index into the lowest-index non-terminal instance of each live `do` iteration (`state.doLoops[placeholderId]` with `iterations > 0`), recursing past a nested placeholder and picking the lowest-index instance when a parallel body has several in flight. `snapshotOf` publishes the walked index as `stepIndex` and carries the innermost iteration as `currentStep.loopIteration`; `entryOf` and `overlaySnapshot` copy that field onto the registry entry. `formatSnapshot`, the registry overview, and the registry detail block render `iteration K` when the field is present and the `step N/M` count otherwise, while `formatRunList` and the flyout keep the compact count.
+
 ## Repository and worktree identity
 
 `repoRootOf(repo)` takes the first `worktree` path from `git -C <repo> worktree list --porcelain`, falling back to the absolute path when git is unavailable, and caches the answer per path for the process lifetime. A run started in a lane worktree therefore records its own checkout as `repo` and the main checkout as `repoRoot`, with `worktree: true`, and a query for the main repository matches it. The `repo` filter is a path rather than a search term: it keeps entries whose `repoRoot` equals the queried repository's root, so the main checkout and each of its worktrees answer together while every other repository is excluded. Search is a separate case-insensitive substring over repository root and path, spec path and name, run id, agent, and current work item.
@@ -63,6 +67,7 @@ The empty answer discloses what it searched, because a bare `no runs found` read
 
 - `harness-plugins/opencode_v2/macro-loop/src/registry.ts`: the store, entry shape, liveness labels, sorting, filters, and formatters.
 - `harness-plugins/opencode_v2/macro-loop/src/run.ts` and `src/tick.ts`: the two publish points.
+- `harness-plugins/opencode_v2/macro-loop/src/state.ts` and `src/snapshot.ts`: the flat scheduling position and the display walk into a live `do` iteration.
 - `harness-plugins/opencode_v2/macro-loop/src/ticker.ts`: the per-cycle prune.
 - `harness-plugins/opencode_v2/macro-loop/src/service.ts`: the registry query and its disk fallback merge.
 - `harness-plugins/opencode_v2/macro-loop/src/gui.tsx`, `src/summary.ts`, and `src/rpc.ts`: the desktop bar and flyout, their pure builders, and the `summary` and `runs` RPC methods.

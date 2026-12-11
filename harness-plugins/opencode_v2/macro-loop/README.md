@@ -116,7 +116,7 @@ text.
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
-| `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`; `repo` widens the lookup to another checkout or worktree. |
+| `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration; `repo` widens the lookup to another checkout or worktree. |
 | `macro_registry` | `{ repo?, search?, status?, run? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
 | `macro_logs` | `{ run, tail?, repo? }` | Return a run's log tail; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
@@ -268,6 +268,11 @@ carries the prior round's deciding return under `Carried findings` when that
 return supplied a `findings` list. A stop abandons and interrupts
 every dispatched child, and a pause lets in-flight returns land without
 dispatching new work.
+
+The position a status or registry line prints is display-only: while the flat
+index lands on a pending `do` placeholder with a live iteration, it steps into the
+innermost executing instance and reads `iteration K` instead of `step N/M`, while
+`positionOf` keeps driving scheduling.
 
 ### Picked loops
 
@@ -508,7 +513,8 @@ never sees a torn entry; a corrupt, missing, or unknown-version file is skipped.
 With no filter, `macro_registry` prints the all-runs **overview**: one line per
 run across every repository and worktree, live runs first, each line labeled
 `live`, `stalled`, `unregistered`, or `terminal`, with its repository root, its
-worktree path when it differs, `step N/M`, the current verb, the step's elapsed
+worktree path when it differs, `step N/M` (or `iteration K` while the run
+executes a live `do` iteration), the current verb, the step's elapsed
 time against its bound, and the age of its heartbeat. `status: "active"` narrows
 to the non-terminal runs; `status: "all"` is the default.
 

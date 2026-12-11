@@ -72,3 +72,28 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
     }
   })
 })
+
+describe("the README states the display position", () => {
+  test("the macro_status row, the pool passage, and the registry overview name the do-iteration label", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).toContain("or `iteration K` while the run executes a live `do` iteration")
+    expect(readme).toContain("while `positionOf` keeps driving scheduling")
+    expect(readme).toContain("`step N/M` (or `iteration K` while the run executes a live `do` iteration)")
+  })
+})
+
+suite("the wiki records the display position", () => {
+  test("the registry page names the display walk and the surfaces that render the iteration", () => {
+    const text = page("macro-loop-run-registry.md")
+    expect(text).toContain("## The published position is display-only")
+    expect(text).toContain("`displayStepOf` walks from that index into the lowest-index non-terminal instance")
+    expect(text).toContain("`currentStep.loopIteration`")
+    expect(text).toContain("render `iteration K` when the field is present")
+  })
+
+  test("the log carries one entry naming the display-position page", () => {
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("A live do iteration is the published position")
+    expect(log).toContain("concepts/macro-loop-run-registry.md")
+  })
+})

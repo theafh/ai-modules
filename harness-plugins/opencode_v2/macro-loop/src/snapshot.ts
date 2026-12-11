@@ -5,7 +5,7 @@
 
 import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { boundElapsedMs, positionOf as derivedPosition, readState, runRootOf, type RunState } from "./state.js"
+import { boundElapsedMs, displayStepOf, readState, runRootOf, type RunState } from "./state.js"
 import { readQuestion } from "./inbox.js"
 import type { RegistryLiveness } from "./registry.js"
 
@@ -28,7 +28,11 @@ export interface RunSnapshot {
   readonly startedAt: string
   /** Milliseconds elapsed from `startedAt` to the snapshot's clock time. */
   readonly elapsedMs: number
-  /** Zero-based index into the expanded instance list. */
+  /**
+   * Zero-based index into the expanded instance list. It names the displayed
+   * step, which steps into a live `do` iteration rather than resting on its
+   * pending placeholder.
+   */
   readonly stepIndex: number
   readonly totalSteps: number
   readonly iterations: BudgetView
@@ -43,6 +47,11 @@ export interface RunSnapshot {
     elapsedMs: number
     /** The instance's hard bound in milliseconds, so remaining time is derivable. */
     boundMs: number
+    /**
+     * The live `do` iteration this step runs in, so a display can name it.
+     * Absent for a step outside a loop, keeping the `step N/M` count.
+     */
+    loopIteration?: number
   } | null
   readonly openQuestions: string[]
   /** The progress of every live `do` loop, so a growing total is not the only read. */
@@ -65,7 +74,8 @@ function elapsedFrom(startedAt: string, now: number): number {
 
 /** Build the snapshot for one loaded run state at the given clock time. */
 export function snapshotOf(state: RunState, runDir: string, now: number): RunSnapshot {
-  const stepIndex = derivedPosition(state)
+  const display = displayStepOf(state)
+  const stepIndex = display.index
   const instance = state.instances[stepIndex] ?? null
   const record = instance ? state.steps[instance.id] : undefined
   const openQuestions: string[] = []
@@ -103,6 +113,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
           // child-question time are excluded, and an undispatched step is zero.
           elapsedMs: boundElapsedMs(record, now),
           boundMs: instance.boundMs,
+          ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
         }
       : null,
     openQuestions,
@@ -187,6 +198,21 @@ export function positionOf(stepIndex: number, totalSteps: number): string {
 }
 
 /**
+ * The position token a status or registry line prints: `iteration K` for a step
+ * inside a live `do` iteration, else the `step N/M` count. The run list keeps
+ * the count alone through `positionOf`.
+ */
+export function positionLabel(
+  stepIndex: number,
+  totalSteps: number,
+  loopIteration?: number,
+): string {
+  return loopIteration !== undefined
+    ? `iteration ${loopIteration}`
+    : `step ${positionOf(stepIndex, totalSteps)}`
+}
+
+/**
  * One duration as `1m 30s`, `0s` under a minute, or `2h 5m` from an hour up, so
  * an operator reading `status` sees the elapsed time without converting.
  */
@@ -216,7 +242,7 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
     }${snapshot.liveness !== undefined ? ` ${snapshot.liveness}` : ""}${
       snapshot.recoveryHint !== undefined ? `; ${snapshot.recoveryHint}` : ""
     }`,
-    `step ${positionOf(snapshot.stepIndex, snapshot.totalSteps)} elapsed ${elapsedText(snapshot.elapsedMs)}`,
+    `${positionLabel(snapshot.stepIndex, snapshot.totalSteps, snapshot.currentStep?.loopIteration)} elapsed ${elapsedText(snapshot.elapsedMs)}`,
     `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
       "tokens",
       snapshot.tokens.used,
