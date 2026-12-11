@@ -1,7 +1,7 @@
 ---
 name: task_auto_check
 description: Autonomously drive one task from open or checked to ready through task_check, verifier-approved body repairs, and final mechanical task-lint cleanup. Use when a user asks to auto-fix readiness issues, make a task ready, refresh a stale task against the current codebase, or run an autonomous readiness loop without implementing the task. A task whose premise the code invalidates stops the loop and surfaces deferral as the user's option.
-version: 1.0.36
+version: 1.0.37
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -89,7 +89,7 @@ A saved return holds every section exactly as the helper returned it, with no su
 <convergence>
 Done means zero blocking issues under the base `<readiness_checklist>` **Blocking bar**, which the dry run and the gate both apply: the dry run answers `implementable: yes|no` from the implementer's seat, and the gate's `ready` stamp lands only when its verdict lists no blocking issue. Notes in either return are reported and never repaired, so a task that carries only notes is done.
 
-**Diff-scoped rounds.** Round 1 runs the full sweep. From round 2 on, the dry run and the gate check only whether the still-open prior blocking issues of the accepted gate verdict, and the prior `## Routed` findings still open beside them, are resolved (routed ones included beside the issues the last repairs answered), and whether the last applied diff introduced new blocking issues, through `task_check`'s scoped re-check and the inputs `<relay>` names. An isolation replacement and a refuted-citation re-gate keep the scope of the gate call they follow. Each round thereby searches only what the last repair touched, so the search shrinks instead of reopening a task that every repair made longer.
+**Diff-scoped rounds.** Round 1 runs the full sweep. From round 2 on, the dry run and the gate check only whether the still-open prior blocking issues of the accepted gate verdict are resolved, whether the prior `## Routed` findings are re-listed as still open beside the prior blocking issues, and whether the last applied diff introduced new blocking issues, through `task_check`'s scoped re-check and the inputs `<relay>` names. An isolation replacement and a refuted-citation re-gate keep the scope of the gate call they follow. Each round thereby searches only what the last repair touched, so the search shrinks instead of reopening a task that every repair made longer.
 
 **Stall stop.** Record each round's `blocking_count` from its last accepted gate verdict. When the count fails to fall for three rounds in a row, meaning three consecutive rounds each report at least as many blocking issues as the round before them, stop as `not converging` right after the third of those verdicts: plan no repair for that round, leave the task at the status that gate wrote, run `<finalize_mechanical_lint>`, and hand the remaining blocking issues and the per-round counts to the human operator through the human-routed stuck channel. The earliest stall stop follows round 4's gate.
 </convergence>
