@@ -451,6 +451,7 @@ describe("macro command registration", () => {
     const { ctx, state } = fakeContext(repo)
 
     const expectedTools = [
+      "macro_help",
       "macro_specs",
       "macro_show",
       "macro_create",
