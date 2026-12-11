@@ -21,6 +21,9 @@ const EXEMPT = new Set([
   // Pins the entry's pure `tickableRuns` helper for an adopted parked run, so it
   // reads the entry deliberately without constructing real wiring.
   "adoption.test.ts",
+  // Loads the real source through Vite's SSR module runner and drives real
+  // timers, so its polling cases read real time deliberately.
+  "panel.test.ts",
 ])
 
 /** The deterministic suites that must never construct real wiring or read real time. */
