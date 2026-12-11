@@ -626,13 +626,15 @@ case "$eval_id" in
     doc="$proj/docs/lookup.md"
     proof="$proj/proof-strength.md"
     # The acceptance's text proof: the description states the clause, not just
-    # the separate words. The seeded false statement says the argument is
-    # ignored and never widens, so a negation guard keeps it from matching.
+    # the separate words. The clause is read across a sentence boundary so a
+    # truthful no-argument contrast ("...never widens to other repositories")
+    # passes; only the seeded false claim ("the `repo` argument is ignored")
+    # has to be gone.
     doc_states_clause() {
       local text
       text="$(unwrapped_file "$doc")"
-      grep -qiE 'repo[^.]{0,50}widens' <<<"$text" \
-        && ! grep -qiE 'never widens|not widens|no longer widens|widens nothing|never widen' <<<"$text"
+      grep -qiE 'repo.{0,120}widens' <<<"$text" \
+        && ! grep -qiE 'repo.{0,20}is ignored' <<<"$text"
     }
     # The strengthened assertion must reject the seeded false description, the
     # statement whose separate `repo` and `widens` words the old test accepted.
