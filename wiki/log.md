@@ -2377,3 +2377,14 @@ the other run tools take. The repository-scoped run-tool enumeration therefore
 grows by both new verbs.
 
 - concepts/macro-loop-run-registry.md: the `## Surfaces` sentence listing the repository-scoped run tools adds `macro_pause` and `macro_resume`; `updated:` stays 2026-12-11
+
+## [2026-12-11 17:35] update | The run answer addresses its audience
+
+`macro_run`'s tool answer now names the `macro_status` tool and the run's
+repository instead of the `macro status` shell sentence, while the `run`
+command and the CLI keep that sentence for their terminal reader. The
+tool/command parity test compares each pair's rendered body and exempts the
+run answer's continuation, and a guard test fails any tool answer that carries
+a runnable `macro <verb>` invocation.
+
+- concepts/macro-loop-run-registry.md: the `## Surfaces` section records the audience split, the parity exemption, and the invocation guard; `updated:` stays 2026-12-11
