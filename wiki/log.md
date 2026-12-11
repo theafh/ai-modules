@@ -2300,3 +2300,18 @@ the takeover path instead.
 - concepts/macro-loop-run-ownership.md: the lede, `## The tickable set is process-local`, and `## Resume is the adoption verb` state setup adoption under the supervise-only guard, the per-run lease, the narrowed `run is running` refusal, and the resume-first recovery recipe; `## Why auto-adoption was removed` keeps its history and adds that supervised adoption returns under the guard; `## Consequences for the harness` names the re-adopted tick as the plugin's half of the collision; `updated:` becomes 2026-12-10
 - index.md: the ownership page's summary line names the supervise-only re-adoption and the recovery recipe
 - concepts/macro-loop-run-registry.md: `## Liveness is computed at read time` adds the stalled entry's recovery hint, its pid-keyed resume-first and adopt recipes, and the `macro status` parity; `updated:` stays 2026-12-10
+
+## [2026-12-11 02:12] create | git_auto_review run identity and resume
+
+A run's relay directory name is its identity, and a fixed stem let two runs
+collide on one directory while a stopped run could not continue because
+initialise cleared what an earlier run left. The new page records the design
+that replaced it: a per-run `-<8 hex>` stem with a harness-only `STEM` marker
+seam, a six-field `state.json` that `resume <stem>` reads, resumability decided
+by the round-1 artefacts rather than the completed-round count, a per-stem cap
+that spans a resume, and the two validation stops that write nothing into the
+named stem.
+
+- concepts/git-auto-review-run-identity-and-resume.md: new page covering the collision evidence, the derivation order, the record's field roles, the refusal and stop labels, and the `resume`/`continued-from` report fields
+- concepts/macro-loop-run-ownership.md: `## Related concepts` links the new page as the analogous resume question one layer down; `updated:` becomes 2026-12-11
+- index.md: the new concept's summary line under Concepts; the page count and last-updated date follow
