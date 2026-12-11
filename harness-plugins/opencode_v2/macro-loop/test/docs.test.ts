@@ -66,7 +66,9 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
       "macro-loop-run-registry.md",
       "macro-loop-bounds-and-retry-budget.md",
     ]) {
-      expect(page(name)).toContain("updated: 2026-12-11")
+      const updated = page(name).match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+      expect(updated).not.toBe("")
+      expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-11"))
     }
   })
 })

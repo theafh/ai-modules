@@ -2319,14 +2319,25 @@ run directory to the owned set, and ticks once, so the answered step re-dispatch
 with the answer in its brief instead of the answer sitting unread on a run whose
 owner died. Freshness is the `consumeAnswers` condition — the answer's `at` is not
 before the current question's `created` — not the record's `answered` flag, which
-a re-park resets. A stalled parked entry with a readable open question now prints
-the two-step recovery recipe: the `macro answer` command for its open question,
-then the `macro resume` command that adopts the run; when no open question is
-readable, the hint drops the `macro answer` clause and keeps the `macro resume`
-step alone. The README's resume account and help lines, the CLI usage
+a re-park resets. A stalled parked entry now prints the two-step recovery recipe:
+the `macro answer` command for its open question, then the `macro resume` command
+that adopts the run. The README's resume account and help lines, the CLI usage
 line, and the command `Runs:` line state the answered-parked adoption beside the
 paused-or-stopped and `running`-after-restart paths.
 
 - concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` adds the answered-parked path and its freshness rule, and the stalled parked entry's answer-then-resume recipe replaces the "prints its label with no recipe" sentence; `updated:` becomes 2026-12-11
 - concepts/macro-loop-run-registry.md: the liveness passage names the stalled `awaiting_operator` entry's answer-then-resume hint and records the archived recovery task's no-hint rejection as superseded; `updated:` becomes 2026-12-11
 - concepts/macro-loop-bounds-and-retry-budget.md: the `stop` paragraph states the answered-parked and `running`-after-restart resume paths beside the paused-or-stopped one; `updated:` becomes 2026-12-11
+
+## [2026-12-11 03:36] update | A parked hint with no readable open question keeps the resume step alone
+
+The stalled `awaiting_operator` hint is now qualified on a readable open question.
+With one, the hint keeps the two-step answer-then-resume recipe; without one, it
+drops the `macro answer` clause and names the `macro resume` step alone, because
+`openQuestions` is the only set of step ids the entry publishes that
+`macro answer` is guaranteed to accept (`answer` takes any parked record's id,
+while `currentStep` may name a sibling step still in flight). The README's
+resume account carries the same qualification.
+
+- concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` qualifies the parked two-step recipe on a readable open question and states the resume-only hint for a parked entry with none; `updated:` stays 2026-12-11
+- concepts/macro-loop-run-registry.md: the liveness passage carries the same qualification and names why `openQuestions` is the only published set of step ids `macro answer` is guaranteed to accept; `updated:` stays 2026-12-11
