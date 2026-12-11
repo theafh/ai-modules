@@ -1,0 +1,92 @@
+# Full-ship driver for the macro-loop package's task family.
+#
+# Walks every live task whose `scope` is the macro-loop package
+# (harness-plugins/opencode_v2/macro-loop) and drives each one, one fresh child
+# session per step, through the landing pipeline:
+#
+#   task_select -> task_auto_check (readiness loop) -> implement/commit/audit
+#   repeat until the audit stamps the task -> finish -> commit -> git_auto_review
+#   repeat (review/commit) until the review is clean -> final commit -> push.
+#
+# Every step runs in its own fresh child session, so task_select,
+# task_auto_check, task_implement, task_audit, task_finish, git_commit,
+# git_auto_review, and push are each a sub-agent run. This macro carries no
+# `parallel` clause, so the runtime runs one child at a time and the `do` loop
+# holds each iteration until the prior one is terminal.
+#
+# SELECTION. `tasks(scope=harness-plugins/opencode_v2/macro-loop)` hard-filters
+# the work set to the macro-loop package's live tasks by frontmatter scope, so
+# no task from another family can enter the loop. The `do` loop re-resolves the
+# selector each iteration, so a task `task_finish` archives leaves the work set
+# and the loop ends when no live macro-loop task remains.
+#
+# STATUS HANDLING. An open/checked task is driven to ready by task_auto_check,
+# then implemented. An implemented/audited task is past readiness, so the
+# readiness step confirms it without editing and the implement round re-reads
+# ## Acceptance, treating every unmet item as a named audit gap, so the
+# implement/audit repeat still converges. When a round's audit reports gaps, the
+# next round's brief carries them, so the fixer works the audit's own verdict
+# instead of re-deriving it.
+#
+# ERROR POSTURE. The run is unattended and skip-and-continue: every step is
+# `on_error skip` with `retry(2)` so a transient failure gets two more attempts
+# before the step is skipped, and every repeat is `on_unmet abandon`. A step
+# that fails after those retries abandons its `do` iteration, so the item's
+# later steps never run and the loop moves to the next live task. A step before
+# `finish` leaves the task file unarchived in `tasks/`; a failure in the review
+# repeat or the final commit/push leaves the item already archived as finished
+# with its remaining steps unrun. The two recoverable classes consume no retry
+# cap: a provider circuit or an exhausted concurrency queue re-dispatches on a
+# jittered backoff, and a context limit re-dispatches immediately with a fresh,
+# compacted brief; either class leaves the step pending so later steps wait.
+# Three consecutive returned recoverable failures pause the run at the
+# `consecutive_errors` gate. Resume a stopped/paused run with `macro resume`,
+# and answer a parked one with `macro answer`.
+#
+# HEADROOM. `bound=` is a wall-clock kill limit, not an estimate; the budget is
+# sized so the whole backlog can ship in one unattended run. The readiness,
+# implement, audit, and review steps get 6h each (measured task_implement p97 is
+# ~2h with a long tail, and task_auto_check plus git_auto_review are measured
+# under 2h); select, commit, finish, and push get 1h. `iterations` and
+# `wallclock` are deliberately large: 1000 steps and 60 days leave room for the
+# full pipeline of every macro-loop task plus retries and review rounds.
+macro macro-loop-full-ship
+budget iterations=1000 wallclock=60d consecutive_errors=3
+
+do tasks(scope=harness-plugins/opencode_v2/macro-loop) as task
+  # task_select gates the yielded item: accept any status and let it proceed
+  # whatever its frontmatter status, including implemented; fail with
+  # needs_operator_decision only when the item carries an unresolved decision.
+  step select "Accept this macro-loop task and let it proceed through the pipeline whatever its frontmatter status, including implemented. Fail with summary needs_operator_decision only when the task carries an unresolved operator decision." bound=1h on_error skip
+
+  # task_auto_check drives an open/checked task to ready. An implemented or
+  # audited task is past readiness, so it is confirmed and left unchanged.
+  step custom task_auto_check "Drive this task to ready. When its frontmatter status is already implemented or audited, do not run the readiness loop: make no edit and return status ok with summary already_past_readiness." bound=6h on_error retry(2) skip
+
+  # One round = implement, land it, then audit it. A round whose audit reports
+  # gaps repeats: the next implement works the carried findings the brief relays
+  # from that audit, and re-reads ## Acceptance only when none came. A repeat
+  # that never stamps the audit abandons the item at its cap.
+  repeat max_rounds=5 on_unmet abandon
+    step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+    step commit bound=1h on_error retry(2) skip
+    step audit bound=6h on_error retry(2) skip
+  until audit_stamped
+
+  # task_finish moves the task file into tasks/archive/.
+  step finish bound=1h on_error skip
+  # Land the implemented, audited, finished task before the review reads the tree.
+  step commit bound=1h on_error retry(2) skip
+
+  # git_auto_review fixes bugs and issues and git_commit lands each round.
+  # Task-file changes stay out of scope for the review. A review that never
+  # reports clean abandons the item at its cap.
+  repeat max_rounds=8 on_unmet abandon
+    step review "ignore changes to task files" bound=6h on_error retry(2) skip
+    step commit bound=1h on_error retry(2) skip
+  until review_clean
+
+  # Final commit for anything the last review round left, then push.
+  step commit bound=1h on_error retry(2) skip
+  step push bound=1h on_error retry(2) skip
+until no_work_left
