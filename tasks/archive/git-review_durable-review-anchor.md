@@ -2,7 +2,7 @@
 description: "Give git_review a durable on-disk review anchor and a decisions record, so a fresh session produces a delta instead of a first review and does not re-raise a settled decision."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-11T09:37:47Z
+updated: 2026-12-11T10:42:15Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Ledger Tests
@@ -37,7 +37,7 @@ Three `ready` sibling tasks claim the `evals.json` ids this task's harness work 
 
 - Changing the delta tag vocabulary or the report headings.
 - A cross-repository decisions store; the record lives in the reviewed repository.
-- Adding `.git_review/` to `git_auto_review`'s `<concurrent_modification_guard>` carve-out and its `files-changed` accounting is out of scope here; the follow-up task `tasks/git-auto-review_review-record-guard-exclusion.md`, filed by this task's implementer in the same change, owns that edit, and `plugins/ai_dev/skills/git_auto_review/SKILL.md` stays unedited here.
+- Adding `.git_review/` to `git_auto_review`'s `<concurrent_modification_guard>` carve-out and its `files-changed` accounting is out of scope here; the follow-up task `tasks/archive/git-auto-review_review-record-guard-exclusion.md`, filed by this task's implementer in the same change, owns that edit, and `plugins/ai_dev/skills/git_auto_review/SKILL.md` stays unedited here.
 
 ## Acceptance
 
