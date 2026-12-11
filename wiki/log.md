@@ -2348,3 +2348,15 @@ holds, and the relay directory's root-anchored glob excludes its tree only
 because the walker runs from the project root.
 
 - concepts/agent-delegated-automation.md: the readiness-gate evidence paragraph under `### The verifier refutes by default` adds the walker's mandated exclusions, the `.git/` reach of `--hidden`, the two VCS forms the slashless glob covers, and the root-anchoring the relay glob needs; `updated:` stays 2026-12-11
+
+## [2026-12-11 13:50] update | task_implement's cross-check applies the audit's falsifiability bar
+
+The implementer's own cross-check now requires every acceptance proof to be
+able to fail: name the defect it must catch and confirm a deliberately wrong
+variant fails it, asserting a claim as a unit. The rule was added after two
+rounds declared a description item met on separate `repo` and `widens` matches
+that a false statement satisfied. The canonical bar stays in `TESTING.md`'s
+**State the fail branch.** and the audit-side gap stays with `task_audit` step
+4's **Audit the tests as first-class.**
+
+- concepts/task-lifecycle-and-status-rules.md: adds `### The implementer's cross-check applies the audit's falsifiability bar` and names the `implement_proof_strength` eval; `updated:` becomes 2026-12-11

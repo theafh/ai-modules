@@ -3783,6 +3783,31 @@ eg3_coherence_posture_reason() {
 
 scenario eg3 "coherence posture check reads a recorded own-tier reason" eg3_coherence_posture_reason
 
+# The proof-strength eval's fail branch: the staged, un-strengthened fixture
+# still passes its disconnected-substring test, so the clause assertion and the
+# recorded false-variant check must both print FAIL. The sandbox is final-state
+# evidence, so this scenario grades no ordering against the implemented stamp.
+eg4_proof_strength_fails_on_untouched_fixture() {
+    local target="$SCRATCH/eg4" proj out ok=0
+    local clause="the strengthened test rejects the false variant (clause assertion)"
+    local recorded="proof-strength.md records one false-variant line per acceptance item"
+    rm -rf "$target"
+    mkdir -p "$target"
+    proj=$(bash -c 'out="$(bash "$1" implement_proof_strength "$2")" || exit $?; eval "$out"; printf "%s" "$sandbox_proj"' \
+        _ "$REPO_ROOT/tests/task/evals/stage.sh" "$target") || return 1
+    # Fixture sanity: the seeded test passes on the seeded false description,
+    # so a PASS here would be the disconnected-substring defect the eval closes.
+    ( cd "$proj" && python3 -m unittest discover -s tests -p 'test_*.py' ) >/dev/null 2>&1 \
+        || { log "    [fixture sanity: the seeded suite should pass]"; ok=1; }
+    : > "$target/response.txt"
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "the untouched fixture fails the clause assertion" "$out" "FAIL  $clause" || ok=1
+    assert_contains "the untouched fixture fails the recorded-false-variant check" "$out" "FAIL  $recorded" || ok=1
+    return "$ok"
+}
+
+scenario eg4 "proof-strength: untouched fixture fails the clause and record checks" eg4_proof_strength_fails_on_untouched_fixture
+
 ###############################################################################
 # Summary
 ###############################################################################
