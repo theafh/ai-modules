@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-11 | Total pages: 49
+> Last updated: 2026-12-11 | Total pages: 50
 
 ## Entities
 
@@ -26,6 +26,7 @@
 - [Claude output styles](concepts/claude-output-styles.md): the two-layer system prompt and the append flag beside it, the two delivery modes, file locations, plugin bundling, and the four-key frontmatter the loader checks without enforcing.
 - [Foreign directory adoption](concepts/foreign-directory-adoption.md): which harnesses read another's config tree, why that is contamination rather than delivery, and the isolation switches.
 - [git_auto_review run identity and resume](concepts/git-auto-review-run-identity-and-resume.md): why a fixed relay stem collided and lost a stopped run's position, the `-<8 hex>` derivation with its harness-only `STEM` marker seam, the six-field `state.json`, the artefact-based resumability test, the per-stem cap, and the `resume-state-unreadable` / `resume-stem-running` refusals.
+- [git_review report materiality and the exotic list](concepts/git-review-report-materiality.md): the bar that decides where a should-fix finding sits rather than whether it is reported, the documented-entry-point test that ranks an exotic defect below the bar, the labelled exotic-but-reproduced list closing the should-fix section, and why the removed severity floor keeps eligibility untouched.
 - [Guardrail documents as normative rules](concepts/guardrail-documents-as-rules.md): presence-gated lookup, optional adoption, the description misreading, the three paths to true, and the guarding, describing, and directing registers.
 - [Harness presets and model agency](concepts/harness-presets-and-model-agency.md): the strategy/execution/memory decisions a harness fixes before the task, the crutch-to-cage reversal on frontier models, the shell/memory/meter design, and the boundary-versus-lever rule for add-ons.
 - [Hook delivery design](concepts/hook-delivery-design.md): the shared-script layout, the uneven per-target deploy routing with its entry-grain hook merge, the foreign hook files Copilot parses, and the decision to deliver Copilot natively.
