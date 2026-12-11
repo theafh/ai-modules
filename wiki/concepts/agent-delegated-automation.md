@@ -1,7 +1,7 @@
 ---
 title: Agent-delegated automation
 created: 2026-08-29
-updated: 2026-12-05
+updated: 2026-12-11
 type: concept
 tags: [skill, agent, authoring, repo-structure]
 sources: [raw/notes/agent-spinner-run-evidence-2026-09.md]
@@ -225,6 +225,9 @@ gates keep a fresh readiness assessment from inheriting an earlier conclusion.
   these families sit among the shipped components.
 - [Orchestration failure families](orchestration-failure-families.md), for the
   run evidence behind the recipes proposed for `agent_spinner`.
+- [git_review report materiality and the exotic list](git-review-report-materiality.md),
+  for the report shape the `auto_gate_git` gate reproduces verbatim, and for why
+  that shape's closing order lives in one block.
 
 ## Derived from
 

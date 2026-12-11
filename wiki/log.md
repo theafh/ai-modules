@@ -2315,3 +2315,17 @@ named stem.
 - concepts/git-auto-review-run-identity-and-resume.md: new page covering the collision evidence, the derivation order, the record's field roles, the refusal and stop labels, and the `resume`/`continued-from` report fields
 - concepts/macro-loop-run-ownership.md: `## Related concepts` links the new page as the analogous resume question one layer down; `updated:` becomes 2026-12-11
 - index.md: the new concept's summary line under Concepts; the page count and last-updated date follow
+
+## [2026-12-11 14:05] create | git_review report materiality and the exotic list
+
+`git_review` gained a materiality bar that decides where a finding sits rather
+than whether it is reported, plus a labelled list for reproduced-but-exotic
+cases. The new page records the bar's two tests, the documented-entry-point
+criterion that puts an exotic defect below the bar, the placement-only boundary
+that leaves the removed severity floor in force, the should-fix closing order
+owned by `<finding_shape>` for the `auto_gate_git` consumer, and the gate-return
+distribution that motivated the rank.
+
+- concepts/git-review-report-materiality.md: new page covering the bar, the exotic-but-reproduced list, the placement-only decision, the single home for the closing order, and the measured report distribution
+- concepts/agent-delegated-automation.md: `## Related concepts` links the new page for the report shape `auto_gate_git` reproduces verbatim; `updated:` becomes 2026-12-11
+- index.md: the new concept's summary line under Concepts; the page count follows
