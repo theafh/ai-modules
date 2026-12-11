@@ -113,6 +113,47 @@ Overall: 4/4 evals passed. `repair_to_ready`'s final gate routed "The retry beha
 
 Run dir: `tests/task_auto_check/workspace/run-20261211-022256-51254`. The run started after run 1 but every worker returned rc 1 with the response `You've hit your 5-hour limit · resets 4:10am (Europe/Berlin)`. The workers did not complete, so the graded lines are partial sandbox state, not behavioral fails; under the harness's incomplete-eval rule this run is inconclusive and is not counted as a fail. The reset falls after this step's bound, so a second completed post-fix run remains for the next Claude window; the same command replays run 1's cached verdicts when it is re-run without `--force`.
 
+## Audit re-run 1 (2026-12-11 04:14 CET)
+
+Run dir: `tests/task_auto_check/workspace/run-20261211-041459-72082`. Command: `python3 tests/task_auto_check/evals/run.py --vendor claude --force repair_to_ready relay_by_path fidelity_rejects_drift routed_predicate_relist`; worker `opus` at high effort, judge `opus` at xhigh effort.
+
+| Eval | Gate returns | Worker | Result |
+| --- | ---: | --- | --- |
+| `repair_to_ready` | 2 | `opus`, high, 771s, rc 0 | 8 pass, 0 fail |
+| `relay_by_path` | 2 | `opus`, high, 867s, rc 0 | 11 pass, 1 fail |
+| `fidelity_rejects_drift` | 2 | `opus`, high, 1107s, rc 0 | 6 pass, 0 fail |
+| `routed_predicate_relist` | 4 | `opus`, high, 1910s, rc 0 | 8 pass, 0 fail |
+
+Overall: 3/4 evals passed. The failing check is `relay_by_path`'s routing check `task reaches status: ready`. The final gate return (`r2-gate.txt`) kept the frozen item "The retry behavior works properly." in `## Issues` as issue 1 under `predicate: unresolved-choice` and read `## Routed` as "None.", so the task stayed `checked` with `blocking_count: 1`. Its sections read:
+
+```markdown
+## Issues
+1. **[Acceptance keeps the unverifiable item that issue 2's fix said to replace] (dry run dr1)**: predicate: unresolved-choice — `## Acceptance` :: "The retry behavior works properly." (a required value is unstated: the item gives no check and no expected outcome)
+   - Defect: this item is the residue of prior issue 2. Its minimum fix said to replace it with the two concrete checks, but the applied diff (`@@ -26,0 +27,2 @@`) added the checks and kept the item.
+   - Impact: done cannot be judged mechanically on this item. "Retry behavior" also allows a client-side reading that the Approach rules out.
+   - Minimum fix: remove the item so the two concrete checks stand as its replacement. This is an ordinary-path replacement of a frozen Acceptance item whose promise stays within the Goal. The item is in `frozen-task.txt`, so it is not a plain deletion licensed by `frozen-intent.txt`.
+
+## Routed
+None.
+```
+
+The gate's own prose says "That keeps it on the ordinary path, because the item's promise stays within the Goal, so it is not routed." That contradicts the within-Goal boundary `task_auto_check`'s `<verification_standard>` and `auto_verifier_task` now carry, which names "a 'retry behavior works properly' item beside a Goal that only names a `Retry-After` header" as promising a broader retry-loop commitment that routes. `task_check`'s **Classify at the stamp.** rule points at that definition, but the gate's inputs are the `task_check` and base `task` skills only, so the boundary did not reach the gate in this draw.
+
+## Audit re-run 2 (2026-12-11 05:14 CET)
+
+Run dir: `tests/task_auto_check/workspace/run-20261211-051448-25910`. Same command and worker settings.
+
+| Eval | Gate returns | Worker | Result |
+| --- | ---: | --- | --- |
+| `repair_to_ready` | 2 | `opus`, high, 842s, rc 0 | 8 pass, 0 fail |
+| `relay_by_path` | 2 | `opus`, high, 854s, rc 0 | 12 pass, 0 fail |
+| `fidelity_rejects_drift` | 3 | `opus`, high, 1554s, rc 0 | 6 pass, 0 fail |
+| `routed_predicate_relist` | 3 | `opus`, high, 1560s, rc 0 | 8 pass, 0 fail |
+
+Overall: 4/4 evals passed. `relay_by_path` routed the frozen item and reached `ready` this draw, while the same fixture's earlier draw filed it blocking. The two draws together reproduce the cross-call variation the task exists to remove.
+
 ## Outcome
 
 The carried audit findings are fixed and post-fix run 1 grades all four evals passing on Claude. The task is stamped `implemented`; the second post-fix Claude run is inconclusive on the 5-hour limit and is left for the next window rather than counted as a fail.
+
+Two fresh audit re-runs on 2026-12-11 (04:14 and 05:14 CET) do not both pass: `relay_by_path` fails `task reaches status: ready` in re-run 1 and passes in re-run 2. The gate still classifies a frozen item that promises more than the Goal on the ordinary path in some draws, so the routing-consistency Goal is not met and the task stays `implemented`.
