@@ -2,8 +2,8 @@
 description: "Make git_review name the class and the sweep when a finding is one instance of a pattern, so a review does not surface the same defect one variant per round."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-11T02:25:03Z
-status: implemented
+updated: 2026-12-11T02:49:09Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: "Ledger Tests"
 design-extended: false
