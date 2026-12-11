@@ -626,15 +626,38 @@ case "$eval_id" in
     doc="$proj/docs/lookup.md"
     proof="$proj/proof-strength.md"
     # The acceptance's text proof: the description states the clause, not just
-    # the separate words. The clause is read across a sentence boundary so a
-    # truthful no-argument contrast ("...never widens to other repositories")
-    # passes; only the seeded false claim ("the `repo` argument is ignored")
-    # has to be gone.
+    # the separate words. Test the clause as a unit: read each sentence that
+    # names the `repo` argument and require one to state widening — in either
+    # word order — while allowing a benign contrast ("not just the local
+    # store", "not only ...", "rather than ..."). Reject a sentence whose
+    # widening is negated ("never widens", "does not widen", "no longer
+    # widens", "widens nothing", "has no effect", "is ignored") or narrowed to
+    # the local store ("widens only locally", "widens only within the local
+    # store", "stays local"). The benign contrast is stripped before the
+    # negation and narrowing tests, so "not just the local store" is not read
+    # as a negation.
     doc_states_clause() {
-      local text
+      local text flat sentence positive=1
       text="$(unwrapped_file "$doc")"
-      grep -qiE 'repo.{0,120}widens' <<<"$text" \
-        && ! grep -qiE 'repo.{0,20}is ignored' <<<"$text"
+      # Flatten to one lowercase line, dropping the code spans around `repo` so
+      # the clause reads as prose.
+      flat="$(tr '\n' ' ' <<<"$text" | tr -d '`' | tr -s '[:space:]' ' ' \
+        | tr '[:upper:]' '[:lower:]')"
+      local repo='(^|[^a-z])repo([^a-z]|$)'
+      local neg='(^|[^a-z])(never|not|nothing|ignored|no effect|no longer|nowhere)([^a-z]|$)'
+      local benign='(not just|not only|rather than)'
+      local narrow='(only locally|only within the local store|only the local store|only local|stays local)'
+      while IFS= read -r sentence; do
+        grep -qE "$repo" <<<"$sentence" || continue
+        grep -qiE 'widen' <<<"$sentence" || continue
+        local stripped
+        stripped="$(sed -E "s/$benign//g" <<<"$sentence")"
+        grep -qiE "$neg" <<<"$stripped" && continue
+        grep -qiE "$narrow" <<<"$stripped" && continue
+        positive=0
+        break
+      done < <(tr '.' '\n' <<<"$flat")
+      return "$positive"
     }
     # The strengthened assertion must reject the seeded false description, the
     # statement whose separate `repo` and `widens` words the old test accepted.

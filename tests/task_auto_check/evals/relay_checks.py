@@ -537,7 +537,21 @@ ROUTE_LABELS = (
 )
 # A helper may wrap a field label in a code span or emphasis ("`predicate:`").
 ROUTE_WRAP = r"[`*_\"']*"
-ROUTE_LABEL = "|".join(re.escape(label) for label in ROUTE_LABELS)
+# The predicate label opens a record, so it is not a mid-value field boundary.
+# A record opens at a line start (optionally behind list markers), either on the
+# predicate label itself or on a bold title that opens the same line and is
+# followed by the predicate. A bold span mid-prose therefore cannot open a
+# record; the same anchor guards both the record split and the field terminator,
+# so a mid-prose `predicate:` token stays inside its field's prose.
+ROUTE_RECORD_OPEN = (
+    r"(?:"
+    r"^[ \t]*(?:(?:[-*]|\d+[.)])[ \t]+)*"   # line start, optional list markers
+    r"(?:\*\*[^\n*]+\*\*[:.\-–—]?[ \t]*)?"  # optional bold title on that line
+    r")"
+)
+ROUTE_TERMINATOR_LABELS = "|".join(
+    re.escape(label) for label in ROUTE_LABELS if label != "predicate"
+)
 
 
 def label_alternation(name: str) -> str:
@@ -549,10 +563,13 @@ def routed_records(text: str) -> list[str]:
     # A gate verdict's ## Routed entry opens on its predicate field, which a
     # helper may wrap in a code span ("1. `predicate: frozen-text-change`") or
     # lead with a bold title on the same line ("- **[title]**: predicate: ...").
-    # Split at the predicate label itself, wherever it opens a field, so both
-    # shapes yield the same record; the lookahead keeps the label in the record.
+    # Anchor the split to a record-opening position — a line start with an
+    # optional list marker, optionally on a bold title that opens that line —
+    # so a mid-prose `predicate:` token inside a field value cannot split a
+    # record.
+    # The lookahead keeps the label in the record.
     return re.split(
-        rf"(?i)(?=(?:(?<=\s)|^){ROUTE_WRAP}predicate{ROUTE_WRAP}:)", text
+        rf"(?im)(?={ROUTE_RECORD_OPEN}{ROUTE_WRAP}predicate{ROUTE_WRAP}:)", text
     )[1:]
 
 
@@ -560,12 +577,18 @@ def route_field(record: str, name: str) -> str:
     # A helper writes a route's fields either one per line or wrapped inside
     # one sentence ("predicate: ... — Affected frozen passage: ... Gate fix:
     # ..."), so a field label may open a line or follow sentence punctuation.
+    # A repeat of the predicate label is prose, not a field boundary, unless it
+    # opens a new record; the terminator shares the record-opening anchor.
     boundary = r"(?:^|[\s—–;|])"
     lead = r"(?:(?:[-*]|\d+[.)])\s+)?"
+    terminator = (
+        rf"(?:{boundary}{lead}{ROUTE_WRAP}(?:{ROUTE_TERMINATOR_LABELS}){ROUTE_WRAP}:"
+        rf"|{ROUTE_RECORD_OPEN}{ROUTE_WRAP}predicate{ROUTE_WRAP}:|\Z)"
+    )
     match = re.search(
         rf"(?ms){boundary}{lead}{ROUTE_WRAP}(?:{label_alternation(name)})"
         rf"{ROUTE_WRAP}:[ \t]*(.*?)"
-        rf"(?={boundary}{lead}{ROUTE_WRAP}(?:{ROUTE_LABEL}){ROUTE_WRAP}:|\Z)",
+        rf"(?={terminator})",
         record, re.I,
     )
     return match.group(1) if match else ""
