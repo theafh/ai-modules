@@ -2,8 +2,8 @@
 description: "Make the task_auto_check gate route every frozen-text-change finding the same way on each call, so a frozen-only fix never blocks the stamp or goes unflagged, and prove it on Claude."
 scope: plugins/ai_dev
 created: 2026-12-05T07:15:34Z
-updated: 2026-12-11T10:16:20Z
-status: audited
+updated: 2026-12-11T10:18:38Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -17,7 +17,7 @@ Inside `task_auto_check`, the gate classifies a finding whose only fixes delete 
 
 ## Context
 
-- **The rule.** The base `task` skill's `<readiness_checklist>` **Blocking bar** defines `frozen-text-change` as the routing predicate that "takes the routed path ahead of any other blocking predicate it also fires". `plugins/ai_dev/skills/task_check/SKILL.md` describes the `## Routed` section that carries it, and `plugins/ai_dev/agents/auto_gate_task.md` emits it, with `frozen-task.txt` supplied by `task_auto_check`'s relay. [The predicates task](archive/task-family_readiness-classification-predicates.md) shipped this on 2026-12-01.
+- **The rule.** The base `task` skill's `<readiness_checklist>` **Blocking bar** defines `frozen-text-change` as the routing predicate that "takes the routed path ahead of any other blocking predicate it also fires". `plugins/ai_dev/skills/task_check/SKILL.md` describes the `## Routed` section that carries it, and `plugins/ai_dev/agents/auto_gate_task.md` emits it, with `frozen-task.txt` supplied by `task_auto_check`'s relay. [The predicates task](task-family_readiness-classification-predicates.md) shipped this on 2026-12-01.
 - **Measured state.** The Claude runs of `tests/task_auto_check` on 2026-12-05 (worker `opus` at high effort) handled the same kind of finding three ways:
   - `repair_to_ready`: the gate routed the frozen line "The retry behavior works properly." and stamped `ready`, as the rule asks;
   - `relay_by_path`: the same frozen line on the same fixture shape stayed in `## Issues` as one blocking issue, so the task ended `checked`;
