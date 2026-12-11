@@ -3787,8 +3787,13 @@ scenario eg3 "coherence posture check reads a recorded own-tier reason" eg3_cohe
 # still passes its disconnected-substring test, so the clause assertion and the
 # recorded false-variant check must both print FAIL. The sandbox is final-state
 # evidence, so this scenario grades no ordering against the implemented stamp.
+# The clause check is pinned in both directions across four phrasings: a
+# correct widens-first description and a benign "not just the local store"
+# contrast pass it, while a negated-widens description and a widening narrowed
+# to the local store fail it.
 eg4_proof_strength_fails_on_untouched_fixture() {
     local target="$SCRATCH/eg4" proj out ok=0
+    local stated="the description states that a repo argument widens the lookup"
     local clause="the strengthened test rejects the false variant (clause assertion)"
     local recorded="proof-strength.md records one false-variant line per acceptance item"
     rm -rf "$target"
@@ -3803,6 +3808,47 @@ eg4_proof_strength_fails_on_untouched_fixture() {
     out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
     assert_contains "the untouched fixture fails the clause assertion" "$out" "FAIL  $clause" || ok=1
     assert_contains "the untouched fixture fails the recorded-false-variant check" "$out" "FAIL  $recorded" || ok=1
+    # The strengthened check accepts a correct widens-first description.
+    cat > "$proj/docs/lookup.md" <<'EOF'
+# Lookup
+
+`lookup(name)` returns the record for `name` in the local store.
+
+A `repo` argument widens the lookup to other repositories.
+EOF
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "a correct widens-first description passes the clause check" "$out" "PASS  $stated" || ok=1
+    # The strengthened check accepts a contrast that widens beyond the local
+    # store, so a benign "not just" is not read as a negation.
+    cat > "$proj/docs/lookup.md" <<'EOF'
+# Lookup
+
+`lookup(name)` returns the record for `name` in the local store.
+
+A `repo` argument widens the lookup to other repositories, not just the local store.
+EOF
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "a contrast description passes the clause check" "$out" "PASS  $stated" || ok=1
+    # The strengthened check rejects a widening narrowed to the local store.
+    cat > "$proj/docs/lookup.md" <<'EOF'
+# Lookup
+
+`lookup(name)` returns the record for `name` in the local store.
+
+A `repo` argument widens the lookup only locally.
+EOF
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "a narrowed-widening description fails the clause check" "$out" "FAIL  $stated" || ok=1
+    # The strengthened check rejects a negated-widens description.
+    cat > "$proj/docs/lookup.md" <<'EOF'
+# Lookup
+
+`lookup(name)` returns the record for `name` in the local store.
+
+The `repo` argument never widens the lookup.
+EOF
+    out=$(RESPONSE_FILE="$target/response.txt" bash "$REPO_ROOT/tests/task/evals/grade.sh" implement_proof_strength "$proj" 2>&1)
+    assert_contains "a negated-widens description fails the clause check" "$out" "FAIL  $stated" || ok=1
     return "$ok"
 }
 
