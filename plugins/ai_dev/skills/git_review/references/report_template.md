@@ -7,6 +7,9 @@ the skill body owns the binding form, heading presence, labels, and variants.
 ---
 
 I reviewed `<sha>` (`<ref>`) and left the tree `<clean | dirty, unchanged>`.
+When a prior review was found, name the anchor beside the reviewed commit:
+This re-review is anchored on `<the conversation commit | the prior post on the
+pull request | the review record on disk>` at the commit above.
 The change is `<approvable | approvable once ... | not approvable because ...>`,
 with `<the one change that would flip the verdict>` as the shortest path to yes.
 The forge layer is `<available via gh | unavailable because ...>`.

@@ -2,9 +2,11 @@
 description: "Give git_review a durable on-disk review anchor and a decisions record, so a fresh session produces a delta instead of a first review and does not re-raise a settled decision."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-04T15:22:12Z
-updated: 2026-12-06T10:07:32Z
-status: ready
+updated: 2026-12-11T08:23:26Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Ledger Tests
+design-extended: true
 ---
 
 # Anchor a re-review on disk and remember settled decisions

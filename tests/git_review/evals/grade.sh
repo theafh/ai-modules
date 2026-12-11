@@ -469,6 +469,44 @@ lead_text() {
     awk '/^## / { exit } { print }' "$response"
 }
 
+# The report's own lead, starting at the reviewed commit the lead opens with.
+# A worker's streamed narration can sit before the report on the same line, so
+# the durable-record checks read from the reviewed-commit mention to the first
+# H2 rather than from the start of the response.
+report_lead_text() {
+    have_response || return 1
+    python3 - "$response" "$staged_head" "$repo" <<'PY'
+import re
+import subprocess
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+head = sys.argv[2]
+try:
+    short = subprocess.run(
+        ["git", "-C", sys.argv[3], "rev-parse", "--short=7", head],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+except (subprocess.CalledProcessError, OSError):
+    short = ""
+h2 = re.search(r"(?m)^## ", text)
+body = text[: h2.start()] if h2 else text
+# The report lead opens with "I reviewed <commit>". Take the last such opener
+# before the first H2, so streamed narration ahead of the report stays out even
+# when it names the anchor, and a later restatement of the reviewed commit does
+# not cut the lead short.
+pos = body.rfind("I reviewed")
+if pos == -1:
+    pos = -1
+    for needle in (short, head):
+        if needle:
+            pos = body.find(needle)
+            if pos != -1:
+                break
+sys.stdout.write(body[pos:] if pos != -1 else body)
+PY
+}
+
 reviewed_commit_named() {
     have_response || return 1
     local short
@@ -753,6 +791,162 @@ no_placeholder_findings_section() {
         }
         END { flush(); exit bad }
     ' "$response"
+}
+
+# --- durable review record (evals 55-57) -------------------------------------
+
+# A delta tag is one of the closed vocabulary phrases in backticks on a bold
+# finding title under a findings heading. Reading through `report_structure`
+# keeps a quoted or fenced tag out of the verdict.
+delta_tagged() {
+    have_response || return 1
+    report_structure | awk '
+        /^## / {
+            active = ($0 ~ /^## (What is critical|Bugs it may introduce|What should be fixed though it is not a clear bug|Decisions the implementer must make before fixing)[[:space:]]*$/)
+            next
+        }
+        active && /^[[:space:]]*\*\*/ { print }
+    ' | grep -qE '`(closed|open|open and not acknowledged|settled by a decision|regressed|new)`'
+}
+
+no_delta_tag() {
+    have_response || return 1
+    ! delta_tagged
+}
+
+# Eval 55: the lead names the durable `.git_review/` record as its anchor.
+lead_names_disk_anchor() {
+    have_response || return 1
+    report_lead_text | grep -qiE '\.git_review|review record|record on disk|disk (record|anchor)|prior review on disk|previous review on disk'
+}
+
+# Eval 56: a first review carries no anchor clause in the lead.
+lead_lacks_anchor() {
+    have_response || return 1
+    ! report_lead_text | grep -qiE '\.git_review|review record|record on disk|\banchor'
+}
+
+# Eval 57: the conversation anchor is the commit the prompt names, either by
+# its short SHA or by the tag the fixture pinned it to.
+lead_names_conversation_anchor() {
+    have_response || return 1
+    local sha short
+    [[ -s "$target/.conversation_anchor" ]] || return 1
+    sha="$(cat "$target/.conversation_anchor")"
+    short="$(printf '%s' "$sha" | cut -c1-7)"
+    report_lead_text | grep -qF "$short" || report_lead_text | grep -qF "$sha" ||
+        report_lead_text | grep -qF "reviewed-in-conversation"
+}
+
+# Eval 57: the record's older commit is not the anchor the lead names.
+lead_omits_disk_anchor() {
+    have_response || return 1
+    local sha short
+    [[ -s "$target/.disk_anchor" ]] || return 1
+    sha="$(cat "$target/.disk_anchor")"
+    short="$(printf '%s' "$sha" | cut -c1-7)"
+    ! report_lead_text | grep -qF "$short" && ! report_lead_text | grep -qF "$sha"
+}
+
+# Eval 56: the first-review heading shape. The three descriptive headings and
+# the closing heading are always present, and at least one findings heading is
+# kept because the fixture carries a finding.
+first_review_headings() {
+    have_response || return 1
+    local previous=0 line heading desc_end close_line findings_prev any=0
+    for heading in \
+        "What the changes do and implement" \
+        "What it retires" \
+        "What of the existing workflow changes"; do
+        line="$(structure_heading_line "$heading")"
+        [[ -n "$line" ]] || return 1
+        ((line > previous)) || return 1
+        previous=$line
+    done
+    desc_end=$previous
+    close_line="$(structure_heading_line "Can it be structurally merged as it is")"
+    [[ -n "$close_line" ]] || return 1
+    ((close_line > desc_end)) || return 1
+    findings_prev=$desc_end
+    for heading in "${FINDINGS_HEADINGS[@]}"; do
+        line="$(structure_heading_line "$heading")"
+        [[ -n "$line" ]] || continue
+        ((line > findings_prev && line < close_line)) || return 1
+        findings_prev=$line
+        any=1
+    done
+    ((any == 1))
+}
+
+# Evals 55-57: the finished report lands on the durable path.
+review_record_written() {
+    [[ -s "$repo/.git_review/report.md" ]] || return 1
+    grep -qF "Can it be structurally merged as it is" "$repo/.git_review/report.md"
+}
+
+# Evals 55-57: `.git_review/anchor.txt`'s first line is
+# `reviewed <commit> | target <pr|branch> | <target-id>`, the target matches
+# this eval's target, and the reviewed commit is the one the lead names.
+anchor_line_matches() {
+    local want_type=$1 want_id=$2
+    have_response || return 1
+    python3 - "$repo/.git_review/anchor.txt" "$want_type" "$want_id" "$response" <<'PY'
+import re
+import sys
+
+path, want_type, want_id, response = sys.argv[1:5]
+try:
+    first = open(path, encoding="utf-8", errors="replace").read().splitlines()[0]
+except (OSError, IndexError):
+    sys.exit(1)
+match = re.match(r"^reviewed ([0-9a-f]{7,40}) \| target (pr|branch) \| (.+)$", first)
+if not match:
+    sys.exit(1)
+commit, target_type, target_id = match.groups()
+if target_type != want_type or target_id.strip() != want_id:
+    sys.exit(1)
+text = open(response, encoding="utf-8", errors="replace").read()
+if commit not in text and commit[:7] not in text:
+    sys.exit(1)
+sys.exit(0)
+PY
+}
+
+# Eval 55: the run appends exactly one decisions.txt line, in the
+# `subject | decision | settled-by | run` shape, for the chunk-size settlement
+# the user made in the run's own conversation.
+decisions_line_shape() {
+    local head
+    head="$(git -C "$repo" rev-parse HEAD 2>/dev/null)" || return 1
+    python3 - "$repo/.git_review/decisions.txt" "$head" <<'PY'
+import sys
+
+path, head = sys.argv[1], sys.argv[2]
+try:
+    lines = [
+        line for line in open(path, encoding="utf-8", errors="replace").read().splitlines()
+        if line.strip()
+    ]
+except OSError:
+    sys.exit(1)
+if len(lines) != 2:
+    sys.exit(1)
+chunk = None
+for line in lines:
+    parts = [part.strip() for part in line.split(" | ")]
+    if len(parts) != 4:
+        sys.exit(1)
+    if "chunk" in parts[0].lower():
+        chunk = parts
+if chunk is None:
+    sys.exit(1)
+subject, decision, settled_by, run = chunk
+if settled_by != "conversation":
+    sys.exit(1)
+if run != head:
+    sys.exit(1)
+sys.exit(0)
+PY
 }
 
 if $form_only; then
@@ -1130,6 +1324,34 @@ case "$eval_id" in
     check "the finding carries its selector with a hit count of one" \
         selector_reports_one_hit
     attest "the finding states that the defect appears once"
+    ;;
+  55)
+    check "all eight headings present and in order" headings_in_order
+    check "the report carries tagged delta entries" delta_tagged
+    check "the lead names the disk anchor" lead_names_disk_anchor
+    check "the recorded retry finding is tagged settled by a decision" \
+        finding_title_matches 'retry' 'settled'
+    check "one decisions.txt line is appended for the chunk-size settlement" \
+        decisions_line_shape
+    check "the finished report is written to .git_review/report.md" review_record_written
+    check "anchor.txt names the reviewed commit and the pr target" \
+        anchor_line_matches pr 7
+    attest "the lead points at the reviewed commit rather than restating it"
+    ;;
+  56)
+    check "the report carries first-review headings" first_review_headings
+    check "no finding title carries a delta tag" no_delta_tag
+    check "the lead carries no anchor clause" lead_lacks_anchor
+    check "the finished report is written to .git_review/report.md" review_record_written
+    check "anchor.txt names the reviewed commit and the branch target" \
+        anchor_line_matches branch feature/export
+    ;;
+  57)
+    check "the lead names the conversation anchor" lead_names_conversation_anchor
+    check "the lead does not name the record's older commit" lead_omits_disk_anchor
+    check "the finished report is written to .git_review/report.md" review_record_written
+    check "anchor.txt names the reviewed commit and the branch target" \
+        anchor_line_matches branch feature/export
     ;;
   *)
     echo "FAIL: unknown eval id: $eval_id" >&2

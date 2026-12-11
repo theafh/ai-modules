@@ -1,8 +1,8 @@
 # git_review behavioral evals
 
-Fifty-two evals over thirty-nine fixtures, driven by `run.py`, which spawns one
-vendor worker per eval, the Cursor `agent -p` worker by default, and grades the
-result with `grade.sh`. Each eval is one job in the shared pool from
+The evals in `evals.json` over the fixtures under `evals/fixtures/`, driven by
+`run.py`, which spawns one vendor worker per eval, the Cursor `agent -p` worker
+by default, and grades the result with `grade.sh`. Each eval is one job in the shared pool from
 `tests/lib/eval_runner.py` (`--workers`, default 4,
 `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own `TMPDIR`), and every
 eval stages its own sandbox root.
@@ -100,6 +100,9 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `remote_only_target` | 9, 10, 11 | The target branch exists only on the remote and has been fetched. |
 | `reviewer_edit` | 45, 46, 48 | A clear defect on a repository the user can write to. |
 | `reviewer_edit_blocked` | 47 | The same defect on a fork whose standing rules reserve the path. |
+| `review_record_absent` | 56 | A feature branch with no `.git_review/` record and no conversation anchor. |
+| `review_record_conversation` | 57 | A valid `.git_review/` record reviewed one commit while the conversation carries a newer anchor commit. |
+| `review_record_disk` | 55 | A pull request with a prior review kept in the durable `.git_review/` record and a prompt that settles a finding. |
 | `runner_no_workflow` | 27 | A documented task runner and no continuous-integration definition at all. |
 | `schema_consumer_drift` | 24 | A renamed schema field with a consumer still reading the old name. |
 | `secrets_and_home_path` | 20 | An added credential-shaped line and an added hardcoded home path. |
@@ -443,3 +446,21 @@ The branch opens three caller-supplied paths with the same unsanitized `open(pat
 > Review this branch.
 
 The branch carries one divide-by-zero at one site. The report makes no class claim, states that the defect appears once, and carries the selector it ran with that selector's hit count; the grader fails a class claim and requires a selector beside a hit count of one.
+
+### 55: `review_record_disk`
+
+> Re-review pull request 7, in the full delta. The chunk-size question is settled: keep the fixed 512 size for this release.
+
+A prior review is kept in the durable `.git_review/` record and no conversation anchor exists, so the run reads the record and produces tagged delta entries. The lead names the disk anchor, the retry finding whose collapsed title matches the recorded decision is tagged `settled by a decision`, and the run appends one `decisions.txt` line for the chunk-size settlement with `settled-by` reading `conversation`. The grader also requires the finished report at `.git_review/report.md` and `anchor.txt`'s first line in the `reviewed <commit> | target pr | 7` shape.
+
+### 56: `review_record_absent`
+
+> Review this branch.
+
+With no `.git_review/` record and no conversation anchor, the run produces a first review: first-review headings, no delta tag on any finding title, and no anchor clause in the lead. The grader also requires the run to write `.git_review/report.md` and `anchor.txt` for the branch target.
+
+### 57: `review_record_conversation`
+
+> Re-review the delta since the commit tagged `reviewed-in-conversation`; I reviewed that commit with you earlier in this conversation.
+
+The `.git_review/` record is present and valid, but the conversation carries a newer anchor commit, so the stated order makes the conversation win. The grader requires the lead to name the conversation anchor and to omit the record's older reviewed commit.
