@@ -478,7 +478,6 @@ s8_snapshot_and_baseline() {
   stage_five_change_repo "$dir"
   stem="$dir/.git_auto_review/default"
   pin_stem "$dir" default
-  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
 
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" \
@@ -530,7 +529,6 @@ s9_restore_reproduces_captured_state() {
     git mv d/old-rename.txt d/new-rename.txt
   ) || ok=false
   stem="$dir/.git_auto_review/default"
-  pin_stem "$dir" default
   pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
@@ -590,7 +588,6 @@ s10_restore_reports_inability() {
   dir="$(new_sandbox restore_missing)"
   stage_five_change_repo "$dir"
   pin_stem "$dir" default
-  pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   # No snapshot written: restore has no artefact to replay and must say so.
   if bash "$SCRIPTS/run_restore.sh" --stem default --root "$dir" \
@@ -619,7 +616,6 @@ s13_restore_clean_tree() {
     git commit --quiet -m "base"
   ) || return 1
   stem="$dir/.git_auto_review/default"
-  pin_stem "$dir" default
   pin_stem "$dir" default
   bash "$SCRIPTS/run_relay.sh" --root "$dir" >/dev/null 2>&1 || ok=false
   bash "$SCRIPTS/run_snapshot.sh" --stem default --root "$dir" >/dev/null 2>&1 \
