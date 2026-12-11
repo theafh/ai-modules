@@ -87,18 +87,19 @@ request.
   width. Four clean completions restore one step, up to the configured maximum,
   which remains the hard ceiling.
 - With `subagents` configured, the plugin wraps the built-in `subagent` tool and
-  guards how many child sessions exist at once. Because that tool returns at
-  launch, each permit is bound to the child's session ID and released when the
-  child goes idle; launches beyond the guard wait in FIFO order. This is a host
-  and cost guard, not a model-request limit: a child running a tool holds a
-  permit but no provider slot, so a ceiling near the provider's concurrency
-  throttles the fan-out below what the provider allows and adds a second queue.
-  Set `max` well above the provider maximum, or leave the section out. With
-  `hostAware`, the effective ceiling also drops from the machine's one-minute
-  load average and a critical-memory floor, so a loaded host queues fan-out
-  instead of accepting it. While `hostAware` is set, a queued launch is
-  re-checked against host capacity at least every two seconds, so a launch whose
-  slot frees on the host starts without another permit being released.
+  guards how many live child-session permits exist at once. Because that tool
+  returns at launch, each permit is bound to the child's session ID and released
+  when the child goes idle; launches beyond the guard wait in FIFO order. This
+  is a host and cost guard, not a model-request limit: a child running a tool
+  holds a permit but no provider slot, so a ceiling near the provider's
+  concurrency throttles the fan-out below what the provider allows and adds a
+  second queue. Set `max` well above the provider maximum, or leave the section
+  out. With `hostAware`, the effective permit ceiling also drops from the
+  machine's one-minute load average and a critical-memory floor, so a loaded
+  host queues fan-out instead of accepting it. While `hostAware` is set, a
+  queued launch is re-checked against host capacity at least every two seconds,
+  so a launch whose slot frees on the host starts without another permit being
+  released.
 - A plugin reload keeps the shared store: the disposing instance stops admission
   and releases every entry it created, plus any entry an already-disposed
   instance left behind, while leaving the entries a still-live location created
@@ -140,7 +141,10 @@ is reopened, which reads the file's saved set back. When the plugin options
 carry a provider set, the options win at every load, so the dialog edits each
 maximum only and hides the **Remove** control and the add row; a maximum edited
 there applies to the running server and is discarded at the next start, so a
-lasting maximum belongs in the plugin options.
+lasting maximum belongs in the plugin options. Both dialog tabs stay mounted, so
+switching to the Queue tab and back keeps unsaved edits, and a settings load
+that fails offers a **Retry** control that clears the previous error and re-runs
+the read.
 
 ## Configuration
 
@@ -241,12 +245,18 @@ the same dedicated config file.
    instead. `tokens` is optional and per provider. `capacity` and `refillPerMinute` are
    the provider's documented new-context budget; `safetyFactor` multiplies the
    request-size estimate, and the estimate itself already errs high (3.5 bytes
-   per token). `adaptive` is optional and defaults to off.
+   per token). All three accept any finite number greater than zero — a fractional
+   capacity or refill rate is kept as written, and `safetyFactor` has no upper
+   bound — so a value the plugin loads reports and saves back unchanged. `adaptive`
+   is optional and defaults to off.
    `scheduler` is optional. `contextCapacity` caps the total context tokens in
    flight, which is what a wide fan-out exhausts even when the request count is
    within the provider's concurrency allowance; `0` disables the cap.
    `contextCeiling` is the largest value the context cap may grow back to after
-   the breaker opens; `0` keeps the cap fixed.
+   the breaker opens; `0` keeps the cap fixed. A `contextCeiling` above zero must
+   be at least `contextCapacity`, and the pair is rejected on both the load path
+   and a save, so a ceiling that would silently cap a larger capacity never
+   reaches the scheduler.
    `queueDeadlineMs` bounds how long a request may wait for admission, and
    `breaker` decides how a provider that stops answering is handled.
    `auxiliaryLeaseMs` is how long a title, compaction, or generate request may
@@ -264,12 +274,16 @@ the same dedicated config file.
    burst cannot starve small requests behind it. A waiting request is
    checked again as soon as the bucket refills, the reserve lifts, the aging
    window opens, or the cooldown ends, and at least every two seconds, so it
-   never depends on another request finishing before it can start.
-   `subagents` is optional. `max` is a guard on live child sessions, for host
-   load and cost, not a model-request limit; a child waiting for a tool still
-   counts, so set it well above the provider's concurrency or leave the section
-   out. `hostAware` defaults to `false`; set it to `true` to let the machine's
-   load average lower the ceiling (never below one) and queue the rest.
+   never depends on another request finishing before it can start. `agingMs: 0`
+   disables the window: no waiter ever ages out, so only a refill lifts the
+   reserve and the context cap stays strict.
+   `subagents` is optional. `max` is a guard on live child-session permits, for
+   host load and cost, not a model-request limit; a child waiting for a tool
+   still holds a permit, so set it well above the provider's concurrency or
+   leave the section out. `max: 0` turns the gate off, the same as leaving the
+   section out. `hostAware` defaults to `false`; set it to `true` to let the
+   machine's load average lower the permit ceiling (never below one) and queue
+   the rest.
 
    Add one entry per provider. Set the path with
    `OPENCODE_REQUEST_CONCURRENCY_CONFIG` if the file lives elsewhere. The
@@ -303,7 +317,7 @@ which win over defaults:
 | `maxConcurrency` | positive integer | `1` | Shared maximum for the provider-list form. |
 | `tokens` | map of provider ID to `{ capacity, refillPerMinute, safetyFactor? }` | none | Per-provider new-context token budget; a provider without an entry has no budget gate. |
 | `scheduler` | object: `contextCapacity`, `contextCeiling`, `reserveShare`, `smallShare`, `agingMs`, `queueDeadlineMs`, `auxiliaryLeaseMs`, `breaker` | none | Admission tuning for the context cap, the budget reserve, the queue deadline, and the circuit breaker; each field keeps its own default. |
-| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child sessions, with `hostAware` defaulting to `false`. |
+| `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child-session permits, with `hostAware` defaulting to `false`; `max: 0` disables the gate. |
 | `adaptive` | boolean | `false` | Whether a capacity signal narrows a provider's effective maximum and clean completions restore it. |
 | `reloadGraceMs` | non-negative integer (milliseconds) | `5000` | How long a disposing store stays adoptable by a reload so its waiters are served. |
 | `log` | boolean | `false` | Debug logging of initialization, acquire, and release events with per-provider queue depth. It does not expose structured state. |
@@ -380,7 +394,11 @@ renders — the sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — 
 its ID and the display metadata resolved from the runtime (`title`, `agent`,
 `directory`, `parentID`), cached briefly so a title generated after the first
 turn still appears. A session the runtime cannot read is still listed by
-its ID, so a failed lookup never hides a request.
+its ID, so a failed lookup never hides a request. Overlapping refreshes share
+the one in-flight lookup while it runs, and every lookup is bounded to 2 s
+(`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s refetch interval: a lookup
+that exceeds the bound is abandoned, it renders the bare ID for that round, its
+result is discarded, and the next round starts a fresh `get`.
 The server emits a `changed` event on every count-changing transition: a free
 slot acquired, a request joining the wait queue, a queued request aborted, a
 release that frees a slot, and a release that hands the slot to the next

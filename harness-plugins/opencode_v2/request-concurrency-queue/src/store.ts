@@ -333,7 +333,10 @@ export function applyConfig(store: Store, config: LiveConfig): { restartRequired
       store.subagents = new SubagentGate(config.subagents)
     }
   } else if (store.subagents) {
-    // A cleared setting turns fan-out gating off for the next launch.
+    // A cleared setting turns fan-out gating off for the next launch. Reject
+    // the launches the dropped gate still queues: `releaseSession` and teardown
+    // both read `store.subagents`, so nothing would reach it again.
+    store.subagents.cancelAll("the fan-out gate was turned off")
     store.subagents = undefined
   }
 
@@ -534,7 +537,10 @@ export function adoptStore(
         existing.subagents = new SubagentGate(subagents)
       }
     } else if (genuineReload) {
-      // A genuine reload whose configuration dropped the section turns gating off.
+      // A genuine reload whose configuration dropped the section turns gating
+      // off. Reject the launches the dropped gate still queues, so a waiting
+      // launch settles instead of hanging on a gate nothing reaches again.
+      existing.subagents?.cancelAll("the fan-out gate was turned off")
       existing.subagents = undefined
     }
     if (genuineReload) existing.adaptive = adaptive
@@ -549,10 +555,6 @@ export function adoptStore(
 }
 
 /**
- * Releases one instance's hold. Returns `true` when it was the last holder and
- * the process-wide registry was cleared.
- */
-/**
  * Releases one instance's hold on the store.
  *
  * The last release does not tear the store down immediately: a plugin reload
@@ -561,6 +563,11 @@ export function adoptStore(
  * middle of a run. Instead the store is kept for `graceMs` so the next
  * instance can adopt it; only after that does it clear the registry and cancel
  * whatever is still waiting.
+ *
+ * Returns `true` once the last holder has released, before the grace timer
+ * fires. The grace path leaves the store registered and adoptable, so `true`
+ * means the caller's own hold ended, not that the process-wide registry is
+ * already gone.
  */
 export function releaseStore(store: Store, graceMs = 5_000): boolean {
   store.refcount = Math.max(0, store.refcount - 1)
@@ -627,8 +634,12 @@ export function summaryOf(store: Store): Summary {
       utilization: max === 0 ? 0 : Math.min(1, active / max),
       demand: max === 0 ? 0 : (active + queued) / max,
       tokensAvailable: tokens?.available ?? 0,
-      tokensCapacity: tokens?.capacity ?? 0,
-      tokensPausedUntil: tokens?.pausedUntil ?? 0,
+      // The RPC schema declares both as integers, so the published record reports
+      // a capacity below one as `1` and floors a larger one, and rounds the pause
+      // instant rather than shipping the fractional values a configured capacity
+      // or a fractional `Retry-After` produces.
+      tokensCapacity: tokens ? Math.max(1, Math.floor(tokens.capacity)) : 0,
+      tokensPausedUntil: Math.round(tokens?.pausedUntil ?? 0),
       blocked: limit.scheduler.blocked(),
       breaker: context.breaker,
       breakerRetryAfterMs: context.breakerRetryAfterMs,

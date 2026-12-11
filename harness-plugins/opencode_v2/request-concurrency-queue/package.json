@@ -1,6 +1,6 @@
 {
   "name": "opencode-request-concurrency-queue",
-  "version": "1.0.4",
+  "version": "1.0.12",
   "description": "A process-wide admission scheduler for OpenCode 2 model requests.",
   "type": "module",
   "license": "MIT",

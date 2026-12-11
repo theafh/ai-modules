@@ -349,8 +349,26 @@ export const CONFIG_STYLE = `
   background: rgba(127, 127, 127, 0.04);
 }
 
-.request-concurrency-provider-add-id {
+/* The compound selector outranks the later .request-concurrency-input rule,
+   whose right alignment would otherwise win and push the ID to the right. */
+.request-concurrency-input.request-concurrency-provider-add-id {
   text-align: left;
+}
+
+.request-concurrency-retry {
+  margin-left: 8px;
+  padding: 3px 10px;
+  border: 1px solid rgba(127, 127, 127, 0.4);
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.08);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.request-concurrency-retry:hover {
+  background: rgba(127, 127, 127, 0.16);
 }
 
 .request-concurrency-field {

@@ -1,11 +1,11 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-06
+updated: 2026-12-07
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
-checked: 2026-12-06
+checked: 2026-12-07
 ---
 
 # Request concurrency queue
@@ -90,8 +90,35 @@ instead of reading it to `done`; a body cancelled before any chunk is not a
 success. With `adaptive` enabled, the effective maximum halves on a capacity
 signal and recovers one step per four clean completions, up to the configured
 ceiling. With `subagents` configured, the
-plugin also wraps the built-in `subagent` tool and caps how many child sessions
-run at once, optionally lowering that ceiling from the host's load average.
+plugin also wraps the built-in `subagent` tool and caps how many live
+child-session permits exist at once, optionally lowering that permit ceiling
+from the host's load average. The gate counts permits rather than child
+sessions, so two permits bound to one child occupy two slots while the panel's
+child count stays at one, and a save or reload that drops the `subagents`
+section cancels every queued launch instead of leaving it waiting. Its
+early-idle bookkeeping is capped at 256 entries, and a session whose entry was
+evicted holds its permit until its next idle event.
+
+The queue's time-driven and load-time edges each read one setting one way. A
+circuit that opens in `wait` mode arms the cooldown timer through the same
+`schedule` call the `fail` path uses, so a queued request wakes at the cooldown
+remainder instead of the two-second recheck. `agingMs: 0` disables the aging window in both gates: the
+context cap stays strict, and the reserve lifts only when the bucket refills. A
+straggler stall recorded inside the cooldown leaves the reported
+consecutive-stall count unchanged, and a scheduler built with a `contextCeiling`
+below its `contextCapacity` starts at the ceiling, the same clamp a reconfigure
+applies. A `contextCeiling` above zero must be at least `contextCapacity`: the
+load path rejects the pair the save path already refused, while
+`contextCeiling: 0` keeps the fixed-cap sentinel. The `429` body is read from a
+clone under a 250 ms bound, so a body that never emits is classified as capacity
+pressure instead of holding the response hook and its slot, and a body another
+consumer already holds takes the same path because its clone cannot be read
+either. A config file that fails to parse or whose root is not a JSON object
+leaves the plugin loaded on its defaults and reports the failure, while a file
+whose values fail validation still rejects setup with the validator's message,
+and `subagents.max: 0` loads as no gate, matching the save path that deletes the
+section and the snapshot that reports 0. Verified on 2026-12-07 against the
+package's scheduler, config, budget, store, and plugin tests.
 
 Request size is counted in UTF-8 bytes, and an image payload is charged a flat
 1200 tokens instead of its base64 byte length. A body at or below 256000 bytes
@@ -200,6 +227,10 @@ sessions in the newest `PANEL_TRANSITION_LIMIT` transitions — with its ID and 
 display metadata resolved from the runtime (title, agent, project directory,
 parent ID), cached briefly so a title generated after the first turn still
 appears; a session the runtime cannot read is listed by its ID alone.
+Overlapping refreshes share the one in-flight lookup while it runs, and a lookup
+is bounded to 2 s (`DEFAULT_SESSION_LOOKUP_TIMEOUT_MS`), below the 5 s refetch
+interval: a lookup that exceeds the bound is abandoned, it renders the bare ID
+for that round, its result is discarded, and the next round starts a fresh `get`.
 It also carries a bounded buffer of recent transitions, oldest first, each with a
 timestamp, provider ID, kind (`acquired`, `queued`, `released`, `dequeued`),
 session ID, active count, queued count, and — on a `queued` record — `reason`,
@@ -225,7 +256,11 @@ how many distinct sessions
 hold those slots, what waits and on which gate, and the remaining new-context
 tokens. Because the queue is process-wide, the count includes every open
 location and any headless `opencode run` session attached to the same server.
-The configured ceiling is a separate field in the config tab. The bar reads the
+The configured ceiling is a separate field in the config tab. Both tab panels
+stay mounted, and the inactive one is hidden through an inline `display`, so
+switching to the Queue tab and back keeps the config form's unsaved edits; a
+config that fails to load offers a **Retry** control that re-runs the read. The
+bar reads the
 compact `summary` — the provider rows and the subagent line, without the feed or
 session details — while the dialog opens its own full `status` subscription for
 its lifetime. A `changed` event refetches at most once per coalescing window, so

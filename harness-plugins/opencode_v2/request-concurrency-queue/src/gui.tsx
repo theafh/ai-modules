@@ -384,7 +384,7 @@ export function SubagentsSection(props: {
     <>
       <div class="request-concurrency-config-title">Subagents</div>
       <p class="request-concurrency-config-help">
-        A guard on how many child sessions exist at once, for host load and cost — not a
+        A guard on how many live child-session permits exist at once, for host load and cost — not a
         model-request limit. A child waiting for a tool holds a permit but no provider slot,
         so a ceiling near the provider's concurrency throttles the fan-out below what the
         provider allows and adds a second queue. Set it well above the provider maximum, or
@@ -392,8 +392,8 @@ export function SubagentsSection(props: {
         way when the guard is on.
       </p>
       <NumberField
-        label="Live child sessions"
-        help="A runaway guard, not a concurrency limit. A child running a tool counts here but not against the provider. 0 turns the guard off."
+        label="Live child permits"
+        help="A runaway guard, not a concurrency limit. A child running a tool holds a permit here but not against the provider. 0 turns the guard off."
         value={props.max}
         onChange={(value) =>
           props.onChange(
@@ -403,7 +403,7 @@ export function SubagentsSection(props: {
       />
       <CheckField
         label="Host-aware ceiling"
-        help="When on, the machine's one-minute load average lowers the ceiling above, so a busy machine runs fewer child sessions than the maximum. When off, the maximum always applies."
+        help="When on, the machine's one-minute load average lowers the permit ceiling above, so a busy machine admits fewer launches than the maximum permits. When off, the maximum always applies."
         value={props.hostAware}
         onChange={(value) =>
           props.onChange(
@@ -458,6 +458,20 @@ export function editedProviders(current: ProviderMaps, edit: ProviderEdit): Prov
   delete providers[edit.providerID]
   delete tokens[edit.providerID]
   return { providers, tokens }
+}
+
+/**
+ * The two transient messages the settings form shows. Both belong to the edit
+ * that produced them, so any new edit or save clears them together.
+ */
+export interface ConfigMessages {
+  readonly providerError: string
+  readonly notice: string
+}
+
+/** The form's messages after an edit or save clears both. */
+export function clearedMessages(_current: ConfigMessages): ConfigMessages {
+  return { providerError: "", notice: "" }
 }
 
 /**
@@ -550,7 +564,7 @@ export function ProvidersSection(props: {
             on:input={(event) => setNewProviderID((event.currentTarget as HTMLInputElement).value)}
           />
           <input
-            class="request-concurrency-input request-concurrency-provider-add-max"
+            class="request-concurrency-input"
             type="number"
             min="1"
             step="1"
@@ -579,8 +593,13 @@ export function ConfigForm(props: { client: ConfigClient }) {
   const [saving, setSaving] = createSignal(false)
   const [loading, setLoading] = createSignal(true)
   const [lastResult, setLastResult] = createSignal<SaveResult | null>(null)
+  /** Bumped by the fallback's Retry control; the load effect reads it to re-run. */
+  const [reload, setReload] = createSignal(0)
 
   createEffect(() => {
+    // Reading the counter in the body is what makes a Retry click re-run this
+    // same load instead of leaving the fallback static.
+    reload()
     let cancelled = false
     // Deferring the call keeps a synchronous throw inside the promise chain, so
     // a broken client shows an error instead of leaving the form on "Loading".
@@ -607,7 +626,20 @@ export function ConfigForm(props: { client: ConfigClient }) {
     const current = form()
     if (!current) return
     setForm(editConfig(current, path, value))
-    setNotice("")
+    const cleared = clearedMessages({ providerError: providerError(), notice: notice() })
+    setProviderError(cleared.providerError)
+    setNotice(cleared.notice)
+  }
+
+  /**
+   * Re-runs the config load after a failed read. Clearing the errors and
+   * showing "Loading settings…" first means a successful retry does not leave
+   * the previous load error rendered below the loaded form.
+   */
+  const retry = () => {
+    setErrors([])
+    setLoading(true)
+    setReload((count) => count + 1)
   }
 
   /**
@@ -637,7 +669,9 @@ export function ConfigForm(props: { client: ConfigClient }) {
     if (!current) return
     setSaving(true)
     setErrors([])
-    setNotice("")
+    const cleared = clearedMessages({ providerError: providerError(), notice: notice() })
+    setProviderError(cleared.providerError)
+    setNotice(cleared.notice)
     try {
       const result = await props.client.save(current)
       setLastResult(result)
@@ -665,6 +699,11 @@ export function ConfigForm(props: { client: ConfigClient }) {
         fallback={
           <div class="request-concurrency-status-unavailable">
             {loading() ? "Loading settings…" : "Settings unavailable"}
+            <Show when={!loading()}>
+              <button type="button" class="request-concurrency-retry" on:click={retry}>
+                Retry
+              </button>
+            </Show>
           </div>
         }
       >
@@ -753,7 +792,7 @@ export function ConfigForm(props: { client: ConfigClient }) {
             />
             <NumberField
               label="Queue aging (ms)"
-              help="After this many milliseconds a waiting request stops respecting the reserve, so a large request cannot be blocked forever by smaller ones."
+              help="After this many milliseconds a waiting request stops respecting the reserve and the context cap, so a large request cannot be blocked forever by smaller ones. 0 disables the window: a waiting request keeps respecting both."
               value={current().scheduler.agingMs}
               onChange={(value) => set(["scheduler", "agingMs"], value)}
             />
@@ -939,17 +978,23 @@ function StatusDialog(props: {
             Config
           </button>
         </div>
-        <Show when={tab() === "queue"}>
+        {/*
+          Both panels stay mounted and the inactive one is hidden through an
+          inline `display`, so switching tabs never discards the config form's
+          unsaved edits. The `hidden` attribute cannot do this: the panels'
+          own `display: flex` rule beats the user-agent `[hidden]` rule.
+        */}
+        <div style={{ display: tab() === "queue" ? "block" : "none" }}>
           <StatusBody snapshot={snapshot()} />
-        </Show>
-        <Show when={tab() === "config"}>
+        </div>
+        <div style={{ display: tab() === "config" ? "block" : "none" }}>
           <Show
             when={props.client}
             fallback={<div class="request-concurrency-status-unavailable">Settings unavailable</div>}
           >
             {(client) => <ConfigForm client={client()} />}
           </Show>
-        </Show>
+        </div>
       </div>
     </ctx.ui.Dialog>
   )

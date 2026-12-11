@@ -74,7 +74,11 @@ export interface RequestSchedulerOptions {
   reserveShare?: number
   /** Fraction of budget capacity at or below which a request counts as small. */
   smallShare?: number
-  /** A waiter older than this ignores the reserve and the context cap. */
+  /**
+   * A waiter older than this ignores the reserve and the context cap. `0`
+   * disables the aging window in both gates, so neither the cap nor the reserve
+   * ever lifts on age alone.
+   */
   agingMs?: number
   /**
    * Longest a request may wait for admission before it is rejected. Kept below
@@ -182,6 +186,11 @@ export class RequestScheduler {
     this.budget = options.budget
     this.contextCapacity = options.contextCapacity ?? 0
     this.ceiling = options.contextCeiling ?? this.contextCapacity
+    // The same clamp `reconfigure` applies: a ceiling below the capacity is the
+    // effective cap, so a scheduler built directly with that pair starts at the
+    // ceiling instead of holding a capacity it may never fill. `contextCeiling:
+    // 0` is the fixed-cap sentinel and clamps nothing.
+    if (this.ceiling > 0) this.contextCapacity = Math.min(this.contextCapacity, this.ceiling)
     this.reserve = options.reserveShare ?? 0.25
     this.small = options.smallShare ?? 0.1
     this.aging = options.agingMs ?? 30_000
@@ -502,10 +511,12 @@ export class RequestScheduler {
    */
   recordStall(): void {
     const now = this.now()
-    this.stalls += 1
     // The cooldown's own time key is the rule: nothing is admitted during it,
     // so a stall that lands then came from a request admitted before it opened.
+    // It is suppressed, so it must not raise the consecutive-stall counter the
+    // status panel reports.
     if (this.openUntil > now) return
+    this.stalls += 1
     const halfOpen = this.openUntil > 0 && now >= this.openUntil
     if (halfOpen || this.stalls >= this.breakerThreshold) {
       this.open(now)
@@ -775,11 +786,15 @@ export class RequestScheduler {
    * past `agingMs`, or the bucket refills enough to cover the request and still
    * keep the reserve. A request that can never fit beside the reserve waits for
    * aging alone.
+   *
+   * `agingMs: 0` disables the aging window, the way `fitsContext` reads it: no
+   * waiter ever ages out, so only a refill lifts the reserve. That keeps the two
+   * gates reading the same setting as one rule instead of opposite ones.
    */
   private reserveDelay(waiter: Waiter, now: number): number {
     if (!this.budget) return 0
     if (waiter.cost.newTokens > this.small * this.budget.capacity) return 0
-    const aging = waiter.enqueuedAt + this.aging - now
+    const aging = this.aging > 0 ? waiter.enqueuedAt + this.aging - now : Number.POSITIVE_INFINITY
     if (aging <= 0) return 0
     const needed = waiter.cost.newTokens + this.reserve * this.budget.capacity
     const refill = needed > this.budget.capacity ? Number.POSITIVE_INFINITY : this.budget.waitFor(needed)
@@ -827,17 +842,20 @@ export class RequestScheduler {
     this.openUntil = now + this.breakerCooldownMs
     this.probeInFlight = false
     this.probeStartedAt = 0
-    if (this.breakerMode !== "fail") return
-    const removed = this.waiters.splice(0)
-    for (const waiter of removed) {
-      if (waiter.signal && waiter.onAbort) waiter.signal.removeEventListener("abort", waiter.onAbort)
-      this.clearDeadline(waiter)
-      waiter.reject(circuitOpenError(this.openUntil - now))
+    if (this.breakerMode === "fail") {
+      const removed = this.waiters.splice(0)
+      for (const waiter of removed) {
+        if (waiter.signal && waiter.onAbort) waiter.signal.removeEventListener("abort", waiter.onAbort)
+        this.clearDeadline(waiter)
+        waiter.reject(circuitOpenError(this.openUntil - now))
+      }
+      if (removed.length > 0) {
+        this.onChange(removed.map((waiter) => this.transition("dequeued", waiter.sessionID)))
+      }
     }
-    if (removed.length > 0) {
-      this.onChange(removed.map((waiter) => this.transition("dequeued", waiter.sessionID)))
-    }
-    // In `wait` mode the queue stays; schedule so the cooldown timer is armed.
+    // In `wait` mode the queue stays, and in both modes this call is what arms
+    // the cooldown timer: `schedule` reaches `armTimer`, which wakes the queue at
+    // the cooldown remainder instead of on the two-second recheck.
     this.schedule()
   }
 

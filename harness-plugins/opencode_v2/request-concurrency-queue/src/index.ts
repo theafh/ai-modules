@@ -60,6 +60,15 @@ const BASE64_RUN_BYTES = 2_048
  */
 const IMAGE_TOKENS = 1_200
 
+/**
+ * How long a 429 body may take to emit its first chunk before the response hook
+ * classifies it as capacity pressure and stops waiting. A stalled body must not
+ * hold the hook, and with it the request's slot, for as long as the provider
+ * keeps the stream open; a quarter second keeps the classification honest for
+ * every body that arrives promptly while bounding a dead one.
+ */
+const CAPACITY_BODY_TIMEOUT_MS = 250
+
 /** A measured request and the cursor update that belongs with its admission. */
 interface CostEstimate {
   readonly cost: RequestCost
@@ -74,7 +83,7 @@ export interface TokenBudgetConfig {
 }
 
 export interface SubagentConfig {
-  /** Hard ceiling on live child sessions. */
+  /** Hard ceiling on live child-session permits. */
   max: number
   /** Reduce the ceiling from host load; defaults to false. */
   hostAware?: boolean
@@ -110,11 +119,27 @@ export default Plugin.define({
   id: "request-concurrency-queue",
   async setup(ctx) {
     const options = (ctx.options ?? {}) as RequestConcurrencyQueueOptions
-    const fileConfig = loadConfigFile()
-    const logEnabled = options.log ?? fileConfig?.log ?? envLog()
-    const log = logEnabled
-      ? (...args: unknown[]) => console.log("[request-concurrency-queue]", ...args)
-      : () => {}
+    // The logger exists before the load, so a failed load can report itself. A
+    // file that turns logging on refines it once the load returned, matching the
+    // `options.log ?? file.log ?? env` precedence the file's own settings follow.
+    const makeLog = (enabled: boolean) =>
+      enabled
+        ? (...args: unknown[]) => console.log("[request-concurrency-queue]", ...args)
+        : () => {}
+    let log = makeLog(options.log ?? envLog())
+    let fileConfig: RequestConcurrencyQueueFileConfig | undefined
+    try {
+      fileConfig = loadConfigFile()
+    } catch (error) {
+      // A malformed or half-written file must not stop the plugin from loading:
+      // the re-read path already survives the same failure, so the load path
+      // keeps the defaults and says so instead of rejecting setup.
+      console.warn(
+        "[request-concurrency-queue] config load failed; using defaults",
+        errorMessage(error),
+      )
+    }
+    if (fileConfig) log = makeLog(options.log ?? fileConfig.log ?? envLog())
 
     // One limiter set per server process, shared by every location. The first
     // instance creates it; a later instance with a different configuration
@@ -479,26 +504,61 @@ export default Plugin.define({
      * `burst_protection` 429 is answered by pausing the bucket; the other 429
      * codes mean the provider has no free concurrent slot. An unreadable body
      * is treated as capacity pressure, the conservative choice.
+     *
+     * The body is read from a clone under a hard bound: a 429 whose body never
+     * emits a chunk would otherwise leave this hook pending, and with it the
+     * request's slot, for as long as the provider keeps the stream open.
      */
     const isCapacityPressure = async (response: Response): Promise<boolean> => {
+      // A body another consumer already holds cannot be cloned or read, and a
+      // clone of it can still arrive locked. That is unreadable in the sense
+      // above, so it is capacity pressure too rather than a rejection of the
+      // response hook.
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
       try {
         const body = response.clone().body
         if (!body) return true
-        const reader = body.getReader()
-        const decoder = new TextDecoder()
+        reader = body.getReader()
+      } catch {
+        return true
+      }
+      if (!reader) return true
+      const decoder = new TextDecoder()
+      const readBody = async (): Promise<string> => {
         let text = ""
-        try {
-          while (text.length < 8_192) {
-            const { done, value } = await reader.read()
-            if (done) break
-            text += decoder.decode(value, { stream: true })
-          }
-        } finally {
-          await reader.cancel().catch(() => {})
+        while (text.length < 8_192) {
+          const { done, value } = await reader.read()
+          if (done) break
+          text += decoder.decode(value, { stream: true })
         }
-        // Too large to classify: treat it as capacity pressure, the safe side.
-        if (text.length >= 8_192) return true
-        const code = (JSON.parse(text) as { error?: { code?: string } })?.error?.code
+        return text
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const stalled = new Promise<"stalled">((resolve) => {
+        timer = setTimeout(() => resolve("stalled"), CAPACITY_BODY_TIMEOUT_MS)
+      })
+      // The abandoned read settles on its own once the reader is cancelled, and
+      // its rejection is caught here so a stalled body raises no unhandled one.
+      const outcome = await Promise.race([
+        readBody().then(
+          (text) => ({ text }),
+          () => ({ text: undefined }),
+        ),
+        stalled,
+      ])
+      if (timer !== undefined) clearTimeout(timer)
+      if (outcome === "stalled") {
+        // Cancel without awaiting: a source that never emits may also stall its
+        // own cancel, and the hook must not wait on it either.
+        void reader.cancel().catch(() => {})
+        return true
+      }
+      void reader.cancel().catch(() => {})
+      if (outcome.text === undefined) return true
+      // Too large to classify: treat it as capacity pressure, the safe side.
+      if (outcome.text.length >= 8_192) return true
+      try {
+        const code = (JSON.parse(outcome.text) as { error?: { code?: string } })?.error?.code
         return code !== "burst_protection"
       } catch {
         return true
@@ -951,11 +1011,13 @@ export function saveConfig(
     }
   }
   for (const [providerID, budget] of Object.entries(input.tokens)) {
-    if (!Number.isInteger(budget.capacity) || budget.capacity < 1) {
-      errors.push(`tokens.${providerID}.capacity must be a positive integer`)
+    // The loader accepts any finite positive number here, so the save must too:
+    // an unchanged save of a fractional loaded budget has to succeed.
+    if (!Number.isFinite(budget.capacity) || budget.capacity <= 0) {
+      errors.push(`tokens.${providerID}.capacity must be a finite number greater than zero`)
     }
-    if (!Number.isInteger(budget.refillPerMinute) || budget.refillPerMinute < 1) {
-      errors.push(`tokens.${providerID}.refillPerMinute must be a positive integer`)
+    if (!Number.isFinite(budget.refillPerMinute) || budget.refillPerMinute <= 0) {
+      errors.push(`tokens.${providerID}.refillPerMinute must be a finite number greater than zero`)
     }
     if (!Number.isFinite(budget.safetyFactor) || budget.safetyFactor <= 0) {
       errors.push(`tokens.${providerID}.safetyFactor must be positive`)
@@ -1208,9 +1270,13 @@ export function resolveSubagents(
   if (typeof configured !== "object" || Array.isArray(configured)) {
     throw new Error("subagents must be an object")
   }
-  if (!Number.isInteger(configured.max) || configured.max < 1) {
-    throw new Error(`subagents.max must be a positive integer, got ${String(configured.max)}`)
+  if (!Number.isInteger(configured.max) || configured.max < 0) {
+    throw new Error(`subagents.max must be a non-negative integer, got ${String(configured.max)}`)
   }
+  // `max: 0` is the documented "off" value, not an invalid ceiling: `saveConfig`
+  // deletes the section on 0 and `configSnapshot` reports 0 for a store with no
+  // gate, so a file holding 0 loads as no gate instead of failing setup.
+  if (configured.max === 0) return undefined
   return { max: configured.max, hostAware: configured.hostAware ?? false }
 }
 
@@ -1236,6 +1302,15 @@ export function resolveScheduler(
   if (ceiling !== undefined && (!Number.isInteger(ceiling) || ceiling < 0)) {
     throw new Error(
       `scheduler.contextCeiling must be a non-negative integer, got ${String(ceiling)}`,
+    )
+  }
+  // The pair `saveConfig` refuses must not load either: a ceiling below the
+  // capacity would be clamped by the scheduler and silently cap what the file
+  // asked for. `contextCeiling: 0` is the fixed-cap sentinel and stays valid
+  // beside any capacity.
+  if (ceiling !== undefined && ceiling > 0 && capacity > 0 && ceiling < capacity) {
+    throw new Error(
+      `scheduler.contextCeiling must be at least contextCapacity, or 0 for no growth; got ${String(ceiling)} below ${String(capacity)}`,
     )
   }
   for (const key of ["reserveShare", "smallShare"] as const) {
@@ -1328,6 +1403,13 @@ export function resolveProviderLimits(
       }
       limits.set(providerID, max)
     }
+  } else {
+    // A value that is neither a list nor a map would otherwise match no branch
+    // and leave the map empty, so the plugin would load gating nothing while the
+    // operator's setting silently did nothing.
+    throw new Error(
+      `providers must be a provider list or a provider map, got ${typeof configured}`,
+    )
   }
 
   for (const [providerID, max] of limits) {

@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import type { StatusSnapshot, TransitionRecord } from "../src/rpc.js"
-import { createSessionDescriber, type SessionInfoLike } from "../src/sessions.js"
-import { PANEL_TRANSITION_LIMIT } from "../src/status.js"
+import {
+  createSessionDescriber,
+  DEFAULT_SESSION_LOOKUP_TIMEOUT_MS,
+  type SessionInfoLike,
+} from "../src/sessions.js"
+import { DEFAULT_REFETCH_INTERVAL_MS, PANEL_TRANSITION_LIMIT } from "../src/status.js"
+
+function tick(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
 
 function transition(sessionID: string): TransitionRecord {
   return { timestamp: 1, providerID: "acme", kind: "acquired", sessionID, active: 1, queued: 0 }
@@ -167,5 +175,86 @@ describe("createSessionDescriber", () => {
 
     const rendered = feed.slice(-PANEL_TRANSITION_LIMIT)
     expect(lookups.sort()).toEqual(rendered.sort())
+  })
+
+  test("shares one lookup between two overlapping rounds", async () => {
+    let calls = 0
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const describe = createSessionDescriber(
+      async () => {
+        calls += 1
+        await gate
+        return info()
+      },
+      { timeoutMs: 1_000 },
+    )
+
+    const first = describe(snapshot(["ses_a"]))
+    const second = describe(snapshot(["ses_a"]))
+    await tick()
+    expect(calls).toBe(1)
+
+    release?.()
+    const [a, b] = await Promise.all([first, second])
+
+    expect(calls).toBe(1)
+    expect(a.sessionDetails).toEqual(b.sessionDetails)
+    expect(a.sessionDetails?.[0].title).toBe("Implement http response contract")
+  })
+
+  test("falls back to the bare session ID when a lookup never settles", async () => {
+    const describe = createSessionDescriber(
+      () => new Promise<SessionInfoLike>(() => {}),
+      { timeoutMs: 20 },
+    )
+
+    const described = await describe(snapshot(["ses_hung"]))
+
+    expect(described.sessionDetails).toEqual([{ sessionID: "ses_hung" }])
+  })
+
+  test("retries a timed-out lookup on the next round instead of caching the fallback", async () => {
+    let calls = 0
+    const describe = createSessionDescriber(
+      async () => {
+        calls += 1
+        if (calls === 1) return new Promise<SessionInfoLike>(() => {})
+        return info({ title: "late title" })
+      },
+      { timeoutMs: 20 },
+    )
+
+    const first = await describe(snapshot(["ses_a"]))
+    expect(first.sessionDetails).toEqual([{ sessionID: "ses_a" }])
+
+    const second = await describe(snapshot(["ses_a"]))
+    expect(calls).toBe(2)
+    expect(second.sessionDetails?.[0].title).toBe("late title")
+  })
+
+  test("passes a snapshot through without a lookup when the window is zero", async () => {
+    let calls = 0
+    const describe = createSessionDescriber(
+      async () => {
+        calls += 1
+        return info()
+      },
+      { limit: 0 },
+    )
+    const withTransition = snapshot(["ses_a"])
+
+    const described = await describe(withTransition)
+
+    expect(described).toBe(withTransition)
+    expect(described.sessionDetails).toBeUndefined()
+    expect(calls).toBe(0)
+  })
+
+  test("bounds a lookup below the status refetch interval", () => {
+    expect(DEFAULT_SESSION_LOOKUP_TIMEOUT_MS).toBe(2000)
+    expect(DEFAULT_SESSION_LOOKUP_TIMEOUT_MS).toBeLessThan(DEFAULT_REFETCH_INTERVAL_MS)
   })
 })
