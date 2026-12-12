@@ -2,7 +2,7 @@
 description: "Show a compact per-verb summary in the flyout's Statistics cell, render a neutral placeholder for missing run data, and word recovery hints for the tool surface the desktop user can call."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-11T22:15:36Z
-updated: 2026-12-12T08:54:08Z
+updated: 2026-12-12T11:00:20Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -32,7 +32,7 @@ The flyout's Statistics cell shows a compact per-verb summary rather than the du
 - Update the `stats` fixtures in `test/panel.test.ts`, `test/status-position.test.ts`, and `test/dom-harness.ts` to the `{ text, summary }` result, and update the two `MacroService`-typed test doubles in `test/command.test.ts` and `test/tool.test.ts` — the override type `stats?: () => string | { error: string }` and the default return `"run run-abc\n…"` in each `fakeService` — so both become `{ text, summary }` on success and stay `{ error }` on failure. Move `test/panel.test.ts`'s error-cell test to expect `—` in the statistics slot instead of the resolver error, add the `summaryLine` unit test plus a real-`service.stats` test in a new `test/stats.test.ts` that copies the `done` fixture into a temp repo, builds the service through `makeService` (`test/fake.ts`), and asserts the returned `summary` is the compact line and does not begin with `run <id>`, and move `test/summary.test.ts`'s `runs` hint assertion onto the `"tool"` surface the `runs` handler now returns.
 - Rewrite the `## Desktop bar and flyout` sentence in `harness-plugins/opencode_v2/macro-loop/README.md` in place: its clause that the flyout shows "the same recovery hint `macro status` prints" now states the flyout's recovery hint is worded for the tool surface (`macro_resume` / `macro_answer`), leaving no claim that it repeats the `macro status` hint.
 
-**Out of scope:** changing the percentile computation; changing how `resolveRun` searches for a run; adding new RPC methods beyond the `stats` result extension; the hover overview that reveals a flyout cell's full text, which [the flyout-readability task](../macro-loop_flyout-width-and-hover-overview.md) owns.
+**Out of scope:** changing the percentile computation; changing how `resolveRun` searches for a run; adding new RPC methods beyond the `stats` result extension; the hover overview that reveals a flyout cell's full text, which [the flyout-readability task](macro-loop_flyout-width-and-hover-overview.md) owns.
 
 ## Acceptance
 

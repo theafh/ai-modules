@@ -2,8 +2,8 @@
 description: "Make the macro flyout readable: use the widest host surface, give every cell a hover overview of its full text, and show a do-loop run's iteration beside its step position."
 scope: "harness-plugins/opencode_v2/macro-loop and its wiki page and log"
 created: 2026-12-11T22:15:36Z
-updated: 2026-12-12T10:22:56Z
-status: implemented
+updated: 2026-12-12T11:00:20Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
