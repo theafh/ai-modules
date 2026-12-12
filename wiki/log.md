@@ -2589,3 +2589,13 @@ removes any entry whose `runDir` no longer exists whatever its `active` flag,
 because no tick, resume, or stats call can reach it.
 
 - concepts/macro-loop-run-registry.md: `## Publishing and pruning` states the retention prune reads derived liveness and that an entry whose `runDir` is gone is pruned whatever its `active` flag; `## Liveness is computed at read time` states a `stopped` entry reads `terminal` even with a legacy `active: true`; `updated:` stays 2026-12-12
+
+## [2026-12-12 17:36] update | The registry entry names the index summary line it changed
+
+The `[2026-12-12 16:18]` registry entry named the registry page but left the
+index summary line that shipped beside it unrecorded. This entry records that
+change: the index entry for the registry page now carries the `stopped` entry's
+derived `terminal` label and the prune of any entry whose `runDir` is gone
+whatever its `active` flag, beside the seven-day prune it already named.
+
+- index.md: the registry page's summary line names the `stopped` entry's derived `terminal` label and the prune of any entry whose `runDir` is gone whatever its `active` flag
