@@ -2,8 +2,8 @@
 description: "Prune macro registry entries whose run directory is gone and stop legacy stopped entries from reading as stalled, so the flyout and bar show only runs that still exist."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-11T22:15:36Z
-updated: 2026-12-12T16:18:00Z
-status: implemented
+updated: 2026-12-12T15:59:29Z
+status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
 reported-by: Andreas Hoffmann
