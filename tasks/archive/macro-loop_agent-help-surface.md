@@ -2,8 +2,8 @@
 description: "Add a read-only macro_help tool that explains the agent-side run model and renders the macro language reference from the parser's exported constants."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-11T22:17:53Z
-updated: 2026-12-11T23:42:53Z
-status: implemented
+updated: 2026-12-11T23:58:18Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: "Andreas Hoffmann"
 design-extended: true
@@ -19,7 +19,7 @@ A read-only `macro_help` tool answers two questions from inside any repository, 
 
 - The tool surface has no discovery entry point: none of the tools `macroTools` registers answers "what can a macro express". `macro_specs` lists names and paths, `macro_show` needs a macro to exist, and `macro_create` scaffolds a copy of the shipped single-task template.
 - The language lives only in `src/language/ast.ts`, as the exported `VERBS`, `VERB_SKILL`, `RETURN_PREDICATES`, `TOP_PREDICATES`, `PREDICATES`, `POLICIES`, `LOOP_POLICIES`, `DEFAULT_BUDGET`, and `DEFAULT_BOUND` constants plus the `Selector` kind union `tasks | files | git | picked`. The README restates them in prose across `## Parameters` through `## Failure policies`, and the deployed package ships that README, but no tool points at it and it runs to several hundred lines.
-- The archived [tool-surface completion task](archive/macro-loop_tool-surface-completion.md) fixes the two suites this task must keep green: the README `### Tools` table test asserts the table's rows equal `macroTools` names in order, and the dispatcher drift guard checks verbs-to-tools only, so a tool with no verb behind it is not a gap. The archived [tool-output audience task](archive/macro-loop_tool-output-audience.md) fixes the third: its guard collects one answer per registered tool, asserts that set equals the `macroTools` names, and fails an answer that carries a runnable `macro <verb> …` invocation outside a backtick-quoted span and outside a line whose first token is `macro`. Help text therefore quotes every invocation in backticks or starts its line with `macro`.
+- The archived [tool-surface completion task](macro-loop_tool-surface-completion.md) fixes the two suites this task must keep green: the README `### Tools` table test asserts the table's rows equal `macroTools` names in order, and the dispatcher drift guard checks verbs-to-tools only, so a tool with no verb behind it is not a gap. The archived [tool-output audience task](macro-loop_tool-output-audience.md) fixes the third: its guard collects one answer per registered tool, asserts that set equals the `macroTools` names, and fails an answer that carries a runnable `macro <verb> …` invocation outside a backtick-quoted span and outside a line whose first token is `macro`. Help text therefore quotes every invocation in backticks or starts its line with `macro`.
 - A standing repo rule keeps domain logic in its own module apart from the hook wiring, so the renderer is a pure module and `src/tool.ts` only registers it.
 
 ## Approach
