@@ -361,7 +361,21 @@ export function createRegistry(dir: string): Registry {
         const path = join(dir, name)
         const parsed = readJson<unknown>(path)
         if (!isEntry(parsed)) continue
-        if (parsed.active) continue
+        // An entry whose run directory is gone can never be addressed again: no
+        // tick, resume, or stats call can reach it, so drop it whatever its
+        // `active` flag says.
+        if (!existsSync(parsed.runDir)) {
+          try {
+            unlinkSync(path)
+          } catch {
+            // A concurrent prune or a read-only store leaves the entry in place.
+          }
+          continue
+        }
+        // Read liveness the same way the report does, so a legacy entry whose
+        // stored `active` flag predates the inert-stopped rule still counts as
+        // terminal and becomes eligible after the retention window.
+        if (livenessOf(parsed, now) !== "terminal") continue
         const stamp = parsed.heartbeatAt ?? parsed.startedAt
         const at = Date.parse(stamp)
         if (Number.isNaN(at)) continue
@@ -442,9 +456,15 @@ export function processAlive(pid: number): boolean {
   }
 }
 
-/** The liveness label for one entry at read time. */
+/**
+ * The liveness label for one entry at read time. Terminality is derived from
+ * the entry's status as well as its stored flag: a `stopped` run is terminal
+ * even when a legacy entry still carries `active: true`, matching `isActiveRun`
+ * and the inert-stopped rule. That keeps a stopped entry from reading `stalled`
+ * forever and lets the prune retire it after the retention window.
+ */
 export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness {
-  if (!entry.active) return "terminal"
+  if (!entry.active || entry.status === "stopped") return "terminal"
   if (entry.source === "disk") return "unregistered"
   if (entry.heartbeatAt === null) return "stalled"
   const at = Date.parse(entry.heartbeatAt)

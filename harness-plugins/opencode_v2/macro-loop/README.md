@@ -556,7 +556,11 @@ a run **stalled** when its heartbeat is more than two minutes old (four missed
 30-second ticks). A run with no published entry is found by a **disk fallback**
 that scans the requested repository and its worktrees, built from the same
 snapshot fields and labeled `unregistered` because it carries no heartbeat. A
-terminal entry is pruned after a **seven-day** retention. The registry stores
+`stopped` run reads `terminal` at read time even when a legacy entry still
+carries `active: true`, so a deliberately stopped run never shows as stalled. A
+terminal entry is pruned after a **seven-day** retention, and an entry whose
+`runDir` is gone is pruned on the next pass whatever its `active` flag, because
+no tick, resume, or stats call can reach it. The registry stores
 identifiers, paths, statuses, counts, and timings only: never prompts, message
 text, question text, task descriptions, or tool arguments.
 

@@ -2577,3 +2577,15 @@ nor shows as consumed time in `macro status`. The run-level `budget wallclock`
 stays a calendar deadline from run start, so a stall still counts against it.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` and the excluded-time paragraph name the stall gap, the two-minute window, and the `budget wallclock` contrast; `updated:` becomes 2026-12-12
+
+## [2026-12-12 16:18] update | The registry prunes unreachable entries and reads a stopped run as terminal
+
+The macro registry no longer advertises runs it cannot address. `livenessOf`
+derives terminality from the entry's status as well as its stored `active` flag,
+so a `stopped` run published before the inert-stopped change (`active: true` on
+disk) reads `terminal` instead of `stalled` and stops keeping the desktop bar
+amber. `prune` uses that derived liveness for the seven-day retention, and it
+removes any entry whose `runDir` no longer exists whatever its `active` flag,
+because no tick, resume, or stats call can reach it.
+
+- concepts/macro-loop-run-registry.md: `## Publishing and pruning` states the retention prune reads derived liveness and that an entry whose `runDir` is gone is pruned whatever its `active` flag; `## Liveness is computed at read time` states a `stopped` entry reads `terminal` even with a legacy `active: true`; `updated:` stays 2026-12-12
