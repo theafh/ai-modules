@@ -21,7 +21,7 @@ import {
   type RegistryReport,
   type RegistryStatusFilter,
 } from "./registry.js"
-import { aggregateStats, formatStats } from "./stats.js"
+import { aggregateStats, formatStats, summaryLine } from "./stats.js"
 import { writeControl, type ControlVerb } from "./control.js"
 import type { Supervision } from "./supervision.js"
 
@@ -47,8 +47,11 @@ export interface MacroService {
   resume(input: { run: string; repo?: string }): Promise<ServiceResult>
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
   logs(input: { run: string; repo?: string; tail?: number }): string[]
-  /** Per-verb step-duration statistics for one run, or an error for an unknown run. */
-  stats(input: { run: string; repo?: string }): string | { error: string }
+  /**
+   * Per-verb step-duration statistics for one run: the full multi-line report,
+   * its one-line summary for a narrow cell, or an error for an unknown run.
+   */
+  stats(input: { run: string; repo?: string }): { text: string; summary: string } | { error: string }
   /** Every run across every repository and worktree, with a disk fallback. */
   registry(input: {
     repo?: string
@@ -257,7 +260,8 @@ export function createService(
       if (!found.ok) return { error: found.error }
       // The whole log, not the 50-line tail: a percentile over a long run must
       // read every completed step.
-      return formatStats(found.runId, aggregateStats(readLog(found.runDir, 0)))
+      const rows = aggregateStats(readLog(found.runDir, 0))
+      return { text: formatStats(found.runId, rows), summary: summaryLine(rows) }
     },
 
     registry(input) {

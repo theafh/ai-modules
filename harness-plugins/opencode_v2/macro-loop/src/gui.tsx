@@ -79,6 +79,9 @@ export function StatusBarBody(props: { summary: Summary | null; onOpen: () => vo
 /**
  * The flyout's presentational body. It renders each run's own fields and
  * statistics, and its hint when it has one; a `live` row's hint slot is empty.
+ * Every cell that can truncate carries its full text as a native `title`, so a
+ * hover reveals what the ellipsis hides. The hint carries no `title` when the
+ * row has no hint, leaving the live row's empty slot attribute-free.
  */
 export function StatusFlyoutBody(props: { rows: StatusFlyoutRow[] }) {
   return (
@@ -99,15 +102,27 @@ export function StatusFlyoutBody(props: { rows: StatusFlyoutRow[] }) {
         <For each={props.rows}>
           {(row) => (
             <div class="macro-loop-flyout-row" data-liveness={row.liveness}>
-              <span class="macro-loop-flyout-run">{row.runId}</span>
+              <span class="macro-loop-flyout-run" title={row.runId}>
+                {row.runId}
+              </span>
               <span class="macro-loop-flyout-repo" title={row.repo}>
                 {row.repo}
               </span>
-              <span class="macro-loop-flyout-liveness">{row.liveness}</span>
-              <span class="macro-loop-flyout-position">{row.position}</span>
-              <span class="macro-loop-flyout-heartbeat">{row.heartbeatAge}</span>
-              <span class="macro-loop-flyout-stats">{row.stats}</span>
-              <span class="macro-loop-flyout-hint">{row.hint ?? ""}</span>
+              <span class="macro-loop-flyout-liveness" title={row.liveness}>
+                {row.liveness}
+              </span>
+              <span class="macro-loop-flyout-position" title={row.position}>
+                {row.position}
+              </span>
+              <span class="macro-loop-flyout-heartbeat" title={row.heartbeatAge}>
+                {row.heartbeatAge}
+              </span>
+              <span class="macro-loop-flyout-stats" title={row.stats}>
+                {row.stats}
+              </span>
+              <span class="macro-loop-flyout-hint" title={row.hint ?? undefined}>
+                {row.hint ?? ""}
+              </span>
             </div>
           )}
         </For>

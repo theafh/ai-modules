@@ -361,7 +361,21 @@ export function createRegistry(dir: string): Registry {
         const path = join(dir, name)
         const parsed = readJson<unknown>(path)
         if (!isEntry(parsed)) continue
-        if (parsed.active) continue
+        // An entry whose run directory is gone can never be addressed again: no
+        // tick, resume, or stats call can reach it, so drop it whatever its
+        // `active` flag says.
+        if (!existsSync(parsed.runDir)) {
+          try {
+            unlinkSync(path)
+          } catch {
+            // A concurrent prune or a read-only store leaves the entry in place.
+          }
+          continue
+        }
+        // Read liveness the same way the report does, so a legacy entry whose
+        // stored `active` flag predates the inert-stopped rule still counts as
+        // terminal and becomes eligible after the retention window.
+        if (livenessOf(parsed, now) !== "terminal") continue
         const stamp = parsed.heartbeatAt ?? parsed.startedAt
         const at = Date.parse(stamp)
         if (Number.isNaN(at)) continue
@@ -442,15 +456,30 @@ export function processAlive(pid: number): boolean {
   }
 }
 
-/** The liveness label for one entry at read time. */
+/**
+ * The liveness label for one entry at read time. Terminality is derived from
+ * the entry's status as well as its stored flag: a `stopped` run is terminal
+ * even when a legacy entry still carries `active: true`, matching `isActiveRun`
+ * and the inert-stopped rule. That keeps a stopped entry from reading `stalled`
+ * forever and lets the prune retire it after the retention window.
+ */
 export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness {
-  if (!entry.active) return "terminal"
+  if (!entry.active || entry.status === "stopped") return "terminal"
   if (entry.source === "disk") return "unregistered"
   if (entry.heartbeatAt === null) return "stalled"
   const at = Date.parse(entry.heartbeatAt)
   if (Number.isNaN(at)) return "stalled"
   return now - at <= STALE_MS ? "live" : "stalled"
 }
+
+/**
+ * `surface` picks the vocabulary of the one surface that will show the hint.
+ * `cli` (the default) words the recipe as shell commands (`macro resume …`), so
+ * `macro status`, `macro registry`, and `macro_status` keep their existing text.
+ * `tool` words it as the calls a desktop user can make (`run macro_resume …`,
+ * `macro_answer …`), because no `macro` binary sits on that user's `PATH`.
+ */
+export type HintSurface = "cli" | "tool"
 
 /**
  * The operator-facing recovery recipe for one stalled entry, or null. The hint
@@ -469,21 +498,32 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  * keeps the resume clause, rather than naming a step no answer will settle.
  * Every other status, and every non-stalled entry, carries no hint.
  */
-export function recoveryHintOf(entry: RegistryEntry, now: number): string | null {
+export function recoveryHintOf(entry: RegistryEntry, now: number, surface: HintSurface = "cli"): string | null {
   if (livenessOf(entry, now) !== "stalled") return null
-  const resume = `macro resume ${entry.runId} --repo ${entry.repo}`
+  // The recipe's command differs per surface, and the CLI quotes it as a shell
+  // command while the tool surface states it as an instruction to run a tool.
+  const resumeRecipe =
+    surface === "tool" ? `macro_resume ${entry.runId} --repo ${entry.repo}` : `macro resume ${entry.runId} --repo ${entry.repo}`
+  const ref = (recipe: string): string => (surface === "tool" ? `run ${recipe}` : `run '${recipe}'`)
+  const resume = ref(resumeRecipe)
   if (entry.status === "awaiting_operator") {
     const question = entry.openQuestions[0]
     if (question === undefined) {
-      return `run is awaiting an operator answer but no open question is readable; run '${resume}' to adopt once the answer is recorded`
+      return `run is awaiting an operator answer but no open question is readable; ${resume} to adopt once the answer is recorded`
     }
-    return `run is awaiting an operator answer; run 'macro answer ${entry.runId} ${question} "<answer>" --repo ${entry.repo}', then '${resume}' to adopt`
+    const answerVerb = surface === "tool" ? "macro_answer" : "macro answer"
+    const answer = ref(`${answerVerb} ${entry.runId} ${question} "<answer>" --repo ${entry.repo}`)
+    // The CLI already quotes its second recipe in the original wording, so keep
+    // `then 'macro resume …'` while the tool surface repeats the full call.
+    const thenResume = surface === "tool" ? resume : `'${resumeRecipe}'`
+    return `run is awaiting an operator answer; ${answer}, then ${thenResume} to adopt`
   }
   if (entry.status !== "running" && entry.status !== "paused") return null
   if (entry.pid === null || !processAlive(entry.pid)) {
-    return `no live owner; run '${resume}' to adopt`
+    return `no live owner; ${resume} to adopt`
   }
-  return `run '${resume}' first; if it refuses with "run is running", reload the plugin, then resume`
+  const retry = surface === "tool" ? "macro_resume" : "resume"
+  return `${resume} first; if it refuses with "run is running", reload the plugin, then ${retry}`
 }
 
 /** The sort rank: live first, then stalled, unregistered, and terminal. */

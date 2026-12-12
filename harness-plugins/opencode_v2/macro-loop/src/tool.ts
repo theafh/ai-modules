@@ -18,6 +18,7 @@ import { existsSync } from "node:fs"
 import { isAbsolute, join, resolve } from "node:path"
 import { writeJsonAtomic } from "./atomic.js"
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
+import { renderHelp } from "./help.js"
 import type { QuestionPayload } from "./inbox.js"
 import { validate } from "./language/parser.js"
 import { createMacro, readMacro, resolveMacro } from "./macros.js"
@@ -141,6 +142,13 @@ async function viaCommand(
 /** Build the tool set over one repository's stores and the shared service. */
 export function macroTools(ctx: MacroToolContext): MacroTool[] {
   return [
+    {
+      name: "macro_help",
+      description:
+        "Explain how a macro run works from the agent's side and render the macro language reference from the parser's exported constants. Takes no input and reads nothing.",
+      input: object({}),
+      execute: () => Promise.resolve(renderHelp()),
+    },
     {
       name: "macro_specs",
       description:

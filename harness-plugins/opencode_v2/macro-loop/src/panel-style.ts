@@ -98,7 +98,14 @@ export const PANEL_STYLE = `
 .macro-loop-flyout-header,
 .macro-loop-flyout-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 5em 3.5em 5em minmax(0, 1.6fr) minmax(0, 2fr);
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(0, 1.4fr)
+    minmax(0, 0.8fr)
+    minmax(0, 1.1fr)
+    minmax(0, 0.7fr)
+    minmax(0, 1.6fr)
+    minmax(0, 2fr);
   column-gap: 10px;
   align-items: baseline;
 }

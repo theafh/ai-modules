@@ -40,7 +40,7 @@ interface Behaviour {
   stop?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
-  stats?: () => string | { error: string }
+  stats?: () => { text: string; summary: string } | { error: string }
 }
 
 function fakeService(overrides: Behaviour = {}) {
@@ -91,7 +91,12 @@ function fakeService(overrides: Behaviour = {}) {
     },
     stats(input) {
       calls.stats.push(input)
-      return overrides.stats ? overrides.stats() : "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -"
+      return (
+        overrides.stats?.() ?? {
+          text: "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -",
+          summary: "1 verb · implement count 1 p50 1",
+        }
+      )
     },
     registry(input) {
       calls.registry.push(input)
@@ -967,6 +972,7 @@ describe("the tool-answer audience guard", () => {
       if (pair.tool === "macro_resume") continue
       record(pair.tool, await toolNamed(pair.tool).execute(pair.input))
     }
+    record("macro_help", await toolNamed("macro_help").execute({}))
     record("macro_create", await toolNamed("macro_create").execute({ name: "fresh" }))
     record("macro_validate", await toolNamed("macro_validate").execute({ macro: "alpha" }))
     record("macro_registry", await toolNamed("macro_registry").execute({}))

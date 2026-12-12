@@ -22,9 +22,31 @@ export interface WorkItem {
   readonly meta?: Readonly<Record<string, string>>
 }
 
-const SELECTOR_KINDS = ["tasks", "files", "git", "picked"] as const
+/** One selector kind and the argument keys it accepts. */
+export interface SelectorSpec {
+  readonly kind: Selector["kind"]
+  readonly keys: readonly string[]
+}
 
-const TASK_ARG_KEYS = ["status", "scope", "name", "path", "match"] as const
+/**
+ * Every selector kind with its argument keys, in the order help renders them.
+ * This one table is the help renderer's source, and it supplies the kind list
+ * and the `tasks` key list `parseSelector` accepts; `files`, `git`, and
+ * `picked` validate their own keys in `parseSelector` itself.
+ */
+export const SELECTORS: readonly SelectorSpec[] = [
+  { kind: "tasks", keys: ["status", "scope", "name", "path", "match"] },
+  { kind: "files", keys: ["glob"] },
+  { kind: "git", keys: ["ahead_of"] },
+  { kind: "picked", keys: ["status"] },
+]
+
+/** The selector kinds `parseSelector` accepts, derived from `SELECTORS`. */
+export const SELECTOR_KINDS: readonly Selector["kind"][] = SELECTORS.map((entry) => entry.kind)
+
+/** The argument keys a `tasks(...)` selector accepts, derived from `SELECTORS`. */
+export const TASK_ARG_KEYS: readonly string[] =
+  SELECTORS.find((entry) => entry.kind === "tasks")?.keys ?? []
 
 /**
  * Parse one selector token such as `tasks(status=open)` into `{kind, args}`.
