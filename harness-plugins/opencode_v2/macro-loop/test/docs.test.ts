@@ -100,3 +100,46 @@ suite("the wiki records the display position", () => {
     expect(log).toContain("concepts/macro-loop-run-registry.md")
   })
 })
+
+describe("the docs state the derived terminal liveness and the runDir prune", () => {
+  test("the README Run registry passage states a stopped run is terminal and a gone runDir is pruned", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).toContain(
+      "A `stopped` run reads `terminal` at read time even when a legacy entry still carries `active: true`",
+    )
+    expect(readme).toContain(
+      "an entry whose `runDir` is gone is pruned on the next pass whatever its `active` flag",
+    )
+    expect(readme).toContain("**seven-day**")
+  })
+
+  suite("the wiki", () => {
+    test("the registry page states a stopped entry is terminal and that a gone runDir is pruned", () => {
+      const text = page("macro-loop-run-registry.md")
+      expect(text).toContain(
+        "a `stopped` run even when a legacy entry still carries `active: true`, read `terminal`",
+      )
+      expect(text).toContain(
+        "removes any entry whose `runDir` no longer exists, whatever its `active` flag",
+      )
+      expect(text).not.toContain("A run whose `active` is false is `terminal`")
+    })
+
+    test("the index names the derived terminal label and the runDir prune beside the seven-day prune", () => {
+      const index = readFileSync(join(WIKI, "index.md"), "utf8").replace(/\s+/g, " ")
+      expect(index).toContain("a `stopped` entry reads `terminal`")
+      expect(index).toContain(
+        "the prune of any entry whose `runDir` is gone whatever its `active` flag",
+      )
+    })
+
+    test("the page's updated field is current and the log names it", () => {
+      const text = page("macro-loop-run-registry.md")
+      const updated = text.match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+      expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-12"))
+      const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+      expect(log).toContain("The registry prunes unreachable entries and reads a stopped run as terminal")
+      expect(log).toContain("concepts/macro-loop-run-registry.md")
+    })
+  })
+})
