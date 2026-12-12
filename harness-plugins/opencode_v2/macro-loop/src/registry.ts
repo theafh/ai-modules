@@ -453,6 +453,15 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
 }
 
 /**
+ * `surface` picks the vocabulary of the one surface that will show the hint.
+ * `cli` (the default) words the recipe as shell commands (`macro resume …`), so
+ * `macro status`, `macro registry`, and `macro_status` keep their existing text.
+ * `tool` words it as the calls a desktop user can make (`run macro_resume …`,
+ * `macro_answer …`), because no `macro` binary sits on that user's `PATH`.
+ */
+export type HintSurface = "cli" | "tool"
+
+/**
  * The operator-facing recovery recipe for one stalled entry, or null. The hint
  * keys only on the entry's own published `pid` and whether that pid still runs,
  * never on the rendering process, so `macro status` and `macro registry` in the
@@ -468,15 +477,7 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  * flight. When no open question is readable the hint drops the answer clause and
  * keeps the resume clause, rather than naming a step no answer will settle.
  * Every other status, and every non-stalled entry, carries no hint.
- *
- * `surface` picks the vocabulary of the one surface that will show the hint.
- * `cli` (the default) words the recipe as shell commands (`macro resume …`), so
- * `macro status`, `macro registry`, and `macro_status` keep their existing text.
- * `tool` words it as the calls a desktop user can make (`run macro_resume …`,
- * `macro_answer …`), because no `macro` binary sits on that user's `PATH`.
  */
-export type HintSurface = "cli" | "tool"
-
 export function recoveryHintOf(entry: RegistryEntry, now: number, surface: HintSurface = "cli"): string | null {
   if (livenessOf(entry, now) !== "stalled") return null
   // The recipe's command differs per surface, and the CLI quotes it as a shell

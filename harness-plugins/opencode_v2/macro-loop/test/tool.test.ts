@@ -94,7 +94,7 @@ function fakeService(overrides: Behaviour = {}) {
       return (
         overrides.stats?.() ?? {
           text: "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -",
-          summary: "1 verbs · implement count 1 p50 1",
+          summary: "1 verb · implement count 1 p50 1",
         }
       )
     },
