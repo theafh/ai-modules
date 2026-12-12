@@ -1,11 +1,12 @@
 ---
 name: auto_gate_task
 description: Wraps task_check for task_auto_check by applying the single readiness gate to one task and returning task_check's full report followed by a structured verdict derived from it. The verdict carries final status, prior status, ready boolean, scope, blocking_count, per-item checklist record, issue list, Notes, and evidence labels.
-version: 1.0.29
+version: 1.0.30
 model: inherit
 background: false
 effort: high
 model_reasoning_effort: high
+delegation: deny
 ---
 
 # Auto Gate Task

@@ -2,9 +2,11 @@
 description: "Deny subagent and skill in the OpenCode read-only agent generator so a checker cannot spawn helpers or load skills, closing the containment breach that lets auto_checker_spinner fan out."
 scope: deployment
 created: 2026-12-09T22:04:45Z
-updated: 2026-12-10T00:20:17Z
-status: ready
+updated: 2026-12-12T18:57:45Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Deny delegation to read-only OpenCode helper roles

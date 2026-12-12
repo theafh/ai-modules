@@ -44,6 +44,27 @@ assert_not_contains() {
   fi
 }
 
+# Assert every rule for one action carries the named effect, which makes the
+# effect of that action's last matching rule the named one. A missing action
+# fails too, so the check cannot pass on an absent rule.
+assert_action_effect() {
+  local path="$1" action="$2" effect="$3"
+  awk -v action="$action" -v effect="$effect" '
+    /^  - action: / {
+      if (pending) { bad = 1 }
+      in_rule = ($0 == "  - action: " action)
+      if (in_rule) { found = 1; pending = 1 }
+      next
+    }
+    in_rule && /^    effect: / {
+      if ($0 != "    effect: " effect) { bad = 1 }
+      in_rule = 0
+      pending = 0
+    }
+    END { if (pending) { bad = 1 }; exit (found && !bad) ? 0 : 1 }
+  ' "$path" || fail "expected action '$action' in $path to carry effect: $effect"
+}
+
 sha256_of() {
   if command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$1" | awk '{print $1}'
@@ -121,6 +142,8 @@ assert_file "$PROJECT_DIR/.opencode/agents/auto_drift_task.md"
 assert_file "$PROJECT_DIR/.opencode/agents/auto_reviewer_task.md"
 assert_file "$PROJECT_DIR/.opencode/agents/auto_verifier_task.md"
 assert_file "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md"
+assert_file "$PROJECT_DIR/.opencode/agents/auto_gate_task.md"
+assert_file "$PROJECT_DIR/.opencode/agents/auto_gate_git.md"
 
 assert_contains "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" '^mode: subagent$'
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" '^model:'
@@ -135,6 +158,9 @@ assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" '^tools:'
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" '^write:'
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" '^(name|version|background|effort|model_reasoning_effort|temperature):'
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" '^permission:'
+for action in subagent skill; do
+  assert_action_effect "$PROJECT_DIR/.opencode/agents/auto_drift_task.md" "$action" deny
+done
 
 for agent in auto_reviewer_task auto_verifier_task; do
   assert_contains "$PROJECT_DIR/.opencode/agents/$agent.md" '^permissions:$'
@@ -144,6 +170,9 @@ for agent in auto_reviewer_task auto_verifier_task; do
   done
   assert_contains "$PROJECT_DIR/.opencode/agents/$agent.md" '^    effect: deny$'
   assert_contains "$PROJECT_DIR/.opencode/agents/$agent.md" '^    effect: allow$'
+  for action in subagent skill; do
+    assert_action_effect "$PROJECT_DIR/.opencode/agents/$agent.md" "$action" deny
+  done
 done
 
 assert_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^mode: subagent$'
@@ -152,9 +181,23 @@ assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^model:
 assert_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^permissions:$'
 for action in read glob grep edit shell skill subagent; do
   assert_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" "^  - action: ${action}\$"
+  assert_action_effect "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" "$action" allow
 done
 assert_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^    effect: allow$'
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^    effect: deny$'
+
+# A source carrying `delegation: deny` keeps its writer actions and denies
+# delegation, so a gate agent can stamp a status or run a shell command but
+# cannot spawn a helper or load a skill.
+for gate in auto_gate_task auto_gate_git; do
+  gate_path="$PROJECT_DIR/.opencode/agents/${gate}.md"
+  for action in edit shell; do
+    assert_action_effect "$gate_path" "$action" allow
+  done
+  for action in subagent skill; do
+    assert_action_effect "$gate_path" "$action" deny
+  done
+done
 
 # The source mode passes through: a source stating OPENCODE_mode: primary
 # deploys as `mode: primary`, while the sources above state no mode and keep
