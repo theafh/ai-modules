@@ -2,8 +2,8 @@
 description: "Exclude a stall gap from the step bound clock so a ticker outage neither kills a live step nor inflates its consumed time, and document the run wallclock as a calendar deadline."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-12T09:56:45Z
-updated: 2026-12-12T13:33:08Z
-status: implemented
+updated: 2026-12-12T14:18:22Z
+status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -17,11 +17,11 @@ A stretch in which the runtime itself did not tick — the host slept or suspend
 
 ## Context
 
-- The exclusion mechanism is one interval per dispatch: `StepRecord.boundPausedAt` (the open interval) and `boundPausedMs` (the banked total) in `src/state.ts`, subtracted by `boundElapsedMs`. `openDispatchedWaits` in `src/tick.ts` opens the interval on every dispatched record at a given instant, and reconcile closes it on the first tick that observes no wait. The finished task [macro-loop_step-bound-pause](archive/macro-loop_step-bound-pause.md) shipped that mechanism, and its `**Out of scope:**` block left "the run's `budget wallclock` window" untouched.
+- The exclusion mechanism is one interval per dispatch: `StepRecord.boundPausedAt` (the open interval) and `boundPausedMs` (the banked total) in `src/state.ts`, subtracted by `boundElapsedMs`. `openDispatchedWaits` in `src/tick.ts` opens the interval on every dispatched record at a given instant, and reconcile closes it on the first tick that observes no wait. The finished task [macro-loop_step-bound-pause](macro-loop_step-bound-pause.md) shipped that mechanism, and its `**Out of scope:**` block left "the run's `budget wallclock` window" untouched.
 - A stall opens nothing today: the interval opens only at transitions the runtime performs (a `pause` control in `applyControl`, a spent budget dimension, a `park`, a child's pending question), and a stall is the absence of ticks, so no code runs to open it. `state.run.lastTickAt` is already written at the end of every tick, and reconcile's question branch already opens a first-observed wait at that instant.
 - `STALE_MS` in `src/registry.ts` is two minutes, four missed 30-second ticks, and it is the threshold that labels a run `stalled` for `macro status`, `macro registry`, and the desktop bar. Reusing it makes the excluded stretch begin exactly where the operator's own stalled label begins.
 - The measured case: run `run-20261211225824-60859c`, step `s11@w1.r1` (review). The child returned at `02:25:22Z` and the tick that processed it ran at `07:43:42Z`, so the ticker was silent for 5h18m. The record carries `boundPausedMs: 0` and logs 7h42m50s against 2h24m of child work, and `macro stats` therefore reports `review p50 462.8` minutes against the 360-minute bound the spec sets.
-- The documented rule this task makes true: the README passage beginning "The bound measures active work only" and the `## Definition` paragraph of [the bounds page](wiki/concepts/macro-loop-bounds-and-retry-budget.md) both say the bound measures active work rather than wall-clock time from dispatch.
+- The documented rule this task makes true: the README passage beginning "The bound measures active work only" and the `## Definition` paragraph of [the bounds page](../../wiki/concepts/macro-loop-bounds-and-retry-budget.md) both say the bound measures active work rather than wall-clock time from dispatch.
 - The run budget is the other clock: `src/snapshot.ts` renders `wallclock` as `now - budgetOrigin`, `exceedsBudget` in `src/budget.ts` compares the same subtraction, and `budgetOrigin` moves only when a resume re-arms a budget stop in `src/tick.ts`. Nothing documents that a stall counts against it.
 
 ## Approach
