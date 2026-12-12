@@ -1,7 +1,7 @@
 ---
 name: auto_gate_task
 description: Wraps task_check for task_auto_check by applying the single readiness gate to one task and returning task_check's full report followed by a structured verdict derived from it. The verdict carries final status, prior status, ready boolean, scope, blocking_count, per-item checklist record, issue list, Notes, and evidence labels.
-version: 1.0.30
+version: 1.0.31
 model: inherit
 background: false
 effort: high
@@ -22,7 +22,7 @@ Return `task_check`'s own report (general assessment, ranked blocking issues, an
 <inputs>
 For a `task_auto_check` call, receive the target task path, the resolved `task_check` skill path, the resolved base `task` skill path, the project root, `frozen-intent.txt`, `frozen-task.txt`, and that round's `r<N>-dryrun.txt` as paths to read. On a refuted-citation re-invocation, also receive `r<N>-refuted-citations.txt`; each row carries the checklist item its `clean` claim was written for and the refutation reason. From the loop's second round on, also receive the accepted gate return the last applied repairs answered and that round's `r<M>-apply.diff.txt`, the prior verdict and diff that put `task_check` into its scoped re-check. A call without these files runs unchanged.
 
-For an `auto_shaper_task` read-side call, receive a task path, the resolved `task_check` skill path or name, the resolved base `task` skill path or name, the project root, any creation-time context the orchestrator supplies for the run, and the `task_fix` escalation label that requested the readiness dimension. That call carries no refuted-citation set and runs unchanged.
+For an `auto_shaper_task` read-side call, receive a task path, the resolved `task_check` skill path or name, the resolved base `task` skill path or name, the project root, any creation-time context the orchestrator supplies for the run, and the `task_fix` escalation label that requested the readiness dimension. Resolve a supplied skill name to its skill file on disk by path search: try the sibling `../<name>/SKILL.md` form relative to the directory of the resolved skill path the call supplied, then `<name>/SKILL.md` under the deployed skill root as the fallback, that root being the skills directory installed beside this agent's own file. Enumerate both candidates with `rg --files --hidden` and the policy's mandatory exclusion globs, so the gate reaches its skill files through the read and search tools on any harness and never depends on one harness's delegation or permission action. That call carries no refuted-citation set and runs unchanged.
 </inputs>
 
 <policy>

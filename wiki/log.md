@@ -2599,3 +2599,14 @@ derived `terminal` label and the prune of any entry whose `runDir` is gone
 whatever its `active` flag, beside the seven-day prune it already named.
 
 - index.md: the registry page's summary line names the `stopped` entry's derived `terminal` label and the prune of any entry whose `runDir` is gone whatever its `active` flag
+
+## [2026-12-12 22:12] update | The OpenCode read-only lever names its delegation denies
+
+The portability page's read-only lever paragraph now records the full OpenCode
+permission policy this repository's generator emits: a read-only role denies
+`subagent` and `skill` beside `edit`, and a writing role that must not delegate
+carries `delegation: deny`, which keeps `edit` and `shell` allowed while denying
+the two delegation actions. A read-only role that tries to delegate is refused
+at the tool surface instead of falling to the no-match `ask` default.
+
+- concepts/agent-definition-portability.md: `### Read-only roles need native levers plus a body contract` names the `subagent` and `skill` denies and the `delegation: deny` writer case; `updated:` becomes 2026-12-12
