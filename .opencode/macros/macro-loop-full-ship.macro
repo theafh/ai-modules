@@ -1,5 +1,10 @@
 # Full-ship driver for the macro-loop package's task family.
 #
+# The full-ship variant of `macro-backlog-driver.macro`: it drives the same
+# pipeline over the same scope, and differs in giving the readiness step the
+# `retry(2)` its sibling gives only to implement, commit, audit, review, and
+# push, plus larger bounds and budgets and more rounds per repeat.
+#
 # Walks every live task whose `scope` is the macro-loop package
 # (harness-plugins/opencode_v2/macro-loop) and drives each one, one fresh child
 # session per step, through the landing pipeline:
@@ -28,9 +33,11 @@
 # next round's brief carries them, so the fixer works the audit's own verdict
 # instead of re-deriving it.
 #
-# ERROR POSTURE. The run is unattended and skip-and-continue: every step is
-# `on_error skip` with `retry(2)` so a transient failure gets two more attempts
-# before the step is skipped, and every repeat is `on_unmet abandon`. A step
+# ERROR POSTURE. The run is unattended and skip-and-continue: every step that
+# declares `retry(2)` — the readiness, implement, commit, audit, review, and
+# push steps — is `on_error skip` with `retry(2)` so a transient failure gets two
+# more attempts before the step is skipped, and every repeat is `on_unmet
+# abandon`. `select` and `finish` are `on_error skip` without a retry. A step
 # that fails after those retries abandons its `do` iteration, so the item's
 # later steps never run and the loop moves to the next live task. A step before
 # `finish` leaves the task file unarchived in `tasks/`; a failure in the review
@@ -47,7 +54,8 @@
 # sized so the whole backlog can ship in one unattended run. The readiness,
 # implement, audit, and review steps get 6h each (measured task_implement p97 is
 # ~2h with a long tail, and task_auto_check plus git_auto_review are measured
-# under 2h); select, commit, finish, and push get 1h. `iterations` and
+# under 2h); select gets 4h to cover a full task_select read, and commit,
+# finish, and push get 1h. `iterations` and
 # `wallclock` are deliberately large: 1000 steps and 60 days leave room for the
 # full pipeline of every macro-loop task plus retries and review rounds.
 macro macro-loop-full-ship
@@ -57,7 +65,7 @@ do tasks(scope=harness-plugins/opencode_v2/macro-loop) as task
   # task_select gates the yielded item: accept any status and let it proceed
   # whatever its frontmatter status, including implemented; fail with
   # needs_operator_decision only when the item carries an unresolved decision.
-  step select "Accept this macro-loop task and let it proceed through the pipeline whatever its frontmatter status, including implemented. Fail with summary needs_operator_decision only when the task carries an unresolved operator decision." bound=1h on_error skip
+  step select "Accept this macro-loop task and let it proceed through the pipeline whatever its frontmatter status, including implemented. Fail with summary needs_operator_decision only when the task carries an unresolved operator decision." bound=4h on_error skip
 
   # task_auto_check drives an open/checked task to ready. An implemented or
   # audited task is past readiness, so it is confirmed and left unchanged.
