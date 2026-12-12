@@ -2321,8 +2321,11 @@ generate_antigravity_agent() {
 # agent calls, because an unmatched action now falls to V2's no-match default
 # of `ask`, where V1's absent `permission` object meant unrestricted, and a
 # spawned agent has nobody to answer the prompt. A read-only agent allows
-# `read`, `glob`, and `grep`, denies `edit`, and allows `shell` only when the
-# source allowlist carries `Bash`; a writer agent allows every action it calls.
+# `read`, `glob`, and `grep`, denies `edit`, `subagent`, and `skill`, and allows
+# `shell` only when the source allowlist carries `Bash`; a writer agent allows
+# every action it calls unless its source carries `delegation: deny`, which
+# keeps `read`, `glob`, `grep`, `edit`, and `shell` allowed while denying
+# `subagent` and `skill`.
 # See opencode.ai/v2/docs/agents and /v2/docs/permissions.
 # ---------------------------------------------------------------------------
 generate_opencode_agent() {
@@ -2340,7 +2343,7 @@ generate_opencode_agent() {
 
   local in_frontmatter=false frontmatter_done=false in_body=false
   local skip_block=false body="" line key value action
-  local model="" mode="" readonly="" tools=""
+  local model="" mode="" readonly="" delegation="" tools=""
   local -a description_lines=()
   local capture_description=false
 
@@ -2380,6 +2383,7 @@ generate_opencode_agent() {
           model) [[ -z "$model" ]] && model="$value" ;;
           mode) [[ -z "$mode" ]] && mode="$value" ;;
           readonly) [[ -z "$readonly" ]] && readonly="$value" ;;
+          delegation) [[ -z "$delegation" ]] && delegation="$value" ;;
           tools) [[ -z "$tools" ]] && tools="$value" ;;
         esac
         skip_block=true
@@ -2431,13 +2435,31 @@ generate_opencode_agent() {
       else
         printf '%s\n' '    effect: deny'
       fi
-    else
-      printf '%s\n' 'permissions:'
-      for action in read glob grep edit shell skill subagent; do
+      for action in subagent skill; do
         printf '  - action: %s\n' "$action"
         printf '%s\n' '    resource: "*"'
-        printf '%s\n' '    effect: allow'
+        printf '%s\n' '    effect: deny'
       done
+    else
+      printf '%s\n' 'permissions:'
+      if [[ "$delegation" == "deny" ]]; then
+        for action in read glob grep edit shell; do
+          printf '  - action: %s\n' "$action"
+          printf '%s\n' '    resource: "*"'
+          printf '%s\n' '    effect: allow'
+        done
+        for action in skill subagent; do
+          printf '  - action: %s\n' "$action"
+          printf '%s\n' '    resource: "*"'
+          printf '%s\n' '    effect: deny'
+        done
+      else
+        for action in read glob grep edit shell skill subagent; do
+          printf '  - action: %s\n' "$action"
+          printf '%s\n' '    resource: "*"'
+          printf '%s\n' '    effect: allow'
+        done
+      fi
     fi
     printf '%s\n\n' '---'
     printf '%s\n' "$body"
