@@ -1050,6 +1050,193 @@ end
   })
 })
 
+describe("stall gap exclusion", () => {
+  const BOUNDED = `macro one
+step implement tasks/alpha.md bound=1s
+`
+
+  /** The log's `stall_gap` events, one per ticker outage longer than `STALE_MS`. */
+  function stallLines(runDir: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "stall_gap")
+  }
+
+  test("a ticker outage longer than the stale window neither kills the step nor counts as consumed time", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    child.stateOf = () => ({
+      outcome: null,
+      idleAt: null,
+      busyAt: clock.now(),
+      background: false,
+      backgroundObserved: false,
+      liveDescendant: true,
+    })
+    await tick(runDir, deps)
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+
+    // Five minutes with no tick clears both the 1s bound and the two-minute
+    // stale window; the gap is excluded instead of killing the live step.
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+    expect(state.steps.s1.boundPausedMs).toBe(clock.now() - dispatchedAt)
+    expect(state.steps.s1.boundPausedAt).toBeUndefined()
+
+    // The exclusion shortens the kill by the gap rather than disabling it: the
+    // next 1s of active time still runs the bound out.
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
+  })
+
+  test("a tick interval shorter than the stale window leaves the bound unchanged", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=5m
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const before = (readState(runDir) as RunState).steps.s1.boundPausedMs
+
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.boundPausedMs).toBe(before)
+    expect(stallLines(runDir)).toHaveLength(0)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+  })
+
+  test("a pause spanning a stall gap banks one interval from the last observed tick", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatched = readState(runDir) as RunState
+    const lastTickAt = dispatched.run.lastTickAt as number
+
+    // The pause lands half a second after the dispatch tick, so the pause
+    // instant and the last observed tick are distinct.
+    clock.advance(500)
+    const pauseAt = clock.now()
+    writeControl(runDir, "pause", clock.now())
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+    // The gap opened at the last observed tick, and the pause kept that one
+    // interval open instead of charging a second one from the pause instant.
+    expect(state.steps.s1.boundPausedAt).toBe(lastTickAt)
+    expect(state.steps.s1.boundPausedAt).not.toBe(pauseAt)
+
+    clock.advance(60_000)
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedMs).toBe(clock.now() - lastTickAt)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+  })
+
+  test("the stall_gap line carries the gap in milliseconds and each record it opened", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+    const lines = stallLines(runDir)
+    expect(lines).toHaveLength(1)
+    expect(lines[0].gapMs).toBe(5 * 60_000)
+    expect(lines[0].steps).toEqual(["s1"])
+  })
+
+  test("a child question observed after a stall gap opens at the last tick and banks once", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const lastTickAt = (readState(runDir) as RunState).run.lastTickAt as number
+
+    child.pendingQuestion = true
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedAt).toBe(lastTickAt)
+    const lines = stallLines(runDir)
+    expect(lines).toHaveLength(1)
+    expect(lines[0].steps).toEqual(["s1"])
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+
+    child.pendingQuestion = false
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.boundPausedAt).toBeUndefined()
+    // The gap and the question are one interval from the last observed tick.
+    expect(state.steps.s1.boundPausedMs).toBe(clock.now() - lastTickAt)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+  })
+
+  test("an unreadable child after a stall gap waits out its re-armed bound", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    child.stateOf = () => null
+    await tick(runDir, deps)
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.steps.s1.boundPausedMs).toBe(clock.now() - dispatchedAt)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+
+    // The lost-return branch cannot fire without a child state, so the step
+    // waits out its re-armed bound instead of failing on the resume tick.
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
+  })
+
+  test("a gap opens no earlier than the record's dispatch, so no pre-dispatch stretch is banked", async () => {
+    const { runDir, deps, child, clock } = await boot(BOUNDED)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatched = readState(runDir) as RunState
+    const dispatchedAt = dispatched.steps.s1.dispatchedAt as number
+
+    // The tick that dispatched the record wrote it and died before its final
+    // `lastTickAt` write, so the stored last tick precedes the dispatch.
+    dispatched.run.lastTickAt = dispatchedAt - 30_000
+    writeState(runDir, dispatched)
+
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedMs).toBe(clock.now() - dispatchedAt)
+    expect(boundOverrunLines(runDir)).toHaveLength(0)
+
+    // The clamp leaves the bound armed: 2s of active time past its 1s bound
+    // still kills the step.
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(boundOverrunLines(runDir)).toHaveLength(1)
+  })
+})
+
 describe("startRun", () => {
   test("writes spec.json and state.json with the run's identity and budget", async () => {
     const { runDir, spec, runId } = await boot(`macro identified

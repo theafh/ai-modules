@@ -10,10 +10,13 @@ import {
   createRegistry,
   defaultRegistryDir,
   formatRegistryReport,
+  livenessOf,
   queryRegistry,
+  RETENTION_MS,
   type RegistryEntry,
 } from "../src/registry.js"
 import { startRun } from "../src/run.js"
+import { summaryFrom } from "../src/summary.js"
 import { readState, runRootOf, statePath } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
@@ -150,6 +153,96 @@ describe("registry store", () => {
 
   test("defaultRegistryDir resolves under the process temp root", () => {
     expect(defaultRegistryDir().startsWith(tmpdir())).toBe(true)
+  })
+})
+
+describe("prune", () => {
+  /** An existing run directory a prune can still address. */
+  function existingRunDir(): string {
+    return mkdtempSync(join(tmpdir(), "macro-loop-run-"))
+  }
+
+  /** A path no run directory occupies, so an entry naming it is unreachable. */
+  function missingRunDir(runId: string): string {
+    return join(tmpdir(), `macro-loop-gone-${runId}-${Date.now()}`)
+  }
+
+  test("a legacy stopped entry reads terminal and the retention prune removes it", () => {
+    const dir = tempRegistry()
+    const registry = createRegistry(dir)
+    const runDir = existingRunDir()
+    registry.publish(
+      fakeEntry({
+        runId: "run-legacy-stopped",
+        status: "stopped",
+        active: true,
+        runDir,
+        heartbeatAt: new Date(NOW - RETENTION_MS - 60_000).toISOString(),
+      }),
+    )
+
+    const entry = registry.read().find((candidate) => candidate.runId === "run-legacy-stopped")
+    expect(entry).toBeDefined()
+    expect(entry?.active).toBe(true)
+    expect(livenessOf(entry as RegistryEntry, NOW)).toBe("terminal")
+
+    registry.prune(NOW)
+    expect(registry.read().map((candidate) => candidate.runId)).not.toContain("run-legacy-stopped")
+  })
+
+  test("a gone run directory is pruned while a live entry beside it survives", () => {
+    const dir = tempRegistry()
+    const registry = createRegistry(dir)
+    const liveDir = existingRunDir()
+    registry.publish(
+      fakeEntry({ runId: "run-gone", runDir: missingRunDir("run-gone") }),
+    )
+    registry.publish(
+      fakeEntry({ runId: "run-live-survivor", status: "running", active: true, runDir: liveDir }),
+    )
+
+    registry.prune(NOW)
+
+    const ids = registry.read().map((candidate) => candidate.runId)
+    expect(ids).not.toContain("run-gone")
+    expect(ids).toContain("run-live-survivor")
+  })
+
+  test("a stopped entry with an existing run dir inside the retention window stays", () => {
+    const dir = tempRegistry()
+    const registry = createRegistry(dir)
+    const runDir = existingRunDir()
+    registry.publish(
+      fakeEntry({
+        runId: "run-stopped-fresh",
+        status: "stopped",
+        active: true,
+        runDir,
+        heartbeatAt: new Date(NOW).toISOString(),
+      }),
+    )
+
+    registry.prune(NOW)
+
+    expect(registry.read().map((candidate) => candidate.runId)).toContain("run-stopped-fresh")
+  })
+
+  test("summaryFrom counts a legacy stopped entry as neither running nor stalled", () => {
+    const dir = tempRegistry()
+    const registry = createRegistry(dir)
+    registry.publish(
+      fakeEntry({
+        runId: "run-legacy-summary",
+        status: "stopped",
+        active: true,
+        runDir: existingRunDir(),
+        heartbeatAt: new Date(NOW - 5 * 60_000).toISOString(),
+      }),
+    )
+
+    const report = queryRegistry(registry.read(), {}, NOW)
+    expect(report.entries[0]?.liveness).toBe("terminal")
+    expect(summaryFrom(report)).toEqual({ health: "green", running: 0, stalled: 0, text: "0 running · 0 stalled" })
   })
 })
 

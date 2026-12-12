@@ -169,7 +169,29 @@ describe("the summary and runs RPC methods", () => {
     expect(result.report).toBe(fixed)
     const stalled = fixed.entries.find((item) => item.runId === "run-stalled")!
     const live = fixed.entries.find((item) => item.runId === "run-live")!
-    expect(result.hints["run-stalled"]).toBe(recoveryHintOf(stalled, fixed.now))
+    expect(result.hints["run-stalled"]).toBe(recoveryHintOf(stalled, fixed.now, "tool"))
+    expect(result.hints["run-stalled"]).toContain("macro_resume")
     expect(result.hints["run-live"]).toBeNull()
+  })
+
+  test("an awaiting-operator run's hint is worded for the tool surface, not the shell", async () => {
+    const parked = reportEntry("stalled", {
+      runId: "run-parked",
+      repo: "/repo/parked",
+      status: "awaiting_operator",
+      heartbeatAt: new Date(NOW - 3 * MINUTE).toISOString(),
+      pid: null,
+      openQuestions: ["s2"],
+    })
+    const service = { registry: () => report([parked]) } as unknown as MacroService
+    const handlers = rpcHandlers(service)
+
+    const result = (await handlers.runs({})) as { hints: Record<string, string | null> }
+    const hint = result.hints["run-parked"]
+
+    expect(hint).toContain("macro_answer")
+    expect(hint).toContain("macro_resume")
+    expect(hint).not.toContain("macro answer")
+    expect(hint).not.toContain("macro resume")
   })
 })

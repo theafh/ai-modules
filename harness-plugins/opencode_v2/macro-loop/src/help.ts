@@ -1,0 +1,148 @@
+/**
+ * Render the agent-facing macro help: how a run works from the agent's side and
+ * how the macro language is written.
+ *
+ * The language half reads the parser's exported constants through the
+ * `HelpLanguage` input, so a verb, selector kind, predicate, policy, budget
+ * field, or bound added to the grammar reaches help without a second edit. The
+ * module reads no filesystem and no session, so a tool returns its text as is.
+ */
+
+import {
+  DEFAULT_BOUND,
+  DEFAULT_BUDGET,
+  LOOP_POLICIES,
+  POLICIES,
+  RETURN_PREDICATES,
+  TOP_PREDICATES,
+  VERBS,
+  VERB_SKILL,
+  formatDuration,
+} from "./language/ast.js"
+import { SELECTORS } from "./language/selector.js"
+
+/** One selector kind with the argument keys help lists for it. */
+export interface HelpSelector {
+  readonly kind: string
+  readonly keys: readonly string[]
+}
+
+/** One `budget` field with its default already rendered. */
+export interface HelpBudgetField {
+  readonly key: string
+  readonly value: string
+}
+
+/**
+ * Every language set help renders. Production passes the parser's exported
+ * constants; a test passes a synthetic set to prove no renderer edit is needed
+ * when the grammar grows.
+ */
+export interface HelpLanguage {
+  readonly verbs: readonly string[]
+  readonly verbSkill: Readonly<Record<string, string | null>>
+  readonly selectors: readonly HelpSelector[]
+  readonly returnPredicates: readonly string[]
+  readonly topPredicates: readonly string[]
+  readonly policies: readonly string[]
+  readonly loopPolicies: readonly string[]
+  readonly budget: readonly HelpBudgetField[]
+  readonly defaultBound: string
+}
+
+/** The most lines help may render, so the reference stays a compact lookup. */
+export const HELP_LINE_BUDGET = 70
+
+/** Render one budget default the way the canonical serializer in `render.ts` does. */
+function renderBudgetDefault(key: string, value: number | null): string {
+  if (key === "wallclock") return formatDuration(value ?? 0)
+  if (key === "tokens") return value === null ? "unbounded" : String(value)
+  return String(value)
+}
+
+/** The default language sets, read from the parser's exported constants. */
+export const DEFAULT_LANGUAGE: HelpLanguage = {
+  verbs: VERBS,
+  verbSkill: VERB_SKILL,
+  selectors: SELECTORS,
+  returnPredicates: RETURN_PREDICATES,
+  topPredicates: TOP_PREDICATES,
+  policies: POLICIES,
+  loopPolicies: LOOP_POLICIES,
+  budget: (Object.entries(DEFAULT_BUDGET) as Array<[string, number | null]>).map(([key, value]) => ({
+    key,
+    value: renderBudgetDefault(key, value),
+  })),
+  defaultBound: DEFAULT_BOUND,
+}
+
+/** One verb line: the skill it runs, `git direct`, or the `custom` escape. */
+function renderVerb(verb: string, skill: string | null | undefined): string {
+  if (verb === "custom") return `${verb} -> names its own skill`
+  if (skill === null || skill === undefined) return `${verb} -> git direct`
+  return `${verb} -> ${skill}`
+}
+
+/** Render the run model and the language reference as one text. */
+export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
+  const lines: string[] = [
+    "# Macro help",
+    "",
+    "## Run model",
+    "A run executes a declarative `.macro` spec as one fresh child agent session per step.",
+    "The child records its result with the `macro_return` tool, or writes the mailbox file its brief names when that tool is unavailable.",
+    "A run directory holds `state.json`, `mailbox/`, and `log.jsonl`; the registry spans every repository and worktree.",
+    "A macro resolves from the repo store, then the user store, then the shipped `specs/`.",
+    "",
+    "## Verbs",
+    ...language.verbs.map((verb) => `- ${renderVerb(verb, language.verbSkill[verb])}`),
+    "",
+    "## Selectors",
+    ...language.selectors.map((entry) => {
+      const lead = `- ${entry.kind}(${entry.keys.join(", ")})`
+      if (entry.kind === "tasks" || entry.kind === "files") return `${lead} takes exactly one key`
+      if (entry.kind === "git") return `${lead} requires \`ahead_of\``
+      if (entry.kind === "picked") {
+        return `${lead} names the task the preceding \`step pick\` seeded; it takes no key, or only \`status\``
+      }
+      return lead
+    }),
+    "",
+    "## Predicates",
+    `- return-tested (on \`repeat … until\`): ${language.returnPredicates.join(", ")}`,
+    `- top-tested (on \`do … until\`): ${language.topPredicates.join(", ")}`,
+    "",
+    "## Policies",
+    `- \`on_error\`: ${language.policies.join(", ")}, or \`retry(n)\` with an optional stop/skip/escalate fallback`,
+    `- \`on_unmet\` on a loop: ${language.loopPolicies.join(", ")}`,
+    "",
+    "## Statements",
+    `- \`step <verb> [args] [on_error P] [bound=D]\` runs one verb; the bound defaults to ${language.defaultBound}.`,
+    '- `ask "text"` parks the run for an operator answer; `checkpoint` records a resumable point.',
+    "- `foreach <selector> as <var> [parallel N]` runs its body per item and closes with `end`.",
+    "- `repeat [max_rounds=N] [on_unmet P]` runs its body until a return-tested predicate.",
+    "- `do <selector> as <var> [max_rounds=N] [on_unmet P]` re-resolves its selector each round until a top-tested predicate; a `picked()` do needs a `step pick` before it and one first in its body.",
+    '- `param <name> [default="…"]` declares a parameter before `budget`; `$name` reads a parameter or loop variable and `\\$` writes one literal `$`.',
+    `- \`budget\` fields and defaults: ${language.budget
+      .map((field) => `${field.key}=${field.value}`)
+      .join(" ")}`,
+    "",
+    "## Minimal spec",
+    "macro demo",
+    'param target default="tasks/one.md"',
+    "budget iterations=10",
+    "step implement $target",
+    "step pick",
+    "do picked() as task",
+    "  step pick",
+    "  step check $task",
+    "until no_work_left",
+    "foreach tasks(status=open) as item parallel 3",
+    "  step audit $item",
+    "end",
+    "repeat max_rounds=2 on_unmet stop",
+    "  step fix $target",
+    "until findings_zero",
+  ]
+  return lines.join("\n")
+}

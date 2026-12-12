@@ -159,14 +159,16 @@ export interface StepRecord {
   dispatchedAt?: number
   /**
    * The milliseconds this dispatch has spent excluded from its bound: paused,
-   * awaiting an operator answer, or waiting on a child question. Absent reads
-   * as zero, so a record written before the field existed keeps its old bound.
+   * awaiting an operator answer, waiting on a child question, or a stretch in
+   * which the runtime itself did not tick. Absent reads as zero, so a record
+   * written before the field existed keeps its old bound.
    */
   boundPausedMs?: number
   /**
    * The instant the current excluded interval opened, or absent when none is
    * open. `boundElapsedMs` subtracts the open interval so the bound clock stops
-   * while the run or its child waits on the operator.
+   * while the run or its child waits on the operator, or while the ticker is
+   * silent for longer than the registry's stale window.
    */
   boundPausedAt?: number
   /** The earliest time a pending backoff lets the step retry. */
@@ -649,10 +651,12 @@ export function newStepRecord(runDir: string, id: string): StepRecord {
 
 /**
  * The milliseconds a step has spent in flight, excluding every stretch its
- * bound clock was paused: operator pauses, an awaiting-operator run, and a
- * child waiting on a question. An absent record, an undispatched record, and a
- * record with no excluded time all read as the plain dispatch-to-`now` age, so
- * a record written before the pause fields existed keeps its old bound.
+ * bound clock was paused: operator pauses, an awaiting-operator run, a child
+ * waiting on a question, and a stretch in which the runtime itself did not tick
+ * for longer than the registry's stale window. An absent record, an undispatched
+ * record, and a record with no excluded time all read as the plain
+ * dispatch-to-`now` age, so a record written before the pause fields existed
+ * keeps its old bound.
  */
 export function boundElapsedMs(record: StepRecord | undefined, now: number): number {
   const dispatchedAt = record?.dispatchedAt ?? now

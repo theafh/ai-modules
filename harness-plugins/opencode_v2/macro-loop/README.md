@@ -115,6 +115,7 @@ child's return and answers with its own confirmation or error text.
 
 | Tool | Input | Answers |
 | --- | --- | --- |
+| `macro_help` | `{}` | Explain how a run works from the agent's side and render the macro language reference from the parser's exported constants. |
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
@@ -141,6 +142,12 @@ an edit to the agent, which makes it with its own file tools guided by
 `macro_show`. `list` has no tool of its own because `macro_registry` carries its
 capability. A verb with no tool of its own and no carrying tool is a gap, not a
 design choice.
+
+`macro_help` is the tool surface's discovery entry point and has no dispatcher
+verb behind it: it renders the run model and the language reference, the latter
+from the parser's exported constants, so a verb, selector kind, predicate,
+policy, budget field, or bound added to the grammar reaches help without a second
+edit.
 
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user
@@ -373,10 +380,16 @@ censored `lostDurations` of every `bound_overrun` beside the percentiles, so a
 wall-clock dispatch-to-return deltas, so they include any operator wait the
 sampled step absorbed, while a `bound=` set from the p95 over-sets the
 active-work bound by the average wait of the sampled steps. The bound measures
-active work only: time the run spends paused or awaiting an operator answer, and
-time a child spends waiting on a host question prompt, is excluded from the
+active work only: time the run spends paused or awaiting an operator answer,
+time a child spends waiting on a host question prompt, and any stretch longer
+than the registry's two-minute stale window in which the runtime itself did not
+tick — a host sleep, a server outage, or a wedged ticker — is excluded from the
 step's bound clock and from the elapsed time `macro status` prints, so operator
-time never kills a running step. The bound is the last resort: a dispatched child
+time and a ticker outage never kill a running step. The tick that observes such a
+gap appends one `stall_gap` line carrying the gap in milliseconds and the steps
+it opened. The run-level `budget wallclock` is the other clock: it stays
+calendar time from the run start, so a stall counts against it. The bound is the
+last resort: a dispatched child
 that goes idle without writing a return first gets one nudge after a 60-second
 grace period, naming the step, its session, and the mailbox path, and asking for
 its return without redoing work. If it still writes no return one more grace
@@ -543,7 +556,11 @@ a run **stalled** when its heartbeat is more than two minutes old (four missed
 30-second ticks). A run with no published entry is found by a **disk fallback**
 that scans the requested repository and its worktrees, built from the same
 snapshot fields and labeled `unregistered` because it carries no heartbeat. A
-terminal entry is pruned after a **seven-day** retention. The registry stores
+`stopped` run reads `terminal` at read time even when a legacy entry still
+carries `active: true`, so a deliberately stopped run never shows as stalled. A
+terminal entry is pruned after a **seven-day** retention, and an entry whose
+`runDir` is gone is pruned on the next pass whatever its `active` flag, because
+no tick, resume, or stats call can reach it. The registry stores
 identifiers, paths, statuses, counts, and timings only: never prompts, message
 text, question text, task descriptions, or tool arguments.
 
@@ -559,8 +576,9 @@ is `live`, amber when any is `stalled` or `unregistered`, and red with
 entries, so a run with no live owner reads as `stalled` in the bar.
 
 Clicking the bar opens a flyout listing each run's id, repository, position,
-heartbeat age, liveness, per-verb statistics, and the same recovery hint
-`macro status` prints. The flyout reads a `runs` method that returns the
+heartbeat age, liveness, a compact per-verb statistics line, and a recovery hint
+worded for the tool surface (`macro_resume` / `macro_answer`), not the shell
+recipe `macro status` prints. The flyout reads a `runs` method that returns the
 structured registry report plus one hint per run, and fetches each run's own
 `stats` under that run's `repo`, so a run in another repository or worktree
 resolves under its own checkout. The bar stays hidden until its first poll

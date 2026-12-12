@@ -2545,3 +2545,57 @@ false variant (`clause_test_rejects_false_variant`); `proof-strength.md` keeps
 its per-item line as final-state evidence but its prose is not graded.
 
 - concepts/verification-surfaces.md: adds `### Grade a proof's behaviour, not the prose that describes it`; `updated:` becomes 2026-12-11
+
+## [2026-12-12 09:34] update | The flyout's statistics cell and recovery hints read as the desktop surface sees them
+
+The macro flyout now renders a compact `summaryLine` per run instead of the
+truncated `run <id>` first line, shows `—` when a run's directory or log yields
+no measurable data or the read fails, and words its recovery hint for the tool
+surface (`macro_resume` / `macro_answer`). The CLI's `macro status`, `macro
+registry`, and `macro_status` keep their shell recipe through the default `cli`
+surface.
+
+- concepts/macro-loop-run-registry.md: `## Surfaces` records the surface-parameterised hint wording and the `stats` text-plus-summary result with its `—` placeholder; `updated:` becomes 2026-12-12
+
+## [2026-12-12 11:22] update | The flyout names a do-loop iteration beside the step count
+
+The macro flyout's position cell now renders `iteration K · N/M` for a `do`-loop
+row, reading `currentStep.loopIteration` from the registry entry, and keeps the
+bare `N/M` count for a row with no loop iteration. `formatRunList` still prints
+the compact count, so `macro list` is unchanged.
+
+- concepts/macro-loop-run-registry.md: `## The published position is display-only` now separates `formatRunList`'s compact count from the flyout's `iteration K · N/M` position on a `do`-loop row and its bare `N/M` count otherwise; `updated:` stays 2026-12-12
+
+## [2026-12-12 13:35] update | The step bound clock excludes a ticker stall gap
+
+A stretch in which the runtime did not tick for longer than the registry's
+two-minute stale window is now excluded from a dispatched step's bound clock:
+`tick` opens each in-flight record's interval at `run.lastTickAt` (never earlier
+than that record's own dispatch) and logs one `stall_gap` line, so a host sleep,
+a server outage, or a wedged ticker neither kills a live step at its `bound=`
+nor shows as consumed time in `macro status`. The run-level `budget wallclock`
+stays a calendar deadline from run start, so a stall still counts against it.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: `## Definition` and the excluded-time paragraph name the stall gap, the two-minute window, and the `budget wallclock` contrast; `updated:` becomes 2026-12-12
+
+## [2026-12-12 16:18] update | The registry prunes unreachable entries and reads a stopped run as terminal
+
+The macro registry no longer advertises runs it cannot address. `livenessOf`
+derives terminality from the entry's status as well as its stored `active` flag,
+so a `stopped` run published before the inert-stopped change (`active: true` on
+disk) reads `terminal` instead of `stalled` and stops keeping the desktop bar
+amber. `prune` uses that derived liveness for the seven-day retention, and it
+removes any entry whose `runDir` no longer exists whatever its `active` flag,
+because no tick, resume, or stats call can reach it.
+
+- concepts/macro-loop-run-registry.md: `## Publishing and pruning` states the retention prune reads derived liveness and that an entry whose `runDir` is gone is pruned whatever its `active` flag; `## Liveness is computed at read time` states a `stopped` entry reads `terminal` even with a legacy `active: true`; `updated:` stays 2026-12-12
+
+## [2026-12-12 17:36] update | The registry entry names the index summary line it changed
+
+The `[2026-12-12 16:18]` registry entry named the registry page but left the
+index summary line that shipped beside it unrecorded. This entry records that
+change: the index entry for the registry page now carries the `stopped` entry's
+derived `terminal` label and the prune of any entry whose `runDir` is gone
+whatever its `active` flag, beside the seven-day prune it already named.
+
+- index.md: the registry page's summary line names the `stopped` entry's derived `terminal` label and the prune of any entry whose `runDir` is gone whatever its `active` flag
