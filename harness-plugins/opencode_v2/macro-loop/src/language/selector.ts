@@ -30,8 +30,9 @@ export interface SelectorSpec {
 
 /**
  * Every selector kind with its argument keys, in the order help renders them.
- * `parseSelector` and the help renderer both read this one table, so a key
- * added here reaches both without a second edit.
+ * This one table is the help renderer's source, and it supplies the kind list
+ * and the `tasks` key list `parseSelector` accepts; `files`, `git`, and
+ * `picked` validate their own keys in `parseSelector` itself.
  */
 export const SELECTORS: readonly SelectorSpec[] = [
   { kind: "tasks", keys: ["status", "scope", "name", "path", "match"] },

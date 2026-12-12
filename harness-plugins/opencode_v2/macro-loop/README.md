@@ -145,8 +145,9 @@ design choice.
 
 `macro_help` is the tool surface's discovery entry point and has no dispatcher
 verb behind it: it renders the run model and the language reference, the latter
-from the parser's exported constants, so a grammar addition reaches help without
-a second edit.
+from the parser's exported constants, so a verb, selector kind, predicate,
+policy, budget field, or bound added to the grammar reaches help without a second
+edit.
 
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user

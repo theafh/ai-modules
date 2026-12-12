@@ -98,7 +98,11 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     ...language.verbs.map((verb) => `- ${renderVerb(verb, language.verbSkill[verb])}`),
     "",
     "## Selectors",
-    ...language.selectors.map((entry) => `- ${entry.kind}(${entry.keys.join(", ")})`),
+    ...language.selectors.map((entry) =>
+      entry.kind === "picked"
+        ? `- ${entry.kind}(${entry.keys.join(", ")}) reads the task the seed \`step pick\` before the \`do\` chose`
+        : `- ${entry.kind}(${entry.keys.join(", ")})`,
+    ),
     "",
     "## Predicates",
     `- return-tested (on \`repeat … until\`): ${language.returnPredicates.join(", ")}`,
@@ -113,7 +117,7 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     '- `ask "text"` parks the run for an operator answer; `checkpoint` records a resumable point.',
     "- `foreach <selector> as <var> [parallel N]` runs its body per item and closes with `end`.",
     "- `repeat [max_rounds=N] [on_unmet P]` runs its body until a return-tested predicate.",
-    "- `do <selector> as <var> [max_rounds=N] [on_unmet P]` re-resolves its selector each round until a top-tested predicate.",
+    "- `do <selector> as <var> [max_rounds=N] [on_unmet P]` re-resolves its selector each round until a top-tested predicate; a `picked()` do needs a `step pick` before it and one first in its body.",
     '- `param <name> [default="…"]` declares a parameter before `budget`; `$name` reads a parameter or loop variable and `\\$` writes one literal `$`.',
     `- \`budget\` fields and defaults: ${language.budget
       .map((field) => `${field.key}=${field.value}`)
@@ -124,7 +128,9 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     'param target default="tasks/one.md"',
     "budget iterations=10",
     "step implement $target",
+    "step pick",
     "do picked() as task",
+    "  step pick",
     "  step check $task",
     "until no_work_left",
     "foreach tasks(status=open) as item parallel 3",
