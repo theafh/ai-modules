@@ -47,8 +47,13 @@
 # jittered backoff, and a context limit re-dispatches immediately with a fresh,
 # compacted brief; either class leaves the step pending so later steps wait.
 # Three consecutive returned recoverable failures pause the run at the
-# `consecutive_errors` gate. Resume a stopped/paused run with `macro resume`,
-# and answer a parked one with `macro answer`.
+# `consecutive_errors` gate. A `fail_fast` driver error stops the run at
+# `stopped`, an `escalate` decision parks it at `awaiting_operator`, and a
+# missing child-agent key is a non-retryable `driver_error` that fails the step
+# and then applies that step's `on_error`: the default `stop` halts the run,
+# `skip` moves to the next item, and `escalate` parks it. Resume a
+# stopped/paused run with `macro resume`, and answer a parked one with
+# `macro answer`.
 #
 # HEADROOM. `bound=` is a wall-clock kill limit, not an estimate; the budget is
 # sized so the whole backlog can ship in one unattended run. The readiness,
