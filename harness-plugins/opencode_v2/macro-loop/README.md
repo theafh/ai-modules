@@ -380,10 +380,16 @@ censored `lostDurations` of every `bound_overrun` beside the percentiles, so a
 wall-clock dispatch-to-return deltas, so they include any operator wait the
 sampled step absorbed, while a `bound=` set from the p95 over-sets the
 active-work bound by the average wait of the sampled steps. The bound measures
-active work only: time the run spends paused or awaiting an operator answer, and
-time a child spends waiting on a host question prompt, is excluded from the
+active work only: time the run spends paused or awaiting an operator answer,
+time a child spends waiting on a host question prompt, and any stretch longer
+than the registry's two-minute stale window in which the runtime itself did not
+tick — a host sleep, a server outage, or a wedged ticker — is excluded from the
 step's bound clock and from the elapsed time `macro status` prints, so operator
-time never kills a running step. The bound is the last resort: a dispatched child
+time and a ticker outage never kill a running step. The tick that observes such a
+gap appends one `stall_gap` line carrying the gap in milliseconds and the steps
+it opened. The run-level `budget wallclock` is the other clock: it stays
+calendar time from the run start, so a stall counts against it. The bound is the
+last resort: a dispatched child
 that goes idle without writing a return first gets one nudge after a 60-second
 grace period, naming the step, its session, and the mailbox path, and asking for
 its return without redoing work. If it still writes no return one more grace

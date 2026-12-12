@@ -116,6 +116,21 @@ describe("snapshot step bound clock", () => {
     state = readState(runDir) as RunState
     expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
   })
+
+  test("a ticker stall gap is not shown as consumed step time", async () => {
+    const { runDir, clock, deps } = await dispatched()
+
+    // One second of active work, then a five-minute silence with no tick.
+    clock.advance(1_000)
+    await tick(runDir, deps)
+    clock.advance(5 * 60_000)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const elapsed = snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs
+    // The gap is excluded, so `macro status` shows the pre-gap active time.
+    expect(elapsed).toBe(1_000)
+  })
 })
 
 describe("snapshot step position", () => {

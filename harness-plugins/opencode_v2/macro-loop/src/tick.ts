@@ -55,7 +55,7 @@ import {
   type QuestionPayload,
 } from "./inbox.js"
 import { promptHash, renderPrompt } from "./prompt.js"
-import { entryOf, publishSafely } from "./registry.js"
+import { entryOf, publishSafely, STALE_MS } from "./registry.js"
 import {
   appendLog,
   boundElapsedMs,
@@ -344,6 +344,28 @@ function openDispatchedWaits(state: RunState, now: number): void {
   for (const record of Object.values(state.steps)) {
     if (record.status === "dispatched") openBoundPause(record, now)
   }
+}
+
+/**
+ * Open every in-flight record's excluded interval when the runtime itself did
+ * not tick for longer than the registry's stale window. A host sleep, a server
+ * outage, or a wedged ticker is the absence of ticks, so no transition runs to
+ * open the interval; this per-record open at `lastTickAt`, never earlier than
+ * the record's own dispatch, makes the gap bank exactly once when reconcile
+ * closes it at this tick. A record whose interval is already open keeps it, so
+ * one operator wait that spans the gap counts once.
+ */
+function openStallGap(state: RunState, runDir: string, now: number): void {
+  const lastTickAt = state.run.lastTickAt ?? now
+  const gapMs = now - lastTickAt
+  if (gapMs <= STALE_MS) return
+  const opened: string[] = []
+  for (const record of Object.values(state.steps)) {
+    if (record.status !== "dispatched" || record.boundPausedAt !== undefined) continue
+    record.boundPausedAt = Math.max(record.dispatchedAt ?? lastTickAt, lastTickAt)
+    opened.push(record.id)
+  }
+  appendLog(runDir, { event: "stall_gap", gapMs, steps: opened }, now)
 }
 
 /**
@@ -2958,6 +2980,9 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
     writeState(runDir, state)
   }
 
+  // A stretch with no tick is a wait the runtime itself observed only after it
+  // ended, so it opens here, before any transition this tick performs.
+  openStallGap(state, runDir, now)
   await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)
   // The reload point sits after `reconcile`, so an in-flight child keeps the
