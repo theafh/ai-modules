@@ -1,11 +1,14 @@
 /**
  * The macro-loop server part: it wires the real clock, the real child spawner,
  * and the real run-root access, registers the `macro` RPC surface, and hosts the
- * single-flight 30-second tick. `setup` runs at every server start. A run this
- * process started or resumed is ticked normally; a run left `running` by a
- * reload is re-adopted in supervise-only mode, which processes a recorded return
- * and advances a settled step but never re-dispatches a step whose child the
- * host may have resumed.
+ * single-flight 30-second tick. `setup` runs at every server start and at every
+ * host location boot. A run this process started or resumed is ticked normally;
+ * a run left `running` by an evicted location or a reload is re-adopted in
+ * supervise-only mode, which processes a recorded return and advances a settled
+ * step but never re-dispatches a step whose child the host may have resumed. A
+ * host evicts an idle location while its runs stay on disk, so every booted
+ * location re-adopts stranded runs from any repository on each tick; otherwise
+ * a run would wait for its own location to boot again, which can be hours.
  */
 
 import { execFileSync } from "node:child_process"
@@ -121,13 +124,21 @@ export interface AdoptionService {
   adoptSupervised?(runDir: string): void
 }
 
-/** What `setup` reads to decide which stranded runs to adopt. */
+/** What `setup` and the interval tick read to decide which stranded runs to adopt. */
 export interface AdoptInput {
   readonly service: AdoptionService
   readonly deps: RuntimeDeps
   readonly roots: readonly string[]
   readonly supervision: Supervision
   readonly now: number
+  /**
+   * Adopt a stranded run from any repository, not only this instance's roots.
+   * A host location is evicted while its runs stay on disk, so a location that
+   * is still booted must be able to take over a run another location left
+   * behind; without this, a run whose owner was evicted waits for its own
+   * location to boot again, which can be hours.
+   */
+  readonly allRepos?: boolean
 }
 
 /**
@@ -140,17 +151,27 @@ export interface AdoptInput {
  */
 export function adoptStrandedRuns(input: AdoptInput): string[] {
   const { service, deps, roots, supervision, now } = input
+  const allRepos = input.allRepos === true
   const registry = deps.registry
   if (registry === undefined) return []
   const inRoots = new Set<string>()
-  for (const root of roots) {
-    for (const runDir of activeRunsIn(root)) inRoots.add(runDir)
+  if (!allRepos) {
+    for (const root of roots) {
+      for (const runDir of activeRunsIn(root)) inRoots.add(runDir)
+    }
   }
   const adopted: string[] = []
   for (const entry of registry.read()) {
-    if (!inRoots.has(entry.runDir)) continue
+    if (!allRepos && !inRoots.has(entry.runDir)) continue
     if (entry.status !== "running") continue
-    const state = readState(entry.runDir)
+    let state: ReturnType<typeof readState>
+    try {
+      state = readState(entry.runDir)
+    } catch {
+      // A registry entry whose state cannot be read is not adoptable; one bad
+      // entry never throws out of the ticker.
+      continue
+    }
     if (state === null || state.run.status !== "running") continue
     if (entry.heartbeatAt !== null) {
       const at = Date.parse(entry.heartbeatAt)
@@ -391,7 +412,8 @@ export default Plugin.define({
     service = createService(deps, repo, gated.tickOne, { supervision })
     // Re-adopt stranded runs now, before the first interval tick, so a recorded
     // return sitting unread is processed on the next tick instead of waiting
-    // for a manual `macro resume`.
+    // for a manual `macro resume`. This first pass stays scoped to this
+    // location's roots; the interval pass below widens it to every repository.
     adoptStrandedRuns({
       service,
       deps,
@@ -466,6 +488,24 @@ export default Plugin.define({
     })
 
     const timer = setInterval(() => {
+      // Every booted location re-adopts stranded runs from any repository on
+      // each cycle. A run whose owning location was evicted has a stale
+      // heartbeat but no live owner, so this is what keeps it advancing instead
+      // of pausing until its own location happens to boot again. Adoption is
+      // supervise-only, so it never re-dispatches a carried child, and the
+      // per-run lease keeps exactly one location ticking it.
+      try {
+        adoptStrandedRuns({
+          service,
+          deps,
+          roots: runRoots,
+          supervision,
+          now: deps.clock.now(),
+          allRepos: true,
+        })
+      } catch {
+        // A failing registry read never stops the ticker.
+      }
       void gated.tick()
     }, TICK_INTERVAL_MS)
 

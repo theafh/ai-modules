@@ -421,6 +421,37 @@ describe("supervision leases", () => {
  * The minimal setup fake: enough of the host surface for `plugin.setup` to wire
  * its hooks, command, tool, and RPC registrations without a live server.
  */
+describe("cross-repository adoption when a location is evicted", () => {
+  test("a booted location adopts a stranded run from another repository only when adoption is global", async () => {
+    const run = await stranded(TWO)
+    const before = readState(run.runDir) as RunState
+    writeReturn(before, run.runDir, "s1")
+    // The owning location was evicted longer ago than the stale window.
+    run.clock.advance(STALE_MS + 1)
+
+    // A second location booted in an unrelated repository.
+    const otherRepo = tempRepo({ "gamma.md": task("gamma") })
+    const supervision = createSupervision()
+    const live = supervisedDeps(run.deps, supervision)
+    const service = supervisedService(live, otherRepo, supervision)
+
+    // Scoped adoption never reaches a run outside this location's roots.
+    expect(adopt(live, service, otherRepo, supervision)).not.toContain(run.runDir)
+
+    // A global adoption takes it over in supervise-only mode.
+    const adopted = adoptStrandedRuns({
+      service,
+      deps: live,
+      roots: runRootsFor(otherRepo),
+      supervision,
+      now: live.clock.now(),
+      allRepos: true,
+    })
+    expect(adopted).toContain(run.runDir)
+    expect(supervision.isSuperviseOnly(run.runDir)).toBe(true)
+  })
+})
+
 function setupContext(repo: string) {
   const noop = async () => {}
   return {

@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-11
+updated: 2026-12-12
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -78,6 +78,40 @@ step, but never fails or re-dispatches a child the run carried when it was
 claimed, so the duplicate dispatch this section records cannot recur. The claim
 instant is what scopes the guard: a child dispatched after it is this instance's
 own child, so its lost return and its bound still fail it.
+
+## Surviving host location eviction
+
+The host evicts an idle **location** (one workspace directory's cached services)
+while the run directories on disk stay intact. `setup` is the location's plugin
+instance, so eviction runs the instance's cleanup: it calls `clearInterval` on the
+30-second ticker and `supervision.releaseAll()`. The run still exists, but no
+ticker visits it, so its heartbeat freezes and the bar reports it `stalled` even
+while the machine is busy in other locations. This is not a sleep or a crash; the
+run is orphaned, not lost.
+
+Before 2026-12-08 the ticker listed `activeRuns(repo)` from disk and ran one
+immediate boot tick, so a booting location resumed the runs in its repo. Commit
+`cf6566ae` ("tick only the runs this process owns") removed both to stop a
+restart from re-dispatching a crashed run's children, and left only the
+supervise-only adoption in `setup`. That is safe but too narrow: a run whose
+owner location was evicted waits for its *own* location to boot again, which can
+be hours. Observed in `run-20261211225824-60859c`: the owning `ai-modules`
+location was evicted at 00:56:47, the recorded review return sat unread until
+07:43:42, and the worktree location only picked it up when it booted at 07:43:12.
+
+The fix keeps the supervise-only guard and widens adoption instead. On every
+interval cycle, `index.ts` calls `adoptStrandedRuns` with `allRepos: true`, so any
+booted location adopts a stranded `running` run from any repository once its
+heartbeat is older than the stale window and its lease is free. The `setup` pass
+stays scoped to the location's own run roots, so a test or a fresh boot does not
+touch unrelated repositories; the interval pass is global. Adoption is
+supervise-only, so a carried child is never re-dispatched, and the per-run lease
+keeps exactly one location ticking it. An unreadable state entry is skipped, so
+one bad registry entry never throws out of the ticker.
+
+The effect: a run whose owner location is evicted is taken over by whatever
+location is still booted (the desktop app's current workspace, or an automation's
+hourly boot) within one stale window, instead of waiting for its own location.
 
 ## Resume is the adoption verb
 
