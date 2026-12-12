@@ -121,10 +121,14 @@ describe("a live do iteration is the displayed position", () => {
     expect(detail).not.toContain("step 1/")
     expect(detail).not.toContain("step 2/")
 
-    // The flyout's compact `step N/M` token follows the display index, so it
-    // reads the inner step's position rather than the pending placeholder's.
+    // The flyout's position cell names the loop round beside the step count, so
+    // it reads the inner iteration's position rather than the pending
+    // placeholder's without losing the `N/M` count.
     const rows = await flyoutRows({ stats: async () => ({ text: "ok", summary: "ok" }) }, report, {})
-    expect(rows[0].position).toBe(positionText(innerIndex, state.instances.length))
+    expect(rows[0].position).toBe(
+      `iteration 2 · ${positionText(innerIndex, state.instances.length)}`,
+    )
+    expect(rows[0].position).toContain(`/${state.instances.length}`)
     expect(rows[0].position).not.toBe(positionText(0, state.instances.length))
   })
 
@@ -159,6 +163,15 @@ describe("a position outside a live do iteration keeps the step count", () => {
     })
     expect(entry.currentStep?.loopIteration).toBeUndefined()
     expect(formatRegistryDetail({ ...entry, liveness: "live" }, clock.now())).toContain("step 1/1")
+
+    // With no loop iteration the flyout's position cell keeps the bare count.
+    const rows = await flyoutRows(
+      { stats: async () => ({ text: "ok", summary: "ok" }) },
+      reportOf(state, runDir, clock.now()),
+      {},
+    )
+    expect(rows[0].position).toBe(positionText(0, state.instances.length))
+    expect(rows[0].position).not.toContain("iteration")
   })
 })
 

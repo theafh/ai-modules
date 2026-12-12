@@ -8,6 +8,7 @@ import { Panel, Slot, Style } from "@opencode/plugin/gui"
 import { renderToString } from "solid-js/web"
 import { build, createServer, type ViteDevServer } from "vite"
 import gui from "../src/gui.tsx"
+import { PANEL_STYLE } from "../src/panel-style.js"
 import type { RegistryEntry, RegistryReport, RegistryReportEntry } from "../src/registry.js"
 import {
   STATUS_UNAVAILABLE,
@@ -387,6 +388,56 @@ describe("the flyout body", () => {
     const live = rowHtml(html, "run-live")
     expect(live).toContain('<span class="macro-loop-flyout-hint"></span>')
     expect(live).not.toContain("no live owner")
+  })
+
+  test("gives every truncatable cell a title carrying its full untruncated text", () => {
+    const html = renderFlyout(rows)
+
+    for (const row of rows) {
+      const segment = rowHtml(html, row.runId)
+      expect(segment).toContain(`<span class="macro-loop-flyout-run" title="${row.runId}">`)
+      expect(segment).toContain(`<span class="macro-loop-flyout-repo" title="${row.repo}">`)
+      expect(segment).toContain(
+        `<span class="macro-loop-flyout-liveness" title="${row.liveness}">`,
+      )
+      expect(segment).toContain(`<span class="macro-loop-flyout-position" title="${row.position}">`)
+      expect(segment).toContain(
+        `<span class="macro-loop-flyout-heartbeat" title="${row.heartbeatAge}">`,
+      )
+      expect(segment).toContain(`<span class="macro-loop-flyout-stats" title="${row.stats}">`)
+    }
+
+    // The hint's title is emitted only for a non-null hint, so the live row's
+    // empty slot stays attribute-free.
+    expect(rowHtml(html, "run-stalled")).toContain(`title="${rows[0].hint}"`)
+    const live = rowHtml(html, "run-live")
+    expect(live).toContain('<span class="macro-loop-flyout-hint"></span>')
+    expect(live).not.toContain('macro-loop-flyout-hint" title=')
+  })
+})
+
+describe("the flyout's surface", () => {
+  test("opens the host's largest dialog size", () => {
+    const seen = domObservations()
+
+    expect(seen.dialogSize).toBe("x-large")
+  })
+
+  test("sizes the wide fields in fr and gives the numeric tracks no fixed em width", () => {
+    const rule = PANEL_STYLE.match(/grid-template-columns:\s*([^;]+);/)
+    expect(rule).not.toBeNull()
+    const columns = rule?.[1] ?? ""
+    const tracks = columns.match(/minmax\([^)]*\)/g) ?? []
+
+    expect(tracks).toHaveLength(7)
+    // Run, repository, statistics, and hint take the free space.
+    for (const index of [0, 1, 5, 6]) expect(tracks[index]).toContain("fr")
+    // Liveness, position, and heartbeat no longer reserve fixed `em` widths.
+    for (const index of [2, 3, 4]) {
+      expect(tracks[index]).toContain("fr")
+      expect(tracks[index]).not.toContain("em")
+    }
+    expect(columns).not.toMatch(/\d+(\.\d+)?em/)
   })
 })
 
