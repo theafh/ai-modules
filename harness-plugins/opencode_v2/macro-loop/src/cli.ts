@@ -343,11 +343,11 @@ export async function runCli(argv: string[]): Promise<number> {
         return 2
       }
       const result = localService(repo).stats({ run, repo })
-      if (typeof result !== "string") {
+      if ("error" in result) {
         console.error(result.error)
         return 1
       }
-      console.log(result)
+      console.log(result.text)
       return 0
     }
 

@@ -123,7 +123,7 @@ describe("a live do iteration is the displayed position", () => {
 
     // The flyout's compact `step N/M` token follows the display index, so it
     // reads the inner step's position rather than the pending placeholder's.
-    const rows = await flyoutRows({ stats: async () => ({ text: "ok" }) }, report, {})
+    const rows = await flyoutRows({ stats: async () => ({ text: "ok", summary: "ok" }) }, report, {})
     expect(rows[0].position).toBe(positionText(innerIndex, state.instances.length))
     expect(rows[0].position).not.toBe(positionText(0, state.instances.length))
   })

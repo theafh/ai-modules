@@ -566,8 +566,9 @@ is `live`, amber when any is `stalled` or `unregistered`, and red with
 entries, so a run with no live owner reads as `stalled` in the bar.
 
 Clicking the bar opens a flyout listing each run's id, repository, position,
-heartbeat age, liveness, per-verb statistics, and the same recovery hint
-`macro status` prints. The flyout reads a `runs` method that returns the
+heartbeat age, liveness, a compact per-verb statistics line, and a recovery hint
+worded for the tool surface (`macro_resume` / `macro_answer`), not the shell
+recipe `macro status` prints. The flyout reads a `runs` method that returns the
 structured registry report plus one hint per run, and fetches each run's own
 `stats` under that run's `repo`, so a run in another repository or worktree
 resolves under its own checkout. The bar stays hidden until its first poll

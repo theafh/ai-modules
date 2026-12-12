@@ -229,7 +229,7 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       const run = parsed.positionals[1]
       if (!run) return answer("macro stats: a run id is required")
       const result = ctx.service.stats({ run, repo })
-      return typeof result === "string" ? answer(result) : answer(result.error)
+      return answer("error" in result ? result.error : result.text)
     }
 
     case "registry": {

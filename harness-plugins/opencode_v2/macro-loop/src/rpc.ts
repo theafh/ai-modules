@@ -82,24 +82,22 @@ export function rpcHandlers(service: MacroService) {
     resume: async (input: unknown) => service.resume(input as ResumeInput),
     answer: async (input: unknown) => service.answer(input as AnswerInput),
     logs: async (input: unknown) => ({ lines: service.logs(input as LogsInput) }),
-    // The declared output is an object, so wrap the success text the way `logs`
-    // wraps `{ lines }` and leave the `{ error }` result as the object it is.
-    stats: async (input: unknown) => {
-      const result = service.stats(input as StatsInput)
-      return typeof result === "string" ? { text: result } : result
-    },
+    // The success result already carries `{ text, summary }`, and the `{ error }`
+    // result is an object too, so the declared object output needs no wrapping.
+    stats: async (input: unknown) => service.stats(input as StatsInput),
     registry: async (input: unknown) => ({
       text: formatRegistryReport(service.registry(input as RegistryInput)),
     }),
     // The bar polls only its counts and health, never the full report.
     summary: async (input: unknown) => summaryFrom(service.registry(input as RegistryInput)),
     // The flyout reads the structured entries and one hint per run, built from
-    // the report's own `now` so the hint matches the liveness it explains.
+    // the report's own `now` so the hint matches the liveness it explains. The
+    // hint is worded for the tool surface, the one a desktop user can call.
     runs: async (input: unknown) => {
       const report = service.registry(input as RegistryInput)
       const hints: Record<string, string | null> = {}
       for (const entry of report.entries) {
-        hints[entry.runId] = recoveryHintOf(entry, report.now)
+        hints[entry.runId] = recoveryHintOf(entry, report.now, "tool")
       }
       return { report, hints }
     },

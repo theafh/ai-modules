@@ -81,7 +81,7 @@ const report: RegistryReport = {
 const macroClient = {
   summary: async (): Promise<Summary> => SUMMARY,
   runs: async () => ({ report, hints: {} }),
-  stats: async () => ({ text: STATS_TEXT }),
+  stats: async () => ({ text: STATS_TEXT, summary: STATS_TEXT }),
 }
 
 /** The app's dialog frame, rendered as real elements so a click can reach its footer. */
