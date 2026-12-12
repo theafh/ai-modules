@@ -9,6 +9,7 @@
 
 import type { RegistryLiveness, RegistryReport } from "./registry.js"
 import { elapsedText, positionOf } from "./snapshot.js"
+import { NO_STATS } from "./stats.js"
 
 /** The bar's health state. `green` is all live, `amber` a stalled run, `red` an outage. */
 export type Health = "green" | "amber" | "red"
@@ -61,8 +62,8 @@ export function barStateFrom(summary: Summary | null): BarState {
   return { health: summary.health, text: summary.text }
 }
 
-/** One run's `stats` result as the flyout reads it: text, or an error string. */
-export type StatsResult = { readonly text: string } | { readonly error: string }
+/** One run's `stats` result as the flyout reads it: text plus summary, or an error. */
+export type StatsResult = { readonly text: string; readonly summary: string } | { readonly error: string }
 
 /** The part of the macro RPC client the flyout's per-run statistics need. */
 export interface StatsClient {
@@ -91,7 +92,7 @@ export interface StatusFlyoutRow {
   readonly position: string
   /** The heartbeat age, or `none`/`unknown` when it cannot be read. */
   readonly heartbeatAge: string
-  /** That run's formatted per-verb statistics, or its `stats` error string. */
+  /** That run's compact per-verb summary, or `—` when it has no measurable data. */
   readonly stats: string
   /** That run's recovery hint, or null when it has none. */
   readonly hint: string | null
@@ -108,10 +109,12 @@ function heartbeatAgeOf(entry: RegistryReport["entries"][number], now: number): 
 /**
  * Builds the flyout's rows. It issues one `stats` call per report entry with
  * that entry's own `run` and `repo`, so a run in another repository or worktree
- * resolves under its own checkout, and places the result's `text`, or its
- * `error` string, in that row's statistics slot. Each row takes its hint from
- * the `runs` payload's `hints` map, so a `stalled` run carries its builder's
- * text and a `live` run carries null.
+ * resolves under its own checkout, and places the result's compact `summary` in
+ * that row's statistics slot. A failed read, and a run whose log holds no
+ * completed step, both render the neutral `—` placeholder rather than a resolver
+ * error or a duplicated run id. Each row takes its hint from the `runs`
+ * payload's `hints` map, so a `stalled` run carries its builder's text and a
+ * `live` run carries null.
  */
 export async function flyoutRows(
   client: StatsClient,
@@ -127,7 +130,7 @@ export async function flyoutRows(
         liveness: entry.liveness,
         position: positionOf(entry.stepIndex, entry.totalSteps),
         heartbeatAge: heartbeatAgeOf(entry, report.now),
-        stats: "text" in result ? result.text : result.error,
+        stats: "text" in result ? result.summary : NO_STATS,
         hint: hints[entry.runId] ?? null,
       }
     }),

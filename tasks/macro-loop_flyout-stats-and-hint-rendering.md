@@ -2,9 +2,11 @@
 description: "Show a compact per-verb summary in the flyout's Statistics cell, render a neutral placeholder for missing run data, and word recovery hints for the tool surface the desktop user can call."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-11T22:15:36Z
-updated: 2026-12-12T00:01:45Z
-status: ready
+updated: 2026-12-12T08:34:04Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Render flyout statistics and recovery hints for the surface that shows them

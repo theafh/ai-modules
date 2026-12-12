@@ -42,7 +42,7 @@ interface Overrides {
   resume?: () => Promise<{ ok: boolean; error?: string }>
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
-  stats?: () => string | { error: string }
+  stats?: () => { text: string; summary: string } | { error: string }
   registry?: () => RegistryReport
 }
 
@@ -94,7 +94,12 @@ function fakeService(overrides: Overrides = {}) {
     },
     stats(input) {
       calls.stats.push(input)
-      return overrides.stats ? overrides.stats() : "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -"
+      return (
+        overrides.stats?.() ?? {
+          text: "run run-abc\nimplement count 1 p50 1.0 p95 1.0 max 1.0 lost 0 lostDurations -",
+          summary: "1 verbs · implement count 1 p50 1",
+        }
+      )
     },
     registry(input) {
       calls.registry.push(input)

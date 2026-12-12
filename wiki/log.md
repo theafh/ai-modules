@@ -2545,3 +2545,14 @@ false variant (`clause_test_rejects_false_variant`); `proof-strength.md` keeps
 its per-item line as final-state evidence but its prose is not graded.
 
 - concepts/verification-surfaces.md: adds `### Grade a proof's behaviour, not the prose that describes it`; `updated:` becomes 2026-12-11
+
+## [2026-12-12 09:34] update | The flyout's statistics cell and recovery hints read as the desktop surface sees them
+
+The macro flyout now renders a compact `summaryLine` per run instead of the
+truncated `run <id>` first line, shows `—` when a run's directory or log yields
+no measurable data or the read fails, and words its recovery hint for the tool
+surface (`macro_resume` / `macro_answer`). The CLI's `macro status`, `macro
+registry`, and `macro_status` keep their shell recipe through the default `cli`
+surface.
+
+- concepts/macro-loop-run-registry.md: `## Surfaces` records the surface-parameterised hint wording and the `stats` text-plus-summary result with its `—` placeholder; `updated:` becomes 2026-12-12

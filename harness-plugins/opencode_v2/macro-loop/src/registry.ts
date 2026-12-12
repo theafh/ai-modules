@@ -468,22 +468,41 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  * flight. When no open question is readable the hint drops the answer clause and
  * keeps the resume clause, rather than naming a step no answer will settle.
  * Every other status, and every non-stalled entry, carries no hint.
+ *
+ * `surface` picks the vocabulary of the one surface that will show the hint.
+ * `cli` (the default) words the recipe as shell commands (`macro resume …`), so
+ * `macro status`, `macro registry`, and `macro_status` keep their existing text.
+ * `tool` words it as the calls a desktop user can make (`run macro_resume …`,
+ * `macro_answer …`), because no `macro` binary sits on that user's `PATH`.
  */
-export function recoveryHintOf(entry: RegistryEntry, now: number): string | null {
+export type HintSurface = "cli" | "tool"
+
+export function recoveryHintOf(entry: RegistryEntry, now: number, surface: HintSurface = "cli"): string | null {
   if (livenessOf(entry, now) !== "stalled") return null
-  const resume = `macro resume ${entry.runId} --repo ${entry.repo}`
+  // The recipe's command differs per surface, and the CLI quotes it as a shell
+  // command while the tool surface states it as an instruction to run a tool.
+  const resumeRecipe =
+    surface === "tool" ? `macro_resume ${entry.runId} --repo ${entry.repo}` : `macro resume ${entry.runId} --repo ${entry.repo}`
+  const ref = (recipe: string): string => (surface === "tool" ? `run ${recipe}` : `run '${recipe}'`)
+  const resume = ref(resumeRecipe)
   if (entry.status === "awaiting_operator") {
     const question = entry.openQuestions[0]
     if (question === undefined) {
-      return `run is awaiting an operator answer but no open question is readable; run '${resume}' to adopt once the answer is recorded`
+      return `run is awaiting an operator answer but no open question is readable; ${resume} to adopt once the answer is recorded`
     }
-    return `run is awaiting an operator answer; run 'macro answer ${entry.runId} ${question} "<answer>" --repo ${entry.repo}', then '${resume}' to adopt`
+    const answerVerb = surface === "tool" ? "macro_answer" : "macro answer"
+    const answer = ref(`${answerVerb} ${entry.runId} ${question} "<answer>" --repo ${entry.repo}`)
+    // The CLI already quotes its second recipe in the original wording, so keep
+    // `then 'macro resume …'` while the tool surface repeats the full call.
+    const thenResume = surface === "tool" ? resume : `'${resumeRecipe}'`
+    return `run is awaiting an operator answer; ${answer}, then ${thenResume} to adopt`
   }
   if (entry.status !== "running" && entry.status !== "paused") return null
   if (entry.pid === null || !processAlive(entry.pid)) {
-    return `no live owner; run '${resume}' to adopt`
+    return `no live owner; ${resume} to adopt`
   }
-  return `run '${resume}' first; if it refuses with "run is running", reload the plugin, then resume`
+  const retry = surface === "tool" ? "macro_resume" : "resume"
+  return `${resume} first; if it refuses with "run is running", reload the plugin, then ${retry}`
 }
 
 /** The sort rank: live first, then stalled, unregistered, and terminal. */

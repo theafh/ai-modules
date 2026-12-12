@@ -397,7 +397,7 @@ describe("flyoutRows", () => {
       stats: async (input) => {
         calls.push(input)
         if (input.run === "run-other") return { error: "run not found in /other" }
-        return { text: "implement count 1 p50 0.5 p95 0.5 max 0.5 lost 0" }
+        return { text: "implement count 1 p50 0.5 p95 0.5 max 0.5 lost 0", summary: "2 verbs · implement count 1 p50 1" }
       },
     }
     const fixed = report([
@@ -412,17 +412,17 @@ describe("flyoutRows", () => {
       { run: "run-other", repo: "/other" },
     ])
     expect(rows.map((row) => row.stats)).toEqual([
-      "implement count 1 p50 0.5 p95 0.5 max 0.5 lost 0",
-      "run not found in /other",
+      "2 verbs · implement count 1 p50 1",
+      "—",
     ])
   })
 
-  test("renders a run's stats error in that same row's statistics slot", async () => {
+  test("renders the neutral placeholder for a run whose stats read fails", async () => {
     const client: StatsClient = {
       stats: async (input) =>
         input.run === "run-other"
-          ? { error: "run not found in /other" }
-          : { text: "implement count 1 p50 0.5" },
+          ? { error: "no run matches 'run-other' in /other; macro_registry lists runs across every repository" }
+          : { text: "implement count 1 p50 0.5", summary: "1 verbs · implement count 1 p50 1" },
     }
     const fixed = report([
       reportEntry({ runId: "run-default", repo: "/repo" }),
@@ -434,12 +434,13 @@ describe("flyoutRows", () => {
 
     const other = rowHtml(html, "run-other")
     expect(other).toContain("macro-loop-flyout-stats")
-    expect(other).toContain("run not found in /other")
-    expect(rowHtml(html, "run-default")).not.toContain("run not found in /other")
+    expect(other).toContain(">—<")
+    expect(other).not.toContain("no run matches")
+    expect(rowHtml(html, "run-default")).not.toContain("—")
   })
 
   test("carries each run's hint from the runs payload and a null for a live run", async () => {
-    const client: StatsClient = { stats: async () => ({ text: "stats" }) }
+    const client: StatsClient = { stats: async () => ({ text: "stats", summary: "stats" }) }
     const fixed = report([
       reportEntry({
         runId: "run-stalled",
