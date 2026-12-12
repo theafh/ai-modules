@@ -98,11 +98,15 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     ...language.verbs.map((verb) => `- ${renderVerb(verb, language.verbSkill[verb])}`),
     "",
     "## Selectors",
-    ...language.selectors.map((entry) =>
-      entry.kind === "picked"
-        ? `- ${entry.kind}(${entry.keys.join(", ")}) reads the task the seed \`step pick\` before the \`do\` chose`
-        : `- ${entry.kind}(${entry.keys.join(", ")})`,
-    ),
+    ...language.selectors.map((entry) => {
+      const lead = `- ${entry.kind}(${entry.keys.join(", ")})`
+      if (entry.kind === "tasks" || entry.kind === "files") return `${lead} takes exactly one key`
+      if (entry.kind === "git") return `${lead} requires \`ahead_of\``
+      if (entry.kind === "picked") {
+        return `${lead} names the task the preceding \`step pick\` seeded; it takes no key or \`status\``
+      }
+      return lead
+    }),
     "",
     "## Predicates",
     `- return-tested (on \`repeat … until\`): ${language.returnPredicates.join(", ")}`,
