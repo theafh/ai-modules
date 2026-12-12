@@ -123,7 +123,7 @@ function minutes(value: number | null): string {
 export const NO_STATS = "—"
 
 /**
- * One compact line for a narrow cell: `<n> verbs · <verb> count <c> p50 <m> …`.
+ * One compact line for a narrow cell: `<n> verb` or `<n> verbs · <verb> count <c> p50 <m> …`.
  * `n` is every row the log named, each segment covers one verb with a completed
  * step, at most three segments appear in descending `count` order with log-first
  * ties, and `p50` rounds to whole minutes. A log with no completed step at all
@@ -134,7 +134,7 @@ export function summaryLine(rows: readonly VerbStats[]): string {
   if (completed.length === 0) return NO_STATS
   const top = [...completed].sort((a, b) => b.count - a.count).slice(0, 3)
   const segments = top.map((row) => `${row.verb} count ${row.count} p50 ${Math.round(row.p50 ?? 0)}`)
-  return `${rows.length} verbs · ${segments.join(" · ")}`
+  return `${rows.length} ${rows.length === 1 ? "verb" : "verbs"} · ${segments.join(" · ")}`
 }
 
 /** Render the per-verb report both the CLI and the command print. */

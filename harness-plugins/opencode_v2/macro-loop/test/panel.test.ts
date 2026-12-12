@@ -473,7 +473,7 @@ describe("flyoutRows", () => {
       stats: async (input) =>
         input.run === "run-other"
           ? { error: "no run matches 'run-other' in /other; macro_registry lists runs across every repository" }
-          : { text: "implement count 1 p50 0.5", summary: "1 verbs · implement count 1 p50 1" },
+          : { text: "implement count 1 p50 0.5", summary: "1 verb · implement count 1 p50 1" },
     }
     const fixed = report([
       reportEntry({ runId: "run-default", repo: "/repo" }),

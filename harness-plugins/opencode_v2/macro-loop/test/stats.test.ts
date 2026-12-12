@@ -52,6 +52,16 @@ describe("summaryLine", () => {
     expect(line).toBe("2 verbs · first count 2 p50 1 · second count 2 p50 2")
   })
 
+  test("renders `1 verb` for a single completed row and keeps `2 verbs` for two", () => {
+    expect(summaryLine([row({ verb: "implement", count: 1, p50: 1 })])).toBe("1 verb · implement count 1 p50 1")
+    expect(
+      summaryLine([
+        row({ verb: "implement", count: 1, p50: 1 }),
+        row({ verb: "review", count: 2, p50: 3 }),
+      ]),
+    ).toBe("2 verbs · review count 2 p50 3 · implement count 1 p50 1")
+  })
+
   test("caps the segments at three while the verb count still reports every row", () => {
     const line = summaryLine([
       row({ verb: "a", count: 4, p50: 1 }),
