@@ -85,10 +85,16 @@ const macroClient = {
 }
 
 /** The app's dialog frame, rendered as real elements so a click can reach its footer. */
-function DialogStub(props: { title: string; children?: unknown; footer?: unknown }): HTMLElement {
+function DialogStub(props: {
+  title: string
+  size?: string
+  children?: unknown
+  footer?: unknown
+}): HTMLElement {
   const frame = document.createElement("div")
   frame.setAttribute("role", "dialog")
   frame.setAttribute("aria-label", props.title)
+  if (props.size !== undefined) frame.setAttribute("data-size", props.size)
   const body = document.createElement("div")
   body.className = "stub-dialog-body"
   insert(body, () => props.children as never)
@@ -196,6 +202,7 @@ async function main(): Promise<void> {
 
   await waitFor(() => currentDialog() !== null)
   observations.dialogTitle = currentDialog()?.getAttribute("aria-label") ?? null
+  observations.dialogSize = currentDialog()?.getAttribute("data-size") ?? null
   await waitFor(() => currentDialog()?.querySelector(".macro-loop-flyout-row") != null)
   observations.flyoutRows = currentDialog()?.querySelectorAll(".macro-loop-flyout-row").length ?? 0
   observations.flyoutStats = currentDialog()?.querySelector(".macro-loop-flyout-stats")?.textContent ?? null

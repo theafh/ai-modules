@@ -88,7 +88,7 @@ export interface StatusFlyoutRow {
   /** The run's checkout, which may be a worktree. */
   readonly repo: string
   readonly liveness: RegistryLiveness
-  /** The one-based step position, `N/total`. */
+  /** The position cell: `iteration K · N/total` inside a live loop, else `N/total`. */
   readonly position: string
   /** The heartbeat age, or `none`/`unknown` when it cannot be read. */
   readonly heartbeatAge: string
@@ -96,6 +96,18 @@ export interface StatusFlyoutRow {
   readonly stats: string
   /** That run's recovery hint, or null when it has none. */
   readonly hint: string | null
+}
+
+/**
+ * The flyout's position cell. A step inside a live `do` iteration reads
+ * `iteration K · N/M`, so the loop round sits beside the step count; a step
+ * outside a loop keeps the bare `N/M` count. `formatRunList` keeps the count
+ * alone through `positionOf`, which this leaves unchanged.
+ */
+function positionCellOf(entry: RegistryReport["entries"][number]): string {
+  const count = positionOf(entry.stepIndex, entry.totalSteps)
+  const iteration = entry.currentStep?.loopIteration
+  return iteration === undefined ? count : `iteration ${iteration} · ${count}`
 }
 
 /** One duration as the registry's overview renders a heartbeat age. */
@@ -114,7 +126,8 @@ function heartbeatAgeOf(entry: RegistryReport["entries"][number], now: number): 
  * completed step, both render the neutral `—` placeholder rather than a resolver
  * error or a duplicated run id. Each row takes its hint from the `runs`
  * payload's `hints` map, so a `stalled` run carries its builder's text and a
- * `live` run carries null.
+ * `live` run carries null. The position cell names a `do` run's iteration beside
+ * its step count through `positionCellOf`.
  */
 export async function flyoutRows(
   client: StatsClient,
@@ -128,7 +141,7 @@ export async function flyoutRows(
         runId: entry.runId,
         repo: entry.repo,
         liveness: entry.liveness,
-        position: positionOf(entry.stepIndex, entry.totalSteps),
+        position: positionCellOf(entry),
         heartbeatAge: heartbeatAgeOf(entry, report.now),
         stats: "text" in result ? result.summary : NO_STATS,
         hint: hints[entry.runId] ?? null,

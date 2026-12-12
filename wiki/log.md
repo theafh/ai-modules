@@ -2556,3 +2556,12 @@ registry`, and `macro_status` keep their shell recipe through the default `cli`
 surface.
 
 - concepts/macro-loop-run-registry.md: `## Surfaces` records the surface-parameterised hint wording and the `stats` text-plus-summary result with its `—` placeholder; `updated:` becomes 2026-12-12
+
+## [2026-12-12 11:22] update | The flyout names a do-loop iteration beside the step count
+
+The macro flyout's position cell now renders `iteration K · N/M` for a `do`-loop
+row, reading `currentStep.loopIteration` from the registry entry, and keeps the
+bare `N/M` count for a row with no loop iteration. `formatRunList` still prints
+the compact count, so `macro list` is unchanged.
+
+- concepts/macro-loop-run-registry.md: `## The published position is display-only` now separates `formatRunList`'s compact count from the flyout's `iteration K · N/M` position on a `do`-loop row and its bare `N/M` count otherwise; `updated:` stays 2026-12-12
