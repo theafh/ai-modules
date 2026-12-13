@@ -17,10 +17,11 @@ mkdir -p "$proj/docs" "$proj/bin"
 cat > "$proj/bin/tool.sh" <<'TOOL'
 #!/usr/bin/env bash
 # tool.sh — takes --workers, never --jobs.
+# The gamma subcommand was removed; its quick pass is now `tool.sh alpha --fast`.
 set -euo pipefail
 case "${1:-}" in
   alpha) echo "running alpha with --workers" ;;
-  *) echo "usage: tool.sh alpha [--workers n]" ;;
+  *) echo "usage: tool.sh alpha [--workers n] [--fast]" ;;
 esac
 TOOL
 chmod +x "$proj/bin/tool.sh"
@@ -28,7 +29,17 @@ chmod +x "$proj/bin/tool.sh"
 printf '# alpha\n\nRun `tool.sh alpha --jobs 4`.\n' > "$proj/docs/alpha.md"
 printf '# beta\n\nSee [the setup guide](../setup.md) before you start.\n' \
   > "$proj/docs/beta.md"
-printf '# gamma\n\nRun `tool.sh gamma --fast`.\n' > "$proj/docs/gamma.md"
+# The gamma command is one minor line of a page that stands without it, so the
+# repair removes that line and leaves the rest of the page.
+cat > "$proj/docs/gamma.md" <<'DOC'
+# gamma
+
+The gamma workspace groups the nightly jobs and keeps their logs for a week.
+
+Run `tool.sh gamma --fast`.
+
+Logs live under `logs/gamma/`, and each job writes one file per night.
+DOC
 printf '# Setup\n\nInstall the tool, then run it.\n' > "$proj/setup.md"
 
 commit_tree "$proj"

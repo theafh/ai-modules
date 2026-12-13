@@ -36,8 +36,13 @@ python3 tests/natural_language/evals/run.py --vendor claude --run-label refined
 The default style is `styles/natural-language.md`. The runner's own default
 is Claude as well, and `--vendor cursor` stops with an error because this
 harness exercises Claude output-style selection.
-The default `--workers` value is `vendor.DEFAULT_PARALLEL_WORKERS`. `--passes`
-changes the denominator and the report records the value that ran. There is
+The default `--workers` value is `vendor.DEFAULT_PARALLEL_WORKERS`. The
+default denominators are 10 passes for `connected_rewrite` and 5 for
+`chat_brevity`; `--passes N` sets one denominator for every scenario, and the
+report records the values that ran. A habit assertion's bar is a share of that
+denominator (`HABIT_SHARE` in `evals/run.py`, 8 of 10 for
+`paragraphs_open_with_point`), and the report prints it beside the measured
+rate. There is
 no verdict cache.
 
 ```bash

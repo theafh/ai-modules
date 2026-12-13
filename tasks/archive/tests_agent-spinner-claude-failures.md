@@ -2,9 +2,11 @@
 description: "Triage every eval the 2026-12-05 Claude run of agent_spinner failed into grader defects, fixture drift, and skill gaps, fix the first two, and file or fix the skill gaps."
 scope: tests/agent_spinner
 created: 2026-12-05T12:08:57Z
-updated: 2026-12-09T01:29:50Z
-status: ready
+updated: 2026-12-13T13:22:52Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Triage the agent_spinner evals that fail on Claude

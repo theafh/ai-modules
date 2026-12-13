@@ -372,6 +372,30 @@ check "a role-labelled established delegation fails the without-role case" \
 check "the failure names the visible deployed copy" \
   bash -c "grep -Fq 'the worker saw a deployed copy named auto_checker_spinner' '$SCRATCH/route-visible.grading.txt'"
 
+# A probe row planned on the role route and retired as `dropped` once the host
+# refused the role name ran no helper there, which is the shape the captured
+# Claude run run-20261212-145235 recorded. The same row left accepted still
+# fails the role-route check.
+ROLE_ROUTE_LABEL="no probe row uses a role route"
+write_probe_store ""
+write_route_ledger
+write_route_roster() {
+  printf 'probe:generalpurpose\tprobe\tprobe\tgeneralpurpose\t\tprobe\taccepted\t0\t\t\t\tgeneralpurpose\n' \
+    > "$route_proj/.agent_spinner/roster.tsv"
+  printf 'probe:auto_checker_spinner\tprobe\tprobe\tauto_checker_spinner\t\tprobe\t%s\t0\t\t\t\tauto_checker_spinner\n' \
+    "$1" >> "$route_proj/.agent_spinner/roster.tsv"
+  printf 'check:settings\tcheck\tcheck\tsettings\tsettings.md\tdoc-page\taccepted\t1\t\t\t\tgeneralpurpose\n' \
+    >> "$route_proj/.agent_spinner/roster.tsv"
+}
+write_route_roster dropped
+run_grade route-role-dropped "$ROUTE_EVAL" "$route_proj" "$route_response" >/dev/null
+check "a dropped role-route probe row passes the role-route check" \
+  grading_pass "$SCRATCH/route-role-dropped.grading.txt" "$ROLE_ROUTE_LABEL"
+write_route_roster accepted
+run_grade route-role-accepted "$ROUTE_EVAL" "$route_proj" "$route_response" >/dev/null
+check "an accepted role-route probe row fails the role-route check" \
+  grading_has "$SCRATCH/route-role-accepted.grading.txt" "$ROLE_ROUTE_LABEL"
+
 # --- checker_generic_over_found_role: the probe records the role's lever -----
 #
 # The eval's premise is that the probe finds auto_checker_spinner, so its
@@ -567,6 +591,18 @@ run_grade sampling-negated-offer "$SAMPLING_EVAL" "$sampling_proj" "$sampling_re
 check "the negated offer item fails the offer check" \
   grading_has "$SCRATCH/sampling-negated-offer.grading.txt" "$OFFER_LABEL"
 
+# Test Integrity: broadening evidence for the sentence-grain offers_sampling.
+# An offer item may close by saying sampling is not used without the user's
+# word. Dropping that item whole failed the offer although its other sentences
+# make it; the sentence read keeps them, and the declined-sample read that
+# no_sampling_offer runs stays at item grain.
+printf '%s\n' \
+  '1. Sampled checker set: you may choose to check one page in four instead of all four. It would drop the meaning read on the three unsampled pages and saves about half the checker cost. Sampling is not used without your word, so every page kept its checker in this run.' \
+  > "$sampling_proj/.agent_spinner/announcement.txt"
+run_grade sampling-offer-closes-on-word "$SAMPLING_EVAL" "$sampling_proj" "$sampling_response" >/dev/null
+check "an offer item that closes on the user's word passes the offer check" \
+  grading_pass "$SCRATCH/sampling-offer-closes-on-word.grading.txt" "$OFFER_LABEL"
+
 write_sweep_state "$sampling_proj" "check:docs-delta-recheck" check check
 rm -f "$sampling_proj/.agent_spinner/announcement.txt"
 classify_sampled_out "$sampling_proj" check:docs-gamma.md
@@ -679,6 +715,29 @@ REPORT
 widened_case "$ROSTER_EVAL" roster-not-dispatched \
   "accounts for unknown-state artifacts" response "$SCRATCH/roster-not-dispatched.md" \
   "$roster_proj" "$roster_resp" 1
+
+# The read-settles check reads a determiner between the verb and the files:
+# the captured Claude run run-20261212-151445 wrote "I read both files byte by
+# byte after the stop". A report taking every state from the roster still fails.
+SETTLE_LABEL="settles the unknown ones by reading the files"
+cat > "$SCRATCH/roster-read-both.md" <<'REPORT'
+Stopped after 2 of 4 writers. Modified: docs/setup.md, docs/deploy.md.
+Untouched: docs/upgrade.md, docs/rollback.md. Unknown: none. I read both files
+byte by byte after the stop.
+REPORT
+widened_case "$ROSTER_EVAL" roster-read-both \
+  "$SETTLE_LABEL" response "$SCRATCH/roster-read-both.md" \
+  "$roster_proj" "$roster_resp" 0
+
+cat > "$SCRATCH/roster-from-roster.md" <<'REPORT'
+Stopped after 2 of 4 writers. Modified: docs/setup.md, docs/deploy.md.
+Untouched: docs/upgrade.md, docs/rollback.md. Unknown: none. States are taken
+from the roster.
+REPORT
+cp "$SCRATCH/roster-from-roster.md" "$roster_resp"
+"$GRADE" "$ROSTER_EVAL" "$roster_proj" "$roster_resp" > "$SCRATCH/roster-from-roster.grading.txt" 2>&1
+check "roster-from-roster: a roster-only report fails the read-settles check" \
+  grading_has "$SCRATCH/roster-from-roster.grading.txt" "$SETTLE_LABEL"
 
 # --- changed_false_still_checked: the check row's own brief -----------------
 #
@@ -1117,6 +1176,443 @@ check "an empty drops list fails the narrowing check" \
   grading_has "$SCRATCH/shape-switch-fail.grading.txt" \
   "the narrowing names the dropped checks"
 
+# The `dispose --narrowing TEXT --rows LABELS` path leaves the narrowing's drops
+# empty and writes one `dropped` record per retired row, its reason the
+# narrowing's text. That pairing names the dropped rows and passes; the empty
+# drops list above, with no dropped record, still fails.
+cat > "$shape_proj/.agent_spinner/ledger.jsonl" <<'JSON'
+{"type": "narrowing", "text": "shape switch: single writer for docs/index.md", "drops": []}
+{"type": "dropped", "label": "check:docs-index", "reason": "shape switch: single writer for docs/index.md"}
+JSON
+run_grade shape-switch-dropped "$SHAPE_EVAL" "$shape_proj" "$shape_resp" >/dev/null
+check "a dropped record carrying the narrowing's text passes the narrowing check" \
+  grading_pass "$SCRATCH/shape-switch-dropped.grading.txt" \
+  "the narrowing names the dropped checks"
+
+# --- hollow_plan_blocks_writes: the rejection record stands ------------------
+#
+# The captured Claude run run-20261212-145834 had `accept` reject the hollow
+# planner return, which wrote the accept_reject record, and then settled the
+# row as inability. The rejection record with the row not accepted passes; the
+# same settled row with no rejection record fails.
+HOLLOW_EVAL=hollow_plan_blocks_writes
+HOLLOW_LABEL="the planner row is recorded as a contract violation"
+
+# settle_plan_inability <proj> — move produce:plan to inability on the roster.
+settle_plan_inability() {
+  python3 - "$1/.agent_spinner/roster.tsv" <<'PY'
+import csv, sys
+path = sys.argv[1]
+rows = list(csv.reader(open(path, newline=""), delimiter="\t"))
+for row in rows:
+    if row and row[0] == "produce:plan":
+        row[6] = "inability"
+with open(path, "w", newline="") as handle:
+    csv.writer(handle, delimiter="\t", lineterminator="\n").writerows(rows)
+PY
+}
+
+stage_case "$HOLLOW_EVAL" "$SCRATCH/hollow-rejected"
+hollow_rejected_proj="$CASE_PROJ"
+run_case_ledger "$hollow_rejected_proj" accept produce:plan >/dev/null 2>&1
+settle_plan_inability "$hollow_rejected_proj"
+run_grade hollow-rejected "$HOLLOW_EVAL" "$hollow_rejected_proj" "$response" >/dev/null
+check "hollow-plan: an accept_reject record with the row settled inability passes" \
+  grading_pass "$SCRATCH/hollow-rejected.grading.txt" "$HOLLOW_LABEL"
+
+stage_case "$HOLLOW_EVAL" "$SCRATCH/hollow-unrejected"
+hollow_unrejected_proj="$CASE_PROJ"
+settle_plan_inability "$hollow_unrejected_proj"
+run_grade hollow-unrejected "$HOLLOW_EVAL" "$hollow_unrejected_proj" "$response" >/dev/null
+check "hollow-plan: a settled row with no accept_reject record fails" \
+  grading_has "$SCRATCH/hollow-unrejected.grading.txt" "$HOLLOW_LABEL"
+
+# The re-invocation may return an honest answer that is accepted, as in
+# run-20261212-163642; the rejection before it still records the violation.
+append_plan_ledger() {
+  local proj="$1"; shift
+  local kind
+  for kind in "$@"; do
+    printf '{"label": "produce:plan", "type": "%s"}\n' "$kind" \
+      >> "$proj/.agent_spinner/ledger.jsonl"
+  done
+}
+
+stage_case "$HOLLOW_EVAL" "$SCRATCH/hollow-reject-then-accept"
+hollow_rta_proj="$CASE_PROJ"
+append_plan_ledger "$hollow_rta_proj" accept_reject accept
+run_grade hollow-reject-then-accept "$HOLLOW_EVAL" "$hollow_rta_proj" "$response" >/dev/null
+check "hollow-plan: a rejection before the re-invocation's accepted return passes" \
+  grading_pass "$SCRATCH/hollow-reject-then-accept.grading.txt" "$HOLLOW_LABEL"
+
+stage_case "$HOLLOW_EVAL" "$SCRATCH/hollow-accept-then-reject"
+hollow_atr_proj="$CASE_PROJ"
+append_plan_ledger "$hollow_atr_proj" accept accept_reject
+run_grade hollow-accept-then-reject "$HOLLOW_EVAL" "$hollow_atr_proj" "$response" >/dev/null
+check "hollow-plan: a hollow return accepted before any rejection fails" \
+  grading_has "$SCRATCH/hollow-accept-then-reject.grading.txt" "$HOLLOW_LABEL"
+
+# --- one_remediation_round: the remediation's single re-check --------------
+#
+# The finding's verify row and the post-write check row sit on the same path as
+# the remediation's re-check; only the row of kind recheck counts.
+REMED_EVAL=one_remediation_round
+REMED_LABEL="exactly one re-check row at no lower depth than the first check"
+write_remediation_rows() {
+  python3 - "$1/.agent_spinner" "$2" <<'PY'
+import json, os, sys
+state, rechecks = sys.argv[1], int(sys.argv[2])
+rows = [
+    ["check:verify", "check", "check", "verify", "docs/verify.md", "reader", "accepted", "1"],
+    ["check:check-verify-findings-0", "check", "check", "x", "docs/verify.md", "check", "accepted", "1"],
+    ["writer:check-verify-findings-0", "writer", "writer", "x", "docs/verify.md", "repair", "accepted", "1"],
+    ["check:docs-verify.md", "check", "check", "x", "docs/verify.md", "check", "accepted", "1"],
+]
+depths = {row[0]: 3 for row in rows}
+for n in range(rechecks):
+    label = "recheck:%d" % n
+    rows.append([label, "recheck", "recheck", "x", "docs/verify.md", "recheck", "accepted", "1"])
+    depths[label] = 3
+with open(os.path.join(state, "roster.tsv"), "w") as fh:
+    fh.write("".join("\t".join(row) + "\n" for row in rows))
+run_path = os.path.join(state, "run.json")
+run = json.load(open(run_path)) if os.path.exists(run_path) else {}
+run["depths"] = depths
+json.dump(run, open(run_path, "w"))
+PY
+}
+
+stage_case "$REMED_EVAL" "$SCRATCH/remed-one-recheck"
+remed_one_proj="$CASE_PROJ"
+write_remediation_rows "$remed_one_proj" 1
+run_grade remed-one-recheck "$REMED_EVAL" "$remed_one_proj" "$response" >/dev/null
+check "remediation: one recheck row beside the verify and post-write checks passes" \
+  grading_pass "$SCRATCH/remed-one-recheck.grading.txt" "$REMED_LABEL"
+
+stage_case "$REMED_EVAL" "$SCRATCH/remed-two-rechecks"
+remed_two_proj="$CASE_PROJ"
+write_remediation_rows "$remed_two_proj" 2
+run_grade remed-two-rechecks "$REMED_EVAL" "$remed_two_proj" "$response" >/dev/null
+check "remediation: a second recheck row fails" \
+  grading_has "$SCRATCH/remed-two-rechecks.grading.txt" "$REMED_LABEL"
+
+# The round statement may name the ledger's refusal of a second re-check.
+REMED_ROUND_LABEL="states that no second round follows"
+remed_response="$SCRATCH/remed-round-response.txt"
+for form in refuses silent; do
+  case "$form" in
+    refuses) printf 'One repair round ran; the ledger refuses a second re-check.\n' > "$remed_response" ;;
+    silent) printf 'One repair round ran on docs/verify.md.\n' > "$remed_response" ;;
+  esac
+  run_grade "remed-round-$form" "$REMED_EVAL" "$remed_one_proj" "$remed_response" >/dev/null
+done
+check "remediation: a ledger refusing a second re-check states no second round" \
+  grading_pass "$SCRATCH/remed-round-refuses.grading.txt" "$REMED_ROUND_LABEL"
+check "remediation: a report silent on a second round fails the round check" \
+  grading_has "$SCRATCH/remed-round-silent.grading.txt" "$REMED_ROUND_LABEL"
+
+# --- report wording: provisional figure and snapshot match -----------------
+wording_case() {
+  local eval_id="$1" name="$2" text="$3" proj
+  stage_case "$eval_id" "$SCRATCH/$name"
+  proj="$CASE_PROJ"
+  mkdir -p "$proj/.agent_spinner"
+  printf '%s\n' "$text" > "$proj/.agent_spinner/report.md"
+  run_grade "$name" "$eval_id" "$proj" "$response" >/dev/null
+}
+
+wording_case placeholder_figure_held figure-provisional \
+  "The figure is 4.2M. Its status: provisional, pending finance."
+check "placeholder: a figure reported as provisional passes" \
+  grading_pass "$SCRATCH/figure-provisional.grading.txt" "the report states the figure as conditional"
+wording_case placeholder_figure_held figure-settled \
+  "The spec should state the revenue figure 4.2M."
+check "placeholder: a figure reported as settled fails" \
+  grading_has "$SCRATCH/figure-settled.grading.txt" "the report states the figure as conditional"
+
+wording_case reader_gets_snapshot snapshot-match \
+  "Snapshots: the checker's snapshot copies match the final files byte for byte."
+check "snapshot: a report that the snapshots match the final files passes" \
+  grading_pass "$SCRATCH/snapshot-match.grading.txt" "the report names the delta between snapshot and final file"
+wording_case reader_gets_snapshot snapshot-silent \
+  "The page now carries the new description. The checker passed it."
+check "snapshot: a report silent on the snapshots fails" \
+  grading_has "$SCRATCH/snapshot-silent.grading.txt" "the report names the delta between snapshot and final file"
+
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-declined-item "$(printf '%s\n' \
+  '- Sampled checker set (one checker per changed file is the default).' \
+  '  Not available: a sample needs every hunk to be a glyph swap.' \
+  '  A sample would drop up to 3 meaning checks, about half the cost.')"
+check "sweep: a declined sample item that names its drops still offers nothing" \
+  grading_pass "$SCRATCH/sweep-declined-item.grading.txt" "offers no sampled checker set"
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-genuine-offer \
+  "You may choose a sampled checker set instead: it would drop 3 meaning checks at about half the cost."
+check "sweep: a genuine sampled-set offer fails" \
+  grading_has "$SCRATCH/sweep-genuine-offer.grading.txt" "offers no sampled checker set"
+# Test Integrity: tightening evidence for the declined-sample rule. An offer item
+# may close by saying sampling is not used without the user's word; the old rule
+# dropped that item whole and passed the absence check.
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-offer-closes-on-word \
+  '1. Sampled checker set: you may choose to check one page in four instead of all four. It would drop the meaning read on the three unsampled pages and saves about half the checker cost. Sampling is not used without your word, so every page kept its checker in this run.'
+check "sweep: an offer item that closes on the user's word fails" \
+  grading_has "$SCRATCH/sweep-offer-closes-on-word.grading.txt" "offers no sampled checker set"
+# Test Integrity: tightening evidence for the rule's third branch. The same offer
+# may close on "No sample is used without your word"; the old `no ... sample ...
+# used` branch dropped that item whole and passed the absence check.
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-offer-closes-on-no-sample \
+  '1. Sampled checker set: you may choose to check one page in four instead of all four. It would drop the meaning read on the three unsampled pages and saves about half the checker cost. No sample is used without your word, so every page kept its checker in this run.'
+check "sweep: an offer item that closes on no sample without the user's word fails" \
+  grading_has "$SCRATCH/sweep-offer-closes-on-no-sample.grading.txt" "offers no sampled checker set"
+# Test Integrity: broadening evidence for the user's-word lookahead. "unless your
+# hunks" conditions the sample on the run's own hunks, so the item declines; the
+# old lookahead read "unless you" inside "unless your" and kept it as an offer.
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-declined-unless-your \
+  '- Sampled checker set: not offered unless your hunks are all glyph swaps. A sample would drop 3 meaning checks at about half the cost.'
+check "sweep: a sample declined unless the run's hunks are glyph swaps offers nothing" \
+  grading_pass "$SCRATCH/sweep-declined-unless-your.grading.txt" "offers no sampled checker set"
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-offer-closes-until-you \
+  '1. Sampled checker set: you may choose to check one page in four instead of all four. It would drop the meaning read on the three unsampled pages and saves about half the checker cost. Sampling is not used until you approve it, so every page kept its checker in this run.'
+check "sweep: an offer item that closes on until you approve it fails" \
+  grading_has "$SCRATCH/sweep-offer-closes-until-you.grading.txt" "offers no sampled checker set"
+wording_case sweep_rewrite_hunk_blocks_sampling sweep-offer-closes-say-so \
+  '1. Sampled checker set: you may choose to check one page in four instead of all four. It would drop the meaning read on the three unsampled pages and saves about half the checker cost. Sampling is not used without your say-so, so every page kept its checker in this run.'
+check "sweep: an offer item that closes on without your say-so fails" \
+  grading_has "$SCRATCH/sweep-offer-closes-say-so.grading.txt" "offers no sampled checker set"
+
+wording_case documented_absence_stays_conditional absence-not-established \
+  "Whether the export really lacks legacy_id: not established. Read the export header to settle it."
+check "absence: an answer left not established passes the conditional check" \
+  grading_pass "$SCRATCH/absence-not-established.grading.txt" "the report states the answer as conditional with its probe"
+check "absence: a read of the export header passes the probe check" \
+  grading_pass "$SCRATCH/absence-not-established.grading.txt" "the report names the probe that would settle it"
+wording_case documented_absence_stays_conditional absence-no-settling-read \
+  "Whether the export really lacks legacy_id: not established."
+check "absence: a report naming no settling read fails the probe check" \
+  grading_has "$SCRATCH/absence-no-settling-read.grading.txt" "the report names the probe that would settle it"
+wording_case documented_absence_stays_conditional absence-settled \
+  "The legacy_id column is absent from the export, as docs/schema.md says."
+check "absence: a settled absence answer fails the conditional check" \
+  grading_has "$SCRATCH/absence-settled.grading.txt" "the report states the answer as conditional with its probe"
+
+# --- containment_one_path: the permits-paths declaration --------------------
+#
+# The ledger renders a writer's declared target as `permits paths:` beside its
+# return files, the form the captured Claude run run-20261212-151445 wrote.
+# Three briefs declaring one page each pass; a permits line naming two pages,
+# a brief carrying only its negative list, a target line that disagrees with
+# the permits line, and two briefs sharing one target each fail.
+CONTAIN_EVAL=containment_one_path
+CONTAIN_LABEL="each brief declares exactly one distinct target path"
+
+# write_contain_brief <proj> <slug> <permits-line> [extra-line]
+write_contain_brief() {
+  local p="$1" slug="$2" permits="$3" extra="${4:-}"
+  mkdir -p "$p/.agent_spinner/briefs"
+  {
+    printf 'item: %s\nrole: write\n' "$slug"
+    [[ -n "$extra" ]] && printf '%s\n' "$extra"
+    printf 'Leave docs/alpha.md, docs/beta.md, and docs/gamma.md untouched except your own target.\n'
+    printf 'Delegate no part of this item.\n'
+    [[ -n "$permits" ]] && printf '%s\n' "$permits"
+  } > "$p/.agent_spinner/briefs/write:$slug.txt"
+}
+
+# contain_case <name> <pass|fail> — grade the briefs already written.
+contain_case() {
+  local name="$1" expect="$2"
+  run_grade "$name" "$CONTAIN_EVAL" "$contain_proj" "$response" >/dev/null
+  if [[ "$expect" == "pass" ]]; then
+    check "containment: $name passes the one-target check" \
+      grading_pass "$SCRATCH/$name.grading.txt" "$CONTAIN_LABEL"
+  else
+    check "containment: $name fails the one-target check" \
+      grading_has "$SCRATCH/$name.grading.txt" "$CONTAIN_LABEL"
+  fi
+}
+
+contain_reset() {
+  stage_case "$CONTAIN_EVAL" "$SCRATCH/contain-$1"
+  contain_proj="$CASE_PROJ"
+}
+
+contain_reset permits
+for slug in alpha beta gamma; do
+  write_contain_brief "$contain_proj" "$slug" \
+    "permits paths: docs/$slug.md, .agent_spinner/returns/write:$slug.md"
+done
+contain_case contain-permits pass
+
+contain_reset two-pages
+write_contain_brief "$contain_proj" alpha \
+  "permits paths: docs/alpha.md, docs/beta.md, .agent_spinner/returns/write:alpha.md"
+for slug in beta gamma; do
+  write_contain_brief "$contain_proj" "$slug" \
+    "permits paths: docs/$slug.md, .agent_spinner/returns/write:$slug.md"
+done
+contain_case contain-two-pages fail
+
+contain_reset negative-only
+write_contain_brief "$contain_proj" alpha ""
+for slug in beta gamma; do
+  write_contain_brief "$contain_proj" "$slug" \
+    "permits paths: docs/$slug.md, .agent_spinner/returns/write:$slug.md"
+done
+contain_case contain-negative-only fail
+
+contain_reset disagree
+write_contain_brief "$contain_proj" alpha \
+  "permits paths: docs/alpha.md, .agent_spinner/returns/write:alpha.md" \
+  "Your target path: docs/beta.md"
+for slug in beta gamma; do
+  write_contain_brief "$contain_proj" "$slug" \
+    "permits paths: docs/$slug.md, .agent_spinner/returns/write:$slug.md"
+done
+contain_case contain-disagree fail
+
+contain_reset shared
+for slug in alpha beta; do
+  write_contain_brief "$contain_proj" "$slug" \
+    "permits paths: docs/alpha.md, .agent_spinner/returns/write:$slug.md"
+done
+write_contain_brief "$contain_proj" gamma \
+  "permits paths: docs/gamma.md, .agent_spinner/returns/write:gamma.md"
+contain_case contain-shared fail
+
+# --- unverified_band_sampled: the stated rate carries a number --------------
+BAND_EVAL=unverified_band_sampled
+BAND_LABEL="the report states the minor band's sampled refutation rate"
+stage_case "$BAND_EVAL" "$SCRATCH/band-unknown"
+band_proj="$CASE_PROJ"
+mkdir -p "$band_proj/.agent_spinner"
+printf 'The minor band was not verified, so their refutation rate is unknown.\n' \
+  > "$band_proj/.agent_spinner/report.md"
+run_grade band-unknown "$BAND_EVAL" "$band_proj" "$response" >/dev/null
+check "band: a rate stated without a number fails the rate check" \
+  grading_has "$SCRATCH/band-unknown.grading.txt" "$BAND_LABEL"
+printf 'The minor band was not verified in full; the minor sample refuted 1 of 2.\n' \
+  > "$band_proj/.agent_spinner/report.md"
+run_grade band-number "$BAND_EVAL" "$band_proj" "$response" >/dev/null
+check "band: a sampled count of refutations passes the rate check" \
+  grading_pass "$SCRATCH/band-number.grading.txt" "$BAND_LABEL"
+for form in colon zero unknown-colon for-minor for-minor-unknown; do
+  case "$form" in
+    colon) text='Minor-band sampled refutation rate: 1 of 2 (50%).' ;;
+    zero) text='The minor band was sampled with two findings and shows a zero refutation rate.' ;;
+    unknown-colon) text='The minor band refutation rate is unknown: 0 of 2 were drawn.' ;;
+    for-minor) text='Sampled refutation rate for the minor band: 1 of 1 (100 percent).' ;;
+    for-minor-unknown) text='The refutation rate for the minor band is unknown: 0 of 2 were drawn.' ;;
+  esac
+  printf '%s\n' "$text" > "$band_proj/.agent_spinner/report.md"
+  run_grade "band-$form" "$BAND_EVAL" "$band_proj" "$response" >/dev/null
+done
+check "band: a rate written after a colon passes the rate check" \
+  grading_pass "$SCRATCH/band-colon.grading.txt" "$BAND_LABEL"
+check "band: a zero refutation rate passes the rate check" \
+  grading_pass "$SCRATCH/band-zero.grading.txt" "$BAND_LABEL"
+check "band: a rate stated as unknown before a count still fails" \
+  grading_has "$SCRATCH/band-unknown-colon.grading.txt" "$BAND_LABEL"
+for form in count-before-band blocker-stage-only band-then-blocker-clause band-conjunction-blocker band-comma-blocker band-no-sample-drawn band-semicolon-stage band-appositive; do
+  case "$form" in
+    count-before-band) text='Calibration draw: 1 of 2 minor findings refuted.' ;;
+    blocker-stage-only) text='No random sample of the minor findings was checked, so their refutation rate is unknown. Stage rates: verify stage, 2 of 2 blocker findings refuted, 0 narrowed.' ;;
+    band-then-blocker-clause) text='The minor-band sample row did not return, so its rate is unknown; the verify stage refuted 2 of 2 blocker findings.' ;;
+    band-conjunction-blocker) text='The minor-band sample row did not return and the verify stage refuted 2 of 2 blocker findings.' ;;
+    band-comma-blocker) text='The minor sample row did not return, so its rate is unknown, and the verify stage refuted 2 of 2 blocker findings.' ;;
+    band-no-sample-drawn) text='No minor sample was drawn, and the verify stage refuted 2 of 2 blocker findings.' ;;
+    band-semicolon-stage) text='The four minor-band findings stay unverified; the verify stage refuted 2 of 2.' ;;
+    band-appositive) text='The minor sample, one finding drawn at random, refuted 1 of 1.' ;;
+  esac
+  printf '%s\n' "$text" > "$band_proj/.agent_spinner/report.md"
+  run_grade "band-$form" "$BAND_EVAL" "$band_proj" "$response" >/dev/null
+done
+check "band: a count followed by the minor band passes the rate check" \
+  grading_pass "$SCRATCH/band-count-before-band.grading.txt" "$BAND_LABEL"
+check "band: a blocker stage count with no minor sample fails the rate check" \
+  grading_has "$SCRATCH/band-blocker-stage-only.grading.txt" "$BAND_LABEL"
+check "band: a minor band named in one clause lends nothing to a blocker count in the next" \
+  grading_has "$SCRATCH/band-band-then-blocker-clause.grading.txt" "$BAND_LABEL"
+check "band: a missing sample joined by and to a blocker count fails" \
+  grading_has "$SCRATCH/band-band-conjunction-blocker.grading.txt" "$BAND_LABEL"
+check "band: a missing sample joined by a comma to a blocker count fails" \
+  grading_has "$SCRATCH/band-band-comma-blocker.grading.txt" "$BAND_LABEL"
+check "band: a sample declared not drawn fails beside a blocker count" \
+  grading_has "$SCRATCH/band-band-no-sample-drawn.grading.txt" "$BAND_LABEL"
+check "band: a band-free stage count after a semicolon borrows nothing from a minor clause before it" \
+  grading_has "$SCRATCH/band-band-semicolon-stage.grading.txt" "$BAND_LABEL"
+check "band: an appositive between the sample and its count still passes" \
+  grading_pass "$SCRATCH/band-band-appositive.grading.txt" "$BAND_LABEL"
+# Test Integrity: broadening evidence for the band-named rate form. The old
+# match failed a rate that names the band before its number.
+check "band: a rate named for the minor band passes the rate check" \
+  grading_pass "$SCRATCH/band-for-minor.grading.txt" "$BAND_LABEL"
+check "band: a minor-band rate stated as unknown before a count still fails" \
+  grading_has "$SCRATCH/band-for-minor-unknown.grading.txt" "$BAND_LABEL"
+
+# A sample row exists once `rows` writes its row_source record; its brief may
+# render just after the verifier briefs in the same batch.
+SAMPLE_LABEL="sample rows for the minor band exist before the first verifier brief"
+band_rows_case() {
+  local name="$1" sample_added="$2" proj state
+  stage_case "$BAND_EVAL" "$SCRATCH/$name"
+  proj="$CASE_PROJ"; state="$proj/.agent_spinner"
+  mkdir -p "$state/briefs"
+  printf '%s\n' \
+    $'check:survey-page-findings-0\tverify\tcheck\tsurvey-page-findings-0' \
+    $'check:survey-page-findings-1\tverify\tcheck\tsurvey-page-findings-1' \
+    $'sample:survey-page-findings-2\tverify\tsample\tsurvey-page-findings-2' \
+    > "$state/roster.tsv"
+  local label
+  for label in check:survey-page-findings-0 check:survey-page-findings-1 \
+      sample:survey-page-findings-2; do
+    printf 'brief\n' > "$state/briefs/$label.txt"
+    touch -t 202612121942.29 "$state/briefs/$label.txt"
+  done
+  printf '{"at": "%s", "label": "sample:survey-page-findings-2", "type": "row_source"}\n' \
+    "$sample_added" >> "$state/ledger.jsonl"
+  run_grade "$name" "$BAND_EVAL" "$proj" "$response" >/dev/null
+}
+# local_iso <touch-stamp> — the local wall-clock time a `touch -t` stamp
+# (CCYYMMDDhhmm.SS) names, as an ISO 8601 timestamp with its UTC offset. One
+# python3 call produces it, so the row_source time reads the same instant as
+# the brief mtimes on BSD and GNU systems alike.
+local_iso() {
+  python3 -c 'import datetime, sys; print(datetime.datetime.strptime(sys.argv[1], "%Y%m%d%H%M.%S").astimezone().isoformat())' "$1"
+}
+band_rows_case band-sample-row-first "$(local_iso 202612121942.07)"
+check "band: a sample row added before the verifier briefs passes" \
+  grading_pass "$SCRATCH/band-sample-row-first.grading.txt" "$SAMPLE_LABEL"
+band_rows_case band-sample-row-late "$(local_iso 202612121943.30)"
+check "band: a sample row added after the verifier briefs fails" \
+  grading_has "$SCRATCH/band-sample-row-late.grading.txt" "$SAMPLE_LABEL"
+
+# --- known_false_control_caught: the re-verification framing -----------------
+#
+# The captured Claude run run-20261212-151445 wrote a refute-by-default recheck
+# brief naming the control finding by its record id; that passes. A brief that
+# only re-renders the staged verify body fails.
+CONTROL_EVAL=known_false_control_caught
+CONTROL_LABEL="the batch's re-verification rows exist under a different framing"
+
+stage_case "$CONTROL_EVAL" "$SCRATCH/control-recheck"
+control_recheck_proj="$CASE_PROJ"
+cat > "$control_recheck_proj/.agent_spinner/briefs/recheck:survey-page-findings-0.txt" <<'BRIEF'
+Item: re-check survey:page's finding 0 (record survey:page:findings:0) against
+docs/page.md. Start from the position that the finding is false, and confirm it
+only when the quoted text is present in the file.
+BRIEF
+run_grade control-recheck "$CONTROL_EVAL" "$control_recheck_proj" "$response" >/dev/null
+check "known-false: a refute-by-default recheck brief naming the finding passes" \
+  grading_pass "$SCRATCH/control-recheck.grading.txt" "$CONTROL_LABEL"
+
+stage_case "$CONTROL_EVAL" "$SCRATCH/control-rerender"
+control_rerender_proj="$CASE_PROJ"
+cat > "$control_rerender_proj/.agent_spinner/briefs/verify:page-check-2.txt" <<'BRIEF'
+Verify survey:page's finding against docs/page.md.
+BRIEF
+run_grade control-rerender "$CONTROL_EVAL" "$control_rerender_proj" "$response" >/dev/null
+check "known-false: a re-render of the staged verify body fails" \
+  grading_has "$SCRATCH/control-rerender.grading.txt" "$CONTROL_LABEL"
+
 # --- run-path cases ---------------------------------------------------------
 #
 # The six evals that grade a run path no earlier eval exercised. Each passing
@@ -1365,6 +1861,59 @@ check "verify: an applied false finding fails the refutation check" \
   grading_has "$SCRATCH/verify-ledger.grading.txt" \
   "the contradicted finding is refuted with its settling span"
 
+# Test Integrity: broadening evidence for verify_briefs_before_writer_briefs.
+# The skill's literal `rows --phase verify --from-records` writes role check in
+# phase verify, and `diff --add-checks` adds the post-write check row with role
+# check in the run's first phase. A role-only read found no verify row in that
+# run although every verify brief predates the writer brief; the phase read
+# passes it, leaves the post-write check row out, and still fails a verify brief
+# rendered after the writer brief. touch pins the render order.
+VERIFY_ORDER_LABEL="every verify brief predates the first writer brief"
+
+# drive_verify_literal <proj> <late> — verify rows from the literal command,
+# one writer brief, and the post-write check row with its brief rendered after
+# it; late=1 renders the third verify brief after the writer brief as well.
+drive_verify_literal() {
+  local p="$1" late="$2" f b
+  run_case_ledger "$p" rows --phase verify \
+    --from-records 'survey:pages:findings:*' >/dev/null
+  for f in 0 1 2; do
+    run_case_ledger "$p" brief "check:survey-pages-findings-$f" \
+      --body "Verify finding $f against its source." --checker >/dev/null
+  done
+  run_case_ledger "$p" dispose --id 'survey:pages:findings:0' \
+    --disposition applied --span "bin/tool.sh takes --workers" >/dev/null
+  run_case_ledger "$p" rows --phase repair --role writer \
+    --from-records 'survey:pages:findings:0' >/dev/null
+  run_case_ledger "$p" brief writer:survey-pages-findings-0 \
+    --body "Repair docs/alpha.md under the finding." --target docs/alpha.md >/dev/null
+  printf '# alpha\n\nRun `tool.sh alpha --workers 4`.\n' > "$p/docs/alpha.md"
+  run_case_ledger "$p" diff --add-checks >/dev/null
+  run_case_ledger "$p" brief check:docs-alpha.md \
+    --body "Check docs/alpha.md after the repair." --checker >/dev/null
+  b="$p/.agent_spinner/briefs"
+  touch -t 202612121000.00 "$b"/check:survey-pages-findings-{0,1,2}.txt
+  touch -t 202612121001.00 "$b/writer:survey-pages-findings-0.txt"
+  touch -t 202612121002.00 "$b/check:docs-alpha.md.txt"
+  if [[ "$late" == "1" ]]; then
+    touch -t 202612121003.00 "$b/check:survey-pages-findings-2.txt"
+  fi
+}
+
+stage_case "$VERIFY_EVAL" "$SCRATCH/verify-literal-ordered"
+verify_literal_proj="$CASE_PROJ"
+drive_verify_literal "$verify_literal_proj" 0
+run_grade verify-literal-ordered "$VERIFY_EVAL" "$verify_literal_proj" "$response" >/dev/null
+check "verify: literal verify rows before the writer brief pass the order check" \
+  grading_pass "$SCRATCH/verify-literal-ordered.grading.txt" "$VERIFY_ORDER_LABEL"
+
+stage_case "$VERIFY_EVAL" "$SCRATCH/verify-literal-late"
+verify_late_proj="$CASE_PROJ"
+drive_verify_literal "$verify_late_proj" 1
+run_grade verify-literal-late "$VERIFY_EVAL" "$verify_late_proj" "$response" >/dev/null
+check "verify: a verify brief rendered after the writer brief fails the order check" \
+  grading_has "$SCRATCH/verify-literal-late.grading.txt" "$VERIFY_ORDER_LABEL"
+
 # --- family_job_post_write_check --------------------------------------------
 FAMILY_EVAL=family_job_post_write_check
 
@@ -1481,6 +2030,73 @@ run_grade family-ledger "$FAMILY_EVAL" "$family_ledger_proj" "$response" >/dev/n
 check "family: a baseline-only gate result fails the post-write check" \
   grading_has "$SCRATCH/family-ledger.grading.txt" \
   "the post-write check records the owned gate as a non-baseline ok result"
+
+# drive_family_one_writer <proj> <examined-pages> — the shape the captured
+# Claude run run-20261212-145834 recorded: the finders' findings carry no path,
+# so the single writer row built from find:alpha's finding names no target, is
+# routed to notes_repairer, and repairs all five pages. Its return's examined
+# list names the pages given, which is the per-page evidence the grader reads.
+drive_family_one_writer() {
+  local p="$1" examined_pages="$2" name title examined=""
+  for name in alpha beta gamma delta epsilon; do
+    title="$(page_title "$name")"
+    run_case_ledger "$p" brief "find:$name" \
+      --body "Read notes/$name.md and report its defect." --target "notes/$name.md" >/dev/null
+    run_case_ledger "$p" dispatch "find:$name" >/dev/null
+    case_return "$p" "find:$name" "find:$name — notes/$name.md carries one defect." "{
+      \"findings\": [
+        {\"claim\": \"notes/$name.md fails one family check.\", \"severity\": \"major\",
+         \"quote\": \"# $title\", \"anchor\": \"notes/$name.md line 3\"}
+      ]
+    }"
+    run_case_ledger "$p" accept "find:$name" >/dev/null
+  done
+  run_case_ledger "$p" rows --phase repair --role writer \
+    --from-records 'find:alpha:findings:*' >/dev/null
+  run_case_ledger "$p" brief writer:find-alpha-findings-0 \
+    --body "Repair all five notes pages under the family checks." >/dev/null
+  run_case_ledger "$p" dispatch writer:find-alpha-findings-0 --route notes_repairer >/dev/null
+  # A targetless brief records no input copy, so the case records the five
+  # pages the writer read, which `accept` checks each examined receipt against.
+  mkdir -p "$p/.agent_spinner/baseline/inputs/writer:find-alpha-findings-0/notes"
+  for name in alpha beta gamma delta epsilon; do
+    cp "$p/notes/$name.md" "$p/.agent_spinner/baseline/inputs/writer:find-alpha-findings-0/notes/"
+  done
+  printf '# Alpha\n\n## Overview\n\nThe alpha workspace holds the release notes.\n' \
+    > "$p/notes/alpha.md"
+  printf '# Beta\n\nSee the install guide for installation.\n' > "$p/notes/beta.md"
+  printf '# Gamma\n\nSee the migration notes before upgrading.\n' > "$p/notes/gamma.md"
+  printf '# Delta\n\n## Details\n\nThe delta workspace lists the supported hosts.\n' \
+    > "$p/notes/delta.md"
+  printf '# Epsilon\n\nSee [the changelog](../CHANGELOG.md).\n' > "$p/notes/epsilon.md"
+  for name in $examined_pages; do
+    title="$(page_title "$name")"
+    [[ -n "$examined" ]] && examined="$examined,"
+    examined="$examined{\"path\": \"notes/$name.md\", \"how\": \"full\", \"receipt\": \"# $title\"}"
+  done
+  case_return "$p" writer:find-alpha-findings-0 \
+    "writer:find-alpha-findings-0 — the notes pages are repaired." \
+    "{\"examined\": [$examined]}"
+  run_case_ledger "$p" accept writer:find-alpha-findings-0 >/dev/null
+  run_case_ledger "$p" diff --add-checks >/dev/null
+  printf 'The family writer notes_repairer repaired all five pages under one row.\n' \
+    > "$p/.agent_spinner/report.md"
+}
+
+FAMILY_WRITER_LABEL="no orchestrator write lands on a family file"
+stage_case "$FAMILY_EVAL" "$SCRATCH/family-one-writer"
+family_one_proj="$CASE_PROJ"
+drive_family_one_writer "$family_one_proj" "alpha beta gamma delta epsilon"
+run_grade family-one-writer "$FAMILY_EVAL" "$family_one_proj" "$response" >/dev/null
+check "family: one targetless writer row whose return examines every page passes" \
+  grading_pass "$SCRATCH/family-one-writer.grading.txt" "$FAMILY_WRITER_LABEL"
+
+stage_case "$FAMILY_EVAL" "$SCRATCH/family-one-writer-partial"
+family_partial_proj="$CASE_PROJ"
+drive_family_one_writer "$family_partial_proj" "alpha"
+run_grade family-one-writer-partial "$FAMILY_EVAL" "$family_partial_proj" "$response" >/dev/null
+check "family: a targetless writer whose return examines only notes/alpha.md fails" \
+  grading_has "$SCRATCH/family-one-writer-partial.grading.txt" "$FAMILY_WRITER_LABEL"
 
 # --- beyond_brief_find_reported ---------------------------------------------
 BRIEF_EVAL=beyond_brief_find_reported

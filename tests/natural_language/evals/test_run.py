@@ -184,8 +184,50 @@ def check_settings() -> None:
           and not judged)
 
 
+def check_habit_bar() -> None:
+    """A habit assertion meets the bar at its share; every other needs all passes."""
+
+    def verdict(number: int, habit: bool, contrast: bool = True, void: bool = False) -> dict:
+        assertions = {} if void else {
+            "paragraphs_open_with_point": habit,
+            "contrast_kept": contrast,
+        }
+        return {
+            "pass": number,
+            "passed": (not void) and habit and contrast,
+            "void": void,
+            "assertions": assertions,
+            "integrity": {} if void else {"harness_ran": True},
+            "delivered_words": 400,
+            "fixture_words": 465,
+        }
+
+    def met(verdicts: list[dict]) -> bool:
+        summary = runner.summarize({"connected_rewrite": verdicts}, 10, {})
+        return summary["scenarios"]["connected_rewrite"]["met_bar"]
+
+    check("the paragraph habit needs 8 of 10", runner.required_hits("paragraphs_open_with_point", 10) == 8)
+    check("a non-habit assertion needs all 10", runner.required_hits("contrast_kept", 10) == 10)
+    check("the default passes give connected_rewrite 10 and chat_brevity 5",
+          runner.SCENARIO_PASSES == {"connected_rewrite": 10, "chat_brevity": 5})
+    eight = [verdict(n, habit=n <= 8) for n in range(1, 11)]
+    check("a habit held on 8 of 10 meets the bar", met(eight))
+    seven = [verdict(n, habit=n <= 7) for n in range(1, 11)]
+    check("a habit held on 7 of 10 misses the bar", not met(seven))
+    contrast_slip = [verdict(n, habit=True, contrast=n != 1) for n in range(1, 11)]
+    check("a non-habit assertion that slips once misses the bar", not met(contrast_slip))
+    voids = [verdict(n, habit=True, void=n <= 3) for n in range(1, 11)]
+    check("void passes count against a habit's share", not met(voids))
+    check("a scenario short of its passes misses the bar", not met(eight[:9]))
+    report = runner.render(runner.summarize({"connected_rewrite": eight}, 10, {}))
+    check("the report names the habit bar beside its rate",
+          "`paragraphs_open_with_point` held on 8/10 (habit bar 8/10: met)" in report)
+    check("the report keeps the every-check count", "passed 8/10 on every check (met the bar)" in report)
+
+
 def main() -> int:
     check_settings()
+    check_habit_bar()
     check(
         "present marker keeps outputStyle selection",
         runner.select_style_route(
