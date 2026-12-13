@@ -2,9 +2,11 @@
 description: "Give Claude eval workers the micro-deployment's scratch home as HOME and flag bare listings of a real-home agent or skill directory."
 scope: tests/lib
 created: 2026-11-14T16:08:26Z
-updated: 2026-12-09T04:04:39Z
-status: ready
+updated: 2026-12-12T13:51:01Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Give Claude eval workers the scratch home as HOME

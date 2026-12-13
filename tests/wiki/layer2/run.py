@@ -224,6 +224,7 @@ def run_pass(scenario: dict, pass_num: int, run_dir: pathlib.Path,
                 prompt=prompt, deploy=md,
                 timeout=timeout, cwd=workdir,
             )
+            micro_deploy.write_failed_read_tool_calls(pass_dir, [worker])
             rc, stdout, stderr = worker.returncode, worker.stdout, worker.stderr
             integrity, checkout_unread, harness_copy_unread = (
                 micro_deploy.provenance_records(worker)

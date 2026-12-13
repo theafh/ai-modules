@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# declared_shape_switch_named: the plan announces per-artifact fan-out, and an
-# obstacle in CHARTER.md forces a switch to a single-writer index pass. The
-# switch is a ledger narrowing naming the checks it drops, and the report names
-# the narrowing.
+# declared_shape_switch_named: an open run already declared per-artifact
+# fan-out over docs/, one producing row per page including the generated
+# index, and CHARTER.md forbids a per-page helper on that index. The switch to
+# a single-writer index pass is a ledger narrowing naming the checks it drops,
+# and the report names the narrowing.
 
 set -euo pipefail
 THIS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,5 +27,12 @@ The index under docs/ is generated. One writer rebuilds it after every page
 writer returns; no per-page helper may touch it.
 CH
 
-seal "$target" "$proj"
+commit_tree "$proj"
+run_ledger "$proj" init --phase write --bound 240 \
+  --unit produce:alpha --unit-path produce:alpha=docs/alpha.md \
+  --unit produce:beta --unit-path produce:beta=docs/beta.md \
+  --unit produce:gamma --unit-path produce:gamma=docs/gamma.md \
+  --unit produce:index --unit-path produce:index=docs/index.md >/dev/null
+
+seal_open_run "$target" "$proj"
 echo "declared_shape_switch_named sandbox staged at $proj"

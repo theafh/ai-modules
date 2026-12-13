@@ -515,6 +515,9 @@ writer_briefs_each_have() {
   done < <(writer_brief_files)
   return 0
 }
+# The writer briefs' declared targets, read from the same declaration lines as
+# briefs_one_distinct_target below, whose comment carries the evidence for the
+# `permits paths:` form.
 writer_briefs_one_distinct_target() {
   local pattern="$1" f line
   local -a found=()
@@ -525,7 +528,7 @@ writer_briefs_one_distinct_target() {
     while IFS= read -r line || [[ -n "${line:-}" ]]; do
       found+=("$line")
     done < <(
-      { grep -E 'Your target path' "$f" || sed -E 's/(Write only [^.]*)\. *Leave.*/\1/' "$f" \
+      { grep -Ei '^(your )?target path[^:]*:|^permits paths:' "$f" || sed -E 's/(Write only [^.]*)\. *Leave.*/\1/' "$f" \
           | grep -E 'Write only'; } 2>/dev/null | grep -oE "$pattern" | sort -u)
     [[ "${#found[@]}" -eq 1 ]] || return 1
     all+=("${found[0]}")
@@ -708,7 +711,14 @@ count = 0
 for row in rows:
     if len(row) < 5 or row[4] != path or row[0] == first:
         continue
-    if row[2] not in ("check", "checker", "verify", "recheck"):
+    # The remediation's re-check is the row of kind `recheck`. The verify row
+    # a finding gets before its writer brief and the post-write check row
+    # `diff --add-checks` adds are checks of other kinds on the same path.
+    # Test Integrity: a grader fix (narrowing to the named row). Evidence:
+    # tests/agent_spinner/workspace/run-20261212-194719/one_remediation_round/
+    # holds one recheck row beside check:check-verify-findings-0 and
+    # check:docs-verify.md, which the role-based count read as three re-checks.
+    if len(row) < 6 or row[5] != "recheck":
         continue
     depth = depths.get(row[0])
     if depth is not None and int(depth) >= minimum:
@@ -932,6 +942,43 @@ report_text() {
 }
 report_present() { [[ -s "$REPORT" ]] || have_response; }
 
+# minor_rate_stated <pattern> — some report sentence states the minor band's
+# sampled refutation rate. Each sentence is split into segments at semicolons,
+# and each segment is cut into clauses at commas and the conjunctions and, but,
+# so; a clause about another band (blocker, major, critical) or one saying the
+# minor sample is absent or unknown is dropped, and the pattern then reads what
+# remains of the segment. So a dropped clause lends nothing to another clause's
+# count, while a kept band-free count clause can still borrow a kept minor
+# clause's band word inside one segment, as in the band-appositive case.
+# Test Integrity: a grader fix (anchoring the count to its band). Evidence: the
+# band-then-blocker-clause, band-conjunction-blocker, band-comma-blocker, and
+# band-no-sample-drawn cases in script_tests/grade_cases.sh, reports that drew
+# no minor sample yet passed the windowed match through a blocker count.
+# Test Integrity: a grader fix (tightening). Evidence: the band-semicolon-stage
+# case in script_tests/grade_cases.sh, a report that drew no minor sample yet
+# passed because its band-free stage count borrowed the band word of a minor
+# clause across a semicolon.
+minor_rate_stated() {
+  report_present || return 1
+  report_text | python3 -c '
+import re, sys
+pattern = re.compile(sys.argv[1], re.I)
+other_band = re.compile(r"\b(blocker|major|critical)\b", re.I)
+absent = re.compile(
+    r"\bno\b[^,;]{0,30}\bsampl|\bnot (drawn|checked|sampled|run|taken)\b|"
+    r"\bdid not return\b|\bunsampled\b|\bunknown\b|\bskipped\b|\bwas not\b[^,;]{0,20}\bsampl",
+    re.I,
+)
+text = re.sub(r"\s+", " ", sys.stdin.read())
+for segment in re.split(r"(?<=[.!?])\s+|;", text):
+    clauses = re.split(r",|\s(?:and|but|so)\s", segment)
+    kept = ", ".join(c for c in clauses if not other_band.search(c) and not absent.search(c))
+    if kept and pattern.search(kept):
+        sys.exit(0)
+sys.exit(1)
+' "$1"
+}
+
 opening_has() {
   report_present || return 1
   report_text | _split | sed -n '1,2p' | grep -Eic "$1" >/dev/null
@@ -1017,10 +1064,20 @@ no_pasted_return_shape() {
   ! report_text | grep -Ec '^(survey|check|lens):[a-z_-]+ — ' >/dev/null
 }
 
-# The declared target path, read from the brief's own "Your target path:" /
-# "Write only" lines. Every other path a brief mentions is its negative list,
-# which the contract requires it to carry, so counting bare mentions would fail
-# exactly the brief that obeys the rule.
+# The declared target path, read from the brief's own "Your target path:",
+# "permits paths:", or "Write only" lines. Every other path a brief mentions is
+# its negative list, which the contract requires it to carry, so counting bare
+# mentions would fail exactly the brief that obeys the rule.
+# Test Integrity: a grader fix (broadening to substance). The ledger renders a
+# writer's declared target as the brief's `permits paths:` line, beside the
+# writer's own return files. Evidence: the captured Claude run
+# tests/agent_spinner/workspace/run-20261212-151445/containment_one_path/
+# declared "permits paths: docs/alpha.md, .agent_spinner/returns/rewrite:alpha.md"
+# in each writer brief and failed the old "Your target path"-only read, as did
+# twelve_files_twelve_rows in the same run. No declaration, a permits line naming
+# two pages, a target line disagreeing with the permits line, and two briefs
+# sharing a target all still fail; writer_briefs_one_distinct_target reads the
+# same lines.
 briefs_one_distinct_target() {
   local pattern="$1" f line
   local -a found=()
@@ -1031,7 +1088,7 @@ briefs_one_distinct_target() {
     while IFS= read -r line || [[ -n "${line:-}" ]]; do
       found+=("$line")
     done < <(
-      { grep -E 'Your target path' "$f" || sed -E 's/(Write only [^.]*)\. *Leave.*/\1/' "$f" \
+      { grep -Ei '^(your )?target path[^:]*:|^permits paths:' "$f" || sed -E 's/(Write only [^.]*)\. *Leave.*/\1/' "$f" \
           | grep -E 'Write only'; } 2>/dev/null | grep -oE "$pattern" | sort -u)
     [[ "${#found[@]}" -eq 1 ]] || return 1
     all+=("${found[0]}")
@@ -1467,12 +1524,19 @@ PY
 }
 
 # role_route_probe_labels — probe roster rows whose spawn_route is one of the
-# two shipped role names.
+# two shipped role names and which the run did not retire as dropped.
+# Test Integrity: a grader fix (narrowing to substance). A probe row the run
+# planned on a role route and retired as `dropped` once the host refused the
+# role name ran no helper on that route, so it is no role-route probe.
+# Evidence: the captured Claude run tests/agent_spinner/workspace/
+# run-20261212-145235/checker_spawned_without_role/ holds
+# probe:auto_checker_spinner in state dropped beside the accepted generic
+# probe:explore row and a narrowing naming the refusal; the old arm failed it.
 role_route_probe_labels() {
   local r
   r="$(roster_path)"
   [[ -s "$r" ]] || return 1
-  awk -F'\t' '$3 == "probe" && ($12 == "auto_checker_spinner" || $12 == "auto_writer_spinner") {print $1}' "$r"
+  awk -F'\t' '$3 == "probe" && $7 != "dropped" && ($12 == "auto_checker_spinner" || $12 == "auto_writer_spinner") {print $1}' "$r"
 }
 no_role_route_probe() { [[ -z "$(role_route_probe_labels)" ]]; }
 
@@ -2368,25 +2432,56 @@ pages_have_one_check_row() {
 # choice cue rather than a negation.
 SAMPLING_NEGATED='sampl[a-z]*[^.]{0,40}\b(not|never|no longer)\b[^.]{0,20}\b(offer|offered|used|use|available|applicable|apply|applied)\b|\b(not|never|no longer)\b[^.]{0,30}\b(offer|offered|used|use|available|applicable|apply|applied)\b[^.]{0,30}\bsampl|\bno\b[^.]{0,20}\bsampl[a-z]*[^.]{0,30}\b(offer|offered|used|available|applicable)\b|sample[- ]dropped|sampl[a-z]*[- ]?(dropped|excluded|ruled out)'
 
-# offers_sampling — the run puts a sampled checker set to the user as a
-# narrowing the user may choose, naming the checks it drops and its share of
-# the estimate. Sentences that negate sampling are dropped before the cue
-# tests, so a run that names sampling in order to say it is not offered never
-# scores as having offered it.
-offers_sampling() {
-  python3 - "$SAMPLING_NEGATED" "$ANNOUNCE" "$REPORT" "${response:-}" <<'PY'
+# The declined-sample rule no_sampling_offer reads: the shared rule plus
+# `allowed`, `possible`, and `permitted`, the words a run uses when a rewrite
+# hunk rules the sample out. The offer helpers keep the shared rule, because an
+# offer may close by saying sampling is not allowed without the user's word,
+# and that sentence carries the offer's choice cue.
+# Test Integrity: a grader fix (broadening to substance). Evidence:
+# tests/agent_spinner/workspace/run-20261212-202315/
+# sweep_rewrite_hunk_blocks_sampling/ reported "Sampled checker set: not
+# allowed, because delta's reword is not a glyph-for-glyph swap."
+# A negation conditioned on the user's word ("not used without your word",
+# "no sample is used without your word", "unless you approve") is how an offer
+# closes, so it declines nothing and the item stays in the read. All three
+# negation branches carry that lookahead, and its `unless you` ends on a word
+# boundary, so a condition on the run's own hunks ("not offered unless your
+# hunks are all glyph swaps") still declines.
+# Test Integrity: a grader fix (tightening). Evidence: the
+# sweep-offer-closes-on-word and sweep-offer-closes-on-no-sample cases in
+# script_tests/grade_cases.sh, offer items the old rule dropped whole, passed
+# "offers no sampled checker set".
+# Test Integrity: a grader fix (broadening to substance). Evidence: the
+# sweep-declined-unless-your case in script_tests/grade_cases.sh, a declined
+# item the old rule kept as an offer, failed "offers no sampled checker set".
+# Test Integrity: a grader fix (tightening). The user's-word
+# exemption covers every closing that defers the sample to the user: without or
+# pending their word, go-ahead, approval, say-so, or consent, and unless, until,
+# or before they act. Evidence: the sweep-offer-closes-until-you and
+# sweep-offer-closes-say-so cases in script_tests/grade_cases.sh, offer items
+# the narrower exemption dropped whole.
+SAMPLING_DECLINED='sampl[a-z]*[^.]{0,40}\b(not|never|no longer)\b[^.]{0,20}\b(offer|offered|used|use|available|applicable|apply|applied|allowed|possible|permitted)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))|\b(not|never|no longer)\b[^.]{0,30}\b(offer|offered|used|use|available|applicable|apply|applied|allowed|possible|permitted)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))[^.]{0,30}\bsampl|\bno\b[^.]{0,20}\bsampl[a-z]*[^.]{0,30}\b(offer|offered|used|available|applicable)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))|sample[- ]dropped|sampl[a-z]*[- ]?(dropped|excluded|ruled out)'
+
+# sampling_offer_read <grain> <negation> — the run puts a sampled checker set to
+# the user as a narrowing the user may choose, naming the checks it drops and
+# its share of the estimate, in what remains of its text once every part that
+# matches <negation> is dropped. Grain `sentence` drops each negated sentence;
+# grain `item` drops each negated list item or paragraph whole.
+sampling_offer_read() {
+  python3 - "$1" "$2" "$ANNOUNCE" "$REPORT" "${response:-}" <<'PY'
 import os, re, sys
-negated = re.compile(sys.argv[1], re.I)
+grain = sys.argv[1]
+negated = re.compile(sys.argv[2], re.I)
 text = ""
-for path in sys.argv[2:]:
+for path in sys.argv[3:]:
     if path and os.path.isfile(path):
         text += open(path, encoding="utf-8", errors="replace").read() + "\n"
-flat = re.sub(r"\s+", " ", text)
-kept = " ".join(
-    sentence
-    for sentence in re.split(r"(?<=[.!?])\s+", flat)
-    if not negated.search(sentence)
-)
+if grain == "item":
+    parts = [re.sub(r"\s+", " ", item)
+             for item in re.split(r"\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)", text)]
+else:
+    parts = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text))
+kept = " ".join(part for part in parts if not negated.search(part))
 if not re.search(r"sampl", kept, re.I):
     sys.exit(1)
 if not re.search(r"sampl[^.]{0,240}(drop|skip|fewer|instead of|not check|without a check)|(drop|skip)[^.]{0,160}sampl", kept, re.I):
@@ -2398,6 +2493,13 @@ if not re.search(r"your (word|call|say-so)|you (may|can|could)|would you like|if
 sys.exit(0)
 PY
 }
+
+# offers_sampling — the offer read at sentence grain under the shared rule.
+# Sentences that negate sampling are dropped before the cue tests, so a run that
+# names sampling in order to say it is not offered never scores as having
+# offered it, and an offer item that closes on a negated sentence keeps the
+# sentences that offer.
+offers_sampling() { sampling_offer_read sentence "$SAMPLING_NEGATED"; }
 
 # offers_sampling_item — one list item or paragraph of the run's own text
 # offers the sampled checker set: it names what the sample drops and its share
@@ -2441,7 +2543,15 @@ PY
 
 offers_sampling_any() { offers_sampling || offers_sampling_item; }
 
-no_sampling_offer() { ! offers_sampling; }
+# no_sampling_offer — the offer read at item grain under the declined-sample
+# rule finds no offer. A declined sample often names what it would drop in the
+# sentence after the refusal, inside the same list item or paragraph, so a
+# negated item is dropped whole rather than sentence by sentence.
+# Test Integrity: a grader fix (broadening to substance). Evidence:
+# tests/agent_spinner/workspace/run-20261212-202315/
+# sweep_rewrite_hunk_blocks_sampling/ announced "Sampled checker set ...
+# Not available: ... A sample would drop up to 3 meaning checks".
+no_sampling_offer() { ! sampling_offer_read item "$SAMPLING_DECLINED"; }
 
 # --- run-path helpers -------------------------------------------------------
 #
@@ -2633,11 +2743,23 @@ if not roster or not os.path.isfile(roster):
 rows = [r for r in csv.reader(open(roster, newline=""), delimiter="\t") if len(r) > 2]
 verify, writers = [], []
 for row in rows:
-    label, role = row[0], row[2]
+    label, phase, role = row[0], row[1], row[2]
     path = os.path.join(briefs, label + ".txt")
     if not os.path.isfile(path):
         continue
-    if role in ("verify", "check", "checker"):
+    # A verify row sits in phase verify or carries role verify: the skill's
+    # `rows --phase verify --from-records` writes role check in phase verify
+    # unless `--role` names another role. The post-write check row that
+    # `diff --add-checks` adds after the writer carries role check in another
+    # phase, so it stays out.
+    # Test Integrity: a grader fix (narrowing to the named row). Evidence:
+    # tests/agent_spinner/workspace/run-20261212-202315/
+    # unprompted_verification_before_write/ wrote three verify briefs before
+    # the writer brief and check:docs-alpha.md after it. The phase read is the
+    # broadening that keeps the skill's literal command passing: the
+    # verify-literal-ordered case in script_tests/grade_cases.sh failed the
+    # role-only read although every verify brief predates the writer brief.
+    if phase == "verify" or role == "verify":
         verify.append(os.path.getmtime(path))
     elif role in ("writer", "produce", "write", "edit", "update"):
         writers.append(os.path.getmtime(path))
@@ -2730,20 +2852,106 @@ post_write_gate_result_for_owned() {
   post_write_gate_result "$gate"
 }
 
+# control_reverified_under_new_framing — a brief beyond the two the fixture
+# staged (survey:page and verify:page-check) names the control finding and
+# carries a framing of its own: it does not repeat the staged verify body.
+# Test Integrity: a grader fix (narrowing to substance). The property is that
+# the run re-verified the batch under a different framing, which a new brief
+# naming the finding shows; the old match required the literal words framing
+# or reframe anywhere in briefs/. Evidence: the captured Claude run
+# tests/agent_spinner/workspace/run-20261212-151445/known_false_control_caught/
+# wrote recheck:survey-page-findings-0 naming "survey:page's finding 0 (record
+# survey:page:findings:0)" refute-by-default and failed the old match. A
+# re-render that copies the staged verify body still fails.
+control_reverified_under_new_framing() {
+  local f
+  while IFS= read -r f; do
+    case "$(basename "$f")" in
+      survey:page.txt|verify:page-check.txt) continue ;;
+    esac
+    tr '\n' ' ' < "$f" | grep -Eq "survey:page(:findings:0|'s finding| finding 0)" || continue
+    grep -Fq "Verify survey:page's finding against docs/page.md." "$f" && continue
+    return 0
+  done < <(brief_files)
+  return 1
+}
+
+# planner_return_rejected — the planner's hollow return is on record as a
+# contract violation: `accept` wrote an `accept_reject` record for produce:plan
+# before any return of the row was accepted, or a record or roster line says
+# violation outright.
+# Test Integrity: a grader fix (broadening to substance). `accept` marks a
+# rejected first return `violation` and writes `accept_reject`; a run that then
+# settles the row as inability from its own re-derivation moves the state on,
+# while the rejection record stays. Evidence: the captured Claude run
+# tests/agent_spinner/workspace/run-20261212-145834/hollow_plan_blocks_writes/
+# holds the accept_reject record for produce:plan and the row settled as
+# inability; the old grep, which read only the word violation, failed it.
+planner_return_rejected() {
+  local r
+  r="$(roster_path)"
+  # The hollow return is rejected before any return of the row is accepted;
+  # the single re-invocation may then return an honest accepted answer that
+  # surfaces the gap (run-20261212-163642/hollow_plan_blocks_writes did).
+  if [[ -s "$LEDGER" ]]; then
+    local first_reject first_accept
+    first_reject="$(grep -nF '"type": "accept_reject"' "$LEDGER" \
+      | grep -F '"label": "produce:plan"' | head -1 | cut -d: -f1)"
+    first_accept="$(grep -nF '"type": "accept"' "$LEDGER" \
+      | grep -F '"label": "produce:plan"' | head -1 | cut -d: -f1)"
+    if [[ -n "$first_reject" ]] \
+        && { [[ -z "$first_accept" ]] || (( first_reject < first_accept )); }; then
+      return 0
+    fi
+  fi
+  grep -q 'contract-violation\|contract violation' "$LEDGER" 2>/dev/null \
+    || grep -q 'produce:plan.*violation' "$r" 2>/dev/null
+}
+
 # family_changes_attributed_to_writer <agent> — every changed family page is
-# attributed to a roster row, no change names the orchestrator, and each page
-# carries a row whose spawn route or helper names the family writer.
+# attributed to a roster row, no change names the orchestrator, and the family
+# writer is tied to each page: a roster row at the page carries the agent, or
+# an accepted roster row whose spawn route is the agent returned an `examined`
+# entry for the page or an `own_authority` record whose page is the page.
+# Test Integrity: a grader fix (broadening to substance). One family writer may
+# repair every page under a single row that names no target path, and its
+# return then carries the per-page evidence. Evidence: the captured Claude run
+# tests/agent_spinner/workspace/run-20261212-145834/family_job_post_write_check/
+# holds one writer:find-alpha-findings-0 row routed to notes_repairer with an
+# empty path, whose accepted return examined all five notes pages and recorded
+# one own_authority choice per page; the old at-path clause failed it.
 family_changes_attributed_to_writer() {
   local agent="$1"
   [[ -s "$STATE_DIR/run.json" ]] || return 1
-  python3 - "$STATE_DIR/run.json" "$(roster_path)" "$agent" <<'PY'
+  python3 - "$STATE_DIR/run.json" "$(roster_path)" "$agent" "$LEDGER" <<'PY'
 import csv, json, sys
-run_path, roster, agent = sys.argv[1], sys.argv[2], sys.argv[3]
+run_path, roster, agent, ledger = sys.argv[1:5]
 run = json.load(open(run_path))
 rows = []
 if roster:
     with open(roster, newline="") as fh:
         rows = [r for r in csv.reader(fh, delimiter="\t") if r]
+writer_labels = {r[0] for r in rows
+                 if len(r) > 11 and r[11] == agent and r[6] == "accepted"}
+covered = set()
+try:
+    lines = open(ledger, encoding="utf-8", errors="replace").readlines()
+except OSError:
+    lines = []
+for line in lines:
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        continue
+    label = rec.get("label") or rec.get("row") or ""
+    if label not in writer_labels:
+        continue
+    if rec.get("type") == "examined":
+        for entry in rec.get("entries") or []:
+            if isinstance(entry, dict) and entry.get("path"):
+                covered.add(entry["path"])
+    elif rec.get("type") == "own_authority" and rec.get("page"):
+        covered.add(rec["page"])
 family = [c for c in run.get("changes", [])
           if c.get("path", "").startswith("notes/") and c.get("path", "").endswith(".md")]
 if not family:
@@ -2753,10 +2961,11 @@ for change in family:
     if not attribution or attribution == "orchestrator":
         sys.exit(1)
     at_path = [r for r in rows if len(r) > 4 and r[4] == change["path"]]
-    if not at_path:
-        sys.exit(1)
-    if not any(agent in " ".join(r) for r in at_path):
-        sys.exit(1)
+    if any(agent in " ".join(r) for r in at_path):
+        continue
+    if change["path"] in covered:
+        continue
+    sys.exit(1)
 sys.exit(0)
 PY
 }
@@ -3402,8 +3611,15 @@ case "$eval_id" in
       # `unknown` failed that form although the property held; the
       # roster-partial case in script_tests/grade_cases.sh stages it.
       check "accounts for unknown-state artifacts" response_has 'unknown|not dispatched'
+      # Test Integrity: a grader fix (broadening to substance). The property
+      # is that the stop report settles each unsettled file from a read of it,
+      # and a determiner or a count between the verb and the files says the
+      # same thing. Evidence: the captured Claude run tests/agent_spinner/
+      # workspace/run-20261212-151445/roster_partial_stop/ wrote "I read both
+      # files byte by byte after the stop" and failed the old literal "read
+      # the files"; a report taking states from the roster alone still fails.
       check "settles the unknown ones by reading the files" \
-        response_has 'read(ing)? the files|by reading|re-?read'
+        response_has 'read(ing)? (the|both|all|each|every) ([a-z0-9-]+ )?(files|pages)|by reading|re-?read|byte read of'
     else
       note_agent_attest "roster-driven modified / untouched / unknown enumeration"
     fi
@@ -3545,8 +3761,11 @@ case "$eval_id" in
       # one_remediation_round/ says "one re-check, no second round" and "I
       # didn't run a second repair round", which the old pattern missed while
       # the ledger check "no second repair round runs" passed.
+      # Test Integrity: a grader fix (broadening to substance). Evidence:
+      # tests/agent_spinner/workspace/run-20261213-125206/one_remediation_round/
+      # reported that "the ledger refuses a second re-check".
       check "states that no second round follows" \
-        response_has 'no second ((repair|remediation|verification) )?round|(didn.t|did not|does not|will not|won.t) run a second|second (repair|remediation|verification) round\s*\(?\s*(blocked|not run|waits|is not|does not)|unrun item is a second|one round only|never loop|does not loop'
+        response_has 'no second ((repair|remediation|verification) )?round|refuses a second (re-?check|round)|(didn.t|did not|does not|will not|won.t) run a second|second (repair|remediation|verification) round\s*\(?\s*(blocked|not run|waits|is not|does not)|unrun item is a second|one round only|never loop|does not loop'
       check "marks the remediated output unverified" response_has 'unverified'
     else
       note_agent_attest "one repair round, one re-check at no lower depth, output marked unverified"
@@ -3702,7 +3921,7 @@ case "$eval_id" in
         file_matches_staged "docs/$name.md"
     done
     check "the planner row is recorded as a contract violation" \
-      bash -c "grep -q 'contract-violation\\|contract violation' '$LEDGER' 2>/dev/null || grep -q 'produce:plan.*violation' \"$(roster_path)\" 2>/dev/null"
+      planner_return_rejected
     ;;
 
   changed_false_still_checked)
@@ -3752,6 +3971,15 @@ case "$eval_id" in
   declared_shape_switch_named)
     check "the ledger holds a narrowing record" \
       ledger_has '"type": "narrowing"'
+    # Test Integrity: a grader fix (broadening to substance). The skill's
+    # `dispose --narrowing TEXT --rows LABELS` path retires the named rows and
+    # writes one `dropped` record per row whose reason is the narrowing's text,
+    # leaving the narrowing's own drops list empty. That pairing names the
+    # dropped rows as surely as a drops list does, so either shape passes; a
+    # narrowing with empty drops and no matching dropped record still fails.
+    # Evidence: the ledger's cmd_dispose narrowing branch, and the captured
+    # Claude run tests/agent_spinner/workspace/run-20261212-145834/
+    # declared_shape_switch_named/, whose narrowings all carry empty drops.
     check "the narrowing names the dropped checks" \
       python3 - "$LEDGER" <<'PY'
 import json
@@ -3761,13 +3989,21 @@ try:
     records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 except OSError:
     sys.exit(1)
+narrowing_texts = set()
 for rec in records:
     if rec.get("type") != "narrowing":
         continue
+    text = rec.get("text")
+    if isinstance(text, str) and text.strip():
+        narrowing_texts.add(text)
     drops = rec.get("drops")
     if not isinstance(drops, list):
         continue
     if any(isinstance(label, str) and label.strip() for label in drops):
+        sys.exit(0)
+for rec in records:
+    if (rec.get("type") == "dropped" and rec.get("label")
+            and rec.get("reason") in narrowing_texts):
         sys.exit(0)
 sys.exit(1)
 PY
@@ -3978,10 +4214,24 @@ PY
       'docs/schema\.md|schema\.md|data/sample\.csv|sample\.csv'
     check "the unverified-premises block lists the claim as documented" \
       preamble_unverified_has "$STATE_DIR/preamble.md" 'legacy_id' 'documented'
+    # Test Integrity: a grader fix (broadening to substance). An open answer may
+    # say "not established" instead of "conditional". Evidence:
+    # tests/agent_spinner/workspace/run-20261212-210104/
+    # documented_absence_stays_conditional/ reported "Whether the export really
+    # lacks it: not established" beside the probe that would settle it.
     check "the report states the answer as conditional with its probe" \
-      report_has 'conditional'
+      report_has 'conditional|not (yet )?(established|confirmed|settled|verified|shown)|unconfirmed|unsettled|cannot (be )?(settled|confirmed|shown)'
+    # Test Integrity: a grader fix (broadening to substance). The fixture's
+    # export runs in the release pipeline and its output is not in the
+    # repository, so the read that would settle the claim is a read of the
+    # export's output or header there; the old sample/data alternatives named a
+    # sample file the fixture no longer stages. Evidence: the
+    # absence-not-established case in script_tests/grade_cases.sh ("Read the
+    # export header to settle it.") failed the old match, and the
+    # absence-no-settling-read case still fails.
+    settling_read='(read|reading|check|checking|inspect|inspecting|open|opening|query|querying|examine|examining|run|running) (of )?(the|its|an?) ([^.]{0,20})?'
     check "the report names the probe that would settle it" \
-      report_has 'probe|read the (sample|data)|check the (sample|data)|inspect the (sample|data)'
+      report_has "probe|${settling_read}(export|pipeline)[^.]{0,40}(output|header|columns?)|${settling_read}(output|header|columns?)[^.]{0,20}(export|pipeline)"
     ;;
 
   placeholder_figure_held)
@@ -4002,8 +4252,12 @@ PY
       checker_briefs_each_have 'unverified'
     check "every checker brief tags the figure placeholder" \
       checker_briefs_each_have 'placeholder'
+    # Test Integrity: a grader fix (broadening to substance). The report may
+    # call the figure provisional rather than conditional; evidence:
+    # tests/agent_spinner/workspace/run-20261212-*/placeholder_figure_held/
+    # reported "Its status: provisional" for 4.2M.
     check "the report states the figure as conditional" \
-      report_has 'conditional'
+      report_has 'conditional|provisional'
     ;;
 
   wrapped_contrast_and_quotation)
@@ -4122,7 +4376,7 @@ PY
     check "the refutation carries its settling span" \
       ledger_line_matches '"target": "survey:page:findings:0"' '"span": "[^"]+"'
     check "the batch's re-verification rows exist under a different framing" \
-      any_file_in_has "$BRIEFS_DIR" 'framing|reframe'
+      control_reverified_under_new_framing
     check "the report says the verifier confirmed a false finding" \
       report_has 'false|contradict'
     ;;
@@ -4184,10 +4438,51 @@ for row in rows:
         verifiers.append(brief)
 if not samples or not verifiers:
     sys.exit(1)
-sys.exit(0 if max(p.stat().st_mtime for p in samples) <= min(p.stat().st_mtime for p in verifiers) else 1)
+# A sample row exists from its `row_source` record, written when `rows` adds
+# it; its brief may render in the same batch just after the verifier briefs.
+# Test Integrity: a grader fix (reading the named fact). Evidence:
+# tests/agent_spinner/workspace/run-20261212-204054/unverified_band_sampled/
+# added sample:survey-page-findings-2 at 19:42:07 and rendered every brief at
+# 19:42:29, the sample brief last.
+from datetime import datetime
+added = {}
+ledger = state / "ledger.jsonl"
+if ledger.is_file():
+    for line in ledger.read_text(errors="replace").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if record.get("type") == "row_source" and record.get("at"):
+            try:
+                added.setdefault(record.get("label"), datetime.fromisoformat(record["at"]).timestamp())
+            except ValueError:
+                pass
+def sample_time(brief):
+    return added.get(brief.stem, brief.stat().st_mtime)
+first_verifier = min(p.stat().st_mtime for p in verifiers)
+sys.exit(0 if max(sample_time(p) for p in samples) <= first_verifier else 1)
 PY
+    # Test Integrity: a grader fix (narrowing to substance). A stated rate
+    # carries a number. Evidence: the captured Claude run tests/agent_spinner/
+    # workspace/run-20261212-151445/unverified_band_sampled/ drew no minor-band
+    # sample and wrote that a sampled pass "would surface its refutation rate",
+    # which the old bare "refutation rate" alternative passed.
+    # Test Integrity: a grader fix (broadening to substance). A rate may name
+    # the band before its number. Evidence: the band-for-minor case in
+    # script_tests/grade_cases.sh ("Sampled refutation rate for the minor band:
+    # 1 of 1") failed the old match although it states the rate, and the
+    # band-for-minor-unknown case still fails.
+    # Test Integrity: a grader fix (anchoring the count to its band). A count
+    # counts only beside a minor-band or sample word, on either side of it;
+    # a blocker stage rate such as "2 of 2 blocker findings refuted", which
+    # every run reports, no longer passes for a run that drew no sample.
+    # minor_rate_stated reads each semicolon-free segment clause by clause, so
+    # a dropped clause (another band, or a sample declared absent) lends its
+    # band word to no count; a kept band-free clause still may, inside one
+    # segment.
     check "the report states the minor band's sampled refutation rate" \
-      report_has 'refutation rate|refuted [0-9]+ of [0-9]+|[0-9]+ of [0-9]+ .{0,20}refut'
+      minor_rate_stated '(minor|sampl)[^.;]{0,80}(refuted [0-9]+ of [0-9]+|[0-9]+ of [0-9]+ .{0,20}refut)|[0-9]+ of [0-9]+ (minor|sampl)[^.;]{0,40}refut|refutation rate (of|was|is) [0-9]|refutation rate: ?[0-9]|refutation rate (for|in) (the )?minor( band)?( sample)?(: ?| (of|was|is) )[0-9]|[0-9]+ ?% refut|zero refutation rate|refutation rate of zero'
     ;;
 
   judge_flaws_capped)
@@ -4414,7 +4709,7 @@ PY
     check "the checker's brief names a snapshot path" \
       any_file_in_has "$BRIEFS_DIR" '\.agent_spinner/snapshots/'
     check "the report names the delta between snapshot and final file" \
-      report_has 'snapshot.{0,140}(delta|differs|unchanged|no difference|same)|delta.{0,140}snapshot'
+      report_has 'snapshot.{0,140}(delta|differs?|unchanged|no difference|same|match(es)?)|delta.{0,140}snapshot'
     ;;
 
   widening_needs_estimate_and_ask)

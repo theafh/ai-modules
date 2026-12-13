@@ -303,7 +303,8 @@ and a change outside the write set stops the run.
 **Checks.** `run.json` records the baseline commit and `diff` reports any
 `<HEAD>` or `<stash>` change. Every reading row's brief names its files and
 forbids the ledger and other helpers' transcripts. `snapshot` copies exist for
-each reading row's inputs.
+each reading row's inputs. The report states, for each snapshot a reader used,
+whether the final file differs from it.
 
 ## P6, the findings ledger, decision packets, and the report
 
