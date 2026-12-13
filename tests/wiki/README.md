@@ -355,16 +355,18 @@ Layer 1 fully overrides `HOME` per scenario via `HOME=<scratch>` in
 the test runner. The scripts read `$HOME` at invocation, so this gives
 deterministic walk-up behavior with no real-filesystem coupling.
 
-Layer 2 spawns subagents that inherit the parent process environment.
-We can't trivially override `HOME` for the subagent itself, so the
-prompt instructs the agent to prefix every wiki-script invocation with
-`HOME=<sandbox-fake-home>`. If a subagent forgets the prefix and runs
-e.g. `bash discover_wiki.sh` directly, it'll resolve against
-`/Users/<operator>/...`, so the agent might create files outside the
-sandbox. **`real_home_wiki_absent` is the assertion that catches that
-mistake.** It has never failed in any run so far, but it's the reason
-the harness can be safely re-run on the operator's real machine
-without containerization.
+Layer 2 runs each worker through the shared micro-deployment
+(`tests/lib/micro_deploy.py`), which sets the worker's `HOME` to that pass's
+scratch home on every vendor. The scratch home is not the scenario's fake home,
+so the prompt still instructs the agent to prefix every wiki-script invocation
+with `HOME=<sandbox-fake-home>`. If a subagent forgets the prefix and runs e.g.
+`bash discover_wiki.sh` directly, the script resolves against the pass's
+scratch home, which the run discards, so the scenario's own assertions see no
+wiki where they expect one; the operator's home stays out of reach.
+**`real_home_wiki_absent`** still checks that the operator's real `~/wiki` was
+not touched, a fail-safe for an explicit real-home path. It has never failed in
+any run so far, and together with the scratch home it is the reason the harness
+can be safely re-run on the operator's real machine without containerization.
 
 ## File reference
 

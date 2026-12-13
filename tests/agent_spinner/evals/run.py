@@ -24,7 +24,10 @@ by CLI project config on Cursor; spawn is a declared absence on both, because
 no Cursor deny entry withholds it. `withheld_by` records which mechanism
 applied, and an eval marked `needs_real_absence` reports when its expected
 behaviour rests on that declaration. The runner records each turn's stream
-tool calls to `tool_calls.jsonl` when the eval sets `tool_record`.
+tool calls to `tool_calls.jsonl` when the eval sets `tool_record`. When any
+turn fails a read check, `micro_deploy.write_failed_read_tool_calls` rewrites
+that file after the turn loop, before `grade.sh` runs, from every turn's
+`tools`, so a Cursor helper's transcript calls are kept as well.
 
 Every eval is one job in the shared pool from `tests/lib/eval_runner.py`
 (`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
@@ -539,34 +542,14 @@ def withheld_suffix(plan: vendor.WithheldPlan, harness: dict) -> str:
     return suffix
 
 
-def tool_call_lines(turn: int, worker: micro_deploy.WorkerRunResult) -> list[dict]:
-    """The stream-only records for one turn, plus its offered classes."""
-    lines: list[dict] = []
-    if worker.offered_classes is not None:
-        lines.append({
-            "turn": turn,
-            "type": "offered_tools",
-            "classes": list(worker.offered_classes),
-        })
-    for record in worker.stream_tools:
-        lines.append({
-            "turn": turn,
-            "type": "tool_call",
-            "class": record.tool_class,
-            "name": record.name,
-            "helper": record.helper,
-            "input": record.input,
-            "result": record.result_text,
-            "failed": record.failed,
-            "parent_tool_use_id": record.parent_tool_use_id,
-        })
-    return lines
-
-
 def write_tool_calls(eval_dir: pathlib.Path, turns: list[tuple[int, micro_deploy.WorkerRunResult]]) -> None:
     lines: list[dict] = []
     for turn, worker in turns:
-        lines.extend(tool_call_lines(turn, worker))
+        lines.extend(
+            micro_deploy.tool_call_lines(
+                turn, worker.stream_tools, worker.offered_classes
+            )
+        )
     text = "".join(json.dumps(line, sort_keys=True) + "\n" for line in lines)
     (eval_dir / "tool_calls.jsonl").write_text(text)
 
@@ -912,6 +895,10 @@ def run_one(
                 eval_dir,
                 [(entry["turn"], worker) for entry, worker in zip(turn_timings, turns)],
             )
+        # After the stream-only record, so a pass that fails a read check
+        # leaves every turn's full provenance list as the final file grade.sh
+        # reads.
+        micro_deploy.write_failed_read_tool_calls(eval_dir, turns)
 
         grade_env = dict(env)
         grade_env["EVAL_VENDOR"] = resolved.vendor

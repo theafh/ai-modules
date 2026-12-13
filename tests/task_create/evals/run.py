@@ -219,6 +219,7 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 prompt=prompt, deploy=md,
                 timeout=timeout, cwd=pathlib.Path(workdir),
             )
+            micro_deploy.write_failed_read_tool_calls(eval_dir, [worker])
             rc, stdout, stderr = worker.returncode, worker.stdout, worker.stderr
             integrity, checkout_unread, harness_copy_unread = (
                 micro_deploy.provenance_records(worker)

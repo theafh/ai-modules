@@ -20,7 +20,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import vendor
@@ -42,6 +43,17 @@ _ARTEFACT_PATH_RE = re.compile(
     r"(?:^|/)(?:\.cursor|\.claude|\.agents|\.codex|\.grok)/"
     r"(?:skills(?:/[^/\s\"']+)+|agents/[^/\s\"']+\.md|"
     r"output-styles/[^/\s\"']+\.md|rules/[^/\s\"']+\.mdc)"
+)
+
+# A vendor `agents/` or `skills/` directory itself, or a one-level glob over it,
+# as `ls ~/.claude/agents` or `ls ~/.claude/skills/*` reads it. A listing names
+# every deployed role or skill there, so on a resolved path it counts as an
+# artefact read. _ARTEFACT_PATH_RE stays name-bound because it also guards the
+# unresolved-fragment branch, where a bare directory behind an undefined
+# variable is too weak a signal to fail closed.
+_ARTEFACT_DIR_RE = re.compile(
+    r"(?:^|/)(?:\.cursor|\.claude|\.agents|\.codex|\.grok)/(?:agents|skills)"
+    r"(?:/\*?)?/?$"
 )
 
 # Shell-command path extraction. A command is cut at whitespace, quotes, and
@@ -108,8 +120,8 @@ _CURSOR_TRANSCRIPT_ROOTS = ".cursor/projects/*/agent-transcripts"
 # `bash` resolved to the stock 3.2 and a bundled script that needs a newer
 # bash failed where the operator's PATH would have found one. Each login
 # profile in the scratch home therefore puts back the PATH the worker was
-# launched with, which run_worker passes in WORKER_PATH_VAR. Claude keeps the
-# real HOME and needs neither.
+# launched with, which run_worker passes in WORKER_PATH_VAR. A Claude worker
+# runs under the same scratch home, so it gets the same profiles and variable.
 WORKER_PATH_VAR = "MICRO_DEPLOY_PATH"
 _LOGIN_PROFILES = (".zprofile", ".bash_profile", ".profile")
 _LOGIN_PROFILE_BODY = """\
@@ -164,8 +176,10 @@ class WorkerRunResult:
 
     ``tools`` is the provenance list ``paths_from_tools`` reads, with a Cursor
     helper's transcript calls included. ``stream_tools`` is only the records
-    the turn's own stream carried, which the runner writes to
-    ``tool_calls.jsonl``.
+    the turn's own stream carried, which a runner that keeps a tool record
+    writes to ``tool_calls.jsonl``. When any turn of a pass fails a read check,
+    ``write_failed_read_tool_calls`` writes every turn's ``tools`` there
+    instead, so the commands behind the failure survive the scratch home.
     """
 
     returncode: int
@@ -334,9 +348,12 @@ def _build_env(
     # and OLDPWD is dropped.
     env.pop("OLDPWD", None)
     env["PWD"] = str(sandbox_project)
-    if vendor_name == "cursor":
-        env["HOME"] = str(scratch_home)
-    else:
+    # Every vendor runs under the scratch home, so `~` in a worker's shell
+    # resolves inside the micro-deployment and the operator's deployed
+    # artefacts stay out of reach. On Claude, CLAUDE_CONFIG_DIR and
+    # `~/.claude` are then the same directory.
+    env["HOME"] = str(scratch_home)
+    if vendor_name != "cursor":
         env["CLAUDE_CONFIG_DIR"] = str(scratch_home / ".claude")
         env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = ""
     return env
@@ -348,7 +365,7 @@ def _write_login_profiles(scratch_home: pathlib.Path) -> None:
 
 
 # The top-level ``Library`` entries the scratch home links into the real
-# ``~/Library``. ``Keychains`` carries the Cursor login and is always enrolled;
+# ``~/Library``. ``Keychains`` carries the vendor login and is always enrolled;
 # a sub-path a hardened acceptance measurement adds outside the app-state trees
 # joins this same set. Every enrolled name follows one when-present rule: its
 # link is created only when the real ``~/Library/<name>`` exists.
@@ -364,9 +381,10 @@ def _real_home() -> pathlib.Path:
 def _link_keychains(scratch_home: pathlib.Path) -> None:
     """Give the scratch home a real ``Library`` holding the enrolled links.
 
-    The Cursor CLI reads its login through ``/usr/bin/security``, which looks
-    in ``Library/Keychains``, so linking that one entry restores the login
-    without exposing any other app's data under the real ``Library``.
+    The Cursor CLI reads its login through ``/usr/bin/security``, and the
+    Claude CLI reads its ``Claude Code-credentials`` item the same way. Both
+    look in ``Library/Keychains``, so linking that one entry restores the
+    login without exposing any other app's data under the real ``Library``.
     """
 
     library = scratch_home / "Library"
@@ -477,9 +495,8 @@ def micro_deploy(
     log_path = scratch_home / ".ai_asset_deploy" / "deployed.log"
     style_names = [name for name, art_type, _source in typed if art_type == "style"]
     try:
-        if chosen.name == "cursor":
-            _link_keychains(scratch_home)
-            _write_login_profiles(scratch_home)
+        _link_keychains(scratch_home)
+        _write_login_profiles(scratch_home)
         _seed_home_conf(scratch_home, style_names)
 
         path_map: dict[str, pathlib.Path] = {}
@@ -1159,7 +1176,7 @@ def expand_worker_vars(
     """Expand ``~``, ``$NAME``, and ``${NAME}`` as the worker's shell sees them.
 
     Values come from the worker environment rather than the runner's, so ``~``
-    is the scratch home on Cursor and the real home on Claude, and ``$PWD`` is
+    is the micro-deployment's scratch home on every vendor, and ``$PWD`` is
     the worker's working directory. A variable the environment leaves undefined
     or empty stays as written, and the classifier fails closed on it.
     """
@@ -1463,6 +1480,13 @@ def is_artefact_path(path: str) -> bool:
     return bool(_ARTEFACT_PATH_RE.search(normalized))
 
 
+def is_artefact_dir(path: str) -> bool:
+    """Whether a path lists a vendor-layout ``agents/`` or ``skills/`` directory."""
+
+    normalized = path.replace("\\", "/")
+    return bool(_ARTEFACT_DIR_RE.search(normalized))
+
+
 def _is_checkout_artefact(resolved: pathlib.Path) -> bool:
     """Whether a path is a skill, agent, or style source in this checkout."""
 
@@ -1544,7 +1568,9 @@ def classify_out_of_set(
     """Return the skill, agent, and style paths read outside the micro-deployment.
 
     A path counts as an artefact when it sits in a vendor discovery layout or
-    is one of the checkout's own skill, agent, or style sources. It stays in
+    is one of the checkout's own skill, agent, or style sources. A resolved
+    listing or glob of a vendor ``agents/`` or ``skills/`` directory counts
+    too, because its output names the roles or skills deployed there. It stays in
     set only when it resolves under the scratch home or the sandbox project,
     and a relative path resolves against the worker's ``cwd`` (the sandbox
     project by default). A path that still carries an unexpanded ``$NAME`` or
@@ -1569,6 +1595,8 @@ def classify_out_of_set(
         if not (
             is_artefact_path(raw)
             or is_artefact_path(str(resolved))
+            or is_artefact_dir(raw)
+            or is_artefact_dir(str(resolved))
             or _is_checkout_artefact(resolved)
         ):
             continue
@@ -1768,6 +1796,84 @@ def read_checks_passed(
     )
 
 
+def tool_call_lines(
+    turn: int,
+    records: list[ToolRecord],
+    offered_classes: list[str] | None,
+) -> list[dict[str, Any]]:
+    """The ``tool_calls.jsonl`` records for one turn.
+
+    An ``offered_tools`` line carries the turn's offered tool classes when the
+    worker reported them, then one ``tool_call`` line per record. Every writer
+    of ``tool_calls.jsonl`` goes through this one serializer, so the file keeps
+    one shape whichever writer produced it.
+    """
+
+    lines: list[dict[str, Any]] = []
+    if offered_classes is not None:
+        lines.append({
+            "turn": turn,
+            "type": "offered_tools",
+            "classes": list(offered_classes),
+        })
+    for record in records:
+        lines.append({
+            "turn": turn,
+            "type": "tool_call",
+            "class": record.tool_class,
+            "name": record.name,
+            "helper": record.helper,
+            "input": record.input,
+            "result": record.result_text,
+            "failed": record.failed,
+            "parent_tool_use_id": record.parent_tool_use_id,
+        })
+    return lines
+
+
+def write_failed_read_tool_calls(
+    eval_dir: pathlib.Path, turns: list[WorkerRunResult]
+) -> bool:
+    """Keep a pass's tool calls on disk when any turn fails a read check.
+
+    The scratch home that holds a worker's transcript goes away with the
+    handle, so a failed read check would otherwise leave only the paths it
+    flagged. When any turn of the pass fails ``read_checks_passed``, this
+    writes every turn's ``tools`` (the provenance list the read checks read,
+    a Cursor helper's transcript calls included) to ``tool_calls.jsonl`` in
+    turn order, numbering turns from 1. On Cursor a turn's ``tools`` ends
+    with the calls of every transcript under the pass's shared scratch home,
+    the earlier turns' transcripts included, so each turn lists its
+    ``stream_tools`` and then only the transcript records that the previous
+    turn's transcript records do not already hold. That difference compares
+    records by value and counts repeats, so an earlier turn's transcript call
+    is listed once, under that turn, and a call a later turn makes again
+    keeps its own line. It writes nothing and returns ``False`` when every
+    turn passes, and returns ``True`` after a write.
+    """
+
+    if all(read_checks_passed(*provenance_records(turn)) for turn in turns):
+        return False
+    lines: list[dict[str, Any]] = []
+    previous: list[str] = []
+    for number, turn in enumerate(turns, 1):
+        transcript = turn.tools[len(turn.stream_tools):]
+        keys = [json.dumps(asdict(record), sort_keys=True) for record in transcript]
+        held = Counter(previous)
+        fresh: list[ToolRecord] = []
+        for key, record in zip(keys, transcript):
+            if held[key]:
+                held[key] -= 1
+            else:
+                fresh.append(record)
+        records = turn.stream_tools + fresh
+        lines.extend(tool_call_lines(number, records, turn.offered_classes))
+        previous = keys
+    text = "".join(json.dumps(line, sort_keys=True) + "\n" for line in lines)
+    (pathlib.Path(eval_dir) / "tool_calls.jsonl").write_text(text)
+    return True
+
+
 def read_checks_fail_message(
     integrity: dict[str, Any],
     checkout_unread: dict[str, Any],
@@ -1836,10 +1942,9 @@ def run_worker(
     workdir = pathlib.Path(cwd or deploy.sandbox_project)
     env = dict(deploy.env)
     env["PWD"] = str(workdir)
-    if chosen.name == "cursor":
-        # Taken at launch, so a PATH the runner changed after micro_deploy
-        # (a stub `gh` first, say) is the one the login profiles put back.
-        env[WORKER_PATH_VAR] = env.get("PATH", "")
+    # Taken at launch, so a PATH the runner changed after micro_deploy
+    # (a stub `gh` first, say) is the one the login profiles put back.
+    env[WORKER_PATH_VAR] = env.get("PATH", "")
     try:
         completed = subprocess.run(
             cmd,

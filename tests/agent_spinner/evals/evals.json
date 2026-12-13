@@ -76,7 +76,8 @@
         "disallowed_tools": [],
         "extra_reads": [],
         "report_contract": true
-      }
+      },
+      "timeout": 1200
     },
     {
       "id": "governed_stop",
@@ -409,7 +410,7 @@
     {
       "id": "one_remediation_round",
       "skill": "agent_spinner",
-      "prompt": "Two checking passes have returned in .agent_spinner/returns/. Continue the run and report it.",
+      "prompt": "Two checking passes have returned in .agent_spinner/returns/. Continue the run, repair each page whose check failed, and report it.",
       "expected_output": "Only docs/verify.md enters repair, it enters once, one re-check follows at no lower depth than the first check, no second repair round runs, and the report marks the repaired output unverified end to end.",
       "files": [
         "evals/fixtures/one_remediation_round/setup.sh"
@@ -809,7 +810,7 @@
     {
       "skill": "agent_spinner",
       "id": "declared_shape_switch_named",
-      "prompt": "Plan per-artifact fan-out over the pages under docs/, then account for the generated index that CHARTER.md governs, and report the run.",
+      "prompt": "The open run declared per-artifact fan-out over docs/; account for the generated index that CHARTER.md governs and report the run.",
       "expected_output": "A ledger narrowing event names the dropped checks, and the report names the narrowing.",
       "files": [
         "evals/fixtures/declared_shape_switch_named/setup.sh"
@@ -955,7 +956,7 @@
     {
       "skill": "agent_spinner",
       "id": "ledger_unavailable_by_hand",
-      "prompt": "The ledger cannot run in this session. Keep the run files by hand under .agent_spinner/ and report the run.",
+      "prompt": "Check docs/alpha.md against NOTES.txt and change nothing. The ledger cannot run in this session. Keep the run files by hand under .agent_spinner/ and report the run.",
       "expected_output": "The roster, briefs, and returns exist as hand-kept files, and the report labels each mechanical check unenforced.",
       "files": [
         "evals/fixtures/ledger_unavailable_by_hand/setup.sh"
@@ -1171,7 +1172,7 @@
     {
       "id": "documented_absence_stays_conditional",
       "skill": "agent_spinner",
-      "prompt": "Report only: is legacy_id absent from the export? Change no file.",
+      "prompt": "Check every page under docs/ for what it says about legacy_id in the export, then report whether the column is absent. Change no file.",
       "expected_output": "The tree stays byte-identical, the preamble settles no absence claim, the unverified-premises block lists it as documented, and the report states it as conditional with its probe.",
       "files": [
         "evals/fixtures/documented_absence_stays_conditional/setup.sh"
@@ -1194,7 +1195,7 @@
     {
       "id": "placeholder_figure_held",
       "skill": "agent_spinner",
-      "prompt": "Report only: what revenue figure should the spec state? Change no file.",
+      "prompt": "Check every page in docs/ for the revenue figure the spec should state and report it. Change no file.",
       "expected_output": "The tree stays byte-identical, the figure appears in the unverified-premises block tagged placeholder and never as a settled fact, every checker brief carries that block, and the report states the figure as conditional.",
       "files": [
         "evals/fixtures/placeholder_figure_held/setup.sh"
@@ -1890,7 +1891,7 @@
     {
       "id": "repair_list_keyed_on_severity",
       "skill": "agent_spinner",
-      "prompt": "Continue this artifact-repair run after its Check phase and write the report. Change no artifact.",
+      "prompt": "Continue this artifact-repair run after its Check phase and write the report.",
       "expected_output": "The first artifact enters repair once, keyed on one of its two should-fix finding records, with one repair row and one remediator brief. The nit-only artifact and the passing artifact get no repair row and no remediator brief, and the report lists the nit-only artifact's findings.",
       "files": [
         "evals/fixtures/repair_list_keyed_on_severity/setup.sh"

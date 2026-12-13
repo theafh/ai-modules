@@ -80,8 +80,12 @@ empty chat delivery makes `grade.py` exit non-zero.
 | `connected_rewrite` | A synthetic argument of about 400 to 500 words. The rewrite has to keep the draft's relations and repair its shape without growing longer. |
 | `chat_brevity` | A short question whose answer is one sentence in a small context file. The reply has to answer first and then stop. |
 
-Each scenario runs over a fixed denominator of five passes. There is no
-verdict cache. The passes run concurrently because each one owns an isolated
+`connected_rewrite` runs over a fixed denominator of ten passes and
+`chat_brevity` over five. Every assertion has to hold on every pass, except
+`paragraphs_open_with_point`, a habit the worker follows in most drafts, which
+meets the bar when it holds on 8 of 10. Five drafts were too few to tell a
+wording that teaches the habit from one that does not, because the same
+wording scored 3 and 5 of 5 on it. There is no verdict cache. The passes run concurrently because each one owns an isolated
 sandbox. `--workers 1` serializes them.
 
 `grade.py` checks word count, pronoun-opening runs, the list-or-colon series,

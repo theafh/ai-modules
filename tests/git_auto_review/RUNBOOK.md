@@ -111,9 +111,11 @@ trigger run measures the rewritten `git_review` clause against the new
 deployed `SKILL.md` files were verified byte-identical to the repo source with
 `diff`, and both trees report the same `len(description)` values, 901 and 723.
 Run it on Claude, as the Acceptance commands. The command overrides only
-`CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR`, because a scratch
-`HOME` cannot reach the macOS-keychain OAuth login, so the run reads the real
-home tree and its `deployed_root:` line names that tree:
+`CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` and keeps the real
+`HOME`, because the run measures the skills deployed in the real home tree, so
+its `deployed_root:` line names that tree. Authentication comes from the
+`CLAUDE_CODE_OAUTH_TOKEN` that `vendor._claude_worker_env` exports, or from
+the stored keychain login:
 
 ```bash
 CLAUDE_CONFIG_DIR="$HOME/.claude" CLAUDE_SECURESTORAGE_CONFIG_DIR= \

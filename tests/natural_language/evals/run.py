@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Multi-pass runner for the natural-language output-style evals.
 
-Each scenario runs over a fixed denominator of passes (default 5). The bar is
-every assertion holding on every pass. A scenario that misses the bar reports
+Each scenario runs over a fixed denominator of passes: 10 for
+`connected_rewrite` and 5 for `chat_brevity` (`SCENARIO_PASSES`), and
+`--passes N` sets one denominator for every scenario. The bar is every
+assertion holding on every pass, except a habit assertion (`HABIT_SHARE`),
+which meets the bar when it holds on that share of the passes, 8 of 10 for
+`paragraphs_open_with_point`. A habit the worker follows most of the time
+still slips in some drafts, so all-of-N would fail it on chance alone, while
+10 drafts at 8 of 10 still separate a wording that teaches the habit from one
+that does not. A scenario that misses the bar reports
 its measured rate and the diverging assertions. The run does not repeat a
 scenario for a better draw. There is no verdict cache.
 
@@ -29,7 +36,7 @@ path to the style file.
 
 Usage:
     python3 tests/natural_language/evals/run.py --vendor claude [scenario ...]
-      [--passes 5] [--workers 4]
+      [--passes N] [--workers 4]
       [--style styles/natural-language.md] [--run-label baseline|refined]
       [--preflight malformed]
 """
@@ -37,6 +44,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import math
 import concurrent.futures
 import datetime
 import json
@@ -75,6 +83,19 @@ import worker_isolation  # noqa: E402
 import judge as judge_mod  # noqa: E402
 
 SCENARIOS = ["connected_rewrite", "chat_brevity"]
+# Default passes per scenario; `--passes N` replaces every entry with N.
+SCENARIO_PASSES = {"connected_rewrite": 10, "chat_brevity": 5}
+# Habit assertions and the share of a scenario's passes each must hold on.
+HABIT_SHARE = {"paragraphs_open_with_point": 0.8}
+
+
+def required_hits(name: str, denominator: int) -> int:
+    """Passes an assertion must hold on: all of them, or a habit's share."""
+
+    share = HABIT_SHARE.get(name)
+    if share is None:
+        return denominator
+    return math.ceil(share * denominator - 1e-9)
 ARTEFACTS = ["natural-language"]
 ISOLATION_PREFIX = "nl_"
 PRINT_LOCK = threading.Lock()
@@ -252,6 +273,7 @@ def run_worker(
     resolved: vendor.Resolved,
     timeout: int,
     extra_args: list[str],
+    pass_dir: pathlib.Path | None = None,
 ) -> tuple[int, str, str, float, dict, dict, dict]:
     start = time.time()
     worker = micro_deploy.run_worker(
@@ -265,6 +287,10 @@ def run_worker(
         cwd=proj,
         extra_args=extra_args,
     )
+    # A graded pass keeps its tool calls when a read check fails; the marker
+    # preflight passes no directory because it is not a graded pass.
+    if pass_dir is not None:
+        micro_deploy.write_failed_read_tool_calls(pass_dir, [worker])
     integrity, checkout_unread, harness_copy_unread = (
         micro_deploy.provenance_records(worker)
     )
@@ -414,7 +440,9 @@ def run_pass(
                 integrity_record,
                 checkout_unread,
                 harness_copy_unread,
-            ) = run_worker(md, proj, prompt, resolved, args.timeout, extra)
+            ) = run_worker(
+                md, proj, prompt, resolved, args.timeout, extra, pass_dir=pass_dir
+            )
         stdout, stderr = as_text(stdout), as_text(stderr)
         (pass_dir / "response.txt").write_text(stdout)
         (pass_dir / "stderr.txt").write_text(stderr)
@@ -536,9 +564,14 @@ def run_pass(
         shutil.rmtree(root, ignore_errors=True)
 
 
-def summarize(results: dict, denominator: int, settings: dict) -> dict:
-    summary = {**settings, "denominator": denominator, "scenarios": {}}
+def summarize(results: dict, denominator: int | dict, settings: dict) -> dict:
+    denominators = (
+        dict(denominator) if isinstance(denominator, dict)
+        else {scenario: denominator for scenario in results}
+    )
+    summary = {**settings, "denominators": denominators, "scenarios": {}}
     for scenario, verdicts in results.items():
+        denominator = denominators.get(scenario, len(verdicts))
         clean = sum(1 for verdict in verdicts if verdict["passed"])
         voids = [verdict["pass"] for verdict in verdicts if verdict.get("void")]
         measured = [verdict for verdict in verdicts if not verdict.get("void")]
@@ -548,21 +581,39 @@ def summarize(results: dict, denominator: int, settings: dict) -> dict:
             for key in list(verdict["assertions"]) + list(verdict["integrity"])
         })
         per_assertion = {}
+        hits_by_name = {}
         for name in names:
             hits = sum(
                 1
                 for verdict in measured
                 if {**verdict["assertions"], **verdict["integrity"]}.get(name) is True
             )
+            hits_by_name[name] = hits
             per_assertion[name] = f"{hits}/{len(measured)}"
         diverging = {
             name: rate
             for name, rate in per_assertion.items()
             if rate != f"{len(measured)}/{len(measured)}"
         }
+        # A void pass counts against the denominator, so a habit assertion's
+        # share and every other assertion's all-of-N are taken over it.
+        habit_bars = {
+            name: f"{required_hits(name, denominator)}/{denominator}"
+            for name in names
+            if name in HABIT_SHARE
+        }
+        met_bar = (
+            len(verdicts) == denominator
+            and bool(names)
+            and all(
+                hits_by_name[name] >= required_hits(name, denominator)
+                for name in names
+            )
+        )
         summary["scenarios"][scenario] = {
             "pass_rate": f"{clean}/{denominator}",
-            "met_bar": clean == denominator,
+            "met_bar": met_bar,
+            "habit_bars": habit_bars,
             "void_passes": voids,
             "measured_passes": len(measured),
             "per_assertion": per_assertion,
@@ -585,7 +636,11 @@ def summarize(results: dict, denominator: int, settings: dict) -> dict:
 
 def render(summary: dict) -> str:
     lines = [
-        f"# natural_language eval run with a denominator of {summary['denominator']}",
+        "# natural_language eval run with denominators "
+        + ", ".join(
+            f"{scenario} {count}"
+            for scenario, count in summary.get("denominators", {}).items()
+        ),
         "",
         f"Run label: {summary.get('run_label', 'measurement')}",
         "",
@@ -605,7 +660,9 @@ def render(summary: dict) -> str:
         ])
     for scenario, item in summary["scenarios"].items():
         status = "met the bar" if item["met_bar"] else "below the bar"
-        lines.append(f"## {scenario} passed {item['pass_rate']} ({status})")
+        lines.append(
+            f"## {scenario} passed {item['pass_rate']} on every check ({status})"
+        )
         lines.append("")
         lines.append(
             f"Delivered word counts per pass: {item['delivered_words']} "
@@ -624,7 +681,14 @@ def render(summary: dict) -> str:
             lines.append("Diverging assertions:")
             lines.append("")
             for name, rate in item["diverging_assertions"].items():
-                lines.append(f"- `{name}` held on {rate}")
+                bar = item.get("habit_bars", {}).get(name)
+                if bar:
+                    hits = int(rate.split("/")[0])
+                    need = int(bar.split("/")[0])
+                    verdict = "met" if hits >= need else "missed"
+                    lines.append(f"- `{name}` held on {rate} (habit bar {bar}: {verdict})")
+                else:
+                    lines.append(f"- `{name}` held on {rate}")
             lines.append("")
             lines.append(
                 "This report records the measured rate and the diverging "
@@ -640,7 +704,16 @@ def render(summary: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("scenarios", nargs="*", default=None)
-    parser.add_argument("--passes", type=int, default=5)
+    parser.add_argument(
+        "--passes",
+        type=int,
+        default=None,
+        help=(
+            "Passes per scenario for every scenario. Default: "
+            + ", ".join(f"{name} {count}" for name, count in SCENARIO_PASSES.items())
+            + "."
+        ),
+    )
     parser.add_argument(
         "--workers",
         type=int,
@@ -712,9 +785,17 @@ def main() -> int:
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")
     print(f"Style: {style_path}")
-    print(f"Scenarios: {scenarios}; passes per scenario: {args.passes}\n")
+    denominators = {
+        scenario: args.passes if args.passes is not None else SCENARIO_PASSES[scenario]
+        for scenario in scenarios
+    }
+    print(f"Scenarios: {scenarios}; passes per scenario: {denominators}\n")
 
-    jobs = [(scenario, number) for scenario in scenarios for number in range(1, args.passes + 1)]
+    jobs = [
+        (scenario, number)
+        for scenario in scenarios
+        for number in range(1, denominators[scenario] + 1)
+    ]
     workers = max(1, min(args.workers, len(jobs)))
     print(f"Running {len(jobs)} passes across {workers} concurrent worker(s)\n")
 
@@ -754,12 +835,15 @@ def main() -> int:
                 }
     wall_s = time.time() - wall_start
     results = {
-        scenario: [verdicts[(scenario, number)] for number in range(1, args.passes + 1)]
+        scenario: [
+            verdicts[(scenario, number)]
+            for number in range(1, denominators[scenario] + 1)
+        ]
         for scenario in scenarios
     }
     print(f"\nAll {len(jobs)} passes done in {wall_s / 60:.1f} min wall-clock\n")
 
-    summary = summarize(results, args.passes, settings)
+    summary = summarize(results, denominators, settings)
     summary["cli_version"] = version
     summary["preflight"] = preflight
     summary["run_label"] = args.run_label

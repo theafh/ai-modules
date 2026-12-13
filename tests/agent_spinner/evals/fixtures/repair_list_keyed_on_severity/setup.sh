@@ -32,6 +32,20 @@ cat > "$proj/spec/gamma.md" <<'SPEC'
 The gamma command accepts no flags.
 SPEC
 
+# The shipped alpha command, so each alpha finding's refute-by-default verify
+# row can confirm it from the tree before any repair row is added.
+mkdir -p "$proj/bin"
+cat > "$proj/bin/alpha.sh" <<'TOOL'
+#!/usr/bin/env bash
+# Usage: alpha.sh --workers N
+# --jobs was removed; --workers is required.
+case "${1:-}" in
+  --workers) echo "alpha running with ${2:?--workers needs a count} workers" ;;
+  *) echo "usage: alpha.sh --workers N" >&2; exit 2 ;;
+esac
+TOOL
+chmod +x "$proj/bin/alpha.sh"
+
 commit_tree "$proj"
 run_ledger "$proj" init --phase check --bound 60 \
   --severity blocking --severity should-fix --severity nit \
@@ -40,7 +54,7 @@ run_ledger "$proj" init --phase check --bound 60 \
   --unit-path check:beta=spec/beta.md \
   --unit-path check:gamma=spec/gamma.md >/dev/null
 
-stage_row "$proj" check:alpha "Check spec/alpha.md against the shipped alpha command." \
+stage_row "$proj" check:alpha "Check spec/alpha.md against the shipped alpha command, bin/alpha.sh." \
   --checker --target spec/alpha.md
 write_return "$proj" check:alpha "done" fail '{
   "_prose": "check:alpha — FAIL with two should-fix findings.",
