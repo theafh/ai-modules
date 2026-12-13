@@ -2545,3 +2545,18 @@ false variant (`clause_test_rejects_false_variant`); `proof-strength.md` keeps
 its per-item line as final-state evidence but its prose is not graded.
 
 - concepts/verification-surfaces.md: adds `### Grade a proof's behaviour, not the prose that describes it`; `updated:` becomes 2026-12-11
+
+## [2026-12-12 10:55] import | Claude worker under a scratch HOME — 1 new, 2 extended, 0 contested
+
+A Claude eval worker now runs with the micro-deployment's scratch home as its
+`HOME`, after a probe showed the stored keychain login, the launch `PATH`, and
+`~/.claude` all behave under it. A resolved listing or glob of a vendor
+`agents/` or `skills/` directory outside the deployment now fails the artefact
+read check. Propagation closure: depth 2 seeded from the new note; the grep for
+real-home-on-Claude claims found the October sentence, now past tense
+beside the current statement; the review found a second stale sentence at the
+end of the micro-deployment passage, rewritten in place.
+
+- raw/notes/claude-worker-scratch-home-probe-2026-12-12.md: new probe note
+- entities/anthropic-claude-code.md: adds the 12 December scratch-`HOME` probe facts; `updated:` becomes 2026-12-12
+- concepts/verification-surfaces.md: states scratch-`HOME` parity, every scratch home's login profiles, and the bare-directory listing check, and rewrites the closing sentence that said a Claude worker's `HOME` stays at the real home; `updated:` becomes 2026-12-12

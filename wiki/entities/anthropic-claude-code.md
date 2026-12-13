@@ -1,10 +1,10 @@
 ---
 title: Anthropic Claude Code
 created: 2026-08-08
-updated: 2026-11-24
+updated: 2026-12-12
 type: entity
 tags: [claude, skill, agent, hook, plugin, output-style, frontmatter, discovery, verification-gap]
-sources: [raw/notes/delegation-probes-2026-10-04.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md]
+sources: [raw/notes/delegation-probes-2026-10-04.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/claude-worker-scratch-home-probe-2026-12-12.md]
 confidence: high
 ---
 
@@ -68,7 +68,16 @@ the working directory's `.claude/skills/` beside the built-in and
 organisation-managed skills, with only built-in agents. A skill deployed into the
 scratch directory's own `skills/` was the copy the Skill tool loaded when the
 prompt named it without a path
-([probes](../raw/notes/micro-deployed-worker-home-probes-2026-10-08.md)).
+([probes](../raw/notes/micro-deployed-worker-home-probes-2026-10-08.md)). On
+12 December 2026 a print-mode worker on the `opus` model ran with `HOME` itself
+set to a scratch home whose `Library/Keychains` links the real one, beside the
+same scratch `CLAUDE_CONFIG_DIR` and empty `CLAUDE_SECURESTORAGE_CONFIG_DIR`. It
+authenticated through the stored keychain login, `~/.claude` in its shell named
+the same directory as `CLAUDE_CONFIG_DIR`, and login profiles in the scratch
+home that export the launch `PATH` gave its shell a current bash rather than
+the stock 3.2. Git had no global identity there, since the scratch home carries
+no git configuration
+([scratch-home probe](../raw/notes/claude-worker-scratch-home-probe-2026-12-12.md)).
 
 ### Standing instruction files
 

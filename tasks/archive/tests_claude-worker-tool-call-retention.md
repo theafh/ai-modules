@@ -2,9 +2,11 @@
 description: "Write the tool calls of a pass whose read checks fail to tool_calls.jsonl before the scratch home is removed, so a later diagnosis reads the commands."
 scope: tests/lib
 created: 2026-12-09T03:33:50Z
-updated: 2026-12-09T04:04:37Z
-status: ready
+updated: 2026-12-12T13:51:01Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Keep the tool calls of a pass whose read checks fail

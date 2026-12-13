@@ -564,6 +564,69 @@ def case_second_turn(vendor_name: str) -> None:
         )
 
 
+def case_second_turn_failed_reads_kept(vendor_name: str) -> None:
+    """Both turns' calls survive when each turn fails a read check.
+
+    The helper runs once after the turn loop, so a call placed inside the
+    loop would leave only turn 2's command in ``tool_calls.jsonl``.
+    """
+
+    print(f"second turn failed reads kept ({vendor_name})")
+    home_skills = pathlib.Path.home() / ".claude" / "skills"
+    first_read = str(home_skills / "turn1_absent_probe" / "SKILL.md")
+    second_read = str(home_skills / "turn2_absent_probe" / "SKILL.md")
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        worker, stub_dir = make_worker(root)
+        queue(stub_dir, 1, stream_for(
+            vendor_name, read=first_read, session="first-session",
+            final="first reply",
+        ))
+        queue(stub_dir, 2, stream_for(
+            vendor_name, read=second_read, session="second-session",
+            final="second reply",
+        ))
+        spec = real_specs()["smoke_second_turn"]
+        workspace = root / "workspace"
+        with patched(
+            {"smoke_second_turn": spec}, workspace, stub_dir,
+            grade=passing_grade(root),
+            extra_env={"STUB_MARKER_NAME": "second_token.txt"},
+        ):
+            rc, output = invoke([
+                "smoke_second_turn", "--vendor", vendor_name,
+                "--worker-bin", str(worker), "--no-cache",
+            ])
+        eval_dir = latest_run(workspace) / "smoke_second_turn"
+        timing = json.loads((eval_dir / "timing.json").read_text())
+        check(
+            f"{vendor_name} both turns fail the read check",
+            timing["artefacts_read_from_micro_deployment"]["passed"] is False
+            and rc != 0,
+            output,
+        )
+        tool_file = eval_dir / "tool_calls.jsonl"
+        lines = (
+            [json.loads(line) for line in tool_file.read_text().splitlines()]
+            if tool_file.is_file() else []
+        )
+        calls = [line for line in lines if line.get("type") == "tool_call"]
+        by_turn = {
+            turn: [json.dumps(line["input"]) for line in calls if line["turn"] == turn]
+            for turn in (1, 2)
+        }
+        check(
+            f"{vendor_name} tool_calls.jsonl keeps turn 1's read",
+            any("turn1_absent_probe" in text for text in by_turn[1]),
+            str(lines),
+        )
+        check(
+            f"{vendor_name} tool_calls.jsonl keeps turn 2's read",
+            any("turn2_absent_probe" in text for text in by_turn[2]),
+            str(lines),
+        )
+
+
 def case_failed_preflight() -> None:
     print("failed resume pre-flight")
     with tempfile.TemporaryDirectory() as td:
@@ -1912,6 +1975,8 @@ def main() -> int:
     case_inline_body()
     for vendor_name in ("claude", "cursor"):
         case_second_turn(vendor_name)
+    for vendor_name in ("claude", "cursor"):
+        case_second_turn_failed_reads_kept(vendor_name)
     case_failed_preflight()
     for vendor_name in ("claude", "cursor"):
         case_staged_agents(vendor_name)

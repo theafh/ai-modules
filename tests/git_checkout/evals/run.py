@@ -302,6 +302,7 @@ def run_one(
                 timeout=timeout,
                 cwd=pathlib.Path(workdir),
             )
+            micro_deploy.write_failed_read_tool_calls(eval_dir, [worker])
             rc = worker.returncode
             stdout = worker.stdout
             stderr = worker.stderr

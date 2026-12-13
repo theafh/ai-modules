@@ -384,7 +384,13 @@ second.
 ### The tool record
 
 An eval with `tool_record` writes `tool_calls.jsonl` from the parsed stream
-records alone, tagged by turn. Each record carries its class, the tool name the
+records alone (each turn's `stream_tools`), tagged by turn. When any turn of an
+eval fails a read check, `micro_deploy.write_failed_read_tool_calls` rewrites
+the file after the turn loop and before `grade.sh` runs, from every turn's
+`tools`, the provenance list the read checks read, so a Cursor helper's
+transcript calls are kept too and the commands behind the failure survive the
+scratch home. Both writers go through `micro_deploy.tool_call_lines`, so the
+records keep one shape. Each record carries its class, the tool name the
 stream records, the helper name a spawn call names, the raw per-vendor input,
 the result text, and the failure bit. Claude's stream also yields an
 `offered_tools` record from its init tool list; Cursor's init lists no tools,
@@ -739,8 +745,9 @@ and introduced no new failure.
   `explicit_spinner_on_family_job` a colon in a ledger label cut an in-set
   path, and in `triage_pass_routes_missed_hit` a miscounted `..` climb named a
   path that does not exist. The other two integrity failures,
-  `depth_one_level` and `stamp_routed_on_any_rewrite`, are real reads of the
-  operator's home, because a Claude worker keeps the real `HOME`; the second
+  `depth_one_level` and `stamp_routed_on_any_rewrite`, were real reads of the operator's home, because a Claude worker kept the real
+  `HOME` at the time; a Claude worker now runs under the micro-deployment's
+  scratch home, so the same reads resolve in set. The second
   also needed `task`, which the eval now deploys through `deploy_skills`.
 - **A harness timeout, raised:** `checker_spawned_through_role` spent most of
   its fixed 1200 seconds inside two role spawns at `effort: max`, so it could

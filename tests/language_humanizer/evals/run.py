@@ -279,6 +279,7 @@ def run_isolated_pass(scenario: str, n: int, pass_dir: pathlib.Path,
             timeout=args.timeout, cwd=pathlib.Path(workdir),
             extra_args=worker_isolation.isolation_args(resolved.vendor),
         )
+        micro_deploy.write_failed_read_tool_calls(pass_dir, [worker])
         rc, stdout, stderr = worker.returncode, worker.stdout, worker.stderr
         integrity_record, checkout_unread, harness_copy_unread = (
             micro_deploy.provenance_records(worker)

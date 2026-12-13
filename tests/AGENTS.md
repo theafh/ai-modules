@@ -113,11 +113,13 @@ micro-deployment in `tests/lib/micro_deploy.py`: the repository's deploy
 script installs the declared artefacts into a scratch home (and the sandbox
 project for types that load only at project scope), so the version under test
 is what the worker sees and the user's deployed copies stay out of each
-vendor's discovery. On Cursor the scratch home also holds login profiles that
-put back the PATH the worker was launched with. Cursor runs shell commands
-from a login-shell snapshot taken under that home, which would otherwise skip
-the operator's own profile, and on macOS `bash` would then resolve to the
-stock 3.2. Prompts that name a skill, agent, or style path take it from that
+vendor's discovery. Every vendor's worker runs with that scratch home as its `HOME`, so `~/.claude`
+in a Claude worker's shell is its scratch configuration directory, and the
+scratch home links the real `Library/Keychains` so each CLI still reads its
+stored login. The scratch home also holds login profiles that put back the PATH
+the worker was launched with. Cursor runs shell commands from a login-shell
+snapshot taken under that home, which would otherwise skip the operator's own
+profile, and on macOS `bash` would then resolve to the stock 3.2. Prompts that name a skill, agent, or style path take it from that
 pass's path map. Each pass records
 `artefacts_read_from_micro_deployment` with the paths the worker read, a
 spawned helper's reads included, and a read of any skill, agent, or style file
@@ -142,7 +144,7 @@ inside the checkout stays with `checkout_unread` alone. Claude's stream carries
 a helper's tool calls, but Cursor keeps them out of the parent's stream, so on
 Cursor all three checks also read the chat transcripts the CLI writes under the
 scratch home. The checks expand shell paths against the worker's own
-environment, so `~` is the scratch home on Cursor but the real home on Claude,
+environment, so `~` is the scratch home on every vendor,
 and they read each command left to right: a variable that an earlier statement
 of the command assigns expands its later paths, and a relative path after the
 command's own `cd` resolves against that directory. A prefix assignment such as

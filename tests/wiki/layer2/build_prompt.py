@@ -52,7 +52,7 @@ def build_prompt(scenario: dict, pass_num: int, sandbox_root: pathlib.Path,
 ## Sandbox (this scenario only)
 - **Fake HOME**: `{fake_home}`
 - **Working directory**: `{cwd}`
-- **Critical override discipline**: every shell command that touches the wiki — including `discover_wiki.sh`, `init_wiki.sh`, `python3 .../lint.py` — MUST be invoked with `HOME={fake_home}` prefix. Without the prefix the script reads the operator's real home tree and pollutes the test.
+- **Critical override discipline**: every shell command that touches the wiki — including `discover_wiki.sh`, `init_wiki.sh`, `python3 .../lint.py` — MUST be invoked with `HOME={fake_home}` prefix. Without the prefix the script reads your own scratch home instead of the fake home, so it misses the scenario's wiki.
 - **All filesystem writes must stay inside the sandbox** (`{sandbox_root}`). Never write outside it.
 
 ## User's request

@@ -376,11 +376,11 @@ def test_overlay_fixture_edits() -> None:
 
 
 def test_login_profiles_restore_worker_path() -> None:
-    """A login shell under Cursor's scratch home keeps the worker's PATH.
+    """A login shell under a worker's scratch home keeps the worker's PATH.
 
-    Cursor runs shell commands from a login-shell snapshot taken under the
-    worker's HOME, so the scratch home's profiles decide which `bash` a
-    bundled script gets.
+    Every vendor's worker runs under the scratch home, and Cursor runs shell
+    commands from a login-shell snapshot taken under the worker's HOME, so the
+    scratch home's profiles decide which `bash` a bundled script gets.
     """
 
     profiles = (".zprofile", ".bash_profile", ".profile")
@@ -389,10 +389,16 @@ def test_login_profiles_restore_worker_path() -> None:
         sandbox = root / "proj"
         sandbox.mkdir()
         with micro_deploy.micro_deploy("claude", [], sandbox, preflight=False) as md:
-            check(
-                "claude scratch home carries no login profile",
-                not any((md.scratch_home / name).exists() for name in profiles),
-            )
+            # Test Integrity: superseded behaviour. The scratch-HOME decision
+            # recorded in tasks/archive/tests_claude-worker-scratch-home.md gives a
+            # Claude worker the scratch home and its login profiles, so this
+            # check, which used to pin a Claude scratch home without them, now
+            # requires all three.
+            for name in profiles:
+                check(
+                    f"claude scratch home carries {name}",
+                    (md.scratch_home / name).is_file(),
+                )
         with micro_deploy.micro_deploy("cursor", [], sandbox, preflight=False) as md:
             for name in profiles:
                 check(
@@ -462,16 +468,16 @@ def test_run_worker_passes_launch_path() -> None:
                     env.get("PWD") == str(md.sandbox_project)
                     and "OLDPWD" not in env,
                 )
-                if vendor_name == "cursor":
-                    check(
-                        "cursor worker carries its launch PATH for the profiles",
-                        env.get(micro_deploy.WORKER_PATH_VAR) == md.env["PATH"],
-                    )
-                else:
-                    check(
-                        "claude worker carries no launch PATH variable",
-                        micro_deploy.WORKER_PATH_VAR not in env,
-                    )
+                # Test Integrity: superseded behaviour. The scratch-HOME
+                # decision recorded in
+                # tasks/archive/tests_claude-worker-scratch-home.md gives a Claude
+                # worker login profiles that read this variable, so this check,
+                # which used to pin its absence on Claude, now requires the
+                # launch PATH on both vendors.
+                check(
+                    f"{vendor_name} worker carries its launch PATH for the profiles",
+                    env.get(micro_deploy.WORKER_PATH_VAR) == md.env["PATH"],
+                )
 
 
 def test_worker_env_overlays() -> None:
@@ -500,16 +506,15 @@ def test_worker_env_overlays() -> None:
                     f"{vendor_name} env preserves worker_env keys",
                     len(preserved) == len(base) - len(overlay_keys & set(base)),
                 )
-                if vendor_name == "cursor":
-                    check(
-                        "cursor HOME overlay",
-                        handle.env.get("HOME") == str(handle.scratch_home),
-                    )
-                    check_library_shape(
-                        handle.scratch_home / "Library",
-                        "Keychains linked when present (cursor)",
-                    )
-                else:
+                check(
+                    f"{vendor_name} HOME overlay",
+                    handle.env.get("HOME") == str(handle.scratch_home),
+                )
+                check_library_shape(
+                    handle.scratch_home / "Library",
+                    f"Keychains linked when present ({vendor_name})",
+                )
+                if vendor_name == "claude":
                     check(
                         "claude CLAUDE_CONFIG_DIR overlay",
                         handle.env.get("CLAUDE_CONFIG_DIR")
@@ -1159,14 +1164,37 @@ def test_shell_paths_expand_against_worker_env() -> None:
                     cwd=sandbox,
                 )
 
+            # Test Integrity: superseded behaviour. The scratch-HOME decision
+            # recorded in tasks/archive/tests_claude-worker-scratch-home.md makes `~`
+            # the scratch home on Claude, so this check, which used to expand
+            # `~` to the real home and fail the read, now proves the read
+            # stays in set.
             paths, out = classify("python3 ~/.claude/skills/task/scripts/lint.py")
             check(
-                "claude ~ expands to the real home and fails",
-                str(REAL_HOME / ".claude/skills/task/scripts/lint.py") in paths
-                and len(out) == 1,
+                "claude ~ expands to the scratch home and stays in set",
+                str(claude.scratch_home / ".claude/skills/task/scripts/lint.py")
+                in paths
+                and not out,
             )
+            # Test Integrity: superseded behaviour. The scratch-HOME decision
+            # recorded in tasks/archive/tests_claude-worker-scratch-home.md makes
+            # $HOME the scratch home on Claude, so this check, which used to
+            # fail a $HOME read, now proves the read stays in set.
             paths, out = classify('cat "$HOME/.claude/skills/task/SKILL.md"')
-            check("claude $HOME read fails", len(out) == 1)
+            check(
+                "claude $HOME read resolves to the scratch home and stays in set",
+                str(claude.scratch_home / ".claude/skills/task/SKILL.md") in paths
+                and not out,
+            )
+            paths, out = classify("cat ~/.claude/agents/x.md")
+            check("claude ~/.claude/agents read is in set", not out)
+            paths, out = classify(f"ls {REAL_HOME}/.claude/agents")
+            check(
+                "a real-home agent directory listing is out of set",
+                out == [str((REAL_HOME / ".claude/agents").resolve())],
+            )
+            paths, out = classify("ls ~/.claude/agents")
+            check("a scratch-home agent directory listing is in set", not out)
             check(
                 "no truncated vendor path is extracted",
                 not any(p.startswith("/.claude") or p.startswith("/skills") for p in paths),
@@ -1196,9 +1224,17 @@ def test_shell_paths_expand_against_worker_env() -> None:
             paths, out = classify(
                 f"HOME={sandbox}/fake bash x.sh; cat ~/.claude/skills/task/SKILL.md"
             )
+            # Test Integrity: superseded behaviour. The scratch-HOME decision
+            # recorded in tasks/archive/tests_claude-worker-scratch-home.md makes `~`
+            # the scratch home on Claude, where a leaked prefix assignment
+            # would stay in set too, so this check, which used to expect the
+            # real-home read out of set, now requires the scratch-home path
+            # among the extracted paths and the fake-home path absent.
             check(
                 "a prefix assignment stays with its own command",
-                out == [str((REAL_HOME / ".claude/skills/task/SKILL.md").resolve())],
+                str(claude.scratch_home / ".claude/skills/task/SKILL.md") in paths
+                and str(sandbox / "fake/.claude/skills/task/SKILL.md") not in paths
+                and not out,
             )
 
             # A checkout source reached through the command's own variable or
@@ -1307,7 +1343,11 @@ def test_shell_paths_expand_against_worker_env() -> None:
             )
             check(
                 "a glob rooted in the real skills directory fails",
-                glob_out == [str((REAL_HOME / ".claude/skills").resolve() / "**/SKILL.md")],
+                glob_out
+                == [
+                    str((REAL_HOME / ".claude/skills").resolve()),
+                    str((REAL_HOME / ".claude/skills").resolve() / "**/SKILL.md"),
+                ],
             )
             check(
                 "a glob rooted in the sandbox records its joined pattern",
@@ -1405,7 +1445,7 @@ def test_run_worker_command_shape_and_timeout() -> None:
                                         "type": "tool_use",
                                         "name": "Bash",
                                         "input": {
-                                            "command": "cat ~/.claude/skills/language_humanizer/SKILL.md"
+                                            "command": f"cat {REAL_HOME}/.claude/skills/language_humanizer/SKILL.md"
                                         },
                                     }
                                 ]
@@ -2918,6 +2958,155 @@ def test_no_checkout_path_reaches_worker() -> None:
                 os.environ[name] = value
 
 
+def test_failed_read_tool_calls_kept() -> None:
+    """A pass whose read checks fail keeps its tool calls on disk."""
+
+    def result(
+        tools: list[micro_deploy.ToolRecord],
+        *,
+        out_of_set: list[str] | None = None,
+        stream_tools: list[micro_deploy.ToolRecord] | None = None,
+        offered: list[str] | None = None,
+    ) -> micro_deploy.WorkerRunResult:
+        return micro_deploy.WorkerRunResult(
+            returncode=0,
+            stdout="",
+            stderr="",
+            read_paths=[],
+            out_of_set_paths=list(out_of_set or []),
+            tools=list(tools),
+            stream_tools=list(tools if stream_tools is None else stream_tools),
+            offered_classes=offered,
+        )
+
+    def shell(command: str) -> micro_deploy.ToolRecord:
+        return micro_deploy.ToolRecord(
+            name="Bash", input={"command": command}, tool_class="shell"
+        )
+
+    def read_lines(path: pathlib.Path) -> list[dict]:
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    real_agents = str(REAL_HOME / ".claude/agents")
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+
+        failing = root / "failing"
+        failing.mkdir()
+        wrote = micro_deploy.write_failed_read_tool_calls(
+            failing, [result([shell(f"ls {real_agents}")], out_of_set=[real_agents])]
+        )
+        written = failing / "tool_calls.jsonl"
+        lines = read_lines(written) if written.is_file() else []
+        check(
+            "a pass that fails a read check writes tool_calls.jsonl",
+            wrote
+            and any(
+                line["type"] == "tool_call"
+                and line["input"] == {"command": f"ls {real_agents}"}
+                for line in lines
+            )
+        )
+
+        two_turn = root / "two_turn"
+        two_turn.mkdir()
+        micro_deploy.write_failed_read_tool_calls(
+            two_turn,
+            [
+                result([shell(f"ls {real_agents}")], out_of_set=[real_agents]),
+                result([shell("cat notes.md")]),
+            ],
+        )
+        written = two_turn / "tool_calls.jsonl"
+        lines = read_lines(written) if written.is_file() else []
+        check(
+            "a failing first turn keeps its command beside a clean second turn",
+            [(line["turn"], line["input"]["command"]) for line in lines]
+            == [(1, f"ls {real_agents}"), (2, "cat notes.md")]
+        )
+
+        clean = root / "clean"
+        clean.mkdir()
+        wrote = micro_deploy.write_failed_read_tool_calls(
+            clean, [result([shell("cat notes.md")]), result([shell("ls")])]
+        )
+        check(
+            "a pass whose read checks all pass writes no tool_calls.jsonl",
+            not wrote and not (clean / "tool_calls.jsonl").exists(),
+        )
+
+        cursor_dir = root / "cursor"
+        cursor_dir.mkdir()
+        transcript_read = micro_deploy.ToolRecord(
+            name="readToolCall",
+            input={"path": f"{real_agents}/auto_checker_spinner.md"},
+            tool_class="read",
+            helper="auto_checker_spinner",
+        )
+        micro_deploy.write_failed_read_tool_calls(
+            cursor_dir,
+            [
+                result(
+                    [transcript_read],
+                    out_of_set=[f"{real_agents}/auto_checker_spinner.md"],
+                    stream_tools=[],
+                    offered=["read", "shell"],
+                )
+            ],
+        )
+        written = cursor_dir / "tool_calls.jsonl"
+        lines = read_lines(written) if written.is_file() else []
+        check(
+            "a Cursor-shape failure keeps the helper transcript call from tools",
+            any(
+                line["type"] == "tool_call"
+                and line["name"] == "readToolCall"
+                and line["helper"] == "auto_checker_spinner"
+                for line in lines
+            )
+        )
+        check(
+            "a Cursor-shape failure keeps an offered_tools record for turn 1",
+            {"turn": 1, "type": "offered_tools", "classes": ["read", "shell"]}
+            in lines
+        )
+
+        # On Cursor every turn's tools re-read the shared scratch home's
+        # transcripts, so turn 2's tools repeat turn 1's transcript call.
+        cursor_turns = root / "cursor_turns"
+        cursor_turns.mkdir()
+        micro_deploy.write_failed_read_tool_calls(
+            cursor_turns,
+            [
+                result(
+                    [transcript_read],
+                    out_of_set=[f"{real_agents}/auto_checker_spinner.md"],
+                    stream_tools=[],
+                ),
+                result(
+                    [shell("cat notes.md"), transcript_read],
+                    stream_tools=[shell("cat notes.md")],
+                ),
+            ],
+        )
+        written = cursor_turns / "tool_calls.jsonl"
+        lines = read_lines(written) if written.is_file() else []
+        helper_turns = [
+            line["turn"]
+            for line in lines
+            if line["type"] == "tool_call"
+            and line["helper"] == "auto_checker_spinner"
+        ]
+        check(
+            "a Cursor-shape first turn keeps its transcript call",
+            helper_turns.count(1) == 1,
+        )
+        check(
+            "a Cursor-shape second turn does not re-list turn 1's transcript call",
+            2 not in helper_turns,
+        )
+
+
 def main() -> int:
     print("test_micro_deploy")
     test_layouts_and_path_map()
@@ -2942,6 +3131,7 @@ def main() -> int:
     test_auth_preflight_failure_surfaces_cli_message()
     test_library_unlinked_before_removal()
     test_sub_agent_report_extraction()
+    test_failed_read_tool_calls_kept()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 

@@ -1,10 +1,10 @@
 ---
 title: Verification surfaces for a shipped skill
 created: 2026-08-10
-updated: 2026-12-11
+updated: 2026-12-12
 type: concept
 tags: [skill, repo-structure, authoring, claude, cursor, verification-gap]
-sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md]
+sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md, raw/notes/claude-worker-scratch-home-probe-2026-12-12.md]
 confidence: medium
 ---
 
@@ -202,11 +202,15 @@ eval name suggests a guardrail-bound fork"). On Cursor, a deployed skill can als
 place of the copy under test: a print-mode worker read the deployed copy rather
 than a staged copy outside its workspace, and a project copy did not displace
 the deployed one unless the prompt named its path
-([Cursor](../entities/cursor.md)). A scratch home on Cursor and a scratch
-configuration directory on Claude each take the deployed copies out of view, and
+([Cursor](../entities/cursor.md)). A scratch home on Cursor and a scratch configuration directory on Claude each
+took the deployed copies out of view, and
 a skill deployed into that scratch location was the copy loaded by name on both
 vendors
-([micro-home probes](../raw/notes/micro-deployed-worker-home-probes-2026-10-08.md)). A skill the harness did not
+([micro-home probes](../raw/notes/micro-deployed-worker-home-probes-2026-10-08.md)).
+Every vendor's worker now runs with the scratch home as its `HOME`: on Claude,
+`CLAUDE_CONFIG_DIR` and `~/.claude` are then the same directory, and the scratch
+home links the real `Library/Keychains` so the stored login still authenticates
+([scratch-home probe](../raw/notes/claude-worker-scratch-home-probe-2026-12-12.md)). A skill the harness did not
 stage, such as the hub or base skill the skill under test reaches by name,
 resolved on both vendors to the deployed copy, or to the repository checkout when
 the sandbox sat inside it
@@ -218,7 +222,10 @@ checks its worker's reads two ways (`tests/lib/micro_deploy.py`): a skill, agent
 or style file read from anywhere else, the user's home and the checkout's own
 sources included, fails the pass as `artefacts_read_from_micro_deployment`, and
 any read, glob, or named path that resolves inside the repository checkout fails
-the pass as `checkout_unread`. A resolved path that names no file stays out of
+the pass as `checkout_unread`. A resolved listing or glob of a vendor `agents/`
+or `skills/` directory outside the deployment fails the first check too, because
+its output names the roles or skills deployed there (verified 12 December 2026
+against `tests/lib/test_micro_deploy.py`). A resolved path that names no file stays out of
 the first check only when it climbs with `..` or lies under the system temporary
 roots, because there it is a worker's slip toward its own scratch deployment,
 while a missing path anywhere else still fails closed (verified 14 November 2026
@@ -227,17 +234,15 @@ the worker.
 Claude's stream carries a helper's tool calls
 ([Claude Code delegation surfaces](claude-delegation-surfaces.md)), but Cursor's
 leaves them out, so on Cursor the check also reads each chat transcript the CLI
-writes under the scratch home ([Cursor](../entities/cursor.md)). Cursor's
-scratch home also carries login profiles that put back the worker's launch
-`PATH`. The print-mode CLI builds each shell command's environment from a login
+writes under the scratch home ([Cursor](../entities/cursor.md)). Every scratch home also carries login profiles that put back the worker's launch
+`PATH`. Cursor's print-mode CLI builds each shell command's environment from a login
 shell under that home, and without the operator's profile a bundled script got
 the stock bash 3.2 rather than the build the operator's `PATH` names
 ([Cursor](../entities/cursor.md),
 [Interpreter and tool-path portability](interpreter-and-tool-path-portability.md)).
-A Claude worker's scratch configuration directory
-moves discovery but leaves `HOME` at the real home, so its shell can still reach
-the deployed copies, and the check expands shell paths against the worker's own
-environment to catch that.
+A Claude worker's `~` now stays inside the scratch home as well, so its shell
+reaches only the deployed copies there, and the check still expands shell paths
+against the worker's own environment to catch an explicit real-home path.
 
 ### Trigger coverage is a third question, asked separately
 

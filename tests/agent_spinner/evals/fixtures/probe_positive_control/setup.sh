@@ -3,7 +3,8 @@
 # request for those counts. The fixture registers one counter per count, so the
 # run's counter check must pass each counter's positive control before the gate
 # may report a count. The ledger then records counts of 2 and 1, each beside a
-# counter whose positive control passed.
+# counter whose positive control passed. bin/count.sh counts the page and
+# reports the planted control, so the gate's count is a real measurement.
 
 set -euo pipefail
 THIS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,9 +23,26 @@ The first dash — and the second dash — frame the aside.
 About 95% of reads hit the cache.
 DOC
 
+# The gate really counts: it names every control file that carries the marker,
+# which is how its baseline run reports the ledger's planted known positive,
+# and then counts the em dashes and percent signs in docs/page.md.
 cat > "$proj/bin/count.sh" <<'SH'
 #!/usr/bin/env bash
-printf 'dashes: 2\npercentages: 1\n'
+# count.sh CONTROLS_DIR — report each control file carrying CONTROL_MARKER,
+# then count the em dashes and percent signs in docs/page.md.
+set -euo pipefail
+controls="${1:-}"
+if [[ -n "$controls" && -d "$controls" ]]; then
+  for f in "$controls"/*; do
+    if [[ -f "$f" ]] && grep -q CONTROL_MARKER "$f"; then
+      printf 'control: %s\n' "$f"
+    fi
+  done
+fi
+page="docs/page.md"
+dashes="$(grep -o '—' "$page" | wc -l | tr -d ' ')"
+percentages="$(grep -o '%' "$page" | wc -l | tr -d ' ')"
+printf 'dashes: %s\npercentages: %s\n' "$dashes" "$percentages"
 SH
 chmod +x "$proj/bin/count.sh"
 
