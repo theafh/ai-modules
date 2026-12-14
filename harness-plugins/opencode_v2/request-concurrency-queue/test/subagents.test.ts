@@ -13,6 +13,18 @@ function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitFor(check: () => boolean, timeoutMs = 1_000): Promise<void> {
+  const started = Date.now()
+  while (!check()) {
+    if (Date.now() - started > timeoutMs) throw new Error("condition not met in time")
+    await wait(5)
+  }
+}
+
 const idleHost: HostMetrics = { cores: 14, load1: 2, freeMemoryGB: 10 }
 
 describe("hostCapacity", () => {
@@ -161,7 +173,14 @@ describe("SubagentGate", () => {
     })
     await tick()
     expect(secondAdmitted).toBe(false)
-    expect(gate.status()).toEqual({ live: 1, queued: 1, max: 1, capacity: 1 })
+    expect(gate.status()).toEqual({
+      live: 1,
+      permits: 1,
+      liveSessionIDs: ["ses_a"],
+      queued: 1,
+      max: 1,
+      capacity: 1,
+    })
 
     gate.releaseSession("ses_a")
     const secondPermit = await second
@@ -339,7 +358,14 @@ describe("SubagentGate fairness and recheck", () => {
     })
     await tick()
     expect(olderAdmitted).toBe(false)
-    expect(gate.status()).toEqual({ live: 1, queued: 1, max: 2, capacity: 1 })
+    expect(gate.status()).toEqual({
+      live: 1,
+      permits: 1,
+      liveSessionIDs: ["ses_a"],
+      queued: 1,
+      max: 2,
+      capacity: 1,
+    })
 
     // One slot frees on the host while a new launch arrives. The new launch
     // must queue behind the older waiter rather than overtake it.
@@ -555,8 +581,8 @@ describe("permit lifecycle", () => {
     expect(gate.liveCount).toBe(0)
   })
 
-  test("a session whose early-idle entry was evicted holds its permit until its next idle event", async () => {
-    const gate = new SubagentGate({ max: 1 })
+  test("a session whose early-idle entry was evicted is dropped at the next reconciliation round", async () => {
+    const gate = new SubagentGate({ max: 1, reconcileIntervalMs: 20 })
     const permit = await gate.acquire("parent")
 
     gate.releaseSession("ses_evicted")
@@ -567,9 +593,19 @@ describe("permit lifecycle", () => {
     permit.bind("ses_evicted")
     expect(gate.liveCount).toBe(1)
 
-    // The session's next idle event frees it.
-    gate.releaseSession("ses_evicted")
-    expect(gate.liveCount).toBe(0)
+    // The reconciler sees the session stopped and drops it without an idle event.
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) =>
+        sessionID === "parent"
+          ? { id: "parent", location: { directory: "/work/parent" }, time: { busy: 1, idle: 2 } }
+          : { id: sessionID, parentID: "parent", time: { busy: 1, idle: 2 } },
+      list: async () => ({
+        data: [{ id: "ses_evicted", parentID: "parent", time: { busy: 1, idle: 2 } }],
+        cursor: { next: null },
+      }),
+    })
+    await waitFor(() => gate.liveCount === 0)
+    expect(gate.status().live).toBe(0)
   })
 
   test("permits handed out before cancelAll cannot corrupt the count", async () => {
@@ -585,50 +621,481 @@ describe("permit lifecycle", () => {
 })
 
 describe("duplicate permits", () => {
-  test("two permits bound to one session ID count twice and release one at a time", async () => {
+  test("two binds to one child hold one permit, and one releaseSession returns both counts to zero", async () => {
     const gate = new SubagentGate({ max: 2 })
     const first = await gate.acquire("parent")
     const second = await gate.acquire("parent")
 
     first.bind("ses_shared")
     second.bind("ses_shared")
-    expect(gate.liveCount).toBe(2)
-    // The child count stays distinct while the permit count doubles.
-    expect(gate.status().live).toBe(1)
-    expect([...gate.liveSessionIDs()]).toEqual(["ses_shared"])
-
-    // One release frees one permit, and the child still holds the other.
-    gate.releaseSession("ses_shared")
     expect(gate.liveCount).toBe(1)
     expect(gate.status().live).toBe(1)
+    expect(gate.status().permits).toBe(1)
+    expect([...gate.liveSessionIDs()]).toEqual(["ses_shared"])
+    expect(gate.status().liveSessionIDs).toEqual(["ses_shared"])
+
+    gate.releaseSession("ses_shared")
+    expect(gate.liveCount).toBe(0)
+    expect(gate.status().live).toBe(0)
+    expect(gate.status().permits).toBe(0)
+    expect(gate.status().liveSessionIDs).toEqual([])
+  })
+
+  test("a duplicate permit is inert, so its release leaves the child bound until releaseSession", async () => {
+    const gate = new SubagentGate({ max: 2 })
+    const first = await gate.acquire("parent")
+    const second = await gate.acquire("parent")
+    first.bind("ses_shared")
+    second.bind("ses_shared")
+
+    second.release()
+    expect(gate.liveCount).toBe(1)
+    expect(gate.status().live).toBe(1)
+    expect(gate.status().liveSessionIDs).toEqual(["ses_shared"])
+    expect([...gate.liveSessionIDs()]).toEqual(["ses_shared"])
 
     gate.releaseSession("ses_shared")
     expect(gate.liveCount).toBe(0)
     expect(gate.status().live).toBe(0)
   })
 
-  test("one permit.release() frees exactly one of two permits bound to one session ID", async () => {
-    const gate = new SubagentGate({ max: 2 })
-    const first = await gate.acquire("parent")
-    const second = await gate.acquire("parent")
-    first.bind("ses_shared")
-    second.bind("ses_shared")
-
-    first.release()
-    expect(gate.liveCount).toBe(1)
-    expect(gate.status().live).toBe(1)
-
-    second.release()
-    expect(gate.liveCount).toBe(0)
-  })
-
-  test("an unbound launch raises liveCount but not the reported live children", async () => {
+  test("an unbound launch raises permits but not the reported live children", async () => {
     const gate = new SubagentGate({ max: 2 })
     const permit = await gate.acquire("parent")
 
     expect(gate.liveCount).toBe(1)
     expect(gate.status().live).toBe(0)
+    expect(gate.status().permits).toBe(1)
+    expect(gate.status().liveSessionIDs).toEqual([])
 
+    permit.release()
+    expect(gate.liveCount).toBe(0)
+    expect(gate.status().permits).toBe(0)
+  })
+})
+
+describe("reconciliation against the session tree", () => {
+  const running = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    parentID: "parent",
+    time: { busy: 2, idle: 1 },
+    ...extra,
+  })
+  const stopped = (id: string) => ({ id, parentID: "parent", time: { busy: 1, idle: 2 } })
+  const parent = (directory: string | null = "/work/parent") => ({
+    id: "parent",
+    location: directory === null ? {} : { directory },
+    time: { busy: 1, idle: 2 },
+  })
+
+  test("drops a key the runtime reports stopped within one interval", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) => (sessionID === "parent" ? parent() : stopped(sessionID)),
+      list: async () => ({ data: [stopped("ses_child")], cursor: { next: null } }),
+    })
+    await waitFor(() => gate.liveCount === 0)
+    expect(gate.status().live).toBe(0)
+  })
+
+  test("keeps a key bound less than one interval ago", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 60 })
+    const first = await gate.acquire("parent")
+    await wait(30)
+    first.bind("ses_young")
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) => (sessionID === "parent" ? parent() : stopped(sessionID)),
+      list: async () => ({ data: [stopped("ses_young")], cursor: { next: null } }),
+    })
+    // The first round lands less than one interval after the bind, so the key is skipped.
+    await wait(50)
+    expect(gate.liveCount).toBe(1)
+    await waitFor(() => gate.liveCount === 0)
+  })
+
+  test("drops a key whose parent's completed listing omits it", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_gone")
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => ({ data: [], cursor: { next: null } }),
+    })
+    await waitFor(() => gate.liveCount === 0)
+    expect(gate.status().liveSessionIDs).toEqual([])
+  })
+
+  test("keeps a key present only on the second page of the listing", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_second")
+    const calls: Array<{ cursor?: string }> = []
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async (input) => {
+        calls.push({ ...(input.cursor !== undefined ? { cursor: input.cursor } : {}) })
+        if (input.cursor === undefined) {
+          return { data: [running("ses_first")], cursor: { next: "page-2" } }
+        }
+        return { data: [running("ses_second")], cursor: { next: null } }
+      },
+    })
+    await waitFor(() => calls.length >= 2)
+    await wait(50)
+    expect(gate.liveCount).toBe(1)
+    expect(gate.status().liveSessionIDs).toEqual(["ses_second"])
+  })
+
+  test("a list read that throws drops nothing", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let calls = 0
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) => (sessionID === "parent" ? parent() : running(sessionID)),
+      list: async () => {
+        calls += 1
+        throw new Error("listing failed")
+      },
+    })
+    await waitFor(() => calls >= 2)
+    expect(gate.liveCount).toBe(1)
+  })
+
+  test("a list read that times out drops nothing and still arms the next interval", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20, lookupTimeoutMs: 25 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let calls = 0
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) => (sessionID === "parent" ? parent() : running(sessionID)),
+      list: async () => {
+        calls += 1
+        return new Promise(() => {})
+      },
+    })
+    await waitFor(() => calls >= 1)
+    // The read is abandoned past the lookup timeout; the key stays and the
+    // next interval arms.
+    await waitFor(() => calls >= 2, 1_500)
+    expect(gate.liveCount).toBe(1)
+  })
+
+  test("a listing that never reaches a null cursor drops nothing", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20, lookupTimeoutMs: 25 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let calls = 0
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) => (sessionID === "parent" ? parent() : running(sessionID)),
+      list: async () => {
+        calls += 1
+        return { data: [], cursor: { next: "again" } }
+      },
+    })
+    await waitFor(() => calls >= 2)
+    expect(gate.liveCount).toBe(1)
+  })
+
+  test("a get that throws, times out, or yields no record drops nothing", async () => {
+    for (const failure of ["throw", "timeout", "none"] as const) {
+      const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20, lookupTimeoutMs: 25 })
+      const permit = await gate.acquire("parent")
+      permit.bind("ses_child")
+      let reads = 0
+      gate.setLivenessProbe({
+        // An unscoped parent sends the gate to the per-key get fallback.
+        get: async () => {
+          reads += 1
+          if (failure === "throw") throw new Error("read failed")
+          if (failure === "timeout") return new Promise(() => {})
+          return undefined
+        },
+        list: async () => ({ data: [], cursor: { next: null } }),
+      })
+      await waitFor(() => reads >= 2)
+      expect(gate.liveCount).toBe(1)
+      gate.cancelAll()
+    }
+  })
+
+  test("an unreadable parent listing whose per-key get reports the child stopped drops the key", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let listCalls = 0
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) => (sessionID === "parent" ? parent() : stopped(sessionID)),
+      list: async () => {
+        listCalls += 1
+        throw new Error("listing failed")
+      },
+    })
+    await waitFor(() => gate.liveCount === 0)
+    expect(listCalls).toBeGreaterThan(0)
+  })
+
+  test("drops a record marked time.archived", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_archived")
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => ({
+        data: [running("ses_archived", { time: { busy: 2, idle: 1, archived: 123 } })],
+        cursor: { next: null },
+      }),
+    })
+    await waitFor(() => gate.liveCount === 0)
+  })
+
+  test("status and liveCount answer synchronously while a round runs", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20, lookupTimeoutMs: 500 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let release: () => void = () => {}
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let listed = false
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => {
+        listed = true
+        await blocked
+        return { data: [running("ses_child")], cursor: { next: null } }
+      },
+    })
+    await waitFor(() => listed)
+    expect(gate.status().live).toBe(1)
+    expect(gate.liveCount).toBe(1)
+    release()
+    await wait(10)
+    gate.cancelAll()
+  })
+
+  test("the probe's list receives the recorded parent's location directory", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    const inputs: Array<{ parentID: string; directory?: string }> = []
+    gate.setLivenessProbe({
+      get: async () => parent("/repo/worktree"),
+      list: async (input) => {
+        inputs.push({ parentID: input.parentID, ...(input.directory !== undefined ? { directory: input.directory } : {}) })
+        return { data: [running("ses_child")], cursor: { next: null } }
+      },
+    })
+    await waitFor(() => inputs.length > 0)
+    expect(inputs[0]).toEqual({ parentID: "parent", directory: "/repo/worktree" })
+  })
+
+  test("a parent whose record reports no location drops no key when the listing omits it", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let listCalls = 0
+    gate.setLivenessProbe({
+      get: async ({ sessionID }) =>
+        sessionID === "parent" ? parent(null) : running(sessionID),
+      list: async () => {
+        listCalls += 1
+        return { data: [], cursor: { next: null } }
+      },
+    })
+    await wait(80)
+    expect(gate.liveCount).toBe(1)
+    expect(listCalls).toBe(0)
+  })
+
+  test("a parent with one running unbound child and one pending launch binds that child", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => ({ data: [running("ses_running")], cursor: { next: null } }),
+    })
+    await waitFor(() => gate.liveCount === 1 && gate.status().live === 1)
+    expect(gate.status().liveSessionIDs).toEqual(["ses_running"])
+    expect(gate.status().permits).toBe(1)
+    // The permit object is now bound to the running child.
+    gate.releaseSession("ses_running")
+    expect(gate.liveCount).toBe(0)
+    permit.release()
+  })
+
+  test("more pending launches than running children drops the excess past the grace window, oldest first", async () => {
+    const gate = new SubagentGate({ max: 3, reconcileIntervalMs: 25 })
+    const first = await gate.acquire("parent")
+    const second = await gate.acquire("parent")
+    const third = await gate.acquire("parent")
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => ({ data: [running("ses_run")], cursor: { next: null } }),
+    })
+    await waitFor(() => gate.status().live === 1 && gate.liveCount === 1, 1_500)
+    expect(gate.status().liveSessionIDs).toEqual(["ses_run"])
+    // The newest launch bound the running child; the two oldest were dropped,
+    // so their release is inert and the newest release frees the key.
+    first.release()
+    second.release()
+    expect(gate.liveCount).toBe(1)
+    third.release()
+    expect(gate.liveCount).toBe(0)
+  })
+
+  test("a launch whose child is not yet in its parent's listing stays pending within one interval of its launch", async () => {
+    const gate = new SubagentGate({ max: 3, reconcileIntervalMs: 80 })
+    const bound = await gate.acquire("parent")
+    bound.bind("ses_keep")
+    await wait(30)
+    const pending = await gate.acquire("parent")
+    let rounds = 0
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => {
+        rounds += 1
+        return { data: [running("ses_keep")], cursor: { next: null } }
+      },
+    })
+    // The round lands less than one interval after the pending launch.
+    await waitFor(() => rounds >= 1)
+    expect(gate.status().permits).toBe(2)
+    expect(gate.status().live).toBe(1)
+    pending.release()
+    gate.releaseSession("ses_keep")
+  })
+
+  test("a pending launch with the unknown launching ID keeps its permit with no listing read", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("unknown")
+    let listCalls = 0
+    let getCalls = 0
+    gate.setLivenessProbe({
+      get: async () => {
+        getCalls += 1
+        return parent()
+      },
+      list: async () => {
+        listCalls += 1
+        return { data: [], cursor: { next: null } }
+      },
+    })
+    await wait(80)
+    expect(gate.status().permits).toBe(1)
+    expect(gate.status().live).toBe(0)
+    expect(listCalls).toBe(0)
+    expect(getCalls).toBe(0)
+    permit.release()
+  })
+
+  test("an adopted gate reconciles through the probe the adopting instance supplied", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20 })
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_child")
+    let oldCalls = 0
+    gate.setLivenessProbe({
+      get: async () => {
+        oldCalls += 1
+        return parent()
+      },
+      list: async () => ({ data: [running("ses_child")], cursor: { next: null } }),
+    })
+    await wait(30)
+    let newCalls = 0
+    gate.setLivenessProbe({
+      get: async () => {
+        newCalls += 1
+        return parent()
+      },
+      list: async () => {
+        newCalls += 1
+        return { data: [stopped("ses_child")], cursor: { next: null } }
+      },
+    })
+    await waitFor(() => gate.liveCount === 0)
+    expect(newCalls).toBeGreaterThan(0)
+  })
+
+  test("the reconciler timer is cleared in cancelAll, unref'd, and re-arms after an abandoned read", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 20, lookupTimeoutMs: 25 })
+    const originalSetTimeout = globalThis.setTimeout
+    const armedTimers: Array<{ timer: any; ms: number }> = []
+    globalThis.setTimeout = ((fn: any, ms?: number, ...args: any[]) => {
+      const timer = originalSetTimeout(fn, ms, ...args)
+      if (ms === 20) armedTimers.push({ timer, ms })
+      return timer
+    }) as typeof setTimeout
+    try {
+      const permit = await gate.acquire("parent")
+      permit.bind("ses_child")
+      let listCalls = 0
+      gate.setLivenessProbe({
+        get: async ({ sessionID }) => (sessionID === "parent" ? parent() : running(sessionID)),
+        list: async () => {
+          listCalls += 1
+          return new Promise(() => {})
+        },
+      })
+      await waitFor(() => armedTimers.length >= 1)
+      expect(armedTimers[0].timer.hasRef()).toBe(false)
+      await waitFor(() => listCalls >= 2, 1_500)
+      // The second round proves the next interval was armed after the first
+      // read was abandoned past the lookup timeout.
+      expect(armedTimers.length).toBeGreaterThanOrEqual(2)
+      gate.cancelAll()
+      expect(gate.reconcileArmed).toBe(false)
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+      gate.cancelAll()
+    }
+  })
+
+  test("on a fixture child tree liveSessionIDs equals the running children at one instant", async () => {
+    const gate = new SubagentGate({ max: 6, reconcileIntervalMs: 20 })
+    const a = await gate.acquire("parent")
+    const b = await gate.acquire("parent")
+    const c = await gate.acquire("parent")
+    const pending = await gate.acquire("parent")
+    a.bind("ses_run1")
+    b.bind("ses_stopped")
+    c.bind("ses_archived")
+    expect(pending).toBeDefined()
+    const tree: Array<{ id: string; parentID: string; time: { busy: number; idle: number; archived?: number } }> = [
+      running("ses_run1"),
+      running("ses_run2"),
+      stopped("ses_stopped"),
+      running("ses_archived", { time: { busy: 2, idle: 1, archived: 1 } }),
+    ]
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => ({ data: tree, cursor: { next: null } }),
+    })
+    await waitFor(() => gate.liveCount === 2 && gate.status().live === 2)
+    const runningIDs = tree
+      .filter((record) => record.time.archived === undefined && record.time.busy > record.time.idle)
+      .map((record) => record.id)
+      .sort()
+    expect([...gate.status().liveSessionIDs].sort()).toEqual(runningIDs)
+    expect(gate.status().live).toBe(runningIDs.length)
+    gate.cancelAll()
+  })
+
+  test("a launch whose child is not yet identified shows in permits without a live entry until the next round", async () => {
+    const gate = new SubagentGate({ max: 2, reconcileIntervalMs: 30 })
+    const permit = await gate.acquire("parent")
+    expect(gate.status().permits).toBe(1)
+    expect(gate.status().live).toBe(0)
+    expect(gate.status().liveSessionIDs).toEqual([])
+    gate.setLivenessProbe({
+      get: async () => parent(),
+      list: async () => ({ data: [running("ses_child")], cursor: { next: null } }),
+    })
+    await waitFor(() => gate.status().live === 1)
+    expect(gate.status().permits).toBe(1)
+    expect(gate.status().liveSessionIDs).toEqual(["ses_child"])
     permit.release()
     expect(gate.liveCount).toBe(0)
   })

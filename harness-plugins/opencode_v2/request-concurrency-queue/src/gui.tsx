@@ -211,7 +211,7 @@ export function StatusBody(props: { snapshot: StatusSnapshot | null }) {
               <span class="request-concurrency-subagents-label">Subagents</span>
               <span
                 class="request-concurrency-subagents-count"
-                title={`${subagents().live} child sessions hold a permit (${subagents().calling} are calling the model, the rest are running a tool); ${subagents().queued} launches wait for a permit, which is a separate limit from the model-request queue`}
+                title={`${subagents().live} live child sessions hold a permit (${subagents().active} are active on the model, the rest are running a tool); ${subagents().permits} permits are held; ${subagents().queued} launches wait for a permit, which is a separate limit from the model-request queue`}
               >
                 {subagents().label}
               </span>
@@ -388,8 +388,8 @@ export function SubagentsSection(props: {
         model-request limit. A child waiting for a tool holds a permit but no provider slot,
         so a ceiling near the provider's concurrency throttles the fan-out below what the
         provider allows and adds a second queue. Set it well above the provider maximum, or
-        leave it at 0 to turn the guard off. The live and calling counts are reported either
-        way when the guard is on.
+        leave it at 0 to turn the guard off. The live, active, and permit counts are reported
+        either way when the guard is on.
       </p>
       <NumberField
         label="Live child permits"
@@ -924,7 +924,7 @@ export function StatusBarBody(props: { summary: Summary | null; onOpen: () => vo
               {(subagents) => (
                 <span
                   class="request-concurrency-bar-item"
-                  title={`${subagents().live} child sessions hold a permit (${subagents().calling} calling the model); ${subagents().queued} launches wait for a permit`}
+                  title={`${subagents().live} live child sessions hold a permit (${subagents().active} active on the model); ${subagents().permits} permits are held; ${subagents().queued} launches wait for a permit`}
                 >
                   <span class="request-concurrency-bar-provider">subagents</span>
                   <span>{subagents().label}</span>

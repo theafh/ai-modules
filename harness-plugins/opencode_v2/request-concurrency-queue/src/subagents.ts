@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import os from "node:os"
+import { DEFAULT_SESSION_LOOKUP_TIMEOUT_MS } from "./sessions.js"
 
 /** The host measurements the capacity decision reads. */
 export interface HostMetrics {
@@ -17,6 +18,10 @@ export interface SubagentGateOptions {
   readonly hostAware?: boolean
   /** Host probe override for tests. */
   readonly probe?: () => HostMetrics
+  /** How often the reconciler reads the session tree, in milliseconds. */
+  readonly reconcileIntervalMs?: number
+  /** How long one runtime session read may run before it is abandoned. */
+  readonly lookupTimeoutMs?: number
 }
 
 /** One child session's permission to run. */
@@ -32,7 +37,11 @@ export interface SubagentStatus {
   /** Child sessions currently holding a permit. */
   readonly live: number
   /** Live child sessions that are calling the model right now. */
-  readonly calling?: number
+  readonly active?: number
+  /** Live permits, the unit the ceiling bounds. */
+  readonly permits: number
+  /** The child sessions holding a permit, for auditing the count against the tree. */
+  readonly liveSessionIDs: readonly string[]
   /** Launches waiting for a permit. */
   readonly queued: number
   /** The configured ceiling. */
@@ -41,12 +50,49 @@ export interface SubagentStatus {
   readonly capacity: number
 }
 
+/** The subset of a runtime session record the reconciler reads. */
+export interface LivenessSessionRecord {
+  readonly id?: string
+  readonly parentID?: string | null
+  readonly outcome?: "succeeded" | "failed" | "interrupted" | null
+  readonly time?: {
+    readonly busy?: number | null
+    readonly idle?: number | null
+    readonly archived?: number | null
+  } | null
+  readonly location?: { readonly directory?: string } | null
+}
+
+/** One page of a parent's child listing. */
+export interface LivenessListPage {
+  readonly data: readonly LivenessSessionRecord[]
+  readonly cursor?: { readonly next?: string | null } | null
+}
+
+/** The two runtime reads the reconciler uses to learn the session tree. */
+export interface LivenessProbe {
+  list(input: { parentID: string; directory?: string; cursor?: string }): Promise<LivenessListPage>
+  get(input: { sessionID: string }): Promise<LivenessSessionRecord | null | undefined>
+}
+
 interface Waiter {
   resolve(permit: SubagentPermit): void
   reject(error: Error): void
   readonly sessionID: string
   signal?: AbortSignal
   onAbort?: () => void
+}
+
+/** One acquired permit, tracked until it is bound to a child or released. */
+interface PermitRecord {
+  readonly parentID: string
+  readonly launchedAt: number
+  readonly generation: number
+  state: "pending" | "bound" | "inert" | "released"
+  child?: string
+  permit?: SubagentPermit
+  /** Whether a reconciliation round has already seen this launch. */
+  seenInRound?: boolean
 }
 
 /**
@@ -164,11 +210,15 @@ export class SubagentGate {
   private hostAwareOn: boolean
   private readonly probe: () => HostMetrics
   /**
-   * Bound permits per child session. A session can hold more than one permit
-   * when two launches bind the same ID, so the count per key matters: each
-   * permit frees exactly one slot and the key disappears at zero.
+   * Bound child sessions. One permit per live child: a second launch that binds
+   * an already-bound session reuses the held permit and leaves its own inert,
+   * so the set holds at most one key per child session.
    */
-  private readonly live = new Map<string, number>()
+  private readonly live = new Set<string>()
+  /** The launching session ID recorded for each bound child. */
+  private readonly boundParent = new Map<string, string>()
+  /** When each bound key was bound, so a just-launched child keeps its permit. */
+  private readonly boundAt = new Map<string, number>()
   private readonly waiters: Waiter[] = []
   private draining = false
   /** Invalidates permits handed out before a `cancelAll`. */
@@ -180,9 +230,18 @@ export class SubagentGate {
    */
   private readonly endedEarly = new Set<string>()
   /** Permits acquired by a launch that has not bound a child yet. */
-  private pending = 0
+  private readonly pendingLaunches = new Set<PermitRecord>()
   /** Re-runs admission while waiters exist, so a host that frees capacity admits them. */
   private recheckTimer?: ReturnType<typeof setTimeout>
+  /** The liveness probe the reconciler reads; set by the plugin instance that owns the store. */
+  private livenessProbe?: LivenessProbe
+  /** Directory learned from each recorded parent's own record, cached per parent. */
+  private readonly parentDirectories = new Map<string, string | null>()
+  /** How often the reconciler runs and how old a key or launch must be before dropping. */
+  private reconcileIntervalMs: number
+  private readonly lookupTimeoutMs: number
+  private reconcileTimer?: ReturnType<typeof setTimeout>
+  private reconciling = false
 
   constructor(options: SubagentGateOptions) {
     if (!Number.isInteger(options.max) || options.max < 1) {
@@ -191,6 +250,8 @@ export class SubagentGate {
     this.max = options.max
     this.hostAwareOn = options.hostAware ?? false
     this.probe = options.probe ?? (() => readHostMetrics())
+    this.reconcileIntervalMs = options.reconcileIntervalMs ?? DEFAULT_RECONCILE_INTERVAL_MS
+    this.lookupTimeoutMs = options.lookupTimeoutMs ?? DEFAULT_SESSION_LOOKUP_TIMEOUT_MS
   }
 
   /** Stops admitting while a disposing instance frees its permits. */
@@ -207,9 +268,7 @@ export class SubagentGate {
 
   /** Permits held by live child sessions, including launches not yet bound. */
   get liveCount(): number {
-    let bound = 0
-    for (const count of this.live.values()) bound += count
-    return bound + this.pending
+    return this.live.size + this.pendingLaunches.size
   }
 
   get queuedCount(): number {
@@ -224,9 +283,14 @@ export class SubagentGate {
     return this.recheckTimer !== undefined
   }
 
+  /** Whether the reconciliation timer is armed. A test seam, not published RPC. */
+  get reconcileArmed(): boolean {
+    return this.reconcileTimer !== undefined
+  }
+
   /** The child sessions holding a permit, excluding launches not yet bound. */
   liveSessionIDs(): ReadonlySet<string> {
-    return new Set(this.live.keys())
+    return new Set(this.live)
   }
 
   /**
@@ -235,6 +299,23 @@ export class SubagentGate {
    */
   get endedEarlyCount(): number {
     return this.endedEarly.size
+  }
+
+  /** Feeds the runtime liveness probe the reconciler reads. */
+  setLivenessProbe(probe: LivenessProbe | undefined): void {
+    this.livenessProbe = probe
+    this.parentDirectories.clear()
+    this.armReconcile()
+  }
+
+  /** Changes the reconcile interval. A test seam, not published config. */
+  setReconcileIntervalMs(intervalMs: number): void {
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
+      throw new Error(`reconcileIntervalMs must be a positive number, got ${String(intervalMs)}`)
+    }
+    this.reconcileIntervalMs = intervalMs
+    this.clearReconcile()
+    this.armReconcile()
   }
 
   /** Changes the hard ceiling; raising it serves waiting launches at once. */
@@ -270,6 +351,8 @@ export class SubagentGate {
   status(): SubagentStatus {
     return {
       live: this.live.size,
+      permits: this.liveCount,
+      liveSessionIDs: [...this.live],
       queued: this.waiters.length,
       max: this.max,
       capacity: this.capacity(),
@@ -282,8 +365,7 @@ export class SubagentGate {
     // A launch behind a waiter joins the queue instead of overtaking it, and a
     // launch during a drain is held even when capacity looks free.
     if (this.waiters.length === 0 && !this.draining && this.liveCount < this.capacity()) {
-      this.pending += 1
-      return Promise.resolve(this.createPermit())
+      return Promise.resolve(this.createPermit(sessionID))
     }
 
     return new Promise<SubagentPermit>((resolve, reject) => {
@@ -305,15 +387,16 @@ export class SubagentGate {
     })
   }
 
-  /** Releases the permit bound to `sessionID`, if any, and serves the queue. */
+  /** Releases every permit bound to `sessionID`, if any, and serves the queue. */
   releaseSession(sessionID: string): void {
-    if (this.unbind(sessionID)) {
+    if (this.dropKey(sessionID)) {
       this.serve()
+      this.armReconcile()
       return
     }
     // No permit is bound yet. If a launch is outstanding, the child may have
     // ended before `bind` ran, so remember it for that bind.
-    if (this.pending > 0) {
+    if (this.pendingLaunches.size > 0) {
       this.endedEarly.add(sessionID)
       if (this.endedEarly.size > 256) {
         const oldest = this.endedEarly.values().next()
@@ -327,6 +410,7 @@ export class SubagentGate {
     this.generation += 1
     this.endedEarly.clear()
     this.clearRecheck()
+    this.clearReconcile()
     for (const waiter of this.waiters.splice(0)) {
       if (waiter.signal && waiter.onAbort) {
         waiter.signal.removeEventListener("abort", waiter.onAbort)
@@ -334,65 +418,95 @@ export class SubagentGate {
       waiter.reject(cancelledError(reason))
     }
     this.live.clear()
-    this.pending = 0
+    this.boundParent.clear()
+    this.boundAt.clear()
+    this.parentDirectories.clear()
+    this.pendingLaunches.clear()
     // A teardown is `beginDrain()` then `cancelAll()` with no `endDrain`, so
     // the drain must end here or a post-cancel launch would queue forever.
     this.draining = false
   }
 
-  private createPermit(): SubagentPermit {
-    let state: "pending" | "bound" | "released" = "pending"
-    let child: string | undefined
-    const generation = this.generation
-
-    const release = () => {
-      if (state === "released") return
-      // A permit from before a `cancelAll` no longer counts toward the gate.
-      if (generation !== this.generation) {
-        state = "released"
-        return
-      }
-      if (state === "pending") {
-        this.pending -= 1
-        // No launch waits any more, so an early idle event no longer has a bind
-        // to free; the bookkeeping belonged to the launch this permit held.
-        if (this.pending === 0) this.endedEarly.clear()
-      } else if (child) this.unbind(child)
-      state = "released"
-      this.serve()
+  private createPermit(parentID: string): SubagentPermit {
+    const record: PermitRecord = {
+      parentID,
+      launchedAt: Date.now(),
+      generation: this.generation,
+      state: "pending",
     }
-
-    return {
-      bind: (sessionID: string) => {
-        if (state !== "pending" || generation !== this.generation) return
-        this.pending -= 1
-        child = sessionID
-        state = "bound"
-        // Consume this bind's own entry first: it belongs to this launch, so the
-        // drain clear below must not be the only thing that removes it.
-        const ended = this.endedEarly.delete(sessionID)
-        // No launch is pending any more, so a remaining entry belongs to no bind
-        // and must not free a later child that reuses its ID.
-        if (this.pending === 0) this.endedEarly.clear()
-        // The child already went idle before this launch could bind: do not
-        // hold a slot for a session that is finished.
-        if (ended) {
-          state = "released"
-          this.serve()
-          return
-        }
-        this.live.set(sessionID, (this.live.get(sessionID) ?? 0) + 1)
-      },
-      release,
+    const permit: SubagentPermit = {
+      bind: (sessionID: string) => this.bindPending(record, sessionID),
+      release: () => this.releaseRecord(record),
     }
+    record.permit = permit
+    this.pendingLaunches.add(record)
+    this.armReconcile()
+    return permit
   }
 
-  /** Drops one bound permit for `sessionID`; returns whether one was held. */
-  private unbind(sessionID: string): boolean {
-    const count = this.live.get(sessionID)
-    if (count === undefined) return false
-    if (count <= 1) this.live.delete(sessionID)
-    else this.live.set(sessionID, count - 1)
+  private bindPending(record: PermitRecord, sessionID: string): void {
+    if (record.state !== "pending" || record.generation !== this.generation) return
+    this.pendingLaunches.delete(record)
+    // Consume this bind's own entry first: it belongs to this launch, so the
+    // drain clear below must not be the only thing that removes it.
+    const ended = this.endedEarly.delete(sessionID)
+    // No launch is pending any more, so a remaining entry belongs to no bind
+    // and must not free a later child that reuses its ID.
+    if (this.pendingLaunches.size === 0) this.endedEarly.clear()
+    // The child already went idle before this launch could bind: do not
+    // hold a slot for a session that is finished.
+    if (ended) {
+      record.state = "released"
+      this.serve()
+      this.armReconcile()
+      return
+    }
+    if (this.live.has(sessionID)) {
+      // One permit per live child session: this launch reuses the held permit
+      // and leaves its own inert, so its later release cannot free the key.
+      record.state = "inert"
+      this.serve()
+      this.armReconcile()
+      return
+    }
+    record.state = "bound"
+    record.child = sessionID
+    this.live.add(sessionID)
+    this.boundParent.set(sessionID, record.parentID)
+    this.boundAt.set(sessionID, Date.now())
+    this.armReconcile()
+  }
+
+  private releaseRecord(record: PermitRecord): void {
+    if (record.state === "released" || record.state === "inert") return
+    // A permit from before a `cancelAll` no longer counts toward the gate.
+    if (record.generation !== this.generation) {
+      record.state = "released"
+      return
+    }
+    if (record.state === "pending") {
+      this.pendingLaunches.delete(record)
+      // No launch waits any more, so an early idle event no longer has a bind
+      // to free; the bookkeeping belonged to the launch this permit held.
+      if (this.pendingLaunches.size === 0) this.endedEarly.clear()
+      record.state = "released"
+      this.serve()
+      this.armReconcile()
+      return
+    }
+    const child = record.child
+    record.state = "released"
+    record.child = undefined
+    if (child) this.dropKey(child)
+    this.serve()
+    this.armReconcile()
+  }
+
+  /** Drops the key for `sessionID`; returns whether one was held. */
+  private dropKey(sessionID: string): boolean {
+    if (!this.live.delete(sessionID)) return false
+    this.boundParent.delete(sessionID)
+    this.boundAt.delete(sessionID)
     return true
   }
 
@@ -404,8 +518,7 @@ export class SubagentGate {
       if (next.signal && next.onAbort) {
         next.signal.removeEventListener("abort", next.onAbort)
       }
-      this.pending += 1
-      next.resolve(this.createPermit())
+      next.resolve(this.createPermit(next.sessionID))
     }
     this.armRecheck()
   }
@@ -436,6 +549,256 @@ export class SubagentGate {
     clearTimeout(this.recheckTimer)
     this.recheckTimer = undefined
   }
+
+  /**
+   * Arms one reconciliation timer while a key is bound or a launch is pending,
+   * so a stale key clears inside an interval. The timer is unref'd so an armed
+   * interval never holds the process open, and it re-arms only after the round
+   * settles, so a read abandoned past the lookup timeout still lets the next
+   * interval arm.
+   */
+  private armReconcile(): void {
+    const active = this.live.size > 0 || this.pendingLaunches.size > 0
+    if (!active) {
+      this.clearReconcile()
+      return
+    }
+    if (!this.livenessProbe || this.reconciling || this.reconcileTimer) return
+    const timer = setTimeout(() => {
+      this.reconcileTimer = undefined
+      void this.runReconcile()
+    }, this.reconcileIntervalMs)
+    timer.unref?.()
+    this.reconcileTimer = timer
+  }
+
+  private clearReconcile(): void {
+    if (!this.reconcileTimer) return
+    clearTimeout(this.reconcileTimer)
+    this.reconcileTimer = undefined
+  }
+
+  private async runReconcile(): Promise<void> {
+    if (this.reconciling) return
+    const probe = this.livenessProbe
+    if (!probe) {
+      this.armReconcile()
+      return
+    }
+    this.reconciling = true
+    try {
+      await this.reconcileRound(probe)
+    } catch {
+      // An unreadable tree is unknown, not idle; the next interval still arms.
+    } finally {
+      this.reconciling = false
+      this.armReconcile()
+    }
+  }
+
+  private async reconcileRound(probe: LivenessProbe): Promise<void> {
+    const parents = new Set<string>()
+    for (const parentID of this.boundParent.values()) parents.add(parentID)
+    for (const record of this.pendingLaunches) {
+      if (record.state === "pending" && record.generation === this.generation) {
+        parents.add(record.parentID)
+      }
+    }
+    // No listing can scope a launch whose parent ID is unknown.
+    parents.delete("unknown")
+
+    for (const parentID of parents) {
+      const now = Date.now()
+      const directory = await this.parentDirectory(probe, parentID)
+      const pending = [...this.pendingLaunches]
+        .filter(
+          (record) =>
+            record.state === "pending" &&
+            record.generation === this.generation &&
+            record.parentID === parentID,
+        )
+        .sort((left, right) => left.launchedAt - right.launchedAt)
+      const boundKeys = [...this.live].filter((key) => this.boundParent.get(key) === parentID)
+
+      if (typeof directory === "string") {
+        const listing = await this.readParentListing(probe, parentID, directory)
+        if (listing) {
+          for (const key of boundKeys) {
+            if (!this.live.has(key)) continue
+            if (now - (this.boundAt.get(key) ?? 0) < this.reconcileIntervalMs) continue
+            const record = listing.get(key)
+            if (!record || isArchivedRecord(record) || !isRunningRecord(record)) {
+              if (this.dropKey(key)) this.serve()
+            }
+          }
+          const runningUnbound = [...listing.values()]
+            .filter(
+              (record): record is LivenessSessionRecord & { id: string } =>
+                typeof record.id === "string" &&
+                !isArchivedRecord(record) &&
+                isRunningRecord(record) &&
+                !this.live.has(record.id),
+            )
+            .map((record) => record.id)
+          this.reconcilePending(pending, runningUnbound, now)
+          continue
+        }
+      }
+
+      // An unreadable or unscoped parent listing drops nothing on absence; a
+      // per-key read still drops a key the runtime positively reports stopped.
+      for (const key of boundKeys) {
+        if (!this.live.has(key)) continue
+        if (now - (this.boundAt.get(key) ?? 0) < this.reconcileIntervalMs) continue
+        try {
+          const record = await withTimeout(
+            Promise.resolve().then(() => probe.get({ sessionID: key })),
+            this.lookupTimeoutMs,
+          )
+          if (!record) continue
+          if (isArchivedRecord(record) || !isRunningRecord(record)) {
+            if (this.dropKey(key)) this.serve()
+          }
+        } catch {
+          // A failed read drops nothing.
+        }
+      }
+    }
+  }
+
+  private async parentDirectory(
+    probe: LivenessProbe,
+    parentID: string,
+  ): Promise<string | null | undefined> {
+    if (this.parentDirectories.has(parentID)) return this.parentDirectories.get(parentID)
+    try {
+      const record = await withTimeout(
+        Promise.resolve().then(() => probe.get({ sessionID: parentID })),
+        this.lookupTimeoutMs,
+      )
+      if (!record) return undefined
+      const directory =
+        typeof record.location?.directory === "string" && record.location.directory.length > 0
+          ? record.location.directory
+          : null
+      this.parentDirectories.set(parentID, directory)
+      return directory
+    } catch {
+      return undefined
+    }
+  }
+
+  private async readParentListing(
+    probe: LivenessProbe,
+    parentID: string,
+    directory: string,
+  ): Promise<Map<string, LivenessSessionRecord> | undefined> {
+    const walk = async (): Promise<Map<string, LivenessSessionRecord>> => {
+      const children = new Map<string, LivenessSessionRecord>()
+      const deadline = Date.now() + this.lookupTimeoutMs
+      let cursor: string | undefined
+      let pages = 0
+      while (true) {
+        pages += 1
+        if (pages > MAX_LIST_PAGES || Date.now() > deadline) {
+          throw new Error("session listing did not finish within its bound")
+        }
+        const page = await probe.list({
+          parentID,
+          directory,
+          ...(cursor !== undefined ? { cursor } : {}),
+        })
+        for (const child of page.data ?? []) {
+          if (typeof child.id === "string") children.set(child.id, child)
+        }
+        const next = page.cursor?.next ?? null
+        if (next === null) return children
+        if (Date.now() > deadline) {
+          throw new Error("session listing did not finish within its bound")
+        }
+        cursor = next
+      }
+    }
+    try {
+      return await withTimeout(walk(), this.lookupTimeoutMs)
+    } catch {
+      return undefined
+    }
+  }
+
+  private reconcilePending(pending: PermitRecord[], runningUnbound: string[], now: number): void {
+    if (pending.length === 0) return
+    const firstSeen = pending.map((record) => record.seenInRound !== true)
+    for (const record of pending) record.seenInRound = true
+    // The oldest excess launches are the ones that produced no child; drop
+    // them once past the grace window, oldest first, and bind the rest.
+    const excess = Math.max(0, pending.length - runningUnbound.length)
+    const dropCandidates = pending.slice(0, excess)
+    const bindCandidates = pending.slice(excess)
+    dropCandidates.forEach((record, index) => {
+      if (record.state !== "pending" || !this.pendingLaunches.has(record)) return
+      // A launch is never dropped on the first round that sees it, so one
+      // that may still produce a child gets at least a full grace window.
+      if (firstSeen[index]) return
+      if (now - record.launchedAt < this.reconcileIntervalMs) return
+      this.pendingLaunches.delete(record)
+      if (this.pendingLaunches.size === 0) this.endedEarly.clear()
+      record.state = "released"
+      this.serve()
+    })
+    const remaining = bindCandidates.filter(
+      (record) =>
+        record.state === "pending" &&
+        record.generation === this.generation &&
+        this.pendingLaunches.has(record),
+    )
+    const bindCount = Math.min(remaining.length, runningUnbound.length)
+    for (let index = 0; index < bindCount; index += 1) {
+      this.bindPending(remaining[index], runningUnbound[index])
+    }
+  }
+}
+
+/** Whether a runtime session record describes work still running. */
+export function isRunningRecord(record: LivenessSessionRecord): boolean {
+  const busy = record.time?.busy ?? null
+  const idle = record.time?.idle ?? null
+  if (busy === null && idle === null) return record.outcome === undefined || record.outcome === null
+  if (idle === null) return true
+  if (busy === null) return false
+  return busy > idle
+}
+
+function isArchivedRecord(record: LivenessSessionRecord): boolean {
+  const archived = record.time?.archived
+  return archived !== undefined && archived !== null
+}
+
+/** Bounds one runtime read so an abandoned lookup still lets the next interval arm. */
+function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      reject(new Error("session lookup timed out"))
+    }, timeoutMs)
+    timer.unref?.()
+    work.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }
 
 /** A whole string that is a session ID, never a fragment of prose. */
@@ -443,6 +806,15 @@ const SESSION_ID = /^ses_[A-Za-z0-9]+$/
 
 /** How often a queued launch re-checks the host while `hostAware` is set. */
 const RECHECK_MS = 2_000
+
+/**
+ * How often the reconciler reads the session tree. Matches `status.ts`'s
+ * `DEFAULT_REFETCH_INTERVAL_MS` so a stale permit clears inside one panel round.
+ */
+export const DEFAULT_RECONCILE_INTERVAL_MS = 5_000
+
+/** A page-walk guard so a listing that never advances cannot spin forever. */
+const MAX_LIST_PAGES = 1_000
 
 /**
  * Finds the child session ID in a subagent tool result.

@@ -1,6 +1,6 @@
 import { TokenBudget, type TokenBudgetOptions } from "./budget.js"
 import { RequestScheduler, type RequestSchedulerOptions, type SchedulerSlot } from "./scheduler.js"
-import { SubagentGate, type SubagentGateOptions } from "./subagents.js"
+import { SubagentGate, type LivenessProbe, type SubagentGateOptions } from "./subagents.js"
 import type { ProviderStatus, StatusSnapshot, Summary, TransitionRecord } from "./rpc.js"
 
 /** How many recent transitions the process-wide store keeps. */
@@ -149,6 +149,12 @@ export interface Store {
   readonly transitions: TransitionBuffer
   /** The live-child-session gate, when fan-out gating is configured. */
   subagents?: SubagentGate
+  /**
+   * The runtime liveness probe fed to every gate this store creates. It lives
+   * on the store rather than in a gate so a gate turned on from the Config tab
+   * or created on reload still reconciles through the live instance's `ctx`.
+   */
+  subagentProbe?: LivenessProbe
   /** Whether the request width reacts to provider capacity signals. */
   adaptive: boolean
   refcount: number
@@ -329,8 +335,10 @@ export function applyConfig(store: Store, config: LiveConfig): { restartRequired
     if (store.subagents) {
       store.subagents.setMax(config.subagents.max)
       store.subagents.setHostAware(config.subagents.hostAware ?? false)
+      store.subagents.setLivenessProbe(store.subagentProbe)
     } else {
       store.subagents = new SubagentGate(config.subagents)
+      store.subagents.setLivenessProbe(store.subagentProbe)
     }
   } else if (store.subagents) {
     // A cleared setting turns fan-out gating off for the next launch. Reject
@@ -462,6 +470,8 @@ export function adoptStore(
         }
         existing.subagents?.cancelAll("the fan-out gate was unloaded")
         const store = createStore(limits, budgets, schedulerConfig, subagents, adaptive)
+        store.subagentProbe = existing.subagentProbe
+        store.subagents?.setLivenessProbe(store.subagentProbe)
         store.refcount = 1
         registry()[STORE_KEY] = store
         return store
@@ -535,6 +545,7 @@ export function adoptStore(
         }
       } else {
         existing.subagents = new SubagentGate(subagents)
+        existing.subagents.setLivenessProbe(existing.subagentProbe)
       }
     } else if (genuineReload) {
       // A genuine reload whose configuration dropped the section turns gating
@@ -612,9 +623,18 @@ export function clearGlobalStore(): void {
   delete registry()[STORE_KEY]
 }
 
+/**
+ * Feeds the runtime liveness probe to the store and its current gate. A later
+ * reload replaces the probe so an adopted gate never calls an evicted `ctx`.
+ */
+export function setSubagentProbe(store: Store, probe: LivenessProbe | undefined): void {
+  store.subagentProbe = probe
+  store.subagents?.setLivenessProbe(probe)
+}
+
 /** Reads the provider rows and subagent line the bar shows, without the feed. */
 export function summaryOf(store: Store): Summary {
-  const calling = new Set<string>()
+  const activeOnModel = new Set<string>()
   const providers = [...store.providers].map(([providerID, limit]): ProviderStatus => {
     const active = limit.scheduler.activeCount
     const queued = limit.scheduler.queuedCount
@@ -622,7 +642,7 @@ export function summaryOf(store: Store): Summary {
     const tokens = limit.scheduler.budgetSnapshot
     const context = limit.scheduler.status()
     const activeSessions = limit.scheduler.activeSessionIDs()
-    for (const sessionID of activeSessions) calling.add(sessionID)
+    for (const sessionID of activeSessions) activeOnModel.add(sessionID)
     return {
       providerID,
       active,
@@ -651,8 +671,8 @@ export function summaryOf(store: Store): Summary {
   })
 
   // A live child that is running a tool holds a permit but no model slot, so
-  // the panel reports how many of the live children are calling the model. That
-  // is the number that should agree with the provider's active count.
+  // the panel reports how many of the live children are active on the model.
+  // That is the number that should agree with the provider's active count.
   const subagents = store.subagents
   const live = subagents?.liveSessionIDs()
   const subagentStatus = subagents?.status()
@@ -661,7 +681,7 @@ export function summaryOf(store: Store): Summary {
       ? undefined
       : {
           ...subagentStatus,
-          calling: live === undefined ? 0 : [...live].filter((sessionID) => calling.has(sessionID)).length,
+          active: live === undefined ? 0 : [...live].filter((sessionID) => activeOnModel.has(sessionID)).length,
         }
 
   return {

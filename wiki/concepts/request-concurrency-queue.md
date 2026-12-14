@@ -1,7 +1,7 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-07
+updated: 2026-12-14
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
@@ -92,12 +92,18 @@ signal and recovers one step per four clean completions, up to the configured
 ceiling. With `subagents` configured, the
 plugin also wraps the built-in `subagent` tool and caps how many live
 child-session permits exist at once, optionally lowering that permit ceiling
-from the host's load average. The gate counts permits rather than child
-sessions, so two permits bound to one child occupy two slots while the panel's
-child count stays at one, and a save or reload that drops the `subagents`
-section cancels every queued launch instead of leaving it waiting. Its
-early-idle bookkeeping is capped at 256 entries, and a session whose entry was
-evicted holds its permit until its next idle event.
+from the host's load average. One permit is held per live child session: a
+second launch returning an already-bound child reuses that permit, and a
+terminal event frees the whole key. The panel distinguishes `live` child
+sessions holding a permit, `active` live children calling the model, and
+`permits` live permits, the unit the ceiling bounds, and exposes
+`liveSessionIDs` for auditing the count against the session tree. A five-second
+reconciler reads each recorded parent's location-scoped child listing and drops
+a key the runtime reports stopped, archived, or missing, so the eviction
+guarantee the archived lifecycle task deferred no longer holds: a key the
+runtime reports idle is dropped at the next reconciliation round. A save or
+reload that drops the `subagents` section cancels every queued launch instead
+of leaving it waiting. Its early-idle bookkeeping is capped at 256 entries.
 
 The queue's time-driven and load-time edges each read one setting one way. A
 circuit that opens in `wait` mode arms the cooldown timer through the same
