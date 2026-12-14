@@ -114,6 +114,7 @@ describe("macro CLI", () => {
     expect(result.code).toBe(0)
     const line = result.stdout.split("\n").find((entry) => entry.trimStart().startsWith("resume "))
     expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("parked step into awaiting_operator")
     expect(line).toContain("answered parked")
     expect(line).toContain("running after a restart")
   })

@@ -54,7 +54,7 @@ committed with it.
 /macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
-/macro resume <run> [--repo DIR]   resume a paused or stopped run, adopt an answered parked one, or adopt one left running by a restart
+/macro resume <run> [--repo DIR]   resume a paused or stopped run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
@@ -74,7 +74,7 @@ The CLI keeps its terminal surface:
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
-macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run, adopt an answered parked one, or adopt one left running by a restart
+macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
@@ -83,7 +83,9 @@ macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
-`resume` accepts a paused run, a stopped one, an `awaiting_operator` run whose
+`resume` accepts a paused run, a stopped one — a stopped run whose record is still
+`parked` resumes into `awaiting_operator` for the answer, while a stopped run with
+no parked record continues from its cursor — an `awaiting_operator` run whose
 parked step carries a recorded answer no older than that step's current question,
 and a `running` run left behind by a server that restarted. The answered-parked
 path is the recovery for a run whose owner died while a question was open:
@@ -127,7 +129,7 @@ child's return and answers with its own confirmation or error text.
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Write the pause control; the next tick applies it, and `repo` pauses a run in another checkout. |
-| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run, adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
+| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 

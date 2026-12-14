@@ -368,7 +368,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_resume",
       description:
-        "Resume a paused or stopped run, adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart. `repo` resumes a run in another checkout.",
+        "Resume a paused or stopped run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart. `repo` resumes a run in another checkout.",
       input: object({ run: string, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")

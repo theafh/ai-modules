@@ -2,9 +2,11 @@
 description: "Keep an operator stop applied to a run with a parked record, and recover a stopped run that still has a parked record on resume."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:15:54Z
-updated: 2026-12-14T11:28:24Z
-status: ready
+updated: 2026-12-14T21:36:17Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Keep a stop and a resume correct around a parked record

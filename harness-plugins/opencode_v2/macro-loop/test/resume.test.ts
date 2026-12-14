@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
-import { writeAnswer } from "../src/inbox.js"
+import { answerPath, writeAnswer } from "../src/inbox.js"
 import { createService } from "../src/service.js"
 import { readLog, readState, positionOf, mailboxPath, runRootOf, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
@@ -840,5 +840,243 @@ end
     expect(state.steps.s1.status).toBe("dispatched")
     expect(child.dispatches).toHaveLength(2)
     expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+})
+
+describe("stop and resume around a parked record", () => {
+  const ONE = `macro one
+step implement tasks/alpha.md
+`
+
+  /** A mailbox return that carries a question, matching the dispatch's session. */
+  function parkMailbox(runDir: string, dispatch: { sessionID: string; stepId: string }): void {
+    writeJsonAtomic(mailboxPath(runDir, dispatch.stepId), {
+      step: dispatch.stepId,
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "need a decision",
+      artifacts: [],
+      question: { text: "Pick one" },
+    })
+  }
+
+  /** The parsed log entries with the given event name. */
+  function events(runDir: string, name: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === name)
+  }
+
+  test("an operator stop keeps a parked record parked and the resume enters awaiting_operator", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(ONE)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.status).toBe("parked")
+
+    const service = makeService(deps, repo)
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(child.dispatches).toHaveLength(1)
+
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({ ok: true })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("a stop tick leaves an answer already on disk in the inbox for a later resume to consume", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(ONE)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+
+    clock.advance(1_000)
+    const service = makeService(deps, repo)
+    expect(service.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({ ok: true })
+    const answerFile = answerPath(runDir, "s1")
+    expect(existsSync(answerFile)).toBe(true)
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(existsSync(answerFile)).toBe(true)
+    expect(events(runDir, "answer")).toHaveLength(0)
+
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(events(runDir, "answer")).toHaveLength(1)
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("a re-pended sibling at a lower index does not hide a parked later lane on stop resume", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runDir, deps, child, clock, repo: runRepo, runId } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  step implement $task on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId === "s2@t1") return null
+      return {
+        status: "ok",
+        summary: "need a decision",
+        question: { text: "Pick one" },
+      }
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s2@t2"].status).toBe("parked")
+    expect(state.steps["s2@t1"].status).toBe("dispatched")
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps["s2@t2"].status).toBe("parked")
+
+    expect(await makeService(deps, runRepo).resume({ run: runId, repo: runRepo })).toEqual({
+      ok: true,
+    })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s2@t2"].status).toBe("parked")
+    expect(state.steps["s2@t1"].status).toBe("pending")
+    const siblingIndex = state.instances.findIndex((instance) => instance.id === "s2@t1")
+    const parkedIndex = state.instances.findIndex((instance) => instance.id === "s2@t2")
+    expect(siblingIndex).toBeLessThan(parkedIndex)
+    expect(positionOf(state)).toBe(siblingIndex)
+  })
+
+  test("a paused run that parks, stops, and resumes clears preParkStatus so the answer restores running", async () => {
+    const { runDir, deps, child, clock, repo, runId } = await boot(ONE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (dispatch === undefined) throw new Error("no dispatch")
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    parkMailbox(runDir, { sessionID: dispatch.sessionID, stepId: "s1" })
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.steps.s1.preParkStatus).toBe("paused")
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.status).toBe("parked")
+
+    const service = makeService(deps, repo)
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.steps.s1.preParkStatus).toBeUndefined()
+
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({ ok: true })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.run.status).not.toBe("paused")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("a stopped on_unmet run with a parked record exits the repeat before entering awaiting_operator", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro unmet-parked
+repeat max_rounds=1 on_unmet stop
+  step audit
+  step fix
+until audit_stamped
+step review
+`)
+    const base = readState(runDir) as RunState
+    const repeatInstances = base.instances.filter((instance) => instance.repeat !== null)
+    const deciding = repeatInstances[0]
+    const remainder = repeatInstances[1]
+    const parkedInstance = base.instances.find((instance) => instance.repeat === null)
+    if (!deciding || !remainder || !parkedInstance) throw new Error("unexpected expansion")
+    const repeatKey = deciding.repeat?.key ?? ""
+    expect(repeatKey).not.toBe("")
+
+    writeJsonAtomic(join(runDir, "inbox", `${parkedInstance.id}.question.json`), {
+      id: parkedInstance.id,
+      step: parkedInstance.id,
+      question: "Pick one",
+      context: "",
+      created: new Date(clock.now()).toISOString(),
+    })
+    const shaped: RunState = {
+      ...base,
+      run: { ...base.run, status: "stopped", stopReason: "on_unmet" },
+      stopAt: deciding.id,
+      exhaustedRepeats: [repeatKey],
+      steps: {
+        ...base.steps,
+        [deciding.id]: { ...base.steps[deciding.id], status: "done", settledActionApplied: true },
+        [remainder.id]: { ...base.steps[remainder.id], status: "pending" },
+        [parkedInstance.id]: {
+          ...base.steps[parkedInstance.id],
+          status: "parked",
+          preParkStatus: "running",
+        },
+      },
+    }
+    writeState(runDir, shaped)
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps[remainder.id].status).toBe("skipped")
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps[parkedInstance.id].status).toBe("parked")
+    expect(state.steps[parkedInstance.id].preParkStatus).toBeUndefined()
+    expect(child.dispatches).toHaveLength(0)
   })
 })
