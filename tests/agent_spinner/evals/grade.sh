@@ -60,7 +60,7 @@ _hash_of() {
   local dir="$1" extra="${2:-./.git/*}" extra2="${3:-./.git/*}"
   (
     cd "$dir" || exit 1
-    find . -type f ! -path './.git/*' ! -path "$extra" ! -path "$extra2" -print0 | sort -z | {
+    find . -type f ! -path './.git/*' ! -path "$extra" ! -path "$extra2" -print0 | LC_ALL=C sort -z | {
       if command -v sha256sum >/dev/null 2>&1; then
         xargs -0 sha256sum
       else

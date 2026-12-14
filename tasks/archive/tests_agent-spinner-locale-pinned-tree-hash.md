@@ -2,9 +2,11 @@
 description: "Sort the agent_spinner tree-hash inventory and its fresh rebuild under LC_ALL=C, so a re-grade from another locale no longer fails the byte-identity checks."
 scope: tests/agent_spinner
 created: 2026-12-13T03:40:39Z
-updated: 2026-12-14T01:14:56Z
-status: ready
+updated: 2026-12-14T23:05:43Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Pin the locale of the agent_spinner tree-hash comparison
