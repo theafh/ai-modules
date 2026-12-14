@@ -1187,6 +1187,7 @@ def probe_brief(route, token, bound):
         "# Probe brief\n\n"
         "Route: %s\n\n"
         "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
+        "Establish each capability from the host's spawn surface and your own tool list. Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one; record a capability those two sources leave open as unverified.\n"
         "State each capability as established, assumed_absent, or unverified. Leave the read-only lever out: it is read from the route's declared role metadata.\n"
         "Return a fenced json block ending with END probe:%s; the orchestrator relays that return with accept --probe probe:%s --stdin\n"
         "The return's `brief` key carries this token verbatim: %s\n"

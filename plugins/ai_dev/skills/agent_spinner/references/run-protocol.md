@@ -76,15 +76,17 @@ fans out on its own.
    fixed probe brief and opens no run. Spawn that brief through the host's own
    sub-agent surface, once through the cheapest route it offers and once
    through each registered role the host's spawn surface lists or accepts by
-   name, and never search home or configuration directories for definition
-   files.
+   name, never search home or configuration directories for definition files,
+   and read no environment variable, configuration file, credential file, or
+   secret store, and run no command that prints one.
 2. Count the read-only lever, a host setting that blocks a helper's writes, as
    established only from the host's spawn-surface role metadata for that route.
    Declare each such route with `init --probe --readonly-route ROUTE`, and a
    route without that declaration records the lever as `unverified`, never as
    `established` or `assumed_absent`. The probe's own filesystem writes settle
    nothing about this lever. Count model and depth as observed only where the
-   host exposes the helper's settings, and otherwise state rigour as behaviour.
+   host's spawn surface exposes the helper's settings, and otherwise state
+   rigour as behaviour.
 3. Establish concurrency from the first real wave, through the filesystem times
    of each file-writing helper's `returns/<label>.start` marker and its return
    file. Cap the wave size at the largest batch `harness_portability` records

@@ -2,7 +2,7 @@
 description: "Carry a helper-reported incident from the return to the operator: import it on the probe accept path, print each incident with its disposition at close, and count incidents in the tally block."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-13T17:04:06Z
-updated: 2026-12-14T20:24:45Z
+updated: 2026-12-14T21:48:43Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -44,7 +44,7 @@ An incident a helper reports becomes a ledger record on every accept path, `clos
 
 - An automatic user gate keyed on an incident's wording. This task makes every incident visible and leaves the judgement of which one needs a gate with the orchestrator, as `<aggregation>` assigns it.
 - A check that a `deferred` disposition's pointer resolves inside `report.md`.
-- The boundary on what a probe may read, which [the probe containment task](../agent-spinner_probe-environment-containment.md) owns.
+- The boundary on what a probe may read, which [the probe containment task](agent-spinner_probe-environment-containment.md) owns.
 
 ## Acceptance
 
