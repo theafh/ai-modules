@@ -5226,10 +5226,16 @@ PY
     emit_return "$dir" produce:a "$token" '{"incidents":[{"what":"a key appeared in the log"}]}'
     ledger "$dir" accept produce:a >/dev/null 2>&1
     ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
-    if grep -Eq '^incident: produce:a:incidents:0 \[undisposed\] .*a key appeared in the log' "$dir/.agent_spinner/close.out" && ! grep -Eq '^incident: .*\]$' "$dir/.agent_spinner/close.out"; then
-        ok "an incident entry with no text field falls back to its own JSON content"
+    at="$("$PY" -c 'import json, sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    rec = json.loads(line)
+    if rec.get("type") == "incident" and rec.get("id") == "produce:a:incidents:0":
+        print(rec.get("at", ""))
+        break' "$dir/.agent_spinner/ledger.jsonl")"
+    if [ -n "$at" ] && grep -Eq '^incident: produce:a:incidents:0 \[undisposed\] .*a key appeared in the log' "$dir/.agent_spinner/close.out" && ! grep -Fq "$at" "$dir/.agent_spinner/close.out" && ! grep -Fq '"at"' "$dir/.agent_spinner/close.out" && ! grep -Eq '^incident: .*\]$' "$dir/.agent_spinner/close.out"; then
+        ok "an incident entry with no text field falls back to its own JSON content without its at timestamp"
     else
-        bad "an incident entry with no text field falls back to its own JSON content"
+        bad "an incident entry with no text field falls back to its own JSON content without its at timestamp"
     fi
 
     dir="$base/none"
