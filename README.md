@@ -229,7 +229,10 @@ make install     # prepare the environment: report the declared tool floor (tool
 make update      # refresh every scope the deploy log records from this checkout
 make uninstall   # remove previously deployed artefacts; a scope flag limits it to that scope, a scopeless run covers every scope
 make clean       # remove managed deployment backups
-make test        # run every deterministic test surface (tests/run_all.sh)
+make test        # run changed-only test surfaces and matching packages, then lint
+make test-full   # run every deterministic test surface and every package, then lint
+make test-packages # run the OpenCode plugin packages' unit tests and typecheck (PKG=<name> scopes one)
+make test-list   # print the changed-only selection report
 make lint        # report lint issues across md / json / sh / frontmatter (Python 3)
 make fix         # auto-fix lint issues where possible (markdown only)
 ```
@@ -244,4 +247,4 @@ Markdown rules live in [.markdownlint.jsonc](.markdownlint.jsonc). Inline-HTML c
 
 ### Tests
 
-`make test` runs every deterministic test surface, meaning each harness's script tests and the shared `tests/lib` unit tests, and starts no model. The behavioural evals run per harness, each through its own runner, such as `tests/git_commit/evals/run.py`. They default to Cursor's `auto` model because its runs are cheaper and faster, and `--vendor claude` runs the worker on the latest `opus` alias at high effort and any LLM judge on `opus` at `xhigh` effort. [tests/README.md](tests/README.md) describes each harness, and [TESTING.md](TESTING.md) the methodology behind them.
+`make test` runs the changed-only deterministic gate: the harness script tests and package gate the change touches, plus `make lint`, and it starts no model. `make test-list` prints the selection report without running anything. `make test-full` runs every deterministic test surface, meaning every harness's script tests, every package's `bun test` and `tsc --noEmit`, and the shared `tests/lib` unit tests; `make test-packages` runs the package gate alone (optionally `PKG=<name>`). The behavioural evals run per harness, each through its own runner, such as `tests/git_commit/evals/run.py`. They default to Cursor's `auto` model because its runs are cheaper and faster, and `--vendor claude` runs the worker on the latest `opus` alias at high effort and any LLM judge on `opus` at `xhigh` effort. [tests/README.md](tests/README.md) describes each harness, and [TESTING.md](TESTING.md) the methodology behind them.

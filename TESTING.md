@@ -96,16 +96,18 @@ grader.
 `harness-plugins/` holds Bun packages, and Bun is their own runner: `bun test`
 for the unit tests and `tsc --noEmit` for type checking. That toolchain stays
 inside the plugin packages rather than joining the repository's floor, so
-`make test` keeps running on Make, shell, and Python alone and a machine
-without Bun still reaches a clean gate. `make plugin-test` is the one entry
-point: it installs from the committed lockfile, runs the packages' unit tests,
-and type-checks every package. It is a required gate rather than an optional
-extra, because `make test` never reaches the Bun suites: a plugin change that
-runs only `make test` has not exercised the code it edited. Run
-`make plugin-test` for every change under `harness-plugins/`, and run `make
-test` as well when the change also touches a harness, a script, or repo
-tooling. Treat the deployment-side behaviour (discovery, the copy, the log
-entry, uninstall) as covered by `tests/deployment/`, which needs no Bun at all.
+`make test` stays Bun-free for a change whose selection names no package and
+does not force the full gate, and a machine without Bun still reaches a clean
+gate for those changes. `make test-packages` is the package gate: it installs
+from the committed lockfile once from the `harness-plugins/opencode_v2`
+workspace root, runs the packages' unit tests, and type-checks every package;
+`PKG=<name>` scopes which packages' `bun test` and `tsc --noEmit` run, not
+whether the install runs. `make test` runs `make test-packages PKG=<name>` once
+per package its selector reports, so a plugin change reaches the package gate
+through `make test`; `make test-full` runs every package. `make plugin-test`
+remains as a deprecated alias for `make test-packages`. Treat the
+deployment-side behaviour (discovery, the copy, the log entry, uninstall) as
+covered by `tests/deployment/`, which needs no Bun at all.
 
 ## Coverage Expectations
 
@@ -114,17 +116,18 @@ prove it: `make lint` when markdown or shell moved, and the matching
 `script_tests/` (or `run_all.sh`) when the change touches scripts, registration,
 pins, or harness wiring those scripts assert. Those matching script tests are
 the default post-implementation check. The default reading of "run the tests"
-is `make test`, the aggregate gate over every Make, shell, and Python surface
-(see `## Running Tests`), unless the operator narrows it to one harness or
-widens it.
+is `make test`, the changed-only gate that runs lint plus only the harness
+surfaces and harness plugin packages the change touches (see `## Running Tests`),
+unless the operator narrows it to one harness or widens it.
 
-Choose the gate from the surface the change touches, because `make test` is not
-a superset of every gate. A change under `harness-plugins/` requires `make
-plugin-test`, the Bun unit suites and `tsc`, which `make test` never runs; a
-plugin change reported with only `make test` has not exercised the code it
-edited. A change that touches a plugin package and also a harness, a script, or
-repo tooling runs both gates. A plugin-only change runs `make plugin-test` and
-`make lint`, and adds `make test` when a repo-level script or harness moved too.
+Choose the gate from the surface the change touches. `make test` runs only the
+surfaces the current change touches: the matching harness surface, the matching
+harness plugin package through `make test-packages PKG=<name>`, and `make lint`.
+A fail-safe rule forces the full gate: shared tooling, styles, a shared skill, an
+unknown path, an empty selection, an unresolved base, or `HEAD` on the default
+branch. `make test-full` runs every harness surface and every package, and is the
+pre-merge and cross-cutting gate; `make test-packages` is the package gate and
+`make plugin-test` is a deprecated alias for it.
 
 Behavioral (LLM-worker) evals are opt-in proof for behaviour scripts cannot pin.
 Run them only when at least one of these holds:
@@ -173,22 +176,41 @@ fixtures and grading stays valid.
 
 ## Running Tests
 
-`make test` runs `tests/run_all.sh`, the one command that covers the whole
-Make, shell, and Python deterministic surface: the gate discovers every harness under `tests/`, runs
+`make test` is the default changed-only gate. It runs `tests/run_all.sh
+--changed`, which resolves the merge-base of `HEAD` with the upstream (or
+`origin/main`), adds working-tree and untracked paths, maps changed paths to
+harnesses and packages with fail-safe fallbacks, prints the selection report,
+and runs only the selected harness surfaces. The Makefile then runs
+`make test-packages PKG=<name>` once per package the selector reports and
+finishes with `make lint`. A docs-only change runs lint alone; a fail-safe rule
+(shared tooling, styles, a shared skill, an unknown path, an empty selection, an
+unresolved base, or `HEAD` on the default branch) forces the full gate.
+`make test-list` prints the same selection report without running anything.
+`make test-full` runs `tests/run_all.sh --all`, every package through
+`make test-packages`, and `make lint`; use it as the pre-merge and
+cross-cutting gate. `make test-packages` runs the Bun package gate, scoped to
+one package with `PKG=<name>`, and `make plugin-test` is a deprecated alias for
+it. The full gate is unchanged by this selector and runs every surface serially;
+parallelism is a separate improvement.
+
+The gate itself, `tests/run_all.sh`, discovers every harness under `tests/`, runs
 its deterministic entrypoint and every `evals/test_run.py` or
 `evals/test_grade.py` the harness's `evals/covered-by-entrypoint` declaration
 omits, runs every `tests/lib/test_*` unit test, prints one pass/fail line per
 surface, and exits non-zero when any surface fails. The declaration names, one
 file per line, the eval files the entrypoint runs; a harness that carries an
 eval file without a declaration fails the gate by name. The per-harness forms
-below it are the scoped subset for one harness. `make test` does not include
-`make plugin-test`, so a change that reaches both surfaces runs both.
+below are the scoped subset for one harness.
 
 ```bash
 make lint                                              # markdown, JSON, shell, frontmatter (Python 3), repo-wide
-make test                                              # every Make, shell, and Python surface, one gate
-make plugin-test                                       # Bun package unit tests and tsc, outside make test
-bash tests/run_all.sh                                  # the same gate, direct
+make test                                              # changed-only harness surfaces, matching package gate, lint
+make test-full                                         # every harness surface and every package, then lint
+make test-packages                                     # Bun package unit tests and tsc (PKG=<name> scopes one)
+make test-list                                         # print the changed-only selection report
+make plugin-test                                       # deprecated alias for test-packages
+bash tests/run_all.sh --changed --list-selected        # the selection report, direct
+bash tests/run_all.sh --all                            # every surface, direct
 bash tests/run_all.sh --list                           # what the gate covers
 bash tests/run_all.sh --surface <name>                 # one surface (harness name or lib)
 

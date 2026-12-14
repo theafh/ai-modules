@@ -1,7 +1,7 @@
 ---
 title: Verification surfaces for a shipped skill
 created: 2026-08-10
-updated: 2026-12-12
+updated: 2026-12-14
 type: concept
 tags: [skill, repo-structure, authoring, claude, cursor, verification-gap]
 sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md, raw/notes/claude-worker-scratch-home-probe-2026-12-12.md]
@@ -32,22 +32,56 @@ a path with a space in it.
 
 ## The plugin-package surface
 
-A package under `harness-plugins/` is a third surface with its own runner, and
-the aggregate gate does not reach it. `make test` runs `tests/run_all.sh` over
-Make, shell, and Python only, deliberately, so a machine without Bun still
-reaches a clean gate. The package's own gate is `make plugin-test`: it installs
-from the committed lockfile, runs `bun test` over every package, and runs
-`tsc --noEmit`. A change under `harness-plugins/**` therefore runs `make
-plugin-test`, and a change that also moves a harness, a script, or repo tooling
-runs `make test` as well.
+A package under `harness-plugins/` is a third surface with its own runner.
+`make test` is the changed-only gate: it maps the change's paths to harnesses
+and packages, runs only the matching harness surfaces and package gate, and
+finishes with `make lint`. A change whose selection names no package and does
+not force the full gate stays Bun-free on Make, shell, and Python alone.
+`make test-full` is the pre-merge and cross-cutting gate over every harness
+surface and every package. The package gate is `make test-packages`: every run
+installs from the committed lockfile at the `harness-plugins/opencode_v2`
+workspace root, then runs `bun test` and `tsc --noEmit`; `PKG=<name>` scopes it
+to one package. `make plugin-test` is a deprecated alias for
+`make test-packages`.
 
-That separation is the one place where "run the tests" is ambiguous in this
-repository: a review that runs `make test` on a plugin-only diff reports a
-clean gate without having compiled or executed a line of the changed code. The
-gate list a reviewer builds from `TESTING.md` has to name `make plugin-test`
-for a plugin diff, not only `make test`.
+The selector is fail-safe: shared tooling, styles, a shared skill, an unknown
+path, an empty selection, an unresolved base, or `HEAD` on the default branch
+forces the full gate, and `make test-list` prints the selection report with its
+forcing reason. A plugin-only diff therefore selects its package and runs that
+package's `bun test` and `tsc --noEmit`, instead of reporting a clean gate
+without compiling or executing the changed code. The gate list a reviewer
+builds from `TESTING.md` names `make test` for a changed-only check and
+`make test-full` (or `make test-packages`) when every package must run.
 
 ## Current state of knowledge
+
+### Changed-only gate timings
+
+The changed-only selector was measured in the throwaway clone described by the
+`tests_changed-surface-gate` task: `measure-run` checked out with `measure-base`
+as its upstream, the implementation committed at base
+`69e4604d8a2142296812d6c803118de217e111d1`, dependencies installed, and exactly
+one file changed in the working tree for each tree. The full-gate baseline in
+the task's Context was 27 of 27 surfaces passing from 15:17:11 to around 15:35
+on 2026-12-08, roughly 15 to 18 minutes. Every run below used the exact command
+`make test` and `make test-list` first confirmed the base commit, the single
+changed path, the focused selection, and `forced: none`.
+
+| Tree | Date (UTC) | Base commit | Command | Duration | Selected surfaces |
+| --- | --- | --- | --- | --- | --- |
+| `harness-plugins/opencode_v2/macro-loop/src/cli.ts` changed | 2026-12-14T20:36:43Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 239s | harness: none; packages: macro-loop; lint: yes |
+| same plugin tree | 2026-12-14T20:40:55Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 294s | harness: none; packages: macro-loop; lint: yes |
+| same plugin tree | 2026-12-14T20:45:52Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 292s | harness: none; packages: macro-loop; lint: yes |
+| `plugins/ai_dev/skills/git_commit/SKILL.md` changed | 2026-12-14T20:26:22Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 100s | harness: git_commit; packages: none; lint: yes |
+| same skill tree | 2026-12-14T20:28:02Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 90s | harness: git_commit; packages: none; lint: yes |
+| same skill tree | 2026-12-14T20:29:32Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 88s | harness: git_commit; packages: none; lint: yes |
+
+The selection was focused in every run, and the recorded numbers are a miss
+against the task's Goal budgets: the plugin change budgeted under three minutes
+and took 239s, 294s, and 292s, while the skill change budgeted under one minute
+and took 100s, 90s, and 88s. The runs were taken while the host carried other
+concurrent macro lanes, and the overrun is reported against the Goal budget
+rather than replacing the recorded durations.
 
 ### The harnesses are committed but do not ship
 

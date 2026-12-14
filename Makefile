@@ -6,15 +6,18 @@
 #   make update                      redeploy every scope the deploy log records, from this checkout
 #   make uninstall                   remove previously deployed artefacts; a scope flag limits it to that scope, a scopeless run covers every scope
 #   make clean                       remove managed deployment backups
-#   make test                        run every deterministic test surface
-#   make plugin-test                 run the OpenCode plugin unit tests and typecheck
+#   make test                        run changed-only test surfaces and matching packages, then lint
+#   make test-full                   run every deterministic test surface and every package, then lint
+#   make test-packages               run the OpenCode plugin packages' unit tests and typecheck (PKG=<name> scopes one)
+#   make test-list                   print the changed-only selection report
+#   make plugin-test                 deprecated alias for test-packages
 #   make lint                        report lint issues across md/json/sh/frontmatter
 #   make fix                         auto-fix lint issues where possible
 #   make help                        list targets
 #
 # Tooling: `make install` reports the declared floor from toolchain.conf.
 # Python 3 is an accepted standing dependency for helper scripts.
-# Tooling required for plugin-test: bun.
+# Tooling required for test-packages (and its deprecated plugin-test alias): bun.
 
 .DEFAULT_GOAL := help
 
@@ -61,7 +64,7 @@ SH_FILES    := $(shell find . $(EXCLUDE) -type f -name '*.sh' -print)
 
 .PHONY: help \
         deploy global install update uninstall clean \
-        test plugin-test \
+        test test-full test-packages test-list plugin-test \
         lint lint-md lint-json lint-sh lint-frontmatter \
         fix fix-md
 
@@ -141,11 +144,40 @@ uninstall: ## Remove previously deployed artefacts; a scope flag limits it to th
 clean: ## Remove managed deployment backups (--clear-backups).
 	./deployment/deployment.sh --clear-backups
 
-test: ## Run every deterministic test surface (tests/run_all.sh).
-	bash tests/run_all.sh
+test: ## Run changed-only test surfaces and matching package gate, then lint.
+	@set -e; \
+	report="$$(bash tests/run_all.sh --changed --list-selected)"; \
+	packages="$$(printf '%s\n' "$$report" | sed -n 's/^packages: //p')"; \
+	bash tests/run_all.sh --changed; \
+	if [ -n "$$packages" ] && [ "$$packages" != "none" ]; then \
+	  old_ifs="$$IFS"; IFS=,; \
+	  for pkg in $$packages; do \
+	    IFS="$$old_ifs"; \
+	    $(MAKE) --no-print-directory test-packages PKG="$$pkg"; \
+	  done; \
+	  IFS="$$old_ifs"; \
+	fi
+	@$(MAKE) --no-print-directory lint
 
-plugin-test: ## Run the OpenCode plugin unit tests and typecheck (bun).
-	cd harness-plugins/opencode_v2 && bun install --frozen-lockfile && bun run test && bun run typecheck
+test-full: ## Run every deterministic test surface and every package, then lint.
+	@bash tests/run_all.sh --all
+	@$(MAKE) --no-print-directory test-packages
+	@$(MAKE) --no-print-directory lint
+
+test-packages: ## Run the OpenCode plugin packages' unit tests and typecheck (bun; PKG=<name> scopes one).
+	cd harness-plugins/opencode_v2 && bun install --frozen-lockfile
+	@if [ -n "$(PKG)" ]; then \
+	  cd harness-plugins/opencode_v2 && bun run --cwd "$(PKG)" test && bun run --cwd "$(PKG)" typecheck; \
+	else \
+	  cd harness-plugins/opencode_v2 && bun run test && bun run typecheck; \
+	fi
+
+test-list: ## Print the changed-only selection report without running surfaces.
+	@bash tests/run_all.sh --changed --list-selected
+
+plugin-test: ## Deprecated alias for test-packages (bun).
+	@printf 'plugin-test is deprecated; use make test-packages\n'
+	@$(MAKE) --no-print-directory test-packages
 
 lint: ## Run all linters and report issues across md/json/sh/frontmatter (Python 3).
 	@rc=0; \

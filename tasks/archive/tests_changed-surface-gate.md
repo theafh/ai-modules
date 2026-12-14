@@ -2,9 +2,11 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-14T09:18:30Z
-status: ready
+updated: 2026-12-14T21:32:14Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Run only the changed surfaces from make test, with a full gate beside it
@@ -17,15 +19,15 @@ The selector is conservative and fail-safe: an unknown path, a shared file, an u
 
 ## Context
 
-- [`tests/run_all.sh`](../tests/run_all.sh) runs every harness surface serially in one `while` loop through `run_file`. `bash tests/run_all.sh --list` lists every harness surface plus `lib`.
+- [`tests/run_all.sh`](../../tests/run_all.sh) runs every harness surface serially in one `while` loop through `run_file`. `bash tests/run_all.sh --list` lists every harness surface plus `lib`.
 - The full gate was measured on 2026-12-08 during the macro review: it started at 15:17:11 and returned passing 27 of 27 surfaces around 15:35, so roughly 15 to 18 minutes. Single surfaces are much cheaper: `lint_frontmatter` took 32s real with 4.5s user and 13s sys (fork-bound), and `git_commit` took 11s.
-- [`Makefile`](../Makefile) has `test:` running `bash tests/run_all.sh` and `plugin-test:` running `cd harness-plugins/opencode_v2 && bun install --frozen-lockfile && bun run test && bun run typecheck`. The workspace script in [`harness-plugins/opencode_v2/package.json`](../harness-plugins/opencode_v2/package.json) chains every package in that file's `workspaces` list, so `plugin-test` cannot scope to one package.
+- [`Makefile`](../../Makefile) has `test:` running `bash tests/run_all.sh` and `plugin-test:` running `cd harness-plugins/opencode_v2 && bun install --frozen-lockfile && bun run test && bun run typecheck`. The workspace script in [`harness-plugins/opencode_v2/package.json`](../../harness-plugins/opencode_v2/package.json) chains every package in that file's `workspaces` list, so `plugin-test` cannot scope to one package.
 - `make test` is deliberately Bun-free today (`TESTING.md` `### Harness plugin packages`). Once it composes the package gate, that promise holds for a change whose selection names no package and does not force the full gate, and the docs must say so.
 - Many harnesses source the shared helpers under `tests/lib/` (for example `tests/agent_spinner/script_tests/run.sh` and `tests/git_review/script_tests/run.sh`), so a `tests/lib/**` change must select the full gate.
-- [`tests/lib/test_run_all_gate.py`](../tests/lib/test_run_all_gate.py) already checks the gate's `--list` coverage and stages synthetic harnesses; it is the home for the selector cases.
-- The finished [single-gate task](archive/tests_single-deterministic-gate.md) created the aggregate gate this task extends; it is not re-opened here.
+- [`tests/lib/test_run_all_gate.py`](../../tests/lib/test_run_all_gate.py) already checks the gate's `--list` coverage and stages synthetic harnesses; it is the home for the selector cases.
+- The finished [single-gate task](tests_single-deterministic-gate.md) created the aggregate gate this task extends; it is not re-opened here.
 - No CI workflow exists in the repository, so the local entry points are the only gate a reviewer can build from.
-- The repo rules and `TESTING.md` name `make test` as the default reading of "run the tests"; the wiki page [`verification-surfaces.md`](../wiki/concepts/verification-surfaces.md) now carries a `## The plugin-package surface` section that this change rewrites.
+- The repo rules and `TESTING.md` name `make test` as the default reading of "run the tests"; the wiki page [`verification-surfaces.md`](../../wiki/concepts/verification-surfaces.md) now carries a `## The plugin-package surface` section that this change rewrites.
 
 ## Approach
 
