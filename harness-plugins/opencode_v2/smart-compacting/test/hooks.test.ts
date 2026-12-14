@@ -205,6 +205,12 @@ describe("hook scope", () => {
       expect(context.storageMap.has(requestStorageKey("s1"))).toBe(false)
       const seven = makeTurns(7, 350)
       context.sessionMessages.set("s1", [...seven])
+      // With no recorded request after the deletion, a step end generates
+      // nothing: the summary fingerprint comes only from a recorded request.
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(1)
+      expect(context.storageMap.has(summaryStorageKey("s1"))).toBe(false)
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages: [...seven] }))
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(2)
       const second = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
@@ -220,7 +226,7 @@ describe("hook scope", () => {
       context.storageMap.set(requestStorageKey("s1"), { force: true })
       const after = contextEvent({ sessionID: "s1", messages: [...seven] })
       await callContextHook(context, after)
-      expect(context.instructionEntries).toHaveLength(2)
+      expect(context.instructionEntries).toHaveLength(3)
       expect(after.system.some((part: any) => part.text === "STORAGE SUMMARY")).toBe(true)
       expect(after.messages.length).toBeLessThan(seven.length)
       await context.cleanup()

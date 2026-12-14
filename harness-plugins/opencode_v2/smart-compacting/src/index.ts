@@ -106,18 +106,6 @@ interface StoredContextMessage {
   }
 }
 
-function latestModelFromContext(
-  context: ReadonlyArray<StoredContextMessage>,
-): ModelRefLike | undefined {
-  for (let index = context.length - 1; index >= 0; index -= 1) {
-    const message = context[index]
-    if ((message.type === "assistant" || message.role === "assistant") && message.model) {
-      return message.model
-    }
-  }
-  return undefined
-}
-
 function hasInstructionKey(system: ReadonlyArray<unknown>, key: string): boolean {
   for (const part of system) {
     if (!part || typeof part !== "object") continue
@@ -269,32 +257,14 @@ export default Plugin.define({
     }
 
     const prepareSummary = async (sessionID: string): Promise<void> => {
+      // Derive the fingerprint and estimate only from a recorded request.
+      // Without one there is no faithful fingerprint to store, and a summary
+      // prepared from the stored context would never match the next real
+      // request and force a full re-summarization; wait for the next
+      // recorded request instead.
       const cached = lastRequestCache.get(sessionID)
-      let messages: ReadonlyArray<unknown>
-      let system: ReadonlyArray<unknown>
-      let model: ModelRefLike | undefined
-      let fingerprint: SummaryFingerprint
-      let estimate: number
-
-      if (cached) {
-        messages = cached.messages
-        system = cached.system
-        model = cached.model
-        fingerprint = cached.fingerprint
-        estimate = cached.estimate
-      } else {
-        let context: StoredContextMessage[] = []
-        try {
-          context = (await runtime.session.context({ sessionID })) as StoredContextMessage[]
-        } catch {
-          context = []
-        }
-        messages = [...context]
-        system = []
-        model = latestModelFromContext(context)
-        fingerprint = fingerprintOf({ model, system, messages, pinnedInstructionKeys })
-        estimate = estimateRequestSize({ system, tools: {}, messages, context })
-      }
+      if (!cached) return
+      const { messages, model, fingerprint, estimate } = cached
 
       if (estimate < options.triggerSize - options.prepareMargin) return
       if (messages.length === 0) return

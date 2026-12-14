@@ -1597,6 +1597,12 @@ printf '%s\n' "$oc_global_dry_plain" | grep -q 'would-gen' ||
   fail "opencode global dry-run missing would-gen"
 printf '%s\n' "$oc_global_dry_plain" | grep -q "would-merge.*${OC_CONFIG}" ||
   fail "opencode global dry-run missing would-merge for opencode.json"
+printf '%s\n' "$oc_global_dry_plain" | grep -qF \
+  "${OC_CONFIG} <- .instructions = [\"${OC_STYLE}\"]" ||
+  fail "opencode global dry-run would-merge must name the computed instructions array"
+if printf '%s\n' "$oc_global_dry_plain" | grep -q 'opencode-instructions'; then
+  fail "opencode global dry-run must not name a temporary staged file"
+fi
 if printf '%s\n' "$oc_global_dry_plain" | grep -q 'source not found'; then
   fail "opencode global dry-run must not report source not found"
 fi
@@ -1619,6 +1625,12 @@ printf '%s\n' "$oc_project_dry_plain" | grep -q "$OC_PROJECT_STYLE" ||
   fail "opencode project dry-run missing generated style file"
 printf '%s\n' "$oc_project_dry_plain" | grep -q "would-merge.*${OC_PROJECT_CONFIG}" ||
   fail "opencode project dry-run missing would-merge for opencode.json"
+printf '%s\n' "$oc_project_dry_plain" | grep -qF \
+  "${OC_PROJECT_CONFIG} <- .instructions = [\"${OC_PROJECT_STYLE}\"]" ||
+  fail "opencode project dry-run would-merge must name the computed instructions array"
+if printf '%s\n' "$oc_project_dry_plain" | grep -q 'opencode-instructions'; then
+  fail "opencode project dry-run must not name a temporary staged file"
+fi
 if printf '%s\n' "$oc_project_dry_plain" | grep -q 'source not found'; then
   fail "opencode project dry-run must not report source not found"
 fi

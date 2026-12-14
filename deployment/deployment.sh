@@ -3956,26 +3956,23 @@ install_for_app() {
             | . + [$style_path]
           ')"
 
-          local staged
-          local staged_tmp=""
           if $DRY_RUN; then
-            staged_tmp="$(mktemp "${TMPDIR:-/tmp}/opencode-instructions.XXXXXX")"
-            staged="$staged_tmp"
-          else
-            mkdir -p "$AI_ASSET_DEPLOY_STATE_DIR"
-            staged="${AI_ASSET_DEPLOY_STATE_DIR}/opencode-instructions.json"
+            SUMMARY_DEPLOY_ACTIONS=$((SUMMARY_DEPLOY_ACTIONS + 1))
+            info "would-merge" "${config_file} <- .instructions = ${instructions_json}"
+            return 0
           fi
+
+          mkdir -p "$AI_ASSET_DEPLOY_STATE_DIR"
+          local staged="${AI_ASSET_DEPLOY_STATE_DIR}/opencode-instructions.json"
           jq -cn --argjson list "$instructions_json" '{instructions: $list}' > "$staged"
 
-          if $normalized && ! $DRY_RUN; then
+          if $normalized; then
             printf '%s\n' "$existing" > "$config_file"
           fi
 
           if ! merge_json_key "$staged" "$config_file" "instructions" "$app_id" "$type"; then
-            if [[ -n "$staged_tmp" ]]; then rm -f "$staged_tmp"; fi
             return 1
           fi
-          if [[ -n "$staged_tmp" ]]; then rm -f "$staged_tmp"; fi
           ;;
         *)
           info "skip" "[$name] style deployment not implemented for $app_id"
