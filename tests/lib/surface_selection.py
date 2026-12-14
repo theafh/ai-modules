@@ -138,7 +138,10 @@ def select_surfaces(
             if len(related) > 1:
                 forced_reason = forced_reason or "shared-skill"
                 continue
-            if skill in harness_set:
+            if len(related) == 1:
+                selected_harnesses.add(next(iter(related)))
+                all_docs = False
+            elif skill in harness_set:
                 selected_harnesses.add(skill)
                 all_docs = False
             else:
@@ -294,14 +297,18 @@ def _resolve_default_branch(root: pathlib.Path, remote: str) -> str | None:
         prefix = f"refs/remotes/{remote}/"
         if symref.startswith(prefix):
             return symref[len(prefix):]
-    shown = _git(root, ["remote", "show", remote])
-    if shown.returncode == 0:
-        for line in shown.stdout.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("HEAD branch:"):
-                branch = stripped.split(":", 1)[1].strip()
-                if branch and branch != "(unknown)":
-                    return branch
+    for candidate in ("main", "master"):
+        exists = _git(
+            root,
+            [
+                "show-ref",
+                "--verify",
+                "--quiet",
+                f"refs/remotes/{remote}/{candidate}",
+            ],
+        )
+        if exists.returncode == 0:
+            return candidate
     return None
 
 

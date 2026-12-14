@@ -488,6 +488,7 @@ def selector_unit_cases() -> None:
         "git_commit": ["git_commit"],
         "git_review": ["git_auto_review", "git_review"],
         "task": ["task", "task_auto_check", "update_features"],
+        "docs_writer": ["update_features"],
         "orphan_skill": [],
     }
 
@@ -589,6 +590,14 @@ def selector_unit_cases() -> None:
         full_p,
         True,
         "shared-skill",
+    )
+    expect(
+        "selector: skill whose one related harness has a different name selects that harness",
+        ["plugins/ai_dev/skills/docs_writer/SKILL.md"],
+        {"update_features"},
+        set(),
+        False,
+        None,
     )
     expect(
         "selector: skill with no harness forces full",
@@ -827,6 +836,7 @@ def integration_cases() -> None:
         git_run(work, "remote", "add", "origin", str(bare))
         git_run(work, "push", "-q", "origin", "main")
         git_run(work, "update-ref", "refs/remotes/origin/main", base)
+        git_run(work, "remote", "set-url", "origin", str(root / "missing-origin.git"))
         check(
             "integration: companion repo has no origin/HEAD symref",
             git_run(
@@ -845,7 +855,7 @@ def integration_cases() -> None:
         listed = run_scratch_gate(work, "--changed", "--list-selected")
         report = parse_report(listed.stdout)
         check(
-            "integration: git remote show resolves the default branch fallback",
+            "integration: a local remote-tracking main ref resolves the default branch fallback",
             listed.returncode == 0
             and report.get("base") == base
             and report.get("forced") == "none"
