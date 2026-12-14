@@ -2,7 +2,7 @@
 description: "Bound what the agent_spinner capability probe may read: the spawn surface and its own tool list, with environment variables, configuration files, credential files, and secret stores left unread."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-13T17:04:06Z
-updated: 2026-12-13T20:07:55Z
+updated: 2026-12-14T20:24:55Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -31,7 +31,7 @@ A capability probe establishes its capabilities from two sources, the host's spa
 **Out of scope:**
 
 - Enforcing that the prompt the orchestrator dispatches is the rendered brief. SKILL.md already names `init --probe` as the source of the one fixed probe brief, and the ledger sees only the return.
-- Recording an incident a probe reports, which [the incident surfacing task](agent-spinner_incident-surfacing.md) owns.
+- Recording an incident a probe reports, which [the incident surfacing task](archive/agent-spinner_incident-surfacing.md) owns.
 
 ## Acceptance
 

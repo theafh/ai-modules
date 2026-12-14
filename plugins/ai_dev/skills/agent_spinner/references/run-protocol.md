@@ -439,7 +439,7 @@ Take in a helper's return.
   classification text closes the row, and the row covers no path until a
   narrowing's `--drops` list carries its label; `close` refuses a changed path
   whose only check is a classified row no narrowing names.
-- `--probe`: accept a probe return and record its capabilities.
+- `--probe`: accept a probe return, record its capabilities, and import the return's record lists as plain `accept` does.
 
 ### `rows`
 
@@ -573,8 +573,9 @@ Create `STOP` so nothing new is dispatched.
 
 ### `close`
 
-End the run. It prints the tally block and refuses with a non-zero exit while
-any close condition holds:
+End the run. It prints the tally block, then one
+`incident: <id> [<disposition>] <text>` line per incident record in ledger
+order, and refuses with a non-zero exit while any close condition holds:
 
 1. A row that is not terminal. `close --stopped` is the exception: it settles each
    `pending` row to `dropped` and each `dispatched` or `unknown` row to

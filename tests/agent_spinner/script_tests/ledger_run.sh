@@ -2938,7 +2938,7 @@ LOG
     ledger "$dir" dispose --id 'produce:a:audit-incidents:0' --disposition applied >/dev/null 2>&1
     ledger "$dir" dispose --id 'produce:a:audit-incidents:1' --disposition refuted >/dev/null 2>&1
     ledger "$dir" close > "$dir/close-disposed.txt" 2>&1
-    if grep -q 'produce:a:audit-incidents' "$dir/close-disposed.txt"; then
+    if grep -q 'condition 2: record produce:a:audit-incidents' "$dir/close-disposed.txt"; then
         bad "disposing both audit incidents clears them from close"
     else
         ok "disposing both audit incidents clears them from close"
@@ -3205,7 +3205,7 @@ PY
     ledger "$dir" dispose --id 'produce:a:audit-incidents:0' --disposition applied >/dev/null 2>&1
     ledger "$dir" close > "$dir/close.txt" 2>&1
     rc=$?
-    if [ "$rc" -eq 3 ] && grep -q 'produce:a:audit-incidents:1' "$dir/close.txt" && ! grep -q 'produce:a:audit-incidents:0' "$dir/close.txt"; then
+    if [ "$rc" -eq 3 ] && grep -q 'condition 2: record produce:a:audit-incidents:1' "$dir/close.txt" && ! grep -q 'condition 2: record produce:a:audit-incidents:0' "$dir/close.txt"; then
         ok "disposing the first repeat-audit incident leaves the second named by close"
     else
         bad "disposing the first repeat-audit incident leaves the second named by close (rc=$rc)"
@@ -5096,6 +5096,181 @@ scenario_narrowing_print() {
     fi
 }
 
+scenario_incident_surfacing() {
+    base="$1"
+
+    dir="$base/probe"
+    setup_repo "$dir"
+    ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
+    token=$(token_of "$dir" probe:cheap)
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"},"incidents":[{"incident":"a command printed a live provider key into its transcript"}]}'
+    ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+incidents = [r for r in records if r.get("type") == "incident"]
+sys.exit(0 if [r.get("id") for r in incidents] == ["probe:cheap:incidents:0"] else 1)
+PY
+    then
+        ok "accept --probe imports one incident with id probe:<slug>:incidents:0"
+    else
+        bad "accept --probe imports one incident with id probe:<slug>:incidents:0"
+    fi
+    if grep -q '"delegation_surface": "established"' "$dir/.agent_spinner/probe.json" && grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then
+        ok "a probe return with an incident still records its capabilities in probe.json"
+    else
+        bad "a probe return with an incident still records its capabilities in probe.json"
+    fi
+
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q 'condition 2: record probe:cheap:incidents:0 has no disposition' "$dir/.agent_spinner/close.out" && grep -q '^incident: probe:cheap:incidents:0 \[undisposed\] ' "$dir/.agent_spinner/close.out"; then
+        ok "an undisposed probe incident refuses close and prints its incident line"
+    else
+        bad "an undisposed probe incident refuses close and prints its incident line (rc=$rc)"
+    fi
+    ledger "$dir" dispose --id 'probe:cheap:incidents:0' --disposition deferred --pointer 'report: noted, no edit' >/dev/null 2>&1
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close-stopped.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ] && grep -q '^incident: probe:cheap:incidents:0 \[deferred\] a command printed a live provider key into its transcript$' "$dir/.agent_spinner/close-stopped.out" && grep -q '^incidents 1$' "$dir/.agent_spinner/report.md"; then
+        ok "a disposed probe incident closes stopped with its deferred line and tally count"
+    else
+        bad "a disposed probe incident closes stopped with its deferred line and tally count (rc=$rc)"
+    fi
+
+    dir="$base/refused"
+    setup_repo "$dir"
+    ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
+    token=$(token_of "$dir" probe:cheap)
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"not_a_real_value"},"incidents":[{"incident":"reported before refusal"}]}'
+    if ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1; then
+        bad "a probe return with an out-of-range capability is refused"
+    else
+        ok "a probe return with an out-of-range capability is refused"
+    fi
+    if ! grep -q '"type": "incident"' "$dir/.agent_spinner/ledger.jsonl" 2>/dev/null; then
+        ok "a refused probe return imports no incident record"
+    else
+        bad "a refused probe return imports no incident record"
+    fi
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"},"incidents":[{"incident":"reported before refusal"}]}'
+    ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1
+    count=$(grep -c '"type": "incident"' "$dir/.agent_spinner/ledger.jsonl" 2>/dev/null || true)
+    if [ "$count" = "1" ] && grep -q '"id": "probe:cheap:incidents:0"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "a corrected probe retry imports each incident id once"
+    else
+        bad "a corrected probe retry imports each incident id once (count=$count)"
+    fi
+
+    dir="$base/no-incidents"
+    setup_repo "$dir"
+    ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
+    token=$(token_of "$dir" probe:cheap)
+    printf 'Return.\n\n```json\n{"label":"probe:cheap","brief":"%s","capabilities":{"delegation_surface":"established"}}\n```\n\nEND probe:cheap\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
+    if ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1 && ! grep -q '"type": "incident"' "$dir/.agent_spinner/ledger.jsonl" 2>/dev/null && grep -q '"delegation_surface": "established"' "$dir/.agent_spinner/probe.json"; then
+        ok "a probe return with no incidents key is accepted as before"
+    else
+        bad "a probe return with no incidents key is accepted as before"
+    fi
+
+    dir="$base/plain"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"incidents":[{"summary":"a helper saw an unexpected rewrite"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -q '^incident: produce:a:incidents:0 \[undisposed\] a helper saw an unexpected rewrite$' "$dir/.agent_spinner/close.out" && grep -q '^incidents 1$' "$dir/.agent_spinner/close.out"; then
+        ok "a plain-accept incident prints the incident line and counts in the tally"
+    else
+        bad "a plain-accept incident prints the incident line and counts in the tally"
+    fi
+
+    dir="$base/classify"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"verdict":"maybe","incidents":[{"text":"a helper exposed a credential"}]}'
+    ledger "$dir" accept produce:a --classify 'free text' --stdin < "$dir/.agent_spinner/returns/produce:a.md" >/dev/null 2>&1
+    if grep -q '"id": "produce:a:incidents:0"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "a classified return imports its incidents list"
+    else
+        bad "a classified return imports its incidents list"
+    fi
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q 'condition 2: record produce:a:incidents:0 has no disposition' "$dir/.agent_spinner/close.out"; then
+        ok "an undisposed classified incident keeps close refusing"
+    else
+        bad "an undisposed classified incident keeps close refusing (rc=$rc)"
+    fi
+
+    dir="$base/fallback"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"incidents":[{"what":"a key appeared in the log"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -Eq '^incident: produce:a:incidents:0 \[undisposed\] .*a key appeared in the log' "$dir/.agent_spinner/close.out" && ! grep -Eq '^incident: .*\]$' "$dir/.agent_spinner/close.out"; then
+        ok "an incident entry with no text field falls back to its own JSON content"
+    else
+        bad "an incident entry with no text field falls back to its own JSON content"
+    fi
+
+    dir="$base/none"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -q '^incidents 0$' "$dir/.agent_spinner/close.out" && ! grep -q '^incident:' "$dir/.agent_spinner/close.out"; then
+        ok "a run with no incident prints incidents 0 and no incident line"
+    else
+        bad "a run with no incident prints incidents 0 and no incident line"
+    fi
+
+    proto="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/run-protocol.md"
+    if "$PY" - "$proto" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1]).read()
+match = re.search(r"### `close`(.*?)(?=\n### )", text, re.S)
+block = match.group(1) if match else ""
+flag = [
+    line
+    for line in text.splitlines()
+    if line.startswith("- `--probe`: accept a probe return")
+]
+ok = (
+    "incident:" in block
+    and "tally block" in block
+    and len(flag) == 1
+    and "import" in flag[0]
+    and not flag[0].endswith("accept a probe return and record its capabilities.")
+)
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "run-protocol close names the incident lines and the probe flag names the import"
+    else
+        bad "run-protocol close names the incident lines and the probe flag names the import"
+    fi
+}
+
 # --- runner -----------------------------------------------------------------
 
 run_all_scenarios() {
@@ -5121,6 +5296,7 @@ run_all_scenarios() {
     scenario_gate_expect "$root/gate-expect"
     scenario_close_conditions "$root/close"
     scenario_narrowing_print "$root/narrowing-print"
+    scenario_incident_surfacing "$root/incident-surfacing"
     scenario_run_directory "$root/run-directory"
     scenario_scratch_directory "$root/scratch-directory"
     scenario_repo_safety "$root/repo-safety"
