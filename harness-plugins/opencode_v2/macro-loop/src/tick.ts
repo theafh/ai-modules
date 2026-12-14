@@ -525,6 +525,21 @@ async function applyControl(
 }
 
 /**
+ * Adopt a still-parked record when a stopped run resumes: the record waits for
+ * its answer, so the run moves to `awaiting_operator` and the answer's later
+ * restore lands `running`. Clears the recorded pre-park status on every parked
+ * record, as the answered-parked adoption does, and reports whether any record
+ * was parked.
+ */
+function adoptParkedOnResume(state: RunState): boolean {
+  const parked = Object.values(state.steps).filter((record) => record.status === "parked")
+  if (parked.length === 0) return false
+  for (const record of parked) record.preParkStatus = undefined
+  state.run.status = "awaiting_operator"
+  return true
+}
+
+/**
  * Put a stopped run's records back into a runnable shape. A stop leaves one of
  * two shapes behind: a `failed` or `abandoned` record to re-dispatch, or a
  * terminal record whose repeat already reached its round cap. The second shape
@@ -559,19 +574,32 @@ async function resumeStopped(
   // and apply its repeat-exit walk on resume. The exit walk below writes a
   // fresh `stopAt` when it re-stops an enclosing repeat.
   delete state.stopAt
-  if (!instance) return
+  if (!instance) {
+    adoptParkedOnResume(state)
+    return
+  }
   const record = state.steps[instance.id]
   if (record && record.status === "pending" && instance.verb === "do") {
     grantDoResumeRound(state, runDir, instance, now)
+    adoptParkedOnResume(state)
     return
   }
   // Only the `on_unmet` stop owns a repeat-exit walk; any other stop resumes the
   // step that stopped it without touching the enclosing repeat's rounds.
-  if (stopReason !== "on_unmet") return
-  if (!record || (record.status !== "done" && record.status !== "skipped")) return
+  if (stopReason !== "on_unmet") {
+    adoptParkedOnResume(state)
+    return
+  }
+  if (!record || (record.status !== "done" && record.status !== "skipped")) {
+    adoptParkedOnResume(state)
+    return
+  }
 
   const frames = framesOf(instance)
-  if (frames.length === 0) return
+  if (frames.length === 0) {
+    adoptParkedOnResume(state)
+    return
+  }
   const decided = new Set(state.decidedRounds ?? [])
   // The stop came from the innermost repeat's `on_unmet`; exit that repeat and
   // let every enclosing frame whose round ends here decide its own round.
@@ -585,6 +613,7 @@ async function resumeStopped(
   const exhausted = state.exhaustedRepeats ?? []
   if (!frames.some((frame) => exhausted.includes(frame.repeat.key))) {
     state.decidedRounds = [...decided]
+    adoptParkedOnResume(state)
     return
   }
   exitRepeat(state, instance, innermost, decided, false)
@@ -656,6 +685,7 @@ async function resumeStopped(
     // instances are pending and become eligible on the next scheduling pass.
   }
   state.decidedRounds = [...decided]
+  adoptParkedOnResume(state)
 }
 
 /**
@@ -1202,6 +1232,10 @@ async function park(
 
 /** Consume a matching answer and turn the parked step back into a pending one. */
 function consumeAnswers(state: RunState, runDir: string, now: number): void {
+  // A stopped run is inert: an answer already on disk stays in `inbox/` for the
+  // resume, so the stop tick logs no `answer` event and never restores the
+  // pre-park status over the stop.
+  if (state.run.status === "stopped") return
   const parked = Object.values(state.steps).filter((record) => record.status === "parked")
   if (parked.length === 0) return
 

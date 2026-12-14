@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-12
+updated: 2026-12-14
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -127,8 +127,13 @@ one signal that separates "no live owner, resume it" from "owned but wedged,
 reload first": when a tracked run is not advancing, an unfinished host call has
 wedged the ticker, so reload the plugin and then resume. A reload is never the
 first step for a run with no live owner, because `resume` alone adopts it. The
-paused and stopped paths keep their control-file transition and their
-cursor-preserving semantics. A stopped resume applies a pending spec edit before
+paused and stopped paths keep their control-file transition. A stopped run with
+no parked record keeps its cursor-preserving semantics and continues from its
+cursor, while a stopped run whose record is still parked resumes into
+`awaiting_operator` for the answer: the stop leaves that record `parked`, and
+the parked adoption clears `preParkStatus` and leaves the run waiting so the
+answer's later restore lands `running` instead of the `paused` the park
+recorded. A stopped resume applies a pending spec edit before
 `resumeStopped` re-exits the repeat that stopped the run, so a widened cap
 re-opens the rounds instead of the resume exiting them; that early reload is safe
 because a stop already abandoned every dispatched child. Because the run is owned

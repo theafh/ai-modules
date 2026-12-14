@@ -29,6 +29,9 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
       "when no open question is readable, the hint drops the `macro answer` clause and keeps the `macro resume` step alone",
     )
     expect(text).not.toContain("prints its label with no recipe, because neither command advances it")
+    expect(text).toContain("A stopped run with no parked record keeps its cursor-preserving semantics")
+    expect(text).toContain("a stopped run whose record is still parked resumes into `awaiting_operator` for the answer")
+    expect(text).not.toContain("The paused and stopped paths keep their control-file transition and their cursor-preserving semantics")
   })
 
   test("the registry hint passage names the parked entry's answer-then-resume hint", () => {
@@ -47,6 +50,7 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
 
   test("the bounds stop passage states every accepted resume path", () => {
     const text = page("macro-loop-bounds-and-retry-budget.md")
+    expect(text).toContain("resumes a stopped run whose record is still parked into `awaiting_operator` for the answer")
     expect(text).toContain("adopts an `awaiting_operator` run whose parked step carries a fresh answer")
     expect(text).toContain("and adopts a `running` run left behind by a restart")
     expect(text).not.toContain("accepts a paused or stopped run and continues it from its cursor ([`service.ts`]")

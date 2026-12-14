@@ -2625,3 +2625,20 @@ the two delegation actions. A read-only role that tries to delegate is refused
 at the tool surface instead of falling to the no-match `ask` default.
 
 - concepts/agent-definition-portability.md: `### Read-only roles need native levers plus a body contract` names the `subagent` and `skill` denies and the `delegation: deny` writer case; `updated:` becomes 2026-12-12
+
+## [2026-12-14 21:55] update | The bounds stop passage names the stopped-parked resume shape
+
+The bounds page's `stop` passage now states that a stopped run whose record is
+still `parked` resumes into `awaiting_operator` for the answer, beside the paused,
+cursor-continuing stopped, answered-parked, and `running`-after-restart paths.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the `stop` passage names the stopped-parked resume shape; `updated:` becomes 2026-12-14
+
+## [2026-12-14 22:10] update | The run-ownership resume passage names the stopped-parked shape
+
+The run-ownership page's `## Resume is the adoption verb` passage now states
+that a stopped run whose record is still `parked` resumes into
+`awaiting_operator` for the answer, while a stopped run with no parked record
+keeps its cursor-preserving semantics and continues from its cursor.
+
+- concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` names the stopped-parked resume shape and qualifies cursor-preserving stopped semantics; `updated:` becomes 2026-12-14
