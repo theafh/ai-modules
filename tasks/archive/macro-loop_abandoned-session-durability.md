@@ -2,9 +2,11 @@
 description: "Persist the abandoned-session entry at the stop's archive step, so a crash before the tick's final write cannot lose the prompt-hook guard."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:25:31Z
-updated: 2026-12-13T21:15:03Z
-status: ready
+updated: 2026-12-14T23:37:18Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Persist the abandoned-session guard when the stop archives its child

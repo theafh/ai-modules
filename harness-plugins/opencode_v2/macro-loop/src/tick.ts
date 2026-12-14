@@ -372,9 +372,9 @@ function openStallGap(state: RunState, runDir: string, now: number): void {
 /**
  * Mark an abandoned child's session archived at the host, falling back to
  * removing it when the host offers no archive or the archive rejects. Best
- * effort: a failed archive never fails the stop, because the abandoned record
- * and its log line are the durable half of the guard. Returns true when the
- * host archived or removed the session, and false when no archive or remove
+ * effort: a failed archive never fails the stop, because the abandoned entry is
+ * already persisted and the log line records the observation. Returns true when
+ * the host archived or removed the session, and false when no archive or remove
  * method exists or both attempts threw.
  */
 async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Promise<boolean> {
@@ -399,17 +399,28 @@ async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Prom
 }
 
 /**
- * Record a child session a terminal transition left behind, then archive it. The
- * record keeps the step beside the id, so the `prompt` hook can name both when
- * the host resumes the session after its run stopped.
+ * Record a child session a terminal transition left behind, persist the run
+ * state, then archive it. The record keeps the step beside the id, so the
+ * `prompt` hook can name both when the host resumes the session after its run
+ * stopped, and the early write makes that entry durable as soon as the archive
+ * happens rather than waiting for the tick's final write. Best effort: a write
+ * that throws is logged once and passed over, so the stop still archives the
+ * child and reaches `stopped`.
  */
 async function abandonChild(
   state: RunState,
+  runDir: string,
+  now: number,
   deps: RuntimeDeps,
   sessionID: string,
   step: string,
 ): Promise<void> {
   recordAbandonedSession(state, sessionID, step)
+  try {
+    writeState(runDir, state)
+  } catch (error) {
+    appendLog(runDir, { event: "state_write_failed", step, reason: String(error) }, now)
+  }
   await archiveAbandonedChild(deps, sessionID)
 }
 
@@ -464,6 +475,9 @@ async function applyControl(
         continue
       }
       let reading: TokenReading = { tokens: 0, source: "unreadable" }
+      // Mark the status before the guard's early write so the persisted state is
+      // one the prompt-hook guard accepts.
+      record.status = "abandoned"
       if (record.sessionID) {
         const measured = await measuredUsage(deps, record.sessionID)
         if (measured !== null) countAttempt(state, record.sessionID, measured)
@@ -478,9 +492,8 @@ async function applyControl(
         }
         // The stop abandons this child, so the guard records and archives it in
         // the same transition that interrupts it.
-        await abandonChild(state, deps, record.sessionID, record.id)
+        await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
       }
-      record.status = "abandoned"
       appendLog(
         runDir,
         {
@@ -848,7 +861,7 @@ async function failMissingReturn(
   record.lostReturn = true
   // A lost return is an interrupt-free terminal site, so this is the session's
   // first guard; it is recorded and archived before the early return below.
-  if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
+  if (record.sessionID) await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
   if (!logMissing) return
   appendLog(
     runDir,
@@ -1121,7 +1134,7 @@ async function reconcile(
     record.owedAction = "failure"
     // This branch interrupts nothing, so recording and archiving here is the
     // session's first guard.
-    if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
+    if (record.sessionID) await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
     const terminalCheckpoint = checkpointOverrun(state, runDir, instance, record, now)
     appendLog(
       runDir,
@@ -1921,6 +1934,9 @@ async function abandonDispatched(
 ): Promise<void> {
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched") continue
+    // Mark the status before the guard's early write so the persisted state is
+    // one the prompt-hook guard accepts.
+    record.status = "abandoned"
     if (record.sessionID) {
       const measured = await measuredUsage(deps, record.sessionID)
       if (measured !== null) countAttempt(state, record.sessionID, measured)
@@ -1930,9 +1946,8 @@ async function abandonDispatched(
         // The child is already gone; the abandoned status still stands.
       }
       // A policy stop abandons this child too, so its session joins the guard.
-      await abandonChild(state, deps, record.sessionID, record.id)
+      await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
     }
-    record.status = "abandoned"
     appendLog(
       runDir,
       { event: "stop", reason: state.run.stopReason ?? "policy", step: record.id },
