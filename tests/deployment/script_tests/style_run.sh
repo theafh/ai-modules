@@ -1532,4 +1532,303 @@ printf '%s\n' "$c13_plain" | grep -q 'rejected for project scope' ||
 [[ ! -e "${C13_PROJECT}/.codex/config.toml" ]] ||
   fail "project-scope Codex style deployment must write no configuration key"
 
+# ---------------------------------------------------------------------------
+# OpenCode: additive instructions list
+#
+# The arm writes a generated body-only style file under OpenCode's own
+# configuration tree and adds its path to the `instructions` array in that
+# tree's opencode.json, rebuilding the list from the entries the file already
+# carries. Every scenario runs from its own scratch home and deploy log.
+# ---------------------------------------------------------------------------
+OC_SCRATCH="${SCRATCH}/opencode"
+OC_REPO="${OC_SCRATCH}/repo"
+mkdir -p "$OC_SCRATCH" "$OC_REPO/deployment" "$OC_REPO/plugins"
+cp "$REPO_ROOT/deployment/deployment.sh" "$OC_REPO/deployment/deployment.sh"
+cp "$REPO_ROOT/deployment/ai_asset_deploy.conf.template" "$OC_REPO/deployment/ai_asset_deploy.conf.template"
+cp -R "$REPO_ROOT/styles" "$OC_REPO/styles"
+cp "$OC_REPO/styles/natural-language.md" "$OC_REPO/styles/other-style.md"
+OC_DEPLOY="${OC_REPO}/deployment/deployment.sh"
+
+oc_plain() {
+  perl -pe 's/\e\[[0-9;]*m//g'
+}
+
+seed_opencode_home() {  # home style-line-or-empty
+  local home="$1" style_line="${2-}"
+  mkdir -p "$home/.ai_asset_deploy"
+  cp "$CONF_TEMPLATE" "$home/.ai_asset_deploy/config"
+  if [[ -n "$style_line" ]]; then
+    printf '\n#opencode\n%s\n' "$style_line" >> "$home/.ai_asset_deploy/config"
+  else
+    printf '\n#opencode\n' >> "$home/.ai_asset_deploy/config"
+  fi
+}
+
+oc_run() {  # home log args...
+  local home="$1" log="$2"
+  shift 2
+  HOME="$home" DEPLOYED_ARTIFACTS_LOG="$log" \
+    "$DEPLOY_BASH" "$OC_DEPLOY" "$@"
+}
+
+oc_snapshot_tree() {  # root
+  local root="$1" rel=""
+  (
+    cd "$root" || exit 1
+    find . | LC_ALL=C sort
+    find . -type f | LC_ALL=C sort | while IFS= read -r rel; do
+      printf '%s  %s\n' "$(cksum "$rel")" "$rel"
+    done
+  )
+}
+
+# Global dry-run: generated file plus opencode.json merge, all inside the
+# OpenCode tree and none in the Claude tree; the global backup is excepted.
+OC_HOME="${OC_SCRATCH}/home"
+OC_LOG="${OC_SCRATCH}/deployed.log"
+seed_opencode_home "$OC_HOME" "style:natural-language"
+OC_STYLE="${OC_HOME}/.config/opencode/output-styles/natural-language.md"
+OC_CONFIG="${OC_HOME}/.config/opencode/opencode.json"
+oc_global_dry="$(oc_run "$OC_HOME" "$OC_LOG" --global --type style --target opencode --dry-run 2>&1)"
+oc_global_dry_plain="$(printf '%s\n' "$oc_global_dry" | oc_plain)"
+printf '%s\n' "$oc_global_dry_plain" | grep -q "$OC_STYLE" ||
+  fail "opencode global dry-run missing generated style file"
+printf '%s\n' "$oc_global_dry_plain" | grep -q 'would-gen' ||
+  fail "opencode global dry-run missing would-gen"
+printf '%s\n' "$oc_global_dry_plain" | grep -q "would-merge.*${OC_CONFIG}" ||
+  fail "opencode global dry-run missing would-merge for opencode.json"
+if printf '%s\n' "$oc_global_dry_plain" | grep -q 'source not found'; then
+  fail "opencode global dry-run must not report source not found"
+fi
+if printf '%s\n' "$oc_global_dry_plain" | grep -q "${OC_HOME}/.claude/"; then
+  fail "opencode global dry-run must not write into the Claude configuration tree"
+fi
+[[ ! -e "${OC_HOME}/.config/opencode" ]] ||
+  fail "opencode global dry-run wrote under HOME"
+
+# Project dry-run: same two writes against the project's OpenCode tree, and the
+# whole home tree is byte-for-byte unchanged.
+OC_PROJECT="${OC_SCRATCH}/project"
+mkdir -p "$OC_PROJECT"
+OC_PROJECT_STYLE="${OC_PROJECT}/.opencode/output-styles/natural-language.md"
+OC_PROJECT_CONFIG="${OC_PROJECT}/.opencode/opencode.json"
+oc_home_before="$(oc_snapshot_tree "$OC_HOME")"
+oc_project_dry="$(oc_run "$OC_HOME" "$OC_LOG" --project-dir "$OC_PROJECT" --type style --target opencode --dry-run 2>&1)"
+oc_project_dry_plain="$(printf '%s\n' "$oc_project_dry" | oc_plain)"
+printf '%s\n' "$oc_project_dry_plain" | grep -q "$OC_PROJECT_STYLE" ||
+  fail "opencode project dry-run missing generated style file"
+printf '%s\n' "$oc_project_dry_plain" | grep -q "would-merge.*${OC_PROJECT_CONFIG}" ||
+  fail "opencode project dry-run missing would-merge for opencode.json"
+if printf '%s\n' "$oc_project_dry_plain" | grep -q 'source not found'; then
+  fail "opencode project dry-run must not report source not found"
+fi
+if printf '%s\n' "$oc_project_dry_plain" | grep -vE '^(Config|Deploy log|Config source):' | grep -q "${OC_HOME}/"; then
+  fail "opencode project dry-run must not resolve paths under HOME"
+fi
+assert_eq "$(oc_snapshot_tree "$OC_HOME")" "$oc_home_before" \
+  "opencode project dry-run must touch nothing under HOME"
+
+# Real global deploy into a scratch tree with neither configuration file:
+# creates opencode.json with a strict-JSON instructions array naming the
+# generated style file, and the generated file carries no Claude frontmatter.
+rm -f "$OC_LOG"
+oc_global_real="$(oc_run "$OC_HOME" "$OC_LOG" --global --type style --target opencode --clear-backups 2>&1)"
+oc_global_real_plain="$(printf '%s\n' "$oc_global_real" | oc_plain)"
+assert_file "$OC_STYLE"
+assert_file "$OC_CONFIG"
+jq -e '.instructions | type == "array"' "$OC_CONFIG" >/dev/null ||
+  fail "opencode deploy must write an instructions array"
+assert_eq "$(jq -c '.instructions' "$OC_CONFIG")" "[\"${OC_STYLE}\"]" \
+  "opencode instructions array must carry the generated style path"
+if grep -qE 'keep-coding-instructions|force-for-plugin' "$OC_STYLE"; then
+  fail "opencode style file must not carry Claude output-style frontmatter keys"
+fi
+if grep -qi 'keep-coding-instructions' "$OC_STYLE"; then
+  fail "opencode style body must not reference keep-coding-instructions"
+fi
+oc_eb="$(tr '\n' ' ' < "$OC_STYLE" | grep -o '<engineering_behavior>[^<]*</engineering_behavior>' || true)"
+[[ -n "$oc_eb" ]] || fail "opencode style file missing <engineering_behavior>"
+printf '%s\n' "$oc_eb" | grep -qi 'named prose surfaces' ||
+  fail "opencode engineering_behavior must name prose surfaces"
+printf '%s\n' "$oc_eb" | grep -qi "OpenCode's defaults" ||
+  fail "opencode engineering_behavior must name OpenCode's defaults"
+printf '%s\n' "$oc_eb" | grep -qi 'append' ||
+  fail "opencode engineering_behavior must state harness only appends"
+printf '%s\n' "$oc_global_real_plain" | grep -q 'merged.*opencode.json' ||
+  fail "opencode global deploy must report the merge"
+
+# Deploying twice leaves one file and one instructions entry.
+oc_run "$OC_HOME" "$OC_LOG" --global --type style --target opencode --clear-backups >/dev/null
+assert_eq "$(jq -c '.instructions' "$OC_CONFIG")" "[\"${OC_STYLE}\"]" \
+  "opencode redeploy must not duplicate the instructions entry"
+assert_eq "$(find "${OC_HOME}/.config/opencode/output-styles" -maxdepth 1 -name 'natural-language.md' | wc -l | tr -d '[:space:]')" "1" \
+  "opencode redeploy must leave one style file"
+
+# A seeded sibling opencode.jsonc is left byte-for-byte unchanged.
+OC_JSONC_HOME="${OC_SCRATCH}/jsonc-home"
+OC_JSONC_LOG="${OC_SCRATCH}/jsonc.log"
+seed_opencode_home "$OC_JSONC_HOME" "style:natural-language"
+mkdir -p "${OC_JSONC_HOME}/.config/opencode"
+OC_JSONC="${OC_JSONC_HOME}/.config/opencode/opencode.jsonc"
+printf '%s\n' '// user jsonc' '{ "theme": "dark", }' > "$OC_JSONC"
+OC_JSONC_SAVED="${OC_SCRATCH}/opencode.jsonc.saved"
+cp "$OC_JSONC" "$OC_JSONC_SAVED"
+oc_run "$OC_JSONC_HOME" "$OC_JSONC_LOG" --global --type style --target opencode --clear-backups >/dev/null
+cmp -s "$OC_JSONC_SAVED" "$OC_JSONC" ||
+  fail "opencode deploy changed a sibling opencode.jsonc"
+jq -e '.instructions | type == "array"' "${OC_JSONC_HOME}/.config/opencode/opencode.json" >/dev/null ||
+  fail "opencode deploy must create opencode.json beside a jsonc sibling"
+
+# A non-array instructions value is left as it is with a skip warning.
+OC_NONARRAY_HOME="${OC_SCRATCH}/nonarray-home"
+OC_NONARRAY_LOG="${OC_SCRATCH}/nonarray.log"
+seed_opencode_home "$OC_NONARRAY_HOME" "style:natural-language"
+mkdir -p "${OC_NONARRAY_HOME}/.config/opencode"
+OC_NONARRAY_CONFIG="${OC_NONARRAY_HOME}/.config/opencode/opencode.json"
+printf '%s\n' '{"instructions":"keep-me"}' > "$OC_NONARRAY_CONFIG"
+oc_nonarray_out="$(oc_run "$OC_NONARRAY_HOME" "$OC_NONARRAY_LOG" --global --type style --target opencode --clear-backups 2>&1)"
+oc_nonarray_plain="$(printf '%s\n' "$oc_nonarray_out" | oc_plain)"
+jq -e '.instructions | type != "array"' "$OC_NONARRAY_CONFIG" >/dev/null ||
+  fail "opencode deploy must leave a non-array instructions value as it is"
+printf '%s\n' "$oc_nonarray_plain" | grep -q 'skip' ||
+  fail "opencode non-array instructions must report a skip"
+printf '%s\n' "$oc_nonarray_plain" | grep -q 'instructions' ||
+  fail "opencode non-array skip must name instructions"
+printf '%s\n' "$oc_nonarray_plain" | grep -qi 'not an array' ||
+  fail "opencode non-array skip must say not an array"
+
+# A comment and trailing comma are normalized to strict JSON with a normalize
+# warning; the real deploy keeps the unrelated key and the foreign entry.
+OC_JSONC_NORMAL_HOME="${OC_SCRATCH}/normalize-home"
+OC_JSONC_NORMAL_LOG="${OC_SCRATCH}/normalize.log"
+seed_opencode_home "$OC_JSONC_NORMAL_HOME" "style:natural-language"
+mkdir -p "${OC_JSONC_NORMAL_HOME}/.config/opencode"
+OC_NORMAL_CONFIG="${OC_JSONC_NORMAL_HOME}/.config/opencode/opencode.json"
+cat > "$OC_NORMAL_CONFIG" <<'JSONC'
+{
+  // user comment
+  "theme": "dark",
+  "instructions": ["/foreign/rule.md",],
+}
+JSONC
+oc_normal_out="$(oc_run "$OC_JSONC_NORMAL_HOME" "$OC_JSONC_NORMAL_LOG" --global --type style --target opencode --clear-backups 2>&1)"
+oc_normal_plain="$(printf '%s\n' "$oc_normal_out" | oc_plain)"
+printf '%s\n' "$oc_normal_plain" | grep -q 'normalize' ||
+  fail "opencode real deploy must report the normalize warning"
+jq -e . "$OC_NORMAL_CONFIG" >/dev/null ||
+  fail "opencode real deploy must leave the normalized file as strict JSON"
+assert_eq "$(jq -c '.instructions' "$OC_NORMAL_CONFIG")" \
+  "[\"/foreign/rule.md\",\"${OC_JSONC_NORMAL_HOME}/.config/opencode/output-styles/natural-language.md\"]" \
+  "opencode real deploy must keep foreign entries beside its own"
+assert_eq "$(jq -r '.theme' "$OC_NORMAL_CONFIG")" "dark" \
+  "opencode normalize must keep unrelated keys"
+
+# The dry-run path leaves the same JSONC file byte-for-byte unchanged while
+# reporting the normalize warning and the would-merge line.
+OC_JSONC_DRY_HOME="${OC_SCRATCH}/normalize-dry-home"
+OC_JSONC_DRY_LOG="${OC_SCRATCH}/normalize-dry.log"
+seed_opencode_home "$OC_JSONC_DRY_HOME" "style:natural-language"
+mkdir -p "${OC_JSONC_DRY_HOME}/.config/opencode"
+OC_JSONC_DRY_CONFIG="${OC_JSONC_DRY_HOME}/.config/opencode/opencode.json"
+printf '%s\n' '{' '  // dry comment' '  "instructions": ["/foreign/rule.md",],' '}' > "$OC_JSONC_DRY_CONFIG"
+oc_jsonc_dry_before="$(shasum "$OC_JSONC_DRY_CONFIG" | awk '{print $1}')"
+oc_jsonc_dry_out="$(oc_run "$OC_JSONC_DRY_HOME" "$OC_JSONC_DRY_LOG" --global --type style --target opencode --dry-run 2>&1)"
+oc_jsonc_dry_plain="$(printf '%s\n' "$oc_jsonc_dry_out" | oc_plain)"
+printf '%s\n' "$oc_jsonc_dry_plain" | grep -q 'normalize' ||
+  fail "opencode dry-run must report the normalize warning"
+printf '%s\n' "$oc_jsonc_dry_plain" | grep -q "would-merge.*${OC_JSONC_DRY_CONFIG}" ||
+  fail "opencode dry-run must report the would-merge line"
+oc_jsonc_dry_after="$(shasum "$OC_JSONC_DRY_CONFIG" | awk '{print $1}')"
+assert_eq "$oc_jsonc_dry_after" "$oc_jsonc_dry_before" \
+  "opencode dry-run must leave a JSONC configuration byte-for-byte unchanged"
+
+# A file that does not parse even after strip_jsonc is left untouched, reports
+# skip, and the run completes.
+OC_UNPARSE_HOME="${OC_SCRATCH}/unparse-home"
+OC_UNPARSE_LOG="${OC_SCRATCH}/unparse.log"
+seed_opencode_home "$OC_UNPARSE_HOME" "style:natural-language"
+mkdir -p "${OC_UNPARSE_HOME}/.config/opencode"
+OC_UNPARSE_CONFIG="${OC_UNPARSE_HOME}/.config/opencode/opencode.json"
+printf '%s\n' '{ this is not json' > "$OC_UNPARSE_CONFIG"
+OC_UNPARSE_SAVED="${OC_SCRATCH}/unparse.saved"
+cp "$OC_UNPARSE_CONFIG" "$OC_UNPARSE_SAVED"
+oc_unparse_out="$(oc_run "$OC_UNPARSE_HOME" "$OC_UNPARSE_LOG" --global --type style --target opencode --clear-backups 2>&1)"
+oc_unparse_plain="$(printf '%s\n' "$oc_unparse_out" | oc_plain)"
+printf '%s\n' "$oc_unparse_plain" | grep -q 'skip' ||
+  fail "opencode unparseable configuration must report a skip"
+cmp -s "$OC_UNPARSE_SAVED" "$OC_UNPARSE_CONFIG" ||
+  fail "opencode unparseable configuration must be left untouched"
+assert_file "${OC_UNPARSE_HOME}/.config/opencode/output-styles/natural-language.md"
+
+# A section with no style line writes the file only and leaves the
+# instructions list alone; no opencode.json appears when none was seeded.
+OC_NOSTYLE_HOME="${OC_SCRATCH}/nostyle-home"
+OC_NOSTYLE_LOG="${OC_SCRATCH}/nostyle.log"
+seed_opencode_home "$OC_NOSTYLE_HOME" ""
+oc_nostyle_out="$(oc_run "$OC_NOSTYLE_HOME" "$OC_NOSTYLE_LOG" --global --type style --target opencode --clear-backups 2>&1)"
+oc_nostyle_plain="$(printf '%s\n' "$oc_nostyle_out" | oc_plain)"
+assert_file "${OC_NOSTYLE_HOME}/.config/opencode/output-styles/natural-language.md"
+[[ ! -e "${OC_NOSTYLE_HOME}/.config/opencode/opencode.json" ]] ||
+  fail "opencode deploy with no style line must not create opencode.json"
+printf '%s\n' "$oc_nostyle_plain" | grep -q 'skip' ||
+  fail "opencode deploy with no style line must report a skip"
+printf '%s\n' "$oc_nostyle_plain" | grep -q 'file generated only' ||
+  fail "opencode deploy with no style line must report a file-only outcome"
+
+# A style switch leaves exactly one path into the style directory, naming the
+# second style.
+OC_SWITCH_HOME="${OC_SCRATCH}/switch-home"
+OC_SWITCH_LOG="${OC_SCRATCH}/switch.log"
+seed_opencode_home "$OC_SWITCH_HOME" "style:natural-language"
+oc_run "$OC_SWITCH_HOME" "$OC_SWITCH_LOG" --global --type style --target opencode --clear-backups >/dev/null
+OC_SWITCH_CONFIG="${OC_SWITCH_HOME}/.config/opencode/opencode.json"
+sed -i.bak 's/^style:natural-language$/style:other-style/' "${OC_SWITCH_HOME}/.ai_asset_deploy/config"
+oc_run "$OC_SWITCH_HOME" "$OC_SWITCH_LOG" --global --type style --target opencode --clear-backups >/dev/null
+assert_eq "$(jq -c '.instructions' "$OC_SWITCH_CONFIG")" \
+  "[\"${OC_SWITCH_HOME}/.config/opencode/output-styles/other-style.md\"]" \
+  "opencode style switch must leave exactly the second style path"
+assert_eq "$(jq --arg dir "${OC_SWITCH_HOME}/.config/opencode/output-styles/" '[.instructions[] | select(type == "string" and startswith($dir))] | length' "$OC_SWITCH_CONFIG")" "1" \
+  "opencode style switch must leave one path into the style directory"
+
+# Uninstall restores the recorded prior list, leaving unrelated entries and
+# keys in place.
+OC_UNINSTALL_HOME="${OC_SCRATCH}/uninstall-home"
+OC_UNINSTALL_LOG="${OC_SCRATCH}/uninstall.log"
+seed_opencode_home "$OC_UNINSTALL_HOME" "style:natural-language"
+mkdir -p "${OC_UNINSTALL_HOME}/.config/opencode"
+OC_UNINSTALL_CONFIG="${OC_UNINSTALL_HOME}/.config/opencode/opencode.json"
+printf '%s\n' '{"theme":"dark","instructions":["/foreign/one.md","/foreign/two.md"]}' > "$OC_UNINSTALL_CONFIG"
+oc_run "$OC_UNINSTALL_HOME" "$OC_UNINSTALL_LOG" --global --type style --target opencode --clear-backups >/dev/null
+assert_eq "$(jq -c '.instructions' "$OC_UNINSTALL_CONFIG")" \
+  "[\"/foreign/one.md\",\"/foreign/two.md\",\"${OC_UNINSTALL_HOME}/.config/opencode/output-styles/natural-language.md\"]" \
+  "opencode deploy must add its path after unrelated entries"
+oc_run "$OC_UNINSTALL_HOME" "$OC_UNINSTALL_LOG" --uninstall --global --type style --target opencode >/dev/null
+assert_eq "$(jq -c '.instructions' "$OC_UNINSTALL_CONFIG")" \
+  '["/foreign/one.md","/foreign/two.md"]' \
+  "opencode uninstall must leave unrelated instructions entries in place"
+assert_eq "$(jq -r '.theme' "$OC_UNINSTALL_CONFIG")" "dark" \
+  "opencode uninstall must leave unrelated keys in place"
+[[ ! -e "${OC_UNINSTALL_HOME}/.config/opencode/output-styles/natural-language.md" ]] ||
+  fail "opencode uninstall must remove the generated style file"
+
+# A real project deploy writes the project's OpenCode tree and leaves the
+# global configuration file unchanged.
+OC_PROJ_HOME="${OC_SCRATCH}/project-home"
+OC_PROJ_DIR="${OC_SCRATCH}/real-project"
+OC_PROJ_LOG="${OC_SCRATCH}/project.log"
+seed_opencode_home "$OC_PROJ_HOME" "style:natural-language"
+mkdir -p "${OC_PROJ_HOME}/.config/opencode" "$OC_PROJ_DIR"
+OC_PROJ_GLOBAL_CONFIG="${OC_PROJ_HOME}/.config/opencode/opencode.json"
+printf '%s\n' '{"instructions":["/global/keep.md"]}' > "$OC_PROJ_GLOBAL_CONFIG"
+OC_PROJ_GLOBAL_SAVED="${OC_SCRATCH}/global-opencode.json.saved"
+cp "$OC_PROJ_GLOBAL_CONFIG" "$OC_PROJ_GLOBAL_SAVED"
+oc_run "$OC_PROJ_HOME" "$OC_PROJ_LOG" --project-dir "$OC_PROJ_DIR" --type style --target opencode >/dev/null
+OC_PROJ_CONFIG="${OC_PROJ_DIR}/.opencode/opencode.json"
+assert_file "${OC_PROJ_DIR}/.opencode/output-styles/natural-language.md"
+assert_eq "$(jq -c '.instructions' "$OC_PROJ_CONFIG")" \
+  "[\"${OC_PROJ_DIR}/.opencode/output-styles/natural-language.md\"]" \
+  "opencode project deploy must list the project style file"
+cmp -s "$OC_PROJ_GLOBAL_SAVED" "$OC_PROJ_GLOBAL_CONFIG" ||
+  fail "opencode project deploy must leave the global configuration unchanged"
+
 printf 'Style deployment regression passed\n'

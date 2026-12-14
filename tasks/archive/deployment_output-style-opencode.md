@@ -2,9 +2,11 @@
 description: Deploy the output style to OpenCode through the additive instructions list in its configuration tree, and record why the base-prompt swap was rejected.
 scope: deployment
 created: 2026-08-07T21:39:03Z
-updated: 2026-12-13T21:35:08Z
-status: ready
+updated: 2026-12-14T22:52:41Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Deploy the output style to OpenCode
@@ -15,9 +17,9 @@ OpenCode receives the repository's output style through the additive instruction
 
 ## Context
 
-This builds on [the Claude groundwork task](archive/deployment_output-style-claude-groundwork.md), which shipped the repo-root source directory, the `style` artefact type, and the deploy-log restore behaviour. This task adds one target and no new shared deploy machinery.
+This builds on [the Claude groundwork task](deployment_output-style-claude-groundwork.md), which shipped the repo-root source directory, the `style` artefact type, and the deploy-log restore behaviour. This task adds one target and no new shared deploy machinery.
 
-The wiki records the route and the rejected alternative on its [SST OpenCode](../wiki/entities/sst-opencode.md) page and in [system prompt substitution across harnesses](../wiki/comparisons/system-prompt-substitution-across-harnesses.md), read off the source rather than the documentation, which states none of it.
+The wiki records the route and the rejected alternative on its [SST OpenCode](../../wiki/entities/sst-opencode.md) page and in [system prompt substitution across harnesses](../../wiki/comparisons/system-prompt-substitution-across-harnesses.md), read off the source rather than the documentation, which states none of it.
 
 The additive route is the instructions list in OpenCode's global configuration file. Its resolution rules are what make it deployable: a leading home-directory marker expands, an absolute path is globbed by its basename within its own directory, every match resolves into a set so a repeated deploy is idempotent, and each file is injected labelled with its own path. Reach is wider than a Claude style because the appended tail governs every agent including subagents. This route adds to the user's existing rules rather than replacing them, which the global rules file would not: that file resolves by first match, so writing one would stop the user's own global rules file loading altogether.
 
