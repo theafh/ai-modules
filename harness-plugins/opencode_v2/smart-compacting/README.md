@@ -19,10 +19,10 @@ The defaults are:
   "coldAfterHours": 4,
   "minTailTurns": 2,
   "pinEntries": {
-    "guardrail:charter": "CHARTER.md",
-    "guardrail:architecture": "ARCHITECTURE.md",
-    "guardrail:testing": "TESTING.md",
-    "guardrail:security": "SECURITY.md"
+    "guardrail.charter": "CHARTER.md",
+    "guardrail.architecture": "ARCHITECTURE.md",
+    "guardrail.testing": "TESTING.md",
+    "guardrail.security": "SECURITY.md"
   }
 }
 ```

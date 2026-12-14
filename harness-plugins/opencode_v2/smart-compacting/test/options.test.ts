@@ -21,10 +21,10 @@ describe("options", () => {
     expect(options.coldAfterHours).toBe(4)
     expect(options.minTailTurns).toBe(2)
     expect(options.pinEntries).toEqual({
-      "guardrail:charter": "CHARTER.md",
-      "guardrail:architecture": "ARCHITECTURE.md",
-      "guardrail:testing": "TESTING.md",
-      "guardrail:security": "SECURITY.md",
+      "guardrail.charter": "CHARTER.md",
+      "guardrail.architecture": "ARCHITECTURE.md",
+      "guardrail.testing": "TESTING.md",
+      "guardrail.security": "SECURITY.md",
     })
     expect(DEFAULT_OPTIONS.pinEntries).toEqual(DEFAULT_PIN_ENTRIES)
   })
@@ -59,7 +59,7 @@ describe("options", () => {
       expect(options.prepareMargin).toBe(DEFAULT_OPTIONS.prepareMargin)
       // A user-added spec entry keeps the default guardrail pins.
       expect(options.pinEntries.spec).toBe("tasks/example.md")
-      expect(options.pinEntries["guardrail:charter"]).toBe("CHARTER.md")
+      expect(options.pinEntries["guardrail.charter"]).toBe("CHARTER.md")
       // When ctx.options is present the file is ignored.
       const overridden = resolveOptions({ triggerSize: 333000 }, loaded)
       expect(overridden.triggerSize).toBe(333000)

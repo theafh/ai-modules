@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { summaryStorageKey, type HeldSummary } from "../src/index.js"
+import { requestStorageKey, summaryStorageKey, type HeldSummary } from "../src/index.js"
 import {
   assistantToolCall,
   callContextHook,
@@ -37,7 +37,7 @@ describe("apply and pinned entries", () => {
           minTailTurns: 2,
           autoCompact: true,
           now: () => 1_000_000,
-          pinEntries: { "guardrail:charter": "CHARTER.md", spec: "SPEC.md" },
+          pinEntries: { "guardrail.charter": "CHARTER.md", spec: "SPEC.md" },
         },
         {
           directory,
@@ -54,9 +54,9 @@ describe("apply and pinned entries", () => {
       await callContextHook(context, first)
       expect(context.instructionEntries).toHaveLength(2)
       const writtenKeys = context.instructionEntries.map((entry) => entry.key).sort()
-      expect(writtenKeys).toEqual(["guardrail:charter", "spec"])
+      expect(writtenKeys).toEqual(["guardrail.charter", "spec"])
       expect(
-        context.instructionEntries.find((entry) => entry.key === "guardrail:charter")?.value,
+        context.instructionEntries.find((entry) => entry.key === "guardrail.charter")?.value,
       ).toBe("CHARTER TEXT")
       expect(context.instructionEntries.find((entry) => entry.key === "spec")?.value).toBe(
         "SPEC TEXT",
@@ -64,7 +64,7 @@ describe("apply and pinned entries", () => {
       expect(
         first.system.some(
           (part: any) =>
-            part.metadata?.experimental?.instructions?.key === "guardrail:charter" &&
+            part.metadata?.experimental?.instructions?.key === "guardrail.charter" &&
             part.text === "CHARTER TEXT",
         ),
       ).toBe(true)
@@ -88,7 +88,7 @@ describe("apply and pinned entries", () => {
         true,
       )
       for (const [key, text] of [
-        ["guardrail:charter", "CHARTER TEXT"],
+        ["guardrail.charter", "CHARTER TEXT"],
         ["spec", "SPEC TEXT"],
       ] as const) {
         const part = second.system.find(
@@ -133,8 +133,8 @@ describe("apply and pinned entries", () => {
       const event = contextEvent({ sessionID: "s1", messages: makeTurns(2, 350) })
       await callContextHook(context, event)
       expect(context.instructionEntries).toHaveLength(1)
-      expect(context.instructionEntries[0].key).toBe("guardrail:charter")
-      expect(event.system.some((p: any) => p.metadata?.experimental?.instructions?.key === "guardrail:charter")).toBe(true)
+      expect(context.instructionEntries[0].key).toBe("guardrail.charter")
+      expect(event.system.some((p: any) => p.metadata?.experimental?.instructions?.key === "guardrail.charter")).toBe(true)
       await context.cleanup()
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -166,6 +166,63 @@ describe("hook scope", () => {
     await context.hooks.get("compaction")!(event)
     expect(event.messages).toBe(original)
     await context.cleanup()
+  })
+
+  test("session.deleted evicts the four per-session caches", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "smart-compacting-deleted-"))
+    try {
+      writeFileSync(join(directory, "CHARTER.md"), "CHARTER TEXT")
+      const context = await setup(
+        {
+          triggerSize: 1000,
+          prepareMargin: 100,
+          keepSize: 500,
+          minTailTurns: 2,
+          autoCompact: false,
+          now: () => 1_000_000,
+        },
+        {
+          directory,
+          generate: () => ({ text: "HELD SUMMARY" }),
+          sessionMessages: new Map([["s1", []]]),
+        },
+      )
+      const five = makeTurns(5, 350)
+      context.sessionMessages.set("s1", [...five])
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages: [...five] }))
+      expect(context.instructionEntries).toHaveLength(1)
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(1)
+      const first = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+      expect(first.coveredEnd).toBe(6)
+
+      // A deleted session's last request cache is dropped: the next step end
+      // reads the changed session context instead of the cached request.
+      await context.emit("session.deleted", "s1")
+      const seven = makeTurns(7, 350)
+      context.sessionMessages.set("s1", [...seven])
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(2)
+      const second = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+      expect(second.coveredEnd).toBeGreaterThan(6)
+
+      // The summary, request, and pinned caches are dropped too: a fresh
+      // context call re-reads storage and re-writes the pinned entry.
+      await context.emit("session.deleted", "s1")
+      context.storageMap.set(summaryStorageKey("s1"), {
+        ...second,
+        summary: "STORAGE SUMMARY",
+      })
+      context.storageMap.set(requestStorageKey("s1"), { force: true })
+      const after = contextEvent({ sessionID: "s1", messages: [...seven] })
+      await callContextHook(context, after)
+      expect(context.instructionEntries).toHaveLength(2)
+      expect(after.system.some((part: any) => part.text === "STORAGE SUMMARY")).toBe(true)
+      expect(after.messages.length).toBeLessThan(seven.length)
+      await context.cleanup()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 })
 

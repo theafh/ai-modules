@@ -3,10 +3,10 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 
 export const DEFAULT_PIN_ENTRIES: Readonly<Record<string, string>> = {
-  "guardrail:charter": "CHARTER.md",
-  "guardrail:architecture": "ARCHITECTURE.md",
-  "guardrail:testing": "TESTING.md",
-  "guardrail:security": "SECURITY.md",
+  "guardrail.charter": "CHARTER.md",
+  "guardrail.architecture": "ARCHITECTURE.md",
+  "guardrail.testing": "TESTING.md",
+  "guardrail.security": "SECURITY.md",
 }
 
 export interface SmartCompactingOptions {
