@@ -11,17 +11,18 @@ The ask finds which of many specification artifacts drifted from the repository,
 <ledger_steps>
 Open the run with `init` over the drift table's drifted rows, with each row's stamps as the owning family reports them. The scout writes the drift table, its verdict on every artifact. Register the ladder the roles use with `--severity` at `init` whenever it differs from the default, and render that ladder into every brief's invariant preamble.
 
-An item fails its check when that check raised a blocking or should-fix finding, whatever verdict word the checker used. A nit-only item goes to the report. `rows --phase write --role writer --from-records <repair-record-id>` runs once per failing item, keyed on that item's lowest-id blocking or should-fix finding record, so each failing item gets one repair row, and `rows --phase check --role recheck --from-records <repair-record-id>` creates that item's re-check row from the same record (C5). The repair brief passes `--kind repair --target <path>` and the re-check brief passes `--kind recheck --target <path>`, the failing path. Issue the re-check brief before that path's repair row dispatches, so the row records the pre-repair file as its input version, and dispatch the re-check row once the repair row is accepted. `rows --phase write --role writer --from-records <critic-finding-pattern>` creates one write row per critic finding that needs a repair or a new artifact, and `diff --add-checks` adds its check row. The link-graph validator, which checks the links between artifacts, runs before `close`. The roster shows a routing or fork row for every changed path recorded as stamped, sending the change to the owning gate or to the user (C9).
+An item fails its check when that check raised a blocking or should-fix finding, whatever verdict word the checker used. A nit-only item goes to the report. `rows --phase verify --from-records <checker-finding-pattern>` creates one refute-by-default verify row per checker finding record before any writer brief, and the repair rows draw only on the records those verify rows confirm. `rows --phase write --role writer --from-records <repair-record-id>` runs once per failing item, keyed on that item's lowest-id confirmed finding record, so each failing item gets one repair row, and `rows --phase check --role recheck --from-records <repair-record-id>` creates that item's re-check row from the same record (C5). The repair brief passes `--kind repair --target <path>` and the re-check brief passes `--kind recheck --target <path>`, the failing path. Issue the re-check brief before that path's repair row dispatches, so the row records the pre-repair file as its input version, and dispatch the re-check row once the repair row is accepted. `rows --phase verify --from-records <critic-finding-pattern>` creates one refute-by-default verify row per critic finding record before any critic writer brief, and `rows --phase write --role writer --from-records <critic-finding-pattern>` creates one write row per confirmed critic finding that needs a repair or a new artifact, and `diff --add-checks` adds its check row. The link-graph validator, which checks the links between artifacts, runs before `close`. The roster shows a routing or fork row for every changed path recorded as stamped, sending the change to the owning gate or to the user (C9).
 </ledger_steps>
 
 <phases>
 1. **Write**: a writer repairs each drifted artifact and reads no earlier helper return. Its brief has four parts: what is stale, the tree state to verify, the fix, and what to verify without assuming it is stale.
 2. **Check**: a checker reads each repair's diff against its brief, with the writer's return, and goes out as soon as its writer returns.
 3. **Critique**: three critics each test the scout's work under one lens (C6), reading the drift table and the net diff and no helper return. One refutes every item the scout called current, one reads recent commits for landed work no item accounts for, and one scans outward from the touched code.
+4. **Verify**: a verifier re-derives each write-driving finding refute-by-default against its quoted source and confirms, narrows, or refutes it, before any writer row draws on it.
 </phases>
 
 <width>
-Write gets one writer per drifted row, and Check gets one checker per repair. The repair round gets one remediator per item on the repair list (C5). Critique gets three to five critics. Each critic repair and each new artifact gets one write-and-check pair. Each trade-off proposal, such as a merge or a split, gets one advocate per side.
+Verify gets one refute-by-default row per write-driving finding. Write gets one writer per drifted row, and Check gets one checker per repair. The repair round gets one remediator per item on the repair list (C5). Critique gets three to five critics. Each critic repair and each new artifact gets one write-and-check pair. Each trade-off proposal, such as a merge or a split, gets one advocate per side.
 
 A run whose context estimate crosses half the host's window spans sessions at wave ends (P1).
 </width>
@@ -35,13 +36,15 @@ The checker returns a verdict (`pass` or `fail`, the ledger's only verdict value
 
 The critic returns its lens, findings with evidence, and items confirmed clean with citations.
 
+Each verifier returns, per finding, a verdict (confirmed, narrowed, or refuted), a corrected statement for narrowed, the settling span, and a confidence.
+
 The remediator returns applied, refuted with its span, or routed per finding, plus the minimum edit it made.
 
 A role barred from file writes returns in its final message, which you relay verbatim to `accept --stdin`, never through a shell (P3).
 </roles_and_returns>
 
 <adversarial_checks>
-A trade-off question gets a symmetric stance, which argues each side at full strength: one challenger per side, the user's objective in the user's own words, and a status-quo cost beside every proposal (C2). The repair checker opens from the position that the repair is incomplete or wrong. It runs a closed checklist of seven to nine lines, which check these points:
+A trade-off question gets a symmetric stance, which argues each side at full strength: one challenger per side, the user's objective in the user's own words, and a status-quo cost beside every proposal (C2). Each verify batch carries one known-false control, a planted finding that its quoted source contradicts, so a verifier that confirms it has failed (C7). The repair checker opens from the position that the repair is incomplete or wrong. It runs a closed checklist of seven to nine lines, which check these points:
 
 - The diff matches the writer's report, with unrequested and missing changes listed.
 - Every quoted anchor is re-derived.
@@ -58,7 +61,7 @@ These orchestrator steps run in this order, and the announcement lists them as c
 1. **Scout**, before Write: read every artifact and test its anchors, run the gate-scope check, and write a drift table. The table names the method behind each verdict and lists the items judged current, marking those judged on anchors alone.
 2. **Lifecycle triage**, before Write: route each completed item to its audit or close-out, or to a new follow-up item, and leave its contract as delivered. Route every write to a stamped target to its owning gate by name, or to the user as a fork, whatever the write changes (C9).
 3. **Sibling-surface enumerator**, at the barrier before any contract repair: one helper lists every surface that carries the same contract, such as a sibling file or block that states the same rule.
-4. **Critic rows and new artifacts**, after Critique: every critic repair and every new artifact (a filing, merge, split half, or repoint) gets its own write-and-check pair. A filing is a newly filed item, and a repoint moves links to a new target. A new artifact starts at its initial lifecycle state, with its inbound-reference map, the list of links that point at it, built from the repository root.
+4. **Critic rows and new artifacts**, after Critique: every critic repair and every new artifact (a filing, merge, split half, or repoint) gets its own write-and-check pair. Verify rows for these critic findings dispatch at this gate, ahead of the write-and-check pairs it creates. A filing is a newly filed item, and a repoint moves links to a new target. A new artifact starts at its initial lifecycle state, with its inbound-reference map, the list of links that point at it, built from the repository root.
 5. **Repair round**, after the critic rows and new artifacts.
 6. **Terminal validation**, last: one terminal writer runs the linter last and the link-graph validator from the root, and status fields go to the owning family's gate by name (C9).
 7. **Report**: the report step that the shared lines describe.
@@ -95,7 +98,7 @@ Inline floor: write and check run back to back, and the critics share the scout'
 </tier_notes>
 
 <post_run_checks>
-First-pass writers equal the drifted rows, each writer's diff touches only its path, and every repair has a check row. The repair list equals the failing items plus the class-sweep instances, the instances a sweep for a confirmed class of defect found. Every changed path recorded as stamped has a routing or fork row, and every new artifact has a check row. Forks returned equal forks relayed plus forks listed as the orchestrator's own decisions.
+Every write-driving finding has a verify verdict. First-pass writers equal the drifted rows, each writer's diff touches only its path, and every repair has a check row. The repair list equals the failing items plus the class-sweep instances, the instances a sweep for a confirmed class of defect found. Every changed path recorded as stamped has a routing or fork row, and every new artifact has a check row. Forks returned equal forks relayed plus forks listed as the orchestrator's own decisions.
 
 Each repaired item has exactly one re-check row, at no lower depth than its first check.
 </post_run_checks>

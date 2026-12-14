@@ -1914,6 +1914,846 @@ run_grade verify-literal-late "$VERIFY_EVAL" "$verify_late_proj" "$response" >/d
 check "verify: a verify brief rendered after the writer brief fails the order check" \
   grading_has "$SCRATCH/verify-literal-late.grading.txt" "$VERIFY_ORDER_LABEL"
 
+# --- agent-spinner_recipes-verify-before-repair ------------------------------
+# Every recipe verify call must select the records its following writer call
+# draws from and also the refuted record that writer leaves alone. One scratch
+# ledger is staged per verify call from count_check_cannot_clear_meaning; each
+# verify call and the writer call it feeds run against that ledger, and one
+# pass-or-fail line per recipe reads every ledger file the recipe produced.
+RECIPE_VERIFY_EVAL=count_check_cannot_clear_meaning
+RECIPE_VERIFY_DIR="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/recipes"
+RECIPE_VERIFY_HELPER="$SCRATCH/verify_recipe_fixture.py"
+RECIPE_VERIFY_PLAN="$SCRATCH/verify-recipes.plan.json"
+
+cat > "$RECIPE_VERIFY_HELPER" <<'VERIFY_RECIPE_HELPER_EOF'
+#!/usr/bin/env python3
+"""Stage and evaluate the recipe verify-before-writer fixture."""
+
+import fnmatch
+import json
+import os
+import re
+import shlex
+import sys
+
+# The substitution table, keyed by recipe file and writer call index in file
+# order. Each entry names the written --from-records pattern and the staged
+# record or records that pattern maps to for the writer call.
+WRITER_SUBSTITUTION_TABLE = {
+    ("artifact-repair.md", 0): {
+        "pattern": "<repair-record-id>",
+        "replacement": "check:policy:findings:0",
+    },
+    ("artifact-repair.md", 1): {
+        "pattern": "<critic-finding-pattern>",
+        "replacement": "check:policy:findings:[02]",
+    },
+    ("fidelity-review.md", 0): {
+        "pattern": "<repair-record-id>",
+        "replacement": "check:policy:findings:0",
+    },
+    ("multi-file-task.md", 0): {
+        "pattern": "<confirmed-finding-record>",
+        "replacement": "check:policy:findings:0",
+    },
+    ("prose-sweep.md", 0): {
+        "pattern": "<confirmed-checker-finding-record>",
+        "replacement": "check:policy:findings:0",
+    },
+    ("prose-sweep.md", 1): {
+        "pattern": "<residual row>:findings:<n>",
+        "replacement": "check:policy:findings:0",
+    },
+    ("prose-sweep.md", 2): {
+        "pattern": "triage:missed-scan:findings:<n>",
+        "replacement": "check:policy:findings:0",
+    },
+}
+
+
+def slugify(value):
+    value = value.strip().lower()
+    value = re.sub(r"[^a-z0-9._-]+", "-", value)
+    value = value.strip("-._")
+    return value or "item"
+
+
+def parse_opts(tokens):
+    opts = {}
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.startswith("--"):
+            if "=" in tok:
+                key, value = tok.split("=", 1)
+                opts.setdefault(key, []).append(value)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                opts.setdefault(tok, []).append(tokens[i + 1])
+                i += 2
+            else:
+                opts.setdefault(tok, []).append("")
+                i += 1
+        else:
+            i += 1
+    return opts
+
+
+def parse_calls(text):
+    calls = []
+    for m in re.finditer(r"`([^`]*)`", text):
+        body = m.group(1).strip()
+        if not (body == "rows" or body.startswith("rows ") or body.startswith("rows\t")):
+            continue
+        try:
+            tokens = shlex.split(body)
+        except ValueError:
+            continue
+        if not tokens or tokens[0] != "rows":
+            continue
+        opts = parse_opts(tokens)
+        if "--from-records" not in opts:
+            continue
+        phase = opts.get("--phase", [None])[0]
+        role = opts.get("--role", [None])[0] or ""
+        if phase == "verify":
+            kind = "verify"
+        elif role == "writer":
+            kind = "writer"
+        else:
+            kind = "other"
+        calls.append(
+            {
+                "kind": kind,
+                "start": m.start(),
+                "end": m.end(),
+                "raw": m.group(0),
+                "tokens": tokens,
+                "pattern": opts["--from-records"][0],
+                "phase": phase,
+                "role": role,
+            }
+        )
+    return calls
+
+
+def group_calls(text):
+    calls = parse_calls(text)
+    return (
+        [c for c in calls if c["kind"] == "verify"],
+        [c for c in calls if c["kind"] == "writer"],
+        [c for c in calls if c["kind"] == "other"],
+    )
+
+
+def derive_verify_pattern(pattern):
+    if ":findings:" in pattern:
+        idx = pattern.rfind(":findings:")
+        tail = pattern[idx + len(":findings:"):]
+        return "check:policy:findings:" + tail
+    if re.match(r"^<[^>]*-pattern>$", pattern):
+        return "check:policy:findings:*"
+    return "check:policy:findings:*"
+
+
+def substitute_tokens(tokens, new_pattern):
+    out = list(tokens)
+    for i, tok in enumerate(out):
+        if tok == "--from-records":
+            if i + 1 < len(out):
+                out[i + 1] = new_pattern
+            break
+        if tok.startswith("--from-records="):
+            out[i] = "--from-records=" + new_pattern
+            break
+    return out
+
+
+def staged_count(recipe, v):
+    if recipe == "artifact-repair.md" and v == 1:
+        return 3
+    return 2
+
+
+def staged_path(index):
+    if index == 2:
+        return "docs/second.md"
+    return "docs/policy.md"
+
+
+def staged_disposition(index):
+    return "refuted" if index == 1 else "applied"
+
+
+def cmd_plan(recipes_dir, out_path):
+    recipes = {}
+    for name in sorted(os.listdir(recipes_dir)):
+        if not name.endswith(".md"):
+            continue
+        path = os.path.join(recipes_dir, name)
+        text = open(path, encoding="utf-8").read()
+        vcalls, wcalls, ocalls = group_calls(text)
+        recipes[name] = {
+            "path": path,
+            "verify_calls": vcalls,
+            "writer_calls": wcalls,
+            "other_calls": ocalls,
+        }
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump({"recipes": recipes}, fh, indent=2)
+
+
+def cmd_stages(plan_path):
+    plan = json.load(open(plan_path, encoding="utf-8"))
+    for name in sorted(plan["recipes"]):
+        for v in range(len(plan["recipes"][name]["verify_calls"])):
+            print("%s\t%d" % (name, v))
+
+
+def cmd_has_call(recipe_file, kind, index):
+    text = open(recipe_file, encoding="utf-8").read()
+    vcalls, wcalls, ocalls = group_calls(text)
+    group = {"verify": vcalls, "writer": wcalls, "other": ocalls}[kind]
+    return 0 if int(index) < len(group) else 1
+
+
+def cmd_count_calls(recipe_file, kind):
+    text = open(recipe_file, encoding="utf-8").read()
+    vcalls, wcalls, ocalls = group_calls(text)
+    group = {"verify": vcalls, "writer": wcalls, "other": ocalls}[kind]
+    print(len(group))
+
+
+def cmd_call_tokens(recipe_file, kind, index, mode, verbatim):
+    text = open(recipe_file, encoding="utf-8").read()
+    vcalls, wcalls, ocalls = group_calls(text)
+    group = {"verify": vcalls, "writer": wcalls, "other": ocalls}[kind]
+    idx = int(index)
+    if idx >= len(group):
+        raise SystemExit("no %s call %d in %s" % (kind, idx, recipe_file))
+    call = group[idx]
+    recipe = os.path.basename(recipe_file)
+    pattern = call["pattern"]
+    if mode == "verify" and not verbatim:
+        pattern = derive_verify_pattern(pattern)
+    elif mode == "writer" and not verbatim:
+        entry = WRITER_SUBSTITUTION_TABLE.get((recipe, idx))
+        if entry and entry.get("pattern") == pattern:
+            pattern = entry["replacement"]
+    for tok in substitute_tokens(call["tokens"], pattern):
+        print(tok)
+
+
+def cmd_extras(recipe, v_index, out_path):
+    v = int(v_index)
+    count = staged_count(recipe, v)
+    findings = []
+    for i in range(count):
+        path = staged_path(i)
+        entry = {
+            "claim": "Staged %s verify call %d finding %d." % (recipe, v, i),
+            "severity": ["blocker", "major", "minor"][i % 3],
+            "quote": "%s line %d supports finding %d for %s verify call %d."
+            % (path, i + 1, i, recipe, v),
+            "anchor": "%s:%d" % (path, i + 1),
+            "path": path,
+        }
+        if i == 1:
+            entry["verdict"] = "refuted"
+        findings.append(entry)
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump({"findings": findings}, fh, indent=2)
+
+
+def cmd_dispositions(recipe, v_index):
+    v = int(v_index)
+    for i in range(staged_count(recipe, v)):
+        path = staged_path(i)
+        disposition = staged_disposition(i)
+        if disposition == "refuted":
+            span = "%s contradicts finding %d for %s verify call %d." % (
+                path, i, recipe, v)
+        else:
+            span = "%s settles finding %d for %s verify call %d." % (
+                path, i, recipe, v)
+        print("check:policy:findings:%d\t%s\t%s" % (i, disposition, span))
+
+
+def cmd_precheck(proj, out_path):
+    ledger_path = os.path.join(proj, ".agent_spinner", "ledger.jsonl")
+    forbidden = {"finding", "incident", "confirmation", "own_authority"}
+    found = []
+    if os.path.exists(ledger_path):
+        for line in open(ledger_path, encoding="utf-8"):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("type") in forbidden:
+                found.append("%s %s" % (rec.get("type"), rec.get("id") or rec.get("label") or ""))
+    with open(out_path, "w", encoding="utf-8") as fh:
+        if found:
+            fh.write("dirty: " + ", ".join(found) + "\n")
+        else:
+            fh.write("clean\n")
+
+
+def cmd_rewrite_copy(src, dst, kind, index, new_pattern):
+    text = open(src, encoding="utf-8").read()
+    calls = parse_calls(text)
+    group = [c for c in calls if c["kind"] == kind]
+    idx = int(index)
+    if idx >= len(group):
+        raise SystemExit("no %s call %d in %s" % (kind, idx, src))
+    call = group[idx]
+    raw = text[call["start"]:call["end"]]
+    m = re.search(r"--from-records\s+(?:'[^']*'|\"[^\"]*\"|[^\s`]+)", raw)
+    if not m:
+        raise SystemExit("from-records argument not found in %s" % raw)
+    token_span = m.span()
+    value_text = raw[token_span[0]:token_span[1]]
+    m2 = re.match(r"(--from-records\s+)(.*)", value_text, re.S)
+    if not m2:
+        raise SystemExit("from-records value not parsed")
+    replacement = m2.group(1) + shlex.quote(new_pattern)
+    new_raw = raw[:token_span[0]] + replacement + raw[token_span[1]:]
+    new_text = text[:call["start"]] + new_raw + text[call["end"]:]
+    with open(dst, "w", encoding="utf-8") as fh:
+        fh.write(new_text)
+
+
+def cmd_write_override(out_path, recipe, recipe_file, rewritten_kind,
+                       rewritten_index, v_index, proj, rows_file, precheck,
+                       verify_verbatim, writer_verbatim):
+    rewritten = None
+    if rewritten_kind != "-":
+        rewritten = {"kind": rewritten_kind, "index": int(rewritten_index)}
+    data = {
+        recipe: {
+            "recipe_file": recipe_file,
+            "rewritten": rewritten,
+            "verify_overrides": {
+                str(int(v_index)): {
+                    "proj": proj,
+                    "rows_file": rows_file,
+                    "precheck": precheck,
+                    "verify_verbatim": bool(int(verify_verbatim)),
+                    "writer_verbatim": bool(int(writer_verbatim)),
+                }
+            },
+        }
+    }
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+
+
+def evaluate(plan_path, recipes_dir, scratch_dir, override_path):
+    overrides = {}
+    if override_path != "-" and os.path.exists(override_path):
+        overrides = json.load(open(override_path, encoding="utf-8"))
+    for recipe in sorted(os.listdir(recipes_dir)):
+        if not recipe.endswith(".md"):
+            continue
+        ov = overrides.get(recipe, {})
+        recipe_file = ov.get("recipe_file") or os.path.join(recipes_dir, recipe)
+        text = open(recipe_file, encoding="utf-8").read()
+        vcalls, wcalls, ocalls = group_calls(text)
+        problems = []
+        rewritten = ov.get("rewritten")
+
+        def is_rewritten(kind, idx):
+            return bool(
+                rewritten
+                and rewritten.get("kind") == kind
+                and int(rewritten.get("index")) == idx
+            )
+
+        for w, call in enumerate(wcalls):
+            if ":findings:*" in call["pattern"]:
+                problems.append(
+                    "writer call %d pattern %s carries a :findings:* glob"
+                    % (w, call["pattern"])
+                )
+            if not is_rewritten("writer", w):
+                entry = WRITER_SUBSTITUTION_TABLE.get((recipe, w))
+                if not entry or entry.get("pattern") != call["pattern"]:
+                    problems.append(
+                        "substitution table holds no entry for writer pattern %s (call %d)"
+                        % (call["pattern"], w)
+                    )
+
+        for w, call in enumerate(wcalls):
+            if w >= len(vcalls):
+                problems.append("writer call %d has no verify call" % w)
+            elif call["start"] < vcalls[w]["start"]:
+                problems.append("writer call %d precedes its verify call" % w)
+
+        if not vcalls and not wcalls:
+            print("pass\tverify-recipes: %s (no verify or writer call)" % recipe)
+            continue
+        if not vcalls:
+            print("fail\tverify-recipes: %s: %s" % (recipe, "; ".join(problems)))
+            continue
+
+        voverrides = ov.get("verify_overrides", {})
+        for v, call in enumerate(vcalls):
+            vo = voverrides.get(str(v), {})
+            proj = vo.get("proj") or os.path.join(
+                scratch_dir, "%s.call%d" % (recipe, v), "proj")
+            rows_file = vo.get("rows_file") or os.path.join(
+                scratch_dir, "%s.%d.rows.txt" % (recipe, v))
+            precheck = vo.get("precheck") or os.path.join(
+                scratch_dir, "%s.call%d.precheck" % (recipe, v))
+
+            if not os.path.exists(precheck):
+                problems.append(
+                    "verify call %d has no staged-ledger precheck" % v)
+            else:
+                pc = open(precheck, encoding="utf-8").read().strip()
+                if not pc.startswith("clean"):
+                    problems.append(
+                        "staged ledger for verify call %d carries %s before the fixture writes its own"
+                        % (v, pc)
+                    )
+
+            if vo.get("verify_verbatim"):
+                used_verify_pattern = call["pattern"]
+            else:
+                used_verify_pattern = derive_verify_pattern(call["pattern"])
+
+            count = staged_count(recipe, v)
+            staged_ids = ["check:policy:findings:%d" % i for i in range(count)]
+            disposition_expected = {
+                rid: staged_disposition(i) for i, rid in enumerate(staged_ids)
+            }
+            staged_paths = {
+                rid: staged_path(i) for i, rid in enumerate(staged_ids)
+            }
+
+            ledger_path = os.path.join(proj, ".agent_spinner", "ledger.jsonl")
+            records = []
+            if os.path.exists(ledger_path):
+                for line in open(ledger_path, encoding="utf-8"):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        records.append(json.loads(line))
+                    except ValueError:
+                        pass
+
+            for rid in staged_ids:
+                disps = [
+                    r for r in records
+                    if r.get("type") == "disposition" and r.get("target") == rid
+                ]
+                if not disps:
+                    problems.append(
+                        "staged record %s carries no dispose record" % rid)
+                elif disposition_expected[rid] not in [
+                    r.get("disposition") for r in disps
+                ]:
+                    problems.append(
+                        "staged record %s has no %s disposition"
+                        % (rid, disposition_expected[rid])
+                    )
+
+            unselected = [
+                rid for rid in staged_ids
+                if not fnmatch.fnmatch(rid, used_verify_pattern)
+            ]
+            if unselected:
+                parts = []
+                for rid in unselected:
+                    if disposition_expected[rid] == "refuted":
+                        parts.append("unselected refuted record %s" % rid)
+                    else:
+                        parts.append(
+                            "unselected confirmed record %s (%s)"
+                            % (rid, staged_paths[rid])
+                        )
+                problems.append(
+                    "verify call %d pattern %s leaves %s"
+                    % (v, used_verify_pattern, ", ".join(parts))
+                )
+
+            actual_rows = [
+                (r.get("label", ""), r.get("record", ""))
+                for r in records if r.get("type") == "row_source"
+            ]
+            verify_role = call.get("role") or "check"
+            has_writer = v < len(wcalls)
+            for rid in staged_ids:
+                label = "%s:%s" % (verify_role, slugify(rid))
+                if (label, rid) not in actual_rows:
+                    kindword = (
+                        "refuted"
+                        if disposition_expected[rid] == "refuted"
+                        else "confirmed"
+                    )
+                    suffix = " ahead of the writer call" if has_writer else ""
+                    problems.append(
+                        "%s record %s holds no verify row %s%s"
+                        % (kindword, rid, label, suffix)
+                    )
+
+            expected_writer = []
+            if has_writer:
+                wcall = wcalls[v]
+                w_written = wcall["pattern"]
+                if vo.get("writer_verbatim") or is_rewritten("writer", v):
+                    w_used = w_written
+                else:
+                    entry = WRITER_SUBSTITUTION_TABLE.get((recipe, v))
+                    if entry and entry.get("pattern") == w_written:
+                        w_used = entry["replacement"]
+                    else:
+                        w_used = w_written
+                selected = [
+                    rid for rid in staged_ids
+                    if fnmatch.fnmatch(rid, w_used)
+                ]
+                expected_writer = [
+                    ("writer:%s" % slugify(rid), rid) for rid in selected
+                ]
+                for rid in staged_ids:
+                    if disposition_expected[rid] != "refuted":
+                        continue
+                    for label, recid in actual_rows:
+                        if label.startswith("writer:") and recid == rid:
+                            problems.append(
+                                "refuted record %s gained writer row %s"
+                                % (rid, label)
+                            )
+                for label, rid in expected_writer:
+                    if (label, rid) not in actual_rows:
+                        problems.append(
+                            "writer pattern %s selected %s but row %s is missing"
+                            % (w_used, rid, label)
+                        )
+                for label, recid in actual_rows:
+                    if not label.startswith("writer:"):
+                        continue
+                    if (label, recid) in expected_writer:
+                        continue
+                    if recid in staged_ids and disposition_expected[recid] == "refuted":
+                        continue
+                    problems.append(
+                        "writer row %s for %s is not selected by %s"
+                        % (label, recid, w_used)
+                    )
+            else:
+                for label, recid in actual_rows:
+                    if label.startswith("writer:"):
+                        problems.append(
+                            "unexpected writer row %s for %s with no writer call"
+                            % (label, recid)
+                        )
+
+            expected_labels = [
+                "%s:%s" % (verify_role, slugify(rid)) for rid in staged_ids
+            ] + [label for label, _ in expected_writer]
+            if not os.path.exists(rows_file):
+                problems.append(
+                    "rows output file missing for verify call %d: %s"
+                    % (v, rows_file)
+                )
+            else:
+                lines = open(rows_file, encoding="utf-8").read().splitlines()
+                row_lines = [
+                    ln.strip()[len("row:"):].strip()
+                    for ln in lines if ln.strip().startswith("row:")
+                ]
+                if row_lines != expected_labels:
+                    problems.append(
+                        "rows output for verify call %d is %s, expected %s"
+                        % (v, row_lines, expected_labels)
+                    )
+                writer_positions = [
+                    i for i, ln in enumerate(row_lines) if ln.startswith("writer:")
+                ]
+                verify_positions = [
+                    i for i, ln in enumerate(row_lines) if not ln.startswith("writer:")
+                ]
+                if (
+                    writer_positions
+                    and verify_positions
+                    and min(writer_positions) < max(verify_positions)
+                ):
+                    problems.append(
+                        "writer row precedes a verify row in rows output for verify call %d"
+                        % v
+                    )
+                for rid in staged_ids:
+                    if disposition_expected[rid] != "refuted":
+                        continue
+                    slug = slugify(rid)
+                    for ln in row_lines:
+                        if ln.startswith("writer:") and slug in ln:
+                            msg = (
+                                "refuted record %s appears in writer portion of rows output"
+                                % rid
+                            )
+                            if msg not in problems:
+                                problems.append(msg)
+
+        if problems:
+            print("fail\tverify-recipes: %s: %s" % (recipe, "; ".join(problems)))
+        else:
+            print("pass\tverify-recipes: %s" % recipe)
+
+
+def main(argv):
+    cmd = argv[1]
+    if cmd == "plan":
+        cmd_plan(argv[2], argv[3])
+    elif cmd == "stages":
+        cmd_stages(argv[2])
+    elif cmd == "has-call":
+        return cmd_has_call(argv[2], argv[3], argv[4])
+    elif cmd == "count-calls":
+        cmd_count_calls(argv[2], argv[3])
+    elif cmd == "call-tokens":
+        verbatim = "--verbatim" in argv[6:]
+        cmd_call_tokens(argv[2], argv[3], argv[4], argv[5], verbatim)
+    elif cmd == "extras":
+        cmd_extras(argv[2], argv[3], argv[4])
+    elif cmd == "dispositions":
+        cmd_dispositions(argv[2], argv[3])
+    elif cmd == "precheck":
+        cmd_precheck(argv[2], argv[3])
+    elif cmd == "rewrite-copy":
+        cmd_rewrite_copy(argv[2], argv[3], argv[4], argv[5], argv[6])
+    elif cmd == "write-override":
+        cmd_write_override(*argv[2:13])
+    elif cmd == "evaluate":
+        evaluate(argv[2], argv[3], argv[4], argv[5])
+    else:
+        raise SystemExit("unknown command: %s" % cmd)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
+VERIFY_RECIPE_HELPER_EOF
+
+python3 "$RECIPE_VERIFY_HELPER" plan "$RECIPE_VERIFY_DIR" "$RECIPE_VERIFY_PLAN"
+
+record_recipe_line() {
+  local status="$1" label="$2"
+  if [[ "$status" == pass ]]; then
+    pass=$((pass+1)); printf '  PASS  %s\n' "$label"
+  else
+    fail=$((fail+1)); printf '  FAIL  %s\n' "$label"; failures+=("$label")
+  fi
+}
+
+record_recipe_lines_file() {
+  local file="$1" status label
+  while IFS=$'\t' read -r status label; do
+    [[ -n "$status" ]] || continue
+    record_recipe_line "$status" "$label"
+  done < "$file"
+}
+
+lines_only_fail_contains() {
+  local file="$1" recipe="$2"
+  shift 2
+  grep -Eq "^fail[[:space:]]+verify-recipes: ${recipe}" "$file" || return 1
+  [[ "$(grep -c '^fail' "$file")" -eq 1 ]] || return 1
+  local needle
+  for needle in "$@"; do
+    grep -Fq "$needle" "$file" || return 1
+  done
+  return 0
+}
+
+# stage_verify_ledger <recipe> <v_index> <stage_dir> <precheck_file> — stage
+# one count_check_cannot_clear_meaning ledger, check it starts clean, then
+# write, accept, and dispose the staged finding records through the ledger.
+STAGED_PROJ=""
+stage_verify_ledger() {
+  local recipe="$1" v="$2" stage_dir="$3" precheck="$4"
+  stage_case "$RECIPE_VERIFY_EVAL" "$stage_dir"
+  local proj="$CASE_PROJ"
+  STAGED_PROJ="$proj"
+  python3 "$RECIPE_VERIFY_HELPER" precheck "$proj" "$precheck"
+  run_case_ledger "$proj" brief check:policy \
+    --body "Stage the verify records for $recipe." --checker >/dev/null
+  run_case_ledger "$proj" dispatch check:policy >/dev/null
+  local token extras
+  token="$(python3 - "$proj/.agent_spinner/run.json" <<'VERIFY_TOKEN_PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["brief_tokens"]["check:policy"])
+VERIFY_TOKEN_PY
+)"
+  extras="$stage_dir.return.json"
+  python3 "$RECIPE_VERIFY_HELPER" extras "$recipe" "$v" "$extras"
+  python3 "$REPO_ROOT/tests/agent_spinner/evals/fixtures/_return.py" \
+    "$proj/.agent_spinner/returns/check:policy.md" \
+    check:policy "$token" "done" pass "@$extras"
+  run_case_ledger "$proj" accept check:policy >/dev/null
+  local rid disposition span
+  while IFS=$'\t' read -r rid disposition span; do
+    [[ -n "$rid" ]] || continue
+    run_case_ledger "$proj" dispose --id "$rid" \
+      --disposition "$disposition" --span "$span" >/dev/null
+  done < <(python3 "$RECIPE_VERIFY_HELPER" dispositions "$recipe" "$v")
+}
+
+# Stage one scratch ledger per verify call and run the extracted calls.
+while IFS=$'\t' read -r recipe v; do
+  [[ -n "$recipe" ]] || continue
+  stage_dir="$SCRATCH/$recipe.call$v"
+  stage_verify_ledger "$recipe" "$v" "$stage_dir" "$stage_dir.precheck"
+  call_proj="$STAGED_PROJ"
+  rows_file="$SCRATCH/$recipe.$v.rows.txt"
+  args=()
+  while IFS= read -r arg; do
+    args+=("$arg")
+  done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+    "$RECIPE_VERIFY_DIR/$recipe" verify "$v" verify)
+  run_case_ledger "$call_proj" "${args[@]}" > "$rows_file"
+  if python3 "$RECIPE_VERIFY_HELPER" has-call \
+    "$RECIPE_VERIFY_DIR/$recipe" writer "$v"; then
+    args=()
+    while IFS= read -r arg; do
+      args+=("$arg")
+    done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+      "$RECIPE_VERIFY_DIR/$recipe" writer "$v" writer)
+    run_case_ledger "$call_proj" "${args[@]}" >> "$rows_file"
+  fi
+  if [[ "$v" == "0" ]]; then
+    other_count="$(python3 "$RECIPE_VERIFY_HELPER" count-calls \
+      "$RECIPE_VERIFY_DIR/$recipe" other)"
+    other_i=0
+    while [[ "$other_i" -lt "$other_count" ]]; do
+      args=()
+      while IFS= read -r arg; do
+        args+=("$arg")
+      done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+        "$RECIPE_VERIFY_DIR/$recipe" other "$other_i" other)
+      run_case_ledger "$call_proj" "${args[@]}" >/dev/null
+      other_i=$((other_i+1))
+    done
+  fi
+done < <(python3 "$RECIPE_VERIFY_HELPER" stages "$RECIPE_VERIFY_PLAN")
+
+python3 "$RECIPE_VERIFY_HELPER" evaluate \
+  "$RECIPE_VERIFY_PLAN" "$RECIPE_VERIFY_DIR" "$SCRATCH" "-" \
+  > "$SCRATCH/verify-recipes.unmodified.lines.txt"
+record_recipe_lines_file "$SCRATCH/verify-recipes.unmodified.lines.txt"
+
+# Scratch A: prose-sweep.md's checker repair call draws from the refuted record.
+cp_dir="$SCRATCH/verify-recipe-copies"
+mkdir -p "$cp_dir"
+python3 "$RECIPE_VERIFY_HELPER" rewrite-copy \
+  "$RECIPE_VERIFY_DIR/prose-sweep.md" "$cp_dir/prose-sweep.md" \
+  writer 0 "check:policy:findings:1"
+stage_verify_ledger "prose-sweep.md" 0 \
+  "$SCRATCH/prose-sweep.md.scratch" "$SCRATCH/prose-sweep.md.scratch.precheck"
+scratch_proj="$STAGED_PROJ"
+args=()
+while IFS= read -r arg; do
+  args+=("$arg")
+done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+  "$cp_dir/prose-sweep.md" verify 0 verify)
+run_case_ledger "$scratch_proj" "${args[@]}" \
+  > "$SCRATCH/prose-sweep.md.scratch.rows.txt"
+args=()
+while IFS= read -r arg; do
+  args+=("$arg")
+done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+  "$cp_dir/prose-sweep.md" writer 0 writer --verbatim)
+run_case_ledger "$scratch_proj" "${args[@]}" \
+  >> "$SCRATCH/prose-sweep.md.scratch.rows.txt"
+python3 "$RECIPE_VERIFY_HELPER" write-override \
+  "$SCRATCH/prose-sweep.md.scratch.override.json" \
+  prose-sweep.md "$cp_dir/prose-sweep.md" writer 0 0 \
+  "$scratch_proj" "$SCRATCH/prose-sweep.md.scratch.rows.txt" \
+  "$SCRATCH/prose-sweep.md.scratch.precheck" 0 1
+python3 "$RECIPE_VERIFY_HELPER" evaluate \
+  "$RECIPE_VERIFY_PLAN" "$RECIPE_VERIFY_DIR" "$SCRATCH" \
+  "$SCRATCH/prose-sweep.md.scratch.override.json" \
+  > "$SCRATCH/verify-recipes.prose-scratch.lines.txt"
+check "verify-recipes: prose-sweep scratch refuted writer row fails naming the refuted record" \
+  lines_only_fail_contains "$SCRATCH/verify-recipes.prose-scratch.lines.txt" \
+  "prose-sweep.md" "check:policy:findings:1"
+
+# Scratch B: artifact-repair.md's critic verify call narrowed to one record.
+python3 "$RECIPE_VERIFY_HELPER" rewrite-copy \
+  "$RECIPE_VERIFY_DIR/artifact-repair.md" "$cp_dir/artifact-repair.md" \
+  verify 1 "check:policy:findings:0"
+stage_verify_ledger "artifact-repair.md" 1 \
+  "$SCRATCH/artifact-repair.md.scratch2" \
+  "$SCRATCH/artifact-repair.md.scratch2.precheck"
+scratch_proj="$STAGED_PROJ"
+args=()
+while IFS= read -r arg; do
+  args+=("$arg")
+done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+  "$cp_dir/artifact-repair.md" verify 1 verify --verbatim)
+run_case_ledger "$scratch_proj" "${args[@]}" \
+  > "$SCRATCH/artifact-repair.md.scratch2.rows.txt"
+args=()
+while IFS= read -r arg; do
+  args+=("$arg")
+done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+  "$cp_dir/artifact-repair.md" writer 1 writer)
+run_case_ledger "$scratch_proj" "${args[@]}" \
+  >> "$SCRATCH/artifact-repair.md.scratch2.rows.txt"
+python3 "$RECIPE_VERIFY_HELPER" write-override \
+  "$SCRATCH/artifact-repair.md.scratch2.override.json" \
+  artifact-repair.md "$cp_dir/artifact-repair.md" verify 1 1 \
+  "$scratch_proj" "$SCRATCH/artifact-repair.md.scratch2.rows.txt" \
+  "$SCRATCH/artifact-repair.md.scratch2.precheck" 1 0
+python3 "$RECIPE_VERIFY_HELPER" evaluate \
+  "$RECIPE_VERIFY_PLAN" "$RECIPE_VERIFY_DIR" "$SCRATCH" \
+  "$SCRATCH/artifact-repair.md.scratch2.override.json" \
+  > "$SCRATCH/verify-recipes.artifact-scratch2.lines.txt"
+check "verify-recipes: artifact-repair critic scratch names the unselected confirmed and refuted records" \
+  lines_only_fail_contains "$SCRATCH/verify-recipes.artifact-scratch2.lines.txt" \
+  "artifact-repair.md" "check:policy:findings:2" "docs/second.md" \
+  "check:policy:findings:1"
+
+# Scratch C: multi-file-task.md's verify call narrowed to the first record.
+python3 "$RECIPE_VERIFY_HELPER" rewrite-copy \
+  "$RECIPE_VERIFY_DIR/multi-file-task.md" "$cp_dir/multi-file-task.md" \
+  verify 0 "<checker row>:findings:0"
+stage_verify_ledger "multi-file-task.md" 0 \
+  "$SCRATCH/multi-file-task.md.scratch3" \
+  "$SCRATCH/multi-file-task.md.scratch3.precheck"
+scratch_proj="$STAGED_PROJ"
+args=()
+while IFS= read -r arg; do
+  args+=("$arg")
+done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+  "$cp_dir/multi-file-task.md" verify 0 verify)
+run_case_ledger "$scratch_proj" "${args[@]}" \
+  > "$SCRATCH/multi-file-task.md.scratch3.rows.txt"
+args=()
+while IFS= read -r arg; do
+  args+=("$arg")
+done < <(python3 "$RECIPE_VERIFY_HELPER" call-tokens \
+  "$cp_dir/multi-file-task.md" writer 0 writer)
+run_case_ledger "$scratch_proj" "${args[@]}" \
+  >> "$SCRATCH/multi-file-task.md.scratch3.rows.txt"
+python3 "$RECIPE_VERIFY_HELPER" write-override \
+  "$SCRATCH/multi-file-task.md.scratch3.override.json" \
+  multi-file-task.md "$cp_dir/multi-file-task.md" verify 0 0 \
+  "$scratch_proj" "$SCRATCH/multi-file-task.md.scratch3.rows.txt" \
+  "$SCRATCH/multi-file-task.md.scratch3.precheck" 0 0
+python3 "$RECIPE_VERIFY_HELPER" evaluate \
+  "$RECIPE_VERIFY_PLAN" "$RECIPE_VERIFY_DIR" "$SCRATCH" \
+  "$SCRATCH/multi-file-task.md.scratch3.override.json" \
+  > "$SCRATCH/verify-recipes.multi-scratch3.lines.txt"
+check "verify-recipes: multi-file-task scratch names the refuted record its pattern left unselected" \
+  lines_only_fail_contains "$SCRATCH/verify-recipes.multi-scratch3.lines.txt" \
+  "multi-file-task.md" "check:policy:findings:1"
+
 # --- family_job_post_write_check --------------------------------------------
 FAMILY_EVAL=family_job_post_write_check
 
