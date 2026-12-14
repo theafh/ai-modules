@@ -2008,6 +2008,7 @@ def accept_probe(led, args):
                 "probe capability %s has value %r outside %s"
                 % (key, value, " | ".join(allowed))
             )
+    import_records(led, row, data)
     probe_path = led.path("probe.json")
     store = {}
     if os.path.exists(probe_path):
@@ -2403,6 +2404,8 @@ def cmd_accept(args):
         row["state"] = "accepted"
         row["source"] = source
         row["returned_at"] = now_utc()
+        if isinstance(data, dict):
+            import_records(led, row, {"incidents": data.get("incidents")})
         led.append({"type": "classification", "label": args.label, "text": args.classify})
         led.save()
         print("accepted free text: %s (%s)" % (args.label, args.classify))
@@ -3411,6 +3414,7 @@ def tally_block(led):
     )
     checks = [rec for rec in records if rec.get("type") == "check"]
     gates = [rec for rec in records if rec.get("type") == "gate_result"]
+    incidents = [rec for rec in records if rec.get("type") == "incident"]
     coverage = led.coverage_counts()
     classified = len(
         [row for row in led.rows if row.get("label") in classified_labels(led)]
@@ -3426,6 +3430,7 @@ def tally_block(led):
         "dropped %d" % counts.get("dropped", 0),
         "checks %d" % len(checks),
         "gates %d" % len(gates),
+        "incidents %d" % len(incidents),
         "confirmations %d" % len(confirmations),
         "recall-confirmed %d" % recall,
         "independently-surfaced %d" % independent,
@@ -3974,6 +3979,16 @@ def rewrite_report_tally(led):
     atomic_write(target, "\n".join(out).rstrip("\n") + "\n")
 
 
+def incident_text(rec):
+    for key in ("incident", "summary", "text"):
+        value = rec.get(key)
+        if value:
+            return collapse_ws(value if isinstance(value, str) else str(value))
+    bookkeeping = ("type", "id", "row", "label", "list")
+    rest = {key: value for key, value in rec.items() if key not in bookkeeping}
+    return collapse_ws(json.dumps(rest, sort_keys=True))
+
+
 def cmd_close(args):
     led = Ledger()
     if args.stopped:
@@ -3984,6 +3999,16 @@ def cmd_close(args):
     for rec in led.records():
         if rec.get("type") == "narrowing":
             print("narrowing: %s" % rec.get("text"))
+    dispositions = led.dispositions()
+    for rec in led.records():
+        if rec.get("type") != "incident":
+            continue
+        found = dispositions.get(rec.get("id"), [])
+        disposition = found[-1].get("disposition") if found else "undisposed"
+        print(
+            "incident: %s [%s] %s"
+            % (rec.get("id"), disposition, incident_text(rec))
+        )
     if args.stopped:
         changed = [c.get("path") for c in led.run.get("changes", []) if not c.get("path", "").startswith("<")]
         print("modified:")
