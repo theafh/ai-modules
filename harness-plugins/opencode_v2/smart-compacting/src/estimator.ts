@@ -91,7 +91,7 @@ export function lastAssistantMeasurement(
     const message = context[index]
     const isAssistant = message.type === "assistant" || message.role === "assistant"
     if (!isAssistant) continue
-    if (!message.tokens) return undefined
+    if (!message.tokens) continue
     return {
       tokens: usageTotal(message.tokens),
       trailingCount: context.length - 1 - index,

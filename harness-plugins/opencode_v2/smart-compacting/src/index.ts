@@ -56,6 +56,10 @@ export {
 } from "./summary.js"
 
 const HOUR_MS = 3_600_000
+/** Hard timeout for reading a cloned 4xx response body. */
+const RESPONSE_BODY_TIMEOUT_MS = 250
+/** Byte cap on the cloned 4xx response body read for classification. */
+const RESPONSE_BODY_BYTE_CAP = 8_192
 
 /** The storage key holding one session's rolling summary. */
 export function summaryStorageKey(sessionID: string): string {
@@ -159,6 +163,7 @@ export default Plugin.define({
       ctx.options as Partial<SmartCompactingOptions> | undefined,
       fileConfig,
     )
+    const pinnedInstructionKeys = new Set(Object.keys(options.pinEntries))
     const clock = options.now ?? Date.now
     const info = (...args: unknown[]) => {
       if (options.log) console.log("[smart-compacting]", ...args)
@@ -287,7 +292,7 @@ export default Plugin.define({
         messages = [...context]
         system = []
         model = latestModelFromContext(context)
-        fingerprint = fingerprintOf({ model, system, messages })
+        fingerprint = fingerprintOf({ model, system, messages, pinnedInstructionKeys })
         estimate = estimateRequestSize({ system, tools: {}, messages, context })
       }
 
@@ -374,6 +379,7 @@ export default Plugin.define({
         model: event.model as ModelRefLike | undefined,
         system: originalSystem,
         messages: originalMessages,
+        pinnedInstructionKeys,
       })
 
       let contextList: StoredContextMessage[] = []
@@ -474,6 +480,7 @@ export default Plugin.define({
         model: event.model as ModelRefLike | undefined,
         system,
         messages,
+        pinnedInstructionKeys,
       })
       if (
         !isSummaryFresh(held, {
@@ -496,9 +503,40 @@ export default Plugin.define({
       let body = ""
       try {
         // Read a clone so the caller's response body stays readable by
-        // OpenCode's overflow recovery and the sibling response hook.
+        // OpenCode's overflow recovery and the sibling response hook. The read
+        // is bounded by a timeout and a byte cap: a 4xx whose body never emits
+        // or closes would otherwise leave this hook pending forever.
         const cloned = response.clone()
-        body = await cloned.text()
+        const stream = cloned.body
+        if (stream) {
+          const reader = stream.getReader()
+          const decoder = new TextDecoder()
+          const readBody = async (): Promise<string> => {
+            let text = ""
+            while (text.length < RESPONSE_BODY_BYTE_CAP) {
+              const { done, value } = await reader.read()
+              if (done) break
+              text += decoder.decode(value, { stream: true })
+            }
+            return text
+          }
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const stalled = new Promise<"stalled">((resolve) => {
+            timer = setTimeout(() => resolve("stalled"), RESPONSE_BODY_TIMEOUT_MS)
+          })
+          const outcome = await Promise.race([
+            readBody().then(
+              (text) => ({ text }),
+              () => ({ text: "" }),
+            ),
+            stalled,
+          ])
+          if (timer !== undefined) clearTimeout(timer)
+          // Cancel without awaiting: a source that never emits may also stall
+          // its own cancel, and the hook must not wait on it either.
+          void reader.cancel().catch(() => {})
+          if (outcome !== "stalled") body = outcome.text
+        }
       } catch {
         body = ""
       }
@@ -539,6 +577,13 @@ export default Plugin.define({
             requestCache.delete(sessionID)
             pinnedCache.delete(sessionID)
             lastRequestCache.delete(sessionID)
+            for (const key of [summaryStorageKey(sessionID), requestStorageKey(sessionID)]) {
+              try {
+                await runtime.storage.remove(key)
+              } catch (error) {
+                logError("failed to remove session storage", key, error)
+              }
+            }
             continue
           }
           await prepareSummary(sessionID)

@@ -1,6 +1,6 @@
 {
   "name": "smart-compacting",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "An OpenCode 2 plugin that keeps a rolling summary and substitutes a compacted request only when the gateway's cold-context limit would force compaction.",
   "type": "module",
   "license": "MIT",

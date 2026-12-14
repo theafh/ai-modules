@@ -69,8 +69,10 @@ force flag that substitutes exactly the next request while a valid held summary
 exists, and is cleared after that request.
 
 The `http.response` hook reads a clone of the response body so the caller's
-body remains readable. When no valid summary covers the kept tail, the request
-is sent uncompacted. The `compaction` hook returns the held summary through
+body remains readable, bounded by a short timeout and byte cap so a stalled 4xx
+body cannot hang the hook. When no valid summary covers the kept tail, the
+request is sent uncompacted. On `session.deleted`, the plugin removes that
+session's persisted summary and request storage alongside its in-memory caches. The `compaction` hook returns the held summary through
 `event.result` while it is valid, so OpenCode's own overflow recovery, a manual
 `/compact`, and the native threshold compaction all receive the prepared
 summary and skip their model call; otherwise the hook sets no result and leaves

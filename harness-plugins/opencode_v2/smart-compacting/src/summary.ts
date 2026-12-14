@@ -46,11 +46,15 @@ export function modelKey(model: ModelRefLike | undefined): string {
 }
 
 /**
- * Hashes the initial system instructions, excluding instruction entries the
- * plugin pinned and any summary part the plugin appended, so pinning a
- * guardrail does not look like an instruction change.
+ * Hashes the initial system instructions, excluding only the instruction
+ * entries the plugin pinned (by key) and any summary part the plugin appended,
+ * so pinning a guardrail does not look like an instruction change while any
+ * other runtime instruction source still changes the hash.
  */
-export function instructionsHashFromSystem(system: ReadonlyArray<unknown> | undefined): string {
+export function instructionsHashFromSystem(
+  system: ReadonlyArray<unknown> | undefined,
+  pinnedInstructionKeys?: ReadonlySet<string>,
+): string {
   if (!system || system.length === 0) return hashText("")
   const texts: string[] = []
   for (const part of system) {
@@ -61,7 +65,11 @@ export function instructionsHashFromSystem(system: ReadonlyArray<unknown> | unde
     const record = part as Record<string, unknown>
     const metadata = record.metadata as Record<string, unknown> | undefined
     const experimental = metadata?.experimental as Record<string, unknown> | undefined
-    if (experimental?.instructions !== undefined) continue
+    const instructions = experimental?.instructions as Record<string, unknown> | undefined
+    if (instructions !== undefined) {
+      const key = instructions.key
+      if (typeof key === "string" && pinnedInstructionKeys?.has(key)) continue
+    }
     if (metadata?.smartCompacting !== undefined) continue
     if (typeof record.text === "string") texts.push(record.text)
     else texts.push(JSON.stringify(part))
@@ -74,10 +82,11 @@ export function fingerprintOf(input: {
   model?: ModelRefLike
   system?: ReadonlyArray<unknown>
   messages: ReadonlyArray<unknown>
+  pinnedInstructionKeys?: ReadonlySet<string>
 }): SummaryFingerprint {
   return {
     model: modelKey(input.model),
-    instructionsHash: instructionsHashFromSystem(input.system),
+    instructionsHash: instructionsHashFromSystem(input.system, input.pinnedInstructionKeys),
     firstMessageKey: input.messages.length > 0 ? messageKey(input.messages[0]) : "",
   }
 }

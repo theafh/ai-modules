@@ -8,6 +8,7 @@ import {
   estimateTools,
   lastAssistantMeasurement,
 } from "../src/estimator.js"
+import { fingerprintOf, instructionsHashFromSystem } from "../src/summary.js"
 
 describe("estimator", () => {
   test("uses 3.5 UTF-8 bytes per token rather than 4.0", () => {
@@ -75,6 +76,52 @@ describe("estimator", () => {
       estimateSystem(system) + estimateTools(tools) + estimateMessages(messages)
     expect(estimateRequestSize({ system, tools, messages, context: context as any })).not.toBe(
       allMessages,
+    )
+  })
+
+  test("hashes runtime-shaped instruction sources except the plugin-pinned keys", () => {
+    const part = (key: string, text: string) => ({
+      type: "text",
+      text,
+      metadata: { experimental: { instructions: { key, text } } },
+    })
+    const pinned = new Set(["guardrail.charter"])
+    const agentsV1 = instructionsHashFromSystem([part("agents", "AGENTS v1")], pinned)
+    const agentsV2 = instructionsHashFromSystem([part("agents", "AGENTS v2")], pinned)
+    expect(agentsV1).not.toBe(agentsV2)
+    expect(instructionsHashFromSystem([part("guardrail.charter", "CHARTER v1")], pinned)).toBe(
+      instructionsHashFromSystem([part("guardrail.charter", "CHARTER v2")], pinned),
+    )
+    const model = { providerID: "gateway", id: "model-a" }
+    const messages = [{ role: "user", content: [{ type: "text", text: "hello" }] }]
+    expect(
+      fingerprintOf({
+        model,
+        system: [part("agents", "AGENTS v1")],
+        messages,
+        pinnedInstructionKeys: pinned,
+      }).instructionsHash,
+    ).toBe(agentsV1)
+  })
+
+  test("continues past a newest assistant message without usage to the last measured one", () => {
+    const usage = { input: 1000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+    const context = [
+      { type: "user", text: "x".repeat(35_000) },
+      { type: "assistant", tokens: usage },
+      { type: "assistant" },
+    ]
+    expect(lastAssistantMeasurement(context as any)).toEqual({ tokens: 1000, trailingCount: 1 })
+    const messages = [
+      { role: "user", content: [{ type: "text", text: "x".repeat(35_000) }] },
+      { role: "assistant", content: [{ type: "text", text: "m1" }] },
+    ]
+    const expected = 1000 + estimateMessages(messages.slice(1))
+    expect(estimateRequestSize({ system: [], tools: {}, messages, context: context as any })).toBe(
+      expected,
+    )
+    expect(estimateRequestSize({ system: [], tools: {}, messages, context: context as any })).not.toBe(
+      estimateMessages(messages),
     )
   })
 })

@@ -195,10 +195,14 @@ describe("hook scope", () => {
       expect(context.generateCalls).toHaveLength(1)
       const first = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
       expect(first.coveredEnd).toBe(6)
+      expect(context.storageMap.has(requestStorageKey("s1"))).toBe(true)
 
-      // A deleted session's last request cache is dropped: the next step end
-      // reads the changed session context instead of the cached request.
+      // A deleted session's last request cache is dropped and its persisted
+      // summary and request state are removed: the next step end reads the
+      // changed session context instead of the cached request.
       await context.emit("session.deleted", "s1")
+      expect(context.storageMap.has(summaryStorageKey("s1"))).toBe(false)
+      expect(context.storageMap.has(requestStorageKey("s1"))).toBe(false)
       const seven = makeTurns(7, 350)
       context.sessionMessages.set("s1", [...seven])
       await context.emit("session.step.ended", "s1")
@@ -343,6 +347,38 @@ describe("fallback and compaction", () => {
     await callContextHook(ok, notForced)
     expect(notForced.messages).toEqual(messages)
     await ok.cleanup()
+  })
+
+  test("a never-closing 4xx body times out instead of hanging the response hook", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 900,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "HELD SUMMARY" }) },
+    )
+    const stream = new ReadableStream({ start() {} })
+    const response = new Response(stream, { status: 400 })
+    const event = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      request: new Request("http://gateway.test/chat"),
+      response,
+      kind: "primary",
+    }
+    const started = Date.now()
+    const outcome = await Promise.race([
+      Promise.resolve(context.hooks.get("http.response")!(event)).then(() => "settled"),
+      new Promise<string>((resolve) => setTimeout(() => resolve("hung"), 2000)),
+    ])
+    expect(outcome).toBe("settled")
+    expect(Date.now() - started).toBeLessThan(2000)
+    await context.cleanup()
   })
 
   test("the compaction hook returns the held summary for every compaction origin and rejects stale summaries", async () => {
