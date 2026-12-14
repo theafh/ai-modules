@@ -55,34 +55,6 @@ builds from `TESTING.md` names `make test` for a changed-only check and
 
 ## Current state of knowledge
 
-### Changed-only gate timings
-
-The changed-only selector was measured in the throwaway clone described by the
-`tests_changed-surface-gate` task: `measure-run` checked out with `measure-base`
-as its upstream, the implementation committed at base
-`69e4604d8a2142296812d6c803118de217e111d1`, dependencies installed, and exactly
-one file changed in the working tree for each tree. The full-gate baseline in
-the task's Context was 27 of 27 surfaces passing from 15:17:11 to around 15:35
-on 2026-12-08, roughly 15 to 18 minutes. Every run below used the exact command
-`make test` and `make test-list` first confirmed the base commit, the single
-changed path, the focused selection, and `forced: none`.
-
-| Tree | Date (UTC) | Base commit | Command | Duration | Selected surfaces |
-| --- | --- | --- | --- | --- | --- |
-| `harness-plugins/opencode_v2/macro-loop/src/cli.ts` changed | 2026-12-14T20:36:43Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 239s | harness: none; packages: macro-loop; lint: yes |
-| same plugin tree | 2026-12-14T20:40:55Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 294s | harness: none; packages: macro-loop; lint: yes |
-| same plugin tree | 2026-12-14T20:45:52Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 292s | harness: none; packages: macro-loop; lint: yes |
-| `plugins/ai_dev/skills/git_commit/SKILL.md` changed | 2026-12-14T20:26:22Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 100s | harness: git_commit; packages: none; lint: yes |
-| same skill tree | 2026-12-14T20:28:02Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 90s | harness: git_commit; packages: none; lint: yes |
-| same skill tree | 2026-12-14T20:29:32Z | `69e4604d8a2142296812d6c803118de217e111d1` | `make test` | 88s | harness: git_commit; packages: none; lint: yes |
-
-The selection was focused in every run, and the recorded numbers are a miss
-against the task's Goal budgets: the plugin change budgeted under three minutes
-and took 239s, 294s, and 292s, while the skill change budgeted under one minute
-and took 100s, 90s, and 88s. The runs were taken while the host carried other
-concurrent macro lanes, and the overrun is reported against the Goal budget
-rather than replacing the recorded durations.
-
 ### The harnesses are committed but do not ship
 
 Every harness lives under a repo-root `tests/` tree, one subdirectory per skill
