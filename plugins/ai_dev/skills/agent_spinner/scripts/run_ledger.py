@@ -3984,7 +3984,7 @@ def incident_text(rec):
         value = rec.get(key)
         if value:
             return collapse_ws(value if isinstance(value, str) else str(value))
-    bookkeeping = ("type", "id", "row", "label", "list")
+    bookkeeping = ("type", "id", "row", "label", "list", "at")
     rest = {key: value for key, value in rec.items() if key not in bookkeeping}
     return collapse_ws(json.dumps(rest, sort_keys=True))
 
