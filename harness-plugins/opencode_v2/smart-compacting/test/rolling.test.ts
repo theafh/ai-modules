@@ -201,7 +201,7 @@ describe("rolling summary", () => {
       { generate: () => ({ text: "S" }) },
     )
     expect(context.subscriptions).toHaveLength(1)
-    expect([...context.subscriptions[0].types]).toEqual(["session.step.ended"])
+    expect([...context.subscriptions[0].types]).toEqual(["session.step.ended", "session.deleted"])
     const signal = context.subscriptions[0].signal
     expect(signal?.aborted).toBe(false)
 

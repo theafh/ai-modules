@@ -526,7 +526,7 @@ export default Plugin.define({
 
     const controller = new AbortController()
     const subscription = runtime.event.subscribe({
-      types: ["session.step.ended"],
+      types: ["session.step.ended", "session.deleted"],
       signal: controller.signal,
     })
     const drain = (async () => {
@@ -534,6 +534,13 @@ export default Plugin.define({
         for await (const event of subscription as AsyncIterable<any>) {
           const sessionID = event?.data?.sessionID
           if (typeof sessionID !== "string" || sessionID.length === 0) continue
+          if (event?.type === "session.deleted") {
+            summaryCache.delete(sessionID)
+            requestCache.delete(sessionID)
+            pinnedCache.delete(sessionID)
+            lastRequestCache.delete(sessionID)
+            continue
+          }
           await prepareSummary(sessionID)
         }
       } catch (error) {
