@@ -2626,13 +2626,11 @@ at the tool surface instead of falling to the no-match `ask` default.
 
 - concepts/agent-definition-portability.md: `### Read-only roles need native levers plus a body contract` names the `subagent` and `skill` denies and the `delegation: deny` writer case; `updated:` becomes 2026-12-12
 
-## [2026-12-14 20:52] update | The plugin-package surface records the changed-only gate and its timings
+## [2026-12-14 20:52] update | The plugin-package surface records the changed-only gate
 
 `make test` is now the changed-only gate that runs the matching harness
 surfaces and package gate plus lint, with `make test-full` as the pre-merge
 and cross-cutting gate, `make test-packages` as the package gate (scoped with
-`PKG=<name>`), and `make plugin-test` as a deprecated alias. The page records
-the measured timings of the plugin and skill focused changes in the throwaway
-clone, including the confirmed overrun against the Goal budgets.
+`PKG=<name>`), and `make plugin-test` as a deprecated alias.
 
-- concepts/verification-surfaces.md: `## The plugin-package surface` states the changed-only gate, the full gate, the package gate, the deprecated alias, and the fail-safe selector; `### Changed-only gate timings` records the plugin and skill runs beside the full-gate baseline; `updated:` becomes 2026-12-14
+- concepts/verification-surfaces.md: `## The plugin-package surface` states the changed-only gate, the full gate, the package gate, the deprecated alias, and the fail-safe selector; `updated:` becomes 2026-12-14
