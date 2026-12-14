@@ -2,8 +2,8 @@
 description: "Build slop_catch in ai_editorial: a ported Python linter plus a structural-tell ruleset that list a draft's AI tells, score weighted density, and state the reduction target."
 scope: "ai_editorial plugin"
 created: 2026-06-01T21:31:06Z
-updated: 2026-12-10T01:01:31Z
-status: ready
+updated: 2026-12-13T23:38:35Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 

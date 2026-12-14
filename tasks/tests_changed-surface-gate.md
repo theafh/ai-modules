@@ -2,7 +2,7 @@
 description: "Make make test run only the surfaces a change touches, add make test-full, fold the harness plugin packages in, rename plugin-test to test-packages, and prove the selector."
 scope: tests
 created: 2026-12-08T15:56:08Z
-updated: 2026-12-09T00:55:41Z
+updated: 2026-12-14T02:04:48Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -36,7 +36,8 @@ plugin-test` is renamed `test-packages` and kept as an alias.
   `plugin-test:` running `cd harness-plugins/opencode_v2 && bun install
   --frozen-lockfile && bun run test && bun run typecheck`. The workspace script
   in [`harness-plugins/opencode_v2/package.json`](../harness-plugins/opencode_v2/package.json)
-  chains all four packages, so `plugin-test` cannot scope to one package.
+  chains every package in that file's `workspaces` list, so `plugin-test` cannot
+  scope to one package.
 - `make test` is deliberately Bun-free today (`TESTING.md` `### Harness plugin
   packages`). Once it composes the package gate, that promise holds for a change
   whose selection names no package and does not force the full gate, and the
@@ -65,10 +66,13 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    package names, whether lint runs, whether the full gate is forced, and the
    forcing reason. The caller supplies the discovery, so the helper tests need
    no repository. The caller builds the skill→harnesses relation in that same
-   discovery pass: one scan of each harness's `script_tests/` and `evals/`
+   discovery pass: one scan over each harness's tracked files — the paths
+   `git ls-files` reports under that harness's `script_tests/` and `evals/` —
    records which `plugins/<plugin>/skills/<skill>/` paths it references, so the
    helper still reads no repository and the relation is measured rather than
-   hardcoded.
+   hardcoded. The scan reads tracked files only, so the gitignored run-output
+   trees a harness regenerates — `workspace/`, `scratch/`, `.eval_cache/`, and
+   `results/` — stay out of the relation.
 
 2. **Map by path prefix, and fall back to full.** The rules are prefix-only and
    the first match wins; there is no per-path reader discovery, glob matching, or
@@ -107,8 +111,17 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    missing, when `HEAD` is the default branch, or when the changed-path set is
    empty (a docs-only change is not an empty changed-path set; step 2's docs
    carve-out governs it).
-   Print the base commit, the changed paths, the selection, and which of those
-   conditions forced the full gate. Keep `--list` and `--surface` unchanged.
+   Print the selection report on every `--changed` and `--all` run, before any
+   surface runs, and again under `--list-selected`, whose only difference is that
+   it prints the report and exits 0 without running a surface; the selection it
+   resolves is identical to the plain `--changed` run's, so the two never
+   disagree. `--list-selected` without `--changed` or `--all` is a usage error,
+   which keeps a standalone invocation from resolving an empty changed set and
+   forcing the full gate. The report lines are fixed: `base: <commit>` (or
+   `base: unresolved`), one `changed: <path>` line per changed path, `harness:
+   <name>[,<name>…]` or `harness: none`, `packages: <name>[,<name>…]` or
+   `packages: none`, `lint: yes`, and `forced: <reason>` or `forced: none` when no
+   fail-safe rule fired. Keep `--list` and `--surface` unchanged.
 
 4. **Compose the gates in the Makefile.** Add `test-packages` with an optional
    `PKG=<name>` that runs that package's `bun test` and `tsc --noEmit`, and with
@@ -123,7 +136,7 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    `test` as `bash tests/run_all.sh --changed` for the harness side, then one
    `$(MAKE) test-packages PKG=<name>` per package the selector reports, then
    `$(MAKE) lint`; `test-full` as `tests/run_all.sh --all` plus `test-packages`
-   plus `make lint`; and `test-list` as the selection report. The selector's
+   plus `make lint`; and `test-list` as `bash tests/run_all.sh --changed --list-selected`, the same report `test`'s own `--changed` run prints. The selector's
    `--list-selected` output is the only channel from `tests/run_all.sh` to the
    package gate: it prints a `packages:` line naming the selected packages, and
    `test` reads the names after that prefix and invokes the package gate once
@@ -170,8 +183,9 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    comment block's `make test` line) and the `run_all.sh` layout comment in
    `tests/README.md`, which still call `make test` the aggregate gate, so they
    state the changed-only meaning and name `test-full` and `test-packages`.
-   Rewrite the two per-harness `README.md` files whose text states that `make
-   test` runs every deterministic surface: in
+   Rewrite every per-harness `README.md` whose text states that `make test`
+   runs every deterministic surface. The files measured at freeze time are the
+   ones named below: in
    `tests/ai_instruction_formatting/README.md` replace "`tests/run_all.sh`
    discovers this harness at run time, so `make test` runs it with every other
    deterministic surface" with a sentence saying `make test` runs this harness
@@ -192,7 +206,22 @@ plugin-test` is renamed `test-packages` and kept as an alias.
    create the local branch `measure-base` at that commit, branch `measure-run`
    from it, and set `measure-base` as `measure-run`'s upstream. Every timed run
    happens in that clone, so no commit, branch, or ref lands in this repository
-   and `git_commit` stays user-gated.
+   and `git_commit` stays user-gated. That clone is also the proof venue for the
+   changed-only selection items. `measure-run` is checked out (not the default
+   branch) with `measure-base` as its upstream, while this checkout's `HEAD` on
+   `main` would force the full gate and prove nothing about the selector.
+   Acceptance items 1, 2, 4 and 5 are therefore proven in that clone, one case at
+   a time, each with exactly one file changed in its working tree and each
+   labelled with the selection report it must produce: the file under
+   `harness-plugins/opencode_v2/macro-loop/src/` for item 1, a change touching
+   one package, so `make test-list` reports a focused selection with no forcing
+   reason; the file under `plugins/ai_dev/skills/git_commit/` for item 2,
+   likewise focused with no forcing reason; one root-level documentation file for
+   item 4, reporting lint only with no forcing reason; and
+   `styles/natural-language.md` for item 5, reporting `forced: styles` and a
+   full-gate run, which proves the styles fail-safe fires with its reason;
+   each case returns the tree to `measure-base` before the next, and the plugin
+   case is the same tree and run item 11 times.
 
 **Out of scope:** The `make hooks-install` pre-push hook is dropped by the operator and is not delivered by this task; no sibling task carries it.
 

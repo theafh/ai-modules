@@ -2,8 +2,8 @@
 description: "Bound what the agent_spinner capability probe may read: the spawn surface and its own tool list, with environment variables, configuration files, credential files, and secret stores left unread."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-13T17:04:06Z
-updated: 2026-12-13T17:04:06Z
-status: open
+updated: 2026-12-13T20:07:55Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -24,8 +24,8 @@ A capability probe establishes its capabilities from two sources, the host's spa
 ## Approach
 
 1. In `probe_brief`, add this sentence directly after the sentence that carries `without writing a file`: `Establish each capability from the host's spawn surface and your own tool list. Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one; record a capability those two sources leave open as unverified.`
-2. In SKILL.md `<capability_probe>`, rewrite the sentence that carries `never searches home or configuration directories for definition files` so that the one sentence states both bounds: the probe tries each role through the spawn surface, never searches home or configuration directories for definition files, and reads no environment variable, credential file, or secret store.
-3. In `references/run-protocol.md` P1, rewrite the step that begins `Establish the four capabilities through` to carry the same two bounds, and in the following step rewrite `only where the host exposes the helper's settings` to `only where the host's spawn surface exposes the helper's settings`.
+2. In SKILL.md `<capability_probe>`, rewrite the sentence that carries `never searches home or configuration directories for definition files` so that the one sentence states both bounds: the probe tries each role through the spawn surface, never searches home or configuration directories for definition files, and reads no environment variable, configuration file, credential file, or secret store, and runs no command that prints one.
+3. In `references/run-protocol.md` P1, rewrite the step that begins `Establish the four capabilities through` to carry the same two bounds — the definition-file bound and the read ban on environment variables, configuration files, credential files, and secret stores, including `runs no command that prints one` — and in the following step rewrite `only where the host exposes the helper's settings` to `only where the host's spawn surface exposes the helper's settings`.
 4. In `tests/agent_spinner/script_tests/ledger_run.sh`, extend `scenario_probe`, which already checks the rendered brief for `without writing a file`, with a check for the new sentence.
 
 **Out of scope:**
@@ -36,6 +36,6 @@ A capability probe establishes its capabilities from two sources, the host's spa
 ## Acceptance
 
 - `init --probe --cheapest ROUTE` renders a brief that contains `Read no environment variable, configuration file, credential file, or secret store` and `record a capability those two sources leave open as unverified`.
-- `scenario_probe` in `tests/agent_spinner/script_tests/ledger_run.sh` checks the rendered brief for that sentence, and `bash tests/agent_spinner/script_tests/run.sh` passes with the check in place.
-- SKILL.md `<capability_probe>` contains `reads no environment variable, credential file, or secret store` in the same sentence as the definition-file bound, and the phrase appears once in the file.
-- Read with line wraps collapsed, the P1 step in `references/run-protocol.md` that begins `Establish the four capabilities through` names environment variables, credential files, and secret stores as unread, and the file contains `only where the host's spawn surface exposes the helper's settings` while the earlier wording `only where the host exposes the helper's settings` is gone.
+- `scenario_probe` in `tests/agent_spinner/script_tests/ledger_run.sh` checks the rendered brief for that sentence, and `bash tests/agent_spinner/run_all.sh` passes with the check in place.
+- SKILL.md `<capability_probe>` contains `reads no environment variable, configuration file, credential file, or secret store, and runs no command that prints one` in the same sentence as the definition-file bound, and the phrase appears once in the file.
+- Read with line wraps collapsed, the P1 step in `references/run-protocol.md` that begins `Establish the four capabilities through` names environment variables, configuration files, credential files, and secret stores as unread and forbids a command that prints one, and the file contains `only where the host's spawn surface exposes the helper's settings` while the earlier wording `only where the host exposes the helper's settings` is gone.

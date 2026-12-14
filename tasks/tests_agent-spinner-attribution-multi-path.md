@@ -1,9 +1,9 @@
 ---
 description: "Make run_ledger's change attribution skip reader and check rows and credit a multi-path writer row, so a family writer's pages never attribute to a finder."
-scope: plugins/ai_dev/skills/agent_spinner/scripts
+scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-12T14:56:29Z
-updated: 2026-12-12T14:56:29Z
-status: open
+updated: 2026-12-14T00:53:43Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -20,12 +20,12 @@ reported-by: Andreas Hoffmann
 
 ## Approach
 
-1. Rewrite `attribution_for` so it considers only rows whose kind writes (writer, remediator, and the other writing kinds the roster defines) and skips reader and check rows.
-2. When no writing row carries the path, credit an accepted writing row whose accepted return lists the path in `examined` or claims it in an `own_authority` record; keep `orchestrator` as the fallback when none does.
+1. Rewrite `attribution_for` so it considers only rows for which `row_is_writer` is true — `kind` in `writer`/`write`/`produce` or `role` in `produce`/`write`/`writer` — and skips reader and check rows.
+2. When no writing row carries the path, credit an accepted writing row whose accepted return lists the path in `examined` or carries an `own_authority` record whose `page` field names the path; keep `orchestrator` as the fallback when none does. Document `page` as the `own_authority` entry field that names the page in `references/run-protocol.md` `### Return contract`, beside the other return keys.
 3. Add `tests/agent_spinner/script_tests/ledger_run.sh` cases for both rules.
 
 ## Acceptance
 
-- A `ledger_run.sh` case with a reader row and a writer row on the same path attributes the change to the writer row.
+- A `ledger_run.sh` case with a reader row, a `check:` row, and a writer row on the same path, registered in that order, attributes the change to the writer row.
 - A `ledger_run.sh` case with one family writer row and no `--target`, whose return examines three pages, attributes each page's change to that row; a page its return never examined stays `orchestrator`.
 - `bash tests/agent_spinner/run_all.sh` passes.
