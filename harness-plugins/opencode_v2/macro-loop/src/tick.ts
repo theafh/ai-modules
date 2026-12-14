@@ -554,12 +554,20 @@ async function resumeStopped(
   const instance =
     state.instances.find((candidate) => candidate.id === state.stopAt) ??
     state.instances[positionOf(state)]
+  // Every resume consumes the target it looked up, so a later operator stop —
+  // which sets no target of its own — cannot inherit an earlier stop's record
+  // and apply its repeat-exit walk on resume. The exit walk below writes a
+  // fresh `stopAt` when it re-stops an enclosing repeat.
+  delete state.stopAt
   if (!instance) return
   const record = state.steps[instance.id]
   if (record && record.status === "pending" && instance.verb === "do") {
     grantDoResumeRound(state, runDir, instance, now)
     return
   }
+  // Only the `on_unmet` stop owns a repeat-exit walk; any other stop resumes the
+  // step that stopped it without touching the enclosing repeat's rounds.
+  if (stopReason !== "on_unmet") return
   if (!record || (record.status !== "done" && record.status !== "skipped")) return
 
   const frames = framesOf(instance)
@@ -575,10 +583,7 @@ async function resumeStopped(
   // one, so the early return covers only a stop whose repeat the reload already
   // cleared; any frame still marked exhausted falls through to the exit walk.
   const exhausted = state.exhaustedRepeats ?? []
-  if (
-    stopReason === "on_unmet" &&
-    !frames.some((frame) => exhausted.includes(frame.repeat.key))
-  ) {
+  if (!frames.some((frame) => exhausted.includes(frame.repeat.key))) {
     state.decidedRounds = [...decided]
     return
   }

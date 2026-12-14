@@ -2,9 +2,11 @@
 description: "Clear state.stopAt when its stop is resolved, so a later operator stop cannot apply a stale repeat-exit walk on resume."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:15:54Z
-updated: 2026-12-13T23:41:21Z
-status: ready
+updated: 2026-12-14T20:10:08Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Clear the stop target when a stop is resolved
