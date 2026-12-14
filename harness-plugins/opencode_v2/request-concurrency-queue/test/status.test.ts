@@ -708,40 +708,69 @@ describe("statusRpc", () => {
 })
 
 describe("subagentRow", () => {
-  test("renders the child count beside the permit ceiling", () => {
-    expect(subagentRow({ live: 6, calling: 4, queued: 2, max: 8, capacity: 8 })).toEqual({
+  test("renders live, active, and permits as distinct quantities", () => {
+    expect(
+      subagentRow({
+        live: 6,
+        active: 4,
+        permits: 8,
+        liveSessionIDs: ["ses_1", "ses_2", "ses_3", "ses_4", "ses_5", "ses_6"],
+        queued: 2,
+        max: 8,
+        capacity: 8,
+      }),
+    ).toEqual({
       live: 6,
-      calling: 4,
+      active: 4,
+      permits: 8,
       queued: 2,
       max: 8,
       capacity: 8,
-      label: "6 children · 8 permit ceiling · 4 calling · 2 waiting",
+      label: "6 live · 4 active · 8 permits · 8 permit ceiling · 2 waiting",
     })
   })
 
   test("shows the host-limited capacity as a permit ceiling below the maximum", () => {
-    expect(subagentRow({ live: 2, calling: 1, queued: 1, max: 8, capacity: 3 })?.label).toBe(
-      "2 children · 3 of 8 permit ceiling · 1 calling · 1 waiting",
-    )
+    expect(
+      subagentRow({
+        live: 2,
+        active: 1,
+        permits: 3,
+        liveSessionIDs: ["ses_1", "ses_2"],
+        queued: 1,
+        max: 8,
+        capacity: 3,
+      })?.label,
+    ).toBe("2 live · 1 active · 3 permits · 3 of 8 permit ceiling · 1 waiting")
   })
 
   test("omits the waiting part when nothing waits", () => {
-    expect(subagentRow({ live: 8, calling: 7, queued: 0, max: 64, capacity: 64 })?.label).toBe(
-      "8 children · 64 permit ceiling · 7 calling",
-    )
+    expect(
+      subagentRow({
+        live: 8,
+        active: 7,
+        permits: 8,
+        liveSessionIDs: [],
+        queued: 0,
+        max: 64,
+        capacity: 64,
+      })?.label,
+    ).toBe("8 live · 7 active · 8 permits · 64 permit ceiling")
   })
 
   test("renders the child count beside a permit ceiling rather than one ratio", async () => {
-    // Two permits bound to one child: `max` bounds permits, so the label must
-    // not render the child count over the ceiling as `1/2 live`.
+    // One bound child beside one pending launch: `max` bounds permits, so the
+    // label must not render the live count over the ceiling as one ratio.
     const twoPermits = new SubagentGate({ max: 2 })
     const first = await twoPermits.acquire("parent")
     const second = await twoPermits.acquire("parent")
     first.bind("ses_shared")
-    second.bind("ses_shared")
 
-    expect(subagentRow(twoPermits.status())?.label).toBe("1 child · 2 permit ceiling · 0 calling")
+    expect(subagentRow(twoPermits.status())?.label).toBe(
+      "1 live · 0 active · 2 permits · 2 permit ceiling",
+    )
     expect(subagentRow(twoPermits.status())?.live).toBe(1)
+    expect(subagentRow(twoPermits.status())?.permits).toBe(2)
     expect(subagentRow(twoPermits.status())?.capacity).toBe(2)
 
     // The host-limited form keeps the `${capacity} of ${max}` ceiling shape.
@@ -753,11 +782,10 @@ describe("subagentRow", () => {
     const third = await hostLimited.acquire("parent")
     const fourth = await hostLimited.acquire("parent")
     third.bind("ses_shared")
-    fourth.bind("ses_shared")
     expect(hostLimited.capacity()).toBe(3)
 
     expect(subagentRow(hostLimited.status())?.label).toBe(
-      "1 child · 3 of 8 permit ceiling · 0 calling",
+      "1 live · 0 active · 2 permits · 3 of 8 permit ceiling",
     )
 
     first.release()

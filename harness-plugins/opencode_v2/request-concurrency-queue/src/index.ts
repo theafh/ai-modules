@@ -6,11 +6,12 @@ import { join } from "node:path"
 import { estimateTokens, parseRetryAfter, type TokenBudgetOptions } from "./budget.js"
 import { statusRpc, type ConfigSnapshot, type SaveResult } from "./rpc.js"
 import type { RequestCost, SchedulerSlot } from "./scheduler.js"
-import { createSessionDescriber } from "./sessions.js"
+import { createSessionDescriber, DEFAULT_SESSION_LOOKUP_TIMEOUT_MS } from "./sessions.js"
 import {
   adoptStore,
   applyConfig,
   releaseStore,
+  setSubagentProbe,
   snapshotOf,
   subscribeStore,
   summaryOf,
@@ -22,7 +23,7 @@ import {
   type ProviderLimit,
   type Store,
 } from "./store.js"
-import { extractSessionID, type SubagentGateOptions } from "./subagents.js"
+import { extractSessionID, type LivenessProbe, type SubagentGateOptions } from "./subagents.js"
 
 /** How many clean completions restore one adaptive concurrency step. */
 const RECOVERY_STREAK = 4
@@ -156,6 +157,20 @@ export default Plugin.define({
       },
     )
     const limits = store.providers
+
+    // The reconciler reads the runtime session tree through the instance's own
+    // `ctx`, so a reload replaces the probe on the adopted store and gate.
+    const livenessProbe: LivenessProbe = {
+      get: async ({ sessionID }) =>
+        await ctx.session.get({ sessionID: sessionID as Parameters<typeof ctx.session.get>[0]["sessionID"] }),
+      list: async ({ parentID, directory, cursor }) =>
+        await ctx.session.list({
+          parentID,
+          ...(directory !== undefined ? { directory } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
+        } as Parameters<typeof ctx.session.list>[0]),
+    }
+    setSubagentProbe(store, livenessProbe)
 
     // The settings form must see the file as it is now, not as it was when the
     // plugin loaded: a save rewrites it, and a stale snapshot would show the
@@ -772,6 +787,31 @@ export default Plugin.define({
     // bound to the returned session ID and released when that child goes idle.
     // Registered unconditionally: the gate can be enabled or disabled from the
     // Config tab, so the wrapper must read it per call rather than capture it.
+    //
+    // Child-creating paths enumerated in this harness:
+    // - `rg -n 'editor\.(get|update)\("' harness-plugins/opencode_v2/*/src` yields
+    //   `editor.get("subagent")` and `editor.update("subagent", …)` in this
+    //   wrapper: covered by the bind site below and the gate's reconciliation.
+    // - `rg -n 'session\.create\(' harness-plugins/opencode_v2/*/src` yields
+    //   `macro-loop/src/index.ts` `ctx.session.create`: macro-loop spawns its
+    //   own run sessions directly rather than through the `subagent` tool, so
+    //   the gate does not wrap it; it is the task's declared Out of scope entry
+    //   (macro-loop's own child liveness).
+    const childBelongsToParent = async (child: string, parentID: string): Promise<boolean> => {
+      try {
+        const record = await withLookupTimeout(
+          Promise.resolve().then(() =>
+            ctx.session.get({ sessionID: child as Parameters<typeof ctx.session.get>[0]["sessionID"] }),
+          ),
+        )
+        // An unreadable record cannot disprove the result's claim; a readable
+        // one must name this launch's session as the child's parent.
+        if (!record) return true
+        return record.parentID === parentID
+      } catch {
+        return true
+      }
+    }
     await ctx.tool.transform((editor) => {
       const tool = editor.get("subagent")
       if (!tool) {
@@ -783,12 +823,22 @@ export default Plugin.define({
         draft.execute = async (input: unknown, context: any) => {
           const gate = store.subagents
           if (!gate) return original(input, context)
-          const permit = await gate.acquire(context?.sessionID ?? "unknown", context?.signal)
+          const parentID = context?.sessionID ?? "unknown"
+          const permit = await gate.acquire(parentID, context?.signal)
           try {
             const result = await original(input, context)
+            // A launch with no launching session ID cannot be scoped by any
+            // parent listing, so it gives its permit back at tool return.
+            if (parentID === "unknown") {
+              permit.release()
+              return result
+            }
             const child = extractSessionID(result)
-            if (child) permit.bind(child)
-            else permit.release()
+            if (child && (await childBelongsToParent(child, parentID))) {
+              permit.bind(child)
+            }
+            // Otherwise the launch stays pending with its launching session ID
+            // recorded for the reconciler to bind or drop.
             return result
           } catch (error) {
             permit.release()
@@ -1240,6 +1290,33 @@ function providerIDSet(providers: unknown): Set<string> {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Bounds the child-record read a subagent result must pass before it binds. */
+function withLookupTimeout<T>(work: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      reject(new Error("session lookup timed out"))
+    }, DEFAULT_SESSION_LOOKUP_TIMEOUT_MS)
+    timer.unref?.()
+    work.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }
 
 export function configFilePath(): string {

@@ -12,6 +12,7 @@ import {
   globalStore,
   publish,
   releaseStore,
+  setSubagentProbe,
   snapshotOf,
   subscribeStore,
   summaryOf,
@@ -277,6 +278,61 @@ describe("live subagent config", () => {
     })
 
     expect(store.subagents).toBeUndefined()
+  })
+
+  test("a permit bound before adoptStore is kept and liveSessionIDs names the adopted child", async () => {
+    const limits = new Map([["acme", 1]])
+    const store = adoptStore(limits, new Map(), undefined, { max: 2 })
+    const permit = await store.subagents!.acquire("parent")
+    permit.bind("ses_child")
+
+    const adopted = adoptStore(limits, new Map(), undefined, { max: 2 })
+
+    expect(adopted).toBe(store)
+    expect(adopted.subagents?.status().live).toBe(1)
+    expect(adopted.subagents?.status().liveSessionIDs).toEqual(["ses_child"])
+    expect(adopted.subagents?.liveCount).toBe(1)
+
+    permit.release()
+    clearGlobalStore()
+  })
+
+  test("a gate created by applyConfig reconciles through the store probe and drops a stale key", async () => {
+    const store = createStore(new Map([["acme", 1]]))
+    let listCalls = 0
+    setSubagentProbe(store, {
+      get: async ({ sessionID }) =>
+        sessionID === "parent"
+          ? { id: "parent", location: { directory: "/work/parent" }, time: { busy: 1, idle: 2 } }
+          : { id: sessionID, parentID: "parent", time: { busy: 1, idle: 2 } },
+      list: async () => {
+        listCalls += 1
+        return {
+          data: [{ id: "ses_stale", parentID: "parent", time: { busy: 1, idle: 2 } }],
+          cursor: { next: null },
+        }
+      },
+    })
+
+    applyConfig(store, {
+      providers: new Map([["acme", 1]]),
+      tokens: new Map(),
+      subagents: { max: 2 },
+      adaptive: false,
+    })
+    const gate = store.subagents!
+    gate.setReconcileIntervalMs(20)
+    const permit = await gate.acquire("parent")
+    permit.bind("ses_stale")
+    expect(gate.status().live).toBe(1)
+
+    const started = Date.now()
+    while (gate.liveCount !== 0) {
+      if (Date.now() - started > 1_000) throw new Error("stale key was not dropped")
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    expect(listCalls).toBeGreaterThan(0)
+    expect(gate.status().liveSessionIDs).toEqual([])
   })
 
   test("a save that clears the setting rejects a launch waiting on the dropped gate", async () => {
@@ -612,7 +668,10 @@ describe("summaryOf", () => {
     expect(summary.providers).toEqual(full.providers)
     expect(summary.subagents).toEqual(full.subagents)
     expect(summary.providers[0].sessions).toBe(1)
-    expect(summary.subagents?.calling).toBe(1)
+    expect(summary.subagents?.active).toBe(1)
+    expect(summary.subagents?.live).toBe(1)
+    expect(summary.subagents?.permits).toBe(1)
+    expect(summary.subagents?.liveSessionIDs).toEqual(["ses_a"])
     expect(summary).not.toHaveProperty("transitions")
     expect(full).not.toHaveProperty("sessionDetails")
 

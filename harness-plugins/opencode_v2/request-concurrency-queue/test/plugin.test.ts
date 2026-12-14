@@ -16,6 +16,18 @@ function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitFor(check: () => boolean, timeoutMs = 1_500): Promise<void> {
+  const started = Date.now()
+  while (!check()) {
+    if (Date.now() - started > timeoutMs) throw new Error("condition not met in time")
+    await wait(5)
+  }
+}
+
 /**
  * A push-driven async iterable standing in for the server's event
  * subscription. The plugin reads it with `for await`, so a test pushes one
@@ -75,6 +87,21 @@ interface TestRpc {
   emitCount: () => number
 }
 
+interface TestSessionOverride {
+  parentID?: string | null
+  outcome?: "succeeded" | "failed" | "interrupted" | null
+  time?: { busy?: number | null; idle?: number | null; archived?: number | null }
+  location?: { directory?: string }
+}
+
+interface TestSessions {
+  overrides: Map<string, TestSessionOverride>
+  children: Map<string, any[]>
+  listCalls: Array<{ parentID?: string; directory?: string; cursor?: string }>
+  setList: (impl: ((input: any) => Promise<any> | any) | undefined) => void
+  setGet: (impl: ((input: any) => Promise<any> | any) | undefined) => void
+}
+
 interface TestContext {
   hooks: Map<string, Hook>
   tools: Map<string, any>
@@ -84,6 +111,7 @@ interface TestContext {
   subscriptions: Array<{ types: readonly string[]; signal?: AbortSignal }>
   /** Session IDs the plugin asked the runtime to resolve. */
   sessionGets: string[]
+  sessions: TestSessions
   rpc: TestRpc
   cleanup: () => Promise<void>
 }
@@ -95,6 +123,22 @@ function makeContext(options: Record<string, unknown>): any {
   const subscriptions: Array<{ types: readonly string[]; signal?: AbortSignal }> = []
   const emits: Array<{ name: string; data: unknown }> = []
   const sessionGets: string[] = []
+  const overrides = new Map<string, TestSessionOverride>()
+  const children = new Map<string, any[]>()
+  const listCalls: Array<{ parentID?: string; directory?: string; cursor?: string }> = []
+  let listImpl: ((input: any) => Promise<any> | any) | undefined
+  let getImpl: ((input: any) => Promise<any> | any) | undefined
+  const sessions: TestSessions = {
+    overrides,
+    children,
+    listCalls,
+    setList: (impl) => {
+      listImpl = impl
+    },
+    setGet: (impl) => {
+      getImpl = impl
+    },
+  }
   let definition: unknown
   let handlers: unknown
   let registration: unknown
@@ -119,6 +163,7 @@ function makeContext(options: Record<string, unknown>): any {
     tools,
     subscriptions,
     sessionGets,
+    sessions,
     rpc: {
       register: rpc.register,
       definition: () => definition,
@@ -134,12 +179,22 @@ function makeContext(options: Record<string, unknown>): any {
       },
       get: async ({ sessionID }: { sessionID: string }) => {
         sessionGets.push(sessionID)
+        if (getImpl) return await getImpl({ sessionID })
+        const override = overrides.get(sessionID)
         return {
           id: sessionID,
           title: `Work in ${sessionID}`,
           agent: "build",
-          location: { directory: `/work/${sessionID}` },
+          parentID: override && "parentID" in override ? override.parentID : "parent",
+          outcome: override?.outcome ?? null,
+          location: override?.location ?? { directory: `/work/${sessionID}` },
+          time: override?.time ?? { created: 0, updated: 0, busy: 2, idle: 1 },
         }
+      },
+      list: async (input: { parentID?: string; directory?: string; cursor?: string }) => {
+        listCalls.push({ ...input })
+        if (listImpl) return await listImpl(input)
+        return { data: children.get(input.parentID ?? "") ?? [], cursor: { next: null } }
       },
     },
     tool: {
@@ -186,6 +241,7 @@ async function setup(
     tools: ctx.tools,
     subscriptions: ctx.subscriptions,
     sessionGets: ctx.sessionGets,
+    sessions: ctx.sessions,
     rpc: ctx.rpc,
     emit: async (type: string, sessionID: string) => {
       ctx.emit(type, sessionID)
@@ -367,7 +423,7 @@ describe("request-concurrency-queue plugin", () => {
     expect(snapshot.providers[0]).toMatchObject({ active: 1, sessions: 1, activeSessionIDs: ["a"] })
     expect(snapshot.transitions.map((transition) => transition.sessionID)).toContain("a")
     expect(snapshot.sessionDetails).toEqual([
-      { sessionID: "a", title: "Work in a", agent: "build", directory: "/work/a" },
+      { sessionID: "a", title: "Work in a", agent: "build", directory: "/work/a", parentID: "parent" },
     ])
     expect(sessionGets).toEqual(["a"])
 
@@ -438,6 +494,25 @@ describe("request-concurrency-queue plugin", () => {
       expect(method.output.properties.providers.items.properties.providerID).toEqual({ type: "string" })
       expect(method.output.properties.subagents).toBeDefined()
       expect(method.output.properties.transitions).toBeUndefined()
+    } finally {
+      await cleanup()
+    }
+  })
+
+  test("the subagent block schema requires live, active, permits, queued, max, capacity and carries liveSessionIDs", async () => {
+    const { rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    try {
+      const schema = rpc.definition().methods.status.output.properties.subagents
+      expect(schema.required).toEqual(["live", "active", "permits", "queued", "max", "capacity"])
+      expect(schema.properties.live).toEqual({ type: "integer", minimum: 0 })
+      expect(schema.properties.active).toEqual({ type: "integer", minimum: 0 })
+      expect(schema.properties.permits).toEqual({ type: "integer", minimum: 0 })
+      expect(schema.properties.liveSessionIDs).toEqual({
+        type: "array",
+        items: { type: "string" },
+      })
+      expect(schema.properties.calling).toBeUndefined()
+      expect(schema.properties).not.toHaveProperty("calling")
     } finally {
       await cleanup()
     }
@@ -1908,10 +1983,10 @@ describe("subagent fan-out gate", () => {
     await cleanup()
   })
 
-  test("a result without a session ID frees the permit at once", async () => {
+  test("a result without a session ID stays pending until reconciliation binds it", async () => {
     const executed: string[] = []
-    const { tools, cleanup } = await setup(
-      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 1 } },
+    const { tools, sessions, emit, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 2 } },
       (seed) => {
         seed.set("subagent", {
           name: "subagent",
@@ -1922,6 +1997,13 @@ describe("subagent fan-out gate", () => {
         })
       },
     )
+    globalStore()!.subagents!.setReconcileIntervalMs(20)
+    const running = (id: string) => ({
+      id,
+      parentID: "parent",
+      time: { busy: 2, idle: 1 },
+    })
+    sessions.children.set("parent", [running("ses_a"), running("ses_b")])
 
     const tool = tools.get("subagent")
     await Promise.all([
@@ -1929,7 +2011,23 @@ describe("subagent fan-out gate", () => {
       tool.execute({ agent: "b" }, { sessionID: "parent" }),
     ])
     expect(executed).toEqual(["a", "b"])
+    // Neither result named a child, so both launches stay pending permits until
+    // the reconciler reads the parent's running children.
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 0,
+      permits: 2,
+      liveSessionIDs: [],
+    })
+    await waitFor(() => globalStore()!.subagents!.status().live === 2)
+    expect([...(await statusSnapshot(rpc)).subagents!.liveSessionIDs].sort()).toEqual([
+      "ses_a",
+      "ses_b",
+    ])
 
+    await emit("session.idle", "ses_a")
+    await emit("session.idle", "ses_b")
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({ live: 0, permits: 0 })
+    expect(globalStore()!.subagents!.liveCount).toBe(0)
     await cleanup()
   })
 
@@ -1976,7 +2074,9 @@ describe("subagent fan-out gate", () => {
 
     expect((await statusSnapshot(rpc)).subagents).toEqual({
       live: 1,
-      calling: 0,
+      active: 0,
+      permits: 1,
+      liveSessionIDs: ["ses_a"],
       queued: 1,
       max: 1,
       capacity: 1,
@@ -1984,6 +2084,232 @@ describe("subagent fan-out gate", () => {
 
     await cleanup()
     await queued.catch(() => {})
+  })
+
+  test("two subagent calls returning the same child hold one permit until one idle", async () => {
+    const { tools, emit, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 2 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async () => ({ sessionID: "ses_shared" }),
+        })
+      },
+    )
+
+    const tool = tools.get("subagent")
+    await Promise.all([
+      tool.execute({ agent: "a" }, { sessionID: "parent" }),
+      tool.execute({ agent: "b" }, { sessionID: "parent" }),
+    ])
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 1,
+      permits: 1,
+      liveSessionIDs: ["ses_shared"],
+    })
+
+    await emit("session.idle", "ses_shared")
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 0,
+      permits: 0,
+      liveSessionIDs: [],
+    })
+    expect(globalStore()!.subagents!.liveCount).toBe(0)
+    await cleanup()
+  })
+
+  test("a grandchild spawned by a child is counted once and released on its own idle", async () => {
+    const { tools, sessions, emit, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 3 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async (input: { agent: string }) =>
+            input.agent === "child" ? { sessionID: "ses_child" } : { sessionID: "ses_grand" },
+        })
+      },
+    )
+    sessions.overrides.set("ses_grand", { parentID: "ses_child" })
+
+    const tool = tools.get("subagent")
+    await tool.execute({ agent: "child" }, { sessionID: "parent" })
+    await tool.execute({ agent: "grand" }, { sessionID: "ses_child" })
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 2,
+      permits: 2,
+    })
+    expect([...(await statusSnapshot(rpc)).subagents!.liveSessionIDs].sort()).toEqual([
+      "ses_child",
+      "ses_grand",
+    ])
+
+    await emit("session.idle", "ses_grand")
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 1,
+      liveSessionIDs: ["ses_child"],
+    })
+    await emit("session.idle", "ses_child")
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({ live: 0, permits: 0 })
+    await cleanup()
+  })
+
+  test("a result quoting a session whose record names a different parent binds nothing", async () => {
+    const { tools, sessions, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 2 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async () => ({ sessionID: "ses_quoted" }),
+        })
+      },
+    )
+    sessions.overrides.set("ses_quoted", { parentID: "other_parent" })
+    globalStore()!.subagents!.setReconcileIntervalMs(20)
+
+    await tools.get("subagent").execute({}, { sessionID: "parent" })
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 0,
+      permits: 1,
+      liveSessionIDs: [],
+    })
+    expect((await statusSnapshot(rpc)).subagents?.liveSessionIDs).not.toContain("ses_quoted")
+
+    // The pending permit is attributed to the parent's real running child by reconciliation.
+    sessions.children.set("parent", [
+      { id: "ses_real", parentID: "parent", time: { busy: 2, idle: 1 } },
+    ])
+    await waitFor(() => globalStore()!.subagents!.status().live === 1)
+    expect((await statusSnapshot(rpc)).subagents?.liveSessionIDs).toEqual(["ses_real"])
+    await cleanup()
+  })
+
+  test("three concurrent launches without session IDs bind three running children and idle to zero", async () => {
+    const { tools, sessions, emit, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 3 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async () => ({ ok: true }),
+        })
+      },
+    )
+    globalStore()!.subagents!.setReconcileIntervalMs(20)
+    const running = (id: string) => ({ id, parentID: "parent", time: { busy: 2, idle: 1 } })
+    sessions.children.set("parent", [running("ses_1"), running("ses_2"), running("ses_3")])
+
+    const tool = tools.get("subagent")
+    await Promise.all([
+      tool.execute({ agent: "a" }, { sessionID: "parent" }),
+      tool.execute({ agent: "b" }, { sessionID: "parent" }),
+      tool.execute({ agent: "c" }, { sessionID: "parent" }),
+    ])
+    await waitFor(() => globalStore()!.subagents!.status().live === 3)
+    const bound = (await statusSnapshot(rpc)).subagents!
+    expect(bound.permits).toBe(3)
+    expect(bound.live).toBe(3)
+    expect([...bound.liveSessionIDs].sort()).toEqual(["ses_1", "ses_2", "ses_3"])
+
+    for (const child of ["ses_1", "ses_2", "ses_3"]) await emit("session.idle", child)
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({
+      live: 0,
+      permits: 0,
+      liveSessionIDs: [],
+    })
+    await cleanup()
+  })
+
+  test("a queued launch whose child reports idle before bind releases its permit at bind", async () => {
+    let resolveResult: (value: unknown) => void = () => {}
+    const { tools, emit, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 1 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async () =>
+            await new Promise((resolve) => {
+              resolveResult = resolve
+            }),
+        })
+      },
+    )
+
+    const launch = tools.get("subagent").execute({}, { sessionID: "parent" })
+    await tick()
+    // The child goes idle while its launch is still pending.
+    await emit("session.idle", "ses_a")
+    resolveResult({ sessionID: "ses_a" })
+    await launch
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({ live: 0, permits: 0 })
+    expect(globalStore()!.subagents!.liveCount).toBe(0)
+    await cleanup()
+  })
+
+  test("a launch with no context session ID and no result session ID releases its permit", async () => {
+    const { tools, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 1 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async () => ({ ok: true }),
+        })
+      },
+    )
+
+    await tools.get("subagent").execute({}, {})
+    expect(globalStore()!.subagents!.liveCount).toBe(0)
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({ live: 0, permits: 0 })
+    await cleanup()
+  })
+
+  for (const eventType of ["session.deleted", "session.execution.failed", "session.execution.interrupted"]) {
+    test(`a permit is released on ${eventType}`, async () => {
+      const { tools, emit, rpc, cleanup } = await setup(
+        { maxConcurrency: 1, providers: ["acme"], subagents: { max: 1 } },
+        (seed) => {
+          seed.set("subagent", {
+            name: "subagent",
+            execute: async () => ({ sessionID: "ses_child" }),
+          })
+        },
+      )
+
+      await tools.get("subagent").execute({}, { sessionID: "parent" })
+      expect((await statusSnapshot(rpc)).subagents?.live).toBe(1)
+      await emit(eventType, "ses_child")
+      expect((await statusSnapshot(rpc)).subagents).toMatchObject({ live: 0, permits: 0 })
+      await cleanup()
+    })
+  }
+
+  test("a launch queued behind a full ceiling is admitted once a reconciler drop frees capacity", async () => {
+    const executed: string[] = []
+    const { tools, sessions, rpc, cleanup } = await setup(
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 1 } },
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async (input: { agent: string }) => {
+            executed.push(input.agent)
+            return { sessionID: `ses_${input.agent}` }
+          },
+        })
+      },
+    )
+    sessions.children.set("parent", [
+      { id: "ses_b", parentID: "parent", time: { busy: 2, idle: 1 } },
+    ])
+    globalStore()!.subagents!.setReconcileIntervalMs(20)
+    const tool = tools.get("subagent")
+    await tool.execute({ agent: "a" }, { sessionID: "parent" })
+    const second = tool.execute({ agent: "b" }, { sessionID: "parent" })
+    await tick()
+    expect(executed).toEqual(["a"])
+
+    await second
+    expect(executed).toEqual(["a", "b"])
+    await waitFor(() => (globalStore()!.subagents!.status().liveSessionIDs as string[]).includes("ses_b"))
+    expect((await statusSnapshot(rpc)).subagents).toMatchObject({ live: 1, permits: 1 })
+    await cleanup()
   })
 })
 
@@ -3376,6 +3702,65 @@ describe("reload and dispose lifecycle", () => {
     expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(1)
 
     await waiting
+    await second.cleanup()
+  })
+
+  test("an adopting instance frees a child permit left by the disposing instance on idle", async () => {
+    const options = {
+      maxConcurrency: 1,
+      providers: ["acme"],
+      subagents: { max: 1 },
+      reloadGraceMs: 5_000,
+    }
+    const seed = (tools: Map<string, any>) => {
+      tools.set("subagent", {
+        name: "subagent",
+        execute: async () => ({ sessionID: "ses_child" }),
+      })
+    }
+    const first = await setup(options, seed)
+    await first.tools.get("subagent").execute({}, { sessionID: "parent" })
+    expect((await statusSnapshot(first.rpc)).subagents?.live).toBe(1)
+    await first.cleanup()
+    expect(globalStore()).toBeDefined()
+
+    const second = await setup(options, seed)
+    await second.emit("session.idle", "ses_child")
+    expect((await statusSnapshot(second.rpc)).subagents).toMatchObject({
+      live: 0,
+      permits: 0,
+      liveSessionIDs: [],
+    })
+    expect(globalStore()!.subagents!.liveCount).toBe(0)
+    expect(globalStore()!.subagents!.status().liveSessionIDs).toEqual([])
+    await second.cleanup()
+  })
+
+  test("an adopted gate reconciles through the adopting instance's probe", async () => {
+    const options = {
+      maxConcurrency: 1,
+      providers: ["acme"],
+      subagents: { max: 1 },
+      reloadGraceMs: 5_000,
+    }
+    const seed = (tools: Map<string, any>) => {
+      tools.set("subagent", {
+        name: "subagent",
+        execute: async () => ({ sessionID: "ses_child" }),
+      })
+    }
+    const first = await setup(options, seed)
+    await first.tools.get("subagent").execute({}, { sessionID: "parent" })
+    await first.cleanup()
+    expect(globalStore()).toBeDefined()
+
+    const second = await setup(options, seed)
+    // The adopting instance's probe reports the child stopped; the first
+    // instance's probe is gone with its evicted `ctx`.
+    second.sessions.children.set("parent", [])
+    globalStore()!.subagents!.setReconcileIntervalMs(20)
+    await waitFor(() => globalStore()!.subagents!.status().live === 0)
+    expect(second.sessions.listCalls.length).toBeGreaterThan(0)
     await second.cleanup()
   })
 

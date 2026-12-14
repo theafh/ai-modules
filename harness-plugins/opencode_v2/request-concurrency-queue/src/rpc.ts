@@ -230,12 +230,14 @@ const subagentStatusSchema = {
   type: "object",
   properties: {
     live: { type: "integer", minimum: 0 },
-    calling: { type: "integer", minimum: 0 },
+    active: { type: "integer", minimum: 0 },
+    permits: { type: "integer", minimum: 0 },
+    liveSessionIDs: { type: "array", items: { type: "string" } },
     queued: { type: "integer", minimum: 0 },
     max: { type: "integer", minimum: 0 },
     capacity: { type: "integer", minimum: 0 },
   },
-  required: ["live", "calling", "queued", "max", "capacity"],
+  required: ["live", "active", "permits", "queued", "max", "capacity"],
   additionalProperties: false,
 } as const
 

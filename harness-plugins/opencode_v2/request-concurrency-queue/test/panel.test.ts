@@ -912,6 +912,20 @@ describe("the fan-out ceiling's shipped unit", () => {
       )
     expect(entry).toBeDefined()
   })
+
+  test("the wiki page drops the falsified permit and eviction sentences", () => {
+    const wikiPath = resolve(packageDir, "../../../wiki/concepts/request-concurrency-queue.md")
+    const wiki = flatten(readFileSync(wikiPath, "utf8"))
+    expect(wiki).not.toContain("The gate counts permits rather than child sessions")
+    expect(wiki).not.toContain(
+      "a session whose entry was evicted holds its permit until its next idle event",
+    )
+    expect(wiki).toContain("One permit is held per live child session")
+    expect(wiki).toContain("`live` child sessions holding a permit")
+    expect(wiki).toContain("`active` live children calling the model")
+    expect(wiki).toContain("`permits` live permits")
+    expect(wiki).toContain("no longer holds")
+  })
 })
 
 describe("the activity feed's shipped description", () => {

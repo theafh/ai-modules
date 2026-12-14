@@ -2625,3 +2625,16 @@ the two delegation actions. A read-only role that tries to delegate is refused
 at the tool surface instead of falling to the no-match `ask` default.
 
 - concepts/agent-definition-portability.md: `### Read-only roles need native levers plus a body contract` names the `subagent` and `skill` denies and the `delegation: deny` writer case; `updated:` becomes 2026-12-12
+
+## [2026-12-14 00:00] update | The fan-out gate reports live child sessions and live permits as distinct quantities
+
+The `subagents` gate now holds one permit per live child session, reports `live`
+child sessions, `active` children calling the model, and `permits` live permits
+separately with `liveSessionIDs` for auditing, and reconciles stale keys against
+the runtime session tree every five seconds. The page's subagent paragraph
+states the three quantities, the one-permit-per-child rule, and that the
+eviction guarantee the archived lifecycle task deferred no longer holds because
+a key the runtime reports idle is dropped at the next reconciliation round; it
+still records the save/reload cancellation and the 256-entry early-idle cap.
+
+- concepts/request-concurrency-queue.md: the `subagents` paragraph restated in live permits, live child sessions, active children, and permit counts, with the reconciliation rule and the superseded eviction guarantee; `updated:` becomes 2026-12-14

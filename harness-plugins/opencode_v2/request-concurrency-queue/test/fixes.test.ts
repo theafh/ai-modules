@@ -288,7 +288,7 @@ describe("the status snapshot names the gate that holds a request", () => {
 })
 
 describe("the fan-out line distinguishes live children from model calls", () => {
-  test("a live child running a tool is live but not calling", async () => {
+  test("a live child running a tool is live but not active", async () => {
     const { hooks, tools, status, cleanup } = await setup(
       { maxConcurrency: 2, providers: ["acme"], subagents: { max: 2 } },
       (seeded) => {
@@ -302,20 +302,20 @@ describe("the fan-out line distinguishes live children from model calls", () => 
     // A launch binds its permit to the child session.
     await tools.get("subagent").execute({}, { sessionID: "parent" })
     let subagents = (await status()).subagents
-    expect(subagents).toMatchObject({ live: 1, calling: 0, queued: 0 })
+    expect(subagents).toMatchObject({ live: 1, active: 0, permits: 1, queued: 0 })
 
-    // The child calls the model: live stays 1, calling becomes 1.
+    // The child calls the model: live stays 1, active becomes 1.
     const req = request("https://example.test/child")
     await requestHook(hooks, "ses_child1", req)
     subagents = (await status()).subagents
-    expect(subagents).toMatchObject({ live: 1, calling: 1 })
+    expect(subagents).toMatchObject({ live: 1, active: 1, permits: 1 })
     expect((await status()).providers[0].active).toBe(1)
 
-    // The response ends and the child is back in a tool: calling returns to 0.
+    // The response ends and the child is back in a tool: active returns to 0.
     const response = await responseHook(hooks, "ses_child1", req, { status: 200 }, "ok")
     await response.text()
     subagents = (await status()).subagents
-    expect(subagents).toMatchObject({ live: 1, calling: 0 })
+    expect(subagents).toMatchObject({ live: 1, active: 0 })
     expect((await status()).providers[0].active).toBe(0)
 
     await cleanup?.()

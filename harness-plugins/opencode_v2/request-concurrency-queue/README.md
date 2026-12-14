@@ -87,9 +87,15 @@ request.
   width. Four clean completions restore one step, up to the configured maximum,
   which remains the hard ceiling.
 - With `subagents` configured, the plugin wraps the built-in `subagent` tool and
-  guards how many live child-session permits exist at once. Because that tool
-  returns at launch, each permit is bound to the child's session ID and released
-  when the child goes idle; launches beyond the guard wait in FIFO order. This
+  guards how many live child-session permits exist at once. One permit is held
+  per live child session: a second launch returning an already-bound child
+  reuses that permit instead of taking a second slot. Because that tool returns
+  at launch, each permit is bound to the child's session ID and released when
+  the child goes idle, on a terminal session event, or by the reconciler that
+  reads the runtime session tree; launches beyond the guard wait in FIFO order.
+  The panel reports three distinct quantities: `live` child sessions holding a
+  permit, `active` live children calling the model right now (the rest are
+  running a tool), and `permits` live permits, the unit the ceiling bounds. This
   is a host and cost guard, not a model-request limit: a child running a tool
   holds a permit but no provider slot, so a ceiling near the provider's
   concurrency throttles the fan-out below what the provider allows and adds a
@@ -99,7 +105,10 @@ request.
   host queues fan-out instead of accepting it. While `hostAware` is set, a
   queued launch is re-checked against host capacity at least every two seconds,
   so a launch whose slot frees on the host starts without another permit being
-  released.
+  released. The reconciler runs every five seconds while a key is bound or a
+  launch is pending, reading each recorded parent's location-scoped child
+  listing and dropping a key the runtime reports stopped or missing; a child
+  that stops running stops counting even when its terminal event is missed.
 - A plugin reload keeps the shared store: the disposing instance stops admission
   and releases every entry it created, plus any entry an already-disposed
   instance left behind, while leaving the entries a still-live location created
@@ -404,10 +413,12 @@ slot acquired, a request joining the wait queue, a queued request aborted, a
 release that frees a slot, and a release that hands the slot to the next
 waiter. Every instance forwards the shared queue's transitions, so the bar's
 dialog sees them whichever location emitted them. When the fan-out gate is
-configured, the snapshot also carries its `live`, `calling`, `queued`, `max`,
-and `capacity`. `live` counts child sessions holding a permit, which includes a
-child running a tool; `calling` counts the live children that are calling the
-model right now, so it is the number that agrees with the provider's `active`.
+configured, the snapshot also carries its `live`, `active`, `permits`,
+`liveSessionIDs`, `queued`, `max`, and `capacity`. `live` counts child sessions
+holding a permit, which includes a child running a tool; `active` counts the
+live children that are calling the model right now, so it is the number that
+agrees with the provider's `active`; `permits` counts live permits, the unit the
+ceiling bounds; and `liveSessionIDs` names the child sessions behind `live`.
 
 The desktop GUI part ships as the prebuilt `./gui-experimental` bundle and adds
 a full-width status bar in the window's bottom slot. The bar is the only
@@ -423,9 +434,9 @@ requests wait and on which gate, and the remaining new-context tokens. The
 queue spans the whole server process, so the count includes requests from every
 open location and from headless `opencode run` sessions attached to the same
 server, which the window you are looking at may not show. A configured fan-out
-gate adds one `subagents` item with its live and calling counts, plus a waiting
-count when a launch is actually held, so its queue is never invisible and the
-gap between live children and model requests is explained in place. Clicking the
+gate adds one `subagents` item with its live, active, and permit counts, plus a
+waiting count when a launch is actually held, so its queue is never invisible
+and the gap between live children and model requests is explained in place. Clicking the
 bar opens a larger **Concurrency** dialog with the
 provider table, the fan-out line, and the activity feed. The bar hides itself
 when no provider is configured and until the first status fetch settles. It
