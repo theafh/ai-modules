@@ -364,7 +364,8 @@ export default Plugin.define({
         // A child blocked on the host's question prompt is waiting on the
         // operator, so its step's bound clock pauses until the reply lands.
         questionPending: makeQuestionPending(ctx),
-        // A stop or bound overrun archives the session it abandoned. Archiving
+        // A stop or bound overrun archives the session it abandoned; a stop that
+        // adopts a written return abandons none. Archiving
         // is the plugin's half of the guard: whether the host's restart-resume
         // sweep then skips it is OpenCode's policy.
         archiveSession: async ({ sessionID, archived }) => {

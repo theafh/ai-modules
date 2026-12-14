@@ -2642,3 +2642,12 @@ that a stopped run whose record is still `parked` resumes into
 keeps its cursor-preserving semantics and continues from its cursor.
 
 - concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` names the stopped-parked resume shape and qualifies cursor-preserving stopped semantics; `updated:` becomes 2026-12-14
+
+## [2026-12-14 23:30] update | A stop adopts a written return and abandons only the rest
+
+The hot-swap and run-ownership pages now state that an operator stop adopts a
+dispatched child's already-written valid return and abandons only the dispatched
+children without one, so no dispatched record is left in flight.
+
+- concepts/macro-loop-hot-swap.md: the reload-point paragraph says a stop adopts or abandons every dispatched record; `updated:` becomes 2026-12-14
+- concepts/macro-loop-run-ownership.md: the resume and harness-consequence passages say a stop leaves no dispatched record in flight and records only the child it abandons; `updated:` becomes 2026-12-15

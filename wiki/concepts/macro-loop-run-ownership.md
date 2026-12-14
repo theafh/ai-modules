@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-14
+updated: 2026-12-15
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -136,7 +136,7 @@ answer's later restore lands `running` instead of the `paused` the park
 recorded. A stopped resume applies a pending spec edit before
 `resumeStopped` re-exits the repeat that stopped the run, so a widened cap
 re-opens the rounds instead of the resume exiting them; that early reload is safe
-because a stop already abandoned every dispatched child. Because the run is owned
+because a stop leaves no dispatched record in flight. Because the run is owned
 from then on, the interval ticker keeps it in `service.runDirs()` and continues
 it.
 
@@ -172,7 +172,7 @@ keeps the `macro resume` step alone.
 ## Consequences for the harness
 
 The plugin stops itself from re-dispatching, and it also interrupts an abandoned
-child the host resumes: a stop or bound overrun records the child as abandoned,
+child the host resumes: a stop or bound overrun records the child it abandons,
 and the plugin re-interrupts it and logs `post_stop_resume` when the host brings
 the session back. The host's decision to resume a busy session is still the
 unverified premise above and remains OpenCode's policy. The archive is the guard

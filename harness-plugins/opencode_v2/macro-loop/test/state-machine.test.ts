@@ -14,7 +14,7 @@ import { writeAnswer } from "../src/inbox.js"
 import { readLog, readState, setBackgroundFlag, statePath, writeState, type RunState } from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 /** The log's `bound_overrun` events, which a bound kill appends. */
 function boundOverrunLines(runDir: string): Array<Record<string, unknown>> {
@@ -2211,5 +2211,234 @@ describe("misnamed mailbox returns", () => {
     expect(state.spentTokens).toBe(9)
     const saved = JSON.parse(readFileSync(canonical(runDir), "utf8")) as Record<string, unknown>
     expect(saved.summary).toBe("adopted")
+  })
+})
+
+describe("operator stop adopts a written return", () => {
+  function logEvents(runDir: string, name: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === name)
+  }
+
+  test("a valid return already on disk settles the step done and is never re-dispatched", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(child.dispatches).toHaveLength(1)
+    expect(logEvents(runDir, "return")).toHaveLength(1)
+  })
+
+  test("an adopted stop logs one run-level stop event and no record holds both abandoned and a return", async () => {
+    const { runDir, deps, clock } = await boot(SINGLE)
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const stops = logEvents(runDir, "stop")
+    expect(stops).toHaveLength(1)
+    expect(stops[0]).toMatchObject({ event: "stop", reason: "operator" })
+    expect(stops[0].step).toBeUndefined()
+    const returnedSteps = logEvents(runDir, "return").map((entry) => entry.step)
+    for (const record of Object.values(state.steps)) {
+      expect(record.status === "abandoned" && returnedSteps.includes(record.id)).toBe(false)
+      expect(record.status === "abandoned" && record.returnStatus !== undefined).toBe(false)
+    }
+  })
+
+  test("a question-bearing return parks on stop and re-dispatches with the answer after resume", async () => {
+    const { repo, runId, runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+
+    const service = makeService(deps, repo)
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({ ok: true })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("a mixed stop re-dispatches the answered step and the no-return sibling with no operator stopReason", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runId, runDir, deps, child, clock } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) =>
+      context.stepId === "s2@t1"
+        ? { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+        : null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps["s2@t1"].status).toBe("parked")
+    expect(state.steps["s2@t2"].status).toBe("abandoned")
+
+    const service = makeService(deps, repo)
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s2@t1", text: "go", repo })).toEqual({ ok: true })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("dispatched")
+    expect(state.steps["s2@t2"].status).toBe("dispatched")
+    const snapshot = service.status({ run: runId, repo }) as { stopReason?: string }
+    expect(snapshot.stopReason).not.toBe("operator")
+  })
+
+  test("a failed return on stop runs on_error stop instead of settling done", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error stop
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.steps.s1.settledActionApplied).toBe(true)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    const perStep = logEvents(runDir, "stop").filter((entry) => entry.step === "s1")
+    expect(perStep).toHaveLength(1)
+    expect(perStep[0].reason).toBe("on_error")
+  })
+
+  test("an answered adopted stop clears the consecutive-error streak before dispatch", async () => {
+    const { repo, runId, runDir, deps, child, clock } = await boot(`macro capped
+budget consecutive_errors=1
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    const loaded = readState(runDir) as RunState
+    writeState(runDir, {
+      ...loaded,
+      consumed: { ...loaded.consumed, consecutive_errors: 1 },
+    })
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.consumed.consecutive_errors).toBe(1)
+
+    const service = makeService(deps, repo)
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s1", text: "go", repo })).toEqual({ ok: true })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.consumed.consecutive_errors).toBe(0)
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: go")
+  })
+
+  test("an answered adopted stop grants a do loop at max_rounds its resume round", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const { runId, runDir, deps, child, clock } = await boot(
+      `macro doloop
+do tasks(status=open) as task max_rounds=1 on_unmet stop
+  step implement $task
+until no_work_left
+`,
+      repo,
+    )
+    let first = true
+    child.reply = () => {
+      if (first) {
+        first = false
+        return { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    await tick(runDir, deps)
+    const bodyStepId = child.dispatches[0]?.stepId ?? ""
+    expect(bodyStepId).not.toBe("")
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    const placeholderId = state.instances.find((instance) => instance.verb === "do")?.id ?? ""
+    expect(state.steps[bodyStepId].status).toBe("parked")
+    expect(state.doLoops?.[placeholderId].iterations).toBe(1)
+
+    const service = makeService(deps, repo)
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: bodyStepId, text: "go", repo })).toEqual({
+      ok: true,
+    })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(logEvents(runDir, "do_resume_round")).toHaveLength(1)
+    expect(state.steps[bodyStepId].status).toBe("dispatched")
+
+    for (let i = 0; i < 8; i++) {
+      clock.advance(1_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      if (state.run.status === "done") break
+    }
+    expect(state.doLoops?.[placeholderId].iterations).toBe(2)
+    expect(logEvents(runDir, "do_unmet")).toHaveLength(0)
+  })
+
+  test("a policy-stop abandoned record stays abandoned and keeps its stopReason on answered resume", async () => {
+    const { repo, runId, runDir, deps, clock } = await boot(`macro two
+step implement tasks/alpha.md on_error stop
+step implement tasks/beta.md
+`)
+    const base = readState(runDir) as RunState
+    writeAnswer(runDir, {
+      id: "s2",
+      answer: "go",
+      by: "operator",
+      at: new Date(clock.now() + 1_000).toISOString(),
+    })
+    writeState(runDir, {
+      ...base,
+      run: { ...base.run, status: "awaiting_operator", stopReason: "on_error" },
+      steps: {
+        ...base.steps,
+        s1: { ...base.steps.s1, status: "abandoned" },
+        s2: { ...base.steps.s2, status: "parked", preParkStatus: "running" },
+      },
+    })
+    const service = makeService(deps, repo)
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("abandoned")
+    expect(state.run.stopReason).toBe("on_error")
   })
 })

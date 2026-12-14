@@ -286,8 +286,9 @@ repeat round's successor dispatches only once that round is decided, so a round
 that already met its `until` never runs an extra round behind another lane's
 pending work, and the next round's brief carries the prior round's deciding
 return under `Carried findings` when that return supplied a `findings` list. A
-stop abandons and interrupts every dispatched child, and a pause lets in-flight
-returns land without dispatching new work.
+stop adopts a dispatched child's already-written valid return, and abandons and
+interrupts every dispatched child without one. A pause lets in-flight returns
+land without dispatching new work.
 
 The position a status or registry line prints is display-only: while the flat
 index lands on a pending `do` placeholder with a live iteration, it steps into the
@@ -510,10 +511,11 @@ unread. A stalled parked entry with a readable open question prints exactly that
 two-step recipe; when no open question is readable, the hint drops the
 `macro answer` clause and keeps the `macro resume` step alone.
 
-A stop, a policy stop, a bound overrun, and a lost return each record the child's
+A policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host
 (`session.update` with `archived: true`, falling back to `session.remove` when
-archiving fails or is absent). The `prompt` hook re-interrupts an abandoned
+archiving fails or is absent); a stop does the same for every dispatched child
+it abandons and adopts the rest. The `prompt` hook re-interrupts an abandoned
 session the host brings back and appends a `post_stop_resume` log line naming the
 session and its step, so a host that resumes it anyway bounds the spend to the
 opening of one resumed turn. Whether the host's restart-resume sweep skips an

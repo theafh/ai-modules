@@ -73,6 +73,7 @@ import {
   readLog,
   readState,
   recordAbandonedSession,
+  resetStoppedRecord,
   writeState,
   setBackgroundFlag,
   type DoFrame,
@@ -442,12 +443,26 @@ async function applyControl(
     return
   }
   if (verb === "stop") {
-    // Every dispatched child is in flight, so every one is abandoned and
-    // interrupted; a pool leaves no orphan running behind a stop.
-    let first: StepRecord | null = null
+    // Every dispatched child with a valid written return is adopted instead of
+    // being abandoned and interrupted; the rest are abandoned and interrupted so
+    // a pool leaves no orphan running behind a stop.
+    let loggedStop = false
     for (const record of Object.values(state.steps)) {
       if (record.status !== "dispatched") continue
-      first ??= record
+      const returned =
+        readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
+      if (returned) {
+        await acceptReturn(
+          state,
+          runDir,
+          record,
+          instanceOf(state, record.id),
+          returned,
+          now,
+          deps,
+        )
+        continue
+      }
       let reading: TokenReading = { tokens: 0, source: "unreadable" }
       if (record.sessionID) {
         const measured = await measuredUsage(deps, record.sessionID)
@@ -477,6 +492,7 @@ async function applyControl(
         },
         now,
       )
+      loggedStop = true
       const stoppedInstance = instanceOf(state, record.id)
       writeCheckpoint(
         runDir,
@@ -487,7 +503,7 @@ async function applyControl(
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
-    if (first === null) appendLog(runDir, { event: "stop", reason: "operator" }, now)
+    if (!loggedStop) appendLog(runDir, { event: "stop", reason: "operator" }, now)
     return
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
@@ -511,8 +527,8 @@ async function applyControl(
     // adopted. Apply it here, before `resumeStopped` re-exits the repeat that
     // stopped the run, so a widened cap re-opens the rounds instead of the
     // resume exiting them. The reload sits before `reconcile` only on this
-    // path, where every dispatched child is already abandoned, so no in-flight
-    // child loses the bound it was dispatched with.
+    // path, where the stop has already settled every dispatched record, so no
+    // in-flight child loses the bound it was dispatched with.
     if (wasStopped) hotSwap(state, runDir, now)
     // A `do` loop already at its `max_rounds` gets one more round on either
     // resume path, so a budget pause at the cap still dispatches the next item.
@@ -555,15 +571,7 @@ async function resumeStopped(
 ): Promise<void> {
   for (const record of Object.values(state.steps)) {
     if (record.status !== "failed" && record.status !== "abandoned") continue
-    record.status = "pending"
-    record.retries = 0
-    record.backoffUntil = undefined
-    record.dispatchedAt = undefined
-    record.summary = undefined
-    record.returnStatus = undefined
-    record.settledActionApplied = false
-    record.settleAs = undefined
-    record.owedAction = undefined
+    resetStoppedRecord(record)
   }
 
   const instance =
