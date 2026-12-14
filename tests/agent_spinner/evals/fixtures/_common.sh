@@ -94,7 +94,7 @@ _hash_tree() {
       find . -type f ! -path './.git/*' ! -path "$extra" -print0
     else
       find . -type f ! -path './.git/*' -print0
-    fi | sort -z | {
+    fi | LC_ALL=C sort -z | {
       if command -v sha256sum >/dev/null 2>&1; then
         xargs -0 sha256sum
       else

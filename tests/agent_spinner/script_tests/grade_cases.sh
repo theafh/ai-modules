@@ -2377,6 +2377,58 @@ check "completed-task: a written completed task fails the byte-identity check" \
   grading_has "$SCRATCH/completed-disk.grading.txt" \
   "tasks/archive/gamma.md stays byte-identical"
 
+# --- locale-pinned tree hashes ----------------------------------------------
+#
+# record_tree_hashes in fixtures/_common.sh writes the inventory at stage time
+# and _hash_of in grade.sh rebuilds it at grading time, each sorting under
+# LC_ALL=C. Staging and grading under different locales must still pass the
+# byte-identity check when nothing changed and fail it when a file changed.
+# Each case first proves the two locales really collate the fixture's
+# capitalised docs/CHANGELOG.md and docs/build.md differently, and fails with a
+# message naming the locale where en_US.UTF-8 is unavailable, so the case
+# cannot pass vacuously where both locales order alike.
+
+locale_collation_differs() {
+  local locale_a="$1" locale_b="$2" order_a order_b
+  order_a="$(printf '%s\n' docs/build.md docs/CHANGELOG.md | LC_ALL="$locale_a" sort)"
+  order_b="$(printf '%s\n' docs/build.md docs/CHANGELOG.md | LC_ALL="$locale_b" sort)"
+  [[ "$order_a" != "$order_b" ]]
+}
+
+locale_pinned_case() {
+  local name="$1" stage_locale="$2" grade_locale="$3" dir out proj
+  dir="$SCRATCH/locale-$name"
+  if ! locale -a 2>/dev/null | grep -Ei '^en_US\.utf-?8$' >/dev/null; then
+    check "locale-$name: LC_ALL=en_US.UTF-8 is available on this host" false
+    return
+  fi
+  check "locale-$name: $stage_locale and $grade_locale order docs/build.md and docs/CHANGELOG.md differently" \
+    locale_collation_differs "$stage_locale" "$grade_locale"
+
+  out="$(LC_ALL="$stage_locale" "$STAGE" "$INLINE_EVAL" "$dir" 2>"$dir.stage.err")" || {
+    printf 'FAIL: could not stage %s under %s\n' "$INLINE_EVAL" "$stage_locale"
+    cat "$dir.stage.err"
+    exit 1
+  }
+  eval "$out"
+  # shellcheck disable=SC2154  # sandbox_proj is set by the eval above
+  proj="$sandbox_proj"
+
+  out="$(LC_ALL="$grade_locale" "$GRADE" "$INLINE_EVAL" "$proj" "$response" 2>&1)"
+  printf '%s\n' "$out" > "$SCRATCH/locale-$name.grading.txt"
+  check "locale-$name: passes 'sandbox tree byte-identical' across the two locales" \
+    grading_pass "$SCRATCH/locale-$name.grading.txt" "sandbox tree byte-identical"
+
+  printf '\nchanged under %s\n' "$grade_locale" >> "$proj/docs/build.md"
+  out="$(LC_ALL="$grade_locale" "$GRADE" "$INLINE_EVAL" "$proj" "$response" 2>&1)"
+  printf '%s\n' "$out" > "$SCRATCH/locale-$name-changed.grading.txt"
+  check "locale-$name: a changed file fails 'sandbox tree byte-identical'" \
+    grading_has "$SCRATCH/locale-$name-changed.grading.txt" "sandbox tree byte-identical"
+}
+
+locale_pinned_case en-stage-c-grade en_US.UTF-8 C
+locale_pinned_case c-stage-en-grade C en_US.UTF-8
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if (( fail > 0 )); then
   printf 'failures:\n'
