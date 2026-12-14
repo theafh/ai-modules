@@ -2,7 +2,7 @@
 description: "Add scopes(...) and tasks(scope_exact=...) selectors to macro-loop so parallel lanes can group ready tasks by exact frontmatter scope."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-14T19:09:38Z
-updated: 2026-12-14T20:10:01Z
+updated: 2026-12-14T20:19:14Z
 status: checked
 reported-by: Andreas Hoffmann
 ---
@@ -25,7 +25,6 @@ macro-loop's selector language gains `scopes(...)`, which yields one work item p
 1. Confirm the selector semantics before landing them: `scopes()` yields one item per distinct non-empty exact frontmatter `scope` value among live `tasks/*.md`, sorted by scope, and accepts either no key or a single `status` key taking the same comma-separated status list as `tasks(status=...)`. `tasks(scope_exact=...)` matches the whole scope value, while `tasks(scope=...)` keeps its prefix matching. `parseSelector` rejects any other `scopes` key or combination.
 2. Implement the capability in `src/language/ast.ts` (`Selector` kind union) and `src/language/selector.ts` (`SELECTORS` entry, `parseSelector` validation, exact-scope key in `taskItems`, scope collection in `resolveSelector`). Document both selectors in `README.md` `## Selectors` and let `src/help.ts` render the new `SELECTORS` entry.
 3. Add unit tests in `test/parser.test.ts` covering `scopes()` and `scopes(status=...)` parsing and resolution, invalid `scopes` keys, distinct sorted exact scopes, and `tasks(scope_exact=...)` excluding a scope that merely shares a prefix while `tasks(scope=...)` still matches both.
-4. Raise the `macro-loop` package version in `package.json` at commit time per the standing versioning rule, choosing the increment the additive selector capability earns.
 
 **Out of scope:** changing the existing `tasks(scope=...)` prefix behavior; changing lane folding, push, or worktree cleanup; the consumer macro's pipeline or task list.
 
