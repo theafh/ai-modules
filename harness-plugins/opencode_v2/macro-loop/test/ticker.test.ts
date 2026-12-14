@@ -1,7 +1,19 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, realpathSync, statSync, utimesSync } from "node:fs"
-import { dirname, join } from "node:path"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { basename, dirname, join } from "node:path"
+import { findAbandonedSession } from "../src/abandoned.js"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { backgroundMarkerPath, writeBackgroundMarker } from "../src/background.js"
 import { writeControl } from "../src/control.js"
@@ -950,6 +962,142 @@ step implement tasks/alpha.md on_error skip
     expect(child.archived).toContainEqual({ sessionID, archived: true })
     // The lost-return site interrupts nothing, so the guard owns the first one.
     expect(child.interrupted).not.toContain(sessionID)
+  })
+
+  test("the abandoned entry is on disk before the archive runs on an operator stop", async () => {
+    const { runDir, clock, deps, child } = await boot()
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    const seen: Array<{ status: string; abandoned: RunState["abandonedSessions"] }> = []
+    child.archiveSession = async (input) => {
+      child.archived.push(input)
+      const persisted = JSON.parse(readFileSync(statePath(runDir), "utf8")) as RunState
+      seen.push({ status: persisted.steps.s1.status, abandoned: persisted.abandonedSessions })
+    }
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0].abandoned).toContainEqual({ sessionID, step: "s1" })
+    expect(seen[0].status).toBe("abandoned")
+  })
+
+  test("the abandoned entry is on disk before the archive runs on a policy stop", async () => {
+    const repo = tempRepo({ "a-1.md": taskFile("a1"), "b-1.md": taskFile("b1") })
+    const { runDir, deps, child } = await boot(
+      `macro overlap
+foreach tasks(path=tasks/a-*.md) as a parallel 2
+  step implement $a
+  step commit $a
+end
+foreach tasks(path=tasks/b-*.md) as b parallel 2
+  step implement $b on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sibling = child.dispatches.find((dispatch) => dispatch.stepId === "s2@t1")
+    const stopper = child.dispatches.find((dispatch) => dispatch.stepId === "s5@t1")
+    if (!sibling || !stopper) throw new Error("no pooled dispatch")
+
+    const seen: Array<{ status: string; abandoned: RunState["abandonedSessions"] }> = []
+    child.archiveSession = async (input) => {
+      child.archived.push(input)
+      const persisted = JSON.parse(readFileSync(statePath(runDir), "utf8")) as RunState
+      seen.push({
+        status: persisted.steps["s2@t1"].status,
+        abandoned: persisted.abandonedSessions,
+      })
+    }
+    writeJsonAtomic(mailboxPath(runDir, "s5@t1"), {
+      step: "s5@t1",
+      session: stopper.sessionID,
+      status: "failed",
+      summary: "boom",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0].abandoned).toContainEqual({ sessionID: sibling.sessionID, step: "s2@t1" })
+    expect(seen[0].status).toBe("abandoned")
+  })
+
+  test("the archived state alone resolves the abandoned owner before the tick's final write", async () => {
+    const { repo, runDir, clock, deps, child } = await boot()
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    let captured: string | null = null
+    child.archiveSession = async (input) => {
+      child.archived.push(input)
+      captured = readFileSync(statePath(runDir), "utf8")
+    }
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    if (captured === null) throw new Error("archive did not run")
+
+    const scratchRoot = mkdtempSync(join(tmpdir(), "macro-loop-abandoned-"))
+    try {
+      const scratchRun = join(scratchRoot, basename(runDir))
+      mkdirSync(scratchRun, { recursive: true })
+      writeFileSync(join(scratchRun, "state.json"), captured)
+      const capturedOwner = findAbandonedSession([scratchRoot], sessionID)
+      expect(capturedOwner?.step).toBe("s1")
+
+      // The tick's final write already carried the entry to disk; the check
+      // itself performs no write.
+      const before = readFileSync(statePath(runDir), "utf8")
+      const beforeMtime = statSync(statePath(runDir)).mtimeMs
+      const owner = findAbandonedSession([runRootOf(repo)], sessionID)
+      expect(owner?.runDir).toBe(runDir)
+      expect(owner?.step).toBe(capturedOwner?.step)
+      expect(owner?.state.abandonedSessions).toContainEqual({ sessionID, step: "s1" })
+      expect(readFileSync(statePath(runDir), "utf8")).toBe(before)
+      expect(statSync(statePath(runDir)).mtimeMs).toBe(beforeMtime)
+    } finally {
+      rmSync(scratchRoot, { recursive: true, force: true })
+    }
+  })
+
+  test("a failed early state write is logged once and the stop still archives and reaches stopped", async () => {
+    const { runDir, clock, deps, child } = await boot()
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    // The operator stop interrupts before the guard's early write, so replacing
+    // state.json with a directory there makes that write throw. The archive call
+    // restores the path so the tick's final write succeeds.
+    const stateFile = statePath(runDir)
+    child.onInterrupt = () => {
+      rmSync(stateFile)
+      mkdirSync(stateFile)
+    }
+    child.archiveSession = async (input) => {
+      child.archived.push(input)
+      rmSync(stateFile, { recursive: true, force: true })
+    }
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    expect(child.archived).toContainEqual({ sessionID, archived: true })
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.abandonedSessions).toContainEqual({ sessionID, step: "s1" })
+    const failedWrites = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "state_write_failed")
+    expect(failedWrites).toHaveLength(1)
+    expect(failedWrites[0]).toMatchObject({ step: "s1" })
   })
 
   test("a setup/cleanup/setup cycle leaves one live prompt handler", async () => {

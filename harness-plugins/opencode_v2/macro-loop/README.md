@@ -515,7 +515,11 @@ A policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host
 (`session.update` with `archived: true`, falling back to `session.remove` when
 archiving fails or is absent); a stop does the same for every dispatched child
-it abandons and adopts the rest. The `prompt` hook re-interrupts an abandoned
+it abandons and adopts the rest. The entry is persisted to `state.json` before
+the archive call, with the stop sites marking the record `abandoned` first, so a
+crash between the archive and the tick's final write leaves the guard on disk; a
+write that throws logs one `state_write_failed` line and is passed over, so the
+stop still archives the child and reaches `stopped`. The `prompt` hook re-interrupts an abandoned
 session the host brings back and appends a `post_stop_resume` log line naming the
 session and its step, so a host that resumes it anyway bounds the spend to the
 opening of one resumed turn. Whether the host's restart-resume sweep skips an
