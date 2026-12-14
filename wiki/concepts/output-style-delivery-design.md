@@ -1,7 +1,7 @@
 ---
 title: Output style delivery design
 created: 2026-08-08
-updated: 2026-11-26
+updated: 2026-12-14
 type: concept
 tags: [output-style, deployment, portability, claude, codex, opencode, antigravity, cursor, copilot]
 sources: [raw/notes/cursor-style-injection-probes-2026-10-06.md]
@@ -67,28 +67,37 @@ style arm becomes the deploy script's first non-plugin asset source, so
 | --- | --- | --- | --- |
 | Claude | `~/.claude/output-styles/<name>.md`, verbatim | merge `outputStyle` into the settings file of the deploy scope; Claude resolves the key from `.claude/settings.local.json`, then `.claude/settings.json`, then the user-level file, so a project-level value overrides the deploy | file plus key |
 | Copilot in VS Code | generated instructions file at `~/.copilot/instructions/<name>.instructions.md` (global, body only) or `<project>/.github/instructions/<name>.instructions.md` (project, `applyTo: "**"`) | none; the project form is always on through `applyTo: "**"`, while the global body-only form's automatic activation is inferred from `copilot-instructions.md` and recorded as an unverified gap; a `--global` run also merges `~/.claude/rules: false` into `chat.instructionsFilesLocations`, an editor-forwarding settings write that keeps that folder out of what the editor forwards to Copilot and stops it loading in the Local harness | file plus key at `--global`; file only at project scope |
-| OpenCode | a file under the global config tree, body only | add its path to the `instructions` array | file plus key; route decision open |
+| OpenCode | generated style file at `~/.config/opencode/output-styles/<name>.md` (global) or `<project>/.opencode/output-styles/<name>.md` (`--project-dir`), body only | add its path to the `instructions` array in that tree's `opencode.json`; the additive instructions entry is the decided route | file plus key, additive |
 | Codex | a generated instructions file under the Codex configuration tree, synthesized per the whole-prompt mechanism | merge `model_instructions_file` into the user configuration | file plus key, replacing |
 | Antigravity | a generated rule file at `~/.gemini/config/rules/<name>.md` (global) or `<project>/.agents/rules/<name>.md` (project), carrying `trigger: always_on` | none, always on | file only, appending; 24,000-byte per-file cap |
 | Cursor | `.cursor/rules/<name>.mdc` with `alwaysApply: true` | none | project scope; no print-mode-injecting global file path |
 
-Claude, Cursor, Antigravity, and Copilot in VS Code are the built rows. Claude
-shipped with the `style` artefact type, the repo-root source directory, and the
-prior-value restore, at both global and project scope. Cursor added a generated
-rule file under a project-dir deploy and no new machinery; a global run writes no
-Cursor file and reports that account User Rules take a manual paste. Antigravity
-added its rule file at both scopes. Copilot in VS Code added a generated
-instructions file at both scopes, needing no activation key at either, plus a
-`--global` settings-map merge that keeps the Claude rules folder out of what the
-editor forwards to Copilot. Every other row stays per-target delivery work, and
-each is a delivery decision rather than new machinery.
+Claude, Cursor, Antigravity, and Copilot in VS Code are the built rows, and OpenCode joins them with the additive instructions arm. Claude shipped with the
+`style` artefact type, the repo-root source directory, and the prior-value
+restore, at both global and project scope. Cursor added a generated rule file
+under a project-dir deploy and no new machinery; a global run writes no Cursor
+file and reports that account User Rules take a manual paste. Antigravity added
+its rule file at both scopes. Copilot in VS Code added a generated instructions
+file at both scopes, needing no activation key at either, plus a `--global`
+settings-map merge that keeps the Claude rules folder out of what the editor
+forwards to Copilot. OpenCode added a generated style file under its own
+configuration tree at both global and project scope, with its path added to the
+`instructions` array in that tree's `opencode.json`, so the route adds to the
+user's rules rather than replacing them. Each was a delivery decision rather
+than new machinery.
 
 Two rows carry a caveat. The Codex row records a decided route, since the
 synthesized replacement won over a marked block in its global rules file and that
-additive alternative is out of scope. The OpenCode row records the initial lean
-rather than a decision, because the choice between this additive entry and the
-replacing agent-prompt route is still open; the project-scope rejection below
-applies to the replacing route either way.
+additive alternative is out of scope. The OpenCode row also records a decided
+route: the additive `instructions` entry won over the replacing agent-prompt
+route, which lost because OpenCode ships no supported way to read the resolved
+base prompt, so a generator either reads the public repository and risks a
+version mismatch against the installed build or extracts the text from the
+application bundle, pins the result to one model and one OpenCode version, and
+inside a repository would replace the base prompt for every contributor rather
+than only the person who deployed it. The project-scope rejection below applies
+to the replacing route only, since the additive `instructions` entry displaces
+nothing.
 
 ### The marked block stays the unshipped alternative
 
@@ -225,5 +234,6 @@ how much an append-only target loses.
 - `deployment/deployment.sh`, whose Cursor style arm and
   `generate_cursor_style_rule` make up the built Cursor row, whose Antigravity
   arm and `generate_antigravity_style_rule` make up the built Antigravity row,
-  and whose VS Code arm and `generate_vscode_style_rule` make up the built
-  Copilot in VS Code row.
+  whose OpenCode arm and `generate_opencode_style_file` make up the built
+  OpenCode row, and whose VS Code arm and `generate_vscode_style_rule` make up
+  the built Copilot in VS Code row.

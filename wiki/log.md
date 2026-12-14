@@ -2638,3 +2638,19 @@ a key the runtime reports idle is dropped at the next reconciliation round; it
 still records the save/reload cancellation and the 256-entry early-idle cap.
 
 - concepts/request-concurrency-queue.md: the `subagents` paragraph restated in live permits, live child sessions, active children, and permit counts, with the reconciliation rule and the superseded eviction guarantee; `updated:` becomes 2026-12-14
+
+## [2026-12-14 23:40] update | The OpenCode output-style route is the additive instructions entry
+
+The OpenCode row of the output-style delivery design now records the additive
+`instructions` entry as the decided route, naming the generated style file under
+OpenCode's own configuration tree at both global and project scope. The caveat
+paragraph records why the replacing agent-prompt route lost, and the built-rows
+account and `## Derived from` list include the OpenCode arm and its generator.
+
+- concepts/output-style-delivery-design.md: the OpenCode Deploy-writes and
+  Activation cells name the generated style file at both scopes and the
+  additive `instructions` array entry as the decided route; the built-rows
+  sentence names OpenCode and the per-target-work clause is dropped; the caveat
+  paragraph states why the replacing agent-prompt route lost; `## Derived from`
+  names the OpenCode arm and `generate_opencode_style_file`; `updated:` becomes
+  2026-12-14

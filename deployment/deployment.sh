@@ -19,9 +19,10 @@ set -euo pipefail
 #   #tool                     Section heading
 #   disallow:path             Relative path to exclude for that tool
 #   replace:path VAR=value    Replace $VAR$ in matching deployed copies
-#   style:<name>              Active output-style name for that tool (read by the Claude and Codex
-#                             arms: Claude merges settings outputStyle, Codex derives the
-#                             instructions file and sets model_instructions_file)
+#   style:<name>              Active output-style name for that tool (read by the Claude and Codex arms, and the OpenCode arm:
+#                             Claude merges settings outputStyle, Codex derives the instructions file
+#                             and sets model_instructions_file, and OpenCode rebuilds the instructions
+#                             array in opencode.json to list its generated style file)
 #
 # Features:
 #   --global         Deploy into global config dirs (explicit mode)
@@ -2791,6 +2792,79 @@ generate_vscode_style_rule() {
 }
 
 # ---------------------------------------------------------------------------
+# Generate an OpenCode instructions style file from a Claude output-style source.
+#
+# OpenCode's instructions array appends each listed file's prose to the prompt
+# tail, so the style competes with OpenCode's base prompt rather than
+# displacing it. Strip the Claude frontmatter, emit the body alone, and rewrite
+# <engineering_behavior> so the wording rules govern prose surfaces, coding
+# stays with OpenCode's defaults, and the harness only appends.
+# ---------------------------------------------------------------------------
+generate_opencode_style_file() {
+  local source="$1"
+  local dest="$2"
+  local target_id="$3"
+  local artifact_type="$4"
+
+  if [[ ! -f "$source" ]]; then
+    err "missing" "source not found: $source"
+    return 1
+  fi
+
+  local in_frontmatter=false frontmatter_done=false
+  local body=""
+  local line=""
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if ! $frontmatter_done && [[ "$line" == "---" ]]; then
+      if $in_frontmatter; then
+        in_frontmatter=false
+        frontmatter_done=true
+      else
+        in_frontmatter=true
+      fi
+      continue
+    fi
+
+    if $in_frontmatter; then
+      continue
+    fi
+
+    body+="${line}"$'\n'
+  done < "$source"
+
+  body="${body%$'\n'}"
+
+  local opencode_engineering
+  opencode_engineering='<engineering_behavior>The wording rules govern the named prose surfaces. Coding and tool-use behaviour stay with OpenCode'\''s defaults. This harness only appends.</engineering_behavior>'
+
+  if [[ "$body" == *"<engineering_behavior>"* ]]; then
+    body="$(
+      ENGINEERING_BEHAVIOR="$opencode_engineering" perl -0pe \
+        's/<engineering_behavior>.*?<\/engineering_behavior>/$ENV{ENGINEERING_BEHAVIOR}/s' \
+        <<< "$body"
+    )"
+  else
+    err "missing" "source has no <engineering_behavior>: $source"
+    return 1
+  fi
+
+  if $DRY_RUN; then
+    SUMMARY_DEPLOY_ACTIONS=$((SUMMARY_DEPLOY_ACTIONS + 1))
+    info "would-gen" "$dest (opencode style file)"
+    return 0
+  fi
+
+  if [[ -L "$dest" || -f "$dest" ]]; then rm "$dest"; fi
+
+  printf '%s\n' "$body" > "$dest"
+
+  ok "generated" "$dest (opencode style file)"
+  SUMMARY_DEPLOY_ACTIONS=$((SUMMARY_DEPLOY_ACTIONS + 1))
+  append_deployed_artifact_log "$dest" "$target_id" "$artifact_type" "$source"
+}
+
+# ---------------------------------------------------------------------------
 # TOML-aware edit of one top-level key.
 #
 # Codex's user configuration is TOML, so the JSON merge helpers cannot carry
@@ -3828,6 +3902,80 @@ install_for_app() {
           ensure_dir "$dest_dir"
           local dest_path="${dest_dir}/${name}.md"
           generate_antigravity_style_rule "$source_abs" "$dest_path" "$app_id" "$type" || exit 1
+          ;;
+        opencode)
+          # OPENCODE_DIR is <project>/.opencode under --project-dir and
+          # ~/.config/opencode under --global, so the generated style file and
+          # the configuration entry resolve against the same tree at either
+          # scope.
+          local dest_dir="${app_dir}/output-styles"
+          ensure_dir "$dest_dir"
+          local dest_path="${dest_dir}/${name}.md"
+          generate_opencode_style_file "$source_abs" "$dest_path" "$app_id" "$type"
+
+          local active_style=""
+          if [[ ${#STYLE_MAP[@]} -gt 0 ]]; then
+            active_style="$(table_get "$app_id" "${STYLE_MAP[@]}" || true)"
+          fi
+          if [[ -z "$active_style" ]]; then
+            warn "skip" "[$name] no style:<name> in the deploy config for $app_id; file generated only, instructions list left as it is"
+            return 0
+          elif [[ "$active_style" != "$name" ]]; then
+            info "skip" "[$name] active style for $app_id is '${active_style}'; file generated only"
+            return 0
+          fi
+
+          local config_file="${app_dir}/opencode.json"
+          local existing="{}"
+          local normalized=false
+          if [[ -f "$config_file" ]]; then
+            existing="$(cat "$config_file")"
+            if ! printf '%s' "$existing" | jq -e 'type == "object"' >/dev/null 2>&1; then
+              local relaxed
+              relaxed="$(printf '%s' "$existing" | strip_jsonc)"
+              if printf '%s' "$relaxed" | jq -e 'type == "object"' >/dev/null 2>&1; then
+                existing="$relaxed"
+                normalized=true
+                warn "normalize" "${config_file} carries comments or trailing commas; the merge rewrites it as strict JSON"
+              else
+                warn "skip" "${config_file} is not a JSON object or is not parseable; .instructions left as it is"
+                return 0
+              fi
+            fi
+            if printf '%s' "$existing" | jq -e 'has("instructions") and ((.instructions | type) != "array")' >/dev/null 2>&1; then
+              warn "skip" "${config_file} .instructions is not an array; left as it is"
+              return 0
+            fi
+          fi
+
+          local instructions_json
+          instructions_json="$(printf '%s' "$existing" | jq -c \
+            --arg dir "$dest_dir" --arg style_path "$dest_path" '
+            (if has("instructions") and (.instructions | type) == "array" then .instructions else [] end)
+            | map(select((type == "string" and startswith($dir + "/")) | not))
+            | . + [$style_path]
+          ')"
+
+          local staged
+          local staged_tmp=""
+          if $DRY_RUN; then
+            staged_tmp="$(mktemp "${TMPDIR:-/tmp}/opencode-instructions.XXXXXX")"
+            staged="$staged_tmp"
+          else
+            mkdir -p "$AI_ASSET_DEPLOY_STATE_DIR"
+            staged="${AI_ASSET_DEPLOY_STATE_DIR}/opencode-instructions.json"
+          fi
+          jq -cn --argjson list "$instructions_json" '{instructions: $list}' > "$staged"
+
+          if $normalized && ! $DRY_RUN; then
+            printf '%s\n' "$existing" > "$config_file"
+          fi
+
+          if ! merge_json_key "$staged" "$config_file" "instructions" "$app_id" "$type"; then
+            if [[ -n "$staged_tmp" ]]; then rm -f "$staged_tmp"; fi
+            return 1
+          fi
+          if [[ -n "$staged_tmp" ]]; then rm -f "$staged_tmp"; fi
           ;;
         *)
           info "skip" "[$name] style deployment not implemented for $app_id"
