@@ -1,0 +1,378 @@
+import { describe, expect, test } from "bun:test"
+import {
+  summaryStorageKey,
+  fingerprintOf,
+  type HeldSummary,
+} from "../src/index.js"
+import { callContextHook, contextEvent, setup, userMessage } from "./helpers.js"
+import { BASE_SYSTEM, makeTurns, prepareSession } from "./fixtures.js"
+
+describe("rolling summary", () => {
+  test("reuses the held summary when model, instructions, first message, and tail are unchanged", async () => {
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const messages = makeTurns(5, 350)
+    await prepareSession(context, "s1", messages)
+    expect(context.generateCalls).toHaveLength(1)
+    const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(stored.summary).toBe("SUMMARY-1")
+    expect(stored.coveredEnd).toBe(6)
+
+    // Same messages and prefix: preparation is reused and makes no model call.
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(1)
+    const again = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(again.summary).toBe("SUMMARY-1")
+    await context.cleanup()
+  })
+
+  test("extends the summary by only the delta when the boundary moves", async () => {
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const five = makeTurns(5, 350)
+    await prepareSession(context, "s1", five)
+    expect(context.generateCalls).toHaveLength(1)
+    const first = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(first.coveredEnd).toBe(6)
+
+    const six = makeTurns(6, 350)
+    const event = contextEvent({ sessionID: "s1", messages: six })
+    await callContextHook(context, event)
+    await context.emit("session.step.ended", "s1")
+
+    expect(context.generateCalls).toHaveLength(2)
+    const secondPrompt = context.generateCalls[1].prompt
+    // Only the delta turn (turn 3, messages 6..8) is summarized.
+    expect(secondPrompt).toContain("TURN-3-user")
+    expect(secondPrompt).toContain("TURN-3-assistant")
+    expect(secondPrompt).not.toContain("TURN-0-")
+    expect(secondPrompt).not.toContain("TURN-1-")
+    expect(secondPrompt).not.toContain("TURN-2-")
+    // The previous summary text is never passed to the summarizer.
+    expect(secondPrompt).not.toContain("SUMMARY-1")
+    const second = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(second.coveredEnd).toBe(8)
+    expect(second.summary).toBe("SUMMARY-1\nSUMMARY-2")
+    await context.cleanup()
+  })
+
+  for (const change of ["model", "instructions", "first-message"] as const) {
+    test(`regenerates from scratch when the ${change} changes`, async () => {
+      let summaryCount = 0
+      const context = await setup(
+        {
+          triggerSize: 1000,
+          prepareMargin: 100,
+          keepSize: 500,
+          minTailTurns: 2,
+          autoCompact: false,
+          now: () => 1_000_000,
+        },
+        { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+      )
+      const messages = makeTurns(5, 350)
+      await prepareSession(context, "s1", messages)
+      expect(context.generateCalls).toHaveLength(1)
+
+      const changed = [...messages]
+      const eventInput: any = { sessionID: "s1", messages: changed }
+      if (change === "model") eventInput.model = { providerID: "gateway", id: "model-b" }
+      if (change === "instructions") eventInput.system = [{ type: "text", text: "CHANGED SYSTEM" }]
+      if (change === "first-message") {
+        changed[0] = userMessage(`CHANGED-FIRST ${"a".repeat(350)}`, "u0-changed")
+      }
+      const event = contextEvent(eventInput)
+      await callContextHook(context, event)
+      await context.emit("session.step.ended", "s1")
+
+      expect(context.generateCalls).toHaveLength(2)
+      const prompt = context.generateCalls[1].prompt
+      // A full regeneration covers the whole prefix, not only a delta.
+      expect(prompt).toContain("TURN-0-")
+      expect(prompt).toContain("TURN-1-")
+      expect(prompt).not.toContain("SUMMARY-1")
+      const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+      expect(stored.summary).toBe("SUMMARY-2")
+      await context.cleanup()
+    })
+  }
+
+  test("starts preparation on session.step.ended at triggerSize - prepareMargin without idle", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 400,
+        keepSize: 300,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "READY" }) },
+    )
+    // Below the 600-token preparation threshold.
+    const small = makeTurns(2, 350)
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages: small }))
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(0)
+
+    // First estimate at or above the threshold starts preparation, with no idle event.
+    const large = makeTurns(3, 350)
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages: large }))
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(1)
+    // The plugin never registers experimental.idle for preparation.
+    expect(context.hooks.has("experimental.idle")).toBe(false)
+    await context.cleanup()
+  })
+
+  test("uses the compaction agent's data.model when present and the session model otherwise", async () => {
+    const compactionModel = { providerID: "gateway", id: "compaction-model" }
+    const withAgent = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        now: () => 1_000_000,
+      },
+      {
+        generate: () => ({ text: "S" }),
+        agentGet: async () => ({
+          location: { directory: "/work" },
+          data: { model: compactionModel },
+        }),
+      },
+    )
+    await prepareSession(withAgent, "s1", makeTurns(5, 350))
+    expect(withAgent.generateCalls).toHaveLength(1)
+    expect(withAgent.generateCalls[0].model).toEqual(compactionModel)
+    expect(withAgent.agentGets).toContain("compaction")
+    await withAgent.cleanup()
+
+    const withoutAgent = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        now: () => 1_000_000,
+      },
+      {
+        generate: () => ({ text: "S" }),
+        agentGet: async () => undefined,
+      },
+    )
+    const sessionModel = { providerID: "gateway", id: "session-model" }
+    await prepareSession(withoutAgent, "s1", makeTurns(5, 350), sessionModel)
+    expect(withoutAgent.generateCalls).toHaveLength(1)
+    expect(withoutAgent.generateCalls[0].model).toEqual(sessionModel)
+    await withoutAgent.cleanup()
+  })
+
+  test("cleanup aborts the subscription and a later step.ended starts no preparation", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "S" }) },
+    )
+    expect(context.subscriptions).toHaveLength(1)
+    expect([...context.subscriptions[0].types]).toEqual(["session.step.ended"])
+    const signal = context.subscriptions[0].signal
+    expect(signal?.aborted).toBe(false)
+
+    const messages = makeTurns(5, 350)
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    await context.cleanup()
+    expect(signal?.aborted).toBe(true)
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(0)
+  })
+
+  test("an invalidated summary is not substituted and the next step.ended prepares again", async () => {
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: true,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const five = makeTurns(5, 350)
+    await prepareSession(context, "s1", five)
+    expect(context.generateCalls).toHaveLength(1)
+    const before = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(before.coveredEnd).toBe(6)
+
+    // Add two turns: the keep boundary moves past the covered range, so the
+    // tail since the covered range exceeds keepSize and the held summary is
+    // invalid for substitution.
+    const seven = makeTurns(7, 350)
+    const event = contextEvent({ sessionID: "s1", messages: seven })
+    await callContextHook(context, event)
+    expect(event.messages).toEqual(seven)
+    expect(event.messages).toHaveLength(seven.length)
+    expect(event.system.some((p: any) => p.text === "SUMMARY-1")).toBe(false)
+
+    // The next step.ended starts a fresh preparation that covers the new range.
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(2)
+    const after = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(after.coveredEnd).toBe(10)
+    expect(after.summary).toContain("SUMMARY-1")
+    expect(after.summary).toContain("SUMMARY-2")
+    await context.cleanup()
+  })
+
+  test("a failed preparation logs, stores no summary, sends uncompacted, and retries", async () => {
+    let attempts = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: true,
+        now: () => 1_000_000,
+      },
+      {
+        generate: () => {
+          attempts += 1
+          if (attempts === 1) throw new Error("generator down")
+          return { text: "RECOVERED" }
+        },
+      },
+    )
+    const messages = makeTurns(5, 350)
+    const errors: unknown[][] = []
+    const originalError = console.error
+    console.error = (...args: unknown[]) => {
+      errors.push(args)
+    }
+    try {
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(1)
+      expect(errors.length).toBeGreaterThan(0)
+      expect(context.storageMap.get(summaryStorageKey("s1"))).toBeUndefined()
+
+      // Trigger holds, but no summary exists, so the request is uncompacted.
+      const event = contextEvent({ sessionID: "s1", messages })
+      await callContextHook(context, event)
+      expect(event.messages).toEqual(messages)
+
+      // The next step.ended retries and succeeds.
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(2)
+      const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+      expect(stored.summary).toBe("RECOVERED")
+    } finally {
+      console.error = originalError
+    }
+    await context.cleanup()
+  })
+
+  test("no-compounding: extension summarizes only messages after the covered range and never passes the previous summary", async () => {
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: `BASE-${++summaryCount}` }) },
+    )
+    await prepareSession(context, "s1", makeTurns(5, 350))
+    const before = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(before.summary).toBe("BASE-1")
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages: makeTurns(6, 350) }))
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(2)
+    const prompt = context.generateCalls[1].prompt
+    expect(prompt).toContain("TURN-3-user")
+    expect(prompt).not.toContain("TURN-0-")
+    expect(prompt).not.toContain("TURN-2-")
+    expect(prompt).not.toContain("BASE-1")
+    expect((context.storageMap.get(summaryStorageKey("s1")) as HeldSummary).summary).toBe(
+      "BASE-1\nBASE-2",
+    )
+    await context.cleanup()
+  })
+
+  test("an unrecorded session is cold: substitutes over trigger with a valid summary and not without one", async () => {
+    const messages = makeTurns(5, 350)
+    const model = { providerID: "gateway", id: "model-a" }
+    const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
+    const held: HeldSummary = {
+      summary: "PREPARED",
+      coveredEnd: 6,
+      tailLength: messages.length - 6,
+      model: fingerprint.model,
+      instructionsHash: fingerprint.instructionsHash,
+      firstMessageKey: fingerprint.firstMessageKey,
+      updatedAt: 0,
+    }
+    const withSummary = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { storage: new Map([[summaryStorageKey("s1"), held]]) },
+    )
+    const substituted = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(withSummary, substituted)
+    expect(substituted.messages.length).toBeLessThan(messages.length)
+    expect(substituted.system.some((p: any) => p.text === "PREPARED")).toBe(true)
+    await withSummary.cleanup()
+
+    const withoutSummary = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { storage: new Map() },
+    )
+    const uncompacted = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(withoutSummary, uncompacted)
+    expect(uncompacted.messages).toEqual(messages)
+    await withoutSummary.cleanup()
+  })
+})

@@ -1,0 +1,376 @@
+import { describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { summaryStorageKey, type HeldSummary } from "../src/index.js"
+import {
+  assistantToolCall,
+  callContextHook,
+  contextEvent,
+  setup,
+  tick,
+  toolResultMessage,
+  userMessage,
+} from "./helpers.js"
+import { BASE_SYSTEM, makeTurns, prepareSession } from "./fixtures.js"
+
+function applyMessages(): any[] {
+  return [
+    ...makeTurns(4, 350),
+    userMessage(`TAIL-USER ${"a".repeat(350)}`, "tail-u"),
+    assistantToolCall("read", { path: "x" }, "tail-a"),
+    toolResultMessage("read", "r".repeat(175), "tail-tool"),
+  ]
+}
+
+describe("apply and pinned entries", () => {
+  test("substitutes system, summary SystemPart, pinned entries, and kept tail without touching stored messages", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "smart-compacting-pins-"))
+    try {
+      writeFileSync(join(directory, "CHARTER.md"), "CHARTER TEXT")
+      writeFileSync(join(directory, "SPEC.md"), "SPEC TEXT")
+      const context = await setup(
+        {
+          triggerSize: 1000,
+          prepareMargin: 100,
+          keepSize: 250,
+          minTailTurns: 2,
+          autoCompact: true,
+          now: () => 1_000_000,
+          pinEntries: { "guardrail:charter": "CHARTER.md", spec: "SPEC.md" },
+        },
+        {
+          directory,
+          generate: () => ({ text: "HELD SUMMARY" }),
+          sessionMessages: new Map([["s1", []]]),
+        },
+      )
+      const messages = applyMessages()
+      context.sessionMessages.set("s1", [...messages])
+
+      // First context call writes each existing pin entry once and injects the
+      // pinned system parts.
+      const first = contextEvent({ sessionID: "s1", messages: [...messages] })
+      await callContextHook(context, first)
+      expect(context.instructionEntries).toHaveLength(2)
+      const writtenKeys = context.instructionEntries.map((entry) => entry.key).sort()
+      expect(writtenKeys).toEqual(["guardrail:charter", "spec"])
+      expect(
+        context.instructionEntries.find((entry) => entry.key === "guardrail:charter")?.value,
+      ).toBe("CHARTER TEXT")
+      expect(context.instructionEntries.find((entry) => entry.key === "spec")?.value).toBe(
+        "SPEC TEXT",
+      )
+      expect(
+        first.system.some(
+          (part: any) =>
+            part.metadata?.experimental?.instructions?.key === "guardrail:charter" &&
+            part.text === "CHARTER TEXT",
+        ),
+      ).toBe(true)
+
+      // Prepare the summary from the pushed step end.
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(1)
+      const held = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+      expect(held.summary).toBe("HELD SUMMARY")
+      const generateBefore = context.generateCalls.length
+
+      // Second context call substitutes; no new pin writes and no fresh model call.
+      const second = contextEvent({ sessionID: "s1", messages: [...messages] })
+      await callContextHook(context, second)
+      expect(context.instructionEntries).toHaveLength(2)
+      expect(context.generateCalls).toHaveLength(generateBefore)
+
+      // System prompt, pinned entries, and summary are system parts.
+      expect(second.system.some((part: any) => part.text === "BASE SYSTEM")).toBe(true)
+      expect(second.system.some((part: any) => part.type === "text" && part.text === held.summary)).toBe(
+        true,
+      )
+      for (const [key, text] of [
+        ["guardrail:charter", "CHARTER TEXT"],
+        ["spec", "SPEC TEXT"],
+      ] as const) {
+        const part = second.system.find(
+          (candidate: any) => candidate.metadata?.experimental?.instructions?.key === key,
+        )
+        expect(part).toBeDefined()
+        expect(part.metadata.experimental.instructions.text).toBe(text)
+        expect(part.text).toBe(text)
+      }
+
+      // Kept tail is full turns starting at a user message; the tool pair stays whole.
+      // minTailTurns 2 widens the tail to two full turns: messages 6..10.
+      expect(second.messages).toHaveLength(5)
+      expect(second.messages[0]).toBe(messages[6])
+      expect(second.messages[0].role).toBe("user")
+      expect(second.messages[3]).toBe(messages[9])
+      expect(second.messages[4]).toBe(messages[10])
+      expect(second.messages.some((m: any) => m.role === "tool")).toBe(true)
+
+      // The stored session messages were never rewritten.
+      expect(context.sessionMessages.get("s1")).toEqual(messages)
+      await context.cleanup()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("the default pinEntries pins only guardrail documents that exist", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "smart-compacting-default-pins-"))
+    try {
+      writeFileSync(join(directory, "CHARTER.md"), "CHARTER ONLY")
+      const context = await setup(
+        {
+          triggerSize: 1000,
+          prepareMargin: 100,
+          keepSize: 500,
+          minTailTurns: 2,
+          now: () => 1_000_000,
+        },
+        { directory },
+      )
+      const event = contextEvent({ sessionID: "s1", messages: makeTurns(2, 350) })
+      await callContextHook(context, event)
+      expect(context.instructionEntries).toHaveLength(1)
+      expect(context.instructionEntries[0].key).toBe("guardrail:charter")
+      expect(event.system.some((p: any) => p.metadata?.experimental?.instructions?.key === "guardrail:charter")).toBe(true)
+      await context.cleanup()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("hook scope", () => {
+  test("registers only context, compaction, and http.response; never rewrites compaction or title", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "S" }) },
+    )
+    const keys = [...context.hooks.keys()].sort()
+    expect(keys).toEqual(["compaction", "context", "http.response"])
+    expect(context.hooks.has("title")).toBe(false)
+    expect(context.hooks.has("generate")).toBe(false)
+    // There is no title hook, so a title request cannot be rewritten; a
+    // compaction hook only sets result and leaves messages alone.
+    const messages = makeTurns(2, 350)
+    const event = { sessionID: "s1", model: { providerID: "g", id: "m" }, system: BASE_SYSTEM, messages }
+    const original = event.messages
+    await context.hooks.get("compaction")!(event)
+    expect(event.messages).toBe(original)
+    await context.cleanup()
+  })
+})
+
+describe("fallback and compaction", () => {
+  test("a 413 forces exactly the next warm under-trigger request and leaves the response body readable", async () => {
+    let now = 1_000_000
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 900,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      { generate: () => ({ text: "HELD SUMMARY" }) },
+    )
+    const messages = makeTurns(4, 350)
+    await prepareSession(context, "s1", messages)
+    expect(context.generateCalls).toHaveLength(1)
+    const held = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+
+    // Warm and under triggerSize: no substitution yet.
+    now += 60_000
+    const before = contextEvent({ sessionID: "s1", messages })
+    await callContextHook(context, before)
+    expect(before.messages).toEqual(messages)
+
+    // Simulate a 413 rejection; the body stays readable for a second consumer.
+    const body = "gateway rejected the cold request"
+    const response = new Response(body, { status: 413 })
+    const responseEvent = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      request: new Request("http://gateway.test/chat"),
+      response,
+      kind: "primary",
+    }
+    await context.hooks.get("http.response")!(responseEvent)
+    const secondConsumerText = await responseEvent.response.clone().text()
+    expect(secondConsumerText).toBe(body)
+    expect(await responseEvent.response.text()).toBe(body)
+
+    // The next request, still warm and under triggerSize, substitutes anyway.
+    now += 60_000
+    const forced = contextEvent({ sessionID: "s1", messages })
+    await callContextHook(context, forced)
+    expect(forced.messages.length).toBeLessThan(messages.length)
+    expect(forced.system.some((p: any) => p.text === held.summary)).toBe(true)
+
+    // The request after that is not substituted: the flag lasted one request.
+    now += 60_000
+    const after = contextEvent({ sessionID: "s1", messages })
+    await callContextHook(context, after)
+    expect(after.messages).toEqual(messages)
+
+    // The compaction hook returns the held summary and makes no model call.
+    const compaction = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      system: BASE_SYSTEM,
+      messages: [...messages],
+      tools: {},
+    }
+    const generateBefore = context.generateCalls.length
+    await context.hooks.get("compaction")!(compaction)
+    expect((compaction as any).result).toEqual({ summary: held.summary })
+    expect(context.generateCalls).toHaveLength(generateBefore)
+    await context.cleanup()
+  })
+
+  test("a 350,000-limit 4xx is classified from the cloned body and a 200 does not set the flag", async () => {
+    let now = 1_000_000
+    const options = {
+      triggerSize: 1000,
+      prepareMargin: 900,
+      keepSize: 500,
+      minTailTurns: 2,
+      autoCompact: false,
+      coldAfterHours: 4,
+      now: () => now,
+    }
+    const limitBody =
+      '{"error":{"message":"session paused more than 4 hours may not resume with more than 350,000 tokens"}}'
+    const limited = await setup(options, { generate: () => ({ text: "LIMIT SUMMARY" }) })
+    const messages = makeTurns(4, 350)
+    await prepareSession(limited, "s1", messages)
+    const response = new Response(limitBody, { status: 400 })
+    const event = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      request: new Request("http://gateway.test/chat"),
+      response,
+      kind: "primary",
+    }
+    await limited.hooks.get("http.response")!(event)
+    expect(await event.response.text()).toBe(limitBody)
+    now += 60_000
+    const forced = contextEvent({ sessionID: "s1", messages })
+    await callContextHook(limited, forced)
+    expect(forced.messages.length).toBeLessThan(messages.length)
+    await limited.cleanup()
+
+    const ok = await setup(options, { generate: () => ({ text: "OK SUMMARY" }) })
+    await prepareSession(ok, "s2", messages)
+    const okResponse = new Response("ok", { status: 200 })
+    await ok.hooks.get("http.response")!({
+      sessionID: "s2",
+      model: { providerID: "gateway", id: "model-a" },
+      request: new Request("http://gateway.test/chat"),
+      response: okResponse,
+      kind: "primary",
+    })
+    expect(await okResponse.text()).toBe("ok")
+    now += 60_000
+    const notForced = contextEvent({ sessionID: "s2", messages })
+    await callContextHook(ok, notForced)
+    expect(notForced.messages).toEqual(messages)
+    await ok.cleanup()
+  })
+
+  test("the compaction hook returns the held summary for every compaction origin and rejects stale summaries", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "COMPACTION SUMMARY" }) },
+    )
+    const messages = makeTurns(5, 350)
+    await prepareSession(context, "s1", messages)
+    const held = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    const generateBefore = context.generateCalls.length
+
+    // Overflow recovery, manual /compact, and native threshold compaction all
+    // reach the hook with the same SessionCompaction shape.
+    for (const origin of ["overflow", "manual", "threshold"]) {
+      const event = {
+        sessionID: "s1",
+        model: { providerID: "gateway", id: "model-a" },
+        system: BASE_SYSTEM,
+        messages: [...messages],
+        tools: {},
+        origin,
+      }
+      await context.hooks.get("compaction")!(event)
+      expect((event as any).result).toEqual({ summary: held.summary })
+      expect(event.messages).toEqual(messages)
+    }
+    expect(context.generateCalls).toHaveLength(generateBefore)
+
+    // Invalidated tail: messages after the covered range exceed keepSize.
+    const longer = makeTurns(7, 350)
+    const invalidTail = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      system: BASE_SYSTEM,
+      messages: longer,
+      tools: {},
+    }
+    await context.hooks.get("compaction")!(invalidTail)
+    expect((invalidTail as any).result).toBeUndefined()
+    expect(invalidTail.messages).toBe(longer)
+
+    // Model mismatch.
+    const modelMismatch = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-b" },
+      system: BASE_SYSTEM,
+      messages: [...messages],
+      tools: {},
+    }
+    await context.hooks.get("compaction")!(modelMismatch)
+    expect((modelMismatch as any).result).toBeUndefined()
+
+    // Instructions mismatch.
+    const instructionsMismatch = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      system: [{ type: "text", text: "OTHER SYSTEM" }],
+      messages: [...messages],
+      tools: {},
+    }
+    await context.hooks.get("compaction")!(instructionsMismatch)
+    expect((instructionsMismatch as any).result).toBeUndefined()
+
+    // First message mismatch.
+    const changedFirst = [...messages]
+    changedFirst[0] = userMessage("different first", "u0-changed")
+    const firstMismatch = {
+      sessionID: "s1",
+      model: { providerID: "gateway", id: "model-a" },
+      system: BASE_SYSTEM,
+      messages: changedFirst,
+      tools: {},
+    }
+    await context.hooks.get("compaction")!(firstMismatch)
+    expect((firstMismatch as any).result).toBeUndefined()
+    expect(firstMismatch.messages).toBe(changedFirst)
+    expect(context.generateCalls).toHaveLength(generateBefore)
+    await context.cleanup()
+  })
+})

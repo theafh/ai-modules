@@ -1,0 +1,129 @@
+# smart-compacting
+
+An OpenCode 2 server plugin that keeps a rolling summary of a session's older
+turns and substitutes a compacted request only when the configured gateway
+would otherwise reject the request as cold context. The compacted request
+preserves the system prompt, the pinned instruction entries, and the last
+`keepSize` tokens of full turns verbatim; the summary replaces only the middle.
+
+## Options
+
+The defaults are:
+
+```jsonc
+{
+  "triggerSize": 320000,
+  "keepSize": 60000,
+  "autoCompact": false,
+  "prepareMargin": 40000,
+  "coldAfterHours": 4,
+  "minTailTurns": 2,
+  "pinEntries": {
+    "guardrail:charter": "CHARTER.md",
+    "guardrail:architecture": "ARCHITECTURE.md",
+    "guardrail:testing": "TESTING.md",
+    "guardrail:security": "SECURITY.md"
+  }
+}
+```
+
+- `triggerSize` is a whole-request token budget over system instructions, tool
+  schemas, and messages, with headroom under the gateway's 350,000-token cold
+  limit for estimator drift.
+- `keepSize` is the largest full-turn suffix kept verbatim. The tail snaps to a
+  user message so a tool call is never split from its result; `minTailTurns` is
+  the fewest full turns the tail may hold, and an oversized last turn is kept
+  whole with a warning.
+- `prepareMargin` starts rolling-summary preparation at
+  `triggerSize - prepareMargin`, so the summary is ready before the trigger.
+- `coldAfterHours` mirrors the gateway's cache lifetime.
+- `autoCompact: true` applies the summary at the trigger regardless of warmth;
+  `false` (the default) leaves a warm session untouched even above the trigger.
+- `pinEntries` maps an instruction entry key to a file path resolved against the
+  project directory. Each file that exists is pinned through
+  `session.instructions.entry.put` on the first `context` call for the session
+  and appears in the outgoing request's system parts. Add a `spec` key naming
+  the task file the session works on.
+
+**Where options are read.** A source install reads `ctx.options`; a deployed
+copy receives no `ctx.options` and reads the dedicated JSON file at
+`~/.config/opencode/smart-compacting.json`, or the path in
+`OPENCODE_SMART_COMPACTING_CONFIG` when set. The config file overrides the
+defaults when `ctx.options` is absent; `ctx.options` overrides the file when
+present. `pinEntries` merges over the default guardrail set.
+
+## Cold-trigger rule
+
+The plugin tracks the last request time per session in storage. A request is
+cold when the idle time exceeds `coldAfterHours`, or when the model, the initial
+instructions, or the first message changed since the last request. A session
+with no recorded last request time — the first request after a restart or a
+fork — is treated as cold.
+
+With `autoCompact: false`, a request is substituted only when it is both cold
+and at or above `triggerSize`; a warm request is left untouched even above the
+trigger. With `autoCompact: true`, any request at or above `triggerSize` is
+substituted. A rejection recorded by the `http.response` hook — a 413, a 4xx
+naming the 350,000-token limit, or a context-overflow classification — sets a
+force flag that substitutes exactly the next request while a valid held summary
+exists, and is cleared after that request.
+
+The `http.response` hook reads a clone of the response body so the caller's
+body remains readable. When no valid summary covers the kept tail, the request
+is sent uncompacted. The `compaction` hook returns the held summary through
+`event.result` while it is valid, so OpenCode's own overflow recovery, a manual
+`/compact`, and the native threshold compaction all receive the prepared
+summary and skip their model call; otherwise the hook sets no result and leaves
+native compaction to generate a fresh summary.
+
+## Native-versus-plugin delta for OpenCode 2.4.2
+
+| Capability | Native (2.4.2) | Plugin |
+| --- | --- | --- |
+| Trigger | request size against a window percentage or token buffer | configurable request budget plus cache warmth |
+| Warm sessions | compact at the threshold even when warm | leave warm sessions untouched; substitute only on cold resume or changed prefix |
+| Background preparation | on by default, starts near `threshold - 60k` (~790k on a 1M window) | independent of `auto`; starts at `triggerSize - prepareMargin` (280k by default); persisted in plugin storage |
+| Applying the summary | synchronously on overflow, after a rejected request | predictively, before dispatch, with no failed request |
+| Head | system prompt and instruction files | plus the spec and guardrails pinned through `session.instructions.entry.put` |
+| Emergency summary | may truncate the oldest exchanges | uses the summary built while the history was healthy |
+| Tail | `keep.tokens` with the full-turn cut | the same algorithm with an explicit `keepSize` |
+
+Native 2.4.2 background preparation starts near `threshold - 60k` and so never
+pre-empts a 350k cold rejection; the plugin's preparation starts at
+`triggerSize - prepareMargin` (280k by default) and runs from a
+`session.step.ended` subscription, so a long loop that never goes idle still
+prepares a summary.
+
+## When it is worth enabling
+
+The plugin's population is long autonomous sessions, not sessions in general.
+The measured basis, read from the local OpenCode session store on
+2026-11-26T13:39Z: 15,625 gateway sessions, 1,121 gateway root sessions, 39
+completed gateway compactions (33 auto, 6 manual) plus 3 failed; 27 of 266 root
+sessions with at least 100 assistant messages had compacted, at 10.15%. Of the
+39 completed compactions, 16 were cold-resume (8 of the last 13). Ten
+`limit 350,000` rejections appeared in the 5.83-day window from
+2026-11-20T17:52Z to 2026-11-26T13:42Z: 5 cold-resume, 3 new-session, 2
+at-once-add. 61 sessions carried at least 350k measured context, 11 at least
+500k, the maximum 675,303. Absolute volume is modest — ten self-healing
+rejections a week — so enable it where long sessions compact after a cold
+resume, not for short or interactive sessions.
+
+## Operator preconditions
+
+The plugin changes nothing outside its own package. The operator keeps
+OpenCode's `compaction.auto` at `true` and leaves its threshold unreachable, so
+native background preparation and threshold compaction do not fire before a
+350k cold rejection; native overflow recovery stays as the safety net for a
+missed prediction. The operator sets `compaction.keep.tokens` to `60000` so the
+native fallback and a manual `/compact` retain the same tail the plugin uses.
+Never set `compaction.auto: false`: it also disables overflow recovery and
+native background preparation, turning a missed prediction into a hard error.
+
+## Development
+
+```bash
+cd harness-plugins/opencode_v2/smart-compacting
+bun test
+bun run typecheck
+```

@@ -2,9 +2,11 @@
 description: "Medium-priority OpenCode V2 plugin that keeps a rolling summary and substitutes a compacted request only when the gateway's cold-context limit would force compaction."
 scope: harness-plugins/opencode_v2
 created: 2026-11-11T19:24:51Z
-updated: 2026-12-14T01:28:10Z
-status: ready
+updated: 2026-12-14T20:29:43Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Smart compaction plugin for OpenCode V2 (medium priority)
@@ -79,7 +81,7 @@ The native background preparation is the one native feature that has changed sin
 
 ### Related artifacts
 
-The [request-concurrency-queue source](../harness-plugins/opencode_v2/request-concurrency-queue/src/index.ts) is the layout, storage, and test precedent this package follows. The [retry slot release](archive/rcq_retry-slot-release.md) task documents the `http.request` and `retry` hook fields and the `@opencode/plugin` 2.2.5 types the fallback was first written against. The [plugin hook documentation](https://opencode.ai/docs/build/plugins/server) defines the hook contract this design relies on, including that a hook's changes affect only the outgoing model call. The repo's [Harness plugin packages](../TESTING.md) gate is `make plugin-test`. The [macro-loop core runtime](archive/macro-loop_core-runtime.md) starts a fresh child session per step, so a macro run reaches a clean context at each step instead of growing one session toward a cold resume; this plugin still covers an in-session loop that does compact, and the runtime's fresh-session policy is the complement to this plugin's compaction repair.
+The [request-concurrency-queue source](../../harness-plugins/opencode_v2/request-concurrency-queue/src/index.ts) is the layout, storage, and test precedent this package follows. The [retry slot release](rcq_retry-slot-release.md) task documents the `http.request` and `retry` hook fields and the `@opencode/plugin` 2.2.5 types the fallback was first written against. The [plugin hook documentation](https://opencode.ai/docs/build/plugins/server) defines the hook contract this design relies on, including that a hook's changes affect only the outgoing model call. The repo's [Harness plugin packages](../../TESTING.md) gate is `make plugin-test`. The [macro-loop core runtime](macro-loop_core-runtime.md) starts a fresh child session per step, so a macro run reaches a clean context at each step instead of growing one session toward a cold resume; this plugin still covers an in-session loop that does compact, and the runtime's fresh-session policy is the complement to this plugin's compaction repair.
 
 ## Approach
 
