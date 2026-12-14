@@ -25,23 +25,12 @@ macro four-lane-scope-ship
 budget iterations=2000 wallclock=60d consecutive_errors=3
 
 # ---- Lane 1: macro-loop scope (new task last) ----
-foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
-  do tasks(name=macro-loop_stop-at-clear) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=3 on_unmet abandon
-      step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
-      step audit bound=3h on_error retry(1) skip
-    until audit_stamped
-    step finish bound=1h on_error stop
-    step commit bound=1h on_error stop
-    repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
-      step commit bound=1h on_error stop
-    until review_clean
-    step commit bound=1h on_error stop
-  until no_work_left
+foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_1 parallel 4
   do tasks(name=macro-loop_parked-run-stop-and-resume) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -57,6 +46,9 @@ foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
   do tasks(name=macro-loop_stop-adopts-written-return) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
     until audit_stamped
@@ -70,6 +62,9 @@ foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
   until no_work_left
   do tasks(name=macro-loop_abandoned-session-durability) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -85,6 +80,9 @@ foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
   do tasks(name=macro-loop_answer-log-shape) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
     until audit_stamped
@@ -98,6 +96,9 @@ foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
   until no_work_left
   do tasks(name=macro-loop_pause-feedback) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -113,6 +114,9 @@ foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
   do tasks(name=macro-loop_status-wallclock-and-exit) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
     until audit_stamped
@@ -126,6 +130,9 @@ foreach tasks(name=macro-loop_stop-at-clear) as lane_1 parallel 4
   until no_work_left
   do tasks(name=macro-loop_scope-selector-grouping) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -142,8 +149,11 @@ end
 
 # ---- Lane 2: agent_spinner scope tasks, then slop-catch_skill ----
 foreach tasks(name=slop-catch_skill) as lane_2 parallel 4
-  do tasks(scope=plugins/ai_dev/skills/agent_spinner) as task
+  do tasks(match=agent-spinner_) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -158,6 +168,9 @@ foreach tasks(name=slop-catch_skill) as lane_2 parallel 4
   until no_work_left
   do tasks(name=slop-catch_skill) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -177,6 +190,9 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
   do tasks(name=smart-compacting_plugin) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
     until audit_stamped
@@ -190,6 +206,9 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
   until no_work_left
   do tasks(scope=harness-plugins/opencode_v2/request-concurrency-queue) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -205,6 +224,9 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
   do tasks(name=deployment_output-style-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
     until audit_stamped
@@ -218,6 +240,9 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
   until no_work_left
   do tasks(name=spr_non-overlap-bar) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -237,6 +262,9 @@ foreach tasks(name=tests_changed-surface-gate) as lane_4 parallel 4
   do tasks(name=tests_changed-surface-gate) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
     until audit_stamped
@@ -248,8 +276,11 @@ foreach tasks(name=tests_changed-surface-gate) as lane_4 parallel 4
     until review_clean
     step commit bound=1h on_error stop
   until no_work_left
-  do tasks(scope=tests/agent_spinner) as task
+  do tasks(match=tests_agent-spinner) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
@@ -264,6 +295,9 @@ foreach tasks(name=tests_changed-surface-gate) as lane_4 parallel 4
   until no_work_left
   do tasks(scope=tests/task) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
     repeat max_rounds=3 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=5h on_error retry(1) skip
       step audit bound=3h on_error retry(1) skip
