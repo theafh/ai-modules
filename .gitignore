@@ -18,4 +18,4 @@ __pycache__/
 venv/
 
 # Bun/TypeScript — harness plugin packages
-harness-plugins/*/node_modules/
+harness-plugins/**/node_modules/
