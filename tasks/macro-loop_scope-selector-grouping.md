@@ -2,8 +2,8 @@
 description: "Add scopes(...) and tasks(scope_exact=...) selectors to macro-loop so parallel lanes can group ready tasks by exact frontmatter scope."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-14T19:09:38Z
-updated: 2026-12-14T19:25:54Z
-status: open
+updated: 2026-12-14T20:10:01Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
