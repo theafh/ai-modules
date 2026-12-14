@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# tests/run_all.sh — the aggregate deterministic gate for the whole test tree.
+# tests/run_all.sh — the deterministic test gate for the test tree.
 #
-# A harness directory is an immediate child of tests/ that carries a
+# Runs every surface by default (--all), or the changed-only selection
+# (--changed) that make test uses. A harness directory is an immediate child
+# of tests/ that carries a
 # deterministic entrypoint: run_all.sh, script_tests/run.sh, evals/test_run.py,
 # or evals/test_grade.py. Discovery runs at run time, so a new harness joins
 # the gate by existing; no registration list needs editing.
@@ -27,13 +29,18 @@ cd "$REPO_ROOT" || exit 1
 usage() {
     cat <<'USAGE'
 Usage: bash tests/run_all.sh [--list] [--surface NAME]
+       bash tests/run_all.sh --changed [BASE] [--list-selected]
+       bash tests/run_all.sh --all [--list-selected]
 
 Runs every deterministic test surface under tests/ and prints one pass/fail
 line per surface plus a final tally. Exits non-zero when any surface fails.
 
-  --list           print the discovered coverage tree without running it
-  --surface NAME   run one surface only (a harness name or lib); repeatable
-  -h, --help       show this help
+  --changed [BASE]   run only the surfaces the change touches (fail-safe)
+  --all              run every surface regardless of the change
+  --list-selected    print the selection report and exit without running
+  --list             print the discovered coverage tree without running it
+  --surface NAME     run one surface only (a harness name or lib); repeatable
+  -h, --help         show this help
 
 A harness directory is an immediate child of tests/ that carries run_all.sh,
 script_tests/run.sh, evals/test_run.py, or evals/test_grade.py. tests/lib/ is
@@ -45,7 +52,7 @@ USAGE
 
 usage_error() {
     printf 'run_all.sh: %s\n' "$1" >&2
-    printf 'usage: bash tests/run_all.sh [--list] [--surface NAME]\n' >&2
+    printf 'usage: bash tests/run_all.sh [--list] [--surface NAME] [--changed [BASE]] [--all] [--list-selected]\n' >&2
     exit 2
 }
 
@@ -226,12 +233,37 @@ EOF
 }
 
 LIST=false
+LIST_SELECTED=false
+SELECT_MODE=""
+SELECT_BASE=""
 SELECTED=""
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --list)
             LIST=true
+            ;;
+        --list-selected)
+            LIST_SELECTED=true
+            ;;
+        --changed)
+            SELECT_MODE=changed
+            if [ "$#" -ge 2 ]; then
+                case "$2" in
+                    -*) ;;
+                    *)
+                        SELECT_BASE="$2"
+                        shift
+                        ;;
+                esac
+            fi
+            ;;
+        --changed=*)
+            SELECT_MODE=changed
+            SELECT_BASE="${1#--changed=}"
+            ;;
+        --all)
+            SELECT_MODE=all
             ;;
         --surface)
             [ "$#" -ge 2 ] || usage_error "--surface needs a name"
@@ -254,6 +286,16 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+if [ -n "$SELECT_MODE" ] && [ -n "$SELECTED" ]; then
+    usage_error "--surface cannot be combined with --changed or --all"
+fi
+if [ -n "$SELECT_MODE" ] && $LIST; then
+    usage_error "--list cannot be combined with --changed or --all"
+fi
+if $LIST_SELECTED && [ -z "$SELECT_MODE" ]; then
+    usage_error "--list-selected requires --changed or --all"
+fi
+
 ALL_SURFACES="$(all_surfaces)"
 
 if ! check_coverage_declarations "$ALL_SURFACES"; then
@@ -272,15 +314,43 @@ EOF
 fi
 
 SURFACES=""
-while IFS= read -r name; do
-    [ -n "$name" ] || continue
-    if is_selected "$name"; then
-        SURFACES="$SURFACES$name
-"
+if [ -n "$SELECT_MODE" ]; then
+    report_args=(report --mode "$SELECT_MODE")
+    if [ -n "$SELECT_BASE" ]; then
+        report_args+=(--base "$SELECT_BASE")
     fi
-done <<EOF
+    REPORT="$(python3 "$LIB_DIR/surface_selection.py" "${report_args[@]}")" || exit 1
+    printf '%s\n' "$REPORT"
+    if $LIST_SELECTED; then
+        exit 0
+    fi
+    FORCED_LINE="$(printf '%s\n' "$REPORT" | sed -n 's/^forced: //p')"
+    if [ "$FORCED_LINE" != "none" ]; then
+        SURFACES="$ALL_SURFACES"
+    else
+        HARNESS_LINE="$(printf '%s\n' "$REPORT" | sed -n 's/^harness: //p')"
+        if [ -n "$HARNESS_LINE" ] && [ "$HARNESS_LINE" != "none" ]; then
+            old_ifs="$IFS"
+            IFS=','
+            for name in $HARNESS_LINE; do
+                IFS="$old_ifs"
+                SURFACES="$SURFACES$name
+"
+            done
+            IFS="$old_ifs"
+        fi
+    fi
+else
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        if is_selected "$name"; then
+            SURFACES="$SURFACES$name
+"
+        fi
+    done <<EOF
 $ALL_SURFACES
 EOF
+fi
 
 if $LIST; then
     print_listing

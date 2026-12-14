@@ -17,10 +17,11 @@ Standing coverage lives in repo-root `TESTING.md` `## Coverage Expectations`
 and the matching bullets in repo-root `AGENTS.md`. Short form for this
 tree:
 
-- **Default / "run the tests":** `make test`, which runs `tests/run_all.sh`
-  over every harness's deterministic entrypoint (`script_tests/run.sh` or
-  `run_all.sh`) and every `tests/lib/test_*` unit test, one pass/fail line per
-  surface. Narrow to one harness with `bash tests/<skill>/run_all.sh` (or
+- **Default / "run the tests":** `make test`, the changed-only gate that runs
+  the harness surfaces and package gate the change touches, then `make lint`.
+  Run `make test-full` for every harness surface and every package, and
+  `make test-packages` (optionally `PKG=<name>`) for the package gate alone.
+  Narrow to one harness with `bash tests/<skill>/run_all.sh` (or
   `bash tests/<skill>/script_tests/run.sh` where it has no `run_all.sh`). Do
   not start LLM-worker evals from that ask alone.
 - **Behavioral evals:** only when Acceptance names them, when the change

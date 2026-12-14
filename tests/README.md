@@ -51,7 +51,7 @@ shell unit tests for the scripts the skill ships).
 
 ```text
 tests/
-├── run_all.sh                    # aggregate deterministic gate (`make test`)
+├── run_all.sh                    # deterministic gate (`make test` changed-only; `make test-full` all)
 └── <skill_name>/
     ├── README.md
     ├── RUNBOOK.md
@@ -86,15 +86,16 @@ don't bring up new harnesses under Pattern B.
 
 ## Current harnesses
 
-`tests/run_all.sh` is the aggregate gate: it discovers each harness below at
-run time, runs the harness's deterministic entrypoint and every
+`tests/run_all.sh` is the deterministic gate: it discovers each harness below
+at run time, runs the harness's deterministic entrypoint and every
 `evals/test_run.py` or `evals/test_grade.py` its
 `evals/covered-by-entrypoint` declaration omits, and runs every
 `tests/lib/test_*` unit test. The declaration names, one file per line, the
 eval files the entrypoint runs; a harness that carries an eval file without a
-declaration fails the gate by name. `make test` invokes it, and
-`bash tests/run_all.sh --list` prints the discovered coverage tree. A harness
-keeps its own deterministic entrypoint as the scoped subset for one harness.
+declaration fails the gate by name. `make test` invokes it changed-only, `make
+test-full` runs every surface, and `bash tests/run_all.sh --list` prints the
+discovered coverage tree. A harness keeps its own deterministic entrypoint as
+the scoped subset for one harness.
 
 Scenario counts are the tally line `bash tests/<harness>/script_tests/run.sh`
 prints where a harness has that script, and the `jq '.evals | length'` count
@@ -345,7 +346,7 @@ files.
   cases for a dropped planning row and the hyphenated family form;
   `script_tests/fixture_stage.py` stages every eval and fails a helper return
   that breaks the shipped ledger's return contract, so a ledger change that
-  leaves a fixture behind fails `make test` before any paid eval run;
+  leaves a fixture behind fails the deterministic gate before any paid eval run;
   `evals/test_run.py` proves the runner's
   wiring against a stub worker; `evals/` holds every id in `evals.json`. Each
   behavioural eval stages one behaviour and the `smoke_*` evals check the
