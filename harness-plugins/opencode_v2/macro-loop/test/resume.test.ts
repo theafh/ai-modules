@@ -204,6 +204,7 @@ until audit_stamped
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
     expect(positionOf(state)).toBe(state.instances.length)
+    expect(state.stopAt).toBeUndefined()
     expect(child.dispatches).toHaveLength(dispatches)
   })
 
@@ -226,7 +227,60 @@ until audit_stamped
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
     expect(positionOf(state)).toBe(state.instances.length)
+    expect(state.stopAt).toBeUndefined()
     expect(child.dispatches).toHaveLength(dispatches)
+  })
+
+  test("an on_error resume clears stopAt so a later operator stop does not skip a live repeat's round", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro stale-stop
+repeat max_rounds=2 on_unmet stop
+  step audit on_error stop
+until audit_stamped
+step push
+`)
+    let auditAttempts = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) {
+        auditAttempts += 1
+        if (auditAttempts === 1) return { status: "failed", summary: "boom" }
+        if (auditAttempts === 2) return { status: "ok", summary: "pending review" }
+        return { status: "ok", summary: "audited" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const stopped = await driveToStop(runDir, deps, clock)
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.run.stopReason).toBe("on_error")
+    expect(stopped.stopAt).toBe("s2@r1")
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.stopAt).toBeUndefined()
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@r1"].status).toBe("done")
+    expect(state.steps["s2@r2"].status).toBe("dispatched")
+
+    // The operator stop sets no target of its own; without the clear above the
+    // resume would find the done `s2@r1` and skip round 2.
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("operator")
+    expect(state.stopAt).toBeUndefined()
+
+    writeControl(runDir, "resume", clock.now())
+    for (let i = 0; i < 6; i++) {
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      if (state.run.status === "done") break
+    }
+    expect(state.steps["s2@r2"].status).toBe("done")
+    expect(state.steps["s2@r2"].status).not.toBe("skipped")
+    expect(state.steps.s3.status).toBe("done")
+    expect(state.run.status).toBe("done")
   })
 
   test("a resumed enclosing abandoning repeat leaves through its own end", async () => {
@@ -534,6 +588,11 @@ step push
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_unmet")
+    // The exit walk re-stopped the outer repeat, so its fresh target survives
+    // this resume and no record of the re-stopped round reads skipped.
+    expect(state.stopAt).toBe("s4@r1.r1")
+    expect(state.steps["s2@r1"]?.status).not.toBe("skipped")
+    expect(state.steps["s4@r1.r1"]?.status).not.toBe("skipped")
     const after = readLog(runDir, 0).map((line) => JSON.parse(line))
     expect(after).toContainEqual(
       expect.objectContaining({ event: "repeat_unmet", repeat: "s1", policy: "stop" }),
