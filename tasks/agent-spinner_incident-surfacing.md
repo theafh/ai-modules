@@ -2,8 +2,8 @@
 description: "Carry a helper-reported incident from the return to the operator: import it on the probe accept path, print each incident with its disposition at close, and count incidents in the tally block."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-13T17:04:06Z
-updated: 2026-12-13T17:04:06Z
-status: open
+updated: 2026-12-13T19:25:54Z
+status: checked
 reported-by: Andreas Hoffmann
 ---
 
@@ -26,11 +26,17 @@ An incident a helper reports becomes a ledger record on every accept path, `clos
 
 ## Approach
 
-1. In `accept_probe`, after the brief-token check, call `import_records` on the parsed return so a probe return is imported like every other return. Each `incidents` entry becomes a record with id `probe:<slug>:incidents:<n>`, and close condition 2 applies to it. The capability handling and `probe.json` stay as they are.
+1. In `accept_probe`, call `import_records(led, row, data)` on the parsed return once every refusal has already passed: place the call after the capability validation loop that `die`s with `probe capability %s has value %r outside %s` and before `store[label] = caps`, so a refused probe return imports no record and a corrected retry imports each id once. Each `incidents` entry then becomes a record with id `probe:<slug>:incidents:<n>`, and close condition 2 applies to it. The capability handling and `probe.json` stay as they are.
 2. In `tally_block`, add an `incidents N` line after the `gates` line that counts every record of type `incident`, the audit-written ones included.
-3. In `cmd_close`, after the `narrowing:` lines, print one line per `incident` record in ledger order: `incident: <id> [<disposition>] <text>`. Take `<disposition>` from the record's latest disposition and print `undisposed` where it has none. Take `<text>` from the first of the record's `incident`, `summary`, and `text` fields that is set, with whitespace collapsed.
+3. In `cmd_close`, after the `narrowing:` lines, print one line per `incident` record in ledger order: `incident: <id> [<disposition>] <text>`. Take `<disposition>` from the record's latest disposition and print `undisposed` where it has none. Take `<text>` from the first of the record's `incident`, `summary`, and `text` fields that is set, with whitespace collapsed; a record carrying none of the three, such as a helper's `{"what": …}` entry, falls back to its own JSON with the bookkeeping keys `type`, `id`, `row`, `label`, and `list` removed, so the line never ends empty. The fallback keeps `text` as the canonical carrier: the audit writer's incident records put their content there (`"text": "helper ran the ledger: %s"`), and `import_records` wraps a non-object entry as `{"text": str(item)}`.
 4. In `references/run-protocol.md`, rewrite the `### close` passage that begins `End the run. It prints the tally block` so it names the incident lines beside the tally block, and rewrite the flag line ``- `--probe`: accept a probe return and record its capabilities.`` so it says the probe path records the capabilities and imports the return's record lists as plain `accept` does.
-5. Add scenarios to `tests/agent_spinner/script_tests/ledger_run.sh` for the cases under Acceptance, and update every existing check there that compares a whole tally block, found by searching the file for `TALLY-BEGIN` and for the tally line names.
+5. In `cmd_accept`'s `if errors and args.classify:` branch, import the record lists before the classification record is written: call `import_records(led, row, data)` when `data` is a dict, between the `row["returned_at"] = now_utc()` assignment and the `led.append({"type": "classification", …})` call. `validate_return` returns `None` in place of `data` when the return carries no single readable JSON object, so the guard leaves a free-text classification behaving exactly as it does today.
+6. Add scenarios to `tests/agent_spinner/script_tests/ledger_run.sh` for the cases under Acceptance. Also narrow the two existing close-output checks that step 3's `incident:` line flips to failure, asserting against the `condition 2` open-item lines (`condition 2: record <id> has no disposition`, which `close_open_items` writes to stderr and the test captures through `2>&1`) instead of the whole close output:
+
+   - the check whose message is `disposing both audit incidents clears them from close`, whose current arm reads `if grep -q 'produce:a:audit-incidents' "$dir/close-disposed.txt"; then`;
+   - the check whose message is `disposing the first repeat-audit incident leaves the second named by close`, whose current arm reads `! grep -q 'produce:a:audit-incidents:0' "$dir/close.txt"`; keep its `rc -eq 3` and its assertion that `produce:a:audit-incidents:1` is named, read against the same `condition 2` lines.
+
+   Leave every other existing check as it is, including the single-line fixed-value tally greps such as `grep -q 'recall-confirmed 1'`, which the added `incidents N` line leaves true.
 
 **Out of scope:**
 
@@ -41,9 +47,12 @@ An incident a helper reports becomes a ledger record on every accept path, `clos
 ## Acceptance
 
 - A staged probe return carrying one `incidents` entry, accepted with `accept --probe probe:<slug> --stdin`, leaves one `incident` record with id `probe:<slug>:incidents:0` in `ledger.jsonl`, and `probe.json` holds the same capability keys the existing `scenario_probe` expects.
+- A probe return carrying one `incidents` entry and one capability value outside `PROBE_CAPABILITY_VALUES`, accepted with `accept --probe probe:<slug> --stdin`, is refused, leaves no `incident` record in `ledger.jsonl`, and the same return corrected and re-accepted leaves exactly one `incident` record with id `probe:<slug>:incidents:0`.
 - With that record undisposed, `close` refuses and names `probe:<slug>:incidents:0` under condition 2.
 - After `dispose --id 'probe:<slug>:incidents:0' --disposition deferred --pointer TEXT`, `close --stopped` exits 0, its output carries a line that starts `incident: probe:<slug>:incidents:0 [deferred]` and ends with the incident's text, and the tally block in `.agent_spinner/report.md` carries `incidents 1`.
 - An incident imported from a non-probe row through plain `accept` prints the same `incident:` line at `close` and counts in the same tally line.
+- A staged return that fails validation and carries one `incidents` entry, accepted with `accept --classify 'TEXT' --stdin`, leaves one `incident` record with id `<label>:incidents:0` in `ledger.jsonl`, and `close` refuses naming that id under condition 2 while the record stays undisposed.
+- An incident entry carrying none of `incident`, `summary`, and `text` — for example `{"what": "…"}` — still prints an `incident:` line at `close` that ends with that entry's content, so no `incident:` line ends at its disposition bracket.
 - A staged run with no incident record prints `incidents 0` and no `incident:` line.
 - A probe return with no `incidents` key is accepted exactly as before, and the existing probe scenarios pass unchanged.
 - `references/run-protocol.md` `### close` names the incident lines, and the `--probe` flag line names the import; the earlier wording `accept a probe return and record its capabilities.` no longer ends that line.
