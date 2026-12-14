@@ -2,9 +2,11 @@
 description: "Put a refute-by-default verify step ahead of every writer-row command in the agent_spinner repair recipes, so they match <remediation>'s verify-before-write rule."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-13T03:40:39Z
-updated: 2026-12-14T15:03:19Z
-status: ready
+updated: 2026-12-14T23:54:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Verify findings before the recipes build writer rows
@@ -17,7 +19,7 @@ Every agent_spinner recipe that builds writer rows from findings first gives eac
 
 - `<remediation>` requires a verify row per write-driving finding, through `rows --phase verify --from-records <pattern>`, before any writer brief, and repair rows only for confirmed findings. `references/checks.md` C5 step 2 has asked for that check since the recipes shipped.
 - The recipes still create writer rows straight from findings: `grep -n -- '--role writer --from-records' plugins/ai_dev/skills/agent_spinner/references/recipes/*.md` lists the sites, and the phase word differs per recipe. At the time of filing, `artifact-repair.md`, `multi-file-task.md` and `prose-sweep.md` run those rows straight from findings, while `fidelity-review.md` already meets the rule: it creates two lens verify rows ahead of its writer rows, names Verify as numbered phase 2, allocates it in `<width>`, and checks it in `<post_run_checks>`, so it is the shape those three converge on.
-- [The review/repair recipes task](archive/agent-spinner_review-repair-recipes.md) authored these `<ledger_steps>` conventions and records the call shape this task follows: verify rows over the findings, then one `--from-records` writer call per failing item, keyed on that item's lowest-id blocking or should-fix finding record.
+- [The review/repair recipes task](agent-spinner_review-repair-recipes.md) authored these `<ledger_steps>` conventions and records the call shape this task follows: verify rows over the findings, then one `--from-records` writer call per failing item, keyed on that item's lowest-id blocking or should-fix finding record.
 - A 2026-12-12 Claude draw of `repair_list_keyed_on_severity` followed SKILL.md over `artifact-repair.md` and added the verify rows anyway; the review of that change raised this gap.
 
 ## Approach

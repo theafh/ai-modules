@@ -1292,6 +1292,469 @@ if [[ -d "$REFS/recipes" ]]; then
     done < <(recipe_file_checks "$recipe")
   done < <(find "$REFS/recipes" -maxdepth 1 -type f -name '*.md' | sort)
 fi
+
+# recipe_ordering_line <file> — prints one "status<TAB>label" line for the
+# verify-before-writer ordering check over the rows calls in a recipe file.
+# Every call carrying both --phase verify and --from-records is a verify call,
+# and every call carrying --role writer and --from-records is a writer call,
+# flags in any order; the i-th writer call must follow the i-th verify call.
+recipe_ordering_line() {
+  python3 - "$1" <<'PY'
+import os, re, shlex, sys
+
+path = sys.argv[1]
+name = os.path.basename(path)
+text = open(path, encoding="utf-8").read()
+
+
+def parse_opts(tokens):
+    opts = {}
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.startswith("--"):
+            if "=" in tok:
+                key, value = tok.split("=", 1)
+                opts.setdefault(key, []).append(value)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                opts.setdefault(tok, []).append(tokens[i + 1])
+                i += 2
+            else:
+                opts.setdefault(tok, []).append("")
+                i += 1
+        else:
+            i += 1
+    return opts
+
+
+verify_calls = []
+writer_calls = []
+for m in re.finditer(r"`([^`]*)`", text):
+    body = m.group(1).strip()
+    if not (body == "rows" or body.startswith("rows ") or body.startswith("rows\t")):
+        continue
+    try:
+        tokens = shlex.split(body)
+    except ValueError:
+        continue
+    if not tokens or tokens[0] != "rows":
+        continue
+    opts = parse_opts(tokens)
+    if "--from-records" not in opts:
+        continue
+    if opts.get("--phase", [None])[0] == "verify":
+        verify_calls.append(m.start())
+    if opts.get("--role", [None])[0] == "writer":
+        writer_calls.append(m.start())
+
+problem = ""
+for idx, writer_at in enumerate(writer_calls):
+    if idx >= len(verify_calls):
+        problem = "writer call %d has no preceding verify call" % (idx + 1)
+        break
+    if verify_calls[idx] > writer_at:
+        problem = "writer call %d precedes verify call %d" % (idx + 1, idx + 1)
+        break
+label = "recipe verify ordering: %s" % name
+if problem:
+    print("fail\t%s: %s" % (label, problem))
+else:
+    print("pass\t%s" % label)
+PY
+}
+
+if [[ -d "$REFS/recipes" ]]; then
+  while IFS= read -r recipe; do
+    [[ -n "$recipe" ]] || continue
+    while IFS=$'\t' read -r status label; do
+      [[ -n "$status" ]] || continue
+      record_result "$status" "$label"
+    done < <(recipe_ordering_line "$recipe")
+  done < <(find "$REFS/recipes" -maxdepth 1 -type f -name '*.md' | sort)
+fi
+
+# Scratch-copy proof for the ordering check: removing a verify call or moving
+# it after its writer call fails that file's line while every other recipe
+# file's line still passes.
+RECIPE_ORDER_SCRATCH="$SCRATCH/recipe-ordering"
+rm -rf "$RECIPE_ORDER_SCRATCH"
+mkdir -p "$RECIPE_ORDER_SCRATCH/base"
+cp "$REFS/recipes"/*.md "$RECIPE_ORDER_SCRATCH/base/"
+
+recipe_ordering_case() {
+  local dir="$1" expect_fail="$2" label="$3" f line status ok=1
+  while IFS= read -r f; do
+    line="$(recipe_ordering_line "$f")"
+    status="${line%%$'\t'*}"
+    if [[ "$(basename "$f")" == "$expect_fail" ]]; then
+      [[ "$status" == fail ]] || ok=0
+    else
+      [[ "$status" == pass ]] || ok=0
+    fi
+  done < <(find "$dir" -maxdepth 1 -type f -name '*.md' | sort)
+  check "$label" test "$ok" -eq 1
+}
+
+# 1. Remove artifact-repair.md's critic-finding verify call.
+cp -R "$RECIPE_ORDER_SCRATCH/base" "$RECIPE_ORDER_SCRATCH/no-critic-verify"
+python3 - "$RECIPE_ORDER_SCRATCH/no-critic-verify/artifact-repair.md" <<'PY'
+import re, shlex, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+
+
+def opts_of(body):
+    if not body.startswith("rows "):
+        return None
+    try:
+        tokens = shlex.split(body)
+    except ValueError:
+        return None
+    opts = {}
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.startswith("--"):
+            if "=" in tok:
+                key, value = tok.split("=", 1)
+                opts.setdefault(key, []).append(value)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                opts.setdefault(tok, []).append(tokens[i + 1])
+                i += 2
+            else:
+                opts.setdefault(tok, []).append("")
+                i += 1
+        else:
+            i += 1
+    return opts
+
+
+out = []
+last = 0
+removed = False
+for m in re.finditer(r"`([^`]*)`", text):
+    opts = opts_of(m.group(1).strip())
+    if (
+        opts
+        and opts.get("--phase", [None])[0] == "verify"
+        and opts.get("--from-records", [None])[0] == "<critic-finding-pattern>"
+    ):
+        out.append(text[last:m.start()])
+        last = m.end()
+        removed = True
+out.append(text[last:])
+if not removed:
+    raise SystemExit("critic verify call not found")
+open(path, "w", encoding="utf-8").write("".join(out))
+PY
+recipe_ordering_case "$RECIPE_ORDER_SCRATCH/no-critic-verify" \
+  "artifact-repair.md" \
+  "the ordering check fails when artifact-repair.md drops its critic verify call"
+
+# 2. Remove prose-sweep.md's triage verify call.
+cp -R "$RECIPE_ORDER_SCRATCH/base" "$RECIPE_ORDER_SCRATCH/no-triage-verify"
+python3 - "$RECIPE_ORDER_SCRATCH/no-triage-verify/prose-sweep.md" <<'PY'
+import re, shlex, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+
+
+def opts_of(body):
+    if not body.startswith("rows "):
+        return None
+    try:
+        tokens = shlex.split(body)
+    except ValueError:
+        return None
+    opts = {}
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.startswith("--"):
+            if "=" in tok:
+                key, value = tok.split("=", 1)
+                opts.setdefault(key, []).append(value)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                opts.setdefault(tok, []).append(tokens[i + 1])
+                i += 2
+            else:
+                opts.setdefault(tok, []).append("")
+                i += 1
+        else:
+            i += 1
+    return opts
+
+
+out = []
+last = 0
+removed = False
+for m in re.finditer(r"`([^`]*)`", text):
+    opts = opts_of(m.group(1).strip())
+    if (
+        opts
+        and opts.get("--phase", [None])[0] == "verify"
+        and opts.get("--from-records", [None])[0] == "triage:missed-scan:findings:*"
+    ):
+        out.append(text[last:m.start()])
+        last = m.end()
+        removed = True
+out.append(text[last:])
+if not removed:
+    raise SystemExit("triage verify call not found")
+open(path, "w", encoding="utf-8").write("".join(out))
+PY
+recipe_ordering_case "$RECIPE_ORDER_SCRATCH/no-triage-verify" \
+  "prose-sweep.md" \
+  "the ordering check fails when prose-sweep.md drops its triage verify call"
+
+# 3. Move artifact-repair.md's critic verify call after its critic writer call.
+cp -R "$RECIPE_ORDER_SCRATCH/base" "$RECIPE_ORDER_SCRATCH/moved-critic-verify"
+python3 - "$RECIPE_ORDER_SCRATCH/moved-critic-verify/artifact-repair.md" <<'PY'
+import re, shlex, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+
+
+def opts_of(body):
+    if not body.startswith("rows "):
+        return None
+    try:
+        tokens = shlex.split(body)
+    except ValueError:
+        return None
+    opts = {}
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.startswith("--"):
+            if "=" in tok:
+                key, value = tok.split("=", 1)
+                opts.setdefault(key, []).append(value)
+                i += 1
+            elif i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                opts.setdefault(tok, []).append(tokens[i + 1])
+                i += 2
+            else:
+                opts.setdefault(tok, []).append("")
+                i += 1
+        else:
+            i += 1
+    return opts
+
+
+verify = None
+writer = None
+for m in re.finditer(r"`([^`]*)`", text):
+    opts = opts_of(m.group(1).strip())
+    if not opts:
+        continue
+    if (
+        opts.get("--phase", [None])[0] == "verify"
+        and opts.get("--from-records", [None])[0] == "<critic-finding-pattern>"
+    ):
+        verify = m
+    if (
+        opts.get("--role", [None])[0] == "writer"
+        and opts.get("--from-records", [None])[0] == "<critic-finding-pattern>"
+    ):
+        writer = m
+if verify is None or writer is None or verify.start() > writer.start():
+    raise SystemExit("critic verify/writer calls not found in order")
+moved = text[verify.start():verify.end()]
+new_text = (
+    text[:verify.start()]
+    + text[verify.end():writer.end()]
+    + moved
+    + text[writer.end():]
+)
+open(path, "w", encoding="utf-8").write(new_text)
+PY
+recipe_ordering_case "$RECIPE_ORDER_SCRATCH/moved-critic-verify" \
+  "artifact-repair.md" \
+  "the ordering check fails when a verify call moves after its writer call"
+
+# recipe_verify_structure_line <file> — prints one "status<TAB>label" line for
+# the verify structure a recipe carries: a last numbered Verify phase, the
+# width and post-run verify clauses, the verifier contract, and the gate
+# verify step for critic and residual findings.
+recipe_verify_structure_line() {
+  python3 - "$1" <<'PY'
+import os, re, sys
+
+path = sys.argv[1]
+name = os.path.basename(path)
+stem = name[:-3].replace("-", "_")
+text = open(path, encoding="utf-8").read()
+
+
+def block(outer, field):
+    tag = "<%s>" % field
+    if tag not in outer:
+        return ""
+    start = outer.index(tag) + len(tag)
+    end = outer.find("</%s>" % field, start)
+    return outer[start:end] if end != -1 else outer[start:]
+
+
+def collapse(value):
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def numbered_items(section):
+    matches = list(re.finditer(r"^[ \t]*([0-9]+)\.[ \t]+", section, re.M))
+    items = []
+    for idx, m in enumerate(matches):
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(section)
+        items.append((int(m.group(1)), section[m.end():end]))
+    return items
+
+
+outer_open = "<%s>" % stem
+outer_close = "</%s>" % stem
+if outer_open in text and outer_close in text:
+    start = text.index(outer_open) + len(outer_open)
+    outer = text[start:text.index(outer_close, start)]
+else:
+    outer = ""
+
+problems = []
+phases = numbered_items(block(outer, "phases"))
+verify_positions = [
+    idx for idx, (_num, body) in enumerate(phases)
+    if re.search(r"\bVerify\b", body)
+]
+if not verify_positions:
+    problems.append("no numbered Verify phase")
+elif verify_positions[-1] != len(phases) - 1:
+    problems.append("numbered Verify phase is not the last numbered phase")
+
+width = collapse(block(outer, "width"))
+if "one refute-by-default row per write-driving finding" not in width:
+    problems.append("width lacks the verify row allocation")
+
+post = collapse(block(outer, "post_run_checks"))
+if "Every write-driving finding has a verify verdict" not in post:
+    problems.append("post_run_checks lacks the verify verdict")
+
+adv = collapse(block(outer, "adversarial_checks"))
+if "one known-false control" not in adv:
+    problems.append("adversarial_checks lacks one known-false control")
+
+roles = collapse(block(outer, "roles_and_returns"))
+if "a verdict (confirmed, narrowed, or refuted), a corrected statement for narrowed" not in roles:
+    problems.append("roles_and_returns lacks the verifier verdict contract")
+
+if name in ("artifact-repair.md", "prose-sweep.md"):
+    gates = numbered_items(block(outer, "orchestrator_gates"))
+    target = None
+    for _num, body in gates:
+        flat = collapse(body)
+        if name == "artifact-repair.md" and "Critic rows" in flat:
+            target = flat
+        if name == "prose-sweep.md" and "Residual sweep" in flat:
+            target = flat
+    if target is None:
+        problems.append("no critic or residual gate item found")
+    elif "dispatch at this gate" not in target:
+        problems.append("critic or residual gate item lacks the verify step")
+
+label = "recipe verify structure: %s" % name
+if problems:
+    print("fail\t%s: %s" % (label, "; ".join(problems)))
+else:
+    print("pass\t%s" % label)
+PY
+}
+
+for recipe in artifact-repair.md multi-file-task.md prose-sweep.md; do
+  while IFS=$'\t' read -r status label; do
+    [[ -n "$status" ]] || continue
+    record_result "$status" "$label"
+  done < <(recipe_verify_structure_line "$REFS/recipes/$recipe")
+done
+
+# Scratch-copy proof for the structure check: every clause it reads can fail.
+RECIPE_STRUCT_SCRATCH="$SCRATCH/recipe-structure"
+rm -rf "$RECIPE_STRUCT_SCRATCH"
+mkdir -p "$RECIPE_STRUCT_SCRATCH/base"
+cp "$REFS/recipes"/artifact-repair.md "$REFS/recipes"/multi-file-task.md \
+  "$REFS/recipes"/prose-sweep.md "$RECIPE_STRUCT_SCRATCH/base/"
+
+structure_status() {
+  local line
+  line="$(recipe_verify_structure_line "$1")"
+  printf '%s' "${line%%$'\t'*}"
+}
+
+structure_mutation_case() {
+  local src="$1" dst="$2" old="$3" new="$4" label="$5"
+  cp "$RECIPE_STRUCT_SCRATCH/base/$src" "$RECIPE_STRUCT_SCRATCH/$dst"
+  python3 - "$RECIPE_STRUCT_SCRATCH/$dst" "$old" "$new" <<'PY'
+import sys
+path, old, new = sys.argv[1:4]
+text = open(path, encoding="utf-8").read()
+if old not in text:
+    raise SystemExit("structure mutation target not found: %r" % old)
+open(path, "w", encoding="utf-8").write(text.replace(old, new, 1))
+PY
+  check "$label" test "$(structure_status "$RECIPE_STRUCT_SCRATCH/$dst")" = fail
+}
+
+# Remove artifact-repair.md's numbered Verify phase.
+cp "$RECIPE_STRUCT_SCRATCH/base/artifact-repair.md" "$RECIPE_STRUCT_SCRATCH/no-verify.md"
+python3 - "$RECIPE_STRUCT_SCRATCH/no-verify.md" <<'PY'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+text, n = re.subn(r"^4\. \*\*Verify\*\*:.*\n", "", text, count=1, flags=re.M)
+if n != 1:
+    raise SystemExit("verify phase line not found")
+open(path, "w").write(text)
+PY
+check "the structure check fails when a numbered Verify phase is absent" \
+  test "$(structure_status "$RECIPE_STRUCT_SCRATCH/no-verify.md")" = fail
+
+# Move artifact-repair.md's Verify phase ahead of Critique so it is not last.
+cp "$RECIPE_STRUCT_SCRATCH/base/artifact-repair.md" "$RECIPE_STRUCT_SCRATCH/verify-not-last.md"
+python3 - "$RECIPE_STRUCT_SCRATCH/verify-not-last.md" <<'PY'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+m3 = re.search(r"^3\. \*\*Critique\*\*:.*\n", text, re.M)
+m4 = re.search(r"^4\. \*\*Verify\*\*:.*\n", text, re.M)
+if not m3 or not m4 or m3.start() > m4.start():
+    raise SystemExit("phase lines not found")
+block3 = m3.group(0)
+block4 = m4.group(0)
+text = text[:m3.start()] + block4.replace("4. **Verify**", "3. **Verify**", 1) \
+    + block3.replace("3. **Critique**", "4. **Critique**", 1) + text[m4.end():]
+open(path, "w").write(text)
+PY
+check "the structure check fails when the numbered Verify phase is not last" \
+  test "$(structure_status "$RECIPE_STRUCT_SCRATCH/verify-not-last.md")" = fail
+
+structure_mutation_case multi-file-task.md no-width.md \
+  "Verify gets one refute-by-default row per write-driving finding. " "" \
+  "the structure check fails when width allocates no verify rows"
+structure_mutation_case multi-file-task.md no-post-run.md \
+  "Every write-driving finding has a verify verdict. " "" \
+  "the structure check fails when post_run_checks names no verify verdict"
+structure_mutation_case prose-sweep.md no-known-false.md \
+  "one known-false control" "a control" \
+  "the structure check fails when adversarial_checks lacks one known-false control"
+structure_mutation_case prose-sweep.md no-verifier-contract.md \
+  "a verdict (confirmed, narrowed, or refuted), a corrected statement for narrowed" \
+  "a verdict" \
+  "the structure check fails when roles_and_returns lacks the verifier verdict contract"
+structure_mutation_case artifact-repair.md no-critic-gate-verify.md \
+  "Verify rows for these critic findings dispatch at this gate, ahead of the write-and-check pairs it creates. " "" \
+  "the structure check fails when the critic gate lacks its verify step"
+structure_mutation_case prose-sweep.md no-residual-gate-verify.md \
+  "Verify rows for these residual findings dispatch at this gate, ahead of the repair round. " "" \
+  "the structure check fails when the residual gate lacks its verify step"
 check "every template opens with an action rather than a prohibition" \
   python3 -c "
 import re, sys
