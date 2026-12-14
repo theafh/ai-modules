@@ -147,3 +147,74 @@ describe("the docs state the derived terminal liveness and the runDir prune", ()
     })
   })
 })
+
+describe("the operator-stop adoption wording", () => {
+  const PLUGIN = join(import.meta.dir, "..")
+  const files = [
+    join(PLUGIN, "README.md"),
+    join(WIKI, "concepts", "macro-loop-hot-swap.md"),
+    join(WIKI, "concepts", "macro-loop-run-ownership.md"),
+    join(PLUGIN, "src", "abandoned.ts"),
+    join(PLUGIN, "src", "index.ts"),
+    join(PLUGIN, "src", "state.ts"),
+    join(PLUGIN, "src", "tick.ts"),
+  ]
+  function collapsed(path: string): string {
+    return readFileSync(path, "utf8").replace(/\s+/g, " ")
+  }
+  function occurrences(text: string, phrase: string): number {
+    let count = 0
+    let from = 0
+    for (;;) {
+      const at = text.indexOf(phrase, from)
+      if (at < 0) return count
+      count += 1
+      from = at + phrase.length
+    }
+  }
+
+  test("the superseded universal stop-abandons wording is gone and the canonical statement stands once", () => {
+    const superseded = [
+      "A stop abandons and interrupts every dispatched child",
+      "A stop, a policy stop, a bound overrun, and a lost return each record the child's session",
+      "A stop or a bound overrun records the session in the run's",
+      "A stop or bound overrun archives the session it abandoned.",
+      "because a stop already abandoned every dispatched child",
+      "tick already abandons every dispatched child",
+      "Every dispatched child is in flight, so every one is abandoned and",
+      "where every dispatched child is already abandoned",
+      "a stop or bound overrun records the child as abandoned",
+    ]
+    for (const phrase of superseded) {
+      for (const path of files) {
+        expect({ phrase, path, count: occurrences(collapsed(path), phrase) }).toEqual({
+          phrase,
+          path,
+          count: 0,
+        })
+      }
+    }
+    const canonical = "A stop adopts a dispatched child's already-written valid return"
+    expect(occurrences(collapsed(files[0]), canonical)).toBe(1)
+    expect(files.reduce((sum, path) => sum + occurrences(collapsed(path), canonical), 0)).toBe(1)
+    const policy = "Abandon and interrupt every dispatched child"
+    expect(occurrences(collapsed(join(PLUGIN, "src", "tick.ts")), policy)).toBe(1)
+    expect(files.reduce((sum, path) => sum + occurrences(collapsed(path), policy), 0)).toBe(1)
+  })
+
+  test("both edited wiki pages bumped updated and the log records one update naming both", () => {
+    const hotSwap = collapsed(join(WIKI, "concepts", "macro-loop-hot-swap.md"))
+    const ownership = collapsed(join(WIKI, "concepts", "macro-loop-run-ownership.md"))
+    const hotSwapUpdated = hotSwap.match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+    const ownershipUpdated = ownership.match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+    expect(Date.parse(hotSwapUpdated)).toBeGreaterThan(Date.parse("2026-12-09"))
+    expect(Date.parse(ownershipUpdated)).toBeGreaterThan(Date.parse("2026-12-14"))
+    const log = collapsed(join(WIKI, "log.md"))
+    const entry = /## \[[^\]]+\] update \| A stop adopts a written return and abandons only the rest (.*?)## \[/s.exec(
+      `${log} ## [`,
+    )
+    expect(entry).not.toBeNull()
+    expect(entry?.[1]).toContain("concepts/macro-loop-hot-swap.md")
+    expect(entry?.[1]).toContain("concepts/macro-loop-run-ownership.md")
+  })
+})

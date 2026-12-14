@@ -276,8 +276,8 @@ step implement tasks/beta.md
 `)
     const { tick: ticker } = createTicker(() => tickableRuns(service), deps)
 
-    // The start tick dispatches step one; the stop abandons it and leaves step
-    // two pending, the shape a stopped run keeps forever.
+    // The start tick dispatches step one; the stop adopts its written return and
+    // leaves step two pending, the shape a stopped run keeps forever.
     const { runId } = await service.run({ spec: specPath, agent: "build" })
     const runDir = join(runRootOf(repo), runId)
     writeControl(runDir, "stop", clock.now())
@@ -677,6 +677,7 @@ describe("return target resolution", () => {
 describe("abandoned child post-stop guard", () => {
   test("a resumed abandoned child is re-interrupted once and logged against its step", async () => {
     const { repo, runDir, clock, deps, child } = await boot()
+    child.reply = () => null
     await tick(runDir, deps)
     const sessionID = child.last()?.sessionID
     if (!sessionID) throw new Error("no dispatch")
@@ -708,6 +709,7 @@ describe("abandoned child post-stop guard", () => {
 
   test("an idle abandoned session draws no interrupt and no log line", async () => {
     const { repo, runDir, clock, deps, child } = await boot()
+    child.reply = () => null
     await tick(runDir, deps)
     const sessionID = child.last()?.sessionID
     if (!sessionID) throw new Error("no dispatch")
@@ -809,6 +811,7 @@ step implement tasks/alpha.md bound=1s
   test("a stop archives the abandoned session, and a rejected archive falls back to removal", async () => {
     // The stop path archives the session it abandoned.
     const first = await boot()
+    first.child.reply = () => null
     await tick(first.runDir, first.deps)
     const stopped = first.child.last()?.sessionID
     if (!stopped) throw new Error("no dispatch")
@@ -818,6 +821,7 @@ step implement tasks/alpha.md bound=1s
 
     // A host whose archive rejects gets the removal fallback instead.
     const second = await boot()
+    second.child.reply = () => null
     second.child.archiveFails = true
     await tick(second.runDir, second.deps)
     const rejected = second.child.last()?.sessionID
@@ -845,6 +849,7 @@ step implement tasks/alpha.md bound=1s
 
   test("the guard fires on the abandoned set while a resumed run reads running", async () => {
     const { repo, runDir, clock, deps, child } = await boot()
+    child.reply = () => null
     await tick(runDir, deps)
     const oldSession = child.last()?.sessionID
     if (!oldSession) throw new Error("no dispatch")
@@ -949,6 +954,7 @@ step implement tasks/alpha.md on_error skip
 
   test("a setup/cleanup/setup cycle leaves one live prompt handler", async () => {
     const { repo, runDir, clock, deps, child } = await boot()
+    child.reply = () => null
     await tick(runDir, deps)
     const sessionID = child.last()?.sessionID
     if (!sessionID) throw new Error("no dispatch")

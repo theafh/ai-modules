@@ -832,7 +832,7 @@ describe("hot swap: a stopped run emits nothing", () => {
     await tick(runDir, deps)
     let state = readState(runDir) as RunState
     expect(state.run.status).toBe("stopped")
-    expect(state.steps.s1.status).toBe("abandoned")
+    expect(state.steps.s1.status).toBe("done")
     expect(state.steps.s2.status).toBe("pending")
 
     const planBefore = JSON.stringify(state.instances)
