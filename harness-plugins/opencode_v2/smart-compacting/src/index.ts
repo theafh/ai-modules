@@ -1,0 +1,549 @@
+import { Plugin } from "@opencode/plugin"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { estimateRequestSize } from "./estimator.js"
+import { computeKeepBoundary } from "./keep.js"
+import { loadConfigFile, resolveOptions, type SmartCompactingOptions } from "./options.js"
+import {
+  buildSummaryPrompt,
+  combineSummary,
+  fingerprintOf,
+  isSummaryFresh,
+  prefixMatches,
+  summaryCoversTail,
+  type HeldSummary,
+  type ModelRefLike,
+  type SummaryFingerprint,
+} from "./summary.js"
+
+export {
+  BYTES_PER_TOKEN,
+  estimateText,
+  estimateTokens,
+} from "./budget.js"
+export {
+  estimateMessage,
+  estimateMessages,
+  estimateRequestSize,
+  estimateSystem,
+  estimateTools,
+  lastAssistantMeasurement,
+  usageTotal,
+} from "./estimator.js"
+export { computeKeepBoundary } from "./keep.js"
+export { formatTranscript, hashText, messageID, messageKey, messageRole, messageText } from "./messages.js"
+export {
+  DEFAULT_OPTIONS,
+  DEFAULT_PIN_ENTRIES,
+  configFilePath,
+  loadConfigFile,
+  resolveOptions,
+  type SmartCompactingFileConfig,
+  type SmartCompactingOptions,
+} from "./options.js"
+export {
+  buildSummaryPrompt,
+  combineSummary,
+  fingerprintOf,
+  instructionsHashFromSystem,
+  isSummaryFresh,
+  prefixMatches,
+  summaryCoversTail,
+  uncoveredTailTokens,
+  type HeldSummary,
+  type ModelRefLike,
+  type SummaryFingerprint,
+} from "./summary.js"
+
+const HOUR_MS = 3_600_000
+
+/** The storage key holding one session's rolling summary. */
+export function summaryStorageKey(sessionID: string): string {
+  return `smart-compacting:summary:${sessionID}`
+}
+
+/** The storage key holding one session's last-request and force state. */
+export function requestStorageKey(sessionID: string): string {
+  return `smart-compacting:request:${sessionID}`
+}
+
+interface RequestState {
+  lastRequestAt?: number
+  model?: string
+  instructionsHash?: string
+  firstMessageKey?: string
+  force?: boolean
+  lastRejectionAt?: number
+}
+
+interface CachedRequest {
+  readonly messages: ReadonlyArray<unknown>
+  readonly system: ReadonlyArray<unknown>
+  readonly tools: Record<string, unknown> | undefined
+  readonly model: ModelRefLike | undefined
+  readonly fingerprint: SummaryFingerprint
+  readonly estimate: number
+}
+
+interface PinnedEntry {
+  readonly key: string
+  readonly text: string
+}
+
+interface StoredContextMessage {
+  readonly type?: string
+  readonly role?: string
+  readonly model?: ModelRefLike
+  readonly tokens?: {
+    input?: number
+    output?: number
+    reasoning?: number
+    cache?: { read?: number; write?: number }
+  }
+}
+
+function latestModelFromContext(
+  context: ReadonlyArray<StoredContextMessage>,
+): ModelRefLike | undefined {
+  for (let index = context.length - 1; index >= 0; index -= 1) {
+    const message = context[index]
+    if ((message.type === "assistant" || message.role === "assistant") && message.model) {
+      return message.model
+    }
+  }
+  return undefined
+}
+
+function hasInstructionKey(system: ReadonlyArray<unknown>, key: string): boolean {
+  for (const part of system) {
+    if (!part || typeof part !== "object") continue
+    const metadata = (part as Record<string, unknown>).metadata as
+      | Record<string, unknown>
+      | undefined
+    const experimental = metadata?.experimental as Record<string, unknown> | undefined
+    const instructions = experimental?.instructions as Record<string, unknown> | undefined
+    if (instructions?.key === key) return true
+  }
+  return false
+}
+
+function withPinnedParts(
+  system: ReadonlyArray<unknown>,
+  pinned: ReadonlyArray<PinnedEntry>,
+): Array<unknown> {
+  const next = [...system]
+  for (const entry of pinned) {
+    if (hasInstructionKey(next, entry.key)) continue
+    next.push({
+      type: "text",
+      text: entry.text,
+      metadata: { experimental: { instructions: { key: entry.key, text: entry.text } } },
+    })
+  }
+  return next
+}
+
+export default Plugin.define({
+  id: "smart-compacting",
+  async setup(ctx) {
+    const runtime = ctx as any
+    let fileConfig: ReturnType<typeof loadConfigFile>
+    if (ctx.options === undefined) {
+      try {
+        fileConfig = loadConfigFile()
+      } catch (error) {
+        console.warn("[smart-compacting] config load failed; using defaults", error)
+      }
+    }
+    const options: SmartCompactingOptions = resolveOptions(
+      ctx.options as Partial<SmartCompactingOptions> | undefined,
+      fileConfig,
+    )
+    const clock = options.now ?? Date.now
+    const info = (...args: unknown[]) => {
+      if (options.log) console.log("[smart-compacting]", ...args)
+    }
+    const warn = (...args: unknown[]) => console.warn("[smart-compacting]", ...args)
+    const logError = (...args: unknown[]) => console.error("[smart-compacting]", ...args)
+
+    // Per-instance caches over `ctx.storage`. `null` records a known absence.
+    const summaryCache = new Map<string, HeldSummary | null>()
+    const requestCache = new Map<string, RequestState | null>()
+    const pinnedCache = new Map<string, ReadonlyArray<PinnedEntry>>()
+    const lastRequestCache = new Map<string, CachedRequest>()
+
+    const readSummary = async (sessionID: string): Promise<HeldSummary | undefined> => {
+      const cached = summaryCache.get(sessionID)
+      if (cached !== undefined) return cached ?? undefined
+      let raw: unknown
+      try {
+        raw = await runtime.storage.get(summaryStorageKey(sessionID))
+      } catch {
+        raw = undefined
+      }
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const held = raw as HeldSummary
+        if (typeof held.summary === "string" && typeof held.coveredEnd === "number") {
+          summaryCache.set(sessionID, held)
+          return held
+        }
+      }
+      summaryCache.set(sessionID, null)
+      return undefined
+    }
+
+    const writeSummary = async (sessionID: string, held: HeldSummary): Promise<void> => {
+      summaryCache.set(sessionID, held)
+      try {
+        await runtime.storage.set(summaryStorageKey(sessionID), held as any)
+      } catch (error) {
+        logError("failed to persist summary", error)
+      }
+    }
+
+    const readRequestState = async (sessionID: string): Promise<RequestState | undefined> => {
+      const cached = requestCache.get(sessionID)
+      if (cached !== undefined) return cached ?? undefined
+      let raw: unknown
+      try {
+        raw = await runtime.storage.get(requestStorageKey(sessionID))
+      } catch {
+        raw = undefined
+      }
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const state = raw as RequestState
+        requestCache.set(sessionID, state)
+        return state
+      }
+      requestCache.set(sessionID, null)
+      return undefined
+    }
+
+    const writeRequestState = async (sessionID: string, state: RequestState): Promise<void> => {
+      requestCache.set(sessionID, state)
+      try {
+        await runtime.storage.set(requestStorageKey(sessionID), state as any)
+      } catch (error) {
+        logError("failed to persist request state", error)
+      }
+    }
+
+    const updateRequestState = async (
+      sessionID: string,
+      update: (state: RequestState) => RequestState,
+    ): Promise<void> => {
+      const existing = (await readRequestState(sessionID)) ?? {}
+      await writeRequestState(sessionID, update({ ...existing }))
+    }
+
+    const ensurePinnedEntries = async (sessionID: string): Promise<ReadonlyArray<PinnedEntry>> => {
+      const cached = pinnedCache.get(sessionID)
+      if (cached) return cached
+      const directory = typeof runtime.location?.directory === "string" ? runtime.location.directory : ""
+      const entries: PinnedEntry[] = []
+      for (const [key, relativePath] of Object.entries(options.pinEntries)) {
+        if (typeof relativePath !== "string" || relativePath.length === 0) continue
+        const filePath = join(directory, relativePath)
+        if (!existsSync(filePath)) continue
+        let text: string
+        try {
+          text = readFileSync(filePath, "utf8")
+        } catch (error) {
+          warn("could not read pinned entry", { key, path: filePath }, error)
+          continue
+        }
+        try {
+          await runtime.session.instructions.entry.put({ sessionID, key, value: text })
+        } catch (error) {
+          warn("could not write pinned entry", { key }, error)
+        }
+        entries.push({ key, text })
+      }
+      pinnedCache.set(sessionID, entries)
+      return entries
+    }
+
+    const prepareSummary = async (sessionID: string): Promise<void> => {
+      const cached = lastRequestCache.get(sessionID)
+      let messages: ReadonlyArray<unknown>
+      let system: ReadonlyArray<unknown>
+      let model: ModelRefLike | undefined
+      let fingerprint: SummaryFingerprint
+      let estimate: number
+
+      if (cached) {
+        messages = cached.messages
+        system = cached.system
+        model = cached.model
+        fingerprint = cached.fingerprint
+        estimate = cached.estimate
+      } else {
+        let context: StoredContextMessage[] = []
+        try {
+          context = (await runtime.session.context({ sessionID })) as StoredContextMessage[]
+        } catch {
+          context = []
+        }
+        messages = [...context]
+        system = []
+        model = latestModelFromContext(context)
+        fingerprint = fingerprintOf({ model, system, messages })
+        estimate = estimateRequestSize({ system, tools: {}, messages, context })
+      }
+
+      if (estimate < options.triggerSize - options.prepareMargin) return
+      if (messages.length === 0) return
+
+      const boundary = computeKeepBoundary(messages, {
+        keepSize: options.keepSize,
+        minTailTurns: options.minTailTurns,
+        onWarning: warn,
+      })
+      const coveredEnd = boundary.startIndex
+      if (coveredEnd <= 0) return
+
+      const existing = await readSummary(sessionID)
+      let previousSummary = ""
+      let from = 0
+      let extend = false
+      if (existing && prefixMatches(existing, fingerprint)) {
+        if (existing.coveredEnd === coveredEnd) {
+          info("summary reused", { sessionID, coveredEnd })
+          return
+        }
+        if (existing.coveredEnd > 0 && existing.coveredEnd < coveredEnd) {
+          previousSummary = existing.summary
+          from = existing.coveredEnd
+          extend = true
+        }
+      }
+
+      const delta = messages.slice(from, coveredEnd)
+      if (delta.length === 0) return
+      const prompt = buildSummaryPrompt(delta)
+
+      const agent = await runtime.agent
+        .get({ agentID: "compaction" })
+        .catch(() => undefined)
+      const summarizerModel = (agent?.data?.model as ModelRefLike | undefined) ?? model
+
+      let generated: unknown
+      try {
+        generated = await runtime.experimental.generate.text({
+          prompt,
+          ...(summarizerModel ? { model: summarizerModel } : {}),
+        })
+      } catch (error) {
+        logError("summary preparation failed", error)
+        return
+      }
+      const text =
+        typeof generated === "string"
+          ? generated
+          : typeof (generated as { text?: unknown })?.text === "string"
+            ? ((generated as { text: string }).text)
+            : ""
+      if (!text) {
+        logError("summary preparation returned no text")
+        return
+      }
+
+      const held: HeldSummary = {
+        summary: extend ? combineSummary(previousSummary, text) : text,
+        coveredEnd,
+        tailLength: messages.length - coveredEnd,
+        model: fingerprint.model,
+        instructionsHash: fingerprint.instructionsHash,
+        firstMessageKey: fingerprint.firstMessageKey,
+        updatedAt: clock(),
+      }
+      await writeSummary(sessionID, held)
+      info("summary prepared", { sessionID, coveredEnd, extended: extend })
+    }
+
+    await runtime.session.hook("context", async (event: any) => {
+      const sessionID = String(event.sessionID)
+      const now = clock()
+      const originalSystem: ReadonlyArray<unknown> = Array.isArray(event.system)
+        ? [...event.system]
+        : []
+      const originalMessages: ReadonlyArray<unknown> = Array.isArray(event.messages)
+        ? [...event.messages]
+        : []
+      const fingerprint = fingerprintOf({
+        model: event.model as ModelRefLike | undefined,
+        system: originalSystem,
+        messages: originalMessages,
+      })
+
+      let contextList: StoredContextMessage[] = []
+      try {
+        contextList = (await runtime.session.context({ sessionID })) as StoredContextMessage[]
+      } catch {
+        contextList = []
+      }
+      const estimate = estimateRequestSize({
+        system: originalSystem,
+        tools: event.tools as Record<string, unknown> | undefined,
+        messages: originalMessages,
+        context: contextList,
+      })
+      lastRequestCache.set(sessionID, {
+        messages: originalMessages,
+        system: originalSystem,
+        tools: event.tools as Record<string, unknown> | undefined,
+        model: event.model as ModelRefLike | undefined,
+        fingerprint,
+        estimate,
+      })
+
+      const pinned = await ensurePinnedEntries(sessionID)
+      const requestState = (await readRequestState(sessionID)) ?? {}
+      const held = await readSummary(sessionID)
+      // Substitution uses the prepared summary whenever it still covers the
+      // kept tail without a gap; a changed prefix is a cold trigger and starts
+      // re-summarization at the next step end, not a reason to drop the held
+      // summary from this request.
+      const valid = held
+        ? summaryCoversTail(held, {
+            messages: originalMessages,
+            keepSize: options.keepSize,
+            minTailTurns: options.minTailTurns,
+          })
+        : false
+
+      const cold =
+        requestState.lastRequestAt === undefined ||
+        now - requestState.lastRequestAt > options.coldAfterHours * HOUR_MS ||
+        requestState.model !== fingerprint.model ||
+        requestState.instructionsHash !== fingerprint.instructionsHash ||
+        requestState.firstMessageKey !== fingerprint.firstMessageKey
+
+      const force = requestState.force === true
+      let substitute = false
+      if (force) {
+        substitute = valid
+      } else if (estimate >= options.triggerSize) {
+        if (options.autoCompact) substitute = valid
+        else if (cold) substitute = valid
+      }
+
+      event.system = withPinnedParts(originalSystem, pinned)
+      if (substitute && held) {
+        const boundary = computeKeepBoundary(originalMessages, {
+          keepSize: options.keepSize,
+          minTailTurns: options.minTailTurns,
+          onWarning: warn,
+        })
+        event.messages = [...boundary.kept]
+        event.system = [
+          ...(event.system as unknown[]),
+          {
+            type: "text",
+            text: held.summary,
+            metadata: { smartCompacting: { kind: "summary" } },
+          },
+        ]
+        info("substituted compacted request", {
+          sessionID,
+          estimate,
+          kept: boundary.kept.length,
+          coveredEnd: held.coveredEnd,
+        })
+      }
+
+      await writeRequestState(sessionID, {
+        ...requestState,
+        lastRequestAt: now,
+        model: fingerprint.model,
+        instructionsHash: fingerprint.instructionsHash,
+        firstMessageKey: fingerprint.firstMessageKey,
+        force: false,
+      })
+    })
+
+    await runtime.session.hook("compaction", async (event: any) => {
+      const sessionID = String(event.sessionID)
+      const held = await readSummary(sessionID)
+      if (!held) return
+      const messages: ReadonlyArray<unknown> = Array.isArray(event.messages)
+        ? event.messages
+        : []
+      const system: ReadonlyArray<unknown> = Array.isArray(event.system) ? event.system : []
+      const fingerprint = fingerprintOf({
+        model: event.model as ModelRefLike | undefined,
+        system,
+        messages,
+      })
+      if (
+        !isSummaryFresh(held, {
+          ...fingerprint,
+          messages,
+          keepSize: options.keepSize,
+          minTailTurns: options.minTailTurns,
+        })
+      ) {
+        return
+      }
+      event.result = { summary: held.summary }
+    })
+
+    await runtime.session.hook("http.response", async (event: any) => {
+      const response: Response | undefined = event.response
+      if (!response) return
+      const status = response.status
+      if (status < 400 || status >= 500) return
+      let body = ""
+      try {
+        // Read a clone so the caller's response body stays readable by
+        // OpenCode's overflow recovery and the sibling response hook.
+        const cloned = response.clone()
+        body = await cloned.text()
+      } catch {
+        body = ""
+      }
+      const namesLimit = /350[,\s]?000/.test(body)
+      const contextOverflow =
+        status === 413 ||
+        namesLimit ||
+        /context[_-]?length[_-]?exceeded/i.test(body) ||
+        /context window/i.test(body) ||
+        /context overflow/i.test(body) ||
+        /too long/i.test(body) ||
+        /exceeds? (?:the )?context/i.test(body)
+      if (!contextOverflow) return
+      const sessionID = String(event.sessionID)
+      await updateRequestState(sessionID, (state) => ({
+        ...state,
+        force: true,
+        lastRejectionAt: clock(),
+      }))
+      info("recorded rejected request; forcing next substitution", {
+        sessionID,
+        status,
+      })
+    })
+
+    const controller = new AbortController()
+    const subscription = runtime.event.subscribe({
+      types: ["session.step.ended"],
+      signal: controller.signal,
+    })
+    const drain = (async () => {
+      try {
+        for await (const event of subscription as AsyncIterable<any>) {
+          const sessionID = event?.data?.sessionID
+          if (typeof sessionID !== "string" || sessionID.length === 0) continue
+          await prepareSummary(sessionID)
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) logError("event subscription failed", error)
+      }
+    })()
+
+    return async () => {
+      controller.abort()
+      await drain.catch(() => {})
+    }
+  },
+})
