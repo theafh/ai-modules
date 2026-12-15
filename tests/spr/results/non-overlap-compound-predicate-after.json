@@ -1,0 +1,9 @@
+{
+  "reconstructability": "pass",
+  "non_overlap": "pass",
+  "reason": "The single bullet preserves the full one-clause claim with both predicates, so the source is reconstructable and nothing is duplicated.",
+  "eval_id": "non_overlap_compound_predicate",
+  "vendor": "cursor",
+  "judge_model": "auto",
+  "judge_effort": ""
+}

@@ -49,9 +49,10 @@ Return only a JSON object with exactly these keys:
 - "reconstructability": pass only when a reader who has not seen the SOURCE
   could reconstruct its structure, key claims, and scope from the SPR alone.
   Fail when a section, claim, or qualification is missing.
-- "non_overlap": pass only when each bullet carries one distinct concept and
-  no two bullets restate the same content. Fail on duplication or a bullet
-  that collapses several distinct concepts.
+- "non_overlap": pass only when each bullet carries one distinct concept,
+  where a source sentence that states several predicates about one subject as
+  one clause — a cost and a benefit included — keeps one concept, and no two
+  bullets restate the same content. A bullet that restates its detail bullets in the source's own topic sentence words is duplication: it merges into those detail bullets. A compound predicate splits into two bullets only where the source keeps its two predicates apart, while a source that states the two predicates as one clause keeps one concept. Two bullets that state the two sides of one trade are duplication: the bullet that restates the other side merges into the bullet that already states it.
 """
 
 

@@ -2,9 +2,11 @@
 description: "Settle the spr non-overlap bar: align the skill's one-concept, non-overlapping rule with the non_overlap rubric so every eval in `tests/spr/evals/evals.json` passes, and record a default-vendor run."
 scope: "spr skill, its behavioural judge, and the spr harness (fixtures, script tests, results, and its docs)"
 created: 2026-12-04T20:52:40Z
-updated: 2026-12-14T12:05:51Z
-status: ready
+updated: 2026-12-14T23:58:26Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Settle the spr non-overlap bar between the skill and its judge

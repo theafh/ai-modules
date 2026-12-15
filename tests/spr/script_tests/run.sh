@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# script_tests/run.sh — prove grade.sh's PASS and FAIL directions.
+# script_tests/run.sh — prove grade.sh's PASS and FAIL directions and the judge-record case.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -88,6 +88,26 @@ check "FAIL: a number inside a bullet is not a final rating" bash -c "! \"$GRADE
 d="$(case_dir norating)"
 printf -- '- first paragraph concept\n- second paragraph concept\n' > "$d/spr.md"
 check "FAIL: a missing rating fails the rating check" bash -c "! \"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
+# PASS: the committed non_overlap pair records fail then pass for the eval id.
+PAIR="$(cd "$HERE/.." && pwd)/results"
+check "PASS: the non_overlap pair reads fail then pass" python3 - "$PAIR" <<'PY'
+import json, pathlib, sys
+base = pathlib.Path(sys.argv[1])
+before = base / "non-overlap-compound-predicate-before.json"
+after = base / "non-overlap-compound-predicate-after.json"
+for path in (before, after):
+    if not path.is_file():
+        sys.exit(1)
+b = json.loads(before.read_text(encoding="utf-8"))
+a = json.loads(after.read_text(encoding="utf-8"))
+if b.get("eval_id") != "non_overlap_compound_predicate":
+    sys.exit(1)
+if a.get("eval_id") != "non_overlap_compound_predicate":
+    sys.exit(1)
+if b.get("non_overlap") != "fail" or a.get("non_overlap") != "pass":
+    sys.exit(1)
+PY
 
 # The shared stage guard must hold for this runner.
 if python3 "$HERE/../../lib/check_stage_guard.py" "$HERE/../evals" >/dev/null 2>&1; then
