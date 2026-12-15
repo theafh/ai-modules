@@ -19,6 +19,7 @@ import {
   statePath,
   type RunState,
 } from "../src/state.js"
+import { entryOf, formatRegistryDetail } from "../src/registry.js"
 import { formatSnapshot, snapshotOf } from "../src/snapshot.js"
 import { tick } from "../src/tick.js"
 import {
@@ -805,11 +806,14 @@ end
     const state = await drive(runDir, deps)
     expect(state.run.status).toBe("done")
     expect(state.steps["s3@t1"].status).toBe("skipped")
-    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    // The finish's fold integrated the lane branch, so the skipped step's stale
+    // failed fold is cleared; its skipped status still retains the worktree.
+    expect(state.steps["s3@t1"].foldStatus).toBeUndefined()
     expect(state.steps["s4@t1"].status).toBe("done")
     expect(state.steps["s4@t1"].foldStatus).toBe("folded")
     expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add kept.txt")
     expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
   })
 
   test("a fold failure under retry(2) stops the run and dispatches no second committing child", async () => {
@@ -1695,7 +1699,7 @@ end
     const repo = tempRepo(tree(["a"]))
     mkdirSync(join(repo, "specs"), { recursive: true })
     writeFileSync(join(repo, "specs", "x.md"), "# s\n")
-    const { runDir, deps, child } = await boot(
+    const { runDir, deps, child, clock } = await boot(
       `macro lanes
 foreach tasks(status=open) as task
   step custom prepare $task
@@ -1715,11 +1719,158 @@ end
       if (verb === "implement") commitFile(context.directory, "inner.txt", "x\n")
       return { status: "ok", summary: "ok" }
     }
-    const state = await drive(runDir, deps)
-    expect(state.run.status).toBe("done")
-    expect(logEvents(runDir).some((entry) => entry.event === "lane_fold_failed")).toBe(true)
+    let state = readState(runDir) as RunState
+    for (let i = 0; i < 20; i++) {
+      if (state.run.status === "stopped" || state.run.status === "done") break
+      await tick(runDir, deps)
+      clock.advance(60_000)
+      state = readState(runDir) as RunState
+    }
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("lane_fold_failed")
+    expect(state.laneFolds?.["s1/t1/s3/t1"]?.terminal).toBe(true)
+    expect(logEvents(runDir).filter((entry) => entry.event === "lane_fold_failed")).toHaveLength(3)
+    expect(logEvents(runDir).filter((entry) => entry.event === "lane_fold_escalated")).toHaveLength(1)
+    expect(logEvents(runDir).some((entry) => entry.event === "done" && entry.result === "done")).toBe(false)
     const outer = laneWorktreePath(runDir, "s1/t1")
     expect(git(outer, "log", "--format=%s", "HEAD").split("\n")).not.toContain("add inner.txt")
+  })
+})
+
+describe("completion fold failure lifecycle", () => {
+  /** A lane with a folding commit step whose later custom step dirties the target. */
+  async function bootCompletionFailure() {
+    const repo = tempRepo(tree(["a"]))
+    const started = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+  step custom extra $task
+end
+`,
+      repo,
+    )
+    started.child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "a.md", "work\n")
+      if (verb === "custom") {
+        writeFileSync(join(repo, "blocker.txt"), "staged\n")
+        git(repo, "add", "blocker.txt")
+        commitFile(context.directory, "b.txt", "b\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    return { ...started, repo }
+  }
+
+  /** Drive ticks with the clock advanced past each retry backoff. */
+  async function driveWithClock(
+    runDir: string,
+    deps: ReturnType<typeof makeDeps>,
+    clock: FakeClock,
+  ): Promise<RunState> {
+    let state = readState(runDir) as RunState
+    for (let i = 0; i < 20; i++) {
+      if (state.run.status === "stopped" || state.run.status === "done" || state.run.status === "failed") {
+        return state
+      }
+      await tick(runDir, deps)
+      clock.advance(60_000)
+      state = readState(runDir) as RunState
+    }
+    return state
+  }
+
+  test("repeated completion-fold failure stops logging after the cap and records the terminal state", async () => {
+    const { runDir, deps, clock } = await bootCompletionFailure()
+    const state = await driveWithClock(runDir, deps, clock)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("lane_fold_failed")
+    const fold = state.laneFolds?.["s1/t1"]
+    expect(fold?.lane).toBe("s1/t1")
+    expect(fold?.step).toBe("s3@t1")
+    expect(fold?.failures).toBe(3)
+    expect(fold?.terminal).toBe(true)
+    expect(fold?.errorClass).toBe("dirty-target")
+    const events = logEvents(runDir)
+    expect(events.filter((entry) => entry.event === "lane_fold_failed" && entry.lane === "s1/t1")).toHaveLength(3)
+    expect(events.filter((entry) => entry.event === "lane_fold_escalated" && entry.lane === "s1/t1")).toHaveLength(1)
+    expect(events.some((entry) => entry.event === "done" && entry.result === "done")).toBe(false)
+    for (let i = 0; i < 3; i++) {
+      clock.advance(60_000)
+      await tick(runDir, deps)
+    }
+    expect(
+      logEvents(runDir).filter((entry) => entry.event === "lane_fold_failed" && entry.lane === "s1/t1"),
+    ).toHaveLength(3)
+  })
+
+  test("the status snapshot and registry report the failed lane with a bounded error class", async () => {
+    const { runDir, deps, clock } = await bootCompletionFailure()
+    const state = await driveWithClock(runDir, deps, clock)
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.folds).toEqual([
+      { lane: "s1/t1", step: "s3@t1", errorClass: "dirty-target", failures: 3, terminal: true },
+    ])
+    const text = formatSnapshot(snapshot)
+    expect(text).toContain("fold s1/t1 s3@t1 dirty-target retries 3 terminal")
+    expect(text).not.toContain("blocker.txt")
+    const entry = entryOf({
+      runDir,
+      state,
+      now: clock.now(),
+      source: "disk",
+      heartbeatAt: null,
+      pid: null,
+    })
+    expect(entry.folds).toEqual(snapshot.folds)
+    const detail = formatRegistryDetail({ ...entry, liveness: "terminal" }, clock.now())
+    expect(detail).toContain("fold s1/t1 s3@t1 dirty-target retries 3 terminal")
+    expect(detail).not.toContain("blocker.txt")
+  })
+
+  test("a resumed run whose lane branch is integrated clears the stale failure and removes the lane", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        commitFile(context.directory, "lane.txt", "lane\n")
+        writeFileSync(join(repo, "blocker.txt"), "staged\n")
+        git(repo, "add", "blocker.txt")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.laneFolds?.["s1/t1"]?.failures).toBe(1)
+    expect(state.run.status).toBe("running")
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+
+    // Integrate the lane branch into the run repo and clean the fold target.
+    git(repo, "reset", "-q")
+    rmSync(join(repo, "blocker.txt"))
+    git(repo, "cherry-pick", laneBranch(runId, "s1/t1"))
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(state.laneFolds?.["s1/t1"]).toBeUndefined()
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(git(repo, "branch", "--list", laneBranch(runId, "s1/t1"))).toBe("")
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add lane.txt")
   })
 })
 

@@ -2716,3 +2716,17 @@ dispatch no resolver.
 - concepts/macro-loop-lane-isolation.md: `## Folding on settle` states the
   resolver dispatch, pending hold, outcome events, and fallback policy; `updated:`
   becomes 2026-12-15
+
+## [2026-12-15 23:30] update | Completion-fold failures are bounded and recoverable
+
+The push-and-cleanup passage now states the bounded completion-fold failure
+lifecycle: per-lane failure records with a bounded error class, backoff between
+attempts, a three-attempt cap that logs one terminal escalation and stops the
+run, clearing on success or resume, and status/registry exposure. It also states
+the read-only integrated-lane probe that clears stale fold-failure state so a
+clean lane falls through to fold and removal while a skipped or dirty lane stays
+retained.
+
+- concepts/macro-loop-lane-isolation.md: `## Push and cleanup` carries the
+  bounded completion-fold lifecycle and stale-status recovery; `updated:` stays
+  2026-12-15

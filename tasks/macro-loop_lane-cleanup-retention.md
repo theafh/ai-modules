@@ -24,7 +24,7 @@ A completed lane whose skipped folding steps are later superseded by a successfu
 3. Add tests in `test/lane.test.ts` for: an early-exit repeat whose later `commit` steps are skipped and whose final fold succeeds removes the lane worktree and branch; a skipped folding step that leaves unintegrated commits still retains the worktree; abandoned, dirty, and failed-fold lanes still retain their worktrees.
 4. Rewrite the retention wording in `README.md` and `wiki/concepts/macro-loop-lane-isolation.md` in place so the documented rule matches the evidence-based cleanup condition.
 
-**Out of scope:** stale `foldStatus` recovery after a failed fold, owned by [the failure-lifecycle task](macro-loop_fold-failure-lifecycle.md); LLM conflict resolution, owned by [the conflict-resolution task](archive/macro-loop_fold-conflict-resolution.md).
+**Out of scope:** stale `foldStatus` recovery after a failed fold, owned by [the failure-lifecycle task](archive/macro-loop_fold-failure-lifecycle.md); LLM conflict resolution, owned by [the conflict-resolution task](archive/macro-loop_fold-conflict-resolution.md).
 
 ## Acceptance
 

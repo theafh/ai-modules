@@ -19,6 +19,7 @@ import {
   searchedRepo,
   snapshotOf,
   type BudgetView,
+  type LaneFoldView,
 } from "./snapshot.js"
 import {
   isActiveRun,
@@ -103,6 +104,8 @@ export interface RegistryEntry {
   readonly currentStep: RegistryStep | null
   readonly currentWorkItem?: string
   readonly openQuestions: readonly string[]
+  /** Failed or stuck lane folds, with bounded error classes only. */
+  readonly folds?: readonly LaneFoldView[]
   readonly budgets: RegistryBudgets
   readonly spentTokens: number
   readonly source: "registry" | "disk"
@@ -246,6 +249,7 @@ export function entryOf(input: {
     currentStep,
     ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
     openQuestions: snapshot.openQuestions,
+    ...(snapshot.folds !== undefined ? { folds: snapshot.folds } : {}),
     budgets: {
       iterations: snapshot.iterations,
       wallclock: snapshot.wallclock,
@@ -288,7 +292,12 @@ export function overlaySnapshot(
         ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
       }
     : null
-  const { stopReason: _priorStop, currentWorkItem: _priorItem, ...base } = entry
+  const {
+    stopReason: _priorStop,
+    currentWorkItem: _priorItem,
+    folds: _priorFolds,
+    ...base
+  } = entry
   return {
     ...base,
     status: state.run.status,
@@ -299,6 +308,7 @@ export function overlaySnapshot(
     currentStep,
     ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
     openQuestions: snapshot.openQuestions,
+    ...(snapshot.folds !== undefined ? { folds: snapshot.folds } : {}),
     budgets: {
       iterations: snapshot.iterations,
       wallclock: snapshot.wallclock,
@@ -682,9 +692,17 @@ function overviewLine(entry: RegistryReportEntry, now: number): string {
       )}/${boundText(entry.currentStep.boundMs)}${overBound(entry.currentStep) ? " over bound" : ""}`
     : `${positionLabel(entry.stepIndex, entry.totalSteps)} none`
   const hint = recoveryHintOf(entry, now)
+  const folds = (entry.folds ?? [])
+    .map(
+      (fold) =>
+        `fold ${fold.lane}${fold.step !== undefined ? ` ${fold.step}` : ""} ${fold.errorClass} retries ${
+          fold.failures
+        }${fold.terminal === true ? " terminal" : ""}`,
+    )
+    .join("; ")
   return `${entry.runId} ${entry.liveness} ${where} ${step} heartbeat ${heartbeatAge(entry, now)}${
     hint !== null ? `; ${hint}` : ""
-  }`
+  }${folds.length > 0 ? `; ${folds}` : ""}`
 }
 
 /** One full detail block for a run, including its budgets and open questions. */
@@ -714,6 +732,13 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     lines.push(`${positionLabel(entry.stepIndex, entry.totalSteps)} none`)
   }
   if (entry.currentWorkItem !== undefined) lines.push(`work item ${entry.currentWorkItem}`)
+  for (const fold of entry.folds ?? []) {
+    lines.push(
+      `fold ${fold.lane}${fold.step !== undefined ? ` ${fold.step}` : ""} ${fold.errorClass} retries ${
+        fold.failures
+      }${fold.terminal === true ? " terminal" : ""}`,
+    )
+  }
   const budget = (label: string, used: number, total: number | null) =>
     `${label} ${used}/${total === null ? "unbounded" : total}`
   const b = entry.budgets

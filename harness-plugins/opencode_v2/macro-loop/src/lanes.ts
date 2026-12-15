@@ -189,10 +189,15 @@ export interface FoldConflict {
   readonly error: string
 }
 
+/** The bounded error class a failed fold reports, never raw git stderr. */
+export type FoldErrorClass = "conflict" | "dirty-target" | "git-error"
+
 export interface FoldResult {
   readonly status: "clean" | "folded" | "failed"
   readonly commits: readonly string[]
   readonly error?: string
+  /** A fixed token for a failed fold's cause, safe to publish in status. */
+  readonly errorClass?: FoldErrorClass
   /**
    * Present only when a genuine conflict was left in place for a resolver: the
    * cherry-pick is still paused in `target` and must be completed or aborted.
@@ -241,7 +246,12 @@ export function foldLane(input: {
   const branch = laneBranch(input.runId, input.key)
   const cherry = git(input.target, ["cherry", "HEAD", branch])
   if (cherry === null) {
-    return { status: "failed", commits: [], error: `git cherry could not read ${branch}` }
+    return {
+      status: "failed",
+      commits: [],
+      error: `git cherry could not read ${branch}`,
+      errorClass: "git-error",
+    }
   }
   // `git cherry` only selects the commits; its output order is unspecified.
   const selected = new Set(
@@ -254,7 +264,12 @@ export function foldLane(input: {
   if (selected.size === 0) return { status: "clean", commits: [] }
   const graph = git(input.target, ["rev-list", "--reverse", "--topo-order", branch])
   if (graph === null) {
-    return { status: "failed", commits: [], error: `git rev-list could not read ${branch}` }
+    return {
+      status: "failed",
+      commits: [],
+      error: `git rev-list could not read ${branch}`,
+      errorClass: "git-error",
+    }
   }
   // Order the selected commits oldest-first from the branch's own history.
   const commits = graph
@@ -274,12 +289,18 @@ export function foldLane(input: {
     const message = stderrOf(error)
     const paths = unmergedPaths(input.target)
     const genuine = paths.length > 0
+    const errorClass: FoldErrorClass = genuine
+      ? "conflict"
+      : preStatus.length > 0
+        ? "dirty-target"
+        : "git-error"
     if (genuine && input.keepConflict === true && preStatus.length === 0 && preHead.length > 0) {
       const targetBranch = currentBranch(input.target) ?? "HEAD"
       return {
         status: "failed",
         commits,
         error: message,
+        errorClass,
         conflict: {
           target: input.target,
           branch: targetBranch,
@@ -299,8 +320,25 @@ export function foldLane(input: {
     } catch {
       // No sequencer to abort (a dirty index refused the pick); tolerate it.
     }
-    return { status: "failed", commits, error: message }
+    return { status: "failed", commits, error: message, errorClass }
   }
+}
+
+/**
+ * Read-only check whether every commit on a lane branch is already present in
+ * `target`'s HEAD, using the same `git cherry` read `foldLane` runs before any
+ * cherry-pick. An empty `+` selection is fully integrated; an unreadable branch
+ * is not integrated.
+ */
+export function laneIntegrated(target: string, runId: string, key: string): boolean {
+  const branch = laneBranch(runId, key)
+  const cherry = git(target, ["cherry", "HEAD", branch])
+  if (cherry === null) return false
+  return cherry
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .every((line) => !line.startsWith("+"))
 }
 
 /**
