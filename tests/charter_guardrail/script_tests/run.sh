@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-HOOK="${REPO_ROOT}/plugins/ai_dev/hooks/charter_guardrail.sh"
+HOOK="${HOOK:-${REPO_ROOT}/plugins/ai_dev/hooks/charter_guardrail.sh}"
 DEPLOY="${REPO_ROOT}/deployment/deployment.sh"
 
 TMP_ROOT="$(mktemp -d)"
@@ -161,6 +161,25 @@ expect_block "git checkout ref -- charter"  "$(bash_json "$charter_repo" 'git ch
 expect_block "git restore charter"          "$(bash_json "$charter_repo" 'git restore --source=main -- CHARTER.md')"
 expect_block "mutation after a read chain"  "$(bash_json "$charter_repo" 'cat README.md && sed -i s/a/b/ CHARTER.md')"
 
+# Mutations wrapped in prefixes, a compound tail, or fd/combined redirections
+# still block.
+expect_block "sudo rm charter"               "$(bash_json "$charter_repo" 'sudo rm CHARTER.md')"
+expect_block "env prefix rm charter"         "$(bash_json "$charter_repo" 'env X=1 rm CHARTER.md')"
+expect_block "command rm charter"            "$(bash_json "$charter_repo" 'command rm CHARTER.md')"
+expect_block "nohup rm charter"              "$(bash_json "$charter_repo" 'nohup rm CHARTER.md')"
+expect_block "time rm charter"               "$(bash_json "$charter_repo" 'time rm CHARTER.md')"
+expect_block "cp onto charter with tail"     "$(bash_json "$charter_repo" 'cp other.md CHARTER.md || true')"
+expect_block "fd-prefixed redirect"          "$(bash_json "$charter_repo" 'echo x 1> CHARTER.md')"
+expect_block "combined &> redirect"          "$(bash_json "$charter_repo" 'echo x &> CHARTER.md')"
+expect_block "ls then rm charter"            "$(bash_json "$charter_repo" 'ls CHARTER.md && rm CHARTER.md')"
+expect_block "read then redirect charter"    "$(bash_json "$charter_repo" 'cat CHARTER.md; echo x > CHARTER.md')"
+expect_block "sed -i in compound chain"      "$(bash_json "$charter_repo" "echo hi; sed -i 's/a/b/' CHARTER.md")"
+expect_block "sh -c rm charter"              "$(bash_json "$charter_repo" "sh -c 'rm CHARTER.md'")"
+expect_block "bash -c sed -i charter"        "$(bash_json "$charter_repo" "bash -c \"sed -i 's/a/b/' CHARTER.md\"")"
+expect_block "eval rm charter"               "$(bash_json "$charter_repo" "eval 'rm CHARTER.md'")"
+expect_block "find -exec rm charter"         "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec rm {} \;')"
+expect_block "piped xargs rm charter"        "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs rm')"
+
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a
 # read would break it. A subdir CHARTER.md is not the protected root contract.
@@ -176,11 +195,54 @@ expect_pass "redirect to non-charter"       "$(bash_json "$charter_repo" 'echo x
 expect_pass "sed -i on non-charter"         "$(bash_json "$charter_repo" "sed -i 's/a/b/' README.md")"
 expect_pass "mutate a subdir CHARTER.md"    "$(bash_json "$charter_repo" 'echo x > docs/CHARTER.md')"
 
+# --- Simple-command scoping: read-only references stay allowed --------------
+# A read-only mention of CHARTER.md in one simple command must not be blocked by
+# an unrelated mutating verb, quoted mutator word, or heredoc body elsewhere in
+# a compound command.
+expect_pass "cp then ls charter" \
+  "$(bash_json "$charter_repo" 'cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt; ls CHARTER.md 2>/dev/null')"
+expect_pass "cat charter then cp" \
+  "$(bash_json "$charter_repo" 'cat CHARTER.md; cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt')"
+expect_pass "test charter then cp" \
+  "$(bash_json "$charter_repo" 'test -f CHARTER.md && cp tasks/example.md r1-pre-apply.txt')"
+expect_pass "quoted mutator word in grep" \
+  "$(bash_json "$charter_repo" "grep -n 'cp' CHARTER.md")"
+expect_pass "grep -i charter then sed print" \
+  "$(bash_json "$charter_repo" "grep -n -i CHARTER.md; sed -n '1p' README.md")"
+expect_pass "heredoc relay body with mutators and charter" \
+  "$(bash_json "$charter_repo" "cat > relay.txt <<'EOF'
+rm CHARTER.md
+cp CHARTER.md backup.txt
+EOF")"
+expect_pass "cp || cat charter" \
+  "$(bash_json "$charter_repo" 'cp other.md out.txt || cat CHARTER.md')"
+expect_pass "cp | cat charter" \
+  "$(bash_json "$charter_repo" 'cp other.md out.txt | cat CHARTER.md')"
+expect_pass "cp & cat charter" \
+  "$(bash_json "$charter_repo" 'cp other.md out.txt & cat CHARTER.md')"
+expect_pass "newline cp then cat charter" \
+  "$(bash_json "$charter_repo" 'cp other.md out.txt
+cat CHARTER.md')"
+expect_pass "subshell cat charter then cp" \
+  "$(bash_json "$charter_repo" '(cat CHARTER.md) && cp other.md out.txt')"
+expect_pass "backtick cat charter then cp" \
+  "$(bash_json "$charter_repo" 'echo `cat CHARTER.md`; cp other.md out.txt')"
+expect_pass "comment with mutator and charter" \
+  "$(bash_json "$charter_repo" 'cp other.md out.txt # rm CHARTER.md')"
+expect_pass "escaped redirect-like charter word" \
+  "$(bash_json "$charter_repo" 'echo a\>CHARTER.md')"
+expect_pass "dash heredoc relay body with rm charter" \
+  "$(bash_json "$charter_repo" "cat > relay.txt <<-EOF
+	rm CHARTER.md
+	EOF")"
+
 # --- Antigravity envelope coverage (on main) --------------------------------
 expect_antigravity_block "antigravity run_command write" \
   "$(antigravity_json "$charter_repo" run_command 'echo x > CHARTER.md')"
 expect_antigravity_pass "antigravity run_command read" \
   "$(antigravity_json "$charter_repo" run_command 'cat CHARTER.md')"
+expect_antigravity_pass "antigravity run_command compound read and cp" \
+  "$(antigravity_json "$charter_repo" run_command 'cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt; ls CHARTER.md 2>/dev/null')"
 
 ag_write_json="$(jq -n --arg cwd "$charter_repo" --arg path "${charter_repo}/CHARTER.md" \
   '{toolCall: {name: "write_to_file", args: {AnyKey: $path, Cwd: $cwd}}, workspacePaths: [$cwd]}')"
