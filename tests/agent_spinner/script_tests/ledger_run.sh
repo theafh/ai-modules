@@ -5716,8 +5716,12 @@ PY
     printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
     printf 'gamma\ndelta\n' > "$dir/b.txt"
     ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
-    ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
-    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    if ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1 \
+        && ledger "$dir" diff --add-checks >/dev/null 2>&1; then
+        ok "re-running a grouped diff and a plain diff --add-checks exit 0"
+    else
+        bad "re-running a grouped diff and a plain diff --add-checks exit 0"
+    fi
     if "$PY" - "$dir" <<'PY'
 import json
 import os
@@ -5820,6 +5824,19 @@ PY
     printf 'gamma\ndelta\n' > "$dir/b.txt"
     ledger "$dir" diff --add-checks >/dev/null 2>&1
     assert_group_refused "$dir" "a group covering a path with an existing per-path check row" diff --add-checks --group pair=a.txt,b.txt
+
+    dir="$base/refuse-existing-group"
+    setup_repo "$dir"
+    ledger "$dir" init --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
+    assert_group_refused "$dir" "a path already covered by another grouped check row" diff --add-checks --group other=a.txt,b.txt
+    printf 'collide\n' > "$dir/pair"
+    assert_group_refused "$dir" "a changed path whose slug matches an existing grouped check row" diff --add-checks
+    rm -f "$dir/pair"
+    printf 'new\n' > "$dir/c.txt"
+    assert_group_refused "$dir" "a group that changes an existing grouped row's covered paths" diff --add-checks --group pair=a.txt,b.txt,c.txt
 }
 
 # --- runner -----------------------------------------------------------------
