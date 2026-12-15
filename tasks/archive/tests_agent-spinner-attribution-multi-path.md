@@ -2,9 +2,11 @@
 description: "Make run_ledger's change attribution skip reader and check rows and credit a multi-path writer row, so a family writer's pages never attribute to a finder."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-12T14:56:29Z
-updated: 2026-12-14T09:22:40Z
-status: ready
+updated: 2026-12-15T02:47:56Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Attribute a changed path to its real writer row

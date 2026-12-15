@@ -2824,9 +2824,34 @@ def append_only_violation(before, after):
 
 
 def attribution_for(led, rel):
-    for row in led.rows:
+    # Attribution credits only writing rows, including repair rows; reader and
+    # check rows share a writer's path but never take its write.
+    writing = [
+        row
+        for row in led.rows
+        if row.get("kind") in ("writer", "write", "produce", "repair")
+        or row.get("role") in ("produce", "write", "writer", "repair")
+    ]
+    for row in writing:
         if row.get("path") and norm_path(led.root, row.get("path")) == rel:
             return row.get("label")
+    records = led.records()
+    for row in writing:
+        if row.get("state") != "accepted":
+            continue
+        label = row.get("label")
+        for rec in records:
+            if rec.get("label") != label and rec.get("row") != label:
+                continue
+            if rec.get("type") == "examined":
+                for entry in rec.get("entries") or []:
+                    path = entry.get("path") or ""
+                    if path and norm_path(led.root, path) == rel:
+                        return label
+            elif rec.get("type") == "own_authority":
+                page = rec.get("page") or ""
+                if page and norm_path(led.root, page) == rel:
+                    return label
     return "orchestrator"
 
 

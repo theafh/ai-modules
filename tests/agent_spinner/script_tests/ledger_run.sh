@@ -5373,6 +5373,159 @@ PY
     fi
 }
 
+# Attribution credits a changed path to its writing row: reader and check rows
+# never take a write, and an accepted writing row with no target path covers
+# the pages its return names in examined or in an own_authority page field.
+scenario_attribution_writing_rows() {
+    base="$1"
+
+    dir="$base/reader-writer-check"
+    setup_repo "$dir"
+    ledger "$dir" init --unit find:x --unit produce:y --unit-path find:x=a.txt --unit-path produce:y=a.txt --bound 60 --wave 3 >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    kind=$(awk -F '\t' '$1 == "check:a.txt" { print $6 }' "$dir/.agent_spinner/roster.tsv")
+    if [ "$kind" = "check" ]; then
+        ok "diff --add-checks creates the check row with kind check"
+    else
+        bad "diff --add-checks creates the check row with kind check (got: $kind)"
+    fi
+    ledger "$dir" diff > "$dir/diff2.txt" 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+sys.exit(0 if attr.get("a.txt") == "produce:y" else 1)
+PY
+    then
+        ok "a reader row before the writer row and the added check row never take the write"
+    else
+        bad "a reader row before the writer row and the added check row never take the write"
+    fi
+
+    dir="$base/check-only"
+    setup_repo "$dir"
+    ledger "$dir" init --unit find:z --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    ledger "$dir" diff > "$dir/diff2.txt" 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+sys.exit(0 if attr.get("a.txt") == "orchestrator" else 1)
+PY
+    then
+        ok "a check row alone at a changed path leaves the change with orchestrator"
+    else
+        bad "a check row alone at a changed path leaves the change with orchestrator"
+    fi
+
+    dir="$base/family-examined"
+    setup_repo "$dir"
+    printf 'one\n' > "$dir/p1.md"
+    printf 'two\n' > "$dir/p2.md"
+    printf 'three\n' > "$dir/p3.md"
+    printf 'four\n' > "$dir/p4.md"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "pages"
+    ledger "$dir" init --unit writer:family --bound 60 --wave 3 >/dev/null 2>&1
+    ledger "$dir" brief writer:family --body "Repair the family pages." >/dev/null 2>&1
+    ledger "$dir" dispatch writer:family >/dev/null 2>&1
+    ledger "$dir" snapshot writer:family p1.md p2.md p3.md >/dev/null 2>&1
+    token=$(token_of "$dir" writer:family)
+    emit_return "$dir" writer:family "$token" '{"examined":[{"path":"p1.md","how":"full","receipt":"one"},{"path":"p2.md","how":"full","receipt":"two"},{"path":"p3.md","how":"full","receipt":"three"}]}'
+    printf 'one changed\n' > "$dir/p1.md"
+    printf 'two changed\n' > "$dir/p2.md"
+    printf 'three changed\n' > "$dir/p3.md"
+    printf 'four changed\n' > "$dir/p4.md"
+    ledger "$dir" accept writer:family >/dev/null 2>&1
+    ledger "$dir" diff >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+expected = {
+    "p1.md": "writer:family",
+    "p2.md": "writer:family",
+    "p3.md": "writer:family",
+    "p4.md": "orchestrator",
+}
+sys.exit(0 if all(attr.get(k) == v for k, v in expected.items()) else 1)
+PY
+    then
+        ok "a family writer's examined pages attribute to it and an unnamed page stays orchestrator"
+    else
+        bad "a family writer's examined pages attribute to it and an unnamed page stays orchestrator"
+    fi
+
+    dir="$base/family-own-authority"
+    setup_repo "$dir"
+    printf 'one\n' > "$dir/p1.md"
+    printf 'two\n' > "$dir/p2.md"
+    printf 'three\n' > "$dir/p3.md"
+    printf 'four\n' > "$dir/p4.md"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "pages"
+    ledger "$dir" init --unit writer:family --bound 60 --wave 3 >/dev/null 2>&1
+    ledger "$dir" brief writer:family --body "Repair the family pages." >/dev/null 2>&1
+    ledger "$dir" dispatch writer:family >/dev/null 2>&1
+    ledger "$dir" snapshot writer:family p1.md p2.md >/dev/null 2>&1
+    token=$(token_of "$dir" writer:family)
+    emit_return "$dir" writer:family "$token" '{"examined":[{"path":"p1.md","how":"full","receipt":"one"},{"path":"p2.md","how":"full","receipt":"two"}],"own_authority":[{"text":"Repaired p3.md under the family authority","page":"p3.md"}]}'
+    printf 'one changed\n' > "$dir/p1.md"
+    printf 'two changed\n' > "$dir/p2.md"
+    printf 'three changed\n' > "$dir/p3.md"
+    printf 'four changed\n' > "$dir/p4.md"
+    ledger "$dir" accept writer:family >/dev/null 2>&1
+    ledger "$dir" diff >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+expected = {
+    "p1.md": "writer:family",
+    "p2.md": "writer:family",
+    "p3.md": "writer:family",
+    "p4.md": "orchestrator",
+}
+sys.exit(0 if all(attr.get(k) == v for k, v in expected.items()) else 1)
+PY
+    then
+        ok "a family writer's own_authority page attributes to it and an unnamed page stays orchestrator"
+    else
+        bad "a family writer's own_authority page attributes to it and an unnamed page stays orchestrator"
+    fi
+
+    dir="$base/repair-row"
+    setup_repo "$dir"
+    ledger "$dir" init --unit repair:a --unit-path repair:a=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief repair:a --body "Repair a.txt." --kind repair --target a.txt >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+sys.exit(0 if attr.get("a.txt") == "repair:a" else 1)
+PY
+    then
+        ok "a repair row alone at a changed path attributes the change to the repair row"
+    else
+        bad "a repair row alone at a changed path attributes the change to the repair row"
+    fi
+}
+
 # --- runner -----------------------------------------------------------------
 
 run_all_scenarios() {
@@ -5399,6 +5552,7 @@ run_all_scenarios() {
     scenario_close_conditions "$root/close"
     scenario_narrowing_print "$root/narrowing-print"
     scenario_incident_surfacing "$root/incident-surfacing"
+    scenario_attribution_writing_rows "$root/attribution-writing-rows"
     scenario_run_directory "$root/run-directory"
     scenario_scratch_directory "$root/scratch-directory"
     scenario_repo_safety "$root/repo-safety"

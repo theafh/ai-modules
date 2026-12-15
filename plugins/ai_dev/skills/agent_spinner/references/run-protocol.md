@@ -673,6 +673,11 @@ A return is optional prose, exactly one fenced JSON block, and the line
   the objection answers, and an `option` field carrying an option id of that
   fork. `accept` refuses an entry whose `option` names no option id of the fork
   its `fork` field names, and names that option.
+- `own_authority` is a list of objects whose optional `page` field names the
+  page the entry covers. `<skill dir>/scripts/run_ledger.py` attributes a
+  changed path to the accepted writing row whose return names that path in
+  `examined` or in an `own_authority` entry's `page` field when no writing row
+  carries the path.
 
 Channels are `file` (a helper that may write leaves `returns/<label>.md`),
 `relayed` (a withheld helper's final message piped to `accept --stdin`), and
