@@ -2741,3 +2741,14 @@ is removed with `lane_removed`.
 
 - concepts/macro-loop-lane-isolation.md: `## Push and cleanup` carries the
   evidence-based retention and cleanup rule; `updated:` becomes 2026-12-16
+
+## [2026-12-16 00:00] update | OpenCode restricted roles deny execute
+
+The portability page's read-only-role paragraph now names the `execute` deny on
+read-only and delegation-deny OpenCode roles and says it keeps both out of Code
+Mode and its MCP, browser, session, and network tools. The OpenCode entity page
+records the effect of that deny on the pinned OpenCode 2.2.5 build as an
+unverified gap, since no live probe on that build ran.
+
+- concepts/agent-definition-portability.md: the read-only-role paragraph adds `execute` to both deny sets and states what the deny blocks; `updated:` becomes 2026-12-16
+- entities/sst-opencode.md: the `execute` paragraph records the pinned-build verification status as an unverified gap; `updated:` becomes 2026-12-16

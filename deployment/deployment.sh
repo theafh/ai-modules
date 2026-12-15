@@ -2322,11 +2322,13 @@ generate_antigravity_agent() {
 # agent calls, because an unmatched action now falls to V2's no-match default
 # of `ask`, where V1's absent `permission` object meant unrestricted, and a
 # spawned agent has nobody to answer the prompt. A read-only agent allows
-# `read`, `glob`, and `grep`, denies `edit`, `subagent`, and `skill`, and allows
-# `shell` only when the source allowlist carries `Bash`; a writer agent allows
-# every action it calls unless its source carries `delegation: deny`, which
-# keeps `read`, `glob`, `grep`, `edit`, and `shell` allowed while denying
-# `subagent` and `skill`.
+# `read`, `glob`, and `grep`, denies `edit`, `execute`, `subagent`, and `skill`,
+# and allows `shell` only when the source allowlist carries `Bash`; a writer
+# agent allows `read`, `glob`, `grep`, `edit`, `shell`, `skill`, and `subagent`
+# unless its source carries `delegation: deny`, which keeps `read`, `glob`,
+# `grep`, `edit`, and `shell` allowed while denying `execute`, `subagent`, and
+# `skill`. Denying `execute` keeps both restricted roles out of Code Mode and
+# the MCP, browser, session, and network tools reachable only through it.
 # See opencode.ai/v2/docs/agents and /v2/docs/permissions.
 # ---------------------------------------------------------------------------
 generate_opencode_agent() {
@@ -2436,7 +2438,7 @@ generate_opencode_agent() {
       else
         printf '%s\n' '    effect: deny'
       fi
-      for action in subagent skill; do
+      for action in subagent skill execute; do
         printf '  - action: %s\n' "$action"
         printf '%s\n' '    resource: "*"'
         printf '%s\n' '    effect: deny'
@@ -2449,7 +2451,7 @@ generate_opencode_agent() {
           printf '%s\n' '    resource: "*"'
           printf '%s\n' '    effect: allow'
         done
-        for action in skill subagent; do
+        for action in skill subagent execute; do
           printf '  - action: %s\n' "$action"
           printf '%s\n' '    resource: "*"'
           printf '%s\n' '    effect: deny'
