@@ -263,13 +263,18 @@ single `status` key with the same comma-separated status list as
 `tasks(status=...)`, so `scopes(status=ready)` names only the scopes that hold a
 ready task. An unscoped task contributes no item.
 
-Together the two selectors group ready tasks by exact scope into parallel
-lanes: each scope gets its own lane worktree and its tasks run sequentially in
-that lane, while up to four scopes run at once and a later scope opens a fresh
-lane worktree as a slot frees.
+Together the two selectors group tasks by exact scope into parallel lanes. The
+outer `scopes(status=ready)` names each scope that holds a ready task, and the
+inner `tasks(scope_exact=$scope)` walks every live task in that scope whatever
+its status. Since `tasks(...)` accepts only one key, `tasks(scope_exact=$scope)`
+cannot also carry `status=...`, so a status filter needs a separate selector or
+step filter. Each scope gets its own lane worktree and its tasks run
+sequentially in that lane, while up to four scopes run at once and a later
+scope opens a fresh lane worktree as a slot frees.
 
 ```text
 foreach scopes(status=ready) as scope parallel 4
+  # walks every live task in $scope, not only its ready ones
   do tasks(scope_exact=$scope) as task
     step implement $task
   until no_work_left
