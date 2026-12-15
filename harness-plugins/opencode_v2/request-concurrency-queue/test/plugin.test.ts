@@ -1766,6 +1766,21 @@ function bodyRequest(url: string, bytes: number): Request {
   return new Request(url, { method: "POST", body: "x".repeat(bytes) })
 }
 
+/** A sub-4 KB body whose parsed text is title-shaped, padded to `bytes`. */
+function titleRequest(url: string, bytes: number): Request {
+  const base = JSON.stringify({
+    messages: [{ role: "user", content: "write a short title" }],
+    pad: "",
+  })
+  const pad = bytes - base.length
+  if (pad < 0) throw new Error(`title body must be at least ${base.length} bytes`)
+  const body = JSON.stringify({
+    messages: [{ role: "user", content: "write a short title" }],
+    pad: "x".repeat(pad),
+  })
+  return new Request(url, { method: "POST", body })
+}
+
 describe("queued waiter cancellation", () => {
   test("a session that ends while its request waits is never dispatched", async () => {
     const { hooks, emit, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
@@ -1950,6 +1965,99 @@ describe("token budget gate", () => {
     }
 
     expect((await statusSnapshot(rpc)).providers[0].max).toBe(3)
+    await cleanup()
+  })
+})
+
+describe("gateway parity: identity, reconciliation and refunds", () => {
+  async function available(rpc: TestRpc): Promise<number> {
+    return (await statusSnapshot(rpc)).providers[0].tokensAvailable
+  }
+
+  test("the relay headers carry the session and the derived kind", async () => {
+    const { hooks, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
+    })
+    const primary = bodyRequest("https://example.test/a", 700)
+    await requestHook(hooks, "ses-1", primary)
+    expect(primary.headers.get("x-relay-session")).toBe("ses-1")
+    expect(primary.headers.get("x-relay-kind")).toBe("primary")
+
+    const title = titleRequest("https://example.test/title", 700)
+    await requestHook(hooks, "ses-1", title)
+    expect(title.headers.get("x-relay-session")).toBe("ses-1")
+    expect(title.headers.get("x-relay-kind")).toBe("title")
+    await cleanup()
+  })
+
+  test("a JSON reply credits an over-estimate to the actual new tokens", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
+    })
+    const req = bodyRequest("https://example.test/a", 700)
+    await requestHook(hooks, "a", req)
+    expect(await available(rpc)).toBe(99_800)
+
+    const response = await responseHookWith(
+      hooks,
+      "a",
+      req,
+      { status: 200, headers: { "content-type": "application/json" } },
+      "acme",
+      JSON.stringify({ usage: { prompt_tokens: 300, prompt_tokens_details: { cached_tokens: 200 } } }),
+    )
+    await response.text()
+    expect(await available(rpc)).toBe(99_900)
+    await cleanup()
+  })
+
+  test("an SSE reply charges an under-estimate up to the actual new tokens", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
+    })
+    const req = bodyRequest("https://example.test/a", 350)
+    await requestHook(hooks, "a", req)
+    expect(await available(rpc)).toBe(99_900)
+
+    const response = await responseHookWith(
+      hooks,
+      "a",
+      req,
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+      "acme",
+      'data: {"usage":{"prompt_tokens":500,"prompt_tokens_details":{"cached_tokens":200}}}\n\ndata: [DONE]\n\n',
+    )
+    await response.text()
+    expect(await available(rpc)).toBe(99_700)
+    await cleanup()
+  })
+
+  test("a 429 refunds the request's charge", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 2,
+      providers: ["acme"],
+      tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
+    })
+    const req = bodyRequest("https://example.test/a", 700)
+    await requestHook(hooks, "a", req)
+    expect(await available(rpc)).toBe(99_800)
+
+    const response = await responseHookWith(
+      hooks,
+      "a",
+      req,
+      { status: 429, headers: { "content-type": "application/json", "retry-after": "1" } },
+      "acme",
+      JSON.stringify({ error: { code: "rate_limit_error" } }),
+    )
+    await response.text()
+    expect(await available(rpc)).toBe(100_000)
     await cleanup()
   })
 })
@@ -2837,11 +2945,12 @@ describe("token accounting across a compaction", () => {
       tokens: { acme: { capacity: 100_000, refillPerMinute: 1 } },
     })
 
-    await requestHook(hooks, "a", bodyRequest("https://example.test/a", 700))
+    // 2000 bytes is 572 tokens; the 1050-byte body shrinks by more than 30 %,
+    // so the server-derived class is compaction. Against the old cursor the
+    // delta would be 100; the compaction's zero baseline charges all 300.
+    await requestHook(hooks, "a", bodyRequest("https://example.test/a", 2000))
     const afterPrimary = await available(rpc)
 
-    // 1050 bytes is 300 tokens. Charged against the 700-byte cursor the delta
-    // would be 100; the zero baseline the compaction keeps charges all 300.
     await requestHook(hooks, "a", bodyRequest("https://example.test/compact", 1050), "acme", "compaction")
     const afterCompaction = await available(rpc)
     expect(afterPrimary - afterCompaction).toBe(300)
@@ -2859,10 +2968,11 @@ describe("token accounting across a compaction", () => {
     await requestHook(hooks, "a", bodyRequest("https://example.test/a", 700))
     const afterPrimary = await available(rpc)
 
-    // The title's own 350-byte prompt is new context in full.
-    await requestHook(hooks, "a", bodyRequest("https://example.test/title", 350), "acme", "title")
+    // The title's own 700-byte prompt is new context in full; it is at or above
+    // the 70 % mark of the cursor, so it derives title rather than compaction.
+    await requestHook(hooks, "a", titleRequest("https://example.test/title", 700), "acme", "title")
     const afterTitle = await available(rpc)
-    expect(afterPrimary - afterTitle).toBe(100)
+    expect(afterPrimary - afterTitle).toBe(200)
 
     // 1050 bytes against the 700-byte primary cursor is a 350-byte delta: 100
     // tokens. A cleared cursor would charge all 300.
@@ -2873,7 +2983,7 @@ describe("token accounting across a compaction", () => {
     await cleanup()
   })
 
-  test("a generate request leaves the cursor so the next primary is charged its delta", async () => {
+  test("a generate hint on a primary-shaped body is charged and commits as primary", async () => {
     const { hooks, rpc, cleanup } = await setup({
       maxConcurrency: 3,
       providers: ["acme"],
@@ -2883,13 +2993,13 @@ describe("token accounting across a compaction", () => {
     await requestHook(hooks, "a", bodyRequest("https://example.test/a", 700))
     const afterPrimary = await available(rpc)
 
-    await requestHook(hooks, "a", bodyRequest("https://example.test/generate", 350), "acme", "generate")
+    // The body grew, so the gateway's classifier derives primary; the harness
+    // kind hint never chooses the charge or the cursor branch.
+    await requestHook(hooks, "a", bodyRequest("https://example.test/generate", 1050), "acme", "generate")
     const afterGenerate = await available(rpc)
     expect(afterPrimary - afterGenerate).toBe(100)
 
-    // 1050 bytes against the 700-byte primary cursor is a 350-byte delta: 100
-    // tokens. A cleared cursor would charge all 300.
-    await requestHook(hooks, "a", bodyRequest("https://example.test/a2", 1050))
+    await requestHook(hooks, "a", bodyRequest("https://example.test/a2", 1400))
     const afterSecond = await available(rpc)
     expect(afterGenerate - afterSecond).toBe(100)
 
@@ -2910,7 +3020,9 @@ describe("token accounting across a compaction", () => {
     await requestHook(hooks, "a", first)
 
     let secondAdmitted = false
-    const secondRequest = bodyRequest("https://example.test/second", 350)
+    // 500 bytes is above the 30 % shrink threshold against the 700-byte
+    // cursor, so the second request still derives primary.
+    const secondRequest = bodyRequest("https://example.test/second", 500)
     const second = requestHook(hooks, "a", secondRequest).then(() => {
       secondAdmitted = true
     })

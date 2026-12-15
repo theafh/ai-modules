@@ -2,8 +2,8 @@
 description: "Clean up completed lanes whose skipped folding steps come from early-exit repeats, while retaining dirty, abandoned, or failed lanes as evidence."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-15T03:07:42Z
-updated: 2026-12-15T03:07:42Z
-status: open
+updated: 2026-12-15T14:48:44Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -19,7 +19,7 @@ A completed lane whose skipped folding steps are later superseded by a successfu
 
 ## Approach
 
-1. Replace the blanket `skippedFold` retention check in `finalizeLanes` with an evidence-based check: retain a lane when it has an abandoned instance, a failed fold, a dirty worktree, or a lane branch whose commits are not yet integrated into the fold target. A lane whose skipped folding steps were later superseded by a clean fold and whose tree is clean proceeds to removal and logs `lane_removed`.
+1. Replace the blanket `skippedFold` retention check in `finalizeLanes` with an evidence-based check. Retain a lane when it has an abandoned instance, a failed fold, a dirty worktree, or — for a lane with a folding step that settled `skipped` or `abandoned` only — a lane branch with commits not yet integrated into the fold target, where a commit counts as integrated when `git cherry <target> <branch>` does not list it with a `+`. Evaluate the unintegrated-commit check before the completion fold, leaving a lane with no skipped or abandoned folding step to fold at completion as it does today. A lane whose skipped folding steps were later superseded by a clean fold and whose tree is clean proceeds to removal and logs `lane_removed`.
 2. Preserve the existing retention and cleanup events and reasons (`lane_dirty`, `lane_fold_failed`, `lane_cleanup_pending`, `lane_removed`) so operators can still tell why a worktree survived.
 3. Add tests in `test/lane.test.ts` for: an early-exit repeat whose later `commit` steps are skipped and whose final fold succeeds removes the lane worktree and branch; a skipped folding step that leaves unintegrated commits still retains the worktree; abandoned, dirty, and failed-fold lanes still retain their worktrees.
 4. Rewrite the retention wording in `README.md` and `wiki/concepts/macro-loop-lane-isolation.md` in place so the documented rule matches the evidence-based cleanup condition.

@@ -11,6 +11,10 @@ export interface RequestCost {
 
 export interface SchedulerSlot {
   release(): void
+  /** Correct the bucket to the response's actual new-token count, if reported. */
+  reconcile(actualNew: number): void
+  /** Return the bucket charge on an upstream 429 that will not be served. */
+  refund(): void
 }
 
 /**
@@ -131,6 +135,8 @@ interface Waiter {
   signal?: AbortSignal
   onAbort?: () => void
   deadlineTimer?: ReturnType<typeof setTimeout>
+  /** Whole tokens the bucket actually deducted for this admission. */
+  deducted?: number
 }
 
 /**
@@ -615,7 +621,7 @@ export class RequestScheduler {
       waiter.isProbe = true
       waiter.probeSeq = this.probeSeq
     }
-    this.budget?.spend(waiter.cost.newTokens)
+    waiter.deducted = this.budget?.spend(waiter.cost.newTokens) ?? 0
     this.active += 1
     // An auxiliary request takes a slot but not context room: a compaction
     // resends the whole transcript as one large burst that the context cap would
@@ -628,7 +634,22 @@ export class RequestScheduler {
 
   private createSlot(waiter: Waiter): SchedulerSlot {
     let released = false
+    let corrected = false
     return {
+      reconcile: (actualNew: number) => {
+        if (released || corrected) return
+        corrected = true
+        const deducted = waiter.deducted ?? 0
+        waiter.deducted = 0
+        this.budget?.reconcile(waiter.cost.newTokens, deducted, actualNew)
+      },
+      refund: () => {
+        if (released || corrected) return
+        corrected = true
+        const deducted = waiter.deducted ?? 0
+        waiter.deducted = 0
+        this.budget?.refund(deducted)
+      },
       release: () => {
         if (released) return
         released = true

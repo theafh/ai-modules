@@ -2,8 +2,8 @@
 description: "Fix charter_guardrail.sh's shell scan so a mutating verb only blocks a CHARTER.md path in the same simple command, not a read-only mention elsewhere in a compound command."
 scope: plugins/ai_dev
 created: 2026-12-15T10:48:48Z
-updated: 2026-12-15T10:48:48Z
-status: open
+updated: 2026-12-15T14:13:23Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -35,22 +35,24 @@ reported-by: Andreas Hoffmann
 1. Rewrite the shell scan in `plugins/ai_dev/hooks/charter_guardrail.sh` (`has_mutating_verb` and `emit_charter_shell_targets`) to scan simple commands instead of correlating regexes over the raw whole-command string. Keep the script POSIX `sh` with its existing tools (an embedded `awk` lexer or equivalent standard-shell scanner; no new runtime dependency) and keep the path resolution, branch check, `apply_patch` markers, direct `file_path` check, and Antigravity fail-closed handling unchanged.
    - Lex the command text into simple-command segments and words, respecting single quotes, double quotes, backslash escapes, `#` comments, and heredoc bodies (`<<`/`<<-` delimiters, skipping the body through its delimiter line). Treat unquoted `;`, `&&`, `||`, `|`, `&`, newlines, parentheses, and backticks as segment boundaries.
    - Detect write redirections outside quotes: `>` or `>>` (including fd-prefixed and `&>` forms) followed by a word ending in `CHARTER.md` is a mutation target.
-   - In each simple command, skip leading `NAME=value` assignments and common wrappers (`command`, `env`, `sudo`, `nohup`, `time`) to find the command word. Treat as mutating only `tee`, `mv`, `cp`, `rm`, `ln`, `truncate`; `git` with subcommand `checkout`, `restore`, `rm`, or `mv`; and `sed`/`perl` carrying an in-place flag (`-i`, `-i.bak`, combined short flags such as `-ri`, or `--in-place`) in the same simple command.
+   - In each simple command, skip leading `NAME=value` assignments and common wrappers (`command`, `env`, `sudo`, `nohup`, `time`) to find the command word. Treat as mutating `tee`, `mv`, `cp`, `rm`, `ln`, `truncate`; `git` with subcommand `checkout`, `restore`, `rm`, or `mv`; `sed`/`perl` carrying an in-place flag (`-i`, `-i.bak`, combined short flags such as `-ri`, or `--in-place`) in the same simple command; the inner command string of `sh -c`/`bash -c`/`eval`, scanned by these same simple-command rules with its `CHARTER.md` targets emitted the same way; a `find` carrying `-exec`/`-execdir` whose carried command is one of these mutators, with its `CHARTER.md` argument emitted as a target; and an `xargs` carrying a mutator, with any `CHARTER.md` path in the pipeline segment feeding it emitted as a target.
    - Emit only that simple command's path arguments ending in `CHARTER.md`, never a `CHARTER.md` token from another segment, a quoted argument of a read-only command, or a heredoc body.
 2. Update the script's header comment to state that the shell scan scopes mutating verbs to their own simple command and ignores quoted and heredoc text, while keeping the existing best-effort residual for variable-built paths and interpreter edits outside the known mutator set.
-3. Extend `tests/charter_guardrail/script_tests/run.sh` with the regression cases:
+3. Extend `tests/charter_guardrail/script_tests/run.sh` with the regression cases, reading its hook path through an overridable default (`HOOK="${HOOK:-${REPO_ROOT}/plugins/ai_dev/hooks/charter_guardrail.sh}"`) so a pre-fix script can be extracted to a caller-chosen executable temp path (`PRE_FIX="$(mktemp)"; git show HEAD:plugins/ai_dev/hooks/charter_guardrail.sh > "$PRE_FIX"; chmod +x "$PRE_FIX"`) and run through `HOOK="$PRE_FIX"`:
    - Pass cases: `cp ... .task_auto_check/...; ls CHARTER.md`, `cat CHARTER.md; cp ...`, `test -f CHARTER.md && cp ...`, `grep -n 'cp' CHARTER.md`, `grep -n -i CHARTER.md; sed -n '1p' README.md`, a heredoc writing a relay file whose body contains `cp`/`rm` and `CHARTER.md`, and the Antigravity `run_command` equivalent.
-   - Block cases: `ls CHARTER.md && rm CHARTER.md`, `cat CHARTER.md; echo x > CHARTER.md`, `sed -i 's/a/b/' CHARTER.md` in a compound chain, plus all existing block cases kept green.
+   - Pass cases for the named handled inputs: `cp other.md out.txt || cat CHARTER.md`, `cp other.md out.txt | cat CHARTER.md`, `cp other.md out.txt & cat CHARTER.md`, a newline-joined `cp other.md out.txt` then `cat CHARTER.md`, `(cat CHARTER.md) && cp other.md out.txt`, backtick `` echo `cat CHARTER.md`; cp other.md out.txt ``, `cp other.md out.txt # rm CHARTER.md`, `echo a\>CHARTER.md`, and a `<<-` heredoc writing a relay file whose body contains `rm CHARTER.md`.
+   - Block cases: `ls CHARTER.md && rm CHARTER.md`, `cat CHARTER.md; echo x > CHARTER.md`, `sed -i 's/a/b/' CHARTER.md` in a compound chain, `sh -c 'rm CHARTER.md'`, `bash -c "sed -i 's/a/b/' CHARTER.md"`, `eval 'rm CHARTER.md'`, `find . -name CHARTER.md -exec rm {} \;`, `echo CHARTER.md | xargs rm`, plus all existing block cases kept green.
+   - Block cases for the named handled inputs: `sudo rm CHARTER.md`, `env X=1 rm CHARTER.md`, `command rm CHARTER.md`, `nohup rm CHARTER.md`, `time rm CHARTER.md`, `cp other.md CHARTER.md || true`, `echo x 1> CHARTER.md`, and `echo x &> CHARTER.md`.
    - The new pass cases must fail on the pre-fix script (rc 2) and pass after the fix, while every existing block case stays rc 2.
 
 **Out of scope:**
 
 - Changing which branches may edit `CHARTER.md` or the Antigravity unclassified-tool fail-closed policy.
-- Building a complete shell parser or catching dynamic paths, `eval`, or unknown interpreters outside the existing best-effort residual.
+- Building a complete shell parser or catching dynamic paths or unknown interpreters outside the existing best-effort residual.
 - Changing deployment hook configs or the OpenCode charter-guardrail bridge.
 
 ## Acceptance
 
-1. Direct hook invocations on a non-guardrail branch in a repo with root `CHARTER.md` exit 0 for `cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt; ls CHARTER.md 2>/dev/null`, `cat CHARTER.md; cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt`, and `grep -n 'cp' CHARTER.md`; the same script still exits 2 with `CHARTER.md is protected` for `echo x > CHARTER.md`, `cp other.md CHARTER.md`, `mv CHARTER.md CHARTER.old`, `rm -f CHARTER.md`, `sed -i 's/a/b/' CHARTER.md`, `git checkout main -- CHARTER.md`, `echo x | tee CHARTER.md`, and `ls CHARTER.md && rm CHARTER.md`.
-2. `bash tests/charter_guardrail/script_tests/run.sh` passes with the new pass and block cases from Approach item 3; running the new pass cases against the pre-fix script fails with rc 2, and the existing block cases remain green.
+1. Direct hook invocations on a non-guardrail branch in a repo with root `CHARTER.md` exit 0 for `cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt; ls CHARTER.md 2>/dev/null`, `cat CHARTER.md; cp tasks/example.md .task_auto_check/example/r1-pre-apply.txt`, and `grep -n 'cp' CHARTER.md`; the same script still exits 2 with `CHARTER.md is protected` for `echo x > CHARTER.md`, `cp other.md CHARTER.md`, `mv CHARTER.md CHARTER.old`, `rm -f CHARTER.md`, `sed -i 's/a/b/' CHARTER.md`, `git checkout main -- CHARTER.md`, `echo x | tee CHARTER.md`, `ls CHARTER.md && rm CHARTER.md`, `sh -c 'rm CHARTER.md'`, `bash -c "sed -i 's/a/b/' CHARTER.md"`, `eval 'rm CHARTER.md'`, `find . -name CHARTER.md -exec rm {} \;`, and `echo CHARTER.md | xargs rm`.
+2. `bash tests/charter_guardrail/script_tests/run.sh` passes with the new pass and block cases from Approach item 3. Running the same suite with `HOOK` set to a caller-chosen executable temp copy of the pre-fix script (`PRE_FIX="$(mktemp)"; git show HEAD:plugins/ai_dev/hooks/charter_guardrail.sh > "$PRE_FIX"; chmod +x "$PRE_FIX"`, taken before the fix commit) fails every new Bash-shaped pass case with rc 2 and fails the new Antigravity `run_command` pass case through an Antigravity deny decision at exit 0 (non-empty stdout rejected by `expect_antigravity_pass`), while every existing block case stays green.
 3. `plugins/ai_dev/hooks/charter_guardrail.sh` remains a single POSIX `/bin/sh` file with no new runtime dependency, its header comment states the simple-command scoping, the no-jq fast-path and jq-missing cases in the suite still pass, and `make lint` passes shellcheck.

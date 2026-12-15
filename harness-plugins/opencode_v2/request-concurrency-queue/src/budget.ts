@@ -95,15 +95,51 @@ export class TokenBudget {
   }
 
   /**
-   * Spends `tokens`. Call only when `waitFor` returned 0. A negative or
+   * Spends `tokens` and returns the whole tokens actually deducted, matching
+   * the gateway's `Bucket::charge`: a bucket floored at zero deducts only what
+   * it held, and a credit is bounded by that deduction. A negative or
    * non-finite argument is ignored rather than credited back, and the bucket
    * never holds more than its capacity, so a spend cannot leave it outside
    * `[0, capacity]`.
    */
-  spend(tokens: number, now = this.now()): void {
+  spend(tokens: number, now = this.now()): number {
     this.refill(now)
-    if (!Number.isFinite(tokens) || tokens <= 0) return
+    if (!Number.isFinite(tokens) || tokens <= 0) return 0
+    const before = this.available
     this.available = Math.max(0, Math.min(this.capacity, this.available - tokens))
+    return Math.floor(Math.min(before - this.available, tokens))
+  }
+
+  /**
+   * Corrects the bucket after the response reported actual new tokens, matching
+   * the gateway's `Permit::reconcile`. An over-estimate is credited by the
+   * smallest of the difference, the charge actually deducted and the room below
+   * capacity; an under-estimate charges the difference and floors at zero.
+   */
+  reconcile(estimate: number, deducted: number, actualNew: number, now = this.now()): void {
+    this.refill(now)
+    if (!Number.isFinite(actualNew) || actualNew < 0 || actualNew === estimate) return
+    if (actualNew < estimate) {
+      const want = estimate - actualNew
+      const room = Math.max(0, this.capacity - this.available)
+      const credit = Math.min(want, deducted, room)
+      if (credit > 0) this.available = Math.min(this.capacity, this.available + credit)
+    } else {
+      const extra = actualNew - estimate
+      this.available = Math.max(0, this.available - extra)
+    }
+  }
+
+  /**
+   * Returns a charge on an upstream 429, matching the gateway's `Permit::refund`:
+   * the credit is bounded by the deduction and by the room below capacity.
+   */
+  refund(deducted: number, now = this.now()): void {
+    this.refill(now)
+    if (!Number.isFinite(deducted) || deducted <= 0) return
+    const room = Math.max(0, this.capacity - this.available)
+    const credit = Math.min(deducted, room)
+    if (credit > 0) this.available = Math.min(this.capacity, this.available + credit)
   }
 
   /** Pauses every request for `seconds`, as a provider `Retry-After` asks. */

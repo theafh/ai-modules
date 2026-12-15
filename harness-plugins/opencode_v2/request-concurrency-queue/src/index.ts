@@ -4,6 +4,7 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { estimateTokens, parseRetryAfter, type TokenBudgetOptions } from "./budget.js"
+import { ChatUsageTap } from "./usage.js"
 import { statusRpc, type ConfigSnapshot, type SaveResult } from "./rpc.js"
 import type { RequestCost, SchedulerSlot } from "./scheduler.js"
 import { createSessionDescriber, DEFAULT_SESSION_LOOKUP_TIMEOUT_MS } from "./sessions.js"
@@ -29,22 +30,16 @@ import { extractSessionID, type LivenessProbe, type SubagentGateOptions } from "
 const RECOVERY_STREAK = 4
 
 /**
- * The size at or below which a request body is prefiltered in its raw bytes
- * instead of parsed.
+ * The size above which an image scan can run, matching the gateway's
+ * `tokens::IMAGE_SCAN_BYTES`.
  *
- * A body at or below this count is measured by counting its UTF-8 bytes. Its
- * raw bytes are scanned for the two shapes a base64 image takes — a `;base64,`
- * marker or a run of 2048 base64 characters — and a body that carries neither
- * is sized without a decoded string or a `JSON.parse`. The scan steps over the
- * two-byte `\n`, `\r`, and `\/` escapes a JSON encoder writes inside a wrapped
- * blob, counting each as the one character it decodes to, so its run matches
- * the decoded payload the parser measures; it does not resolve `\uXXXX`
- * escapes, so a payload encoded that way is not recognised here. A declared
- * length at or below this count is used as-is, without a scan.
- *
- * A body above this count, or one the scan matches, is decoded and parsed once,
- * because a base64 image in it is billed by the provider as an image, not as
- * the hundreds of thousands of text tokens its bytes would otherwise imply.
+ * A body at or below this count is measured by its actual UTF-8 byte count
+ * without an image walk. Above it, a body carrying a `;base64,` marker or a run
+ * of 2048 base64 characters is parsed once and each declared image payload is
+ * subtracted from the text count and charged a flat image cost. The prefilter
+ * steps over the two-byte `\n`, `\r`, and `\/` escapes a JSON encoder writes
+ * inside a wrapped blob, counting each as the one character it decodes to; it
+ * does not resolve `\uXXXX` escapes.
  */
 const IMAGE_SCAN_BYTES = 256_000
 
@@ -73,6 +68,8 @@ const CAPACITY_BODY_TIMEOUT_MS = 250
 /** A measured request and the cursor update that belongs with its admission. */
 interface CostEstimate {
   readonly cost: RequestCost
+  /** The server-derived admission class, matching the gateway's classifier. */
+  readonly kind: RequestKind
   /** Records this body as the session's new baseline. Call once admitted. */
   commit(): void
 }
@@ -444,30 +441,26 @@ export default Plugin.define({
       request: Request,
       sessionID: string,
       safetyFactor: number,
-      kind: RequestKind,
     ): Promise<CostEstimate> => {
-      const measured = await measureBody(request, log)
-      const baseline = kind === "primary" ? bodyMeasure.get(sessionID) : undefined
-      const previous = baseline ?? { textBytes: 0, images: 0 }
+      const measured = await measureRequest(request, log)
+      const previous = bodyMeasure.get(sessionID) ?? { textBytes: 0, images: 0 }
       const generation = resetGeneration.get(sessionID) ?? 0
-      const newText = Math.max(0, measured.textBytes - previous.textBytes)
-      const newImages = Math.max(0, measured.images - previous.images)
+      // The gateway derives the admission class from the body and the session
+      // cursor alone; the plugin uses the same classifier so both sides charge
+      // and move the cursor identically for the same request stream.
+      const cost = tokenCosts(measured, previous, safetyFactor)
       return {
-        cost: {
-          newTokens:
-            estimateTokens(newText, safetyFactor) + newImages * IMAGE_TOKENS,
-          contextTokens:
-            estimateTokens(measured.textBytes, safetyFactor) + measured.images * IMAGE_TOKENS,
-        },
+        cost: { newTokens: cost.newTokens, contextTokens: cost.contextTokens },
+        kind: cost.kind,
         commit: () => {
-          if (kind === "compaction") {
+          if (cost.kind === "compaction") {
             bodyMeasure.delete(sessionID)
             resetGeneration.set(sessionID, (resetGeneration.get(sessionID) ?? 0) + 1)
             return
           }
-          if (kind !== "primary") return
+          if (cost.kind !== "primary") return
           if ((resetGeneration.get(sessionID) ?? 0) !== generation) return
-          bodyMeasure.set(sessionID, measured)
+          bodyMeasure.set(sessionID, measured.measure)
         },
       }
     }
@@ -489,10 +482,23 @@ export default Plugin.define({
             event.request,
             event.sessionID,
             limit.scheduler.budgetSafetyFactor,
-            event.kind,
           )
         : undefined
       const cost = estimate?.cost ?? { newTokens: 0, contextTokens: 0 }
+
+      // Give the relay the exact session identity and derived kind the plugin
+      // accounted under, so the relay groups sessions and moves cursors the same
+      // way instead of falling back to its body-derived identity heuristics.
+      try {
+        event.request.headers.set("x-relay-session", event.sessionID)
+        if (estimate) event.request.headers.set("x-relay-kind", estimate.kind)
+        if (typeof event.agent === "string" && event.agent.length > 0) {
+          event.request.headers.set("x-relay-agent", event.agent)
+        }
+      } catch {
+        // A request whose headers cannot be mutated is still measured and
+        // forwarded; the relay falls back to its own session derivation.
+      }
 
       if (event.kind !== "primary") {
         // Auxiliary requests (title, compaction, generate) hold a concurrency
@@ -631,6 +637,7 @@ export default Plugin.define({
         const recorded = auxAttemptByRequest.get(event.request)
         const served = response.status >= 200 && response.status < 300
         const body = response.body
+        if (response.status === 429) entry?.slot.refund()
         if (!body) {
           if (served && recorded) {
             dropAttempt(event.sessionID, event.model.providerID, recorded)
@@ -639,6 +646,7 @@ export default Plugin.define({
           return
         }
         const auxReader = body.getReader()
+        const auxTap = new ChatUsageTap(response.headers.get("content-type"))
         let auxFinished = false
         // Whether the provider body produced output. A body the runtime cancels
         // before any chunk is an aborted request, not a served one; one it
@@ -651,6 +659,10 @@ export default Plugin.define({
           auxFinished = true
           const completed =
             reason === "response-end" || (reason === "response-cancel" && auxDelivered)
+          if (entry && completed) {
+            const actual = auxTap.finish()
+            if (actual !== undefined) entry.slot.reconcile(actual)
+          }
           if (served && completed) {
             if (recorded) dropAttempt(event.sessionID, event.model.providerID, recorded)
             recordSuccess(limit)
@@ -667,7 +679,10 @@ export default Plugin.define({
                 controller.close()
                 return
               }
-              if (result.value.byteLength > 0) auxDelivered = true
+              if (result.value.byteLength > 0) {
+                auxDelivered = true
+                auxTap.observe(result.value)
+              }
               controller.enqueue(result.value)
             } catch (error) {
               finishAux("response-error")
@@ -688,6 +703,7 @@ export default Plugin.define({
       }
       const entry = byRequest.get(event.request) ?? soleEntry(bySession.get(event.sessionID))
       if (!entry) return
+      if (response.status === 429) entry.slot.refund()
 
       const body = response.body
       if (!body) {
@@ -696,6 +712,7 @@ export default Plugin.define({
       }
 
       const reader = body.getReader()
+      const tap = new ChatUsageTap(response.headers.get("content-type"))
       let finished = false
       // Whether the provider body produced output. A body cancelled before any
       // chunk is an aborted request, not a served one; a body cancelled after a
@@ -705,11 +722,17 @@ export default Plugin.define({
       const finish = (reason: string) => {
         if (finished) return
         finished = true
+        const completed =
+          reason === "response-end" || (reason === "response-cancel" && delivered)
+        if (completed) {
+          const actual = tap.finish()
+          if (actual !== undefined) entry.slot.reconcile(actual)
+        }
         // Only a served request counts as recovery evidence; a 429 or 5xx
         // response that ends its body is still a failure. A 2xx body the client
         // cancels after delivering a chunk is a served response too.
         const served = response.status >= 200 && response.status < 300
-        if (served && (reason === "response-end" || (reason === "response-cancel" && delivered))) {
+        if (served && completed) {
           recordSuccess(limit)
           limit?.scheduler.recordSuccess()
         }
@@ -725,7 +748,10 @@ export default Plugin.define({
               controller.close()
               return
             }
-            if (result.value.byteLength > 0) delivered = true
+            if (result.value.byteLength > 0) {
+              delivered = true
+              tap.observe(result.value)
+            }
             controller.enqueue(result.value)
           } catch (error) {
             finish("response-error")
@@ -1555,43 +1581,50 @@ function soleEntry(entries: Set<Entry> | undefined): Entry | undefined {
   return found
 }
 
+export interface BodyMeasurement {
+  /** The measured text bytes and image count. */
+  readonly measure: BodyMeasure
+  /** The raw body byte count, before any image payload is subtracted. */
+  readonly rawBytes: number
+  /** The system text the title classifier reads. */
+  readonly systemText: string
+  /** The first user text the title classifier reads. */
+  readonly firstUserText: string
+}
+
+const EMPTY_MEASUREMENT: BodyMeasurement = {
+  measure: { textBytes: 0, images: 0 },
+  rawBytes: 0,
+  systemText: "",
+  firstUserText: "",
+}
+
 /**
- * Measures one request body as text bytes plus an image count.
+ * Measures one request body exactly as the gateway's `tokens::facts` does.
  *
- * A body is sized in UTF-8 bytes: `textBytes` is the body's raw byte count
- * minus the bytes of every image payload it carries, so a small and a large
- * measurement are the same quantity and the delta between two requests stays
- * meaningful. The declared `content-length` is used only when it is at or below
- * `IMAGE_SCAN_BYTES`, and only as a text-only size (`images: 0`); a larger
- * declared length says nothing about how much of the body is image, so it
- * still streams and scans.
- *
- * A body at or below the threshold is prefiltered in its raw bytes and
- * returned without a decoded string or a `JSON.parse` when it carries no
- * base64 shape. The prefilter sees a `;base64,` marker and a run of 2048
- * characters a base64 payload is made of, and steps over the two-byte `\n`,
- * `\r`, and `\/` escapes a JSON encoder writes inside a wrapped blob, counting
- * each as the one character it decodes to; it does not resolve `\uXXXX`
- * escapes. A match falls through to the parse path, which is also the only
- * path for a body above the threshold. A body of exactly the threshold takes
- * the prefiltered path.
+ * The declared `content-length` is never trusted: the actual body bytes are
+ * read and counted. A body at or below `IMAGE_SCAN_BYTES`, or one whose raw
+ * bytes carry neither a `;base64,` marker nor a 2,048-character base64 run, is
+ * charged entirely by its byte count. Above the threshold and carrying a
+ * marker, the body is parsed and every declared image payload is subtracted
+ * from the text count and charged as one image.
  */
 export async function measureBody(
   request: Request,
   log: (...args: unknown[]) => void,
 ): Promise<BodyMeasure> {
-  const declared = Number(request.headers.get("content-length"))
-  if (Number.isFinite(declared) && declared > 0 && declared <= IMAGE_SCAN_BYTES) {
-    return { textBytes: declared, images: 0 }
-  }
+  return (await measureRequest(request, log)).measure
+}
+
+/** Measures the body and extracts the texts the title classifier reads. */
+export async function measureRequest(
+  request: Request,
+  log: (...args: unknown[]) => void,
+): Promise<BodyMeasurement> {
   try {
     const body = request.clone().body
-    if (!body) return { textBytes: 0, images: 0 }
+    if (!body) return EMPTY_MEASUREMENT
     const reader = body.getReader()
-    // Every chunk is retained: the parse path needs the whole body, and a body
-    // at or below the threshold needs all of its bytes for the prefilter. The
-    // clone's unread original branch is teed into memory either way, so this
-    // does not raise peak memory over reading the clone as one string.
     const chunks: Uint8Array[] = []
     let total = 0
     try {
@@ -1606,13 +1639,10 @@ export async function measureBody(
       reader.releaseLock()
     }
     const bytes = concatBytes(chunks, total)
-    if (total <= IMAGE_SCAN_BYTES && !mayCarryImage(bytes)) {
-      return { textBytes: total, images: 0 }
-    }
-    return measureText(new TextDecoder().decode(bytes), total)
+    return measureBytes(bytes, total)
   } catch (error) {
     log("token estimate skipped", error)
-    return { textBytes: 0, images: 0 }
+    return EMPTY_MEASUREMENT
   }
 }
 
@@ -1626,6 +1656,29 @@ function concatBytes(chunks: Uint8Array[], total: number): Uint8Array {
     offset += chunk.byteLength
   }
   return bytes
+}
+
+/** Mirrors the gateway's `tokens::facts` over one complete body. */
+function measureBytes(bytes: Uint8Array, rawBytes: number): BodyMeasurement {
+  let parsed: unknown
+  let hasJson = false
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes))
+    hasJson = true
+  } catch {
+    // Malformed JSON is measured by its raw byte count, with no texts.
+  }
+  let measure: BodyMeasure = { textBytes: rawBytes, images: 0 }
+  if (hasJson && rawBytes > IMAGE_SCAN_BYTES && mayCarryImage(bytes)) {
+    const totals = { images: 0, bytes: 0 }
+    collectImages(parsed, false, totals)
+    measure = {
+      textBytes: Math.max(0, rawBytes - totals.bytes),
+      images: totals.images,
+    }
+  }
+  const [systemText, firstUserText] = hasJson ? extractTexts(parsed) : ["", ""]
+  return { measure, rawBytes, systemText, firstUserText }
 }
 
 /**
@@ -1647,10 +1700,6 @@ function mayCarryImage(bytes: Uint8Array): boolean {
     if (byte === 0x5c /* \ */ && index + 1 < bytes.length) {
       const next = bytes[index + 1]
       if (next === 0x6e /* n */ || next === 0x72 /* r */ || next === 0x2f /* / */) {
-        // Each escape decodes to one character inside the parser's candidate
-        // class, so it joins the run exactly as the character it stands for.
-        // Counting it keeps the run equal to the decoded candidate length: a
-        // wrapped blob the parser calls an image is never missed here.
         index += 1
         run += 1
         if (run >= BASE64_RUN_BYTES) return true
@@ -1667,7 +1716,7 @@ function mayCarryImage(bytes: Uint8Array): boolean {
   return false
 }
 
-/** Whether `;base64,` starts at `start`, ignoring ASCII case like the marker's regex. */
+/** Whether `;base64,` starts at `start`, ignoring ASCII case. */
 function matchesBase64Marker(bytes: Uint8Array, start: number): boolean {
   if (start + BASE64_MARKER.length > bytes.length) return false
   for (let offset = 0; offset < BASE64_MARKER.length; offset += 1) {
@@ -1692,49 +1741,173 @@ function isBase64Byte(byte: number): boolean {
   )
 }
 
-/**
- * Counts the text of a parsed body, charging each embedded blob as an image.
- *
- * `rawBytes` is the body's UTF-8 byte count. Each image payload's UTF-8 byte
- * length is subtracted from it, so the result stays in the same unit as the
- * streamed text-only path and the two can be compared. A payload the JSON
- * encoder escaped costs its escape bytes as text, which over-counts slightly
- * and never under-counts. Malformed JSON is not walked: its raw byte count is
- * the only size it has.
- */
-function measureText(text: string, rawBytes: number): BodyMeasure {
-  let images: string[]
-  try {
-    images = imagePayloads(JSON.parse(text))
-  } catch {
-    return { textBytes: rawBytes, images: 0 }
-  }
-  let imageBytes = 0
-  for (const payload of images) imageBytes += Buffer.byteLength(payload, "utf8")
-  return { textBytes: Math.max(0, rawBytes - imageBytes), images: images.length }
+interface ImageTotals {
+  images: number
+  bytes: number
 }
 
-/** Every string value in the body that an image part would carry as a payload. */
-function imagePayloads(value: unknown, found: string[] = []): string[] {
+/** Walks the JSON document, counting only declared image payloads. */
+function collectImages(value: unknown, inImagePart: boolean, totals: ImageTotals): void {
   if (typeof value === "string") {
-    if (isImagePayload(value)) found.push(value)
-    return found
+    if (isDeclaredImage(value, inImagePart)) {
+      totals.images += 1
+      totals.bytes += Buffer.byteLength(value, "utf8")
+    }
+    return
   }
   if (Array.isArray(value)) {
-    for (const item of value) imagePayloads(item, found)
-    return found
+    for (const item of value) collectImages(item, inImagePart, totals)
+    return
   }
   if (value !== null && typeof value === "object") {
-    for (const item of Object.values(value as Record<string, unknown>)) imagePayloads(item, found)
+    const map = value as Record<string, unknown>
+    const imagePart = inImagePart || isImagePart(map)
+    for (const child of Object.values(map)) collectImages(child, imagePart, totals)
   }
-  return found
 }
 
-/** A data URI or a bare base64 blob, as an image or document part carries it. */
-function isImagePayload(value: string): boolean {
-  if (value.length < 2_048) return false
-  if (/^data:[a-z]+\/[a-z0-9.+-]+;base64,/i.test(value)) return true
-  return /^[A-Za-z0-9+/\r\n]{2048,}={0,2}$/.test(value) && /[+/=]/.test(value)
+function isImagePart(map: Record<string, unknown>): boolean {
+  const type = map.type
+  return type === "image" || type === "image_url" || type === "input_image"
+}
+
+function isDeclaredImage(text: string, inImagePart: boolean): boolean {
+  if (isImageDataUri(text)) return true
+  return inImagePart && isBase64Blob(text)
+}
+
+/** A `data:image/<subtype>[;param...];base64,<payload>` URI. */
+function isImageDataUri(text: string): boolean {
+  if (!text.startsWith("data:")) return false
+  const comma = text.indexOf(",")
+  if (comma < 0) return false
+  const metadata = asciiLower(text.slice(5, comma))
+  if (!metadata.endsWith(";base64")) return false
+  const media = metadata.slice(0, metadata.length - ";base64".length)
+  const kind = media.split(";")[0] ?? ""
+  return kind.startsWith("image/")
+}
+
+/** A base64 blob of at least 2,048 characters (base64 or ASCII whitespace). */
+function isBase64Blob(text: string): boolean {
+  if (Array.from(text).length < 2_048) return false
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? -1
+    if (!(isAsciiBase64Code(code) || isAsciiWhitespaceCode(code))) return false
+  }
+  return true
+}
+
+function isAsciiBase64Code(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    code === 0x2b ||
+    code === 0x2f ||
+    code === 0x3d
+  )
+}
+
+function isAsciiWhitespaceCode(code: number): boolean {
+  return code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d || code === 0x20
+}
+
+function asciiLower(text: string): string {
+  let out = ""
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0
+    out += code >= 0x41 && code <= 0x5a ? String.fromCharCode(code + 0x20) : char
+  }
+  return out
+}
+
+/** The system text and first user text, matching the gateway's `extract_texts`. */
+function extractTexts(value: unknown): [string, string] {
+  let system = ""
+  let firstUser = ""
+  let foundUser = false
+  const top = asObject(value)
+  if (top && "system" in top) system += textOf(top.system)
+  if (top && Array.isArray(top.messages)) {
+    for (const item of top.messages) {
+      const message = asObject(item)
+      if (!message) continue
+      const role = typeof message.role === "string" ? message.role : ""
+      if (role === "system" && system.length === 0) {
+        if ("content" in message) system += textOf(message.content)
+      } else if (role === "user" && !foundUser) {
+        if ("content" in message) {
+          firstUser += textOf(message.content)
+          foundUser = true
+        }
+      }
+    }
+  }
+  return [system, firstUser]
+}
+
+function asObject(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+function textOf(value: unknown): string {
+  if (typeof value === "string") return filterBilling(value)
+  if (Array.isArray(value)) return value.map(textOf).join("")
+  const object = asObject(value)
+  if (object && typeof object.text === "string") return filterBilling(object.text)
+  return ""
+}
+
+function filterBilling(text: string): string {
+  return text.trimStart().startsWith("x-anthropic-billing-header") ? "" : text
+}
+
+/** The gateway's costs for one measured body against a session cursor. */
+export function tokenCosts(
+  measured: BodyMeasurement,
+  cursor: BodyMeasure,
+  safetyFactor: number,
+): { kind: RequestKind; newTokens: number; contextTokens: number } {
+  const kind = classifyBody(
+    measured.rawBytes,
+    cursor.textBytes,
+    measured.systemText,
+    measured.firstUserText,
+  )
+  const contextTokens =
+    estimateTokens(measured.measure.textBytes, safetyFactor) +
+    measured.measure.images * IMAGE_TOKENS
+  const newTokens =
+    kind === "primary"
+      ? estimateTokens(
+          Math.max(0, measured.measure.textBytes - cursor.textBytes),
+          safetyFactor,
+        ) + Math.max(0, measured.measure.images - cursor.images) * IMAGE_TOKENS
+      : contextTokens
+  return { kind, newTokens, contextTokens }
+}
+
+/** The gateway's server-derived admission class, from body and cursor alone. */
+function classifyBody(
+  bodyLen: number,
+  cursorTextBytes: number,
+  systemText: string,
+  firstUserText: string,
+): RequestKind {
+  if (cursorTextBytes > 0 && bodyLen * 100 <= cursorTextBytes * 70) return "compaction"
+  if (bodyLen < 4_096 && titleShaped(systemText, firstUserText)) return "title"
+  return "primary"
+}
+
+function titleShaped(systemText: string, firstUserText: string): boolean {
+  const text = asciiLower(`${systemText} ${firstUserText}`)
+  return (
+    text.includes("title") &&
+    ["generate", "write", "create", "summar", "short"].some((needle) => text.includes(needle))
+  )
 }
 
 function envMaxConcurrency(): number | undefined {
