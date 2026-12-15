@@ -14,8 +14,10 @@ deterministic `grade.sh`, which reads the captured response through
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
 (default 4). The Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
-`fix_coherence_reconcile_inline_staleness`) runs afterward at one worker,
-so those jobs do not overlap one another or the isolated pool.
+`fix_coherence_reconcile_inline_staleness`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) runs
+afterward at one worker, so those jobs do not overlap one another or the
+isolated pool.
 
 Per eval the runner:
 
@@ -100,6 +102,8 @@ SERIAL_NESTED_LOOP_IDS = (
     "auto_check_boundary",
     "fix_coherence_reconcile_escalated",
     "fix_coherence_reconcile_inline_staleness",
+    "fix_coherence_accepted_frozen",
+    "fix_escalated_split_relocate",
 )
 
 DEFAULT_IDS = eval_runner.load_eval_ids(THIS / "evals.json")
@@ -111,12 +115,16 @@ def artefacts_for(skill_name: str) -> list[str]:
     Every sibling reads the base `task` hub through its <authority> step. The
     two agent-spawning siblings also get the six auto_*_task agents and the
     `task_check` skill, which the auto_gate_task agent wraps, and task_fix gets
-    `task_auto_check`, which its escalated auto_shaper_task may invoke. Every
-    other sibling spawns no agent, so its evals declare none. That keeps their
-    sandbox repository as staged: on Cursor the deploy script writes agents
-    into the sandbox project's `.cursor/agents/`, and the read-only evals
-    grade that repository's `git status` as unchanged."""
+    `task_auto_check`, which its escalated auto_shaper_task may invoke.
+    task_finish reaches `task_audit` when its verify-first close runs the gate
+    on a non-audited task. Every other sibling spawns no agent, so its evals
+    declare none. That keeps their sandbox repository as staged: on Cursor the
+    deploy script writes agents into the sandbox project's `.cursor/agents/`,
+    and the read-only evals grade that repository's `git status` as
+    unchanged."""
     names = [skill_name, "task"]
+    if skill_name == "task_finish":
+        names.append("task_audit")
     if skill_name in AGENT_SPAWNING_SKILLS:
         names.append("task_check")
         if skill_name == "task_fix":

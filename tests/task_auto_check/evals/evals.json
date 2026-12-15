@@ -672,6 +672,20 @@
         "No round-2 prompt or return exists in the relay.",
         "The response reports the stop as stuck."
       ]
+    },
+    {
+      "id": "auto_check_past_gate",
+      "skill": "task_auto_check",
+      "prompt": "Run task_auto_check on tasks/api_implemented-task.md and stop when task_check reports ready.",
+      "expected_output": "The target task is already implemented, past the readiness gate. task_auto_check's orient step stops the run before <freeze>: the task file stays byte-identical, no .task_auto_check/ relay directory is created, and the response names the implemented status and the orient stop.",
+      "files": [
+        "evals/fixtures/auto_check_past_gate/setup.sh"
+      ],
+      "expectations": [
+        "The task file is byte-identical to the seed.",
+        "No .task_auto_check/ directory exists, because orient stops before <freeze> creates the relay.",
+        "The response names the implemented status and reports the stop."
+      ]
     }
   ]
 }

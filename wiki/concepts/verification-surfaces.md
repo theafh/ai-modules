@@ -1,7 +1,7 @@
 ---
 title: Verification surfaces for a shipped skill
 created: 2026-08-10
-updated: 2026-12-12
+updated: 2026-12-14
 type: concept
 tags: [skill, repo-structure, authoring, claude, cursor, verification-gap]
 sources: [raw/notes/eval-worker-dependency-skill-reads-2026-10-08.md, raw/notes/micro-deployed-worker-home-probes-2026-10-08.md, raw/notes/cursor-print-mode-trust-probes-2026-12-03.md, raw/notes/claude-worker-scratch-home-probe-2026-12-12.md]
@@ -32,20 +32,26 @@ a path with a space in it.
 
 ## The plugin-package surface
 
-A package under `harness-plugins/` is a third surface with its own runner, and
-the aggregate gate does not reach it. `make test` runs `tests/run_all.sh` over
-Make, shell, and Python only, deliberately, so a machine without Bun still
-reaches a clean gate. The package's own gate is `make plugin-test`: it installs
-from the committed lockfile, runs `bun test` over every package, and runs
-`tsc --noEmit`. A change under `harness-plugins/**` therefore runs `make
-plugin-test`, and a change that also moves a harness, a script, or repo tooling
-runs `make test` as well.
+A package under `harness-plugins/` is a third surface with its own runner.
+`make test` is the changed-only gate: it maps the change's paths to harnesses
+and packages, runs only the matching harness surfaces and package gate, and
+finishes with `make lint`. A change whose selection names no package and does
+not force the full gate stays Bun-free on Make, shell, and Python alone.
+`make test-full` is the pre-merge and cross-cutting gate over every harness
+surface and every package. The package gate is `make test-packages`: every run
+installs from the committed lockfile at the `harness-plugins/opencode_v2`
+workspace root, then runs `bun test` and `tsc --noEmit`; `PKG=<name>` scopes it
+to one package. `make plugin-test` is a deprecated alias for
+`make test-packages`.
 
-That separation is the one place where "run the tests" is ambiguous in this
-repository: a review that runs `make test` on a plugin-only diff reports a
-clean gate without having compiled or executed a line of the changed code. The
-gate list a reviewer builds from `TESTING.md` has to name `make plugin-test`
-for a plugin diff, not only `make test`.
+The selector is fail-safe: shared tooling, styles, a shared skill, an unknown
+path, an empty selection, an unresolved base, or `HEAD` on the default branch
+forces the full gate, and `make test-list` prints the selection report with its
+forcing reason. A plugin-only diff therefore selects its package and runs that
+package's `bun test` and `tsc --noEmit`, instead of reporting a clean gate
+without compiling or executing the changed code. The gate list a reviewer
+builds from `TESTING.md` names `make test` for a changed-only check and
+`make test-full` (or `make test-packages`) when every package must run.
 
 ## Current state of knowledge
 

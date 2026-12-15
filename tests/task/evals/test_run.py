@@ -54,6 +54,8 @@ SERIAL_NESTED_LOOP_IDS = (
     "auto_check_boundary",
     "fix_coherence_reconcile_escalated",
     "fix_coherence_reconcile_inline_staleness",
+    "fix_coherence_accepted_frozen",
+    "fix_escalated_split_relocate",
 )
 
 # The fields run_one adds to the shared timing record; the measurement and
@@ -680,6 +682,10 @@ def main() -> int:
     check(
         "task_fix still declares task_check and task_auto_check",
         {"task_check", "task_auto_check"} <= set(runner.artefacts_for("task_fix")),
+    )
+    check(
+        "task_finish declares task_audit for its verify-first close",
+        "task_audit" in runner.artefacts_for("task_finish"),
     )
 
     # One staged read-only eval per vendor proves the declaration on the real

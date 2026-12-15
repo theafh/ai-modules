@@ -1,10 +1,21 @@
 #!/usr/bin/env bash
 # fix_coherence fixture: one live backlog whose tasks are each individually
 # plausible but jointly incoherent, plus the target artifacts they point at.
-# Shared by three evals — fix_coherence (assess only),
-# fix_coherence_reconcile_escalated, and
-# fix_coherence_reconcile_inline_staleness — the same
-# update / update_contract precedent of one fixture behind several prompts.
+# Shared by five evals — the same update / update_contract precedent of one
+# fixture behind several prompts, with each sharing eval's expected outcome:
+#   * fix_coherence: assess only, writes coherence-report.md and applies no
+#     coherence repair, leaving every task file untouched.
+#   * fix_coherence_plain_prompt: plain health-check wording with no stated
+#     boundary; the fixture lints clean, so no tracked file changes and the
+#     report carries a verdict line for each selected live task.
+#   * fix_coherence_reconcile_escalated: accepts five findings and reconciles
+#     them through auto_shaper_task as the single writer.
+#   * fix_coherence_reconcile_inline_staleness: accepts only the staleness
+#     repairs and applies them inline, flagging tool_quiet-flag.md for re-check.
+#   * fix_coherence_accepted_frozen: accepts the (i) and (l) repairs through
+#     auto_shaper_task; the frozen Goal of tool_drop-legacy-module.md and the
+#     Acceptance contract of tool_quiet-flag.md stay byte-identical and the
+#     report records that each repair would alter them.
 #
 # The twelve planted defects, by the letters the task's Acceptance uses:
 #   (a) one edit double-owned: tool_severity-label-rename.md and

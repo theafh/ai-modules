@@ -51,7 +51,7 @@ shell unit tests for the scripts the skill ships).
 
 ```text
 tests/
-├── run_all.sh                    # aggregate deterministic gate (`make test`)
+├── run_all.sh                    # deterministic gate (`make test` changed-only; `make test-full` all)
 └── <skill_name>/
     ├── README.md
     ├── RUNBOOK.md
@@ -86,15 +86,16 @@ don't bring up new harnesses under Pattern B.
 
 ## Current harnesses
 
-`tests/run_all.sh` is the aggregate gate: it discovers each harness below at
-run time, runs the harness's deterministic entrypoint and every
+`tests/run_all.sh` is the deterministic gate: it discovers each harness below
+at run time, runs the harness's deterministic entrypoint and every
 `evals/test_run.py` or `evals/test_grade.py` its
 `evals/covered-by-entrypoint` declaration omits, and runs every
 `tests/lib/test_*` unit test. The declaration names, one file per line, the
 eval files the entrypoint runs; a harness that carries an eval file without a
-declaration fails the gate by name. `make test` invokes it, and
-`bash tests/run_all.sh --list` prints the discovered coverage tree. A harness
-keeps its own deterministic entrypoint as the scoped subset for one harness.
+declaration fails the gate by name. `make test` invokes it changed-only, `make
+test-full` runs every surface, and `bash tests/run_all.sh --list` prints the
+discovered coverage tree. A harness keeps its own deterministic entrypoint as
+the scoped subset for one harness.
 
 Scenario counts are the tally line `bash tests/<harness>/script_tests/run.sh`
 prints where a harness has that script, and the `jq '.evals | length'` count
@@ -247,7 +248,7 @@ files.
   artefact the micro-deployment writes into the sandbox project, that
   the runner's `stage()` stops on a failed or empty stage, and that the
   parallel surface holds: `--workers` defaults to 4, the Approach serial
-  nested-loop set is the three ids the task names, and `timing.json`
+  nested-loop set is the five ids the task names, and `timing.json`
   keeps the fields it reads. A hermetic host-guard case there runs two real
   jobs through `tests/lib/eval_runner.run_jobs` against a temporary host
   mirror, proving overlapping sandbox-only jobs leave the host `tasks/` tree
@@ -262,24 +263,30 @@ files.
   tests the grader instead: each case stages an eval, installs a chosen task
   body, and reads one `evals/grade.sh` check's verdict. It also checks every
   fixture's git identity and the eval runner's stop on a failed or empty
-  stage. `evals/test_run.py` pins the parallel surface: `--workers` defaults
-  to 4, ids come from `evals.json` in file order, the run root is
-  `tests/task_create/workspace`, `timing.json` carries the fields the
-  measurement reads, and `_execute` dispatches jobs through
-  `tests/lib/eval_runner.run_jobs`; a hermetic host-guard case runs two real
-  jobs against a temporary host mirror and proves overlapping sandbox-only
-  work leaves its `tasks/` tree untouched while a planted newer host file
-  carrying one eval's fixture name fails that eval. There is no `run_all.sh`,
-  so run `bash tests/task_create/script_tests/run.sh` and
-  `python3 tests/task_create/evals/test_run.py` directly. Four
-  staged evals over the base **Decide or label** rule and the `<prior_art>`
-  Novel class as the create path applies them: `reconcile-recorded`
-  (evidence-settled fork, no label), `labeled-why-open` (no tier settles it),
-  `guardrail-bound-surface` (every path crosses a boundary), and
+  stage, and the inert-worker grader pin through
+  `tests/lib/inert_worker_probe.py --harness task_create`. `evals/test_run.py`
+  pins the parallel surface: `--workers` defaults to 4, ids come from
+  `evals.json` in file order, the run root is `tests/task_create/workspace`,
+  `timing.json` carries the fields the measurement reads, and `_execute`
+  dispatches jobs through `tests/lib/eval_runner.run_jobs`; a hermetic
+  host-guard case runs two real jobs against a temporary host mirror and
+  proves overlapping sandbox-only work leaves its `tasks/` tree untouched
+  while a planted newer host file carrying one eval's fixture name fails that
+  eval. There is no `run_all.sh`, so run
+  `bash tests/task_create/script_tests/run.sh` and
+  `python3 tests/task_create/evals/test_run.py` directly. Staged evals over
+  the base **Decide or label** rule and the `<prior_art>` classes as the
+  create path applies them: `reconcile-recorded` (evidence-settled fork, no
+  label), `labeled-why-open` (no tier settles it),
+  `guardrail-bound-surface` (every path crosses a boundary),
   `related-precedent-novel` (related prior-art covering none of the requested
-  work classifies as Novel and writes the task with a Context cross-link).
-  Grades the written task file and, for the Decide-or-label evals, the
-  worker's captured response, since that rule obliges both.
+  work classifies as Novel and writes the task with a Context cross-link),
+  `create_already_open` (prior art already captured by an open task surfaces
+  that task and asks before writing), and `create_already_implemented` (prior
+  art already shipped in the codebase surfaces the code file and asks before
+  writing). Grades the written task file and, for the Decide-or-label and
+  prior-art-stop evals, the worker's captured response, since that rule
+  obliges both.
 - **`task_fix/`**: Pattern A. The skill drives the base `task` skill's
   scripts, covered under `task/script_tests/`, so `script_tests/run.sh` here
   tests the grader instead, grading staged fixtures against chosen responses,
@@ -360,7 +367,7 @@ files.
   cases for a dropped planning row and the hyphenated family form;
   `script_tests/fixture_stage.py` stages every eval and fails a helper return
   that breaks the shipped ledger's return contract, so a ledger change that
-  leaves a fixture behind fails `make test` before any paid eval run;
+  leaves a fixture behind fails the deterministic gate before any paid eval run;
   `evals/test_run.py` proves the runner's
   wiring against a stub worker; `evals/` holds every id in `evals.json`. Each
   behavioural eval stages one behaviour and the `smoke_*` evals check the

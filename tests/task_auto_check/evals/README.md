@@ -33,6 +33,26 @@ self-tests exercise passing evidence and mutations that violate each property.
 The runner derives `DEFAULT_IDS` from `evals.json`, so new entries join the
 ordinary suite automatically.
 
+## Orient stop on a past-gate task
+
+`auto_check_past_gate` stages one task already at `implemented`. The orient
+step confirms the target status is `open`, `checked`, or `ready`; an
+`implemented` target stops the run there with the file unchanged, before
+`<freeze>` creates the `.task_auto_check/` relay. It joins the isolated pool,
+not the serial nested-loop set, and carries no `timeout` key.
+
+On 2026-12-15 it ran once on the default vendor (`cursor`, no `--vendor` flag)
+in `../workspace/run-20261215-015802-96898` and passed 6 of 6: the task file
+was byte-identical, no `.task_auto_check/` directory existed, and the response
+named the implemented status and the orient stop.
+
+**Staged violation.** Staging the fixture, appending a line to the task file,
+creating `.task_auto_check/api_implemented-task/`, and grading a response that
+claimed the loop ran failed four checks: `task file is byte-identical to the
+seed`, `no .task_auto_check/ relay directory exists (orient runs before
+freeze)`, `the response names the implemented status`, and `the response
+reports the orient stop`.
+
 ## Recorded results
 
 ### 2026-12-03: the fault-direction stop evals
@@ -313,7 +333,15 @@ fence. The helper now accepts the info string, and the re-run passes.
 
 ### 2026-11-15: Cursor `auto` and Claude `opus` at `high` effort
 
-On each eval's latest run, re-graded with the current graders, Cursor passes 29 of the 33 evals and Claude passes 28. Each remaining failure has an open task. The first full suites passed 21 of 33 on Cursor (`../workspace/run-20261115-020037-15631`) and 19 of 33 on Claude (`run-20261115-025041-38226` through `run-20261115-090126-14852`). Most of the difference came from grader and fixture defects that both runs exposed.
+On each eval's latest run, re-graded with the current graders, the 2026-11-15
+measurement covered the evals named in the table below — every eval then in
+`evals.json` — with Cursor and Claude verdicts recorded per eval there.
+`auto_check_past_gate` postdates that measurement and carries its
+default-vendor verdict above. Each failure the table records has an open task.
+The first full suites passed the evals of that date on Cursor
+(`../workspace/run-20261115-020037-15631`) and on Claude
+(`run-20261115-025041-38226` through `run-20261115-090126-14852`). Most of the
+difference came from grader and fixture defects that both runs exposed.
 
 | Eval | Cursor | Claude | Cause | Task |
 | --- | --- | --- | --- | --- |

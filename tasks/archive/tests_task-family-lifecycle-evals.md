@@ -2,9 +2,11 @@
 description: "Add task-family evals for refused backward and not-ready moves, premise and charter gates, verify-first and deferred finishes, ready updates, prior art, design-extended, and decision holds."
 scope: tests/task
 created: 2026-11-15T00:41:49Z
-updated: 2026-12-14T09:34:11Z
-status: ready
+updated: 2026-12-15T01:19:50Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add single-shot evals for the task family's lifecycle stops and admission rules
@@ -87,7 +89,7 @@ The same **Implement in order.** step says that when the evidence leaves a decis
 
 **Out of scope:**
 
-- The `task_auto_check` loop scenarios for the invalidated-premise and CHARTER stops, which [the fault-evals task](archive/tests_task-auto-check-fault-evals.md) owns and has already shipped: that task is archived `finished`, its `invalidated_premise_stop` and `charter_conflict_stop` already sit in `tests/task_auto_check/evals/evals.json`, and this task's orient-stop eval is added beside them in the same `evals.json`, `stage.sh`, and `grade.sh`.
+- The `task_auto_check` loop scenarios for the invalidated-premise and CHARTER stops, which [the fault-evals task](tests_task-auto-check-fault-evals.md) owns and has already shipped: that task is archived `finished`, its `invalidated_premise_stop` and `charter_conflict_stop` already sit in `tests/task_auto_check/evals/evals.json`, and this task's orient-stop eval is added beside them in the same `evals.json`, `stage.sh`, and `grade.sh`.
 - Hardening the graders of existing evals beyond the two `design-extended` checks above.
 - Evals for the Partially covered and Already deferred prior-art classes.
 
