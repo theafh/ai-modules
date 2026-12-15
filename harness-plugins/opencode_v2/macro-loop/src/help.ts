@@ -101,6 +101,9 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     ...language.selectors.map((entry) => {
       const lead = `- ${entry.kind}(${entry.keys.join(", ")})`
       if (entry.kind === "tasks" || entry.kind === "files") return `${lead} takes exactly one key`
+      if (entry.kind === "scopes") {
+        return `${lead} takes no key, or only \`status\`, and yields each distinct non-empty scope`
+      }
       if (entry.kind === "git") return `${lead} requires \`ahead_of\``
       if (entry.kind === "picked") {
         return `${lead} names the task the preceding \`step pick\` seeded; it takes no key, or only \`status\``
