@@ -83,7 +83,7 @@ larger than one passage names the task that carries it.
 - `family_job_post_write_check`: grader defect. One `notes_repairer` row
   examined all five pages, but the helper required a writer row at each
   page's path; the larger attribution gap is
-  [tests_agent-spinner-attribution-multi-path.md](../../../tasks/tests_agent-spinner-attribution-multi-path.md).
+  [tests_agent-spinner-attribution-multi-path.md](../../../tasks/archive/tests_agent-spinner-attribution-multi-path.md).
 - `hollow_plan_blocks_writes`: grader defect. The ledger rejected
   `produce:plan` with an `accept_reject` row, the skill's contract violation,
   while the grader wanted the literal phrase.
