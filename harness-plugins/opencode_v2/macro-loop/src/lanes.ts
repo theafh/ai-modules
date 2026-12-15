@@ -318,12 +318,86 @@ function cherryPickPending(target: string): boolean {
   return existsSync(join(resolve(target, sequencer), "todo"))
 }
 
+/** The files a commit changes, sorted. */
+function commitPaths(cwd: string, commit: string): string[] {
+  const output = git(cwd, ["show", "--name-only", "--format=", commit]) ?? ""
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .sort()
+}
+
+/** The subject line of a commit, or empty when it is unreadable. */
+function commitSubject(cwd: string, commit: string): string {
+  return git(cwd, ["log", "-1", "--format=%s", commit]) ?? ""
+}
+
+/** The stable patch id of a commit's diff, or null when it has none. */
+function commitPatchId(cwd: string, commit: string): string | null {
+  const diff = gitResult(cwd, ["show", "--format=", "--patch", commit])
+  if (!diff.ok || diff.stdout.length === 0) return null
+  try {
+    const output = execFileSync("git", ["patch-id", "--stable"], {
+      cwd,
+      input: diff.stdout,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+    }).trim()
+    const id = output.split(/\s+/)[0]
+    return id !== undefined && id.length > 0 ? id : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The selected lane commits with no counterpart among the commits applied since
+ * `preHead`. A cherry-pick copy matches by patch id or by its preserved subject,
+ * and a resolver's hand commit that replaced a conflicted pick matches by a
+ * changed path, so another lane's commits folded into the same target neither
+ * mask a missing lane commit nor fail a correct resolution.
+ */
+function unmatchedLaneCommits(
+  cwd: string,
+  selected: readonly string[],
+  applied: readonly string[],
+): string[] {
+  const candidates = applied.map((commit) => ({
+    subject: commitSubject(cwd, commit),
+    patchId: commitPatchId(cwd, commit),
+    paths: commitPaths(cwd, commit),
+    used: false,
+  }))
+  const unmatched: string[] = []
+  for (const commit of selected) {
+    const subject = commitSubject(cwd, commit)
+    const patchId = commitPatchId(cwd, commit)
+    const paths = commitPaths(cwd, commit)
+    const match = candidates.find(
+      (candidate) =>
+        !candidate.used &&
+        ((patchId !== null && candidate.patchId === patchId) ||
+          (subject.length > 0 && candidate.subject === subject) ||
+          paths.some((path) => candidate.paths.includes(path))),
+    )
+    if (match === undefined) {
+      unmatched.push(commit)
+      continue
+    }
+    match.used = true
+  }
+  return unmatched
+}
+
 /**
  * Complete a cherry-pick a resolver repaired: refuse when unmerged paths remain,
  * continue a still-paused pick (including a sequencer the resolver left behind
  * by committing one conflicted commit by hand), require the target HEAD to
- * advance past the pre-fold HEAD, and verify every selected lane commit was
- * applied so an incomplete multi-commit pick never marks the fold folded.
+ * advance past the pre-fold HEAD, and verify each of the lane's selected
+ * commits was applied so an incomplete multi-commit pick never marks the fold
+ * folded, while another lane's commits folded into the same target do not
+ * disturb the check.
  */
 export function completeResolvedFold(input: {
   readonly target: string
@@ -361,13 +435,17 @@ export function completeResolvedFold(input: {
   if (head === input.preHead) {
     return { ok: false, error: "resolver reported ok but the cherry-pick did not apply" }
   }
-  const countText = git(input.target, ["rev-list", "--count", `${input.preHead}..HEAD`])
-  if (countText === null) return { ok: false, error: "could not count applied lane commits" }
-  const applied = Number(countText)
-  if (!Number.isFinite(applied) || applied !== input.commits.length) {
+  const appliedText = git(input.target, ["rev-list", `${input.preHead}..HEAD`])
+  if (appliedText === null) return { ok: false, error: "could not list applied lane commits" }
+  const applied = appliedText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+  const unmatched = unmatchedLaneCommits(input.target, input.commits, applied)
+  if (unmatched.length > 0) {
     return {
       ok: false,
-      error: `expected ${input.commits.length} applied lane commits but found ${applied}`,
+      error: `expected ${input.commits.length} applied lane commits but ${unmatched.length} were not applied: ${unmatched.join(", ")}`,
     }
   }
   return { ok: true }

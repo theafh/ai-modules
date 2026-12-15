@@ -3302,6 +3302,17 @@ function retryPushes(state: RunState, runDir: string, now: number): void {
 }
 
 /**
+ * Whether any folding step holds a pending conflict resolver on `target`, whose
+ * cherry-pick is still paused there. Another fold into the same target must wait
+ * until that resolver settles, or its failed pick would abort the paused one.
+ */
+function targetHasPendingResolver(state: RunState, target: string): boolean {
+  return Object.values(state.steps).some(
+    (record) => record.foldResolver?.status === "pending" && record.foldResolver.target === target,
+  )
+}
+
+/**
  * Fold every lane `commit`/`finish` step that settled ok in this tick. Folds that
  * land in the same tick apply deepest lane first, then ascending first-instance
  * index, so a nested lane reaches its enclosing tree before that lane folds into
@@ -3330,6 +3341,7 @@ async function foldSettled(
     const key = ownLaneKey(instance)
     if (key === null) continue
     const { target, isRepo } = foldTargetForKey(state, runDir, instance, key)
+    if (targetHasPendingResolver(state, target)) continue
     const result = foldLane({ target, runId: state.run.id, key, keepConflict: true })
     if (result.status === "failed" && result.conflict !== undefined) {
       const dispatched = await dispatchFoldResolver(
@@ -3459,6 +3471,7 @@ function finalizeLanes(state: RunState, runDir: string, now: number): void {
     const sample = members.find((instance) => laneKeysOf(instance).includes(key))
     if (!sample) continue
     const { target, isRepo } = foldTargetForKey(state, runDir, sample, key)
+    if (targetHasPendingResolver(state, target)) continue
     const result = foldLane({ target, runId: state.run.id, key })
     if (result.status === "failed") {
       appendLog(

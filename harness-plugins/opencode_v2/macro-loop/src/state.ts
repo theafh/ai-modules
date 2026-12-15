@@ -710,6 +710,8 @@ export function resetStoppedRecord(record: StepRecord): void {
   record.settledActionApplied = false
   record.settleAs = undefined
   record.owedAction = undefined
+  record.foldStatus = undefined
+  record.foldResolver = undefined
 }
 
 /**
