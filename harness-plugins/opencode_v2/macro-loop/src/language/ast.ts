@@ -24,7 +24,7 @@ export interface Budget {
 
 /** A parsed selector: its kind and its named arguments, never an expanded list. */
 export interface Selector {
-  readonly kind: "tasks" | "files" | "git" | "picked"
+  readonly kind: "tasks" | "scopes" | "files" | "git" | "picked"
   readonly args: Readonly<Record<string, string>>
 }
 

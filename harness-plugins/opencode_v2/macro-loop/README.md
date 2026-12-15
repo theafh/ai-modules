@@ -239,12 +239,14 @@ leaving no run directory.
 
 ## Selectors
 
-A `foreach` names its work with one selector: `tasks(...)`, `files(...)`, or
-`git(...)`.
+A `foreach` names its work with one selector: `tasks(...)`, `scopes(...)`,
+`files(...)`, or `git(...)`.
 
-`tasks(...)` accepts exactly one key — `status`, `scope`, `name`, `path`, or
-`match`. The `status` key takes a comma-separated list, so one loop covers
-several statuses:
+`tasks(...)` accepts exactly one key — `status`, `scope`, `scope_exact`,
+`name`, `path`, or `match`. `scope` matches by prefix, so `scope=alpha` also
+selects `alpha/sub`; `scope_exact` matches the whole frontmatter scope value.
+The `status` key takes a comma-separated list, so one loop covers several
+statuses:
 
 ```text
 foreach tasks(status=open,ready,implemented) as task
@@ -255,8 +257,28 @@ yields the untouched backlog plus the items a prior run left ready or
 implemented, and a re-run reaches work an earlier run stopped on. A one-entry
 list such as `status=open` behaves exactly like a single status.
 
+`scopes(...)` yields one work item per distinct non-empty exact frontmatter
+`scope` value among live `tasks/*.md`, sorted by scope. It takes no key, or a
+single `status` key with the same comma-separated status list as
+`tasks(status=...)`, so `scopes(status=ready)` names only the scopes that hold a
+ready task. An unscoped task contributes no item.
+
+Together the two selectors group ready tasks by exact scope into parallel
+lanes: each scope gets its own lane worktree and its tasks run sequentially in
+that lane, while up to four scopes run at once and a later scope opens a fresh
+lane worktree as a slot frees.
+
+```text
+foreach scopes(status=ready) as scope parallel 4
+  do tasks(scope_exact=$scope) as task
+    step implement $task
+  until no_work_left
+end
+```
+
 `tasks(...)` and `files(...)` sort their work items by ascending repo-relative
-path; `git(ahead_of=...)` follows `git rev-list` order.
+path; `scopes(...)` sorts by scope; `git(ahead_of=...)` follows `git rev-list`
+order.
 
 ### Parallel blocks
 
