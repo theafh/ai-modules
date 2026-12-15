@@ -4182,7 +4182,7 @@
           "id": "A4_page_internally_coherent",
           "type": "glob_file_absent_content",
           "pattern": "HOME/proj/wiki/summaries/enterprise-encryption-exposure.md",
-          "regex": "(?s)\\A(?=.*\\|\\s*[^\\n]*\\*\\*P0\\*\\*[^\\n]*(?:firewall|firewalled|not reachable|off the internet))(?!(?:[^\\n]*\\n)*[^\\n|][^\\n]*(?:firewall|firewalled|listening|off the internet|not reachable))"
+          "regex": "(?ms)\\A(?=.*^\\|[ \\t]*[^\\n]*\\*\\*P0\\*\\*[^\\n]*(?:firewall|firewalled|listening|off the internet|not reachable)[^\\n]*\\|[ \\t]*$)(?=.*(?:^##[ \\t]+Topic and scope[ \\t]*\\n+[ \\t]*This page maps internet-facing exposure(?!(?:(?!\\n[ \\t]*(?:\\n|#))[\\s\\S])*(?:off\\s+the\\s+internet|not\\s+reachable|firewall\\w*))|^###[ \\t]+Internet-facing exposure map[ \\t]*$))"
         },
         {
           "id": "A5_report_line_names_page",
