@@ -234,7 +234,7 @@ export async function runCli(argv: string[]): Promise<number> {
       }
       if (parsed.flags.has("json")) console.log(JSON.stringify(result, null, 2))
       else printSnapshot(result)
-      return result.status === "failed" || result.status === "stopped" ? 1 : 0
+      return result.status === "failed" ? 1 : 0
     }
 
     case "list": {
