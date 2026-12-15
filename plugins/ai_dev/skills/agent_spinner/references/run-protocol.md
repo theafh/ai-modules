@@ -477,7 +477,17 @@ Record what became of each record.
   coverage only and changes no row's state: a check row closed by
   `--classify` covers its path only when this list names that row. Every label
   `--rows` names must be a pending roster row; the verb refuses the whole call
-  otherwise and changes nothing.
+  otherwise and changes nothing. A narrowing is check-removing when any
+  `--rows` or `--drops` label names a roster row for which `row_is_checker`
+  holds, covering kind `check`/`checker`/`recheck` and role
+  `check`/`checker`/`verify`/`verifier`. A check-removing narrowing opens one
+  `user_gate` before its narrowing and dropped records, with a deterministic
+  `narrowing:<n>` id never reused across answered or open gates; the narrowing
+  record carries that id as `gate`, and the gate's `question` names the
+  narrowing text, the dropped labels, and the dropped label count. Answer the
+  gate with `dispose --gate ID --answered TEXT`; `close` and `close --stopped`
+  refuse it as an unanswered user gate until then. A narrowing that removes no
+  check row opens no gate.
 - `--open-fork ID`, `--issue TEXT`, `--question TEXT`: record a fork the
   orchestrator raises itself as a `fork` record and an open `user_gate` under
   the same `ID`, before any write it would govern. `--issue` is the fork's
@@ -617,7 +627,9 @@ order, and refuses with a non-zero exit while any close condition holds:
    unanswered. An answer record is a `gate_answered` record whose `gate_id`
    names the fork's gate id or the packet id its surfaced disposition carries,
    and it clears a surfaced fork; an own-authority decision clears only a fork
-   the run never surfaced.
+   the run never surfaced. A check-removing narrowing opens such a user gate,
+   and `dispose --gate ID --answered TEXT` answers it before `close` or
+   `close --stopped` passes.
 7. `report.md` does not carry the current tally block.
 8. An accepted, inability, or failed row has no recorded source.
 9. A checker sits below its producer with no flag naming it.
