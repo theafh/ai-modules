@@ -317,8 +317,8 @@ def discover_skill_harnesses(
                 if path_pattern.search(text):
                     path_relation[skill].append(harness)
     for skill in relation:
-        chosen = declared_relation[skill] or path_relation[skill]
-        relation[skill] = sorted(set(chosen))
+        chosen = set(declared_relation[skill]) | set(path_relation[skill])
+        relation[skill] = sorted(chosen)
     return relation
 
 
