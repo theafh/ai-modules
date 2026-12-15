@@ -2,9 +2,11 @@
 description: "Add an explicit apply-authorization branch to wiki_import and wiki_wrapup so the proposal still precedes writes and proposal-only requests still wait."
 scope: plugins/knowledge_management
 created: 2026-12-15T09:27:27Z
-updated: 2026-12-15T16:08:52Z
-status: ready
+updated: 2026-12-15T19:53:28Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add an explicit apply-authorization branch to the wiki proposal gate

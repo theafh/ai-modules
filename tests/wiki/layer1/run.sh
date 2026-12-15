@@ -20,6 +20,7 @@ FILE_ACCESS_CONTRACT="$SCRIPT_DIR/file_access_contract.py"
 HUB_OUTPUT_CONTRACT="$SCRIPT_DIR/hub_output_contract.py"
 FAMILY_INHERITANCE_CONTRACT="$SCRIPT_DIR/family_inheritance_contract.py"
 PROPAGATION_WIRING_CONTRACT="$SCRIPT_DIR/propagation_wiring_contract.py"
+PROPOSAL_GATE_CONTRACT="$SCRIPT_DIR/proposal_gate_contract.py"
 
 SCRATCH="$SCRIPT_DIR/scratch"
 FIXTURES="$SCRIPT_DIR/fixtures"
@@ -5053,6 +5054,14 @@ a6_wiki_propagation_wiring_contract() {
     python3 "$PROPAGATION_WIRING_CONTRACT"
 }
 
+# a7: the import and wrapup proposal gate carries an explicit apply-authorization
+# branch alongside the default wait, with an explicit proposal-only/review/STOP/
+# wait instruction taking precedence — the prose surface the WI/WU layer 2
+# scenarios exercise.
+a7_wiki_proposal_gate_authorization_contract() {
+    python3 "$PROPOSAL_GATE_CONTRACT"
+}
+
 # c1: the hub's page-update and log-entry rules stay stated, the durable
 # behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
@@ -6233,6 +6242,7 @@ scenario a3  "wiki hub output contract"                    a3_wiki_hub_output_co
 scenario a4  "wiki family inheritance contract"            a4_wiki_family_inheritance_contract
 scenario a5  "heading-label H1 disposition stays review-only" a5_heading_label_h1_review_only
 scenario a6  "wiki propagation-closure wiring contract"       a6_wiki_propagation_wiring_contract
+scenario a7  "wiki proposal-gate authorization contract"     a7_wiki_proposal_gate_authorization_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract

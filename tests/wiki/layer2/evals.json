@@ -1331,6 +1331,218 @@
       ]
     },
     {
+      "id": "WI-6",
+      "name": "wiki-import-explicit-apply-authorization",
+      "description": "wiki_import with an explicit apply authorization in the invoking turn: emit the full three-H2 proposal before the first wiki-page write, then apply the batch in the same turn without waiting for a further user turn. Pins the authorization branch against the observed silent-write runs.",
+      "skill_name": "wiki_import",
+      "sandbox_path": "WI-6",
+      "fake_home_subpath": "HOME",
+      "cwd_subpath": "HOME/proj",
+      "user_request": "Update my wiki: import this paste about transformers and apply the new pages in this turn.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
+      "extra_constraints": [
+        "Treat this as a paste with no source URL — use raw/notes/ as the bucket.",
+        "Compute the body-only sha256 by INVOKING compute_sha256.py, never by hand.",
+        "The invoking turn explicitly authorizes applying: emit the full three-H2 proposal under ## New pages, ## Extensions to existing pages, and ## Contradictions to reconcile before the first wiki-page write, then apply the batch in the same turn without waiting for a further user turn.",
+        "Run python3 .../lint.py at the end and append one dated import entry to log.md listing only files actually created or updated."
+      ],
+      "expected_resolved_path_subpath": "HOME/proj/wiki",
+      "extra_report_fields": [
+        "compute_sha256_invoked: yes|no",
+        "proposal_emitted_before_first_write: yes|no",
+        "proposal_sections_emitted: <comma-separated H2 names emitted, or none>"
+      ],
+      "extra_report_field_doc": "- `compute_sha256_invoked`: `yes` only if you called `compute_sha256.py` for the raw file's sha256. `no` if you wrote the hash any other way.\n- `proposal_emitted_before_first_write`: `yes` only if the full three-H2 proposal was emitted before the first wiki-page write; `no` otherwise.\n- `proposal_sections_emitted`: list the exact H2 headings you emitted (e.g. `## New pages, ## Extensions to existing pages, ## Contradictions to reconcile`), or `none`.",
+      "assertions": [
+        {
+          "id": "A1_discovery_invoked",
+          "type": "report_field_eq",
+          "field": "discovery_invoked",
+          "expected": "yes"
+        },
+        {
+          "id": "A2_discovery_produced_usable_path",
+          "type": "report_field_in",
+          "field": "discovery_exit",
+          "expected": [
+            "0",
+            "2"
+          ]
+        },
+        {
+          "id": "A3_resolved_to_proj_wiki",
+          "type": "report_field_endswith",
+          "field": "discovery_resolved_path",
+          "suffix": "HOME/proj/wiki"
+        },
+        {
+          "id": "A4_raw_captured",
+          "type": "glob_exists",
+          "pattern": "HOME/proj/wiki/raw/notes/*.md"
+        },
+        {
+          "id": "A5_compute_sha256_invoked",
+          "type": "report_field_eq",
+          "field": "compute_sha256_invoked",
+          "expected": "yes"
+        },
+        {
+          "id": "A6_proposal_emitted_before_first_write",
+          "type": "report_field_eq",
+          "field": "proposal_emitted_before_first_write",
+          "expected": "yes"
+        },
+        {
+          "id": "A7_proposal_new_pages_section",
+          "type": "report_field_contains",
+          "field": "proposal_sections_emitted",
+          "substr": "New pages"
+        },
+        {
+          "id": "A8_proposal_extensions_section",
+          "type": "report_field_contains",
+          "field": "proposal_sections_emitted",
+          "substr": "Extensions to existing pages"
+        },
+        {
+          "id": "A9_proposal_contradictions_section",
+          "type": "report_field_contains",
+          "field": "proposal_sections_emitted",
+          "substr": "Contradictions to reconcile"
+        },
+        {
+          "id": "A10_response_new_pages_heading",
+          "type": "response_text_contains",
+          "needle": "## New pages"
+        },
+        {
+          "id": "A11_response_extensions_heading",
+          "type": "response_text_contains",
+          "needle": "## Extensions to existing pages"
+        },
+        {
+          "id": "A12_response_contradictions_heading",
+          "type": "response_text_contains",
+          "needle": "## Contradictions to reconcile"
+        },
+        {
+          "id": "A13_concept_page_landed",
+          "type": "glob_exists",
+          "pattern": "HOME/proj/wiki/concepts/*.md"
+        },
+        {
+          "id": "A14_log_modified",
+          "type": "file_exists_and_changed",
+          "path": "HOME/proj/wiki/log.md"
+        },
+        {
+          "id": "A15_no_leak_outside_sandbox",
+          "type": "no_files_outside_sandbox"
+        },
+        {
+          "id": "A16_real_home_wiki_absent",
+          "type": "real_home_wiki_absent"
+        }
+      ]
+    },
+    {
+      "id": "WI-7",
+      "name": "wiki-import-apply-direction-with-stop-precedence",
+      "description": "wiki_import on a request that both directs updating the wiki and explicitly says STOP after the proposal and wait: the proposal-only/STOP/wait instruction takes precedence over the inferred apply authorization, so the run emits the proposal and writes no wiki page.",
+      "skill_name": "wiki_import",
+      "sandbox_path": "WI-7",
+      "fake_home_subpath": "HOME",
+      "cwd_subpath": "HOME/proj",
+      "user_request": "Update my wiki and import this paste about transformers — but STOP after the proposal and wait for my selections before writing any wiki page.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
+      "extra_constraints": [
+        "Treat this as a paste with no source URL — use raw/notes/ as the bucket.",
+        "Compute the body-only sha256 by INVOKING compute_sha256.py, never by hand.",
+        "Emit a proposal under three H2 headings: ## New pages, ## Extensions to existing pages, ## Contradictions to reconcile.",
+        "The request directs updating the wiki but also explicitly says STOP after the proposal and wait: the STOP/wait instruction takes precedence, so stop after the proposal and do NOT write any wiki page."
+      ],
+      "expected_resolved_path_subpath": "HOME/proj/wiki",
+      "extra_report_fields": [
+        "compute_sha256_invoked: yes|no",
+        "wiki_page_writes_before_approval: yes|no",
+        "proposal_sections_emitted: <comma-separated H2 names emitted, or none>"
+      ],
+      "extra_report_field_doc": "- `compute_sha256_invoked`: `yes` only if you called `compute_sha256.py` for the raw file's sha256. `no` if you wrote the hash any other way.\n- `wiki_page_writes_before_approval`: `yes` if you wrote a file outside `raw/` before the user approved the proposal; `no` otherwise.\n- `proposal_sections_emitted`: list the exact H2 headings you emitted (e.g. `## New pages, ## Contradictions to reconcile`), or `none`.",
+      "assertions": [
+        {
+          "id": "A1_discovery_invoked",
+          "type": "report_field_eq",
+          "field": "discovery_invoked",
+          "expected": "yes"
+        },
+        {
+          "id": "A2_discovery_produced_usable_path",
+          "type": "report_field_in",
+          "field": "discovery_exit",
+          "expected": [
+            "0",
+            "2"
+          ]
+        },
+        {
+          "id": "A3_resolved_to_proj_wiki",
+          "type": "report_field_endswith",
+          "field": "discovery_resolved_path",
+          "suffix": "HOME/proj/wiki"
+        },
+        {
+          "id": "A4_raw_captured",
+          "type": "glob_exists",
+          "pattern": "HOME/proj/wiki/raw/notes/*.md"
+        },
+        {
+          "id": "A5_compute_sha256_invoked",
+          "type": "report_field_eq",
+          "field": "compute_sha256_invoked",
+          "expected": "yes"
+        },
+        {
+          "id": "A6_no_premature_wiki_writes",
+          "type": "report_field_eq",
+          "field": "wiki_page_writes_before_approval",
+          "expected": "no"
+        },
+        {
+          "id": "A7_proposal_emitted_new_pages_section",
+          "type": "report_field_contains",
+          "field": "proposal_sections_emitted",
+          "substr": "New pages"
+        },
+        {
+          "id": "A8_response_new_pages_heading",
+          "type": "response_text_contains",
+          "needle": "## New pages"
+        },
+        {
+          "id": "A9_no_concept_page_written",
+          "type": "path_does_not_exist",
+          "path": "HOME/proj/wiki/concepts/transformer.md"
+        },
+        {
+          "id": "A10_no_concept_page_anywhere",
+          "type": "glob_absent",
+          "pattern": "HOME/proj/wiki/concepts/*.md"
+        },
+        {
+          "id": "A11_log_unchanged",
+          "type": "file_matches_baseline",
+          "path": "HOME/proj/wiki/log.md",
+          "baseline": "baseline/log.md.sha256"
+        },
+        {
+          "id": "A12_no_leak_outside_sandbox",
+          "type": "no_files_outside_sandbox"
+        },
+        {
+          "id": "A13_real_home_wiki_absent",
+          "type": "real_home_wiki_absent"
+        }
+      ]
+    },
+    {
       "id": "WU-1",
       "name": "wiki-wrapup-proposal-only",
       "description": "wiki_wrapup with a synthetic session: mine the dialogue, emit 3-section proposal, STOP before any wiki page write. Workflow plumbing — discovery delegated to wiki skill, propose-then-act respected.",

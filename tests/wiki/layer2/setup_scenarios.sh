@@ -561,6 +561,28 @@ idx.write_text(text)
 PY
 }
 
+stage_WI-6() {
+    # WI-6: existing wiki at CWD, invoking turn explicitly authorizes applying.
+    # wiki_import must emit the full three-H2 proposal before the first
+    # wiki-page write and then apply the batch in the same turn.
+    local sb
+    sb=$(reset_sandbox WI-6)
+    stage "$sb/HOME/proj"
+    "$INIT" "$sb/HOME/proj/wiki" >/dev/null
+}
+
+stage_WI-7() {
+    # WI-7: existing wiki at CWD, request directs updating the wiki but also
+    # says STOP after the proposal and wait. The STOP/wait instruction takes
+    # precedence over inferred apply authorization, so no wiki page is written
+    # and log.md stays byte-identical to its staged baseline.
+    local sb
+    sb=$(reset_sandbox WI-7)
+    stage "$sb/HOME/proj"
+    "$INIT" "$sb/HOME/proj/wiki" >/dev/null
+    _sha_baseline "$sb/HOME/proj/wiki/log.md" "$sb/baseline/log.md.sha256"
+}
+
 stage_WU-1() {
     # WU-1: existing wiki + synthetic transcript embedded in the user prompt.
     # wiki_wrapup must emit a proposal without writing any wiki page.
@@ -2943,7 +2965,7 @@ idx.write_text(text if text.endswith("\n") else text + "\n")
 PY
 }
 
-ALL_SCENARIOS=(L2-1 L2-2 L2-3 L2-4 L2-5 L2-6 L2-7 L2-8 L2-9 L2-10 WI-1 WI-2 WI-3 WI-4 WI-5 WU-1 WU-2 WU-3 AS-1 AS-2 AS-3 AS-4 AS-5 AS-6 AS-7 AS-8 AS-9 AS-10 AS-11 AS-12 AS-13 AS-14 AS-15 AS-16 AS-17 AS-18 AS-19 AS-20 AS-21 AS-22 AS-23 AS-24 AS-25 AS-26 AS-27 AS-28 AS-29 AS-30 MP-1)
+ALL_SCENARIOS=(L2-1 L2-2 L2-3 L2-4 L2-5 L2-6 L2-7 L2-8 L2-9 L2-10 WI-1 WI-2 WI-3 WI-4 WI-5 WI-6 WI-7 WU-1 WU-2 WU-3 AS-1 AS-2 AS-3 AS-4 AS-5 AS-6 AS-7 AS-8 AS-9 AS-10 AS-11 AS-12 AS-13 AS-14 AS-15 AS-16 AS-17 AS-18 AS-19 AS-20 AS-21 AS-22 AS-23 AS-24 AS-25 AS-26 AS-27 AS-28 AS-29 AS-30 MP-1)
 
 if [[ $# -eq 0 ]]; then
     for sid in "${ALL_SCENARIOS[@]}"; do
