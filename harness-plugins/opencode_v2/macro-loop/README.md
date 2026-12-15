@@ -390,7 +390,22 @@ an append-only `log.jsonl`. A parallel lane runs in its own git worktree under
 `.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
 `macro-lane/<run-id>/<sanitized-lane-key>`; a lane's commits are cherry-picked back
 into the run repository (or into its enclosing lane's worktree) as the lane folds,
-and the folded run branch is pushed to `origin`. A completed lane's worktree and
+and the folded run branch is pushed to `origin`. A genuine cherry-pick conflict
+on a settle-time fold — unmerged paths in a clean fold target — dispatches one
+resolver child in that target worktree with the conflicting paths, the selected
+commit range, the target branch, and the lane branch. The folding step stays
+pending across ticks while the resolver works under the folding step's bound, and
+the resolver's tokens count like any other child's. `fold_resolver_dispatched`
+records the dispatch, `fold_resolver_resolved` or `fold_resolver_failed` records
+the outcome, and `macro status` lists each resolver with its status and outcome.
+On a verified resolution the fold completes and the run continues; on resolver
+failure, an unresolved conflict, a stop, or a bound overrun the cherry-pick
+aborts back to the clean pre-fold target, the lane worktree is retained as
+evidence, and the folding step's existing `on_error` policy applies (`skip`,
+`escalate`, or `stop`; `retry(n)` stays `stop`). Non-conflict fold failures such
+as a dirty target or missing branch, and a conflict in a target that already had
+uncommitted changes, dispatch no resolver and keep the operator's changes
+untouched. A completed lane's worktree and
 branch are then removed: `lane_removed` records the removal, `lane_remove_failed`
 records a failed removal with the lane, its path, and the git error, a failed
 local branch deletion logs `lane_branch_delete_failed` with the lane and branch,

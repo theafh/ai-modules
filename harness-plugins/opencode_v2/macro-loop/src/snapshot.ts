@@ -21,6 +21,19 @@ export interface DoLoopView {
   readonly handled: number
 }
 
+/** One fold-conflict resolver's dispatch and outcome, for status reads. */
+export interface FoldResolverView {
+  readonly step: string
+  readonly lane: string
+  readonly status: string
+  readonly outcome?: string
+  readonly sessionID?: string
+  readonly tokens?: number
+  readonly commits: number
+  readonly paths: readonly string[]
+  readonly summary?: string
+}
+
 export interface RunSnapshot {
   readonly id: string
   readonly status: string
@@ -56,6 +69,8 @@ export interface RunSnapshot {
   readonly openQuestions: string[]
   /** The progress of every live `do` loop, so a growing total is not the only read. */
   readonly loops?: readonly DoLoopView[]
+  /** Fold-conflict resolvers this run dispatched, with their outcome. */
+  readonly resolvers?: readonly FoldResolverView[]
   /**
    * The run's registry liveness label, attached by `service.status` when a
    * registry entry names the run. `snapshotOf` never sets it, so a caller with
@@ -89,6 +104,23 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     iterations: loop.iterations,
     handled: loop.handled.length,
   }))
+  const resolvers: FoldResolverView[] = Object.values(state.steps).flatMap((step) => {
+    const resolver = step.foldResolver
+    if (!resolver) return []
+    return [
+      {
+        step: resolver.step,
+        lane: resolver.lane,
+        status: resolver.status,
+        ...(resolver.outcome !== undefined ? { outcome: resolver.outcome } : {}),
+        ...(resolver.sessionID !== undefined ? { sessionID: resolver.sessionID } : {}),
+        ...(resolver.tokens !== undefined ? { tokens: resolver.tokens } : {}),
+        commits: resolver.commits.length,
+        paths: resolver.paths,
+        ...(resolver.summary !== undefined ? { summary: resolver.summary } : {}),
+      },
+    ]
+  })
   return {
     id: state.run.id,
     status: state.run.status,
@@ -118,6 +150,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       : null,
     openQuestions,
     ...(loops.length > 0 ? { loops } : {}),
+    ...(resolvers.length > 0 ? { resolvers } : {}),
   }
 }
 
@@ -266,6 +299,15 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   }
   for (const loop of snapshot.loops ?? []) {
     lines.push(`loop ${loop.nodeId} iterations ${loop.iterations} handled ${loop.handled}`)
+  }
+  for (const resolver of snapshot.resolvers ?? []) {
+    lines.push(
+      `resolver ${resolver.step} ${resolver.lane} ${resolver.status}${
+        resolver.outcome !== undefined ? ` (${resolver.outcome})` : ""
+      } commits ${resolver.commits}${
+        resolver.tokens !== undefined ? ` tokens ${resolver.tokens}` : ""
+      }`,
+    )
   }
   for (const question of snapshot.openQuestions) lines.push(`question ${question}`)
   return lines.join("\n")

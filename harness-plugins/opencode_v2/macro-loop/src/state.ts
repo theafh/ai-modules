@@ -217,6 +217,11 @@ export interface StepRecord {
   /** The outcome of the fold this step's settle ran, when it was a folding step. */
   foldStatus?: "clean" | "folded" | "failed"
   /**
+   * The conflict resolver dispatched for a genuine fold conflict on this step,
+   * kept after it settles so the run log and status can name its outcome.
+   */
+  foldResolver?: FoldResolverRecord
+  /**
    * True while the child's own shells or subagents were still running at its
    * last idle. The tick persists it so a restart keeps holding a child whose
    * background work outlives the in-process hook's record.
@@ -250,6 +255,46 @@ export interface StepRecord {
    * re-dispatch never receives a stale checkpoint path.
    */
   priorAttempt?: PriorAttempt
+}
+
+/** The outcome of a fold-conflict resolver child. */
+export type FoldResolverStatus = "pending" | "resolved" | "failed"
+
+/**
+ * One dedicated child session dispatched to resolve a genuine cherry-pick
+ * conflict in a fold target. The folding step holds its settlement pending
+ * while `status` is `pending`, and the tick polls the child's mailbox each tick.
+ */
+export interface FoldResolverRecord {
+  status: FoldResolverStatus
+  /** The folding step's own id. */
+  step: string
+  lane: string
+  /** The resolver child's synthetic step id and mailbox name. */
+  resolverStep: string
+  /** The fold target worktree the resolver runs in. */
+  target: string
+  /** The target branch checked out when the conflict was captured. */
+  branch: string
+  /** The selected lane commits, oldest-first, that the pick was applying. */
+  commits: string[]
+  /** The conflicting paths captured from the unmerged index. */
+  paths: string[]
+  /** The target HEAD before the pick started, restored on failure. */
+  preHead: string
+  /** The git conflict message that started the resolution. */
+  error: string
+  sessionID?: string
+  dispatchedAt?: number
+  /** The folding step's bound in milliseconds. */
+  boundMs: number
+  boundPausedMs?: number
+  boundPausedAt?: number
+  tokens?: number
+  summary?: string
+  /** Why the resolver ended: resolved, failed, unresolved, bound_overrun, stopped, dispatch_failed. */
+  outcome?: string
+  finishedAt?: number
 }
 
 /** One bound-killed attempt's measured figures and the checkpoint it left. */
@@ -676,7 +721,16 @@ export function resetStoppedRecord(record: StepRecord): void {
  * dispatch-to-`now` age, so a record written before the pause fields existed
  * keeps its old bound.
  */
-export function boundElapsedMs(record: StepRecord | undefined, now: number): number {
+export function boundElapsedMs(
+  record:
+    | {
+        dispatchedAt?: number
+        boundPausedMs?: number
+        boundPausedAt?: number
+      }
+    | undefined,
+  now: number,
+): number {
   const dispatchedAt = record?.dispatchedAt ?? now
   const accumulated = record?.boundPausedMs ?? 0
   const open =
@@ -689,7 +743,10 @@ export function boundElapsedMs(record: StepRecord | undefined, now: number): num
  * transition sites and the per-tick wait check share this one interval, so an
  * operator pause that overlaps a pending question is excluded once.
  */
-export function openBoundPause(record: StepRecord, at: number): void {
+export function openBoundPause(
+  record: { boundPausedAt?: number },
+  at: number,
+): void {
   if (record.boundPausedAt === undefined) record.boundPausedAt = at
 }
 
@@ -697,7 +754,10 @@ export function openBoundPause(record: StepRecord, at: number): void {
  * Close a record's excluded interval at `now`, banking the open stretch into
  * `boundPausedMs`. A record with no open interval is unchanged.
  */
-export function closeBoundPause(record: StepRecord, now: number): void {
+export function closeBoundPause(
+  record: { boundPausedAt?: number; boundPausedMs?: number },
+  now: number,
+): void {
   if (record.boundPausedAt === undefined) return
   record.boundPausedMs = (record.boundPausedMs ?? 0) + Math.max(0, now - record.boundPausedAt)
   delete record.boundPausedAt

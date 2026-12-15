@@ -2700,3 +2700,19 @@ stop busy-polling in that window.
 
 - raw/notes/opencode-subagent-delivery-observations-2026-12-15.md: new sidecar
 - entities/sst-opencode.md: `### Subagent delivery` records the fact with its date and an inline sidecar link; `sources:` adds the sidecar; `updated:` becomes 2026-12-15
+
+## [2026-12-15 20:11] update | Genuine settle-time fold conflicts resolve through a bounded child
+
+The folding-on-settle passage now states that a genuine cherry-pick conflict on
+a settle-time fold dispatches one resolver child in the clean target worktree
+under the folding step's bound, holds the folding step pending across ticks,
+records dispatch and outcome in the log and status, and counts the resolver's
+tokens like any other child. A verified resolution completes the fold; resolver
+failure, an unresolved conflict, a stop, or a bound overrun aborts to the clean
+pre-fold target, retains the lane worktree, and applies the step's existing
+`on_error` policy. Non-conflict failures and conflicts in a dirty target
+dispatch no resolver.
+
+- concepts/macro-loop-lane-isolation.md: `## Folding on settle` states the
+  resolver dispatch, pending hold, outcome events, and fallback policy; `updated:`
+  becomes 2026-12-15

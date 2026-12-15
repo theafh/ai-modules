@@ -19,8 +19,17 @@ import {
   statePath,
   type RunState,
 } from "../src/state.js"
+import { formatSnapshot, snapshotOf } from "../src/snapshot.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import {
+  FakeChild,
+  FakeClock,
+  makeDeps,
+  tempRepo,
+  writeSpec,
+  type FakeReply,
+  type ReplyContext,
+} from "./fake.js"
 
 function task(name: string): string {
   return `---\nstatus: open\ndescription: ${name}\n---\n\n# ${name}\n`
@@ -933,6 +942,518 @@ end
     state = readState(runDir) as RunState
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_error")
+  })
+})
+
+describe("fold conflict resolution", () => {
+  const conflictSpec = (commitLine: string) => `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  ${commitLine}
+end
+`
+
+  /** Resolve conflict.txt in a target worktree and finish the paused cherry-pick. */
+  function resolveConflict(directory: string, content = "resolved\n"): void {
+    writeFileSync(join(directory, "conflict.txt"), content)
+    git(directory, "add", "conflict.txt")
+    execFileSync("git", ["-c", "core.editor=true", "cherry-pick", "--continue"], {
+      cwd: directory,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+  }
+
+  /**
+   * Boot a run whose lane commits conflict.txt as "lane" while the commit step
+   * moves the target repo's conflict.txt to "target", producing a genuine
+   * content conflict when the lane folds.
+   */
+  async function conflictRun(source: string, repo = tempRepo(tree(["a"]))) {
+    writeFileSync(join(repo, "conflict.txt"), "base\n")
+    git(repo, "add", "conflict.txt")
+    git(repo, "commit", "-qm", "base conflict")
+    const started = await boot(source, repo)
+    const resolverReply = (context: ReplyContext): FakeReply | null => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        return { status: "failed", summary: "cannot resolve" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    started.child.reply = resolverReply
+    return { ...started, repo }
+  }
+
+  /** The lane worktree directory holding the given folding step. */
+  function laneDirOf(state: RunState, runDir: string, stepId: string): string {
+    const instance = state.instances.find((candidate) => candidate.id === stepId)
+    const key = instance ? ownLaneKey(instance) : null
+    if (key === null) throw new Error(`no lane for ${stepId}`)
+    return laneWorktreePath(runDir, key)
+  }
+
+  /** Drive ticks until the fold conflict resolver is dispatched, returning the state. */
+  async function tickUntilResolver(
+    runDir: string,
+    deps: ReturnType<typeof makeDeps>,
+  ): Promise<RunState> {
+    for (let i = 0; i < 40; i++) {
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      if (Object.values(state.steps).some((record) => record.foldResolver !== undefined)) {
+        return state
+      }
+    }
+    throw new Error("fold conflict resolver was never dispatched")
+  }
+
+  test("a genuine conflict resolved by the resolver child completes the fold and settlement", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await conflictRun(
+      conflictSpec("step commit $task on_error stop"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        expect(context.directory).toBe(repo)
+        resolveConflict(context.directory, "resolved\n")
+        return { status: "ok", summary: "resolved conflict", tokens: 123 }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].status).toBe("done")
+    expect(state.steps["s3@t1"].foldStatus).toBe("folded")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("resolved")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("resolved")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add conflict.txt")
+    expect(git(repo, "diff", "--cached", "--name-only")).toBe("")
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(false)
+
+    const dispatch = child.dispatches.find((entry) => entry.stepId.endsWith(".fold-resolver"))
+    expect(dispatch?.directory).toBe(repo)
+    expect(dispatch?.text).toContain("conflict.txt")
+    expect(dispatch?.text).toContain(
+      laneBranch(state.run.id, ownLaneKey(state.instances.find((i) => i.id === "s3@t1")!)!),
+    )
+    expect(dispatch?.text).toContain("Target branch:")
+
+    const events = logEvents(runDir)
+    expect(
+      events.some((entry) => entry.event === "fold_resolver_dispatched" && entry.step === "s3@t1"),
+    ).toBe(true)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "fold_resolver_resolved" && entry.step === "s3@t1" && entry.tokens === 123,
+      ),
+    ).toBe(true)
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.resolvers?.[0]).toMatchObject({
+      step: "s3@t1",
+      status: "resolved",
+      outcome: "resolved",
+      tokens: 123,
+    })
+    expect(formatSnapshot(snapshot)).toContain("resolver s3@t1")
+  })
+
+  test("a resolver failure restores the clean pre-fold target, retains the lane, and applies on_error", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await conflictRun(
+      conflictSpec("step commit $task on_error skip"),
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("resolver_failed")
+    expect(state.consumed.consecutive_errors).toBe(0)
+    // Target restored to its clean pre-fold state.
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("target\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "log", "-1", "--format=%s")).toBe("target conflict")
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe("")
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(false)
+    // Lane worktree retained as evidence.
+    const laneDir = laneDirOf(state, runDir, "s3@t1")
+    expect(existsSync(join(laneDir, ".git"))).toBe(true)
+    expect(existsSync(join(laneDir, "conflict.txt"))).toBe(true)
+    const events = logEvents(runDir)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "fold_resolver_failed" &&
+          entry.step === "s3@t1" &&
+          entry.outcome === "resolver_failed",
+      ),
+    ).toBe(true)
+    expect(events.some((entry) => entry.event === "fold_failed" && entry.step === "s3@t1")).toBe(true)
+    expect(child.dispatches.filter((entry) => entry.stepId.endsWith(".fold-resolver"))).toHaveLength(1)
+  })
+
+  test("a resolver that returns ok while leaving conflicts unresolved aborts and fails the fold", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await conflictRun(
+      conflictSpec("step commit $task on_error stop"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        // Leave conflict markers untouched and claim success.
+        return { status: "ok", summary: "claimed resolved" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("unresolved")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("target\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe("")
+    expect(existsSync(join(laneDirOf(state, runDir, "s3@t1"), ".git"))).toBe(true)
+  })
+
+  test("a non-conflict fold failure dispatches no resolver", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "out.txt", "lane\n")
+      // Untracked file collision in the target, not a content conflict.
+      if (verb === "commit") writeFileSync(join(repo, "out.txt"), "operator work\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver).toBeUndefined()
+    expect(child.dispatches.some((entry) => entry.stepId.endsWith(".fold-resolver"))).toBe(false)
+    const events = logEvents(runDir)
+    expect(events.some((entry) => entry.event === "fold_resolver_dispatched")).toBe(false)
+    expect(events.some((entry) => entry.event === "fold_failed" && entry.step === "s3@t1")).toBe(true)
+  })
+
+  test("a pending resolver holds the folding step across pause and resume and its tokens reach the run total", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await conflictRun(
+      conflictSpec("step commit $task on_error stop"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await tickUntilResolver(runDir, deps)
+    expect(state.run.status).toBe("running")
+    expect(state.steps["s3@t1"].status).toBe("returned")
+    expect(state.steps["s3@t1"].foldStatus).toBeUndefined()
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("pending")
+    const resolver = state.steps["s3@t1"].foldResolver!
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.resolvers?.[0]).toMatchObject({ step: "s3@t1", status: "pending" })
+    expect(formatSnapshot(snapshot)).toContain("resolver s3@t1")
+
+    // Pause past the folding step's bound: the resolver's bound clock is frozen.
+    writeControl(runDir, "pause", clock.now())
+    clock.advance(1000)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+    clock.advance(31 * 60 * 1000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("pending")
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("pending")
+
+    // The return arrives on a later tick.
+    resolveConflict(repo, "resolved\n")
+    writeJsonAtomic(mailboxPath(runDir, resolver.resolverStep), {
+      step: resolver.resolverStep,
+      session: resolver.sessionID,
+      status: "ok",
+      summary: "resolved after resume",
+      tokens: 321,
+      artifacts: [],
+    })
+    clock.advance(1000)
+    state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].status).toBe("done")
+    expect(state.steps["s3@t1"].foldStatus).toBe("folded")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("resolved")
+    expect(state.steps["s3@t1"].foldResolver?.tokens).toBe(321)
+    expect(state.spentTokens).toBe(321)
+    expect(state.consumed.tokens).toBe(321)
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+  })
+
+  test("a stopped resolver is abandoned, restores the target, and applies on_error", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await conflictRun(
+      conflictSpec("step commit $task on_error skip"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await tickUntilResolver(runDir, deps)
+    const resolver = state.steps["s3@t1"].foldResolver!
+    writeControl(runDir, "stop", clock.now())
+    clock.advance(1000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.interrupted).toContain(resolver.sessionID!)
+    expect(child.archived.some((entry) => entry.sessionID === resolver.sessionID)).toBe(true)
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("stopped")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("target\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe("")
+    expect(existsSync(join(laneDirOf(state, runDir, "s3@t1"), ".git"))).toBe(true)
+    const events = logEvents(runDir)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "fold_resolver_failed" &&
+          entry.step === "s3@t1" &&
+          entry.outcome === "stopped",
+      ),
+    ).toBe(true)
+  })
+
+  test("a resolver past the folding step's bound is abandoned and applies on_error", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await conflictRun(
+      conflictSpec("step commit $task bound=1m on_error skip"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await tickUntilResolver(runDir, deps)
+    const resolver = state.steps["s3@t1"].foldResolver!
+    expect(resolver.boundMs).toBe(60_000)
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.interrupted).toContain(resolver.sessionID!)
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("bound_overrun")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("target\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe("")
+    expect(existsSync(join(laneDirOf(state, runDir, "s3@t1"), ".git"))).toBe(true)
+  })
+
+  test("a resolver that commits one conflicted pick by hand still completes every queued lane commit", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await conflictRun(
+      conflictSpec("step commit $task on_error stop"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        // Resolve the first pick with a hand commit, which clears
+        // CHERRY_PICK_HEAD while the sequencer still queues the second pick.
+        writeFileSync(join(context.directory, "conflict.txt"), "resolved\n")
+        git(context.directory, "add", "conflict.txt")
+        git(context.directory, "commit", "-qm", "resolve first conflict")
+        return { status: "ok", summary: "resolved first conflict" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        commitFile(context.directory, "conflict.txt", "lane\n")
+        commitFile(context.directory, "extra.txt", "lane2\n")
+      }
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].status).toBe("done")
+    expect(state.steps["s3@t1"].foldStatus).toBe("folded")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("resolved")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+    expect(readFileSync(join(repo, "extra.txt"), "utf8")).toBe("lane2\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(false)
+    expect(existsSync(join(repo, ".git", "sequencer"))).toBe(false)
+  })
+
+  test("a resolver that leaves a queued multi-commit pick incomplete aborts and fails the fold", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await conflictRun(
+      conflictSpec("step commit $task on_error stop"),
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        // Resolve only the first pick by hand; the queued second pick conflicts
+        // too, so continuing the sequencer must fail rather than mark folded.
+        writeFileSync(join(context.directory, "conflict.txt"), "resolved\n")
+        git(context.directory, "add", "conflict.txt")
+        git(context.directory, "commit", "-qm", "resolve first conflict")
+        return { status: "ok", summary: "resolved first conflict" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        commitFile(context.directory, "conflict.txt", "lane1\n")
+        commitFile(context.directory, "conflict.txt", "lane2\n")
+      }
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("unresolved")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("target\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe("")
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(false)
+    expect(existsSync(join(repo, ".git", "sequencer"))).toBe(false)
+    expect(existsSync(join(laneDirOf(state, runDir, "s3@t1"), ".git"))).toBe(true)
+  })
+
+  test("another step's policy stop abandons a pending resolver and applies its on_error", async () => {
+    const repo = tempRepo()
+    mkdirSync(join(repo, "tasks", "one"), { recursive: true })
+    mkdirSync(join(repo, "tasks", "two"), { recursive: true })
+    writeFileSync(join(repo, "tasks", "one", "a.md"), task("a"))
+    writeFileSync(join(repo, "tasks", "two", "b.md"), task("b"))
+    writeFileSync(join(repo, "conflict.txt"), "base\n")
+    git(repo, "add", "conflict.txt")
+    git(repo, "commit", "-qm", "base conflict")
+    const { runDir, deps, child } = await boot(
+      `macro stop
+foreach files(glob=tasks/one/*.md) as f parallel 2
+  step implement $f
+  step commit $f on_error skip
+end
+foreach files(glob=tasks/two/*.md) as f parallel 2
+  step implement $f on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      if (context.stepId === "s5@t1") return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    await tick(runDir, deps)
+    settle(runDir, child, "s2@t1")
+    await tick(runDir, deps)
+    settle(runDir, child, "s3@t1")
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    const resolver = state.steps["s3@t1"].foldResolver!
+    expect(resolver.status).toBe("pending")
+    expect(state.steps["s3@t1"].status).toBe("returned")
+
+    // The sibling block's step fails and its on_error: stop stops the run while
+    // the resolver is still pending.
+    settle(runDir, child, "s5@t1", "boom", "failed")
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(child.interrupted).toContain(resolver.sessionID!)
+    expect(child.archived.some((entry) => entry.sessionID === resolver.sessionID)).toBe(true)
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("failed")
+    expect(state.steps["s3@t1"].foldResolver?.outcome).toBe("stopped")
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("target\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toBe("")
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(false)
+    expect(existsSync(join(laneDirOf(state, runDir, "s3@t1"), ".git"))).toBe(true)
   })
 })
 
