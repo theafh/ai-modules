@@ -23,17 +23,27 @@ set -u
 #      code.visualstudio.com/docs/agent-customization/hooks). The OpenCode
 #      bridge sends the same envelope shape from a permission-evaluate action.
 #
-# The shell scan is a best-effort static reading of the command. A path built
-# from a shell variable, or an in-place edit by an interpreter outside the
-# known mutator set, is not caught here; that residual relies on the agents'
-# read-and-respect contract with the charter. Read-only shell references (cat,
-# grep, test -f, git show/log/diff) and Antigravity's documented read tools
-# (view_file, grep_search) emit no candidate and are never blocked, so the
-# every-session consumption that reads CHARTER.md keeps working. Other
-# Antigravity tool names fail closed when they pass a CHARTER.md string, because
-# their argument semantics are not documented. Antigravity's treatment of a
-# stdout decision paired with a non-zero exit is undocumented; the two pre-JSON
-# aborts emit both contracts so every harness receives a denial signal.
+# The shell scan is a best-effort static reading of the command. It lexes the
+# command into simple-command segments, respecting single and double quotes,
+# backslash escapes, `#` comments, and heredoc bodies (`<<`/`<<-`, skipped
+# through their delimiter line), and treats unquoted `;`, `&&`, `||`, `|`, `&`,
+# newlines, parentheses, and backticks as segment boundaries. A mutating verb
+# only blocks a CHARTER.md path when that path is an argument of the same
+# simple command, the target of a write redirection, or reached through the
+# inner command of `sh -c`/`bash -c`/`eval`, a mutating `find -exec`/`-execdir`,
+# or an `xargs` fed by a pipeline segment naming CHARTER.md. A read-only
+# reference in another segment, a quoted word, or a heredoc body never blocks.
+# A path built from a shell variable, or an in-place edit by an interpreter
+# outside the known mutator set, is not caught here; that residual relies on
+# the agents' read-and-respect contract with the charter. Read-only shell
+# references (cat, grep, test -f, git show/log/diff) and Antigravity's
+# documented read tools (view_file, grep_search) emit no candidate and are
+# never blocked, so the every-session consumption that reads CHARTER.md keeps
+# working. Other Antigravity tool names fail closed when they pass a
+# CHARTER.md string, because their argument semantics are not documented.
+# Antigravity's treatment of a stdout decision paired with a non-zero exit is
+# undocumented; the two pre-JSON aborts emit both contracts so every harness
+# receives a denial signal.
 
 emit_antigravity_deny() {
   ead_reason=$1
@@ -58,9 +68,6 @@ abort_all_contracts() {
   exit 2
 }
 
-# Single quote, for embedding in the double-quoted ERE patterns below.
-sq=\'
-
 resolve_path() {
   rg_candidate=$1
 
@@ -79,44 +86,420 @@ resolve_path() {
   )
 }
 
-# has_mutating_verb COMMAND -> 0 when COMMAND runs a content- or
-# location-changing operation on a file argument; 1 otherwise. Word boundaries
-# keep substrings (warm, charm, edited) from matching, and read-only git
-# subcommands (show, log, diff) stay outside the set.
-has_mutating_verb() {
-  hmv_cmd=$1
-  if printf '%s' "$hmv_cmd" | grep -qE \
-    "(^|[^[:alnum:]_.-])(tee|mv|cp|rm|ln|truncate|git[[:space:]]+(checkout|restore|rm|mv))([^[:alnum:]_.-]|$)"; then
-    return 0
-  fi
-  # In-place editors only mutate with an -i / --in-place flag (sed -i, sed -ri,
-  # sed -i.bak, perl -i). A bare sed/perl that prints to stdout is a read.
-  if printf '%s' "$hmv_cmd" | grep -qE "(^|[^[:alnum:]_.-])(sed|perl)([^[:alnum:]_.-]|$)" &&
-    printf '%s' "$hmv_cmd" | grep -qE "((^|[[:space:]])-[[:alpha:]]*i([^[:alnum:]]|$)|--in-place)"; then
-    return 0
-  fi
-  return 1
-}
-
 # emit_charter_shell_targets COMMAND -> print, one per line, every path the
 # shell COMMAND would write, move, copy, remove, or restore whose basename is
 # CHARTER.md. The caller resolves each against the repo root, so only the root
-# CHARTER.md is ever treated as protected.
+# CHARTER.md is ever treated as protected. The scanner lexes the command into
+# simple-command segments and only correlates a mutating verb with a CHARTER.md
+# path inside the same simple command.
 emit_charter_shell_targets() {
   esst_cmd=$1
+  printf '%s' "$esst_cmd" | awk '
+BEGIN {
+  sq = "\047"
+  call_seq = 0
+  lex_w = ""
+  lex_inw = 0
+  lex_expect = 0
+  lex_nh = 0
+}
 
-  # Redirection target (> / >>, covering a here-doc's leading `> CHARTER.md`).
-  # A redirection is a write regardless of the surrounding command word.
-  printf '%s' "$esst_cmd" |
-    grep -oE ">>?[[:space:]]*[\"$sq]?[^[:space:]\"$sq<>|&;()]*CHARTER\.md" 2>/dev/null |
-    sed -E "s/^>>?[[:space:]]*[\"$sq]?//"
+function ends_charter(s) {
+  return s ~ /CHARTER\.md$/
+}
 
-  # A mutating command word plus a CHARTER.md path argument.
-  if has_mutating_verb "$esst_cmd"; then
-    printf '%s' "$esst_cmd" |
-      grep -oE "[\"$sq]?[^[:space:]\"$sq<>|&;()]*CHARTER\.md" 2>/dev/null |
-      sed -E "s/^[\"$sq]//"
-  fi
+function base_name(s,    b) {
+  b = s
+  sub(/^.*\//, "", b)
+  return b
+}
+
+function is_assignment(s) {
+  return s ~ /^[A-Za-z_][A-Za-z0-9_]*=/
+}
+
+function is_wrapper(s) {
+  return (s == "command" || s == "env" || s == "sudo" || s == "nohup" || s == "time")
+}
+
+function is_mutator_simple(s,    b) {
+  b = base_name(s)
+  return (b == "tee" || b == "mv" || b == "cp" || b == "rm" || b == "ln" || b == "truncate")
+}
+
+function lex_flush(    k) {
+  if (!lex_inw) return
+  if (lex_expect == 1) {
+    k = ++RCNT[lex_uid, lex_seg]
+    R[lex_uid, lex_seg, k] = lex_w
+  } else if (lex_expect == 0) {
+    k = ++NW[lex_uid, lex_seg]
+    W[lex_uid, lex_seg, k] = lex_w
+  }
+  lex_expect = 0
+  lex_w = ""
+  lex_inw = 0
+}
+
+function lex_new_segment(is_pipe,    old) {
+  old = lex_seg
+  lex_seg++
+  PP[lex_uid, lex_seg] = is_pipe ? old : 0
+}
+
+function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, is_inplace, fseg, inner, s) {
+  n = NW[uid, seg]
+  i = 1
+  while (i <= n) {
+    w = W[uid, seg, i]
+    if (is_assignment(w)) { i++; continue }
+    if (is_wrapper(w)) { i++; continue }
+    break
+  }
+  if (i > n) return
+  cmd = W[uid, seg, i]
+  base = base_name(cmd)
+
+  if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w == "-c" && j + 1 <= n) {
+        scan(W[uid, seg, j + 1], depth + 1)
+        return
+      }
+      if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
+        scan(W[uid, seg, j + 1], depth + 1)
+        return
+      }
+    }
+    return
+  }
+  if (base == "eval") {
+    inner = ""
+    for (j = i + 1; j <= n; j++) {
+      if (j > i + 1) inner = inner " "
+      inner = inner W[uid, seg, j]
+    }
+    if (inner != "") scan(inner, depth + 1)
+    return
+  }
+  if (base == "find") {
+    mut = 0
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if ((w == "-exec" || w == "-execdir") && j + 1 <= n && is_mutator_simple(W[uid, seg, j + 1])) {
+        mut = 1
+        break
+      }
+    }
+    if (mut) {
+      for (j = i + 1; j <= n; j++) {
+        if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
+      }
+    }
+    return
+  }
+  if (base == "xargs") {
+    mut = 0
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w ~ /^-/) continue
+      if (is_mutator_simple(w)) mut = 1
+    }
+    if (mut) {
+      fseg = PP[uid, seg]
+      while (fseg > 0) {
+        for (j = 1; j <= NW[uid, fseg]; j++) {
+          if (ends_charter(W[uid, fseg, j])) print W[uid, fseg, j]
+        }
+        fseg = PP[uid, fseg]
+      }
+    }
+    return
+  }
+
+  mut = 0
+  if (is_mutator_simple(cmd)) {
+    mut = 1
+  } else if (base == "git") {
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w ~ /^-/) continue
+      if (w == "checkout" || w == "restore" || w == "rm" || w == "mv") mut = 1
+      break
+    }
+  } else if (base == "sed" || base == "perl") {
+    is_inplace = 0
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w ~ /^--in-place/) { is_inplace = 1; break }
+      if (w ~ /^-[A-Za-z]/ && w ~ /i/) { is_inplace = 1; break }
+    }
+    if (is_inplace) mut = 1
+  }
+  if (mut) {
+    for (j = i + 1; j <= n; j++) {
+      if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
+    }
+  }
+}
+
+function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq) {
+  if (depth > 20) return
+  uid = ++call_seq
+  lex_uid = uid
+  lex_seg = 1
+  lex_w = ""
+  lex_inw = 0
+  lex_expect = 0
+  lex_nh = 0
+  PP[uid, 1] = 0
+  len = length(cmd)
+  i = 1
+  dq = "\042"
+  while (i <= len) {
+    c = substr(cmd, i, 1)
+
+    if (c == "\n") {
+      lex_flush()
+      lex_new_segment(0)
+      i++
+      if (lex_nh > 0) {
+        for (h = 1; h <= lex_nh; h++) {
+          delim = lex_hd[uid, h]
+          strip = lex_hdstrip[uid, h]
+          while (i <= len) {
+            j = index(substr(cmd, i), "\n")
+            if (j == 0) {
+              line = substr(cmd, i)
+              i = len + 1
+            } else {
+              line = substr(cmd, i, j - 1)
+              i = i + j
+            }
+            cmp = line
+            if (strip) sub(/^\t+/, "", cmp)
+            if (cmp == delim) break
+          }
+        }
+        lex_nh = 0
+      }
+      continue
+    }
+
+    if (c == sq) {
+      i++
+      while (i <= len) {
+        c = substr(cmd, i, 1)
+        if (c == sq) { i++; break }
+        lex_w = lex_w c
+        i++
+      }
+      lex_inw = 1
+      continue
+    }
+
+    if (c == dq) {
+      i++
+      while (i <= len) {
+        c = substr(cmd, i, 1)
+        if (c == dq) { i++; break }
+        if (c == "\\") {
+          nextc = substr(cmd, i + 1, 1)
+          if (nextc == "\n") { i += 2; continue }
+          if (nextc == dq || nextc == "\\" || nextc == "$" || nextc == "`") {
+            lex_w = lex_w nextc
+            i += 2
+            continue
+          }
+          lex_w = lex_w "\\"
+          i++
+          continue
+        }
+        lex_w = lex_w c
+        i++
+      }
+      lex_inw = 1
+      continue
+    }
+
+    if (c == "\\") {
+      nextc = substr(cmd, i + 1, 1)
+      if (nextc == "\n") { i += 2; continue }
+      if (nextc != "") {
+        lex_w = lex_w nextc
+        lex_inw = 1
+        i += 2
+        continue
+      }
+      i++
+      continue
+    }
+
+    if (c == "#" && !lex_inw) {
+      while (i <= len && substr(cmd, i, 1) != "\n") i++
+      continue
+    }
+
+    if (c == " " || c == "\t" || c == "\r") {
+      lex_flush()
+      i++
+      continue
+    }
+
+    if (c == ";") {
+      lex_flush()
+      i++
+      if (substr(cmd, i, 1) == ";") i++
+      lex_new_segment(0)
+      continue
+    }
+
+    if (c == "&") {
+      if (substr(cmd, i, 2) == "&>") {
+        lex_flush()
+        i += 2
+        lex_expect = 1
+        continue
+      }
+      if (substr(cmd, i, 2) == "&&") {
+        lex_flush()
+        i += 2
+        lex_new_segment(0)
+        continue
+      }
+      lex_flush()
+      i++
+      lex_new_segment(0)
+      continue
+    }
+
+    if (c == "|") {
+      if (substr(cmd, i, 2) == "||") {
+        lex_flush()
+        i += 2
+        lex_new_segment(0)
+        continue
+      }
+      lex_flush()
+      i++
+      if (substr(cmd, i, 1) == "&") i++
+      lex_new_segment(1)
+      continue
+    }
+
+    if (c == "(" || c == ")" || c == "`") {
+      lex_flush()
+      i++
+      lex_new_segment(0)
+      continue
+    }
+
+    if (c == ">") {
+      if (lex_inw && lex_w ~ /^[0-9]+$/) {
+        lex_w = ""
+        lex_inw = 0
+      } else {
+        lex_flush()
+      }
+      i++
+      if (substr(cmd, i, 1) == ">") i++
+      else if (substr(cmd, i, 1) == "|") i++
+      if (substr(cmd, i, 1) == "&") {
+        i++
+        lex_expect = 2
+        continue
+      }
+      lex_expect = 1
+      continue
+    }
+
+    if (c == "<") {
+      if (substr(cmd, i, 2) == "<<") {
+        if (lex_inw && lex_w ~ /^[0-9]+$/) {
+          lex_w = ""
+          lex_inw = 0
+        } else {
+          lex_flush()
+        }
+        i += 2
+        strip = 0
+        if (substr(cmd, i, 1) == "-") { strip = 1; i++ }
+        while (i <= len && (substr(cmd, i, 1) == " " || substr(cmd, i, 1) == "\t")) i++
+        delim = ""
+        while (i <= len) {
+          c = substr(cmd, i, 1)
+          if (c == sq) {
+            i++
+            while (i <= len && substr(cmd, i, 1) != sq) {
+              delim = delim substr(cmd, i, 1)
+              i++
+            }
+            i++
+          } else if (c == dq) {
+            i++
+            while (i <= len && substr(cmd, i, 1) != dq) {
+              if (substr(cmd, i, 1) == "\\") {
+                i++
+                delim = delim substr(cmd, i, 1)
+                i++
+              } else {
+                delim = delim substr(cmd, i, 1)
+                i++
+              }
+            }
+            i++
+          } else if (c == "\\") {
+            i++
+            delim = delim substr(cmd, i, 1)
+            i++
+          } else if (c == " " || c == "\t" || c == "\n" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == "(" || c == ")") {
+            break
+          } else {
+            delim = delim c
+            i++
+          }
+        }
+        lex_nh++
+        lex_hd[uid, lex_nh] = delim
+        lex_hdstrip[uid, lex_nh] = strip
+        continue
+      }
+      if (lex_inw && lex_w ~ /^[0-9]+$/) {
+        lex_w = ""
+        lex_inw = 0
+      } else {
+        lex_flush()
+      }
+      i++
+      if (substr(cmd, i, 1) == "&") i++
+      lex_expect = 2
+      continue
+    }
+
+    lex_w = lex_w c
+    lex_inw = 1
+    i++
+  }
+  lex_flush()
+  NSEG[uid] = lex_seg
+
+  for (seg = 1; seg <= NSEG[uid]; seg++) {
+    for (j = 1; j <= RCNT[uid, seg]; j++) {
+      if (ends_charter(R[uid, seg, j])) print R[uid, seg, j]
+    }
+    process_segment(uid, seg, depth)
+  }
+}
+
+{
+  text = text $0 "\n"
+}
+
+END {
+  scan(text, 0)
+}
+'
 }
 
 input_json=$(cat)

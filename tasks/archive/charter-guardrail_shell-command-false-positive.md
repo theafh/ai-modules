@@ -2,9 +2,11 @@
 description: "Fix charter_guardrail.sh's shell scan so a mutating verb only blocks a CHARTER.md path in the same simple command, not a read-only mention elsewhere in a compound command."
 scope: plugins/ai_dev
 created: 2026-12-15T10:48:48Z
-updated: 2026-12-15T14:13:23Z
-status: ready
+updated: 2026-12-15T19:40:06Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Stop the charter guardrail blocking read-only shell references
