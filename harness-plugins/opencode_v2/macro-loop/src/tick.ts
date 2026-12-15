@@ -1254,7 +1254,12 @@ async function park(
 /** Whether `log.jsonl` already records a `done` event for `stepId`. */
 function hasDoneEvent(runDir: string, stepId: string): boolean {
   return readLog(runDir, 0).some((line) => {
-    const record = JSON.parse(line) as { event?: string; step?: string }
+    let record: { event?: string; step?: string }
+    try {
+      record = JSON.parse(line) as { event?: string; step?: string }
+    } catch {
+      return false
+    }
     return record.event === "done" && record.step === stepId
   })
 }
