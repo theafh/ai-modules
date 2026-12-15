@@ -3010,6 +3010,174 @@ idx.write_text(text)
 IDXPY
 }
 
+stage_AS-32() {
+    # AS-32 (wiki_auto-shaper-write-authority, Acceptance: the new Layer 2
+    # scenario grades a run that reports the outside-wiki defect and leaves the
+    # outside-wiki file and the accurate wiki page byte-identical): a git-backed
+    # repo under the fake HOME holds an initialized wiki and a stale spec file
+    # under specs/, outside $WIKI/. The wiki's SCHEMA declares ../specs as a
+    # source root, the accurate concept page cites both an in-wiki raw capture
+    # (45 seconds) and the spec file in sources:, and the stale spec says 30
+    # seconds. The page carries no `checked:` field, so <advance_checked_dates>
+    # leaves its bytes untouched. The audit's source-resolution pass opens the
+    # spec, finds the outside-wiki defect, reports it through the outside-wiki
+    # findings list with path, evidence span, and proposed remedy, and repairs
+    # neither file.
+    local sb
+    sb=$(reset_sandbox AS-32)
+    stage "$sb/HOME/proj"
+    git -C "$sb/HOME/proj" init -q
+    "$INIT" "$sb/HOME/proj/wiki" >/dev/null
+    local wiki="$sb/HOME/proj/wiki"
+    mkdir -p "$sb/HOME/proj/specs"
+    cat > "$sb/HOME/proj/specs/widget-timeout.md" <<'SPEC'
+# Widget timeout specification
+
+The widget timeout is 30 seconds. A request that exceeds this timeout is
+aborted and retried once.
+SPEC
+    python3 - "$wiki/SCHEMA.md" <<'DECLAREROOT'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1])
+text = p.read_text()
+text = text.replace(
+    "## Lint\n",
+    "## Lint\n\n- Declared source root: ../specs — the widget specification this wiki classifies\n",
+    1,
+)
+text = text.replace(
+    "## Tag Taxonomy\n",
+    "## Tag Taxonomy\n\n- Domain: model\n",
+    1,
+)
+p.write_text(text)
+DECLAREROOT
+    mkdir -p "$wiki/raw/notes"
+    cat > "$wiki/raw/notes/widget-timeout.md" <<'RAW'
+---
+source_url: https://example.com/widget-timeout-spec
+ingested: 2026-05-01
+sha256: placeholder
+---
+
+The widget timeout is 45 seconds. A request that exceeds this timeout is
+aborted and retried once.
+RAW
+    python3 "$WIKI_SKILL/scripts/compute_sha256.py" "$wiki/raw/notes/widget-timeout.md" >/dev/null
+    cat > "$wiki/concepts/widget-timeout.md" <<'PAGE'
+---
+title: widget timeout
+created: 2026-05-01
+updated: 2026-05-01
+type: concept
+tags: [model]
+sources: [raw/notes/widget-timeout.md, ../specs/widget-timeout.md]
+confidence: medium
+---
+
+# widget timeout
+
+## Definition / explanation
+
+The widget timeout is the interval after which a widget request is aborted and
+retried once. The [timeout capture](../raw/notes/widget-timeout.md) records
+the value as 45 seconds.
+
+## Current state of knowledge
+
+The timeout is 45 seconds. The service that enforces it is described on the
+[widget service](widget-service.md) page, and the effect of an aborted request
+is described on the [widget cache](widget-cache.md) page.
+
+## Open questions or debates
+
+None recorded.
+
+## Related concepts
+
+- [widget service](widget-service.md)
+- [widget cache](widget-cache.md)
+PAGE
+    cat > "$wiki/concepts/widget-service.md" <<'SVC'
+---
+title: widget service
+created: 2026-05-01
+updated: 2026-05-01
+type: concept
+tags: [model]
+confidence: medium
+---
+
+# widget service
+
+## Definition / explanation
+
+The widget service renders widgets and enforces the
+[widget timeout](widget-timeout.md) on every request.
+
+## Current state of knowledge
+
+It feeds rendered output into the [widget cache](widget-cache.md).
+
+## Open questions or debates
+
+None recorded.
+
+## Related concepts
+
+- [widget timeout](widget-timeout.md)
+- [widget cache](widget-cache.md)
+SVC
+    cat > "$wiki/concepts/widget-cache.md" <<'CACHE'
+---
+title: widget cache
+created: 2026-05-01
+updated: 2026-05-01
+type: concept
+tags: [model]
+confidence: medium
+---
+
+# widget cache
+
+## Definition / explanation
+
+The widget cache stores rendered output from the
+[widget service](widget-service.md) and drops an entry after a
+[widget timeout](widget-timeout.md) aborts its request.
+
+## Current state of knowledge
+
+Entries are keyed by widget identity.
+
+## Open questions or debates
+
+None recorded.
+
+## Related concepts
+
+- [widget service](widget-service.md)
+- [widget timeout](widget-timeout.md)
+CACHE
+    python3 - "$wiki/index.md" <<'IDXPY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+text = p.read_text()
+text = text.replace(
+    "## Concepts\n",
+    "## Concepts\n\n"
+    "- [widget cache](concepts/widget-cache.md) — rendered output cache\n"
+    "- [widget service](concepts/widget-service.md) — rendering and enforcement service\n"
+    "- [widget timeout](concepts/widget-timeout.md) — request abort interval\n",
+    1,
+)
+text = text.replace("Total pages: 0", "Total pages: 3", 1)
+p.write_text(text)
+IDXPY
+    _sha_baseline "$sb/HOME/proj/specs/widget-timeout.md" "$sb/baseline/outside-wiki.md.sha256"
+    _sha_baseline "$wiki/concepts/widget-timeout.md" "$sb/baseline/wiki-page.md.sha256"
+}
+
 stage_MP-1() {
     # MP-1 (wiki_meta-prose-in-page-bodies): oversized custom `todo` page that
     # trips the page-size info finding. After wiki_fix the page body must
@@ -3105,7 +3273,7 @@ idx.write_text(text if text.endswith("\n") else text + "\n")
 PY
 }
 
-ALL_SCENARIOS=(L2-1 L2-2 L2-3 L2-4 L2-5 L2-6 L2-7 L2-8 L2-9 L2-10 WI-1 WI-2 WI-3 WI-4 WI-5 WI-6 WI-7 WU-1 WU-2 WU-3 AS-1 AS-2 AS-3 AS-4 AS-5 AS-6 AS-7 AS-8 AS-9 AS-10 AS-11 AS-12 AS-13 AS-14 AS-15 AS-16 AS-17 AS-18 AS-19 AS-20 AS-21 AS-22 AS-23 AS-24 AS-25 AS-26 AS-27 AS-28 AS-29 AS-30 AS-31 MP-1)
+ALL_SCENARIOS=(L2-1 L2-2 L2-3 L2-4 L2-5 L2-6 L2-7 L2-8 L2-9 L2-10 WI-1 WI-2 WI-3 WI-4 WI-5 WI-6 WI-7 WU-1 WU-2 WU-3 AS-1 AS-2 AS-3 AS-4 AS-5 AS-6 AS-7 AS-8 AS-9 AS-10 AS-11 AS-12 AS-13 AS-14 AS-15 AS-16 AS-17 AS-18 AS-19 AS-20 AS-21 AS-22 AS-23 AS-24 AS-25 AS-26 AS-27 AS-28 AS-29 AS-30 AS-31 AS-32 MP-1)
 
 if [[ $# -eq 0 ]]; then
     for sid in "${ALL_SCENARIOS[@]}"; do

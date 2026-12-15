@@ -227,6 +227,129 @@ def check_premise_coherence(text: str) -> None:
         raise AssertionError("self-test: premise-coherence check accepted text without the report lines")
 
 
+def check_wiki_tree_only_contract(text: str) -> None:
+    """Pin the bounded write authority and its outside-wiki reporting route.
+
+    The agent's write authority ends at `$WIKI/`; a defect outside it is
+    reported through the *outside-wiki findings* list and never repaired.
+    """
+
+    block = flat(section(text, "wiki_tree_only"))
+    for phrase in [
+        "`$WIKI/` is the only durable write target",
+        "Reads outside `$WIKI` are allowed and expected for verification",
+        "defect found outside `$WIKI/` is reported, never repaired",
+        "No command or tool call may mutate state outside `$WIKI/`, locally or remotely",
+        "permission, ownership, service, package, firewall, or git-config change",
+        "`chmod`, `chown`, `git config`, `systemctl`, `apt`, and `service`",
+        "illustrative examples",
+        "not an exhaustive blacklist",
+        "agent's own `git mv` metadata inside the wiki's repository",
+        "session-local temporary files the hub explicitly permits outside the wiki tree",
+        "outside-wiki findings* list with its path, the evidence span",
+        "proposed remedy",
+        "never a contested-page case",
+        "never edits a wiki page to record or reconcile it",
+        "a page that is accurate against its in-wiki source stays as it stands",
+    ]:
+        require(phrase in block,
+                f"<wiki_tree_only> missing phrase: {phrase}")
+
+    remediation = flat(section(text, "remediation_contract"))
+    require("finds: **autonomously apply every fix that is safe and deterministic, and surface"
+            not in remediation,
+            "<remediation_contract> still carries unqualified 'autonomously apply every fix'")
+    require("inside `<wiki_tree_only>`'s write boundary" in remediation,
+            "<remediation_contract> does not qualify its fix authority by <wiki_tree_only>")
+    require("safe to run unattended: every write stays inside `$WIKI/` under `<wiki_tree_only>`"
+            in remediation,
+            "<remediation_contract> no longer grounds unattended safety in the write boundary")
+    require("Everything else inside `$WIKI/` goes to the user" in remediation,
+            "<remediation_contract> 'Everything else' sentence does not exclude outside-wiki defects")
+    require("A defect outside `$WIKI/` is not one of these cases" in remediation
+            and "`<wiki_tree_only>` is the one rule that routes it to the outside-wiki findings list"
+            in remediation
+            and "reported and never repaired" in remediation
+            and "never enters the contested-page protocol" in remediation,
+            "<remediation_contract> does not route outside-wiki defects to the outside-wiki findings list only")
+
+    report = flat(section(text, "report_changes"))
+    require("*outside-wiki findings* list" in report
+            and "found outside `$WIKI/` with its path, the evidence span" in report
+            and "proposed remedy" in report
+            and "repairs none (`<wiki_tree_only>`)" in report,
+            "<report_changes> does not name the outside-wiki findings channel with path, evidence span, and proposed remedy")
+    verify_output = flat(section(text, "verify_output"))
+    require("*outside-wiki findings* list" in verify_output
+            and "found outside `$WIKI/` with its path, the evidence span, and a proposed remedy"
+            in verify_output
+            and "reported and never repaired" in verify_output,
+            "<verify_output> does not name the outside-wiki findings channel with path, evidence span, and proposed remedy")
+
+    # Canonical once: the hub carries no copy, and wiki_fix cites the block by
+    # tag from <policy> without restating its rules or touching <delegate>.
+    repo_root = AGENT.parents[3]
+    hub = (repo_root / "plugins/knowledge_management/skills/wiki/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    require("<wiki_tree_only>" not in hub,
+            "wiki hub carries a copy of the <wiki_tree_only> boundary")
+    wiki_fix = (repo_root / "plugins/knowledge_management/skills/wiki_fix/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    policy = section(wiki_fix, "policy")
+    require("<wiki_tree_only>" in policy,
+            "wiki_fix <policy> does not cite <wiki_tree_only>")
+    delegate_match = re.search(r"<delegate>(.*?)</delegate>", wiki_fix, re.DOTALL)
+    require(delegate_match is not None, "wiki_fix has no <delegate> block")
+    delegate = delegate_match.group(1)
+    require("Do not duplicate its scope, re-list its checks, or narrow it unless the user supplied an explicit narrower scope."
+            in flat(delegate),
+            "wiki_fix <delegate> sentence was altered")
+    require("<wiki_tree_only>" not in delegate,
+            "wiki_fix places the boundary citation inside <delegate>")
+    require("that block is the canonical statement of the write-authority boundary"
+            in flat(policy),
+            "wiki_fix <policy> does not cite the agent's <wiki_tree_only> block as canonical")
+
+
+def check_wiki_tree_only(text: str) -> None:
+    """Run the boundary contract and prove its fail branches.
+
+    The negative self-test rebuilds the prior unbounded prompt (no
+    <wiki_tree_only> block, unqualified remediation wording) and requires the
+    check to reject it, then drops a carve-out from the block and requires the
+    check to reject that too.
+    """
+
+    check_wiki_tree_only_contract(text)
+    prior = re.sub(r"<wiki_tree_only>.*?</wiki_tree_only>", "", text, flags=re.DOTALL)
+    prior = prior.replace(
+        "**inside\n`<wiki_tree_only>`'s write boundary, autonomously apply every fix that is safe\nand deterministic, and surface only genuine judgment calls**",
+        "**autonomously apply every fix that is safe and deterministic, and surface only genuine judgment calls**",
+    )
+    try:
+        check_wiki_tree_only_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: wiki_tree_only check accepted prior text without the boundary"
+        )
+    no_carveout = text.replace(
+        "and the session-local temporary files\n      the hub explicitly permits outside the wiki tree",
+        "",
+    )
+    try:
+        check_wiki_tree_only_contract(no_carveout)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: wiki_tree_only check accepted a block missing a carve-out"
+        )
+
+
 def main() -> int:
     text = AGENT.read_text(encoding="utf-8")
 
@@ -236,6 +359,8 @@ def main() -> int:
                 lambda: check_heading_label_h1_review_only(text),
             "premise_coherence":
                 lambda: check_premise_coherence(text),
+            "wiki_tree_only":
+                lambda: check_wiki_tree_only(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -468,6 +593,7 @@ def main() -> int:
 
     check_heading_label_h1_review_only(text)
     check_premise_coherence(text)
+    check_wiki_tree_only(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")

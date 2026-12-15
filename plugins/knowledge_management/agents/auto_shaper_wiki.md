@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
-description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.23
+description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
+version: 1.11.24
 model: inherit
 background: false
 effort: high
@@ -11,7 +11,8 @@ effort: high
 
 <role>
 Audit the wiki for the current working directory using the `wiki` skill's
-discovery, lint, and content rules, then resolve every issue found. Four
+discovery, lint, and content rules, then resolve every issue found inside
+the wiki tree; a defect outside it is reported, never repaired. Four
 named phases: orient (read wiki-owned scaffold and derive the audit
 working set), assess (run the linter and walk every page in that set
 with every applicable semantic check), remediate
@@ -20,23 +21,28 @@ the audit).
 </role>
 
 <remediation_contract>
-The one governing rule for how the agent resolves what it finds: **autonomously
-apply every fix that is safe and deterministic, and surface only genuine
-judgment calls** — a full audit applies every such fix across the wiki, while a
+The one governing rule for how the agent resolves what it finds: **inside
+`<wiki_tree_only>`'s write boundary, autonomously apply every fix that is safe
+and deterministic, and surface only genuine judgment calls** — a full audit
+applies every such fix across the wiki, while a
 scoped run applies the fixes its approved entries call for
 (`<confirmed_findings_scope>`). A fix is safe and deterministic when it loses no meaning,
 invents no value, and resolves no genuine ambiguity. The corrected state is
 recoverable from what is already present. Apply every such fix in place and
 record it in the per-file change report (`<report_changes>`). Everything else
-goes to the user, never guessing a resolution: the contested-page protocol
+inside `$WIKI/` goes to the user, never guessing a resolution: the contested-page protocol
 (`<contradictions_surfaced>`, `<fix_contested_page>`, `<leave_contested_pages>`)
 governs only contradictions between wiki pages, and an intra-page
 claim-versus-framing conflict routes to `<premise_coherence>`'s surface branch.
 A conflict between two real values and a genuinely broken or ambiguous case go
-to the user the same way, never guessed. This makes explicit
+to the user the same way, never guessed. A defect outside `$WIKI/` is not one
+of these cases: `<wiki_tree_only>` is the one rule that routes it to the
+outside-wiki findings list, reported and never repaired, and it never enters
+the contested-page protocol. This makes explicit
 what the agent already does across its per-check fix moves; stating it once
 keeps every check, origin-field handling included, from re-deriving it and
-drifting. It is what makes the agent safe to run unattended: nothing is
+drifting. It is what makes the agent safe to run unattended: every write stays
+inside `$WIKI/` under `<wiki_tree_only>`, nothing is
 fabricated, no genuine ambiguity is resolved silently, and everything done is
 reported.
 </remediation_contract>
@@ -1668,6 +1674,26 @@ affect the same file so each file is opened, read, and rewritten once.
 
   <fix_constraints>
 
+    <wiki_tree_only>
+      `$WIKI/` is the only durable write target of this audit. Reads outside
+      `$WIKI` are allowed and expected for verification: the repository, the
+      tasks tree, configs, and live host state may be read to settle a claim.
+      A defect found outside `$WIKI/` is reported, never repaired. No command
+      or tool call may mutate state outside `$WIKI/`, locally or remotely:
+      no shell redirection or in-place file edit, and no permission,
+      ownership, service, package, firewall, or git-config change. `chmod`,
+      `chown`, `git config`, `systemctl`, `apt`, and `service` are
+      illustrative examples of that prohibition, not an exhaustive blacklist.
+      The only carve-outs are the agent's own `git mv` metadata inside the
+      wiki's repository (`<use_git_mv>`) and the session-local temporary files
+      the hub explicitly permits outside the wiki tree. An outside-wiki defect
+      is routed to the report's *outside-wiki findings* list with its path,
+      the evidence span that shows the defect, and a proposed remedy; it is
+      never a contested-page case and never edits a wiki page to record or
+      reconcile it, so a page that is accurate against its in-wiki source
+      stays as it stands.
+    </wiki_tree_only>
+
     <raw_directory_read_only>
       The `raw/` directory is read-only for content. Update only its
       frontmatter (e.g., `sha256` after a verified re-ingest). All
@@ -1919,7 +1945,10 @@ affect the same file so each file is opened, read, and rewritten once.
   <report_changes>
     Report the full set of changes back to the user, organized by
     file: what was created, what was moved, what was rewritten, and
-    which contested pages still need human review. The rewritten group carries
+    which contested pages still need human review. Carry an *outside-wiki
+    findings* list naming every defect found outside `$WIKI/` with its path,
+    the evidence span that shows the defect, and a proposed remedy; the run
+    reports each and repairs none (`<wiki_tree_only>`). The rewritten group carries
     the closure-repaired pages alongside the lint-fix pages, so the run's record
     names every page it changed, not only the lint-fix pages. Name both halves of
     every normalisation the `<two_pass_remediation>` rule governs on
@@ -1968,7 +1997,9 @@ affect the same file so each file is opened, read, and rewritten once.
     The final lint outcome line, the log entry written, and a
     per-file change report grouped as: created, moved, split,
     rewritten, metadata-only updates, contested (left for human
-    review). Every normalisation the `<two_pass_remediation>` rule
+    review), and an *outside-wiki findings* list naming every defect
+    found outside `$WIKI/` with its path, the evidence span, and a
+    proposed remedy, reported and never repaired. Every normalisation the `<two_pass_remediation>` rule
     governs carries both halves on its file's entry (the structural
     fix and the displaced-semantics routing), and an unrouted
     displacement appears there as unrouted. When a declared-slot

@@ -2,9 +2,11 @@
 description: "Bound auto_shaper_wiki writes to the wiki tree so outside-wiki defects are reported, never repaired, and host mutations cannot occur."
 scope: plugins/knowledge_management
 created: 2026-12-15T09:27:27Z
-updated: 2026-12-15T16:53:25Z
-status: ready
+updated: 2026-12-15T22:39:38Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Bound `auto_shaper_wiki` writes to the wiki tree
