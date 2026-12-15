@@ -175,22 +175,68 @@ export function laneDirty(path: string): boolean {
   return status === null ? true : status.length > 0
 }
 
+/**
+ * The context a genuine cherry-pick conflict leaves behind in the fold target:
+ * the selected commits, the unmerged paths, the target branch, and the HEAD the
+ * target had before the pick started.
+ */
+export interface FoldConflict {
+  readonly target: string
+  readonly branch: string
+  readonly commits: readonly string[]
+  readonly paths: readonly string[]
+  readonly preHead: string
+  readonly error: string
+}
+
 export interface FoldResult {
   readonly status: "clean" | "folded" | "failed"
   readonly commits: readonly string[]
   readonly error?: string
+  /**
+   * Present only when a genuine conflict was left in place for a resolver: the
+   * cherry-pick is still paused in `target` and must be completed or aborted.
+   */
+  readonly conflict?: FoldConflict
+}
+
+/** Paths with unmerged index entries in a worktree, sorted. */
+function unmergedPaths(cwd: string): string[] {
+  const output = git(cwd, ["diff", "--name-only", "--diff-filter=U"])
+  if (output === null || output.length === 0) return []
+  return output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+}
+
+/** The stderr text of a failed git invocation. */
+function stderrOf(error: unknown): string {
+  return error instanceof Error && "stderr" in error && (error as { stderr?: Buffer | string }).stderr
+    ? String((error as { stderr?: Buffer | string }).stderr).trim()
+    : error instanceof Error
+      ? error.message
+      : String(error)
 }
 
 /**
  * Fold a lane's branch into the target worktree: cherry-pick, in one invocation
  * and in their own oldest-first order, the lane-branch commits the target does
- * not already carry. An empty selection runs no `git cherry-pick`. A failed pick
- * aborts the whole sequence, so the target returns to its pre-fold state.
+ * not already carry. An empty selection runs no `git cherry-pick`.
+ *
+ * A failed pick normally aborts the whole sequence, so the target returns to its
+ * pre-fold state. With `keepConflict` set, a genuine conflict (unmerged index
+ * entries) in a clean pre-fold target is left paused in place and returned as
+ * `conflict` so a resolver child can repair it; a dirty pre-fold target is still
+ * aborted untouched, so operator uncommitted work is never overwritten. A
+ * non-conflict failure (dirty index, untracked collision, missing branch) never
+ * yields a `conflict`.
  */
 export function foldLane(input: {
   readonly target: string
   readonly runId: string
   readonly key: string
+  readonly keepConflict?: boolean
 }): FoldResult {
   const branch = laneBranch(input.runId, input.key)
   const cherry = git(input.target, ["cherry", "HEAD", branch])
@@ -215,6 +261,8 @@ export function foldLane(input: {
     .split("\n")
     .map((line) => line.trim())
     .filter((commit) => selected.has(commit))
+  const preHead = git(input.target, ["rev-parse", "HEAD"]) ?? ""
+  const preStatus = git(input.target, ["status", "--porcelain"]) ?? ""
   try {
     execFileSync("git", ["cherry-pick", ...commits], {
       cwd: input.target,
@@ -223,6 +271,25 @@ export function foldLane(input: {
     })
     return { status: "folded", commits }
   } catch (error) {
+    const message = stderrOf(error)
+    const paths = unmergedPaths(input.target)
+    const genuine = paths.length > 0
+    if (genuine && input.keepConflict === true && preStatus.length === 0 && preHead.length > 0) {
+      const targetBranch = currentBranch(input.target) ?? "HEAD"
+      return {
+        status: "failed",
+        commits,
+        error: message,
+        conflict: {
+          target: input.target,
+          branch: targetBranch,
+          commits,
+          paths,
+          preHead,
+          error: message,
+        },
+      }
+    }
     try {
       execFileSync("git", ["cherry-pick", "--abort"], {
         cwd: input.target,
@@ -232,12 +299,97 @@ export function foldLane(input: {
     } catch {
       // No sequencer to abort (a dirty index refused the pick); tolerate it.
     }
-    const message =
-      error instanceof Error && "stderr" in error && (error as { stderr?: Buffer }).stderr
-        ? String((error as { stderr: Buffer }).stderr).trim()
-        : String(error)
     return { status: "failed", commits, error: message }
   }
+}
+
+/**
+ * Whether the target still has a cherry-pick in progress: either a paused
+ * commit waiting to be continued, or a sequencer todo left behind when a
+ * resolver committed one conflicted commit by hand (which clears
+ * CHERRY_PICK_HEAD while later selected commits are still queued).
+ */
+function cherryPickPending(target: string): boolean {
+  if (git(target, ["rev-parse", "--verify", "--quiet", "CHERRY_PICK_HEAD"]) !== null) {
+    return true
+  }
+  const sequencer = git(target, ["rev-parse", "--git-path", "sequencer"])
+  if (sequencer === null) return false
+  return existsSync(join(resolve(target, sequencer), "todo"))
+}
+
+/**
+ * Complete a cherry-pick a resolver repaired: refuse when unmerged paths remain,
+ * continue a still-paused pick (including a sequencer the resolver left behind
+ * by committing one conflicted commit by hand), require the target HEAD to
+ * advance past the pre-fold HEAD, and verify every selected lane commit was
+ * applied so an incomplete multi-commit pick never marks the fold folded.
+ */
+export function completeResolvedFold(input: {
+  readonly target: string
+  readonly commits: readonly string[]
+  readonly preHead: string
+}): { readonly ok: boolean; readonly error?: string } {
+  const remaining = unmergedPaths(input.target)
+  if (remaining.length > 0) {
+    return { ok: false, error: `unresolved conflicts remain in ${remaining.join(", ")}` }
+  }
+  if (cherryPickPending(input.target)) {
+    const continued = gitResult(input.target, [
+      "-c",
+      "core.editor=true",
+      "cherry-pick",
+      "--continue",
+    ])
+    if (!continued.ok) {
+      const afterConflict = unmergedPaths(input.target)
+      if (afterConflict.length > 0) {
+        return {
+          ok: false,
+          error: `unresolved conflicts remain in ${afterConflict.join(", ")}`,
+        }
+      }
+      return { ok: false, error: continued.stderr || "git cherry-pick --continue failed" }
+    }
+  }
+  const after = unmergedPaths(input.target)
+  if (after.length > 0) {
+    return { ok: false, error: `unresolved conflicts remain in ${after.join(", ")}` }
+  }
+  const head = git(input.target, ["rev-parse", "HEAD"])
+  if (head === null) return { ok: false, error: "could not read target HEAD" }
+  if (head === input.preHead) {
+    return { ok: false, error: "resolver reported ok but the cherry-pick did not apply" }
+  }
+  const countText = git(input.target, ["rev-list", "--count", `${input.preHead}..HEAD`])
+  if (countText === null) return { ok: false, error: "could not count applied lane commits" }
+  const applied = Number(countText)
+  if (!Number.isFinite(applied) || applied !== input.commits.length) {
+    return {
+      ok: false,
+      error: `expected ${input.commits.length} applied lane commits but found ${applied}`,
+    }
+  }
+  return { ok: true }
+}
+
+/**
+ * Abort a paused cherry-pick back to the clean pre-fold target. `git
+ * cherry-pick --abort` restores the pre-pick tree; if it leaves unmerged paths
+ * or a different HEAD behind, reset to the recorded pre-fold HEAD as a fallback.
+ * Returns an error string when the target could not be restored.
+ */
+export function abortFold(input: { readonly target: string; readonly preHead: string }): string | null {
+  gitResult(input.target, ["cherry-pick", "--abort"])
+  const head = git(input.target, ["rev-parse", "HEAD"])
+  if (head === input.preHead && unmergedPaths(input.target).length === 0) return null
+  gitResult(input.target, ["cherry-pick", "--quit"])
+  const reset = gitResult(input.target, ["reset", "--hard", input.preHead])
+  const restored = git(input.target, ["rev-parse", "HEAD"])
+  if (!reset.ok || restored !== input.preHead || unmergedPaths(input.target).length > 0) {
+    return reset.stderr || "could not restore the target to its pre-fold HEAD"
+  }
+  return null
 }
 
 /** Push one branch to `origin` with an upstream. */

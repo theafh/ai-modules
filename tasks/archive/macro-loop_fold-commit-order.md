@@ -26,7 +26,7 @@ A lane fold with two or more commits cherry-picks them parent-before-child so mu
 3. Keep existing single-commit and empty-selection fold behavior unchanged, including abort-and-restore behavior for a genuine conflict.
 4. Update `README.md` or `wiki/concepts/macro-loop-lane-isolation.md` only if their existing oldest-first wording needs clarification; keep one canonical statement.
 
-**Out of scope:** LLM conflict resolution for genuine merge conflicts, owned by [the conflict-resolution task](../macro-loop_fold-conflict-resolution.md).
+**Out of scope:** LLM conflict resolution for genuine merge conflicts, owned by [the conflict-resolution task](macro-loop_fold-conflict-resolution.md).
 
 ## Acceptance
 

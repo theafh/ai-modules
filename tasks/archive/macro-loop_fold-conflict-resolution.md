@@ -2,9 +2,11 @@
 description: "Add an LLM-assisted resolution path for genuine lane fold conflicts so a fold can be repaired before the folding step settles failed."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-15T03:07:42Z
-updated: 2026-12-15T14:54:43Z
-status: ready
+updated: 2026-12-15T20:41:29Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Resolve genuine lane fold conflicts with an LLM child before failing the fold
@@ -15,7 +17,7 @@ A genuine lane fold conflict can be resolved by an LLM child in the fold target'
 
 ## Context
 
-`foldLane` in `src/lanes.ts` aborts the cherry-pick on conflict and returns `failed`; `foldSettled` marks the folding record failed and `applyFailure` applies the step's `on_error` policy. There is no policy that dispatches an agent to resolve a real conflict, and `retry(n)` is treated as stop because re-running the committing child would only commit and fold again. `macro-loop` is a harness plugin, and the macro language cannot catch a fold failure itself, so automatic resolution is a runtime capability. [The lane-isolation task](archive/macro-loop_lane-isolation.md) defines the existing fold and fold-failure contract this extends.
+`foldLane` in `src/lanes.ts` aborts the cherry-pick on conflict and returns `failed`; `foldSettled` marks the folding record failed and `applyFailure` applies the step's `on_error` policy. There is no policy that dispatches an agent to resolve a real conflict, and `retry(n)` is treated as stop because re-running the committing child would only commit and fold again. `macro-loop` is a harness plugin, and the macro language cannot catch a fold failure itself, so automatic resolution is a runtime capability. [The lane-isolation task](macro-loop_lane-isolation.md) defines the existing fold and fold-failure contract this extends.
 
 ## Approach
 
@@ -25,7 +27,7 @@ A genuine lane fold conflict can be resolved by an LLM child in the fold target'
 4. Add tests using the fake child and a real temporary git repository: a conflict scenario where the resolver resolves and the fold completes with resolved content; a resolver failure that restores the clean pre-fold target, retains the lane, and applies `on_error`; and a non-conflict failure that dispatches no resolver.
 5. Rewrite the fold-failure and conflict passages in `README.md` and `wiki/concepts/macro-loop-lane-isolation.md` in place to state the chosen resolution policy and fallback behavior, keeping one canonical statement in each.
 
-**Out of scope:** the commit-ordering bug that causes artificial conflicts, owned by [the commit-order task](archive/macro-loop_fold-commit-order.md); bounded completion-fold retry and stale-status recovery, owned by [the failure-lifecycle task](macro-loop_fold-failure-lifecycle.md); conflict handling at the completion-fold `foldLane` call site in `finalizeLanes`, whose bounded failure handling and lane-worktree retention belong to [the failure-lifecycle task](macro-loop_fold-failure-lifecycle.md) — this task's resolver hooks only the settle-time `foldSettled` `foldLane` call site.
+**Out of scope:** the commit-ordering bug that causes artificial conflicts, owned by [the commit-order task](macro-loop_fold-commit-order.md); bounded completion-fold retry and stale-status recovery, owned by [the failure-lifecycle task](../macro-loop_fold-failure-lifecycle.md); conflict handling at the completion-fold `foldLane` call site in `finalizeLanes`, whose bounded failure handling and lane-worktree retention belong to [the failure-lifecycle task](../macro-loop_fold-failure-lifecycle.md) — this task's resolver hooks only the settle-time `foldSettled` `foldLane` call site.
 
 ## Acceptance
 

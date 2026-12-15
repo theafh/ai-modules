@@ -1,7 +1,7 @@
 ---
 title: Macro-loop lane isolation
 created: 2026-12-03
-updated: 2026-12-07
+updated: 2026-12-15
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -35,7 +35,7 @@ A lane folds when its `commit` or `finish` step settles ok; a lane whose body ca
 
 The fold target is the run repository for a top-level lane and the enclosing lane's worktree for a nested one. Folds landing in the same tick apply deepest lane first and then in ascending first-instance index, so a nested lane reaches its enclosing tree before that lane folds into the run repository, while a lane whose own step settles never waits on a lower lane.
 
-A fold that fails — a non-clean index the pick refuses, or a conflicting edit — aborts the sequence so the target returns to its pre-fold state, and the folding step's record becomes `failed` with its `foldStatus`. The step's `on_error` policy then decides the run: `stop` halts, `escalate` parks the record, `skip` marks it skipped and abandons the lane's remainder except its `finish` step, and `retry(n)` is treated as `stop` because re-running the committing child would only commit and fold again.
+A genuine settle-time fold conflict — unmerged index paths in a clean fold target — dispatches one resolver child in the target worktree with the conflicting paths, the selected commit range, the target branch, and the lane branch; the folding step stays pending across ticks while the resolver works under the folding step's bound, and the resolver's tokens count like any other child's. The dispatch logs `fold_resolver_dispatched`, the outcome logs `fold_resolver_resolved` or `fold_resolver_failed`, and the run status lists each resolver with its status and outcome. A verified resolution completes the fold and settlement and the run continues. On resolver failure, an unresolved conflict, an operator stop, or a bound overrun the cherry-pick aborts to the clean pre-fold target, the lane worktree is retained as evidence, and the folding step's record becomes `failed` with its `foldStatus` so the step's existing `on_error` policy decides the run: `stop` halts, `escalate` parks the record, `skip` marks it skipped and abandons the lane's remainder except its `finish` step, and `retry(n)` is treated as `stop` because re-running the committing child would only commit and fold again. Non-conflict fold failures such as a dirty target or missing branch, and a conflict in a target that already carried uncommitted changes, dispatch no resolver and keep the operator's changes untouched.
 
 ## Push and cleanup
 
