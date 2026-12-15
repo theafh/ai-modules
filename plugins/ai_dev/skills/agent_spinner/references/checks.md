@@ -35,9 +35,11 @@ outbound draft under `outbound/`.
    class whose edits share one edit kind and one acceptance contract may take
    one grouped check row through `diff --add-checks --group NAME=PATH[,PATH...]`
    instead, whose checker reads every covered path's diff against the baseline;
-   every changed path outside a named group keeps its per-path row. A diff that
-   changes a claim gets one read-only checker. Gates cover pointer-only hunks,
-   which change only paths, identifiers, link targets, or slugs.
+   every changed path outside a named group keeps its per-path row. A changed
+   path carrying an outside-source disposition and no writing-row owner gets no
+   check row. A diff that changes a claim gets one read-only checker. Gates
+   cover pointer-only hunks, which change only paths, identifiers, link
+   targets, or slugs.
 3. Give a set whose every hunk is a glyph-for-glyph substitution a sampled
    checker set only on the user's word.
 4. Write the checker's brief by path. It names the producer's return, the

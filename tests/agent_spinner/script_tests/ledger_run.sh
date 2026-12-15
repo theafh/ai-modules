@@ -5842,6 +5842,285 @@ PY
     fi
 }
 
+scenario_outside_source() {
+    base="$1"
+
+    dir="$base/no-writer"
+    setup_repo "$dir"
+    printf 'c\n' > "$dir/c.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "add c"
+    ledger "$dir" init >/dev/null 2>&1
+    printf 'c changed\n' > "$dir/c.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+sys.exit(0 if attr.get("c.txt") == "orchestrator" else 1)
+PY
+    then
+        ok "an unowned changed path attributes to orchestrator before an outside-source disposition"
+    else
+        bad "an unowned changed path attributes to orchestrator before an outside-source disposition"
+    fi
+    ledger "$dir" dispose --path c.txt --outside-source 'concurrent edit' >/dev/null 2>&1
+    ledger "$dir" diff >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+sys.exit(0 if attr.get("c.txt") == "outside source" else 1)
+PY
+    then
+        ok "an outside-source disposition attributes an unowned changed path to outside source"
+    else
+        bad "an outside-source disposition attributes an unowned changed path to outside source"
+    fi
+    ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/report.md"
+    printf '\n# Report\n\nRun closed.\n' >> "$dir/.agent_spinner/report.md"
+    if ledger "$dir" close >/dev/null 2>&1; then
+        ok "close exits 0 with an outside-source change covered"
+    else
+        bad "close exits 0 with an outside-source change covered"
+    fi
+
+    dir="$base/writer-priority"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    ledger "$dir" dispose --path a.txt --outside-source 'external process' >/dev/null 2>&1
+    ledger "$dir" diff >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+attr = {c.get("path"): c.get("attribution") for c in run.get("changes", [])}
+sys.exit(0 if attr.get("a.txt") == "produce:a" else 1)
+PY
+    then
+        ok "a writing row keeps its attribution over an outside-source disposition on its path"
+    else
+        bad "a writing row keeps its attribution over an outside-source disposition on its path"
+    fi
+
+    dir="$base/writer-check"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" dispose --path a.txt --outside-source 'external process' >/dev/null 2>&1
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    if grep -q '^check:a.txt' "$dir/.agent_spinner/roster.tsv"; then
+        ok "diff --add-checks keeps check:a.txt for a writing-row path with an outside-source disposition"
+    else
+        bad "diff --add-checks keeps check:a.txt for a writing-row path with an outside-source disposition"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+found = [
+    r
+    for r in records
+    if r.get("type") == "check"
+    and r.get("label") == "check:a.txt"
+    and r.get("path") == "a.txt"
+]
+sys.exit(0 if found else 1)
+PY
+    then
+        ok "diff --add-checks records a check record for a writing-row path with an outside-source disposition"
+    else
+        bad "diff --add-checks records a check record for a writing-row path with an outside-source disposition"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q 'condition 3: changed path a.txt' "$dir/.agent_spinner/close.out"; then
+        ok "close --stopped refuses a writing-row path under condition 3 despite an outside-source disposition"
+    else
+        bad "close --stopped refuses a writing-row path under condition 3 despite an outside-source disposition (rc=$rc)"
+    fi
+
+    dir="$base/writer-check-accepted"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" dispose --path a.txt --outside-source 'external process' >/dev/null 2>&1
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    ledger "$dir" brief check:a.txt --body "Check a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a.txt >/dev/null 2>&1
+    token=$(token_of "$dir" check:a.txt)
+    emit_return "$dir" check:a.txt "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"delta"}]}'
+    ledger "$dir" accept check:a.txt >/dev/null 2>&1
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1; then
+        ok "close --stopped accepts a writing-row path once its check is accepted despite an outside-source disposition"
+    else
+        bad "close --stopped accepts a writing-row path once its check is accepted despite an outside-source disposition"
+    fi
+
+    dir="$base/stray"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    printf 'stray\n' > "$dir/stray.txt"
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q 'condition 5: tree guard sees stray.txt with no disposition' "$dir/.agent_spinner/close.out"; then
+        ok "a stray path refuses condition 5 before any outside-source disposition"
+    else
+        bad "a stray path refuses condition 5 before any outside-source disposition (rc=$rc)"
+    fi
+    ledger "$dir" dispose --path stray.txt --outside-source 'external process' >/dev/null 2>&1
+    out=$(ledger "$dir" status 2>&1)
+    block=$(printf '%s\n' "$out" | sed -n '/^stray paths:$/,/^resume:$/p')
+    if printf '%s\n' "$block" | grep -qx '  none' && ! printf '%s\n' "$block" | grep -q 'stray.txt'; then
+        ok "status omits a stray path carrying an outside-source disposition"
+    else
+        bad "status omits a stray path carrying an outside-source disposition"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close2.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ] && ! grep -q 'condition 5' "$dir/.agent_spinner/close2.out"; then
+        ok "close --stopped exits 0 with no condition 5 entry for an outside-source stray path"
+    else
+        bad "close --stopped exits 0 with no condition 5 entry for an outside-source stray path (rc=$rc)"
+    fi
+
+    dir="$base/refusals"
+    setup_repo "$dir"
+    ledger "$dir" init >/dev/null 2>&1
+    if ledger "$dir" dispose --outside-source reason >/dev/null 2>&1; then
+        bad "outside-source without --path is refused"
+    else
+        ok "outside-source without --path is refused"
+    fi
+    if ledger "$dir" dispose --path c.txt --outside-source '' >/dev/null 2>&1; then
+        bad "outside-source with an empty reason is refused"
+    else
+        ok "outside-source with an empty reason is refused"
+    fi
+    if ledger "$dir" dispose --path c.txt --outside-source reason --routed gate >/dev/null 2>&1; then
+        bad "outside-source combined with --routed is refused"
+    else
+        ok "outside-source combined with --routed is refused"
+    fi
+    if ledger "$dir" dispose --path c.txt --outside-source reason --open-fork f --issue i --question q >/dev/null 2>&1; then
+        bad "outside-source combined with --open-fork is refused"
+    else
+        ok "outside-source combined with --open-fork is refused"
+    fi
+    if grep -q '"outside_source"' "$dir/.agent_spinner/ledger.jsonl" 2>/dev/null; then
+        bad "outside-source refusals write no disposition record"
+    else
+        ok "outside-source refusals write no disposition record"
+    fi
+
+    dir="$base/add-checks-skip"
+    setup_repo "$dir"
+    printf 'c\n' > "$dir/c.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "add c"
+    ledger "$dir" init >/dev/null 2>&1
+    printf 'c changed\n' > "$dir/c.txt"
+    ledger "$dir" dispose --path c.txt --outside-source 'concurrent edit' >/dev/null 2>&1
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    if grep -q '^check:c.txt' "$dir/.agent_spinner/roster.tsv" 2>/dev/null; then
+        bad "diff --add-checks adds no check row for an outside-source unowned path"
+    else
+        ok "diff --add-checks adds no check row for an outside-source unowned path"
+    fi
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+for change in run.get("changes", []):
+    if change.get("path") == "c.txt":
+        sys.exit(0 if change.get("checks") == [] else 1)
+sys.exit(1)
+PY
+    then
+        ok "diff --add-checks leaves checks empty for an outside-source unowned path"
+    else
+        bad "diff --add-checks leaves checks empty for an outside-source unowned path"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+if any(r.get("type") == "check" and r.get("path") == "c.txt" for r in records):
+    raise SystemExit(1)
+PY
+    then
+        ok "diff --add-checks records no check record for an outside-source unowned path"
+    else
+        bad "diff --add-checks records no check record for an outside-source unowned path"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ] && ! grep -q 'condition 1' "$dir/.agent_spinner/close.out"; then
+        ok "close --stopped exits 0 with no condition 1 entry for an outside-source unowned path"
+    else
+        bad "close --stopped exits 0 with no condition 1 entry for an outside-source unowned path (rc=$rc)"
+    fi
+
+    dir="$base/add-checks-default"
+    setup_repo "$dir"
+    printf 'c\n' > "$dir/c.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "add c"
+    ledger "$dir" init >/dev/null 2>&1
+    printf 'c changed\n' > "$dir/c.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    if grep -q '^check:c.txt' "$dir/.agent_spinner/roster.tsv" && grep -q '"type": "check"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "diff --add-checks still adds a check row for an undisposed changed path"
+    else
+        bad "diff --add-checks still adds a check row for an undisposed changed path"
+    fi
+
+    proto="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/run-protocol.md"
+    checks_doc="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/checks.md"
+    if "$PY" - "$proto" "$checks_doc" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1]).read()
+checks_text = open(sys.argv[2]).read()
+dispose = re.search(r"### `dispose`.*?(?=\n### )", text, re.S)
+diff = re.search(r"### `diff`.*?(?=\n### )", text, re.S)
+close = re.search(r"### `close`.*?(?=\n### )", text, re.S)
+if not (dispose and diff and close):
+    raise SystemExit(1)
+cond3 = re.search(r"^3\. .*?(?=^4\.)", close.group(0), re.M | re.S)
+cond5 = re.search(r"^5\. .*?(?=^6\.)", close.group(0), re.M | re.S)
+c1 = re.search(r"## C1\..*?(?=\n## C2\.)", checks_text, re.S)
+ok = (
+    "--path PATH" in dispose.group(0)
+    and "--outside-source REASON" in dispose.group(0)
+    and "outside source" in diff.group(0)
+    and cond3 is not None
+    and cond5 is not None
+    and "outside-source path disposition" in cond3.group(0)
+    and "outside-source path disposition" in cond5.group(0)
+    and c1 is not None
+    and "outside-source disposition" in c1.group(0)
+)
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "run-protocol and checks.md document the outside-source path disposition"
+    else
+        bad "run-protocol and checks.md document the outside-source path disposition"
+    fi
+}
+
 # Grouped check rows: one check row over a homogeneous class of changed paths.
 scenario_grouped_checks() {
     base="$1"
@@ -6199,6 +6478,7 @@ run_all_scenarios() {
     scenario_narrowing_gate "$root/narrowing-gate"
     scenario_incident_surfacing "$root/incident-surfacing"
     scenario_attribution_writing_rows "$root/attribution-writing-rows"
+    scenario_outside_source "$root/outside-source"
     scenario_run_directory "$root/run-directory"
     scenario_scratch_directory "$root/scratch-directory"
     scenario_repo_safety "$root/repo-safety"

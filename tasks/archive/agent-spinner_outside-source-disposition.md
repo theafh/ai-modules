@@ -2,9 +2,11 @@
 description: "Add an outside-source path disposition so diff attributes external changes to outside source and close condition 5 can dispose a stray path the run did not write."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-15T10:18:25Z
-updated: 2026-12-15T13:42:08Z
-status: ready
+updated: 2026-12-15T23:17:44Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Add an outside-source disposition for a path the run did not write
