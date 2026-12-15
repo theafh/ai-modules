@@ -791,8 +791,82 @@ s22_gate_walker_excludes_vcs_state() {
   $ok
 }
 
+# The helper-wait protocol: branch order, end-turn waiting, missing-notice gap,
+# in-turn/native-wait branches, no-result fallback, forbidden polls,
+# save-on-arrival verification, and the invented wait-tool classification.
+s23_helper_wait_protocol() {
+  local ok=true skill="$SKILL" wait_tmp loop_file block_file failure_file relay_file
+  wait_tmp="$(mktemp -d)"
+  loop_file="$wait_tmp/loop_policy.txt"
+  block_file="$wait_tmp/helper_wait.txt"
+  failure_file="$wait_tmp/agent_failure_policy.txt"
+  relay_file="$wait_tmp/relay.txt"
+  awk '/<loop_policy>/,/<\/loop_policy>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$loop_file"
+  awk '/<helper_wait>/,/<\/helper_wait>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$block_file"
+  awk '/<agent_failure_policy>/,/<\/agent_failure_policy>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$failure_file"
+  awk '/<relay>/,/<\/relay>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$relay_file"
+
+  assert_contains "helper_wait sits inside loop_policy" "$loop_file" \
+    "<helper_wait>" || ok=false
+  assert_contains "branch order: native wait tool first" "$block_file" \
+    "when the host exposes a native wait tool, use that tool first" || ok=false
+  assert_contains "branch order: then the host's recorded delivery shape" "$block_file" \
+    "otherwise follow the delivery shape the host is recorded to have in \`plugins/ai_dev/skills/harness_portability/references/delegation-surfaces.md\`" || ok=false
+  assert_contains "branch order: then the unrecorded-host verification gap" "$block_file" \
+    "where the host's delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice" || ok=false
+  assert_contains "result-bearing notice ends the turn" "$block_file" \
+    "end the turn with no further tool calls and let the notice resume the run" || ok=false
+  assert_contains "ending the turn while a helper is in flight is authorized" "$block_file" \
+    "Ending the turn while a background helper is in flight is authorized" || ok=false
+  assert_contains "no report or return file while a helper is in flight" "$block_file" \
+    "the orchestrator writes no report and no return file while the helper is in flight" || ok=false
+  assert_contains "missing-notice case names the dead-helper, dropped-notice, and headless-wake shapes" "$block_file" \
+    "a helper that dies mid-run, a dropped notice, or an unrecorded headless wake" || ok=false
+  assert_contains "missing-notice case states no observation, timeout, or wake" "$block_file" \
+    "no observation, timeout, or wake without the polling this block forbids" || ok=false
+  assert_contains "missing-notice case points at agent_failure_policy" "$block_file" \
+    "point at \`<agent_failure_policy>\` for the stop it earns" || ok=false
+  assert_contains "missing-notice case adds no timeout, re-invocation, re-entry, or polling trigger" "$block_file" \
+    "adds no timeout, re-invocation, re-entry fallback, or polling trigger" || ok=false
+  assert_contains "in-turn blocking return is consumed directly" "$block_file" \
+    "When the spawn blocks in-turn, consume its return directly." || ok=false
+  assert_contains "native wait tool branch awaits through the host tool" "$block_file" \
+    "When the host exposes a native wait tool, use that tool to await the helper's return." || ok=false
+  assert_contains "no-result notice falls back to foreground or batch, else persisted return" "$block_file" \
+    "default to the host's foreground or batch delivery where it exists, otherwise the helper's persisted return" || ok=false
+  assert_contains "no-result notice does not end the turn" "$block_file" \
+    "do not end the turn expecting a result that will not arrive" || ok=false
+  assert_contains "busy-polling is forbidden with named commands" "$block_file" \
+    "Never busy-poll with shell \`date\`, \`sleep\`, \`ls\` of the relay directory, repeated status checks, or re-reading the target" || ok=false
+  assert_contains "never call a wait or poll tool the host has not exposed" "$block_file" \
+    "Never call a wait or poll tool the host has not exposed." || ok=false
+  assert_contains "save on arrival writes the return byte for byte once" "$block_file" \
+    "write it byte for byte to its relay file \`r<N>-<helper>.txt\` (or the \`-2\` re-call name \`<relay>\` defines) once" || ok=false
+  assert_contains "save on arrival verifies existence before further use" "$block_file" \
+    "verify that file exists and is readable before invoking any further helper or writing a prompt that names it" || ok=false
+  assert_contains "unwritten relay path prompt is a contract error" "$block_file" \
+    "A prompt that names an unwritten relay path is a contract error." || ok=false
+  assert_contains "unrecorded host is a verification gap, not an assumed notice" "$block_file" \
+    "a host whose delivery is unrecorded is a verification gap rather than an assumed background-result message" || ok=false
+  assert_contains "relay saves on the return's arrival per helper_wait" "$relay_file" \
+    "Write it once, on the return's arrival per \`<helper_wait>\`" || ok=false
+  assert_not_contains_re "relay drops the synchronous-completion save wording" "$relay_file" \
+    "Write it once, as its call completes" || ok=false
+  assert_contains "failure policy classes an invented wait-tool call as an orchestrator protocol error" "$failure_file" \
+    "An error from calling a wait or poll tool the host does not expose is an orchestrator protocol error, not a helper failure" || ok=false
+  assert_contains "invented wait-tool call earns no helper retry or helper-failure stop" "$failure_file" \
+    "it earns no helper retry and no helper-failure stop, and the orchestrator follows \`<helper_wait>\` and continues" || ok=false
+  rm -rf "$wait_tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
+scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
 
 log ""
 log "================================================================"
