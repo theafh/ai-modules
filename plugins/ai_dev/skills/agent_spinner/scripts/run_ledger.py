@@ -666,11 +666,10 @@ class Ledger(object):
     def stamped_path_findings(self):
         """Return (path, owned target, reason) for each condition-10 failure.
 
-        A changed owned-target path needs a route ahead of its first writer
-        dispatch: a routed disposition that precedes that dispatch, or an
-        answered fork naming the path. A path routed only through an answered
-        fork carries no routed disposition and clears on the guard's prior
-        ordering check rather than being re-tested here.
+        A changed owned-target path clears only on an answered fork naming the
+        path, whatever the write changed; a routed disposition alone never
+        clears it. A routed disposition that postdates the path's first writer
+        dispatch always fails, naming the path.
         """
         changed = set(
             change.get("path")
@@ -689,9 +688,9 @@ class Ledger(object):
                     findings.append(
                         (rel, target, "routed disposition postdates the writer dispatch")
                     )
-                continue
+                    continue
             if not self.answered_fork_paths(rel):
-                findings.append((rel, target, "no routed disposition and no answered fork"))
+                findings.append((rel, target, "no answered fork naming the path"))
         return findings
 
     def stamped_changed_paths(self):

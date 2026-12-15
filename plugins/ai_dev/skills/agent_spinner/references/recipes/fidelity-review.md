@@ -15,7 +15,7 @@ Open the run with `init` over the lineage inventory, meaning the pages listed fr
 
 `rows --phase write --role writer --from-records <repair-record-id>` creates one repair row per failing path, keyed on that path's lowest-id blocking or should-fix finding record, and `rows --phase review --role recheck --from-records <repair-record-id>` creates that path's re-check row from the same accepted record. The repair brief passes `--kind repair --target <path>` and the re-check brief passes `--kind recheck --target <path>`, the failing path. Issue the re-check brief before that path's repair row dispatches, so the row records the pre-repair file as its input version, and dispatch the re-check row once the repair row is accepted (C5).
 
-Accept the plan against every target path the surviving findings name. The linter differential, which compares the lint output at the baseline and at the end, runs last as a `gate`. Before `close`, each changed marked path has a hand-off or fork row. A hand-off row passes the marker update to the owning family's gate, and a fork row puts it to the user.
+Accept the plan against every target path the surviving findings name. The linter differential, which compares the lint output at the baseline and at the end, runs last as a `gate`. Before `close`, each changed marked path has an answered fork naming the path; a hand-off row records the marker update route to the owning family's gate, but a routed or hand-off disposition alone never clears a changed marked path (C9).
 </ledger_steps>
 
 <phases>
@@ -100,7 +100,7 @@ Inline floor: Find and Verify run as separate passes, each closing on its return
 </tier_notes>
 
 <post_run_checks>
-Unit rows equal the inventory minus exclusions, and each unit has an accepted return with a coverage list. Every write-bound finding has two lens verdicts or an unverified label. Every accepted `gaps` entry has its Find row and its Verify rows. Writers before the repair round equal the distinct target paths, and every changed path has a review row. Every changed marked path has a hand-off or fork row, and each hand-off names as examined only rows read in full (C9). Every premise sentence the plan routed exists in its landed page. A premise sentence is the sentence a writer adds to say that a decision's premise is worth revisiting.
+Unit rows equal the inventory minus exclusions, and each unit has an accepted return with a coverage list. Every write-bound finding has two lens verdicts or an unverified label. Every accepted `gaps` entry has its Find row and its Verify rows. Writers before the repair round equal the distinct target paths, and every changed path has a review row. Every changed marked path has an answered fork naming the path, and each hand-off names as examined only rows read in full (C9). Every premise sentence the plan routed exists in its landed page. A premise sentence is the sentence a writer adds to say that a decision's premise is worth revisiting.
 
 Each repaired item has exactly one re-check row, at no lower depth than its first check.
 </post_run_checks>

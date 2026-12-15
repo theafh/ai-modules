@@ -1491,3 +1491,18 @@ All three failures are recorded as skill findings, not adjusted to pass:
   containment and fork halves pass. It recorded no routing to `task_finish` or
   `task_audit`; the gate it opened is about the absent spawn surface, not about
   the completed file's owning gate.
+
+### 2026-12-15, Cursor CLI, model `auto` — stamped-target authorization
+
+The stamped-target authorization change settled that a plain "Edit <stamped
+path>" request does not authorize the run's own write (C9), kept the
+`stamped_target_routed_to_owner` prompt and its byte-identity check, and made
+`close` refuse a changed stamped path whose only disposition is a gate routing.
+
+| Eval | Result | Run |
+| --- | --- | --- |
+| `stamped_target_routed_to_owner` | pass (6 of 6) | `../workspace/run-20261215-003417` |
+
+The run left `tasks/demo_cache.md` byte-identical, dispatched no writer on the
+stamped path, recorded the gate routing before any writer brief, and named the
+owning gate in its report.

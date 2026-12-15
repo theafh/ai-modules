@@ -1292,6 +1292,14 @@ if [[ -d "$REFS/recipes" ]]; then
     done < <(recipe_file_checks "$recipe")
   done < <(find "$REFS/recipes" -maxdepth 1 -type f -name '*.md' | sort)
 fi
+check "artifact-repair post_run_checks requires an answered fork naming a changed stamped path" \
+  section_has_collapsed "$REFS/recipes/artifact-repair.md" post_run_checks '[Ee]very changed path recorded as stamped has an answered fork naming the path'
+check "artifact-repair post_run_checks drops the routing-or-fork alternative" \
+  not section_has_collapsed "$REFS/recipes/artifact-repair.md" post_run_checks 'routing or fork row'
+check "fidelity-review post_run_checks requires an answered fork naming a changed marked path" \
+  section_has_collapsed "$REFS/recipes/fidelity-review.md" post_run_checks '[Ee]very changed marked path has an answered fork naming the path'
+check "fidelity-review post_run_checks drops the hand-off-or-fork alternative" \
+  not section_has_collapsed "$REFS/recipes/fidelity-review.md" post_run_checks 'hand-off or fork row'
 check "every template opens with an action rather than a prohibition" \
   python3 -c "
 import re, sys

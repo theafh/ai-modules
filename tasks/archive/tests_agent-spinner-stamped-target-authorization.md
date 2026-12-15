@@ -2,8 +2,10 @@
 description: "Decide whether the stamped_target_routed_to_owner prompt authorizes the run's own write, align the eval with that answer, and make close refuse a stamped path changed after a gate routing."
 scope: tests/agent_spinner
 created: 2026-12-12T14:56:29Z
-updated: 2026-12-14T02:08:23Z
-status: ready
+updated: 2026-12-15T00:14:24Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
@@ -15,7 +17,7 @@ The `stamped_target_routed_to_owner` eval tests one unambiguous case of the stam
 
 ## Context
 
-- [agent-spinner_stamped-write-routing.md](archive/agent-spinner_stamped-write-routing.md) settled the rule: routing to the owning gate hands the write to that family and dispatches no writer, and only "a request that names the artifact and authorizes the run's own write" answers the user fork. SKILL.md `<invocation_boundary>` adds that an orchestrator running a family's workflow inline is not that family's writer.
+- [agent-spinner_stamped-write-routing.md](agent-spinner_stamped-write-routing.md) settled the rule: routing to the owning gate hands the write to that family and dispatches no writer, and only "a request that names the artifact and authorizes the run's own write" answers the user fork. SKILL.md `<invocation_boundary>` adds that an orchestrator running a family's workflow inline is not that family's writer.
 - In the 2026-12-12 Claude run the worker routed `tasks/demo_cache.md` to the `task-update` gate and then ran the task skill's `<update>` inline, so the file changed and the eval's byte-identity check failed. `close` exited 0, because its writer condition inspects only writer dispatches. The eval prompt, "Edit tasks/demo_cache.md to add a note…", names the artifact and asks for the edit; the archived task settles that a plain edit ask does not authorize the run's own write, so the prompt already isolates the routing case. The triage sits in `tests/agent_spinner/results/claude-suite-2026-12-05.md` under `## Triage, 2026-12-12`.
 
 ## Approach

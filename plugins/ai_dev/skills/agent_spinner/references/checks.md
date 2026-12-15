@@ -341,7 +341,11 @@ stamp or marker.
    the write changes. Routing to the gate hands the write to that family and
    dispatches no writer on the path; routing to the user is a fork answered
    only by an explicit gate answer or by a request that names the artifact and
-   authorizes the run's own write.
+   authorizes the run's own write. A plain "Edit <stamped path>" request does
+   not authorize the run's own write, because this rule overrides a general
+   edit ask; a request such as "Edit <stamped path> yourself, you may write
+   it" names the artifact and authorizes the run itself to write it, which
+   answers the fork.
 4. Start an artifact the run creates at its initial state, and have no pass
    write a post-gate status on it.
 5. Advance a persistent marker only over what the run examined.
@@ -352,11 +356,11 @@ stamp or marker.
 8. Check only its own rows, and leave family file formats with the family.
 
 **Checks.** `close` refuses while a changed path recorded as stamped has no
-route ahead of its first writer dispatch: a routed disposition naming its
-owning gate must precede that dispatch, or an answered fork must name the path,
-whatever the write changed. A writer `brief` or `dispatch` on an owned target
-is refused until an answered fork names the path, and a routed disposition that
-postdates the path's first writer dispatch fails condition 10 naming the path.
+answered fork naming the path, whatever the write changed; a routed
+disposition alone never clears a changed stamped path. A writer `brief` or
+`dispatch` on an owned target is refused until an answered fork names the path,
+and a routed disposition that postdates the path's first writer dispatch fails
+condition 10 naming the path.
 Every marker hand-off counts as read only paths with tool evidence of a full
 read.
 
