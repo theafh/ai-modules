@@ -199,6 +199,20 @@ for gate in auto_gate_task auto_gate_git; do
   done
 done
 
+# Every generated read-only agent and every generated agent whose source
+# carries `delegation: deny` denies `execute`, so neither role can enter Code
+# Mode or reach the MCP, browser, session, and network tools exposed through
+# it. Discover the restricted members from the agent sources at run time so a
+# newly restricted agent cannot ship without the assertion.
+readonly_agents="$(grep -rl '^readonly: true$' "$REPO_ROOT"/plugins/*/agents/*.md | xargs -n1 basename | sed 's/\.md$//' | sort -u)"
+delegation_deny_agents="$(grep -rl '^delegation: deny$' "$REPO_ROOT"/plugins/*/agents/*.md | xargs -n1 basename | sed 's/\.md$//' | sort -u)"
+[[ -n "$readonly_agents" ]] || fail "expected at least one readonly agent source"
+[[ -n "$delegation_deny_agents" ]] || fail "expected at least one delegation: deny agent source"
+for agent in $readonly_agents $delegation_deny_agents; do
+  assert_action_effect "$PROJECT_DIR/.opencode/agents/${agent}.md" execute deny
+done
+assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^  - action: execute$'
+
 # The source mode passes through: a source stating OPENCODE_mode: primary
 # deploys as `mode: primary`, while the sources above state no mode and keep
 # the `mode: subagent` default their assertions cover.

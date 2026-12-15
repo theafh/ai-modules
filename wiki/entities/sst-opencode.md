@@ -1,7 +1,7 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-12-15
+updated: 2026-12-16
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
 sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md]
@@ -140,7 +140,10 @@ permission actions.
 
 `execute` is the newest surface and it changes what a shell deny means. A deny on
 `execute` removes Code Mode and the tools reachable only through it, while tools
-nested inside Code Mode still enforce their own rules.
+nested inside Code Mode still enforce their own rules. The effect of an `execute`
+deny on the pinned OpenCode 2.2.5 build is an unverified gap: the deployment
+harness asserts the generated rule without running an OpenCode process, and no
+live probe on that build has been recorded.
 
 #### Deprecated and dropped fields
 

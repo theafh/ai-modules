@@ -2,9 +2,11 @@
 description: "Deny OpenCode's execute permission on read-only and delegation-deny generated agents so they cannot reach Code Mode and MCP tools outside their source allowlist."
 scope: deployment
 created: 2026-12-15T09:52:01Z
-updated: 2026-12-15T17:12:00Z
-status: ready
+updated: 2026-12-15T23:05:41Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Deny the execute permission on restricted OpenCode agents
@@ -15,7 +17,7 @@ The OpenCode agent generator emits an explicit `- action: execute` deny rule for
 
 ## Context
 
-- `deployment/deployment.sh` `generate_opencode_agent` emits no `execute` rule on either the read-only branch or the `delegation: deny` branch. The read-only branch emits `edit` deny, `read`/`glob`/`grep` allow, a conditional `shell` rule, and `subagent`/`skill` deny; the delegation-deny branch emits `read`/`glob`/`grep`/`edit`/`shell` allow and `subagent`/`skill` deny; the plain writer branch emits an allow list naming each action it permits. The comment above the generator says both branches emit an explicit rule for every action the agent calls, and names the denied actions without `execute`. The deployed `~/.config/opencode/agents/auto_verifier_git.md` and `auto_gate_git.md` likewise carry no `execute` rule. The archived [OpenCode read-only containment task](archive/deployment_opencode-readonly-agent-tool-containment.md) closed `subagent` and `skill` only.
+- `deployment/deployment.sh` `generate_opencode_agent` emits no `execute` rule on either the read-only branch or the `delegation: deny` branch. The read-only branch emits `edit` deny, `read`/`glob`/`grep` allow, a conditional `shell` rule, and `subagent`/`skill` deny; the delegation-deny branch emits `read`/`glob`/`grep`/`edit`/`shell` allow and `subagent`/`skill` deny; the plain writer branch emits an allow list naming each action it permits. The comment above the generator says both branches emit an explicit rule for every action the agent calls, and names the denied actions without `execute`. The deployed `~/.config/opencode/agents/auto_verifier_git.md` and `auto_gate_git.md` likewise carry no `execute` rule. The archived [OpenCode read-only containment task](deployment_opencode-readonly-agent-tool-containment.md) closed `subagent` and `skill` only.
 - Observed `execute` use in the 2026-12-06 06:00 to 2026-12-13 06:00 UTC window: `auto_verifier_git` made 371 calls across 166 sessions (369 calls across 165 sessions under the Berlin-local boundary); other read-only roles made `auto_reviewer_task` 533 calls across 372 sessions, `auto_verifier_task` 332/252, `auto_checker_spinner` 243/46, `auto_dryrun_task` 27/9, and `auto_drift_task` 10/10; the gate roles made `auto_gate_task` 70/69 and `auto_gate_git` 7/7. The prior week was 205 calls across 109 sessions, so the earlier report's "23 calls across 15 sessions" baseline could not be reproduced; the surface is still real and unfixed after the `subagent`/`skill` deny commit.
 - Code Mode reaches more than `read`/`glob`/`grep`: in-window read-only and gate agents called `search`, `fetch`, `browse.status`/`browse.tabs`, Atlassian and Slack read tools, and `macro_status`/`macro_runs`. All-time read-only agents completed `browse.navigate`, `browse.eval`, `browse.click`, `automation.list`, and `opencode.session.interrupt`, and attempted `automation.create`, `opencode.session.move`, and `fetch PUT`. `auto_verifier_git` itself reached `search`, `fetch`, and `browse.status`/`browse.tabs` in-window.
 - `wiki/entities/sst-opencode.md` records that V2's built-in `execute` permission removes Code Mode and the tools reachable only through it when denied, while nested tools enforce their own rules. The wiki's `execute` statement has no dated live-probe note, and the deployment test suite asserts generated rules without running an OpenCode process.
