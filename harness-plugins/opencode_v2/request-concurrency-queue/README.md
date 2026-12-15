@@ -76,6 +76,14 @@ request.
   shortage: it narrows the width only when `adaptive` is enabled, and otherwise
   leaves the width unchanged; it never pauses the bucket, and it never waits a
   minute.
+- Each request sent to a configured provider carries `x-relay-session`,
+  `x-relay-kind`, and, when the hook reports a non-empty agent, `x-relay-agent`,
+  copied from the hook's `sessionID`, `kind`, and `agent`. The headers are set
+  whether or not the request needed a cost estimate.
+- After a response completes, the plugin reconciles the token bucket to the
+  actual new tokens the provider reports (`prompt_tokens` minus
+  `prompt_tokens_details.cached_tokens`), and it returns the request's charge
+  when the provider answers `429`.
 - The reserve keeps part of the token budget for a large request only while a
   request above `smallShare` of capacity is actually waiting. With no such
   demand a small request uses the whole bucket, so a lone session never pays a
@@ -497,30 +505,25 @@ bun run build:gui
   `tokens` entry, because the budget numbers are provider-specific. A
   request-size rejection such as `cold_request_too_large` is not handled: the
   provider answers it, and the plugin neither predicts nor retries it.
-- A request's size is measured exactly as the gateway's `tokens::facts` does.
-  The declared `content-length` is never trusted: the actual UTF-8 body bytes
-  are read. Text is charged at 3.5 bytes per token times the configured safety
-  factor; an image is charged a flat 1200 tokens. A body at or below 256000
-  bytes, or one with no `;base64,` marker and no 2048-character base64 run, is
-  charged by its byte count with no image walk. Above that threshold and with a
-  marker, the body is parsed once and only declared image payloads — a
-  `data:image/...;base64,` URI or a bare base64 blob inside an image content
-  part — are subtracted from the text count. The class (`primary`, `compaction`,
-  `title`) is derived from the body and cursor with the gateway's own rules, not
-  from the harness kind hint, and the plugin sends the derived kind and exact
-  session id as `x-relay-kind` / `x-relay-session`.
-- After a response, the plugin reconciles the bucket to the actual new tokens
-  (`prompt_tokens - prompt_tokens_details.cached_tokens`) using the same
-  bounded correction as the gateway, and refunds the charge on a 429. Both
-  sides therefore use the same per-request arithmetic and bucket semantics; they
-  can still differ transiently because the plugin admits and charges a request
-  before the gateway does, because the plugin's cursor is process-local, and
-  because the gateway sees consumers outside this harness.
-- A derived compaction or title is charged its whole prompt to the token
-  budget, matching the gateway; a derived primary pays only its delta. A
-  compaction resets the session's body cursor once it is admitted, so the first
-  primary after it is charged its whole prompt; a title leaves the cursor alone.
-  A harness kind hint never chooses the class, the slot or the charge.
+- A request's size is an estimate, not the provider's count. Text is charged at
+  3.5 bytes per token times the configured safety factor; an embedded image is
+  charged a flat 1200 tokens because its base64 bytes would otherwise overstate
+  it by orders of magnitude. Size is counted in UTF-8 bytes: a body's raw byte
+  count minus the bytes of each image payload it carries. A body at or below
+  256000 bytes is scanned in its raw bytes and needs no decode when it carries
+  no base64 shape; the scan recognises a `;base64,` marker and a run of 2048
+  characters a base64 payload is made of, counting each `\n`, `\r`, and `\/`
+  escape as the character it decodes to, but not resolving `\uXXXX` escapes. A
+  body above 256000 bytes, or one that matches, is decoded and parsed once. A
+  body whose declared `content-length` is at or below 256000 bytes is sized by
+  that header alone and is not scanned.
+- An auxiliary request is charged its whole prompt to the token budget, which
+  over-estimates the cached prefix a compaction shares with the conversation.
+  That is the safe side: the provider rejects a burst, not a pause. A
+  compaction also resets the session's body cursor once it is admitted, so the
+  first primary request after it is charged its whole prompt rather than a
+  delta against the transcript the compaction replaced. A title or generate
+  request leaves the cursor alone.
 - The queue is in memory. A server restart clears it.
 - A primary request that never completes holds its slot until the user aborts
   the session or the session fails. This is intentional: the plugin has no
