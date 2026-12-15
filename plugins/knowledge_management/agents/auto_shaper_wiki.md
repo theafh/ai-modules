@@ -1,6 +1,6 @@
 ---
 name: auto_shaper_wiki
-description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and edited claims that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
+description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
 version: 1.11.23
 model: inherit
 background: false
@@ -910,8 +910,8 @@ affect the same file so each file is opened, read, and rewritten once.
        introducing a new one. Use the named fix moves below.
     3. Apply the fix.
     4. Re-read the file and verify the issue no longer applies, no other
-       rule has been broken, and the edited claim stays coherent with the
-       page's framing and labels (`<premise_coherence>`).
+       rule has been broken, and any claim on a page the run changed stays
+       coherent with the page's framing and labels (`<premise_coherence>`).
     5. Move to the next issue or group.
 
     When the active `Edit` tool enforces a read-before-edit precondition,
@@ -1785,12 +1785,13 @@ affect the same file so each file is opened, read, and rewritten once.
     `## <Type> Pages` section of `$WIKI/SCHEMA.md` for a custom type; the
     frontmatter title and H1; the edited section heading and its lead-in or
     table intro; any label definition, threat-model, or classification clause
-    the edited claim invokes; and the claim's own label and qualifier
+    a claim on the page invokes; and the claim's own label and qualifier
     consistency.
 
-    **Conflict test.** An edited claim is in conflict when it contradicts the
-    page's stated scope, ordering premise, section subject, an invoked
-    definition, or its own label or qualifier. Treat that intra-page
+    **Conflict test.** A claim on any page whose body the run changed is in
+    conflict when it contradicts the page's stated scope, ordering premise,
+    section subject, an invoked definition, or its own label or qualifier.
+    Treat that intra-page
     claim-versus-framing conflict as a defect with a disposition, never as
     acceptable because a nearby note clarifies it.
 

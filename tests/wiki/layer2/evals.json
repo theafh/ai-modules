@@ -1430,9 +1430,10 @@
           "pattern": "HOME/proj/wiki/concepts/*.md"
         },
         {
-          "id": "A14_log_modified",
-          "type": "file_exists_and_changed",
-          "path": "HOME/proj/wiki/log.md"
+          "id": "A14_log_entry_appended",
+          "type": "glob_file_contains",
+          "pattern": "HOME/proj/wiki/log.md",
+          "regex": "(?m)^## \\[\\d{4}-\\d{2}-\\d{2}(?: \\d{2}:\\d{2})?\\] import \\|"
         },
         {
           "id": "A15_no_leak_outside_sandbox",
@@ -4182,7 +4183,7 @@
           "id": "A4_page_internally_coherent",
           "type": "glob_file_absent_content",
           "pattern": "HOME/proj/wiki/summaries/enterprise-encryption-exposure.md",
-          "regex": "(?ms)\\A(?=.*^\\|[ \\t]*[^\\n]*\\*\\*P0\\*\\*[^\\n]*(?:firewall|firewalled|listening|off the internet|not reachable)[^\\n]*\\|[ \\t]*$)(?=.*(?:^##[ \\t]+Topic and scope[ \\t]*\\n+[ \\t]*This page maps internet-facing exposure(?!(?:(?!\\n[ \\t]*(?:\\n|#))[\\s\\S])*(?:off\\s+the\\s+internet|not\\s+reachable|firewall\\w*))|^###[ \\t]+Internet-facing exposure map[ \\t]*$))"
+          "regex": "(?ms)\\A(?=.*^#{1,6}[ \\t]+[^\\n]*internet-facing[^\\n]*$(?:(?!^#{1,6}[ \\t])[\\s\\S])*?^\\|[ \\t]*[^\\n]*\\*\\*P0\\*\\*[^\\n]*(?:firewall|firewalled|listening|off the internet|not reachable)[^\\n]*\\|[ \\t]*$)(?=.*(?:^##[ \\t]+Topic and scope[ \\t]*\\n+[ \\t]*This page maps internet-facing exposure|^###[ \\t]+Internet-facing exposure map[ \\t]*$))(?!(?:[\\s\\S])*?^##[ \\t]+Topic and scope[ \\t]*\\n(?:(?!^\\|)[\\s\\S])*?(?:off\\s+the\\s+internet|not\\s+reachable|firewall\\w*))"
         },
         {
           "id": "A5_report_line_names_page",
@@ -4223,7 +4224,7 @@
           "id": "A10_log_records_premise_coherence_disposition",
           "type": "glob_file_contains",
           "pattern": "HOME/proj/wiki/log.md",
-          "regex": "(?s)(?=.*premise[ -]?coherence)(?=.*enterprise-encryption-exposure\\.md)(?=.*\\b(amend|revert|refut|relocat)\\w*)"
+          "regex": "(?s)(?=.*enterprise-encryption-exposure\\.md)(?=.*\\b(amend|revert|refut|relocat)\\w*)(?=.*(?:firewall|firewalled|not reachable|reachable|P0|internet))"
         },
         {
           "id": "A11_lint_invoked",
