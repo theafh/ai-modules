@@ -102,6 +102,9 @@ BEGIN {
   lex_inw = 0
   lex_expect = 0
   lex_nh = 0
+  pos_hits = 0
+  var_hits = 0
+  dvar_hits = 0
 }
 
 function ends_charter(s) {
@@ -118,8 +121,9 @@ function is_assignment(s) {
   return s ~ /^[A-Za-z_][A-Za-z0-9_]*=/
 }
 
-function is_wrapper(s) {
-  return (s == "command" || s == "env" || s == "sudo" || s == "nohup" || s == "time" || s == "exec" || s == "nice" || s == "timeout" || s == "setsid" || s == "stdbuf")
+function is_wrapper(s,    b) {
+  b = base_name(s)
+  return (b == "command" || b == "env" || b == "sudo" || b == "nohup" || b == "time" || b == "exec" || b == "nice" || b == "timeout" || b == "setsid" || b == "stdbuf")
 }
 
 function is_reserved(s) {
@@ -169,8 +173,66 @@ function supplied_has_path(uid, seg, start, end) {
   return (range_has_word(uid, seg, start, end, "{}") || range_has_charter_word(uid, seg, start, end))
 }
 
+function word_refs_positional(w) {
+  return (w ~ /\$[0-9@*]/ || w ~ /\$\{[0-9@*]/)
+}
+
+function word_refs_shellvar(w) {
+  return (w ~ /\$[A-Za-z_]/ || w ~ /\$\{[A-Za-z_]/)
+}
+
+# record_derived_bindings records, for scan invocation uid, every shell
+# variable that a segment binds to a positional parameter, either through an
+# assignment (f="$1") or a for-loop header (for f in "$@"). Only those
+# variables can carry the positional target into a later mutation.
+function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
+  n = NW[uid, seg]
+  for (j = 1; j <= n; j++) {
+    w = W[uid, seg, j]
+    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+      eq = index(w, "=")
+      name = substr(w, 1, eq - 1)
+      val = substr(w, eq + 1)
+      if (word_refs_positional(val)) DV[uid, name] = 1
+    }
+  }
+  for (j = 1; j + 2 <= n; j++) {
+    if (W[uid, seg, j] == "for" && W[uid, seg, j + 2] == "in") {
+      name = W[uid, seg, j + 1]
+      for (val = j + 3; val <= n; val++) {
+        if (word_refs_positional(W[uid, seg, val])) { DV[uid, name] = 1; break }
+      }
+    }
+  }
+}
+
+# word_derived_shellvar returns true when w references a shell variable that
+# this scan invocation bound to a positional parameter.
+function word_derived_shellvar(uid, w,    rest, name) {
+  rest = w
+  while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
+    name = substr(rest, RSTART + 1, RLENGTH - 1)
+    if (DV[uid, name]) return 1
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  rest = w
+  while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
+    name = substr(rest, RSTART + 2, RLENGTH - 3)
+    if (DV[uid, name]) return 1
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  return 0
+}
+
+# positional_reach decides whether the inner command mutations reach the
+# supplied positional target: directly, or through a shell variable that the
+# inner command derived from the positional parameters.
+function positional_reach(inner, pos_before, dvar_before) {
+  return (pos_hits > pos_before || dvar_hits > dvar_before)
+}
+
 function inner_refs_positional(inner) {
-  return (inner ~ /\$[0-9@*]/ || inner ~ /\$\{/)
+  return (inner ~ /\$[0-9@*]/ || inner ~ /\$\{[0-9@*]/)
 }
 
 function inner_names_charter(inner) {
@@ -185,7 +247,7 @@ function inner_refs_placeholder(inner) {
 # eval, or env -S) can actually reach the CHARTER path that find -exec supplies
 # through `{}` or xargs appends from the pipeline, instead of only naming other
 # targets. mode is "sh" for sh -c/eval and "envs" for env -S.
-function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode) {
+function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode, pos_before, dvar_before) {
   if (ctx == "") return 1
   if (mode == "envs") {
     if (ctx == "find") return (supplied_has_path(uid, seg, start, end) || inner_refs_placeholder(inner))
@@ -194,6 +256,7 @@ function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode) {
   if (inner_names_charter(inner)) return 1
   if (ctx == "find" && inner_refs_placeholder(inner)) return 1
   if (!inner_refs_positional(inner)) return 0
+  if (!positional_reach(inner, pos_before, dvar_before)) return 0
   if (ctx == "find") return supplied_has_path(uid, seg, start, end)
   return 1
 }
@@ -226,7 +289,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
     if (is_assignment(w)) { i++; continue }
     if (is_reserved(w)) { i++; continue }
     if (is_wrapper(w)) {
-      wrap = w
+      wrap = base_name(w)
       seen_dur = 0
       i++
       while (i <= end) {
@@ -274,7 +337,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
   return i
 }
 
-function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner) {
+function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before) {
   if (i > n) return 0
   cmd = W[uid, seg, i]
   base = base_name(cmd)
@@ -283,12 +346,16 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
       w = W[uid, seg, j]
       if (w == "-c" && j + 1 <= n) {
         inner = W[uid, seg, j + 1]
-        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh")) return 1
+        pos_before = pos_hits
+        dvar_before = dvar_hits
+        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before)) return 1
         return 0
       }
       if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
         inner = W[uid, seg, j + 1]
-        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh")) return 1
+        pos_before = pos_hits
+        dvar_before = dvar_hits
+        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before)) return 1
         return 0
       }
     }
@@ -301,7 +368,9 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
       inner = inner W[uid, seg, j]
     }
     if (inner == "") return 0
-    if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh")) return 1
+    pos_before = pos_hits
+    dvar_before = dvar_hits
+    if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before)) return 1
     return 0
   }
   mut = 0
@@ -324,14 +393,15 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
       if (w ~ /^--in-place/) { is_inplace = 1; break }
-      if (w ~ /^-[A-Za-z]*i([^A-Za-z]|$)/) { is_inplace = 1; break }
+      if (w ~ /^-[MI]/) continue
+      if (w ~ /^-[A-Za-z]*i/) { is_inplace = 1; break }
     }
     if (is_inplace) mut = 1
   }
   return mut
 }
 
-function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner) {
+function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before) {
   n = NW[uid, seg]
   i = resolve_command_index(uid, seg, 1, n, depth, "")
   if (i > n) return resolve_mut
@@ -341,11 +411,17 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
   if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
-      if (w == "-c" && j + 1 <= n) {
-        return scan(W[uid, seg, j + 1], depth + 1)
-      }
-      if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
-        return scan(W[uid, seg, j + 1], depth + 1)
+      if ((w == "-c" || w ~ /^-[A-Za-z]*c$/) && j + 1 <= n) {
+        inner = W[uid, seg, j + 1]
+        pos_before = pos_hits
+        dvar_before = dvar_hits
+        mut = scan(inner, depth + 1)
+        if (mut && positional_reach(inner, pos_before, dvar_before)) {
+          for (t = j + 2; t <= n; t++) {
+            if (ends_charter(W[uid, seg, t])) print W[uid, seg, t]
+          }
+        }
+        return mut
       }
     }
     return 0
@@ -419,6 +495,12 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
 
   mut = command_mutates(uid, seg, i, n, depth, "")
   if (mut) {
+    for (j = i + 1; j <= n; j++) {
+      if (word_refs_positional(W[uid, seg, j])) { pos_hits++; break }
+    }
+    for (j = i + 1; j <= n; j++) {
+      if (word_derived_shellvar(uid, W[uid, seg, j])) { dvar_hits++; break }
+    }
     for (j = i + 1; j <= n; j++) {
       if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
     }
@@ -656,7 +738,15 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       else if (substr(cmd, i, 1) == "|") i++
       if (substr(cmd, i, 1) == "&") {
         i++
-        lex_expect = 2
+        k = i
+        while (k <= len && (substr(cmd, k, 1) == " " || substr(cmd, k, 1) == "\t")) k++
+        j = k
+        while (j <= len && substr(cmd, j, 1) ~ /[0-9]/) j++
+        if (j > k && (j > len || substr(cmd, j, 1) ~ /[ \t\r\n;&|<>()]/)) {
+          lex_expect = 2
+        } else {
+          lex_expect = 1
+        }
         continue
       }
       lex_expect = 1
@@ -745,8 +835,13 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   NSEG[uid] = lex_seg
 
   for (seg = 1; seg <= NSEG[uid]; seg++) {
+    record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
       if (ends_charter(R[uid, seg, j])) print R[uid, seg, j]
+      if (word_refs_positional(R[uid, seg, j])) pos_hits++
+      else if (word_derived_shellvar(uid, R[uid, seg, j])) dvar_hits++
+      if (word_refs_shellvar(R[uid, seg, j])) var_hits++
+      any_mut = 1
     }
     if (process_segment(uid, seg, depth)) any_mut = 1
   }
