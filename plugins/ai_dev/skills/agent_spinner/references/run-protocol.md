@@ -513,17 +513,21 @@ Measure what changed against the baseline.
   and a capped `diffs/ignored-residue.diff` that lists the first 50 paths, and
   it creates no `check:` row, so the `new-ignored-residue` flag stays visible
   in the diff record while a large ignored tree stays one record rather than
-  one dispatchable row per file.
+  one dispatchable row per file. A changed path whose `check:<slugify(path)>`
+  label matches an existing grouped check row that does not cover it is refused
+  rather than attached to that row.
 - `--group NAME=PATH[,PATH...]` (repeatable, valid only with `--add-checks`):
   create one `check:<slugify(NAME)>` roster row with kind `check` and an empty
   single `path`, append one ledger `check` record carrying `paths` as the
   ordered covered-path list, and attach that label to each covered path's
   change. Every named path must be a current non-angle-bracket change, appear
-  in no other group, and carry no per-path `check:<slugify(path)>` row; each
-  group name must be non-empty, its slug unique among groups, and its slug
-  different from every changed path's slug. A refusal leaves the roster, ledger,
-  and `run.json` changes unchanged. Re-running the same group re-attaches its
-  label without adding a second row or check record.
+  in no other group, carry no per-path `check:<slugify(path)>` row, and carry
+  no other grouped check row; each group name must be non-empty, its slug
+  unique among groups, and its slug different from every changed path's slug.
+  A refusal leaves the roster, ledger, and `run.json` changes unchanged.
+  Re-running the same group with the same covered paths re-attaches its label
+  without adding a second row or check record; a group that changes an existing
+  grouped row's covered paths is refused.
 - `--approved-edits PATH`: map changed blocks to approved edits.
 - `--count`: print each counter's known-positive count, failing closed on a
   pattern that misses the positive and storing each counter it accepts with

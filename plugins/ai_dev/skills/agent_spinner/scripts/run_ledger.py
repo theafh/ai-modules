@@ -3057,11 +3057,43 @@ def parse_group_specs(led, specs, changes):
                     "path %s already carries its per-path check row %s"
                     % (rel, per_path)
                 )
+            existing_label = grouped_label_for_path(led, rel)
+            if existing_label and existing_label != label:
+                die(
+                    "path %s is already covered by grouped check row %s"
+                    % (rel, existing_label)
+                )
             paths.append(rel)
         if not paths:
             die("group %r names no path" % name)
+        existing = grouped_check_record(led, label)
+        if existing is not None and list(existing.get("paths") or []) != paths:
+            die(
+                "group %r changes the covered paths of existing grouped check row %s"
+                % (name, label)
+            )
         groups.append((name, slug, label, paths))
     return groups
+
+
+def validate_check_label_collisions(led, changes, groups):
+    """Refuse a changed path whose check label matches another grouped row."""
+    planned = {}
+    for _name, _slug, label, paths in groups:
+        for rel in paths:
+            planned[rel] = label
+    for change in changes:
+        rel = change["path"]
+        if rel.startswith("<"):
+            continue
+        if rel in planned or grouped_label_for_path(led, rel):
+            continue
+        label = "check:%s" % slugify(rel)
+        if grouped_check_record(led, label) is not None:
+            die(
+                "changed path %s would take check label %s, which is an existing grouped check row"
+                % (rel, label)
+            )
 
 
 def cmd_diff(args):
@@ -3074,6 +3106,8 @@ def cmd_diff(args):
     groups = []
     if args.add_checks and args.group:
         groups = parse_group_specs(led, args.group, changes)
+    if args.add_checks:
+        validate_check_label_collisions(led, changes, groups)
 
     if args.add_checks:
         grouped_labels = {}
