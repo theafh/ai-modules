@@ -681,6 +681,10 @@ def main() -> int:
         "task_fix still declares task_check and task_auto_check",
         {"task_check", "task_auto_check"} <= set(runner.artefacts_for("task_fix")),
     )
+    check(
+        "task_finish declares task_audit for its verify-first close",
+        "task_audit" in runner.artefacts_for("task_finish"),
+    )
 
     # One staged read-only eval per vendor proves the declaration on the real
     # deploy script, and the agents added back prove that check can fail.

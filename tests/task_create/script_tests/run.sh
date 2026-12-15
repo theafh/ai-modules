@@ -822,5 +822,17 @@ done <<<"$eval_ids"
 check "the eval runner's stage() raises on a failed or empty stage" \
   python3 "$HERE/../../lib/check_stage_guard.py" "$EVALS"
 
+# The inert-worker pin: stage every eval, grade it against an empty response,
+# and fail when any eval grades PASS. A grader that certifies an untouched
+# sandbox is the defect; this scenario turns red whenever one returns.
+inert_worker_probe_pin() {
+  local out rc
+  out=$(python3 "$HERE/../../lib/inert_worker_probe.py" --harness task_create 2>&1) && rc=0 || rc=$?
+  if [[ "$rc" == 0 ]]; then return 0; fi
+  printf '%s\n' "$out"
+  return 1
+}
+check "inert worker: no eval grades PASS on an empty response" inert_worker_probe_pin
+
 printf 'task_create script_tests: %s pass, %s fail\n' "$pass" "$fail"
 [[ "$fail" -eq 0 ]]

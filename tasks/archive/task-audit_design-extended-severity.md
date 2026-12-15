@@ -102,7 +102,7 @@ same stamp on every vendor.
 
 - An eval for the gap side of the rule, a `false` signal on a change that
   extended the design: owned by
-  [tests_task-family-lifecycle-evals](../tests_task-family-lifecycle-evals.md),
+  [tests_task-family-lifecycle-evals](tests_task-family-lifecycle-evals.md),
   whose planned `audit_design_signal_mismatch` eval pins it.
 - How `task_implement` records the field; this task governs only how
   `task_audit` grades it.

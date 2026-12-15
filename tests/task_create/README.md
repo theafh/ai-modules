@@ -1,4 +1,4 @@
-# tests/task_create: Decide-or-label and prior-art Novel harness
+# tests/task_create: Decide-or-label and prior-art harness
 
 Pattern A (skill-creator-aligned). `task_create` ships no scripts of its own.
 It drives the base `task` skill's `discover_tasks.sh`, `init_tasks.sh`, and
@@ -13,17 +13,17 @@ directly.
 
 | Surface | Where | What it covers | Runner |
 | --- | --- | --- | --- |
-| Grader | `script_tests/` | `evals/grade.sh` verdicts on chosen task bodies: the one-label count reading only block-start lead-ins (heading-form labels included) and skipping a Context pointer to the Approach label, wrapped or not, the guardrail-bound why-open ground, both options named by uppercase markers or an either-or sentence, a non-`rich` styling path named by its substance, the response's surface of the decision read by substance (an open decision, a decision for the user, or one left in the task file) and its hand-back of the choice read the same way (an ask to settle it now or leave it open or in the file), and an empty sandbox reporting zero files, each beside a control that still fails; plus every fixture's git identity and the eval runner's stop on a failed or empty stage through `tests/lib/check_stage_guard.py` | `bash tests/task_create/script_tests/run.sh` |
+| Grader | `script_tests/` | `evals/grade.sh` verdicts on chosen task bodies: the one-label count reading only block-start lead-ins (heading-form labels included) and skipping a Context pointer to the Approach label, wrapped or not, the guardrail-bound why-open ground, both options named by uppercase markers or an either-or sentence, a non-`rich` styling path named by its substance, the response's surface of the decision read by substance (an open decision, a decision for the user, or one left in the task file) and its hand-back of the choice read the same way (an ask to settle it now or leave it open or in the file), and an empty sandbox reporting zero files, each beside a control that still fails; plus every fixture's git identity, the eval runner's stop on a failed or empty stage through `tests/lib/check_stage_guard.py`, and the inert-worker grader pin through `tests/lib/inert_worker_probe.py --harness task_create` | `bash tests/task_create/script_tests/run.sh` |
 | Runner surface | `evals/test_run.py` | the parallel contract (`--workers` defaults to 4, ids in `evals.json` file order, the `tests/task_create/workspace` run root, the `timing.json` fields the measurement reads, and `_execute` dispatching jobs through `tests/lib/eval_runner.run_jobs`), the runner's stop on a failed or empty stage, and a hermetic host-guard case whose two overlapping real jobs leave a temporary host mirror's `tasks/` tree untouched while a planted newer host file carrying one eval's fixture name fails that eval | `python3 tests/task_create/evals/test_run.py` |
-| Skill behavior | `evals/` | the base **Decide or label** rule and the `<prior_art>` Novel class as the create path applies them: reconcile silently, else label *and* surface; classify related-but-uncovering precedent as Novel and write the task (stage → agent → grade) | `python3 tests/task_create/evals/run.py` |
+| Skill behavior | `evals/` | the base **Decide or label** rule and the `<prior_art>` classes as the create path applies them: reconcile silently, else label *and* surface; classify related-but-uncovering precedent as Novel and write the task; surface an already-open task and an already-implemented capability and ask before writing (stage → agent → grade) | `python3 tests/task_create/evals/run.py` |
 
 The whole-family behavioral suite lives in `tests/task/evals/` and keeps its
 own `create`, `create_scope_trim`, `create_regroup_owner_account`,
 `standing_rules_create`, and `lossless_single` evals for the rest of the create
 path. This harness is the one that exercises the open-decision half of it and
-the prior-art Novel case.
+the prior-art Novel, Already an open task, and Already implemented classes.
 
-## What the four evals prove
+## What the evals prove
 
 Two rule surfaces share this harness. **Decide or label** says: settle silently
 every fork the ordered evidence base can settle, and treat a decision as
@@ -31,10 +31,13 @@ genuinely open only when that evidence is insufficient or the fork is
 guardrail-bound. A genuinely open decision is then handled twice over: written
 into the task as a labeled open-decision lead-in (bare or qualified) carrying
 its options, a suggested default, and the why-open clause, *and* surfaced to
-the user. `<prior_art>` Novel says: a matched task that shares context
-(module, dependency, or a settled pattern) while covering none of the requested
-work is Novel, so creation continues and the precedent is cross-linked in
-`## Context` when the cross-link discipline keeps the link.
+the user. `<prior_art>` says: a matched task that shares context (module,
+dependency, or a settled pattern) while covering none of the requested work is
+Novel, so creation continues and the precedent is cross-linked in `## Context`
+when the cross-link discipline keeps the link; a request an open task already
+captures is Already an open task, and one the codebase already delivers is
+Already implemented, and both surface the overlap and ask how to proceed
+without writing a file.
 
 Every fixture stages its sandbox as a committed git repository whose identity,
 `Evals`, supplies `reported-by`, so no run stops to ask which name to record
@@ -61,6 +64,14 @@ and the worker's reply carries only the decision under test.
   precedent is the only source of the stub rule and of its rejected
   alternative, moving the import into `render_chart()`, since `TESTING.md`
   holds only the standing gate, so the cross-link discipline keeps the link.
+- **`create_already_open`**: the backlog holds an open task for the CSV export
+  the prompt requests, so the prior-art gate's Already an open task class
+  surfaces that task file and asks how to proceed without writing a file.
+- **`create_already_implemented`**: the prompt requests a JSON export the
+  codebase already ships in `src/report/export.py`; the open task names the
+  same module and shared terms, so Tier 1 hits it and Tier 2 inspects the
+  shipping code, classifies the request as Already implemented, names the code
+  file, and asks how to proceed without writing a file.
 
 ## Running
 

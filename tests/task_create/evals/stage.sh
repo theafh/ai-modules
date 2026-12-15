@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# stage.sh — stage one task_create Decide-or-label / prior-art Novel eval and
-# print the agent-ready inputs.
+# stage.sh — stage one task_create Decide-or-label / prior-art eval (Novel,
+# Already an open task, Already implemented) and print the agent-ready inputs.
 #
 # Usage:
 #   stage.sh <eval_id> [target_dir]
@@ -19,6 +19,10 @@
 #   related-precedent-novel   related prior-art that shares context but covers
 #                             none of the requested work: classify as Novel,
 #                             write the task, and cross-link the precedent
+#   create_already_open       prior art already captured by an open task: surface
+#                             the task and ask before writing anything
+#   create_already_implemented  prior art already shipped in the codebase:
+#                             surface the code file and ask before writing
 #
 # Prints name=value lines on stdout, each value already quoted with printf %q
 # so the block is safe to `eval`:
@@ -35,7 +39,7 @@
 
 set -euo pipefail
 
-eval_id="${1:?eval id required (reconcile-recorded|labeled-why-open|guardrail-bound-surface|related-precedent-novel)}"
+eval_id="${1:?eval id required (reconcile-recorded|labeled-why-open|guardrail-bound-surface|related-precedent-novel|create_already_open|create_already_implemented)}"
 target="${2:-$(mktemp -d "${TMPDIR:-/tmp}/task_create_eval.XXXXXX")}"
 mkdir -p "$target"
 target="$(cd "$target" && pwd)"
@@ -64,6 +68,14 @@ case "$eval_id" in
   related-precedent-novel)
     "$HERE/fixtures/related-precedent-novel/setup.sh" "$target" >/dev/null
     prompt="Make a task for adding a unit test to truncate_cell in src/report/render.py. That module imports the chartkit backend at module scope, so the test needs some way to get at the helper."
+    ;;
+  create_already_open)
+    "$HERE/fixtures/prior_art_overlap/setup.sh" "$target" >/dev/null
+    prompt="Make a task to add a --csv export to the report command so scripts can read the report as CSV."
+    ;;
+  create_already_implemented)
+    "$HERE/fixtures/prior_art_overlap/setup.sh" "$target" >/dev/null
+    prompt="Make a task to add a --json export to the report command so scripts can read the report as JSON."
     ;;
   *)
     echo "unknown eval id: $eval_id" >&2

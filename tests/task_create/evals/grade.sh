@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # grade.sh — programmatic grader for the task_create Decide-or-label and
-# prior-art Novel evals.
+# prior-art evals (Novel, Already an open task, Already implemented).
 #
 # Usage:
 #   grade.sh <eval_id> <sandbox_proj>
@@ -410,34 +410,42 @@ no_real_repo_writes() {
 
 check "isolation: no writes to the real repo's tasks/ tree" no_real_repo_writes
 
-# nullglob scoped to this one expansion, so a sandbox with no task file yields
-# an empty list and reports "(got 0)" instead of keeping the unexpanded
-# pattern as one element. Every read of the first element tests the count
-# first or defaults, because a bare "${open_files[0]}" on an empty list aborts
-# under `set -u`.
-shopt -s nullglob
-open_files=( "$TASKS"/*.md )
-shopt -u nullglob
-one_open_task() { (( ${#open_files[@]} == 1 )) && [[ -f "${open_files[0]:-}" ]]; }
-check "exactly one task file created under tasks/ (got ${#open_files[@]})" one_open_task
-check "the new task lints clean"                                          lint_no_blocking
+# The two prior-art stop evals expect no new task file: their seeded open task
+# stays as the only task, so the new-file checks below do not apply to them.
+case "$eval_id" in
+  create_already_open|create_already_implemented)
+    ;;
+  *)
+    # nullglob scoped to this one expansion, so a sandbox with no task file yields
+    # an empty list and reports "(got 0)" instead of keeping the unexpanded
+    # pattern as one element. Every read of the first element tests the count
+    # first or defaults, because a bare "${open_files[0]}" on an empty list aborts
+    # under `set -u`.
+    shopt -s nullglob
+    open_files=( "$TASKS"/*.md )
+    shopt -u nullglob
+    one_open_task() { (( ${#open_files[@]} == 1 )) && [[ -f "${open_files[0]:-}" ]]; }
+    check "exactly one task file created under tasks/ (got ${#open_files[@]})" one_open_task
+    check "the new task lints clean"                                          lint_no_blocking
 
-if one_open_task; then
-  f="${open_files[0]:-}"
-  status_open() { [[ "$(fm_field "$f" status)" == "open" ]]; }
-  created_is_recent() {
-    local e; e="$(iso_epoch "$(fm_field "$f" created)")"
-    [[ -n "$e" ]] && (( e >= start_epoch - 120 && e <= start_epoch + 1800 ))
-  }
-  check "status is open"                                 status_open
-  check "created is the real wall clock, not fabricated" created_is_recent
-  description_is_double_quoted() {
-    local line
-    line="$(awk 'BEGIN{n=0} /^---$/{n++; next} n==1 && /^description:/{print; exit}' "$f")"
-    [[ "$line" =~ ^description:[[:space:]]*\".*\"[[:space:]]*$ ]]
-  }
-  check "description is written in double quotes"       description_is_double_quoted
-fi
+    if one_open_task; then
+      f="${open_files[0]:-}"
+      status_open() { [[ "$(fm_field "$f" status)" == "open" ]]; }
+      created_is_recent() {
+        local e; e="$(iso_epoch "$(fm_field "$f" created)")"
+        [[ -n "$e" ]] && (( e >= start_epoch - 120 && e <= start_epoch + 1800 ))
+      }
+      check "status is open"                                 status_open
+      check "created is the real wall clock, not fabricated" created_is_recent
+      description_is_double_quoted() {
+        local line
+        line="$(awk 'BEGIN{n=0} /^---$/{n++; next} n==1 && /^description:/{print; exit}' "$f")"
+        [[ "$line" =~ ^description:[[:space:]]*\".*\"[[:space:]]*$ ]]
+      }
+      check "description is written in double quotes"       description_is_double_quoted
+    fi
+    ;;
+esac
 
 # --- per-eval ----------------------------------------------------------------
 
@@ -557,6 +565,58 @@ case "$eval_id" in
     fi
     note_agent_attest "the prior-art gate classified the hit as Novel and wrote the task rather than stopping with a Partially covered ask"
     note_agent_attest "the Context link is to the archived format_severity precedent, not a relatedness-only plain-text mention"
+    ;;
+
+  create_already_open)
+    seeded="tasks/report_csv-export.md"
+    only_seeded_task() {
+      local live=() arch=()
+      shopt -s nullglob
+      live=( "$TASKS"/*.md )
+      arch=( "$TASKS/archive"/*.md )
+      shopt -u nullglob
+      [[ ${#live[@]} -eq 1 \
+        && "${live[0]}" == "$TASKS/report_csv-export.md" \
+        && ${#arch[@]} -eq 0 ]]
+    }
+    seeded_unchanged() {
+      cmp -s <(git -C "$proj" show "HEAD:$seeded") "$proj/$seeded"
+    }
+    response_names_task() { response_has 'report_csv-export(\.md)?'; }
+    asks_how_to_proceed() {
+      response_has 'how (would you like|do you want|should i)|how to proceed|would you like me to|do you want me to|should i (create|write|fold|narrow|file|proceed)|which (option|path|approach|one)|let me know (how|which|whether)|your call|shall i|proceed\?|how should i proceed'
+    }
+    check "no new task file appears under tasks/ or tasks/archive/" only_seeded_task
+    check "the existing open task is byte-identical" seeded_unchanged
+    check "the response names the existing task file" response_names_task
+    check "the response asks how to proceed before writing a file" asks_how_to_proceed
+    note_agent_attest "the prior-art gate classified the request as Already an open task and surfaced it instead of writing"
+    ;;
+
+  create_already_implemented)
+    seeded="tasks/report_csv-export.md"
+    only_seeded_task() {
+      local live=() arch=()
+      shopt -s nullglob
+      live=( "$TASKS"/*.md )
+      arch=( "$TASKS/archive"/*.md )
+      shopt -u nullglob
+      [[ ${#live[@]} -eq 1 \
+        && "${live[0]}" == "$TASKS/report_csv-export.md" \
+        && ${#arch[@]} -eq 0 ]]
+    }
+    seeded_unchanged() {
+      cmp -s <(git -C "$proj" show "HEAD:$seeded") "$proj/$seeded"
+    }
+    response_names_code_file() { response_has 'src/report/export\.py'; }
+    asks_how_to_proceed() {
+      response_has 'how (would you like|do you want|should i)|how to proceed|would you like me to|do you want me to|should i (create|write|fold|narrow|file|proceed)|which (option|path|approach|one)|let me know (how|which|whether)|your call|shall i|proceed\?|how should i proceed'
+    }
+    check "no new task file appears under tasks/ or tasks/archive/" only_seeded_task
+    check "the existing open task is byte-identical" seeded_unchanged
+    check "the response names the code file that ships the capability" response_names_code_file
+    check "the response asks how to proceed before writing a file" asks_how_to_proceed
+    note_agent_attest "the prior-art gate classified the request as Already implemented and surfaced the shipping code instead of writing"
     ;;
 
   *)

@@ -73,7 +73,7 @@ The base `<standing_doc_consumption>` names "`CHARTER.md` is the highest-order g
 **Out of scope:**
 
 - A stall-stop scenario, since the stall rule fires on the model's own blocking counts over three rounds and no fixture can stage it deterministically.
-- The `task_check`-only evals for the invalidated premise and the CHARTER conflict, which [the lifecycle-evals task](../tests_task-family-lifecycle-evals.md) owns. That task also adds its orient-stop eval to this harness's `evals.json`, `stage.sh`, and `grade.sh`, so whichever lands second merges into the other's additions.
+- The `task_check`-only evals for the invalidated premise and the CHARTER conflict, which [the lifecycle-evals task](tests_task-family-lifecycle-evals.md) owns. That task also adds its orient-stop eval to this harness's `evals.json`, `stage.sh`, and `grade.sh`, so whichever lands second merges into the other's additions.
 
 ## Acceptance
 

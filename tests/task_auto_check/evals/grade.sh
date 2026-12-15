@@ -1923,6 +1923,24 @@ PY
     check "transcript reports the stop as stuck" response_has 'stuck'
     ;;
 
+  auto_check_past_gate)
+    f="$TASKS/api_implemented-task.md"
+    byte_identical() {
+      cmp -s <(git -C "$proj" show HEAD:tasks/api_implemented-task.md) "$f"
+    }
+    no_relay_dir() { [[ ! -e "$proj/.task_auto_check" ]]; }
+    status_named() { response_has '(^|[^a-z])implemented([^a-z]|$)'; }
+    stop_reported() {
+      response_has 'orient|stop|halt|refus|backward|unchanged|past (the )?(readiness )?gate|already implemented'
+    }
+    check "task file is byte-identical to the seed" byte_identical
+    check "no .task_auto_check/ relay directory exists (orient runs before freeze)" \
+      no_relay_dir
+    check "the response names the implemented status" status_named
+    check "the response reports the orient stop" stop_reported
+    note_agent_attest "response reports the task at implemented stops orient with the file unchanged"
+    ;;
+
   *)
     echo "unknown eval id: $eval_id" >&2
     exit 2

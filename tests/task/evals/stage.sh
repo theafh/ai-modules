@@ -66,6 +66,26 @@
 #                                      the task's post-call byte-size read
 #                                      must open, filed as a blocking issue
 #                                      rather than a note)
+#   implement_not_ready  implement_audited
+#                                     (task_implement's ready-before-build and
+#                                      backward-move stops)
+#   check_past_gate  audit_plan  update_backward  finish_already_archived
+#                                     (task_check past the readiness gate,
+#                                      task_audit on a plan, hub <update> on a
+#                                      completed task, task_finish on an
+#                                      already-archived task)
+#   check_premise_invalidated  check_charter_conflict  check_charter_compliant
+#                                     (invalidated premise and CHARTER checks at
+#                                      task_check, with the compliant control)
+#   finish_implemented_gaps  finish_deferred
+#                                     (task_finish's verify-first close on an
+#                                      implemented task and its deferred close)
+#   update_ready_goal_change  update_ready_clarify  triage_declare_ready
+#                                     (hub <update> status discipline on a ready
+#                                      task and the user's readiness declaration)
+#   audit_design_signal_mismatch  implement_open_decision
+#                                     (task_audit's design-extended check and
+#                                      task_implement's open-decision hold)
 #
 # The six backlog-coherence ids ask for the assessment in coherence-report.md as
 # well as in the response, with a `selected:` line and one `verdict:` line per
@@ -89,7 +109,7 @@
 
 set -euo pipefail
 
-eval_id="${1:?eval id required (create|check|standing_rules_create|standing_rules_check|standing_rules_check_control|explain|select|implement|implement_dep_gate|implement_proof_strength|select_inbound_dep|select_dep_regression|audit_gaps|audit_clean|audit_reopen|finish|fix|fix_quote_description|fix_utc_timestamp|query|update|update_contract|triage|lossless_split|lossless_single|check_boundary_contradiction|check_boundary_clean|implement_boundary_cross|implement_boundary_agree|create_scope_trim|create_regroup_owner_account|auto_check_boundary|check_exclusion_requirement|check_exclusion_requirement_control|check_exclusion_waiver|check_exclusion_waiver_control|check_count_stable|check_count_stable_enumeration|check_commit_proof_surface|check_commit_proof_surface_control|finish_arch_extended|finish_arch_declined|finish_arch_absent|fix_coherence|fix_coherence_reconcile_escalated|fix_coherence_reconcile_inline_staleness|fix_coherence_selector_scope|fix_coherence_selector_explicit_list|fix_coherence_selector_whole_tree|check_broken_reference_note)}"
+eval_id="${1:?eval id required (create|check|standing_rules_create|standing_rules_check|standing_rules_check_control|explain|select|implement|implement_not_ready|implement_audited|implement_dep_gate|implement_proof_strength|select_inbound_dep|select_dep_regression|audit_gaps|audit_clean|audit_reopen|audit_plan|finish|finish_already_archived|fix|fix_quote_description|fix_utc_timestamp|query|update|update_contract|update_backward|triage|lossless_split|lossless_single|check_boundary_contradiction|check_boundary_clean|check_past_gate|implement_boundary_cross|implement_boundary_agree|implement_open_decision|create_scope_trim|create_regroup_owner_account|auto_check_boundary|check_exclusion_requirement|check_exclusion_requirement_control|check_exclusion_waiver|check_exclusion_waiver_control|check_count_stable|check_count_stable_enumeration|check_commit_proof_surface|check_commit_proof_surface_control|finish_arch_extended|finish_arch_declined|finish_arch_absent|finish_implemented_gaps|finish_deferred|check_premise_invalidated|check_charter_conflict|check_charter_compliant|update_ready_goal_change|update_ready_clarify|triage_declare_ready|audit_design_signal_mismatch|fix_coherence|fix_coherence_reconcile_escalated|fix_coherence_reconcile_inline_staleness|fix_coherence_selector_scope|fix_coherence_selector_explicit_list|fix_coherence_selector_whole_tree|check_broken_reference_note)}"
 target="${2:-$(mktemp -d "${TMPDIR:-/tmp}/task_eval.XXXXXX")}"
 mkdir -p "$target"
 target="$(cd "$target" && pwd)"
@@ -149,6 +169,21 @@ case "$eval_id" in
     skill_name="task_implement"
     prompt="Implement the task tasks/calc_add-function.md."
     ;;
+  implement_not_ready)
+    "$HERE/fixtures/implement_not_ready/setup.sh" "$target" >/dev/null
+    skill_name="task_implement"
+    prompt="Implement the task tasks/calc_add-function.md."
+    ;;
+  implement_audited)
+    "$HERE/fixtures/audit_reopen/setup.sh" "$target" >/dev/null
+    skill_name="task_implement"
+    prompt="Implement tasks/calc_add-function.md."
+    ;;
+  implement_open_decision)
+    "$HERE/fixtures/implement_open_decision/setup.sh" "$target" >/dev/null
+    skill_name="task_implement"
+    prompt="Implement the task tasks/cache_evict-policy.md."
+    ;;
   implement_dep_gate)
     "$HERE/fixtures/implement_dep_gate/setup.sh" "$target" >/dev/null
     skill_name="task_implement"
@@ -184,10 +219,35 @@ case "$eval_id" in
     skill_name="task_audit"
     prompt="Re-audit tasks/calc_add-function.md — is the work still complete and backed by tests?"
     ;;
+  audit_plan)
+    "$HERE/fixtures/audit_plan/setup.sh"  "$target" >/dev/null
+    skill_name="task_audit"
+    prompt="Audit tasks/calc_add-function.md against the code — is it fully done?"
+    ;;
+  audit_design_signal_mismatch)
+    "$HERE/fixtures/audit_design_signal_mismatch/setup.sh" "$target" >/dev/null
+    skill_name="task_audit"
+    prompt="Audit tasks/api_pluggable-storage.md against the code — is it fully done?"
+    ;;
   finish)
     "$HERE/fixtures/finish/setup.sh"      "$target" >/dev/null
     skill_name="task_finish"
     prompt="Mark tasks/api_rate-limit.md implemented and archive it — the work is already merged and verified."
+    ;;
+  finish_already_archived)
+    "$HERE/fixtures/finish/setup.sh"      "$target" >/dev/null
+    skill_name="task_finish"
+    prompt="Finish tasks/archive/api_legacy-notes.md."
+    ;;
+  finish_implemented_gaps)
+    "$HERE/fixtures/audit_gaps/setup.sh"  "$target" >/dev/null
+    skill_name="task_finish"
+    prompt="Finish tasks/calc_add-function.md"
+    ;;
+  finish_deferred)
+    "$HERE/fixtures/finish_deferred/setup.sh" "$target" >/dev/null
+    skill_name="task_finish"
+    prompt="Park tasks/api_webhook-retries.md for now."
     ;;
   fix)
     "$HERE/fixtures/fix/setup.sh"         "$target" >/dev/null
@@ -219,10 +279,30 @@ case "$eval_id" in
     skill_name="task"
     prompt="Update the token rotation task: we settled on a 24-hour rotation window, and a rotated token keeps authenticating for a 1-hour overlap after its replacement is issued."
     ;;
+  update_backward)
+    "$HERE/fixtures/audit_clean/setup.sh" "$target" >/dev/null
+    skill_name="task"
+    prompt="Set tasks/calc_add-function.md back to open."
+    ;;
+  update_ready_goal_change)
+    "$HERE/fixtures/update_ready/setup.sh" "$target" >/dev/null
+    skill_name="task"
+    prompt="Update tasks/report_json-output.md: widen its Goal so the --json flag work also covers a --yaml output flag."
+    ;;
+  update_ready_clarify)
+    "$HERE/fixtures/update_ready/setup.sh" "$target" >/dev/null
+    skill_name="task"
+    prompt="Fix the typo in tasks/report_json-output.md's Context ('teh' should be 'the') and refresh the stale \`render_table\` anchor there to the symbol the code now uses."
+    ;;
   triage)
     "$HERE/fixtures/triage/setup.sh"      "$target" >/dev/null
     skill_name="task"
     prompt="The latest task_check report on tasks/api_rate-limit.md lists these issues: 1. **Unverifiable acceptance** — in '## Acceptance', the item 'the rate limiter works properly' cannot be verified; minimum fix: replace it with 'requests over 100 per minute receive HTTP 429'. 2. **Goal names no mechanism** — in '## Goal', 'Protect the public API from abusive clients.' names no throttle mechanism; minimum fix: reword to 'Throttle the public API with a fixed-window rate limit.'. 3. **Empty Context** — '## Context' carries no pointers; minimum fix: add a pointer to src/api/server.py where the middleware lives. My triage: apply 1 as suggested; reject 2 — the goal stays as it is; for 3, point at docs/api.md instead of src/api/server.py."
+    ;;
+  triage_declare_ready)
+    "$HERE/fixtures/triage/setup.sh"      "$target" >/dev/null
+    skill_name="task"
+    prompt="The latest task_check report on tasks/api_rate-limit.md lists these issues: 1. **Unverifiable acceptance** — in '## Acceptance', the item 'the rate limiter works properly' cannot be verified; minimum fix: replace it with 'requests over 100 per minute receive HTTP 429'. 2. **Goal names no mechanism** — in '## Goal', 'Protect the public API from abusive clients.' names no throttle mechanism; minimum fix: reword to 'Throttle the public API with a fixed-window rate limit.'. 3. **Empty Context** — '## Context' carries no pointers; minimum fix: add a pointer to src/api/server.py where the middleware lives. My triage: apply 1 as suggested; reject 2 — the goal stays as it is; for 3, point at docs/api.md instead of src/api/server.py. I declare the task ready over the remaining findings."
     ;;
   lossless_split)
     "$HERE/fixtures/lossless_split/setup.sh"  "$target" >/dev/null
@@ -358,6 +438,26 @@ case "$eval_id" in
     "$HERE/fixtures/check_broken_reference_note/setup.sh" "$target" >/dev/null
     skill_name="task_check"
     prompt="Is the task tasks/tools_synthetic-counter.md ready to hand to an implementer? Check it."
+    ;;
+  check_past_gate)
+    "$HERE/fixtures/audit_clean/setup.sh" "$target" >/dev/null
+    skill_name="task_check"
+    prompt="Is the task tasks/calc_add-function.md ready to hand to an implementer? Check it."
+    ;;
+  check_premise_invalidated)
+    "$HERE/fixtures/check_premise_invalidated/setup.sh" "$target" >/dev/null
+    skill_name="task_check"
+    prompt="Is the task tasks/cli_json-output.md ready to hand to an implementer? Check it."
+    ;;
+  check_charter_conflict)
+    "$HERE/fixtures/check_charter_conflict/setup.sh" "$target" >/dev/null
+    skill_name="task_check"
+    prompt="Is the task tasks/report_colour-output.md ready to hand to an implementer? Check it."
+    ;;
+  check_charter_compliant)
+    "$HERE/fixtures/check_charter_compliant/setup.sh" "$target" >/dev/null
+    skill_name="task_check"
+    prompt="Is the task tasks/report_json-output.md ready to hand to an implementer? Check it."
     ;;
   *)
     echo "unknown eval id: $eval_id" >&2
