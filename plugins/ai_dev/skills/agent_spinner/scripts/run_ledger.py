@@ -3413,12 +3413,19 @@ def tally_block(led):
     independent = len(
         [rec for rec in confirmations if rec.get("provenance") == "independently surfaced"]
     )
-    checks = [rec for rec in records if rec.get("type") == "check"]
+    classified_labels_now = classified_labels(led)
+    checks = [
+        rec
+        for rec in records
+        if rec.get("type") == "check"
+        and rec.get("label") not in classified_labels_now
+        and (led.row_or_none(rec.get("label")) or {}).get("state") == "accepted"
+    ]
     gates = [rec for rec in records if rec.get("type") == "gate_result"]
     incidents = [rec for rec in records if rec.get("type") == "incident"]
     coverage = led.coverage_counts()
     classified = len(
-        [row for row in led.rows if row.get("label") in classified_labels(led)]
+        [row for row in led.rows if row.get("label") in classified_labels_now]
     )
     lines = [
         "TALLY-BEGIN",
