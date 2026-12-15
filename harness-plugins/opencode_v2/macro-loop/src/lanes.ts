@@ -242,6 +242,8 @@ export function foldLane(input: {
   readonly runId: string
   readonly key: string
   readonly keepConflict?: boolean
+  /** Commits a resolver already verified applied, excluded from the selection. */
+  readonly excludeCommits?: readonly string[]
 }): FoldResult {
   const branch = laneBranch(input.runId, input.key)
   const cherry = git(input.target, ["cherry", "HEAD", branch])
@@ -254,12 +256,14 @@ export function foldLane(input: {
     }
   }
   // `git cherry` only selects the commits; its output order is unspecified.
+  const excluded = new Set(input.excludeCommits ?? [])
   const selected = new Set(
     cherry
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line.startsWith("+"))
-      .map((line) => line.slice(1).trim()),
+      .map((line) => line.slice(1).trim())
+      .filter((commit) => !excluded.has(commit)),
   )
   if (selected.size === 0) return { status: "clean", commits: [] }
   const graph = git(input.target, ["rev-list", "--reverse", "--topo-order", branch])
