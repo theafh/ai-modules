@@ -2,7 +2,7 @@
 description: "Open a user gate when dispose --narrowing retires or drops a check row, so close refuses until the user answers a narrowing that removes a mandated check."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-15T10:18:25Z
-updated: 2026-12-15T13:37:28Z
+updated: 2026-12-15T20:15:11Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -18,7 +18,7 @@ When `dispose --narrowing` retires a check row through `--rows` or names a check
 - `SKILL.md` `<width>` says a declared shape binds and a mid-run switch is a ledger event naming the checks it drops, reported as a narrowing and put to the user when it removes a check. `<coverage_tradeoff>` says to proceed on the user's word where the narrowing removes a check the fuller shape would make.
 - `cmd_dispose` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` validates `--rows` as pending roster rows and sets them to `dropped`, and records `--drops` on the narrowing record; neither path opens a user gate or checks whether the narrowing removes a check. `close_open_items` condition 6 already refuses any open `user_gate` through `led.open_gates()`, and `dispose --gate ID --answered TEXT` records `gate_answered`, so the enforcement point exists but nothing opens the gate.
 - In a staged reproduction against the current ledger, `diff --add-checks` creates `check:a.txt` and `check:b.txt`, `dispose --narrowing 'grouped verifier replaced per-path checks' --rows check:a.txt,check:b.txt` exits 0, the ledger holds no `user_gate` or `gate_answered` record, and `close --stopped` exits 0 after settling both uncovered changed paths as stopped path records. A recorded 2026-12-10 wiki sweep likewise dropped all per-path check rows in one narrowing with no user-gate record.
-- [The grouped check rows task](agent-spinner_grouped-check-rows.md) adds a check row over several covered paths; that row is still a check row and falls under this gate when a narrowing retires it or names its label in `--drops`.
+- [The grouped check rows task](archive/agent-spinner_grouped-check-rows.md) adds a check row over several covered paths; that row is still a check row and falls under this gate when a narrowing retires it or names its label in `--drops`.
 
 ## Approach
 

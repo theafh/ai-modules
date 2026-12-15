@@ -15,7 +15,7 @@ description: >
   a wiki request to wiki_fix unless the user names agent_spinner or asks for
   helpers; those families keep their own contracts. Per-harness facts stay
   with harness_portability.
-version: 1.1.20
+version: 1.1.21
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -96,7 +96,7 @@ Each shape's skeleton and return are templates in `references/role-prompts.md`.
 </lens_panel>
 
 <paired_refute_check>
-**Trigger** every write that lands, whoever wrote it, you included. **Width** one check per written file against the recorded baseline: gates clear pointer-only hunks, and one checker reads each file whose diff changes a claim. **Prompt skeleton** the checking template with its two standing lines. **Return** the checking return.
+**Trigger** every write that lands, whoever wrote it, you included. **Width** one check per written file against the recorded baseline by default: gates clear pointer-only hunks, and one checker reads each file whose diff changes a claim; a homogeneous class whose edits share one edit kind and one acceptance contract may take one grouped check row over its changed paths, whose checker reads every covered path's diff against the baseline. **Prompt skeleton** the checking template with its two standing lines. **Return** the checking return.
 </paired_refute_check>
 
 <judge_panel>

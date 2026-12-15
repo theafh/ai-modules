@@ -31,14 +31,20 @@ outbound draft under `outbound/`.
 1. Run `diff` so every path's net change is measured against the baseline,
    untracked files included. It attributes each change to a writer row, the
    orchestrator, or an outside source.
-2. Run `diff --add-checks` so each changed path gets a check row. A diff that
+2. Run `diff --add-checks` so each changed path gets a check row. A homogeneous
+   class whose edits share one edit kind and one acceptance contract may take
+   one grouped check row through `diff --add-checks --group NAME=PATH[,PATH...]`
+   instead, whose checker reads every covered path's diff against the baseline;
+   every changed path outside a named group keeps its per-path row. A diff that
    changes a claim gets one read-only checker. Gates cover pointer-only hunks,
    which change only paths, identifiers, link targets, or slugs.
 3. Give a set whose every hunk is a glyph-for-glyph substitution a sampled
    checker set only on the user's word.
 4. Write the checker's brief by path. It names the producer's return, the
    brief or approved-edit list or acceptance list, the per-file diff under
-   `diffs/`, and its snapshot copy.
+   `diffs/`, and its snapshot copy; a grouped checker's brief names each
+   covered path's diff under `diffs/` and its snapshot copy, and sets no single
+   `--target`.
 5. Carry two standing lines in every checklist. First, every hunk maps to a
    brief line or an approved-edit id, and every approved id maps to at least
    one hunk. Second, no hunk introduces a defect the repository's rules ban,
@@ -289,7 +295,9 @@ read-receipt mismatch.
 4. Take a read receipt of its path and one verbatim line for every mandated
    input. `accept` checks each receipt against the input version its row
    recorded, never against the live file. That version is the baseline copy for
-   a writer's target and the snapshot for a reader.
+   a writer's target and the snapshot for a reader. A grouped check row's
+   checker reads every covered path's diff against the baseline and takes a
+   read receipt for each covered path.
 5. Treat a mismatched receipt as a contract violation under `SKILL.md`'s
    `<helper_failure>`, which sets the retry policy; when no accepted receipt
    follows, report the unit unreviewed.

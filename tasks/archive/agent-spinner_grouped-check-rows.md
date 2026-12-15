@@ -2,9 +2,11 @@
 description: "Let diff --add-checks record one grouped check row over a homogeneous class of changed paths, so a bulk sweep keeps its checks in the ledger instead of dropping per-path rows."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-15T10:18:25Z
-updated: 2026-12-15T13:42:16Z
-status: ready
+updated: 2026-12-15T20:15:11Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Record one grouped check row for a homogeneous class of changed paths

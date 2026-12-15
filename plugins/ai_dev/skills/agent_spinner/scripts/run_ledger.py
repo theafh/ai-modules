@@ -1409,6 +1409,11 @@ def cmd_brief(args):
             )
     led.run.setdefault("shared_hashes", {})[args.label] = shared_hash
 
+    if args.target and grouped_check_record(led, args.label) is not None:
+        die(
+            "grouped check row %s takes no single --target; use snapshot with its covered paths"
+            % args.label
+        )
     target = row.get("path") or args.target or ""
     refuse_writer_on_owned_target(led, row, target)
     if target:
@@ -1594,6 +1599,45 @@ def narrowing_drops(led):
     return drops
 
 
+def grouped_check_record(led, label):
+    """Return the ledger check record carrying a grouped row's covered paths."""
+    for rec in led.records():
+        if (
+            rec.get("type") == "check"
+            and rec.get("label") == label
+            and isinstance(rec.get("paths"), list)
+        ):
+            return rec
+    return None
+
+
+def grouped_label_for_path(led, rel):
+    """Return the label of an existing grouped check row covering ``rel``."""
+    for rec in led.records():
+        if rec.get("type") != "check" or not isinstance(rec.get("paths"), list):
+            continue
+        for path in rec.get("paths"):
+            if path and norm_path(led.root, path) == rel:
+                return rec.get("label")
+    return ""
+
+
+def check_labels_for_path(led, rel):
+    """Return every check label covering a changed path, per-path or grouped."""
+    labels = []
+    for other in led.rows:
+        if other.get("label", "").startswith("check:") and other.get("path"):
+            if norm_path(led.root, other.get("path")) == rel and other.get("label") not in labels:
+                labels.append(other.get("label"))
+    for rec in led.records():
+        if rec.get("type") != "check" or not isinstance(rec.get("paths"), list):
+            continue
+        for path in rec.get("paths"):
+            if path and norm_path(led.root, path) == rel and rec.get("label") not in labels:
+                labels.append(rec.get("label"))
+    return labels
+
+
 def writer_unchecked(led, row, classified, narrowed):
     """A writer row the wave cap counts as unchecked.
 
@@ -1601,7 +1645,8 @@ def writer_unchecked(led, row, classified, narrowed):
     accepted check from another row covers its path; a writer with no unit path
     carries no path any check can cover, so it stops counting once accepted. A
     classified check row covers its path only when a narrowing names it, as
-    ``change_covered`` reads it.
+    ``change_covered`` reads it. An accepted grouped check row covers every
+    path its check record's ``paths`` list names.
     """
     state = row.get("state")
     if state == "dispatched":
@@ -1618,6 +1663,11 @@ def writer_unchecked(led, row, classified, narrowed):
             continue
         if other.get("path") and norm_path(led.root, other.get("path")) == rel:
             return False
+        grouped = grouped_check_record(led, other.get("label"))
+        if grouped is not None:
+            for covered in grouped.get("paths") or []:
+                if covered and norm_path(led.root, covered) == rel:
+                    return False
     return True
 
 
@@ -2948,15 +2998,123 @@ def collect_changes(led):
     return changes
 
 
+def parse_group_specs(led, specs, changes):
+    """Validate every --group definition before cmd_diff writes anything."""
+    changed_paths = [
+        change["path"] for change in changes if not change["path"].startswith("<")
+    ]
+    changed_set = set(changed_paths)
+    changed_slugs = set(slugify(rel) for rel in changed_paths)
+    seen_paths = {}
+    seen_slugs = {}
+    groups = []
+    for spec in specs:
+        if "=" not in spec:
+            die("group needs NAME=PATH[,PATH...], got %r" % spec)
+        name, paths_text = spec.split("=", 1)
+        name = name.strip()
+        if not name:
+            die("group name is empty in %r" % spec)
+        slug = slugify(name)
+        label = "check:%s" % slug
+        if slug in seen_slugs:
+            die(
+                "group %r slugifies to %r, colliding with group %r"
+                % (name, slug, seen_slugs[slug])
+            )
+        seen_slugs[slug] = name
+        if slug in changed_slugs:
+            die(
+                "group %r slugifies to %r, colliding with a changed path's check row"
+                % (name, slug)
+            )
+        row = led.row_or_none(label)
+        if row is not None and grouped_check_record(led, label) is None:
+            die(
+                "group %r collides with existing roster row %s that is not a grouped check"
+                % (name, label)
+            )
+        paths = []
+        for raw in paths_text.split(","):
+            raw = raw.strip()
+            if not raw:
+                die("group %r names an empty path" % name)
+            rel = norm_path(led.root, raw)
+            if rel not in changed_set:
+                die(
+                    "group %r names %s, which is not a changed path in this diff"
+                    % (name, rel)
+                )
+            if rel in seen_paths:
+                die(
+                    "path %s appears in more than one group (%s and %s)"
+                    % (rel, seen_paths[rel], name)
+                )
+            seen_paths[rel] = name
+            per_path = "check:%s" % slugify(rel)
+            if led.row_or_none(per_path) is not None:
+                die(
+                    "path %s already carries its per-path check row %s"
+                    % (rel, per_path)
+                )
+            paths.append(rel)
+        if not paths:
+            die("group %r names no path" % name)
+        groups.append((name, slug, label, paths))
+    return groups
+
+
 def cmd_diff(args):
+    if args.group and not args.add_checks:
+        die("--group is valid only with --add-checks")
     led = Ledger()
     changes = collect_changes(led)
     led.run["changes"] = changes
 
+    groups = []
+    if args.add_checks and args.group:
+        groups = parse_group_specs(led, args.group, changes)
+
     if args.add_checks:
+        grouped_labels = {}
+        for name, slug, label, paths in groups:
+            for rel in paths:
+                grouped_labels[rel] = label
+            if led.row_or_none(label) is None:
+                led.add_row(
+                    {
+                        "label": label,
+                        "phase": led.run.get("phase_order", ["work"])[0],
+                        "role": "check",
+                        "item": slug,
+                        "path": "",
+                        "kind": "check",
+                        "state": "pending",
+                        "attempts": "0",
+                    }
+                )
+            if grouped_check_record(led, label) is None:
+                led.append(
+                    {
+                        "type": "check",
+                        "label": label,
+                        "paths": list(paths),
+                        "state": "open",
+                    }
+                )
         for change in changes:
             rel = change["path"]
             if rel.startswith("<"):
+                continue
+            if rel in grouped_labels:
+                label = grouped_labels[rel]
+                if label not in change["checks"]:
+                    change["checks"].append(label)
+                continue
+            grouped_label = grouped_label_for_path(led, rel)
+            if grouped_label:
+                if grouped_label not in change["checks"]:
+                    change["checks"].append(grouped_label)
                 continue
             item = slugify(rel)
             label = "check:%s" % item
@@ -3914,13 +4072,7 @@ def settle_stopped(led):
             continue
         outcome, reason = outcomes[state]
         row_path = norm_path(led.root, row.get("path")) if row.get("path") else ""
-        dropped_check = [
-            other.get("label")
-            for other in led.rows
-            if other.get("label", "").startswith("check:")
-            and row_path
-            and norm_path(led.root, other.get("path")) == row_path
-        ]
+        dropped_check = check_labels_for_path(led, row_path) if row_path else []
         led.append(
             {
                 "type": "stopped",
@@ -3960,12 +4112,7 @@ def settle_stopped(led):
             continue
         if change_covered(led, change, dispositions):
             continue
-        dropped_check = [
-            row.get("label")
-            for row in led.rows
-            if row.get("label", "").startswith("check:")
-            and norm_path(led.root, row.get("path")) == path
-        ]
+        dropped_check = check_labels_for_path(led, path)
         led.append({"type": "stopped", "path": path, "dropped_check": dropped_check})
 
     led.run["stopped_settled"] = True
@@ -4286,6 +4433,12 @@ def build_parser():
 
     p = sub.add_parser("diff", help="measure what changed")
     p.add_argument("--add-checks", action="store_true")
+    p.add_argument(
+        "--group",
+        action="append",
+        default=[],
+        help="NAME=PATH[,PATH...] grouped check row, valid only with --add-checks",
+    )
     p.add_argument("--approved-edits")
     p.add_argument("--count", action="store_true")
     p.add_argument("--counter", action="append", default=[])
