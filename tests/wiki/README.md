@@ -58,9 +58,11 @@ scenario with its id and description. The prefixes group by surface:
   `Accepted finding:` grammars.
 - `a*` cover the prose-contract assertions a script can check in the
   `auto_shaper_wiki` agent and the hub `SKILL.md`, such as the hub's
-  file-access guidance, its `<output_contract>`, and the family inheritance
-  the hub's `<family>` block and each front end's `<authority>` block carry.
-  `s*` cover `compute_sha256.py`.
+  file-access guidance, its `<output_contract>`, the family inheritance
+  the hub's `<family>` block and each front end's `<authority>` block carry,
+  and the import/wrapup proposal gate's explicit apply-authorization branch
+  with its retained waiting branch and proposal-only/review/STOP/wait
+  precedence. `s*` cover `compute_sha256.py`.
 
 The runner exits non-zero on any failure. Add a new scenario by
 appending a `scenario` invocation in `run.sh` plus a body function next
@@ -235,13 +237,17 @@ here. When a run shows 100% across every scenario it covers, it means:
    captures the raw source, mines durable claims, emits its three-section
    proposal and stops before writing, surfaces contradictions without silently
    editing the existing page, completes the approval flow through page write,
-   lint, and a dated log entry, and keeps an out-of-repo local source free of a
-   machine-local path.
+   lint, and a dated log entry, emits the full proposal before the first
+   wiki-page write and then applies the batch in the same turn under an
+   explicit apply authorization, keeps a STOP/wait instruction taking
+   precedence over an inferred authorization so the proposal-only wait still
+   holds, and keeps an out-of-repo local source free of a machine-local path.
 3. **`WU` — `wiki_wrapup`.** A clean run establishes the same proposal-only,
-   contradiction-surfacing, and approval-flow plumbing for session wrap-up:
-   discovery delegates to the `wiki` skill, the proposal stops before any page
-   write, contradictions carry both excerpts, and approval lands the concept
-   page, lint, and a dated log entry.
+   contradiction-surfacing, explicit-authorization, and approval-flow plumbing
+   for session wrap-up: discovery delegates to the `wiki` skill, the proposal
+   stops before any page write, contradictions carry both excerpts, and
+   approval or explicit authorization lands the concept page, lint, and a
+   dated log entry.
 4. **`AS` — `wiki_fix` exercising `auto_shaper_wiki`.** A clean run establishes
    that the `wiki_fix` front end reaches the `auto_shaper_wiki` agent and that
    the agent reconciles deterministic origin fields, surfaces irreducible or
