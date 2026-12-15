@@ -1,8 +1,8 @@
 /**
  * The guard for a child session a stopped or bound-overrun run left behind.
  *
- * A stop or a bound overrun records the session in the run's `abandonedSessions`
- * set and archives it at the host. Archiving is the plugin's half of the guard;
+ * A stop or a bound overrun records the session it abandons in the run's
+ * `abandonedSessions` set and archives it at the host. Archiving is the plugin's half of the guard;
  * whether the host's restart-resume sweep then skips an archived session is
  * OpenCode's policy and stays unverified. For a host that resumes it anyway, the
  * `prompt` hook calls `guardResumedSession` when a prompt is delivered to the

@@ -2639,6 +2639,32 @@ still records the save/reload cancellation and the 256-entry early-idle cap.
 
 - concepts/request-concurrency-queue.md: the `subagents` paragraph restated in live permits, live child sessions, active children, and permit counts, with the reconciliation rule and the superseded eviction guarantee; `updated:` becomes 2026-12-14
 
+## [2026-12-14 21:55] update | The bounds stop passage names the stopped-parked resume shape
+
+The bounds page's `stop` passage now states that a stopped run whose record is
+still `parked` resumes into `awaiting_operator` for the answer, beside the paused,
+cursor-continuing stopped, answered-parked, and `running`-after-restart paths.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the `stop` passage names the stopped-parked resume shape; `updated:` becomes 2026-12-14
+
+## [2026-12-14 22:10] update | The run-ownership resume passage names the stopped-parked shape
+
+The run-ownership page's `## Resume is the adoption verb` passage now states
+that a stopped run whose record is still `parked` resumes into
+`awaiting_operator` for the answer, while a stopped run with no parked record
+keeps its cursor-preserving semantics and continues from its cursor.
+
+- concepts/macro-loop-run-ownership.md: `## Resume is the adoption verb` names the stopped-parked resume shape and qualifies cursor-preserving stopped semantics; `updated:` becomes 2026-12-14
+
+## [2026-12-14 23:30] update | A stop adopts a written return and abandons only the rest
+
+The hot-swap and run-ownership pages now state that an operator stop adopts a
+dispatched child's already-written valid return and abandons only the dispatched
+children without one, so no dispatched record is left in flight.
+
+- concepts/macro-loop-hot-swap.md: the reload-point paragraph says a stop adopts or abandons every dispatched record; `updated:` becomes 2026-12-14
+- concepts/macro-loop-run-ownership.md: the resume and harness-consequence passages say a stop leaves no dispatched record in flight and records only the child it abandons; `updated:` becomes 2026-12-15
+
 ## [2026-12-14 23:40] update | The OpenCode output-style route is the additive instructions entry
 
 The OpenCode row of the output-style delivery design now records the additive

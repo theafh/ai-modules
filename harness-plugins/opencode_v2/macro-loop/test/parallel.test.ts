@@ -632,7 +632,7 @@ step implement tasks/a.md on_error retry(1) stop
 })
 
 describe("stop, pause, and park with children in flight", () => {
-  test("an operator stop abandons and interrupts every dispatched child", async () => {
+  test("an operator stop abandons and interrupts the dispatched children with no written return", async () => {
     const repo = tempRepo(tree(["a", "b", "c"]))
     const { runDir, deps, child, clock } = await boot(
       `macro pool

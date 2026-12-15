@@ -34,6 +34,7 @@ describe("resume help text in the README", () => {
   test("the /macro block names the paused-or-stopped path, the answered-parked adoption, and the running-run adoption", () => {
     const line = lineStartingWith("/macro resume <run>")
     expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("parked step resumes into awaiting_operator")
     expect(line).toContain("answered parked")
     expect(line).toContain("adopt one left running")
   })
@@ -41,13 +42,14 @@ describe("resume help text in the README", () => {
   test("the CLI block names the paused-or-stopped path, the answered-parked adoption, and the running-run adoption", () => {
     const line = lineStartingWith("macro resume <run>")
     expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("parked step resumes into awaiting_operator")
     expect(line).toContain("answered parked")
     expect(line).toContain("adopt one left running")
   })
 
-  test("the commands prose names the answered-parked adoption beside the other accepted states", () => {
+  test("the commands prose names the stopped-parked shape and the answered-parked adoption beside the other accepted states", () => {
     const text = README.replace(/\s+/g, " ")
-    expect(text).toContain("`resume` accepts a paused run, a stopped one, an `awaiting_operator` run whose parked step carries a recorded answer no older than that step's current question")
+    expect(text).toContain("`resume` accepts a paused run, a stopped one — a stopped run whose record is still `parked` resumes into `awaiting_operator` for the answer, while a stopped run with no parked record continues from its cursor — an `awaiting_operator` run whose parked step carries a recorded answer no older than that step's current question")
     expect(text).toContain("and a `running` run left behind by a server that restarted")
   })
 
@@ -63,6 +65,8 @@ describe("macro_resume help text", () => {
     const row = lineStartingWith("| `macro_resume` ")
     for (const text of [toolDescription("macro_resume"), row]) {
       expect(text).toMatch(/paused.*stopped/)
+      expect(text).toContain("parked")
+      expect(text).toContain("resumes into `awaiting_operator`")
       expect(text).toContain("answered parked")
       expect(text).toContain("awaiting_operator")
       expect(text).toContain("running")

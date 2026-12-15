@@ -73,6 +73,7 @@ import {
   readLog,
   readState,
   recordAbandonedSession,
+  resetStoppedRecord,
   writeState,
   setBackgroundFlag,
   type DoFrame,
@@ -371,9 +372,9 @@ function openStallGap(state: RunState, runDir: string, now: number): void {
 /**
  * Mark an abandoned child's session archived at the host, falling back to
  * removing it when the host offers no archive or the archive rejects. Best
- * effort: a failed archive never fails the stop, because the abandoned record
- * and its log line are the durable half of the guard. Returns true when the
- * host archived or removed the session, and false when no archive or remove
+ * effort: a failed archive never fails the stop, because the abandoned entry is
+ * already persisted and the log line records the observation. Returns true when
+ * the host archived or removed the session, and false when no archive or remove
  * method exists or both attempts threw.
  */
 async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Promise<boolean> {
@@ -398,17 +399,28 @@ async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Prom
 }
 
 /**
- * Record a child session a terminal transition left behind, then archive it. The
- * record keeps the step beside the id, so the `prompt` hook can name both when
- * the host resumes the session after its run stopped.
+ * Record a child session a terminal transition left behind, persist the run
+ * state, then archive it. The record keeps the step beside the id, so the
+ * `prompt` hook can name both when the host resumes the session after its run
+ * stopped, and the early write makes that entry durable as soon as the archive
+ * happens rather than waiting for the tick's final write. Best effort: a write
+ * that throws is logged once and passed over, so the stop still archives the
+ * child and reaches `stopped`.
  */
 async function abandonChild(
   state: RunState,
+  runDir: string,
+  now: number,
   deps: RuntimeDeps,
   sessionID: string,
   step: string,
 ): Promise<void> {
   recordAbandonedSession(state, sessionID, step)
+  try {
+    writeState(runDir, state)
+  } catch (error) {
+    appendLog(runDir, { event: "state_write_failed", step, reason: String(error) }, now)
+  }
   await archiveAbandonedChild(deps, sessionID)
 }
 
@@ -433,22 +445,45 @@ async function applyControl(
     // The file was already consumed; the verb below still applies once.
   }
 
-  if (verb === "pause" && state.run.status === "running") {
-    state.run.status = "paused"
-    // The bound clock stops at the pause instant, not at the next tick, so the
-    // interval between the two is never charged to an in-flight step.
-    openDispatchedWaits(state, now)
-    appendLog(runDir, { event: "pause" }, now)
+  if (verb === "pause") {
+    if (state.run.status === "running") {
+      state.run.status = "paused"
+      // The bound clock stops at the pause instant, not at the next tick, so the
+      // interval between the two is never charged to an in-flight step.
+      openDispatchedWaits(state, now)
+      appendLog(runDir, { event: "pause" }, now)
+      return
+    }
+    // A control written outside the service still reaches a non-running run;
+    // record that the pause was consumed without effect instead of dropping it.
+    appendLog(runDir, { event: "pause_ignored", status: state.run.status }, now)
     return
   }
   if (verb === "stop") {
-    // Every dispatched child is in flight, so every one is abandoned and
-    // interrupted; a pool leaves no orphan running behind a stop.
-    let first: StepRecord | null = null
+    // Every dispatched child with a valid written return is adopted instead of
+    // being abandoned and interrupted; the rest are abandoned and interrupted so
+    // a pool leaves no orphan running behind a stop.
+    let loggedStop = false
     for (const record of Object.values(state.steps)) {
       if (record.status !== "dispatched") continue
-      first ??= record
+      const returned =
+        readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
+      if (returned) {
+        await acceptReturn(
+          state,
+          runDir,
+          record,
+          instanceOf(state, record.id),
+          returned,
+          now,
+          deps,
+        )
+        continue
+      }
       let reading: TokenReading = { tokens: 0, source: "unreadable" }
+      // Mark the status before the guard's early write so the persisted state is
+      // one the prompt-hook guard accepts.
+      record.status = "abandoned"
       if (record.sessionID) {
         const measured = await measuredUsage(deps, record.sessionID)
         if (measured !== null) countAttempt(state, record.sessionID, measured)
@@ -463,9 +498,8 @@ async function applyControl(
         }
         // The stop abandons this child, so the guard records and archives it in
         // the same transition that interrupts it.
-        await abandonChild(state, deps, record.sessionID, record.id)
+        await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
       }
-      record.status = "abandoned"
       appendLog(
         runDir,
         {
@@ -477,6 +511,7 @@ async function applyControl(
         },
         now,
       )
+      loggedStop = true
       const stoppedInstance = instanceOf(state, record.id)
       writeCheckpoint(
         runDir,
@@ -487,7 +522,7 @@ async function applyControl(
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
-    if (first === null) appendLog(runDir, { event: "stop", reason: "operator" }, now)
+    if (!loggedStop) appendLog(runDir, { event: "stop", reason: "operator" }, now)
     return
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
@@ -511,8 +546,8 @@ async function applyControl(
     // adopted. Apply it here, before `resumeStopped` re-exits the repeat that
     // stopped the run, so a widened cap re-opens the rounds instead of the
     // resume exiting them. The reload sits before `reconcile` only on this
-    // path, where every dispatched child is already abandoned, so no in-flight
-    // child loses the bound it was dispatched with.
+    // path, where the stop has already settled every dispatched record, so no
+    // in-flight child loses the bound it was dispatched with.
     if (wasStopped) hotSwap(state, runDir, now)
     // A `do` loop already at its `max_rounds` gets one more round on either
     // resume path, so a budget pause at the cap still dispatches the next item.
@@ -522,6 +557,21 @@ async function applyControl(
     }
     if (wasStopped) await resumeStopped(state, runDir, now, deps, stopReason)
   }
+}
+
+/**
+ * Adopt a still-parked record when a stopped run resumes: the record waits for
+ * its answer, so the run moves to `awaiting_operator` and the answer's later
+ * restore lands `running`. Clears the recorded pre-park status on every parked
+ * record, as the answered-parked adoption does, and reports whether any record
+ * was parked.
+ */
+function adoptParkedOnResume(state: RunState): boolean {
+  const parked = Object.values(state.steps).filter((record) => record.status === "parked")
+  if (parked.length === 0) return false
+  for (const record of parked) record.preParkStatus = undefined
+  state.run.status = "awaiting_operator"
+  return true
 }
 
 /**
@@ -540,30 +590,43 @@ async function resumeStopped(
 ): Promise<void> {
   for (const record of Object.values(state.steps)) {
     if (record.status !== "failed" && record.status !== "abandoned") continue
-    record.status = "pending"
-    record.retries = 0
-    record.backoffUntil = undefined
-    record.dispatchedAt = undefined
-    record.summary = undefined
-    record.returnStatus = undefined
-    record.settledActionApplied = false
-    record.settleAs = undefined
-    record.owedAction = undefined
+    resetStoppedRecord(record)
   }
 
   const instance =
     state.instances.find((candidate) => candidate.id === state.stopAt) ??
     state.instances[positionOf(state)]
-  if (!instance) return
+  // Every resume consumes the target it looked up, so a later operator stop —
+  // which sets no target of its own — cannot inherit an earlier stop's record
+  // and apply its repeat-exit walk on resume. The exit walk below writes a
+  // fresh `stopAt` when it re-stops an enclosing repeat.
+  delete state.stopAt
+  if (!instance) {
+    adoptParkedOnResume(state)
+    return
+  }
   const record = state.steps[instance.id]
   if (record && record.status === "pending" && instance.verb === "do") {
     grantDoResumeRound(state, runDir, instance, now)
+    adoptParkedOnResume(state)
     return
   }
-  if (!record || (record.status !== "done" && record.status !== "skipped")) return
+  // Only the `on_unmet` stop owns a repeat-exit walk; any other stop resumes the
+  // step that stopped it without touching the enclosing repeat's rounds.
+  if (stopReason !== "on_unmet") {
+    adoptParkedOnResume(state)
+    return
+  }
+  if (!record || (record.status !== "done" && record.status !== "skipped")) {
+    adoptParkedOnResume(state)
+    return
+  }
 
   const frames = framesOf(instance)
-  if (frames.length === 0) return
+  if (frames.length === 0) {
+    adoptParkedOnResume(state)
+    return
+  }
   const decided = new Set(state.decidedRounds ?? [])
   // The stop came from the innermost repeat's `on_unmet`; exit that repeat and
   // let every enclosing frame whose round ends here decide its own round.
@@ -575,11 +638,9 @@ async function resumeStopped(
   // one, so the early return covers only a stop whose repeat the reload already
   // cleared; any frame still marked exhausted falls through to the exit walk.
   const exhausted = state.exhaustedRepeats ?? []
-  if (
-    stopReason === "on_unmet" &&
-    !frames.some((frame) => exhausted.includes(frame.repeat.key))
-  ) {
+  if (!frames.some((frame) => exhausted.includes(frame.repeat.key))) {
     state.decidedRounds = [...decided]
+    adoptParkedOnResume(state)
     return
   }
   exitRepeat(state, instance, innermost, decided, false)
@@ -651,6 +712,7 @@ async function resumeStopped(
     // instances are pending and become eligible on the next scheduling pass.
   }
   state.decidedRounds = [...decided]
+  adoptParkedOnResume(state)
 }
 
 /**
@@ -805,7 +867,7 @@ async function failMissingReturn(
   record.lostReturn = true
   // A lost return is an interrupt-free terminal site, so this is the session's
   // first guard; it is recorded and archived before the early return below.
-  if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
+  if (record.sessionID) await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
   if (!logMissing) return
   appendLog(
     runDir,
@@ -1078,7 +1140,7 @@ async function reconcile(
     record.owedAction = "failure"
     // This branch interrupts nothing, so recording and archiving here is the
     // session's first guard.
-    if (record.sessionID) await abandonChild(state, deps, record.sessionID, record.id)
+    if (record.sessionID) await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
     const terminalCheckpoint = checkpointOverrun(state, runDir, instance, record, now)
     appendLog(
       runDir,
@@ -1190,13 +1252,30 @@ async function park(
   openDispatchedWaits(state, now)
   record.status = "parked"
   state.run.status = "awaiting_operator"
-  appendLog(runDir, { event: "park", step: record.id, question: saved.id }, now)
+  appendLog(runDir, { event: "park", step: record.id }, now)
   await routeQuestion(state, runDir, saved, now, deps)
   writeState(runDir, state)
 }
 
+/** Whether `log.jsonl` already records a `done` event for `stepId`. */
+function hasDoneEvent(runDir: string, stepId: string): boolean {
+  return readLog(runDir, 0).some((line) => {
+    let record: { event?: string; step?: string }
+    try {
+      record = JSON.parse(line) as { event?: string; step?: string }
+    } catch {
+      return false
+    }
+    return record.event === "done" && record.step === stepId
+  })
+}
+
 /** Consume a matching answer and turn the parked step back into a pending one. */
 function consumeAnswers(state: RunState, runDir: string, now: number): void {
+  // A stopped run is inert: an answer already on disk stays in `inbox/` for the
+  // resume, so the stop tick logs no `answer` event and never restores the
+  // pre-park status over the stop.
+  if (state.run.status === "stopped") return
   const parked = Object.values(state.steps).filter((record) => record.status === "parked")
   if (parked.length === 0) return
 
@@ -1215,7 +1294,7 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
       state.rejectedAnswers ??= []
       if (!state.rejectedAnswers.includes(answer.id)) {
         state.rejectedAnswers.push(answer.id)
-        appendLog(runDir, { event: "answer_rejected", answer: answer.id }, now)
+        appendLog(runDir, { event: "answer_rejected", step: answer.id }, now)
       }
       continue
     }
@@ -1232,6 +1311,7 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
 
     match.answered = true
     const instance = state.instances.find((candidate) => candidate.id === match.id)
+    let completion: "done" | "skip" | null = null
     if (match.settleAs !== undefined) {
       // An escalation answer writes the terminal status it carried instead of
       // re-dispatching a step whose return can never satisfy the predicate.
@@ -1249,16 +1329,21 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
         state.consumed = countVerified(state.consumed)
         markLaneSkipped(state, instance, true)
       }
+      if (settled === "done" && !hasDoneEvent(runDir, match.id)) completion = "done"
+      if (settled === "skipped") completion = "skip"
     } else if (instance?.verb === "ask") {
       // An `ask` node has no child to re-dispatch; the answer advances past it.
       match.status = "done"
+      completion = "done"
     } else {
       match.pendingAnswer = answer.answer
       match.status = "pending"
       match.settledActionApplied = false
       match.owedAction = undefined
     }
-    appendLog(runDir, { event: "answer", step: match.id, answer: answer.id }, now)
+    appendLog(runDir, { event: "answer", step: match.id }, now)
+    if (completion === "done") appendLog(runDir, { event: "done", step: match.id }, now)
+    if (completion === "skip") appendLog(runDir, { event: "skip", step: match.id }, now)
   }
 
   // Restore the status the first park interrupted only once no record remains
@@ -1874,6 +1959,9 @@ async function abandonDispatched(
 ): Promise<void> {
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched") continue
+    // Mark the status before the guard's early write so the persisted state is
+    // one the prompt-hook guard accepts.
+    record.status = "abandoned"
     if (record.sessionID) {
       const measured = await measuredUsage(deps, record.sessionID)
       if (measured !== null) countAttempt(state, record.sessionID, measured)
@@ -1883,9 +1971,8 @@ async function abandonDispatched(
         // The child is already gone; the abandoned status still stands.
       }
       // A policy stop abandons this child too, so its session joins the guard.
-      await abandonChild(state, deps, record.sessionID, record.id)
+      await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
     }
-    record.status = "abandoned"
     appendLog(
       runDir,
       { event: "stop", reason: state.run.stopReason ?? "policy", step: record.id },

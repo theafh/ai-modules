@@ -29,6 +29,9 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
       "when no open question is readable, the hint drops the `macro answer` clause and keeps the `macro resume` step alone",
     )
     expect(text).not.toContain("prints its label with no recipe, because neither command advances it")
+    expect(text).toContain("A stopped run with no parked record keeps its cursor-preserving semantics")
+    expect(text).toContain("a stopped run whose record is still parked resumes into `awaiting_operator` for the answer")
+    expect(text).not.toContain("The paused and stopped paths keep their control-file transition and their cursor-preserving semantics")
   })
 
   test("the registry hint passage names the parked entry's answer-then-resume hint", () => {
@@ -47,6 +50,7 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
 
   test("the bounds stop passage states every accepted resume path", () => {
     const text = page("macro-loop-bounds-and-retry-budget.md")
+    expect(text).toContain("resumes a stopped run whose record is still parked into `awaiting_operator` for the answer")
     expect(text).toContain("adopts an `awaiting_operator` run whose parked step carries a fresh answer")
     expect(text).toContain("and adopts a `running` run left behind by a restart")
     expect(text).not.toContain("accepts a paused or stopped run and continues it from its cursor ([`service.ts`]")
@@ -70,6 +74,33 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
       expect(updated).not.toBe("")
       expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-11"))
     }
+  })
+})
+
+describe("the shipped pause contract names the running-only acceptance and refusal", () => {
+  const PLUGIN = join(import.meta.dir, "..")
+  const toolSource = readFileSync(join(PLUGIN, "src", "tool.ts"), "utf8").replace(/\s+/g, " ")
+  const readmeRaw = readFileSync(join(PLUGIN, "README.md"), "utf8")
+  const pauseRow = (readmeRaw.split("\n").find((line) => line.startsWith("| `macro_pause` |")) ?? "").replace(
+    /\s+/g,
+    " ",
+  )
+
+  test("the macro_pause tool description accepts running and refuses every other status", () => {
+    const match = /name: "macro_pause", description: "([^"]+)"/.exec(toolSource)
+    expect(match).not.toBeNull()
+    const description = match?.[1] ?? ""
+    expect(description).toContain("`running`")
+    expect(description).toContain("refuse any other status")
+    expect(description).toContain("writing no control")
+    expect(description).not.toContain("Write the pause control")
+  })
+
+  test("the README macro_pause row accepts running and refuses every other status", () => {
+    expect(pauseRow).toContain("`running`")
+    expect(pauseRow).toContain("refuse every other status")
+    expect(pauseRow).toContain("writing no control")
+    expect(pauseRow).not.toContain("Write the pause control")
   })
 })
 
@@ -141,5 +172,76 @@ describe("the docs state the derived terminal liveness and the runDir prune", ()
       expect(log).toContain("The registry prunes unreachable entries and reads a stopped run as terminal")
       expect(log).toContain("concepts/macro-loop-run-registry.md")
     })
+  })
+})
+
+describe("the operator-stop adoption wording", () => {
+  const PLUGIN = join(import.meta.dir, "..")
+  const files = [
+    join(PLUGIN, "README.md"),
+    join(WIKI, "concepts", "macro-loop-hot-swap.md"),
+    join(WIKI, "concepts", "macro-loop-run-ownership.md"),
+    join(PLUGIN, "src", "abandoned.ts"),
+    join(PLUGIN, "src", "index.ts"),
+    join(PLUGIN, "src", "state.ts"),
+    join(PLUGIN, "src", "tick.ts"),
+  ]
+  function collapsed(path: string): string {
+    return readFileSync(path, "utf8").replace(/\s+/g, " ")
+  }
+  function occurrences(text: string, phrase: string): number {
+    let count = 0
+    let from = 0
+    for (;;) {
+      const at = text.indexOf(phrase, from)
+      if (at < 0) return count
+      count += 1
+      from = at + phrase.length
+    }
+  }
+
+  test("the superseded universal stop-abandons wording is gone and the canonical statement stands once", () => {
+    const superseded = [
+      "A stop abandons and interrupts every dispatched child",
+      "A stop, a policy stop, a bound overrun, and a lost return each record the child's session",
+      "A stop or a bound overrun records the session in the run's",
+      "A stop or bound overrun archives the session it abandoned.",
+      "because a stop already abandoned every dispatched child",
+      "tick already abandons every dispatched child",
+      "Every dispatched child is in flight, so every one is abandoned and",
+      "where every dispatched child is already abandoned",
+      "a stop or bound overrun records the child as abandoned",
+    ]
+    for (const phrase of superseded) {
+      for (const path of files) {
+        expect({ phrase, path, count: occurrences(collapsed(path), phrase) }).toEqual({
+          phrase,
+          path,
+          count: 0,
+        })
+      }
+    }
+    const canonical = "A stop adopts a dispatched child's already-written valid return"
+    expect(occurrences(collapsed(files[0]), canonical)).toBe(1)
+    expect(files.reduce((sum, path) => sum + occurrences(collapsed(path), canonical), 0)).toBe(1)
+    const policy = "Abandon and interrupt every dispatched child"
+    expect(occurrences(collapsed(join(PLUGIN, "src", "tick.ts")), policy)).toBe(1)
+    expect(files.reduce((sum, path) => sum + occurrences(collapsed(path), policy), 0)).toBe(1)
+  })
+
+  test("both edited wiki pages bumped updated and the log records one update naming both", () => {
+    const hotSwap = collapsed(join(WIKI, "concepts", "macro-loop-hot-swap.md"))
+    const ownership = collapsed(join(WIKI, "concepts", "macro-loop-run-ownership.md"))
+    const hotSwapUpdated = hotSwap.match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+    const ownershipUpdated = ownership.match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+    expect(Date.parse(hotSwapUpdated)).toBeGreaterThan(Date.parse("2026-12-09"))
+    expect(Date.parse(ownershipUpdated)).toBeGreaterThan(Date.parse("2026-12-14"))
+    const log = collapsed(join(WIKI, "log.md"))
+    const entry = /## \[[^\]]+\] update \| A stop adopts a written return and abandons only the rest (.*?)## \[/s.exec(
+      `${log} ## [`,
+    )
+    expect(entry).not.toBeNull()
+    expect(entry?.[1]).toContain("concepts/macro-loop-hot-swap.md")
+    expect(entry?.[1]).toContain("concepts/macro-loop-run-ownership.md")
   })
 })

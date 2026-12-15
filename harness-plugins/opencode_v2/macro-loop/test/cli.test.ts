@@ -64,12 +64,15 @@ step implement tasks/beta.md
 `
 
 /**
- * Blank every elapsed token so two renders taken on different clocks compare
- * exactly on everything else. `elapsedText` rounds to whole seconds, so a run
- * started sub-second before the render lands on either side of a boundary.
+ * Blank every elapsed token, including the wallclock budget, so two renders
+ * taken on different clocks compare exactly on everything else. `elapsedText`
+ * rounds to whole seconds, so a run started sub-second before the render lands
+ * on either side of a boundary.
  */
 function withoutElapsed(text: string): string {
-  return text.replace(/ elapsed \d+(?:h \d+m|m \d+s|s)/g, " elapsed <t>")
+  return text
+    .replace(/ elapsed \d+(?:h \d+m|m \d+s|s)/g, " elapsed <t>")
+    .replace(/wallclock \d+(?:h \d+m|m \d+s|s)\//g, "wallclock <t>/")
 }
 
 /** Copy a committed run fixture into `repo/.macro-loop/<runId>`. */
@@ -114,6 +117,7 @@ describe("macro CLI", () => {
     expect(result.code).toBe(0)
     const line = result.stdout.split("\n").find((entry) => entry.trimStart().startsWith("resume "))
     expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("parked step into awaiting_operator")
     expect(line).toContain("answered parked")
     expect(line).toContain("running after a restart")
   })
@@ -187,6 +191,7 @@ describe("macro CLI", () => {
     expect(result.stdout).toContain("step 1/2")
     expect(result.stdout).not.toContain("cursor")
     expect(result.stdout).toContain("budget iterations 0/200")
+    expect(result.stdout).toMatch(/wallclock \d+(?:h \d+m|m \d+s|s)\/(?:unbounded|\d+(?:\.\d+)?m)/)
     expect(result.stdout).toContain("current s1 implement")
   })
 
@@ -206,13 +211,59 @@ describe("macro CLI", () => {
     expect(withoutElapsed(result.stdout.trim())).toBe(withoutElapsed(formatSnapshot(expected as RunSnapshot)))
   })
 
-  test("status exits non-zero for a stopped run", async () => {
+  test("status exits 0 for a stopped run because a stop is resumable", async () => {
     const repo = tempRepo()
     const { runDir, deps } = await makeRun(repo, TWO)
     writeJsonAtomic(join(runDir, "control"), { verb: "stop", at: new Date().toISOString() })
     await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("stopped")
     const result = cli(["status", "--repo", repo], repo)
-    expect(result.code).not.toBe(0)
+    expect(result.code).toBe(0)
+  })
+
+  test("status exits 0 for every non-failed run fixture and 1 only for failed", () => {
+    const fixtures = join(import.meta.dir, "fixtures", "runs")
+    const axes = readdirSync(fixtures).sort()
+    const seen = new Map<string, number>()
+    for (const axis of axes) {
+      const state = JSON.parse(readFileSync(join(fixtures, axis, "state.json"), "utf8")) as RunState
+      const status = state.run.status
+      const repo = tempRepo()
+      const runId = copyFixture(repo, axis)
+      const result = cli(["status", runId, "--repo", repo], repo)
+      expect(result.code).toBe(status === "failed" ? 1 : 0)
+      seen.set(status, result.code)
+    }
+    expect(seen.get("failed")).toBe(1)
+    for (const status of ["stopped", "paused", "awaiting_operator", "running", "done"]) {
+      expect(seen.get(status)).toBe(0)
+    }
+  })
+
+  test("withoutElapsed blanks the wallclock budget so two renders a second apart compare equal", () => {
+    const base: RunSnapshot = {
+      id: "run-x",
+      status: "running",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      elapsedMs: 0,
+      stepIndex: 0,
+      totalSteps: 1,
+      iterations: { used: 0, total: 200 },
+      wallclock: { used: 0, total: null },
+      tokens: { used: 0, total: null },
+      consecutiveErrors: { used: 0, total: 3 },
+      currentStep: null,
+      openQuestions: [],
+    }
+    const earlier = base
+    const later: RunSnapshot = {
+      ...base,
+      elapsedMs: 1_000,
+      wallclock: { used: 1_000, total: null },
+    }
+    expect(formatSnapshot(later)).toContain("wallclock 1s/unbounded")
+    expect(withoutElapsed(formatSnapshot(earlier))).toBe(withoutElapsed(formatSnapshot(later)))
+    expect(withoutElapsed(formatSnapshot(earlier))).not.toBe(formatSnapshot(earlier))
   })
 
   test("list reports every run with its position, status, and next step", async () => {
