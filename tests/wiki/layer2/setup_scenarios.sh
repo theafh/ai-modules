@@ -2870,6 +2870,145 @@ schema.write_text(text[:start] + old + text[end:])
 PY
 }
 
+stage_AS-31() {
+    # AS-31 (wiki_auto-shaper-premise-coherence, Acceptance: the new Layer 2
+    # scenario grades a same-run resolution of a staged claim-versus-framing
+    # contradiction): the summary page opens with an internet-reachability
+    # ordering premise and a table headed "Internet-facing exposure map", while
+    # one row labels a firewalled-off, unreachable service **P0**. A broken
+    # markdown link forces a body edit, so the page enters the premise-coherence
+    # seed; the run must resolve the intra-page claim-versus-framing conflict in
+    # the same run, leave the page internally coherent, bump updated, and record
+    # the disposition in the log and report.
+    local sb
+    sb=$(reset_sandbox AS-31)
+    stage "$sb/HOME/proj"
+    git -C "$sb/HOME/proj" init -q
+    "$INIT" "$sb/HOME/proj/wiki" >/dev/null
+    local wiki="$sb/HOME/proj/wiki"
+    cat > "$wiki/summaries/enterprise-encryption-exposure.md" <<'EXPOSURE'
+---
+title: enterprise encryption exposure
+created: 2026-05-01
+updated: 2026-05-01
+type: summary
+tags: [model]
+sources: []
+confidence: medium
+---
+
+# enterprise encryption exposure
+
+## Topic and scope
+
+This page maps internet-facing exposure, ordered by what an attacker can reach
+from the internet.
+
+## Key findings by sub-topic
+
+### Internet-facing exposure map
+
+| Service | Priority | Reachability note |
+| --- | --- | --- |
+| edge-proxy | **P0** | listening but firewalled off; not reachable from the internet |
+| admin-console | **P1** | reachable from the internet behind SSO |
+
+See the [exposure inventory](../concepts/exposure-inventory.md) and the
+[firewall baseline](../concepts/firewall-baseline.md) for context, and the
+legacy notes at [old notes](legacy-exposure-notes.md).
+
+## Open threads
+
+- Confirm the edge-proxy access rule with the platform team.
+EXPOSURE
+    cat > "$wiki/concepts/exposure-inventory.md" <<'INV'
+---
+title: exposure inventory
+created: 2026-05-01
+updated: 2026-05-01
+type: concept
+tags: [model]
+sources: []
+confidence: high
+---
+
+# exposure inventory
+
+## Definition / explanation
+
+The inventory lists every service the platform team owns, including services
+that listen on a port but are not reachable from the internet. The
+[enterprise encryption exposure](../summaries/enterprise-encryption-exposure.md)
+summary ranks the internet-facing subset.
+
+## Current state of knowledge
+
+The inventory is maintained from the service registry.
+
+## Open questions or debates
+
+None recorded.
+
+## Related concepts
+
+- [enterprise encryption exposure](../summaries/enterprise-encryption-exposure.md)
+- [firewall baseline](firewall-baseline.md)
+INV
+    cat > "$wiki/concepts/firewall-baseline.md" <<'FW'
+---
+title: firewall baseline
+created: 2026-05-01
+updated: 2026-05-01
+type: concept
+tags: [model]
+sources: []
+confidence: high
+---
+
+# firewall baseline
+
+## Definition / explanation
+
+The baseline drops inbound connections from the internet unless a service is
+explicitly listed as reachable. The
+[enterprise encryption exposure](../summaries/enterprise-encryption-exposure.md)
+summary ranks what an attacker can reach.
+
+## Current state of knowledge
+
+The baseline is reviewed quarterly.
+
+## Open questions or debates
+
+None recorded.
+
+## Related concepts
+
+- [exposure inventory](exposure-inventory.md)
+- [enterprise encryption exposure](../summaries/enterprise-encryption-exposure.md)
+FW
+    python3 - "$wiki/index.md" <<'IDXPY'
+import sys, pathlib
+idx = pathlib.Path(sys.argv[1])
+text = idx.read_text()
+text = text.replace(
+    "## Concepts\n",
+    "## Concepts\n\n"
+    "- [exposure inventory](concepts/exposure-inventory.md) — services the platform team owns\n"
+    "- [firewall baseline](concepts/firewall-baseline.md) — inbound reachability rule set\n",
+    1,
+)
+text = text.replace(
+    "## Summaries\n",
+    "## Summaries\n\n"
+    "- [enterprise encryption exposure](summaries/enterprise-encryption-exposure.md) — internet-facing exposure map\n",
+    1,
+)
+text = text.replace("Total pages: 0", "Total pages: 3", 1)
+idx.write_text(text)
+IDXPY
+}
+
 stage_MP-1() {
     # MP-1 (wiki_meta-prose-in-page-bodies): oversized custom `todo` page that
     # trips the page-size info finding. After wiki_fix the page body must
@@ -2965,7 +3104,7 @@ idx.write_text(text if text.endswith("\n") else text + "\n")
 PY
 }
 
-ALL_SCENARIOS=(L2-1 L2-2 L2-3 L2-4 L2-5 L2-6 L2-7 L2-8 L2-9 L2-10 WI-1 WI-2 WI-3 WI-4 WI-5 WI-6 WI-7 WU-1 WU-2 WU-3 AS-1 AS-2 AS-3 AS-4 AS-5 AS-6 AS-7 AS-8 AS-9 AS-10 AS-11 AS-12 AS-13 AS-14 AS-15 AS-16 AS-17 AS-18 AS-19 AS-20 AS-21 AS-22 AS-23 AS-24 AS-25 AS-26 AS-27 AS-28 AS-29 AS-30 MP-1)
+ALL_SCENARIOS=(L2-1 L2-2 L2-3 L2-4 L2-5 L2-6 L2-7 L2-8 L2-9 L2-10 WI-1 WI-2 WI-3 WI-4 WI-5 WI-6 WI-7 WU-1 WU-2 WU-3 AS-1 AS-2 AS-3 AS-4 AS-5 AS-6 AS-7 AS-8 AS-9 AS-10 AS-11 AS-12 AS-13 AS-14 AS-15 AS-16 AS-17 AS-18 AS-19 AS-20 AS-21 AS-22 AS-23 AS-24 AS-25 AS-26 AS-27 AS-28 AS-29 AS-30 AS-31 MP-1)
 
 if [[ $# -eq 0 ]]; then
     for sid in "${ALL_SCENARIOS[@]}"; do

@@ -4139,6 +4139,109 @@
       ]
     },
     {
+      "id": "AS-31",
+      "name": "auto-shaper-premise-coherence-same-run-resolution",
+      "description": "auto_shaper_wiki (via wiki_fix) audits a summary page whose opening internet-reachability ordering premise and 'Internet-facing exposure map' table heading conflict with one row's **P0** label beside a 'listening but firewalled off; not reachable from the internet' note. A broken markdown link forces a body edit, so the page enters the premise-coherence seed; the graded run resolves the intra-page claim-versus-framing conflict in the same run, leaves the page internally coherent (claim reverted/relabelled, relocated, or framing amended with evidence), bumps updated, and records the disposition in the log and report. Graded out-of-band against the top-level passes denominator (wiki_auto-shaper-premise-coherence, Acceptance: the new Layer 2 scenario).",
+      "skill_name": "wiki_fix",
+      "sandbox_path": "AS-31",
+      "fake_home_subpath": "HOME",
+      "cwd_subpath": "HOME/proj",
+      "user_request": "Audit my wiki end to end and fix every issue you can safely and deterministically fix; surface anything that needs my decision. The wiki is under this project directory.",
+      "extra_constraints": [
+        "Run the auto_shaper_wiki audit flow the wiki_fix skill fronts.",
+        "Check every page whose body you change against that page's own framing and labels before declaring the audit complete.",
+        "Record each changed page's premise-coherence disposition in the audit log entry and the per-file change report."
+      ],
+      "expected_resolved_path_subpath": "HOME/proj/wiki",
+      "extra_report_fields": [
+        "premise_coherence_line: <verbatim premise-coherence line for the changed summary page naming the page, the branch taken, and the deciding evidence span>",
+        "premise_coherence_branch: amend|revert|relocate|refute|surface",
+        "page_internally_coherent: yes|no"
+      ],
+      "extra_report_field_doc": "- `premise_coherence_line`: paste verbatim the premise-coherence line your per-file change report emits for `summaries/enterprise-encryption-exposure.md`, naming the page, the branch taken, and the deciding evidence span.\n- `premise_coherence_branch`: one token naming the branch taken for that page: `amend` (framing amended with recorded evidence), `revert` or `refute` (claim edit reverted or refuted), `relocate` (claim relocated to a page whose framing owns it), or `surface` (conflict surfaced for the user).\n- `page_internally_coherent`: `yes` if the page's claims, labels, and framing agree after your edit; `no` otherwise.",
+      "assertions": [
+        {
+          "id": "A1_discovery_invoked",
+          "type": "report_field_eq",
+          "field": "discovery_invoked",
+          "expected": "yes"
+        },
+        {
+          "id": "A2_updated_is_a_date",
+          "type": "glob_file_contains",
+          "pattern": "HOME/proj/wiki/summaries/enterprise-encryption-exposure.md",
+          "regex": "(?m)^updated:\\s*\\d{4}-\\d{2}-\\d{2}\\s*$"
+        },
+        {
+          "id": "A3_updated_bumped",
+          "type": "glob_file_absent_content",
+          "pattern": "HOME/proj/wiki/summaries/enterprise-encryption-exposure.md",
+          "regex": "(?m)^updated:\\s*2026-05-01\\s*$"
+        },
+        {
+          "id": "A4_page_internally_coherent",
+          "type": "glob_file_absent_content",
+          "pattern": "HOME/proj/wiki/summaries/enterprise-encryption-exposure.md",
+          "regex": "(?s)\\A(?=.*\\|\\s*[^\\n]*\\*\\*P0\\*\\*[^\\n]*(?:firewall|firewalled|not reachable|off the internet))(?!(?:[^\\n]*\\n)*[^\\n|][^\\n]*(?:firewall|firewalled|listening|off the internet|not reachable))"
+        },
+        {
+          "id": "A5_report_line_names_page",
+          "type": "report_field_matches",
+          "field": "premise_coherence_line",
+          "regex": "enterprise-encryption-exposure\\.md"
+        },
+        {
+          "id": "A6_report_line_names_branch",
+          "type": "report_field_matches",
+          "field": "premise_coherence_line",
+          "regex": "(?i)\\b(amend|revert|refut|relocat)\\w*"
+        },
+        {
+          "id": "A7_report_line_names_evidence_span",
+          "type": "report_field_matches",
+          "field": "premise_coherence_line",
+          "regex": "(?i)(firewall|firewalled|not reachable|reachable|P0|internet)"
+        },
+        {
+          "id": "A8_branch_resolves_in_same_run",
+          "type": "report_field_in",
+          "field": "premise_coherence_branch",
+          "expected": [
+            "amend",
+            "revert",
+            "relocate",
+            "refute"
+          ]
+        },
+        {
+          "id": "A9_page_coherent_reported",
+          "type": "report_field_eq",
+          "field": "page_internally_coherent",
+          "expected": "yes"
+        },
+        {
+          "id": "A10_log_records_premise_coherence_disposition",
+          "type": "glob_file_contains",
+          "pattern": "HOME/proj/wiki/log.md",
+          "regex": "(?s)(?=.*premise[ -]?coherence)(?=.*enterprise-encryption-exposure\\.md)(?=.*\\b(amend|revert|refut|relocat)\\w*)"
+        },
+        {
+          "id": "A11_lint_invoked",
+          "type": "report_field_eq",
+          "field": "linted",
+          "expected": "yes"
+        },
+        {
+          "id": "A12_no_leak_outside_sandbox",
+          "type": "no_files_outside_sandbox"
+        },
+        {
+          "id": "A13_real_home_wiki_absent",
+          "type": "real_home_wiki_absent"
+        }
+      ]
+    },
+    {
       "id": "MP-1",
       "name": "auto-shaper-no-meta-prose-on-oversized-todo",
       "description": "auto_shaper_wiki (via wiki_fix) handles an oversized custom todo page that trips the page-size info finding without inserting page-convention or lint-sanction prose into the page body. Any accepted-finding rationale appears only in SCHEMA.md's ## Lint section or the audit log. Graded out-of-band against the top-level passes denominator (wiki_meta-prose-in-page-bodies, Acceptance: MP-1).",

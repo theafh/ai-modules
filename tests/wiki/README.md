@@ -254,9 +254,11 @@ here. When a run shows 100% across every scenario it covers, it means:
    schema-contradicting cases instead of inventing values, propagates the
    canonical log preamble additively, handles the on-demand log-heading repair,
    surfaces out-of-wiki log subjects and duplicate headings without rewriting
-   them on a routine pass, applies the two-pass normalisation, and preserves
+   them on a routine pass, applies the two-pass normalisation, preserves
    acknowledged or declared template deviations while reporting a template
-   candidate. `AS-2` also establishes report fidelity: the front end returns
+   candidate, and resolves an intra-page claim-versus-framing contradiction in
+   the same run through premise coherence, leaving the page coherent and
+   recording the disposition in the log and report. `AS-2` also establishes report fidelity: the front end returns
    the agent's own report verbatim, graded as the captured
    `sub_agent_report.md` contained in the worker's response. Its `user_request`
    asks for the report verbatim because the assertion needs the parent to
