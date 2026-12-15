@@ -2,8 +2,8 @@
 description: "Fix foldLane to cherry-pick lane commits oldest-first from graph order instead of reversing git cherry output, and cover multi-commit folds with a regression test."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-15T03:07:42Z
-updated: 2026-12-15T03:07:42Z
-status: open
+updated: 2026-12-15T14:25:39Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -20,7 +20,7 @@ A lane fold with two or more commits cherry-picks them parent-before-child so mu
 ## Approach
 
 1. In `foldLane`, use `git cherry HEAD <branch>` only to select the commits marked `+`. Order those selected commit ids by ancestry from the lane branch (for example, filter the order of `git rev-list --reverse --topo-order <branch>` to the selected set) and pass that oldest-first list to one `git cherry-pick` invocation. Do not rely on `git cherry` output order or on `.reverse()`.
-2. Add a regression test in `test/lane.test.ts` that accumulates two dependent commits in one lane before a single folding step (for example, an implement child creates a file in one commit and edits that same file in a second commit, then the lane's `finish` or `commit` step folds once). Assert both commits land on the target in oldest-first order, the final file carries the second commit's content, and the fold logs `folded` with `commits: 2` rather than failing.
+2. Add a regression test in `test/lane.test.ts` that accumulates two dependent commits in one lane before a single folding step (for example, an implement child creates a file in one commit and edits that same file in a second commit, then the lane's `finish` or `commit` step folds once). Assert both commits land on the target in oldest-first order, the final file carries the second commit's content, and the fold logs an `event: "fold"` record carrying `commits: 2` with the step record's `foldStatus` set to `folded` rather than failing.
 3. Keep existing single-commit and empty-selection fold behavior unchanged, including abort-and-restore behavior for a genuine conflict.
 4. Update `README.md` or `wiki/concepts/macro-loop-lane-isolation.md` only if their existing oldest-first wording needs clarification; keep one canonical statement.
 
@@ -29,5 +29,5 @@ A lane fold with two or more commits cherry-picks them parent-before-child so mu
 ## Acceptance
 
 - `foldLane` passes the selected commits to `git cherry-pick` in parent-before-child order even when `git cherry` emits them oldest-first, and no `.reverse()` assumes a newest-first output.
-- A `test/lane.test.ts` test stages two dependent commits in one lane before a single fold and asserts both commits apply cleanly in order with the expected final content; the test fails against the current reversed implementation and passes after the fix.
+- A `test/lane.test.ts` test stages two dependent commits in one lane before a single fold and asserts both commits apply cleanly in order with the expected final content, with an `event: "fold"` log record carrying `commits: 2` and the step record's `foldStatus` set to `folded`; the test fails against the current reversed implementation and passes after the fix.
 - Existing lane fold tests still pass, including the single-commit fold, the empty-selection clean fold, and the genuine-conflict abort behavior.
