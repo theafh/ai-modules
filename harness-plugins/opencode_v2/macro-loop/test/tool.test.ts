@@ -8,7 +8,7 @@ import type { MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
 import type { MacroService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { controlPath, readLog, readState, type RunState } from "../src/state.js"
+import { controlPath, readLog, readState, writeState, type RunState, type RunStatus } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { createRegistry } from "../src/registry.js"
 import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
@@ -331,10 +331,49 @@ describe("macro tools happy paths", () => {
     await tick(runDir, deps)
     expect((readState(runDir) as RunState).run.status).toBe("paused")
     expect(existsSync(controlPath(runDir))).toBe(false)
+    const pauseLines = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as { event?: string })
+      .filter((entry) => entry.event === "pause")
+    expect(pauseLines).toHaveLength(1)
 
     child.reply = () => null
     expect(await tool("macro_resume").execute({ run: runId })).toBe(`resumed ${runId}`)
     expect((readState(runDir) as RunState).run.status).toBe("running")
+  })
+
+  test("macro_pause refuses every non-running status, names it, and writes no control", async () => {
+    const f = fixture()
+    const child = new FakeChild()
+    const deps = makeDeps(new FakeClock(), child)
+    const service = makeService(deps, f.repo)
+    const specPath = writeSpec(f.repo, "macro one\nstep implement tasks/alpha.md\n")
+    const { runId, runDir } = await startRun({
+      specPath,
+      repo: f.repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    // The record keys every member of RunStatus other than `running`, so a new
+    // status fails to compile here until this test covers it.
+    const nonRunning: Record<Exclude<RunStatus, "running">, true> = {
+      paused: true,
+      awaiting_operator: true,
+      stopped: true,
+      failed: true,
+      done: true,
+    }
+    for (const status of Object.keys(nonRunning) as Array<Exclude<RunStatus, "running">>) {
+      const state = readState(runDir) as RunState
+      state.run.status = status
+      writeState(runDir, state)
+      const result = service.pause({ run: runId })
+      expect({ status, result }).toEqual({
+        status,
+        result: { ok: false, error: `run is ${status}, not running` },
+      })
+      expect(existsSync(controlPath(runDir))).toBe(false)
+    }
   })
 
   test("macro_resume adopts a stopped run without leaving a step abandoned", async () => {

@@ -77,6 +77,33 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
   })
 })
 
+describe("the shipped pause contract names the running-only acceptance and refusal", () => {
+  const PLUGIN = join(import.meta.dir, "..")
+  const toolSource = readFileSync(join(PLUGIN, "src", "tool.ts"), "utf8").replace(/\s+/g, " ")
+  const readmeRaw = readFileSync(join(PLUGIN, "README.md"), "utf8")
+  const pauseRow = (readmeRaw.split("\n").find((line) => line.startsWith("| `macro_pause` |")) ?? "").replace(
+    /\s+/g,
+    " ",
+  )
+
+  test("the macro_pause tool description accepts running and refuses every other status", () => {
+    const match = /name: "macro_pause", description: "([^"]+)"/.exec(toolSource)
+    expect(match).not.toBeNull()
+    const description = match?.[1] ?? ""
+    expect(description).toContain("`running`")
+    expect(description).toContain("refuse any other status")
+    expect(description).toContain("writing no control")
+    expect(description).not.toContain("Write the pause control")
+  })
+
+  test("the README macro_pause row accepts running and refuses every other status", () => {
+    expect(pauseRow).toContain("`running`")
+    expect(pauseRow).toContain("refuse every other status")
+    expect(pauseRow).toContain("writing no control")
+    expect(pauseRow).not.toContain("Write the pause control")
+  })
+})
+
 describe("the README states the display position", () => {
   test("the macro_status row, the pool passage, and the registry overview name the do-iteration label", () => {
     const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")

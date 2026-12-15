@@ -158,6 +158,11 @@ export function createService(
     pause(input) {
       const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
+      const state = readState(found.runDir)
+      if (!state) return { ok: false, error: "run state is unreadable" }
+      if (state.run.status !== "running") {
+        return { ok: false, error: `run is ${state.run.status}, not running` }
+      }
       writeControl(found.runDir, "pause", deps.clock.now())
       return { ok: true }
     },

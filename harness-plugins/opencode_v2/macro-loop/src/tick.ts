@@ -445,12 +445,18 @@ async function applyControl(
     // The file was already consumed; the verb below still applies once.
   }
 
-  if (verb === "pause" && state.run.status === "running") {
-    state.run.status = "paused"
-    // The bound clock stops at the pause instant, not at the next tick, so the
-    // interval between the two is never charged to an in-flight step.
-    openDispatchedWaits(state, now)
-    appendLog(runDir, { event: "pause" }, now)
+  if (verb === "pause") {
+    if (state.run.status === "running") {
+      state.run.status = "paused"
+      // The bound clock stops at the pause instant, not at the next tick, so the
+      // interval between the two is never charged to an in-flight step.
+      openDispatchedWaits(state, now)
+      appendLog(runDir, { event: "pause" }, now)
+      return
+    }
+    // A control written outside the service still reaches a non-running run;
+    // record that the pause was consumed without effect instead of dropping it.
+    appendLog(runDir, { event: "pause_ignored", status: state.run.status }, now)
     return
   }
   if (verb === "stop") {

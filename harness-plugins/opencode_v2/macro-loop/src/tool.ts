@@ -356,7 +356,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_pause",
       description:
-        "Write the pause control for a run; the next tick applies it. `repo` pauses a run in another checkout.",
+        "Pause a `running` run by writing the pause control for the next tick; refuse any other status and name it, writing no control. `repo` pauses a run in another checkout.",
       input: object({ run: string, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")
