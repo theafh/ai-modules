@@ -2,9 +2,11 @@
 description: "Add a premise-coherence verify step to auto_shaper_wiki so an edited claim cannot contradict its page's own framing or labels."
 scope: plugins/knowledge_management
 created: 2026-12-15T09:27:27Z
-updated: 2026-12-15T16:31:29Z
-status: ready
+updated: 2026-12-15T20:37:51Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Check edited claims against their page's premise during verify

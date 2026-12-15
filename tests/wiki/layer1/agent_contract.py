@@ -96,6 +96,137 @@ def check_heading_label_h1_review_only(text: str) -> None:
             "heading-label move no longer states it rewrites no H1")
 
 
+def check_premise_coherence_contract(text: str) -> None:
+    """Pin the premise-coherence block and its surrounding wiring."""
+
+    verify = section(text, "verify")
+    require("<premise_coherence>" in verify,
+            "<verify> has no <premise_coherence> block")
+    require(
+        verify.find("<premise_coherence>") < verify.find("<verify_propagation_closure>"),
+        "<premise_coherence> is not placed before <verify_propagation_closure>",
+    )
+    block = flat(section(text, "premise_coherence"))
+
+    for phrase in [
+        "run's own body-change set",
+        "planned or approved edit paths",
+        "filtered to pages whose body changed",
+        "run's own recorded edit log",
+        "both the old and new path of a rename",
+        "never from a comparison against a repository baseline",
+        "pre-existing uncommitted edits are never seeded",
+        "metadata-only edits",
+        "`raw/` sidecars",
+        "`log.md`, `index.md`, and `SCHEMA.md`",
+        "session temporary directory outside `$WIKI`",
+    ]:
+        require(phrase in block,
+                f"premise_coherence seed rule missing phrase: {phrase}")
+
+    for phrase in [
+        "`Page anatomy` table",
+        "`## <Type> Pages`",
+        "frontmatter title and H1",
+        "edited section heading and its lead-in or table intro",
+        "label definition, threat-model, or classification clause",
+        "claim's own label and qualifier consistency",
+        "contradicts the page's stated scope, ordering premise, section subject, "
+        "an invoked definition, or its own label or qualifier",
+    ]:
+        require(phrase in block,
+                f"premise_coherence framing carriers/conflict test missing phrase: {phrase}")
+
+    block_lc = block.lower()
+    require(re.search(r"\brevert or refute\b", block_lc) is not None,
+            "premise_coherence is missing the revert-or-refute disposition")
+    require(re.search(r"\brelocate\b", block_lc) is not None,
+            "premise_coherence is missing the relocate disposition")
+    require(re.search(r"\bamend the framing\b", block_lc) is not None
+            and "deciding evidence span" in block,
+            "premise_coherence is missing the amend-with-recorded-evidence disposition")
+    require(re.search(r"\bsurface\b", block_lc) is not None
+            and "`contradictions: [other-page-slug]`" in block,
+            "premise_coherence is missing the surface disposition or its no-frontmatter-misuse rule")
+    require("scoped run" in block and "findings left unfixed" in block,
+            "premise_coherence is missing the scoped-run rule")
+
+    require("`<verify_propagation_closure>` repairs a page body" in block
+            and "iterating until the closure adds no new body change" in block,
+            "premise_coherence is missing closure re-entry and iteration")
+    require("`<remediation_contract>`" in block
+            and "`<two_pass_remediation>`" in block
+            and "no silent resolution of a genuine ambiguity" in block,
+            "premise_coherence is not subordinated to remediation_contract and two_pass_remediation")
+    require("old and new quote fingerprints" in block
+            and "old and new path on a relocation" in block
+            and "seed the verify closure frontier from them" in block,
+            "premise_coherence does not record fingerprints and seed the closure frontier")
+
+    report_changes = flat(section(text, "report_changes"))
+    require("premise-coherence line" in report_changes
+            and "naming the page" in report_changes
+            and "branch taken" in report_changes
+            and "deciding evidence span" in report_changes,
+            "<report_changes> does not require a premise-coherence line per changed page")
+    verify_output = flat(section(text, "verify_output"))
+    require("premise-coherence line" in verify_output
+            and "naming the page" in verify_output
+            and "branch taken" in verify_output
+            and "deciding evidence span" in verify_output,
+            "<verify_output> does not require a premise-coherence line per changed page")
+    fix_workflow = flat(section(text, "fix_workflow"))
+    require("premise_coherence" in fix_workflow
+            and "coherent with the page's framing and labels" in fix_workflow,
+            "<fix_workflow> re-read step does not include premise coherence")
+    minimal = flat(section(text, "minimal_changes_per_fix"))
+    require("framing amendment required to keep an edited claim coherent belongs to that fix" in minimal,
+            "<minimal_changes_per_fix> does not treat a required framing amendment as part of the fix")
+
+    remediation = flat(section(text, "remediation_contract"))
+    require("governs only contradictions between wiki pages" in remediation
+            and "intra-page claim-versus-framing conflict routes to `<premise_coherence>`'s surface branch" in remediation,
+            "<remediation_contract> does not route intra-page conflicts and scope the contested-page protocol to cross-page contradictions")
+    description = text.split("---", 2)[1]
+    require("premise coherence" in description
+            and "contradictions between wiki pages stay scoped to the contested-page protocol" in description,
+            "frontmatter description does not route intra-page conflicts and scope the contested-page protocol to cross-page contradictions")
+    confirmed = flat(section(text, "confirmed_findings_scope"))
+    require("intra-page claim-versus-framing conflict through `<premise_coherence>`'s surface branch" in confirmed
+            and "contested-page protocol is reserved for contradictions between pages" in confirmed,
+            "<confirmed_findings_scope> does not route intra-page premise conflicts to premise_coherence")
+    contradictions = flat(section(text, "contradictions_surfaced"))
+    require("Contradictions between pages are surfaced" in contradictions
+            and "intra-page claim-versus-framing conflict is not a cross-page contradiction and routes to `<premise_coherence>`" in contradictions,
+            "<contradictions_surfaced> does not scope itself to cross-page contradictions and point intra-page conflicts to premise_coherence")
+    require("including a contradiction, a conflict between two real values" not in text,
+            "stale cross-page-only contradiction routing sentence remains in <remediation_contract>")
+
+
+def check_premise_coherence(text: str) -> None:
+    """Pin the premise-coherence verify step and prove its fail branches.
+
+    A negative self-test proves the contract check fails on prior text without
+    the block and on a copy whose report lines dropped the requirement.
+    """
+
+    check_premise_coherence_contract(text)
+    prior = re.sub(r"<premise_coherence>.*?</premise_coherence>", "", text, flags=re.DOTALL)
+    try:
+        check_premise_coherence_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("self-test: premise-coherence check accepted prior text without the block")
+    no_report_line = text.replace("premise-coherence line", "premise note")
+    try:
+        check_premise_coherence_contract(no_report_line)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("self-test: premise-coherence check accepted text without the report lines")
+
+
 def main() -> int:
     text = AGENT.read_text(encoding="utf-8")
 
@@ -103,6 +234,8 @@ def main() -> int:
         checks = {
             "heading_label_h1_review_only":
                 lambda: check_heading_label_h1_review_only(text),
+            "premise_coherence":
+                lambda: check_premise_coherence(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -334,6 +467,7 @@ def main() -> int:
     )
 
     check_heading_label_h1_review_only(text)
+    check_premise_coherence(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")

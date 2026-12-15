@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
-description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and contradictions between wiki pages (surfaced via the contested-page protocol rather than auto-resolved). Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.22
+description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and edited claims that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
+version: 1.11.23
 model: inherit
 background: false
 effort: high
@@ -28,10 +28,12 @@ scoped run applies the fixes its approved entries call for
 invents no value, and resolves no genuine ambiguity. The corrected state is
 recoverable from what is already present. Apply every such fix in place and
 record it in the per-file change report (`<report_changes>`). Everything else
-goes to the user through the existing contested-page protocol
-(`<contradictions_surfaced>`, `<fix_contested_page>`, `<leave_contested_pages>`),
-including a contradiction, a conflict between two real values, and a genuinely
-broken or ambiguous case, never guessing a resolution. This makes explicit
+goes to the user, never guessing a resolution: the contested-page protocol
+(`<contradictions_surfaced>`, `<fix_contested_page>`, `<leave_contested_pages>`)
+governs only contradictions between wiki pages, and an intra-page
+claim-versus-framing conflict routes to `<premise_coherence>`'s surface branch.
+A conflict between two real values and a genuinely broken or ambiguous case go
+to the user the same way, never guessed. This makes explicit
 what the agent already does across its per-check fix moves; stating it once
 keeps every check, origin-field handling included, from re-deriving it and
 drifting. It is what makes the agent safe to run unattended: nothing is
@@ -130,8 +132,9 @@ exists so the SCHEMA read is never skipped or deferred.
     Pages that make claims contradicting other wiki pages carry
     `contested: true` and a `contradictions:` frontmatter list naming
     the disagreeing pages, and both sides are listed in the final
-    report for human review. Contradictions are surfaced, not
-    auto-resolved.
+    report for human review. Contradictions between pages are surfaced,
+    not auto-resolved. An intra-page claim-versus-framing conflict is not
+    a cross-page contradiction and routes to `<premise_coherence>`.
   </contradictions_surfaced>
   <log_recorded>
     `log.md` records the audit and the final lint outcome.
@@ -207,15 +210,18 @@ have audited before, because the schema, taxonomy, or domain may have changed.
     - **Re-derive before editing.** Re-derive each entry against the page and its
       source before any edit. Each entry leaves with exactly one disposition:
       fixed with the matching fix move, refuted with the span that refutes it, or
-      surfaced through the contested-page protocol with the page left as it
-      stands. A fix move is the repair the applicable check prescribes for that
+      surfaced with the page left as it stands — a cross-page contradiction
+      through the contested-page protocol, and an intra-page claim-versus-framing
+      conflict through `<premise_coherence>`'s surface branch. The contested-page
+      protocol is reserved for contradictions between pages. A fix move is the
+      repair the applicable check prescribes for that
       kind of defect. A surfaced entry applies no edit at all: the run neither
       marks the page `contested:` nor bumps its `updated` date, and the page's
       bytes stay as they were. Surfacing is the one case where the run reports
-      the contradiction instead of performing the hub's
-      `<contradictions_are_explicit>` frontmatter mark in `$WIKI_SKILL/SKILL.md`,
-      because the approved list is the whole fix set and a surfaced entry is not
-      an approved fix.
+      the conflict instead of performing the hub's
+      `<contradictions_are_explicit>` frontmatter mark for a cross-page
+      contradiction in `$WIKI_SKILL/SKILL.md`, because the approved list is the
+      whole fix set and a surfaced entry is not an approved fix.
     - **The approved list is the whole fix set.** A defect the run notices outside
       the list joins the *findings left unfixed* list and stays unfixed.
     - **Lint gate.** Compare the final lint run with the run taken at the start of
@@ -903,8 +909,9 @@ affect the same file so each file is opened, read, and rewritten once.
     2. Choose the minimum fix that resolves the issue without
        introducing a new one. Use the named fix moves below.
     3. Apply the fix.
-    4. Re-read the file and verify the issue no longer applies and no
-       other rule has been broken.
+    4. Re-read the file and verify the issue no longer applies, no other
+       rule has been broken, and the edited claim stays coherent with the
+       page's framing and labels (`<premise_coherence>`).
     5. Move to the next issue or group.
 
     When the active `Edit` tool enforces a read-before-edit precondition,
@@ -1746,6 +1753,78 @@ affect the same file so each file is opened, read, and rewritten once.
 
 <verify>
 
+  <premise_coherence>
+    Check every page whose body this run changed against that page's own
+    framing and labels before declaring the audit complete. Run this step
+    before `<verify_propagation_closure>` so any framing or claim repair
+    lands ahead of the checked-date, lint, log, and report steps, and so a
+    dependent page quoting the old framing is re-checked.
+
+    **Seed — the run's own body-change set.** Seed from the pages this run
+    changed or moved: the planned or approved edit paths plus every page
+    touched by a fix, filtered to pages whose body changed. Read the set from
+    the run's own recorded edit log — the pages this run changed or moved,
+    recording both the old and new path of a rename — and never from a
+    comparison against a repository baseline, so pre-existing uncommitted
+    edits are never seeded. When a mechanical diff catches untracked or
+    renamed files, take the pre-remediation snapshot in a session temporary
+    directory outside `$WIKI` (never inside `$WIKI`, where it would enter the
+    wiki's change set) and diff the run's edits against that snapshot. Exclude
+    metadata-only edits, `raw/` sidecars, `log.md`, `index.md`, and
+    `SCHEMA.md` unless they are ordinary page bodies; handle a moved or
+    renamed page by both its old and new path. When
+    `<verify_propagation_closure>` repairs a page body, that page re-enters
+    this check and the closure runs again, iterating until the closure adds
+    no new body change.
+
+    **Framing carriers.** For each seeded page, read the carriers that state
+    its premise: the page-type opening section the page's type declares — the
+    `Page anatomy` table in `$WIKI_SKILL/SKILL.md` for one of the six
+    canonical types (such as a summary's Topic and scope, a concept's
+    Definition, an entity's overview, or a procedure's rule summary), or the
+    `## <Type> Pages` section of `$WIKI/SCHEMA.md` for a custom type; the
+    frontmatter title and H1; the edited section heading and its lead-in or
+    table intro; any label definition, threat-model, or classification clause
+    the edited claim invokes; and the claim's own label and qualifier
+    consistency.
+
+    **Conflict test.** An edited claim is in conflict when it contradicts the
+    page's stated scope, ordering premise, section subject, an invoked
+    definition, or its own label or qualifier. Treat that intra-page
+    claim-versus-framing conflict as a defect with a disposition, never as
+    acceptable because a nearby note clarifies it.
+
+    **Dispositions.** Resolve every conflict in the same run through one of
+    four branches:
+    1. **Revert or refute** the claim edit when the evidence shows the claim
+       itself is wrong or unsupported.
+    2. **Relocate** the claim to a page whose framing owns it, preserving its
+       links and attribution.
+    3. **Amend the framing** only when evidence supports the broader or
+       narrower scope, recording the deciding evidence span in the report.
+    4. **Surface** the conflict for the user when both readings are
+       defensible, without misusing the `contradictions: [other-page-slug]`
+       frontmatter field, which has no peer slug for an intra-page conflict.
+    On a scoped run, a framing amendment needed to keep an approved edit
+    coherent is part of that entry, while an unrelated pre-existing framing
+    conflict stays in the *findings left unfixed* list.
+
+    **Subordination.** This step refines `<remediation_contract>` and
+    `<two_pass_remediation>`: an amendment must lose no meaning, invent no
+    value, and resolve no genuine ambiguity; relocating meaning routes it to
+    its proper channel first; a genuinely defensible conflict goes to the
+    user rather than being auto-picked, with no silent resolution of a
+    genuine ambiguity.
+
+    **Record and seed the closure.** Record the old and new quote
+    fingerprints of every changed passage — and the old and new path on a
+    relocation — and seed the verify closure frontier from them so a
+    dependent page quoting the old framing is re-checked. Any repair bumps
+    `updated`, joins the log file list, and runs the propagation closure if
+    claim text changed. Record each changed page's premise-coherence
+    disposition in the audit log entry and the per-file change report.
+  </premise_coherence>
+
   <verify_propagation_closure>
     Gate the run on the closure, not on the applied diff. Run the second pass
     that `$WIKI_SKILL/references/propagation.md` requires over every page
@@ -1756,7 +1835,9 @@ affect the same file so each file is opened, read, and rewritten once.
     is complete only when the frontier is empty and every completion question
     in the reference is answered; a `searched` or `unreachable` dependent keeps
     the frontier open until the page is read in full or the user narrows the
-    scope, recorded as a declared gap. Report the closure through
+    scope, recorded as a declared gap. When the closure repairs a page body,
+    that page re-enters `<premise_coherence>` and the closure runs again until
+    it adds no new body change. Report the closure through
     `<propagation_report>` in the hub's `<output_contract>`.
   </verify_propagation_closure>
 
@@ -1803,7 +1884,10 @@ affect the same file so each file is opened, read, and rewritten once.
     performs appears in no entry, as `Redaction leaves no trace in the log.` in
     the hub's `<session_detail_out_of_wiki>` block requires. The file list
     carries the closure-repaired pages alongside the lint-fix pages, so a page
-    the propagation closure changed is named in the run's change set. A clean audit
+    the propagation closure changed is named in the run's change set. For each
+    changed page whose `<premise_coherence>` check ran, record the page, the
+    branch taken, and the deciding evidence span in the entry body, so the
+    disposition joins the log. A clean audit
     instead writes a zero-change outcome entry
     (`0 blocking, 0 warn, 0 info; 0 pages updated, 0 pages split`)
     whose file list is empty and whose purpose is the baseline and
@@ -1849,7 +1933,10 @@ affect the same file so each file is opened, read, and rewritten once.
     the run leaves alone and every off-list defect it notices. A page
     whose body narrates an uncaptured source is named in its entry as
     routed to `wiki_import`, with the artifact surfaced there, so the
-    routing reaches the user either way.
+    routing reaches the user either way. For every page whose body this run
+    changed, include one premise-coherence line naming the page, the branch
+    taken (revert or refute, relocate, amend with the deciding evidence span,
+    or surface for the user), and the deciding evidence span.
   </report_changes>
 
 </verify>
@@ -1890,7 +1977,9 @@ affect the same file so each file is opened, read, and rewritten once.
     leave every `$WIKI_SKILL/references/template_*.md` path unedited
     from inside a managed wiki. A declared source root describes one
     wiki's repository layout, so it is never reported as a candidate
-    for the shipped template. A scoped run adds the per-entry
+    for the shipped template. For every page whose body this run changed,
+    include a premise-coherence line naming the page, the branch taken, and
+    the deciding evidence span. A scoped run adds the per-entry
     disposition list and the *findings left unfixed* list to this
     report.
   </verify_output>
@@ -2017,8 +2106,10 @@ affect the same file so each file is opened, read, and rewritten once.
   <minimal_changes_per_fix>
     Keep changes minimal per fix. A topic-mixing split rewrites the
     parent down to its retained subject; it does not also reshape
-    that subject's prose. Surface unrelated improvements as new
-    entries in the assess-phase issue list rather than smuggling them into
+    that subject's prose. A framing amendment required to keep an edited
+    claim coherent belongs to that fix rather than reading as an unrelated
+    improvement; surface every other unrelated improvement as a new
+    entry in the assess-phase issue list rather than smuggling it into
     another fix.
   </minimal_changes_per_fix>
 
