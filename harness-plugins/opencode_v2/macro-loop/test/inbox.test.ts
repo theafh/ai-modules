@@ -139,6 +139,12 @@ step implement tasks/alpha.md
     expect(child.originPrompts).toHaveLength(1)
     expect(child.originPrompts[0].sessionID).toBe("origin-1")
     expect(child.originPrompts[0].text).toContain("Which task first?")
+    const parkEvents = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "park")
+    expect(parkEvents).toHaveLength(1)
+    expect(parkEvents[0].step).toBe("s1")
+    expect("question" in parkEvents[0]).toBe(false)
   })
 
   test("an unanswered question survives a restart with no new child", async () => {
@@ -179,6 +185,9 @@ ask "Which task first?"
 step implement tasks/alpha.md
 `)
     await tick(runDir, deps)
+    const doneBefore = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "done" && record.step === "s1").length
     writeAnswer(runDir, {
       id: "s1",
       answer: "alpha",
@@ -186,6 +195,11 @@ step implement tasks/alpha.md
       at: new Date().toISOString(),
     })
     await tick(runDir, deps)
+    const doneAfter = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "done" && record.step === "s1").length
+    expect(doneBefore).toBe(0)
+    expect(doneAfter).toBe(1)
 
     let state = readState(runDir) as RunState
     expect(state.steps.s1.answered).toBe(true)
@@ -198,7 +212,10 @@ step implement tasks/alpha.md
       .map((line) => JSON.parse(line))
       .filter((record) => record.event === "answer")
     expect(answerEvents).toHaveLength(1)
-    expect(answerEvents[0].answer).toBe("s1")
+    expect(answerEvents[0].step).toBe("s1")
+    expect("answer" in answerEvents[0]).toBe(false)
+    expect(readLog(runDir, 0).some((line) => line.includes("Which task first?"))).toBe(false)
+    expect(readLog(runDir, 0).some((line) => line.includes("alpha"))).toBe(false)
 
     // A repeated tick over the consumed answer dispatches no second child.
     await tick(runDir, deps)
@@ -277,11 +294,12 @@ step implement tasks/alpha.md
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("awaiting_operator")
     expect(child.dispatches).toHaveLength(0)
-    expect(
-      readLog(runDir, 0)
-        .map((line) => JSON.parse(line))
-        .some((record) => record.event === "answer_rejected"),
-    ).toBe(true)
+    const rejected = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "answer_rejected")
+    expect(rejected).toHaveLength(1)
+    expect(rejected[0].step).toBe("s9")
+    expect("answer" in rejected[0]).toBe(false)
   })
 
   test("a child question parks before verification and keeps its options and default", async () => {

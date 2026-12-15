@@ -559,6 +559,11 @@ step push
     expect(parked?.id).toBe("s4@r1.r1")
     expect(parked?.settleAs).toBe("done")
 
+    const doneBefore = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "done" && record.step === "s4@r1.r1").length
+    expect(doneBefore).toBe(1)
+
     clock.advance(1_000)
     writeAnswer(runDir, {
       id: "s4@r1.r1",
@@ -567,6 +572,10 @@ step push
       at: new Date(clock.now()).toISOString(),
     })
     await tick(runDir, deps)
+    const doneAfter = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "done" && record.step === "s4@r1.r1").length
+    expect(doneAfter).toBe(1)
     state = readState(runDir) as RunState
     expect(state.steps["s4@r1.r1"].status).toBe("done")
     expect(child.dispatches[child.dispatches.length - 1].stepId).toBe("s5")
