@@ -1,7 +1,7 @@
 ---
 name: git_auto_review
 description: "Run an automated review-and-fix loop over the checked-out branch's change since the default branch plus its working tree, and over the default branch's uncommitted changes: git_review is the only gate, a single writer agent fixes the findings that qualify, each round is verified refute-by-default and re-reviewed on its delta, the cumulative run change from round 2 on, and the loop stops under stated convergence rules. Use when the user asks to auto-review and fix uncommitted changes, auto-review and fix this branch, run the automated review loop, keep reviewing and fixing until the change is clean, loop review and fix over my branch against main, auto-fix what the review finds, or drive an automated review gate to a clean exit. Every fix stays uncommitted."
-version: 1.4.4
+version: 1.4.5
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -239,7 +239,7 @@ Each class carries one label for the `final-state block` `stop` field, in this o
 </agent_failure_policy>
 
 <helper_wait>
-The orchestrator waits for each spawned helper through the harness rather than by polling. The branch order is fixed: when the host exposes a native wait tool, use that tool first; otherwise follow the delivery shape the host is recorded to have in `delegation-surfaces.md`; where the host's delivery is unrecorded — Antigravity, VS Code, and Codex's own delivery property — do not assume a result-bearing notice, name the verification gap, and use foreground/batch delivery.
+The orchestrator waits for each spawned helper through the harness rather than by polling. The branch order is fixed: when the host exposes a native wait tool, use that tool first; otherwise follow the delivery shape the host is recorded to have in `../harness_portability/references/delegation-surfaces.md`; where the host's delivery is unrecorded — Antigravity, VS Code, and Codex's own delivery property — do not assume a result-bearing notice, name the verification gap, and use foreground/batch delivery.
 
 - **Native wait tool.** When the host exposes a native wait tool, use that tool to await the helper's return.
 - **In-turn blocking return.** When the spawn blocks in-turn and returns the helper's result inside the turn, consume that return directly.
