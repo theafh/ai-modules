@@ -179,6 +179,46 @@ end
     expect(git(repo, "log", "--format=%s", "HEAD").split("\n").filter((s) => s === "add a.md")).toHaveLength(1)
   })
 
+  test("two dependent commits in one lane fold in one pick oldest-first", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step review $task
+  step commit $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        commitFile(context.directory, "shared.txt", "first\n")
+        git(context.directory, "commit", "--amend", "-qm", "first edit")
+      }
+      if (verb === "review") {
+        writeFileSync(join(context.directory, "shared.txt"), "second\n")
+        git(context.directory, "add", "shared.txt")
+        git(context.directory, "commit", "-qm", "second edit")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s4@t1"].foldStatus).toBe("folded")
+    const subjects = git(repo, "log", "--reverse", "--format=%s", "HEAD").split("\n")
+    expect(subjects.filter((s) => s === "first edit" || s === "second edit")).toEqual([
+      "first edit",
+      "second edit",
+    ])
+    expect(readFileSync(join(repo, "shared.txt"), "utf8")).toBe("second\n")
+    const folds = logEvents(runDir).filter((entry) => entry.event === "fold")
+    expect(folds).toHaveLength(1)
+    expect(folds[0].step).toBe("s4@t1")
+    expect(folds[0].commits).toBe(2)
+  })
+
   test("one lane with two commits folds after each and applies both exactly once", async () => {
     const repo = tempRepo(tree(["a"]))
     const { runDir, deps, child } = await boot(

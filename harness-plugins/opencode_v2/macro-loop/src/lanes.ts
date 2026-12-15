@@ -197,14 +197,24 @@ export function foldLane(input: {
   if (cherry === null) {
     return { status: "failed", commits: [], error: `git cherry could not read ${branch}` }
   }
-  // `git cherry` lists newest first; cherry-pick wants oldest first.
-  const commits = cherry
+  // `git cherry` only selects the commits; its output order is unspecified.
+  const selected = new Set(
+    cherry
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("+"))
+      .map((line) => line.slice(1).trim()),
+  )
+  if (selected.size === 0) return { status: "clean", commits: [] }
+  const graph = git(input.target, ["rev-list", "--reverse", "--topo-order", branch])
+  if (graph === null) {
+    return { status: "failed", commits: [], error: `git rev-list could not read ${branch}` }
+  }
+  // Order the selected commits oldest-first from the branch's own history.
+  const commits = graph
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.startsWith("+"))
-    .map((line) => line.slice(1).trim())
-    .reverse()
-  if (commits.length === 0) return { status: "clean", commits: [] }
+    .filter((commit) => selected.has(commit))
   try {
     execFileSync("git", ["cherry-pick", ...commits], {
       cwd: input.target,
