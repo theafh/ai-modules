@@ -107,7 +107,7 @@ Give these rules their own body section; they are the skill's load-bearing conte
 
 **Out of scope:**
 
-- Flagging AI-writing tells in a draft, owned by [slop-catch_skill.md](../slop-catch_skill.md).
+- Flagging AI-writing tells in a draft, owned by [slop-catch_skill.md](slop-catch_skill.md).
 - Genre craft standards (what a good essay, case study, or social post looks like), owned by [ghost-writer_skill.md](../ghost-writer_skill.md).
 - Translating between natural languages, and restyling text toward a tone or brand voice.
 

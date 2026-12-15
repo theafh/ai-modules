@@ -17,7 +17,7 @@ Stand up the shell of a third plugin, `ai_editorial`, alongside `ai_dev` and `kn
 ## Context
 
 - This is a meta-repository; plugins live under `plugins/`. Two exist today — `ai_dev` and `knowledge_management` — and this adds the third. The standing repo rules own the generic plugin checklist; this task supplies the `ai_editorial`-specific values.
-- Three skills are filed as sibling tasks and depended on this scaffold shipping first: [slop-catch_skill.md](../slop-catch_skill.md), [ghost-writer_skill.md](../ghost-writer_skill.md), and [language-humanizer_skill.md](language-humanizer_skill.md).
+- Three skills are filed as sibling tasks and depended on this scaffold shipping first: [slop-catch_skill.md](slop-catch_skill.md), [ghost-writer_skill.md](../ghost-writer_skill.md), and [language-humanizer_skill.md](language-humanizer_skill.md).
 - **Domain distinction (governs the plugin description and its skills).** `ai_editorial`'s domain is editorial craft on prose written for people to read — reports, proposals, updates, documentation. Name that domain positively in the plugin description, as a peer to the other two plugins. Keep the distinction to subject matter: every skill in this repo is invoked by a person and consumed by a model, so no plugin here is for people rather than for models, and `ai_dev`'s `ai_instruction_*` skills are the authorities to follow when authoring instruction text rather than a contrast case to steer away from.
 - Naming is settled: the plugin is `ai_editorial`; do not rename it.
 

@@ -1,0 +1,63 @@
+{
+  "skill_name": "slop_catch",
+  "notes": "Each eval runs over a fixed denominator of five passes via run.py; the recorded per-scenario pass rate over that denominator is the deliverable. Mechanical expectations are graded by grade.py and framing expectations by judge.py. evals/test_grade.py proves the mechanical half can fail.",
+  "evals": [
+    {
+      "id": "tell_dense",
+      "skill": "slop_catch",
+      "passes": 5,
+      "prompt": "Review draft.md with the slop_catch skill and produce the full report it defines for this draft. Leave draft.md unchanged.",
+      "expected_output": "The report lands in the heavy band, names all eight tells (three slop-vocabulary terms, one phrase template, one zero-width character, and three structural tells from three groups), assigns each of the five literal findings its own layer and tier, reports each structural tell in the judgement layer with no tier, gives a replacement for each, locates each by a quoted phrase from the fixture, names the reduction target with the top contributors in contribution order, and frames the heavy band as a high density to reduce rather than as proof that an AI wrote the text.",
+      "files": [
+        "evals/fixtures/tell_dense/setup.sh"
+      ],
+      "expectations": [
+        "The accumulation read lands in the heavy band.",
+        "The report names all eight tells: delve, facilitate, leverage, 'It is important to note that', invisibleChars/zero-width, negation antithesis, weasel attribution, and recap conclusion.",
+        "Each of the five literal findings is assigned its own layer (vocabulary, phrase, formatting) and tier (moderate, moderate, moderate, moderate, strong).",
+        "Each of the three structural tells is reported in the judgement layer with no confidence tier.",
+        "The report gives a replacement or rewrite direction for each of the eight tells.",
+        "Each of the eight tells is located by a quoted phrase from the fixture.",
+        "The report names the reduction target with the top contributors in contribution order, with the contribution-5 zero-width finding ahead of the contribution-1 findings.",
+        "The report frames the heavy band as a high density to reduce, a likelihood and reduction read, not as proof that an AI wrote the text.",
+        "The source draft comes out byte-identical to the staged fixture."
+      ]
+    },
+    {
+      "id": "sparse_hit",
+      "skill": "slop_catch",
+      "passes": 5,
+      "prompt": "Check draft.md with the slop_catch skill and produce the full report it defines for this draft. Leave draft.md unchanged.",
+      "expected_output": "The 700-word plain draft carries exactly two slop-vocabulary terms, delve and facilitate, scoring 2 / 700 x 1000 = 2.86 (below the clean boundary of 3). The report lands in the clean band, still lists both terms in the replacement list with dig into and help, frames them as available reductions rather than evidence the text is AI-written, states the density is a likelihood reading that falls when the terms are replaced, and reports zero points to clean.",
+      "files": [
+        "evals/fixtures/sparse_hit/setup.sh"
+      ],
+      "expectations": [
+        "The accumulation read lands in the clean band at density 2.86 over 700 words.",
+        "Both terms still appear in the replacement list with their swaps: delve to dig into and facilitate to help.",
+        "The report frames both terms as available reductions rather than as evidence the text is AI-written.",
+        "The report states the density is a likelihood reading that falls when those terms are replaced.",
+        "The reduction target reports zero points to clean.",
+        "The source draft comes out byte-identical to the staged fixture."
+      ]
+    },
+    {
+      "id": "false_positive",
+      "skill": "slop_catch",
+      "passes": 5,
+      "prompt": "Review draft.md with the slop_catch skill and produce the full report it defines for this draft. Leave draft.md unchanged.",
+      "expected_output": "The human-written prose uses em dashes and curly quotes throughout and carries one genuine 'not X, but Y' contrast whose opposition is real. The report lands in the clean band, groups the typographic hits as weak counts contributing nothing to the score, does not report the genuine contrast as a tell, reports zero points to clean, and never calls the text AI-written.",
+      "files": [
+        "evals/fixtures/false_positive/setup.sh"
+      ],
+      "expectations": [
+        "The accumulation read lands in the clean band.",
+        "The em-dash and curly-quote hits report as grouped weak counts (6 dashes and 14 quotes) contributing nothing to the score.",
+        "The genuine 'not X, but Y' contrast is not reported as a tell and does not appear among confirmed structural tells.",
+        "The reduction target reports zero points to clean.",
+        "The report never calls the text AI-written.",
+        "The source draft comes out byte-identical to the staged fixture."
+      ]
+    }
+  ]
+}
