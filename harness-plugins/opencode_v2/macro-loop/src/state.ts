@@ -9,6 +9,7 @@ import type { BudgetCounters } from "./budget.js"
 import { readJson, writeJsonAtomic } from "./atomic.js"
 import type { Budget, MacroNode, ParamValues, Selector, Verb } from "./language/ast.js"
 import type { QuestionPayload } from "./inbox.js"
+import type { FoldErrorClass } from "./lanes.js"
 import type { WorkItem } from "./language/selector.js"
 
 export const STATE_VERSION = 2
@@ -216,6 +217,8 @@ export interface StepRecord {
   pushed?: boolean
   /** The outcome of the fold this step's settle ran, when it was a folding step. */
   foldStatus?: "clean" | "folded" | "failed"
+  /** The bounded error class of a failed fold, safe to publish in status. */
+  foldErrorClass?: FoldErrorClass
   /**
    * The conflict resolver dispatched for a genuine fold conflict on this step,
    * kept after it settles so the run log and status can name its outcome.
@@ -335,6 +338,27 @@ export interface LanePush {
   pushed?: boolean
 }
 
+/**
+ * One lane's bounded completion-fold failure record: the consecutive attempt
+ * count, the next retry instant while retrying, the terminal marker once the
+ * cap is reached, the bounded error class, and the lane's folding step when it
+ * has one. Optional on `RunState`, so an older state loads unchanged.
+ */
+export interface LaneFold {
+  /** The lane key whose completion fold failed. */
+  readonly lane: string
+  /** The lane's folding step instance id, when the lane has one. */
+  readonly step?: string
+  /** Consecutive failed completion-fold attempts. */
+  failures: number
+  /** Epoch milliseconds before which the lane fold is skipped. */
+  retryAt?: number
+  /** Set once the three-attempt cap is reached. */
+  terminal?: boolean
+  /** The bounded error class of the latest failure. */
+  errorClass: FoldErrorClass
+}
+
 /** The whole `state.json` document. */
 export interface RunState {
   version: number
@@ -408,6 +432,8 @@ export interface RunState {
   steps: Record<string, StepRecord>
   /** Completion-fold pushes of the run branch, keyed by lane key. */
   lanePushes?: Record<string, LanePush>
+  /** Completion-fold failures, keyed by lane key. */
+  laneFolds?: Record<string, LaneFold>
   /** Answer ids already rejected, so a repeated tick logs each rejection once. */
   rejectedAnswers?: string[]
   /**
@@ -711,6 +737,7 @@ export function resetStoppedRecord(record: StepRecord): void {
   record.settleAs = undefined
   record.owedAction = undefined
   record.foldStatus = undefined
+  record.foldErrorClass = undefined
   record.foldResolver = undefined
 }
 

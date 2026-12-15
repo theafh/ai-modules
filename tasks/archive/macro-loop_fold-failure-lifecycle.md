@@ -2,9 +2,11 @@
 description: "Bound and surface completion-fold failures, clear stale failed fold status after recovery, and expose failed lanes in status."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-15T03:07:42Z
-updated: 2026-12-15T17:05:21Z
-status: ready
+updated: 2026-12-15T22:30:17Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make lane fold failures bounded, recoverable, and visible
@@ -17,7 +19,7 @@ A failed lane fold has a bounded, observable lifecycle. Settle-time fold failure
 
 `src/tick.ts` `finalizeLanes` logs `lane_fold_failed` and `continue`s on every tick when a completion fold fails; there is no retry cap, backoff, escalation, stop, or status field. One observed run emitted 515 identical `lane_fold_failed` events over more than two hours.
 
-`foldSettled` sets `record.foldStatus = "failed"`, and `applyFailure` applies the folding step's `on_error` policy. After a later resume successfully integrated the lane commits, a recovered folding step still carried `foldStatus: "failed"`, and `finalizeLanes` skipped cleanup for that lane because the failed-fold check matched. [The lane-isolation task](archive/macro-loop_lane-isolation.md) defines fold failure policy; this task extends it with bounded completion-fold handling and stale-state recovery.
+`foldSettled` sets `record.foldStatus = "failed"`, and `applyFailure` applies the folding step's `on_error` policy. After a later resume successfully integrated the lane commits, a recovered folding step still carried `foldStatus: "failed"`, and `finalizeLanes` skipped cleanup for that lane because the failed-fold check matched. [The lane-isolation task](macro-loop_lane-isolation.md) defines fold failure policy; this task extends it with bounded completion-fold handling and stale-state recovery.
 
 ## Approach
 
@@ -27,7 +29,7 @@ A failed lane fold has a bounded, observable lifecycle. Settle-time fold failure
 4. Add tests in `test/lane.test.ts` for: repeated completion-fold failure stops logging after the cap and records the terminal state; the status snapshot reports the failed lane; a resumed run whose lane commits are now integrated clears the stale failure and removes the lane worktree and branch (using a lane with no skipped or abandoned folding step). Update the two superseded expectations: "a skipped fold's finish folds the commits the failed fold left behind" (the skipped fold's `foldStatus` is cleared once the finish's fold integrates the lane branch, while its `skipped` status keeps the `skippedFold` guard and its worktree retained) and "a staged change in the fold target fails a nested fold" (the completion-fold failure reaches the terminal or escalated state with one terminal event, not `done`).
 5. Rewrite the lane fold failure passages in `harness-plugins/opencode_v2/macro-loop/README.md` and `wiki/concepts/macro-loop-lane-isolation.md` in place to state the bounded completion-fold lifecycle and stale-status recovery, keeping one canonical statement in each.
 
-**Out of scope:** LLM conflict resolution, owned by [the conflict-resolution task](archive/macro-loop_fold-conflict-resolution.md); the skipped-fold retention policy, owned by [the cleanup-retention task](macro-loop_lane-cleanup-retention.md).
+**Out of scope:** LLM conflict resolution, owned by [the conflict-resolution task](macro-loop_fold-conflict-resolution.md); the skipped-fold retention policy, owned by [the cleanup-retention task](../macro-loop_lane-cleanup-retention.md).
 
 ## Acceptance
 

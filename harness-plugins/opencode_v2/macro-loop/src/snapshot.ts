@@ -7,6 +7,7 @@ import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { boundElapsedMs, displayStepOf, readState, runRootOf, type RunState } from "./state.js"
 import { readQuestion } from "./inbox.js"
+import { ownLaneKey } from "./lanes.js"
 import type { RegistryLiveness } from "./registry.js"
 
 export interface BudgetView {
@@ -32,6 +33,15 @@ export interface FoldResolverView {
   readonly commits: number
   readonly paths: readonly string[]
   readonly summary?: string
+}
+
+/** One lane's fold failure or stuck retry, with a bounded error class. */
+export interface LaneFoldView {
+  readonly lane: string
+  readonly step?: string
+  readonly errorClass: string
+  readonly failures: number
+  readonly terminal?: boolean
 }
 
 export interface RunSnapshot {
@@ -71,6 +81,8 @@ export interface RunSnapshot {
   readonly loops?: readonly DoLoopView[]
   /** Fold-conflict resolvers this run dispatched, with their outcome. */
   readonly resolvers?: readonly FoldResolverView[]
+  /** Failed or stuck lane folds, so an operator need not tail the log. */
+  readonly folds?: readonly LaneFoldView[]
   /**
    * The run's registry liveness label, attached by `service.status` when a
    * registry entry names the run. `snapshotOf` never sets it, so a caller with
@@ -121,6 +133,31 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       },
     ]
   })
+  const folds: LaneFoldView[] = []
+  const seenLanes = new Set<string>()
+  for (const [key, fold] of Object.entries(state.laneFolds ?? {})) {
+    seenLanes.add(key)
+    folds.push({
+      lane: fold.lane ?? key,
+      ...(fold.step !== undefined ? { step: fold.step } : {}),
+      errorClass: fold.errorClass,
+      failures: fold.failures,
+      ...(fold.terminal === true ? { terminal: true } : {}),
+    })
+  }
+  for (const instance of state.instances) {
+    const record = state.steps[instance.id]
+    if (record?.foldStatus !== "failed") continue
+    const lane = ownLaneKey(instance)
+    if (lane === null || seenLanes.has(lane)) continue
+    seenLanes.add(lane)
+    folds.push({
+      lane,
+      step: instance.id,
+      errorClass: record.foldErrorClass ?? "git-error",
+      failures: 0,
+    })
+  }
   return {
     id: state.run.id,
     status: state.run.status,
@@ -151,6 +188,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     openQuestions,
     ...(loops.length > 0 ? { loops } : {}),
     ...(resolvers.length > 0 ? { resolvers } : {}),
+    ...(folds.length > 0 ? { folds } : {}),
   }
 }
 
@@ -307,6 +345,13 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
       } commits ${resolver.commits}${
         resolver.tokens !== undefined ? ` tokens ${resolver.tokens}` : ""
       }`,
+    )
+  }
+  for (const fold of snapshot.folds ?? []) {
+    lines.push(
+      `fold ${fold.lane}${fold.step !== undefined ? ` ${fold.step}` : ""} ${fold.errorClass} retries ${
+        fold.failures
+      }${fold.terminal === true ? " terminal" : ""}`,
     )
   }
   for (const question of snapshot.openQuestions) lines.push(`question ${question}`)

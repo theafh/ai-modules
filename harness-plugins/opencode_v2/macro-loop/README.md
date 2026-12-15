@@ -410,11 +410,30 @@ branch are then removed: `lane_removed` records the removal, `lane_remove_failed
 records a failed removal with the lane, its path, and the git error, a failed
 local branch deletion logs `lane_branch_delete_failed` with the lane and branch,
 and a failed remote deletion logs `lane_remote_delete_failed`; a failed removal
-retries on the next tick while the run is still tickable. A lane the retention
-policy keeps as evidence logs `lane_dirty` for a dirty tree and `lane_fold_failed`
-for a failed fold, and a completed run that still holds a worktree appends one
-`lane_cleanup_pending` line per survivor with its lane, path, and a `reason` of
-`removal_failed` or `retained`. Every log line carries an ISO 8601 UTC `at`
+retries on the next tick while the run is still tickable. A completion fold — the
+fold of a lane with no `commit`/`finish` step, or of commits left after its last
+folding step — has a bounded failure lifecycle recorded per lane in
+`state.laneFolds[key]` with the lane key, its folding step when it has one, a
+bounded error class (`conflict`, `dirty-target`, or `git-error`, never raw git
+stderr or commit text), and the consecutive failure count. Each failed attempt
+logs one `lane_fold_failed` and waits `nextBackoff(failures)` (30 seconds,
+doubling) before the next attempt; the third consecutive failure logs one
+terminal `lane_fold_escalated`, marks the lane's record `terminal`, and stops the
+run with `stopReason: "lane_fold_failed"` after abandoning other lanes' children,
+so no further `lane_fold_failed` is appended for that lane. A successful fold
+clears the lane's entry, and a `resume` deletes terminal entries so the next tick
+retries with a fresh three-attempt budget. `macro status` and the registry expose
+each failed or stuck lane with its lane key, folding step, bounded error class,
+and retry count. Before skipping a lane for a failed fold, a resumed or recovered
+tick probes the lane branch read-only with `git cherry HEAD <laneBranch>` in the
+fold target and, when the selection is empty and the worktree is clean, clears the
+stale `foldStatus: "failed"` where set and deletes the lane's `state.laneFolds`
+entry so the lane falls through to its normal fold and removal; a dirty tree or a
+non-empty selection keeps the state and retries. A lane the retention policy keeps
+as evidence logs `lane_dirty` for a dirty tree, and a completed run that still
+holds a worktree appends one `lane_cleanup_pending` line per survivor with its
+lane, path, and a `reason` of `removal_failed` or `retained`. Every log line
+carries an ISO 8601 UTC `at`
 stamped from the run's clock, and each duration-bearing event also carries `step`,
 `attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
 `macro status` prints the run's elapsed time and the current step's elapsed time
