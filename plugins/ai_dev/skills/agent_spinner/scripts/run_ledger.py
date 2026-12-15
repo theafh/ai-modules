@@ -3188,7 +3188,7 @@ def cmd_status(args):
         print("  %s" % (entry.get("path") or entry.get("id", "")))
     if not led.run.get("repair_list"):
         print("  none")
-    print("stamped paths needing routing:")
+    print("stamped paths awaiting an answered fork:")
     stamped = led.stamped_changed_paths()
     for rel, target in stamped:
         print("  %s family=%s gate=%s" % (rel, target.get("family", ""), target.get("gate", "")))
@@ -3778,8 +3778,8 @@ def close_open_items(led):
             )
         else:
             open_items.append(
-                "condition 10: changed stamped path %s has no routing to gate %s"
-                % (rel, target.get("gate"))
+                "condition 10: changed stamped path %s has no answered fork "
+                "naming the path for gate %s" % (rel, target.get("gate"))
             )
 
     known = set(c.get("path") for c in led.run.get("changes", []))

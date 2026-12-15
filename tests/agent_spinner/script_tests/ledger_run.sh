@@ -2404,7 +2404,7 @@ scenario_markers() {
     printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
     ledger "$dir" diff >/dev/null 2>&1
     ledger "$dir" status > "$dir/.agent_spinner/status.out" 2>&1
-    if grep -q 'stamped paths needing routing:' "$dir/.agent_spinner/status.out" && ! grep -q 'a.txt family=' "$dir/.agent_spinner/status.out"; then
+    if grep -q 'stamped paths awaiting an answered fork:' "$dir/.agent_spinner/status.out" && ! grep -q 'a.txt family=' "$dir/.agent_spinner/status.out"; then
         ok "status lists no stamped path awaiting routing once an answered fork names it"
     else
         bad "status lists no stamped path awaiting routing once an answered fork names it"

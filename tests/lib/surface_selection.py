@@ -258,7 +258,12 @@ def discover_skill_harnesses(
     if not skills:
         return relation
     patterns = {
-        name: re.compile(re.escape(path) + r"(?![A-Za-z0-9_-])")
+        name: (
+            re.compile(re.escape(path) + r"(?![A-Za-z0-9_-])"),
+            re.compile(
+                r"(?<![A-Za-z0-9_-])" + re.escape(name) + r"(?![A-Za-z0-9_-])"
+            ),
+        )
         for name, path in skills.items()
     }
     for harness in harnesses:
@@ -267,8 +272,7 @@ def discover_skill_harnesses(
             [
                 "ls-files",
                 "--",
-                f"tests/{harness}/script_tests",
-                f"tests/{harness}/evals",
+                f"tests/{harness}",
             ],
         )
         if listed.returncode != 0:
@@ -281,8 +285,8 @@ def discover_skill_harnesses(
                 text = file_path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            for skill, pattern in patterns.items():
-                if pattern.search(text):
+            for skill, (path_pattern, name_pattern) in patterns.items():
+                if path_pattern.search(text) or name_pattern.search(text):
                     relation[skill].append(harness)
     for skill in relation:
         relation[skill] = sorted(set(relation[skill]))
