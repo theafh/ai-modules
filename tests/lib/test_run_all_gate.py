@@ -681,6 +681,34 @@ def selector_unit_cases() -> None:
     )
 
 
+def live_skill_harness_cases() -> None:
+    harnesses = surface_selection.discover_harnesses(REPO_ROOT)
+    skills = surface_selection._skill_dirs(REPO_ROOT)
+    relation = surface_selection.discover_skill_harnesses(REPO_ROOT, harnesses)
+    expected = {
+        "wiki": "wiki",
+        "wiki_fix": "wiki",
+        "wiki_import": "wiki",
+        "wiki_wrapup": "wiki",
+        "task_select": "task",
+    }
+    for skill, harness in expected.items():
+        skill_dir = skills.get(skill)
+        check(
+            f"live skill relation finds {skill} in its harness {harness}",
+            skill_dir is not None and harness in relation.get(skill, []),
+        )
+        if skill_dir is None:
+            continue
+        selection = surface_selection.select_surfaces(
+            [f"{skill_dir}/SKILL.md"], harnesses, [], relation
+        )
+        check(
+            f"live selection for {skill} includes its harness {harness}",
+            harness in selection.harnesses,
+        )
+
+
 def integration_cases() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -1043,6 +1071,7 @@ def main() -> int:
     )
 
     selector_unit_cases()
+    live_skill_harness_cases()
     integration_cases()
 
     print(f"\n{PASS} passed, {FAIL} failed")
