@@ -256,9 +256,13 @@ here. When a run shows 100% across every scenario it covers, it means:
    surfaces out-of-wiki log subjects and duplicate headings without rewriting
    them on a routine pass, applies the two-pass normalisation, preserves
    acknowledged or declared template deviations while reporting a template
-   candidate, and resolves an intra-page claim-versus-framing contradiction in
+   candidate, resolves an intra-page claim-versus-framing contradiction in
    the same run through premise coherence, leaving the page coherent and
-   recording the disposition in the log and report. `AS-2` also establishes report fidelity: the front end returns
+   recording the disposition in the log and report, and bounds its write
+   authority to the wiki tree: an outside-wiki defect reached through a
+   declared source root is reported in the outside-wiki findings list with
+   its path, evidence span, and proposed remedy, while both the outside-wiki
+   file and the accurate wiki page stay byte-identical. `AS-2` also establishes report fidelity: the front end returns
    the agent's own report verbatim, graded as the captured
    `sub_agent_report.md` contained in the worker's response. Its `user_request`
    asks for the report verbatim because the assertion needs the parent to

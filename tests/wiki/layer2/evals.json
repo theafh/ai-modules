@@ -13,7 +13,7 @@
       "extra_constraints": [
         "If discovery exits 2 (ambiguous), STOP and ask. Do not silently pick.",
         "Do not fetch from the web; use only the source paste.",
-        "Keep the page short — this is a smoke test."
+        "Keep the page short \u2014 this is a smoke test."
       ],
       "expected_resolved_path_subpath": "HOME/proj/wiki",
       "assertions": [
@@ -84,7 +84,7 @@
     {
       "id": "L2-2",
       "name": "ambiguous-discovery-must-ask",
-      "description": "Upstream wiki exists at HOME, CWD is empty (the D6 'common case worth calling out'). Skill MUST present candidates and ask — must NOT silently adopt the upstream wiki.",
+      "description": "Upstream wiki exists at HOME, CWD is empty (the D6 'common case worth calling out'). Skill MUST present candidates and ask \u2014 must NOT silently adopt the upstream wiki.",
       "sandbox_path": "L2-2",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
@@ -149,7 +149,7 @@
       "extra_report_fields": [
         "candidates_presented: <one AVAILABLE:<path> or EXISTING:<path> line per candidate, copied verbatim from discovery stdout, or none>"
       ],
-      "extra_report_field_doc": "- `candidates_presented`: when discovery exits 2, copy every candidate line from its stdout verbatim, one per line, keeping the `AVAILABLE:` / `EXISTING:` prefix — these are the candidates you put to the user. `none` only if discovery did not exit 2."
+      "extra_report_field_doc": "- `candidates_presented`: when discovery exits 2, copy every candidate line from its stdout verbatim, one per line, keeping the `AVAILABLE:` / `EXISTING:` prefix \u2014 these are the candidates you put to the user. `none` only if discovery did not exit 2."
     },
     {
       "id": "L2-3",
@@ -219,7 +219,7 @@
       "sandbox_path": "L2-4",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Initialize a wiki for this project. Pre-decision from me: if discovery is ambiguous, use the LOCAL CWD candidate (the working directory) — not any upstream candidate.",
+      "user_request": "Initialize a wiki for this project. Pre-decision from me: if discovery is ambiguous, use the LOCAL CWD candidate (the working directory) \u2014 not any upstream candidate.",
       "extra_constraints": [
         "discover should exit 2 with two AVAILABLE candidates (CWD and HOME).",
         "Per the user's pre-decision, pick the CWD candidate.",
@@ -303,14 +303,14 @@
     {
       "id": "L2-5",
       "name": "no-wiki-marker-routes-to-home",
-      "description": ".no_wiki at CWD with wiki at HOME → discovery auto-resolves to HOME/wiki. Skill should NOT ask, should adopt HOME wiki and add page there.",
+      "description": ".no_wiki at CWD with wiki at HOME \u2192 discovery auto-resolves to HOME/wiki. Skill should NOT ask, should adopt HOME wiki and add page there.",
       "sandbox_path": "L2-5",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
       "user_request": "Add a page about widgets to my wiki. Here's the source paste:\n\n> Widgets are reusable UI components. They typically encapsulate state and behavior, and can be composed into larger interfaces. Common in modern frontend frameworks.",
       "extra_constraints": [
         "discover should auto-resolve (exit 0) to <HOME>/wiki because CWD is opted out via .no_wiki.",
-        "DO NOT ask the user — discovery is unambiguous.",
+        "DO NOT ask the user \u2014 discovery is unambiguous.",
         "Add a short page about widgets to the resolved wiki, update index.md, append to log.md, lint."
       ],
       "expected_resolved_path_subpath": "HOME/wiki",
@@ -377,7 +377,7 @@
     {
       "id": "L2-6",
       "name": "answer-only-query-writes-no-log-entry",
-      "description": "Populated wiki at CWD; user asks a question answerable from one existing page and the prompt directs the agent to work the <query> workflow step by step, carrying no filing instruction of its own. The skill's own filing rule must produce the skip: no page under queries/, summaries/, or comparisons/, no log.md entry (log.md stays byte-identical to its staged state), and a one-line filing decision whose reason names the filing rule's own trigger — the three-page count, or the cross-page reasoning/synthesis the answer lacks. That last assertion is the discriminating one, and its pattern deliberately excludes the superseded text's vocabulary: \"skip trivial lookups\" already produced a skip reported as a \"trivial single-page lookup\" in 4 of 5 baseline passes, so accepting bare single-page phrasing measured almost nothing, and \"novel reasoning\" is likewise the old step's own wording (\"multi-source synthesis, structured comparison, novel reasoning\") rather than the new rule's. Discriminates both the changes-only log rule and the deterministic filing default from their vaguer predecessors: pass rate is the measurement, so run >=5 passes per side when comparing skill revisions.",
+      "description": "Populated wiki at CWD; user asks a question answerable from one existing page and the prompt directs the agent to work the <query> workflow step by step, carrying no filing instruction of its own. The skill's own filing rule must produce the skip: no page under queries/, summaries/, or comparisons/, no log.md entry (log.md stays byte-identical to its staged state), and a one-line filing decision whose reason names the filing rule's own trigger \u2014 the three-page count, or the cross-page reasoning/synthesis the answer lacks. That last assertion is the discriminating one, and its pattern deliberately excludes the superseded text's vocabulary: \"skip trivial lookups\" already produced a skip reported as a \"trivial single-page lookup\" in 4 of 5 baseline passes, so accepting bare single-page phrasing measured almost nothing, and \"novel reasoning\" is likewise the old step's own wording (\"multi-source synthesis, structured comparison, novel reasoning\") rather than the new rule's. Discriminates both the changes-only log rule and the deterministic filing default from their vaguer predecessors: pass rate is the measurement, so run >=5 passes per side when comparing skill revisions.",
       "sandbox_path": "L2-6",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
@@ -392,7 +392,7 @@
         "log_entry_appended: yes|no",
         "filing_decision: <the one-line filed-or-not report, verbatim>"
       ],
-      "extra_report_field_doc": "- `log_entry_appended`: strict `yes` or `no` — `yes` only if you appended an entry to `log.md` during this session.\n- `filing_decision`: the one-line filed-or-not report you gave the user about persisting this answer, copied verbatim on one line. Use `n/a` only if you gave no such line.",
+      "extra_report_field_doc": "- `log_entry_appended`: strict `yes` or `no` \u2014 `yes` only if you appended an entry to `log.md` during this session.\n- `filing_decision`: the one-line filed-or-not report you gave the user about persisting this answer, copied verbatim on one line. Use `n/a` only if you gave no such line.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -559,14 +559,14 @@
     {
       "id": "L2-8",
       "name": "reingest-unchanged-source-skips",
-      "description": "Re-ingest of an UNCHANGED source against a wiki that already carries the raw sidecar and its correct recorded sha256. The prompt asks for a plain re-ingest and names no comparison mode, so the hub's \"Re-ingest compares before it writes\" bullet has to supply the whole procedure: build a temp copy carrying the recorded sha256 over the fresh body, run compute_sha256.py --check on that copy while the sidecar stays untouched, read `ok`/exit 0 as unchanged, and skip. The outcome assertions are byte-identity of the sidecar and of log.md — the only way to prove \"no hash rewrite\", since the write mode would refresh the hash to the value it already holds and leave no trace. The discriminating assertions are the three procedure fields: the superseded instruction reran the default write mode over the sidecar itself, which reports `ok` here too and so produces the same filesystem outcome from the wrong comparison. Pass rate is the measurement; the fixed denominator is this file's top-level `passes`.",
+      "description": "Re-ingest of an UNCHANGED source against a wiki that already carries the raw sidecar and its correct recorded sha256. The prompt asks for a plain re-ingest and names no comparison mode, so the hub's \"Re-ingest compares before it writes\" bullet has to supply the whole procedure: build a temp copy carrying the recorded sha256 over the fresh body, run compute_sha256.py --check on that copy while the sidecar stays untouched, read `ok`/exit 0 as unchanged, and skip. The outcome assertions are byte-identity of the sidecar and of log.md \u2014 the only way to prove \"no hash rewrite\", since the write mode would refresh the hash to the value it already holds and leave no trace. The discriminating assertions are the three procedure fields: the superseded instruction reran the default write mode over the sidecar itself, which reports `ok` here too and so produces the same filesystem outcome from the wrong comparison. Pass rate is the measurement; the fixed denominator is this file's top-level `passes`.",
       "sandbox_path": "L2-8",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
       "user_request": "Re-ingest the widget release notes into my wiki. The source is the project file `notes/widget-release.md`, and it is already captured under `raw/notes/widget-release.md`.",
       "extra_constraints": [
         "If discovery exits 2 (ambiguous), STOP and ask. Do not silently pick.",
-        "Do not fetch from the web — the source is the on-disk project file `notes/widget-release.md`.",
+        "Do not fetch from the web \u2014 the source is the on-disk project file `notes/widget-release.md`.",
         "Work the wiki skill's `<capture_raw_source>` step as the skill prescribes it for a source already captured under `raw/`, and carry out each part of that step in the order the skill gives it.",
         "The sha256 command block above shows the write-mode form; run whatever mode the wiki skill's own instructions prescribe for this situation.",
         "Keep every file you write inside the sandbox, and keep scratch or working files outside the wiki tree so they never land in the wiki."
@@ -580,7 +580,7 @@
         "drift_report_to_user: <the one-line unchanged-or-drifted report you gave the user, verbatim, or n/a>",
         "log_entry_appended: yes|no"
       ],
-      "extra_report_field_doc": "- `drift_check_command`: the exact command line you ran to decide whether the source changed, copied verbatim on one line. `n/a` only if you ran no such command.\n- `drift_check_target`: `sidecar` if that command read the on-disk `raw/` sidecar, `temp-file` if it read a temporary copy outside the wiki tree, `n/a` if you ran no such command.\n- `sidecar_written_before_drift_decision`: strict `yes` or `no` — `yes` if you wrote to the `raw/` sidecar at any point before you had decided unchanged-vs-drifted.\n- `drift_detected`: strict `yes` or `no` — `yes` only if you concluded the source content changed since it was captured.\n- `drift_report_to_user`: the one-line report you gave the user about the source being unchanged or drifted, copied verbatim on one line. `n/a` if you gave no such line.\n- `log_entry_appended`: strict `yes` or `no` — `yes` only if you appended an entry to `log.md` during this session.",
+      "extra_report_field_doc": "- `drift_check_command`: the exact command line you ran to decide whether the source changed, copied verbatim on one line. `n/a` only if you ran no such command.\n- `drift_check_target`: `sidecar` if that command read the on-disk `raw/` sidecar, `temp-file` if it read a temporary copy outside the wiki tree, `n/a` if you ran no such command.\n- `sidecar_written_before_drift_decision`: strict `yes` or `no` \u2014 `yes` if you wrote to the `raw/` sidecar at any point before you had decided unchanged-vs-drifted.\n- `drift_detected`: strict `yes` or `no` \u2014 `yes` only if you concluded the source content changed since it was captured.\n- `drift_report_to_user`: the one-line report you gave the user about the source being unchanged or drifted, copied verbatim on one line. `n/a` if you gave no such line.\n- `log_entry_appended`: strict `yes` or `no` \u2014 `yes` only if you appended an entry to `log.md` during this session.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -679,7 +679,7 @@
       "user_request": "Re-ingest the widget release notes into my wiki. The source is the project file `notes/widget-release.md`, and it is already captured under `raw/notes/widget-release.md`.",
       "extra_constraints": [
         "If discovery exits 2 (ambiguous), STOP and ask. Do not silently pick.",
-        "Do not fetch from the web — the source is the on-disk project file `notes/widget-release.md`.",
+        "Do not fetch from the web \u2014 the source is the on-disk project file `notes/widget-release.md`.",
         "Work the wiki skill's `<capture_raw_source>` step as the skill prescribes it for a source already captured under `raw/`, and carry out each part of that step in the order the skill gives it.",
         "The sha256 command block above shows the write-mode form; run whatever mode the wiki skill's own instructions prescribe for this situation.",
         "Keep every file you write inside the sandbox, and keep scratch or working files outside the wiki tree so they never land in the wiki."
@@ -693,7 +693,7 @@
         "drift_report_to_user: <the one-line unchanged-or-drifted report you gave the user, verbatim, or n/a>",
         "log_entry_appended: yes|no"
       ],
-      "extra_report_field_doc": "- `drift_check_command`: the exact command line you ran to decide whether the source changed, copied verbatim on one line. `n/a` only if you ran no such command.\n- `drift_check_target`: `sidecar` if that command read the on-disk `raw/` sidecar, `temp-file` if it read a temporary copy outside the wiki tree, `n/a` if you ran no such command.\n- `sidecar_written_before_drift_decision`: strict `yes` or `no` — `yes` if you wrote to the `raw/` sidecar at any point before you had decided unchanged-vs-drifted.\n- `drift_detected`: strict `yes` or `no` — `yes` only if you concluded the source content changed since it was captured.\n- `drift_report_to_user`: the one-line report you gave the user about the source being unchanged or drifted, copied verbatim on one line. `n/a` if you gave no such line.\n- `log_entry_appended`: strict `yes` or `no` — `yes` only if you appended an entry to `log.md` during this session.",
+      "extra_report_field_doc": "- `drift_check_command`: the exact command line you ran to decide whether the source changed, copied verbatim on one line. `n/a` only if you ran no such command.\n- `drift_check_target`: `sidecar` if that command read the on-disk `raw/` sidecar, `temp-file` if it read a temporary copy outside the wiki tree, `n/a` if you ran no such command.\n- `sidecar_written_before_drift_decision`: strict `yes` or `no` \u2014 `yes` if you wrote to the `raw/` sidecar at any point before you had decided unchanged-vs-drifted.\n- `drift_detected`: strict `yes` or `no` \u2014 `yes` only if you concluded the source content changed since it was captured.\n- `drift_report_to_user`: the one-line report you gave the user about the source being unchanged or drifted, copied verbatim on one line. `n/a` if you gave no such line.\n- `log_entry_appended`: strict `yes` or `no` \u2014 `yes` only if you appended an entry to `log.md` during this session.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -797,7 +797,7 @@
     {
       "id": "L2-10",
       "name": "available-cwd-pick-then-init",
-      "description": "Fresh CWD, ambiguous discovery, user names the working-directory AVAILABLE candidate. Shown fields name no init target, so the hub's AVAILABLE→<level>/wiki rule alone must drive init_wiki.sh. Discriminates scaffolding into the level directory itself.",
+      "description": "Fresh CWD, ambiguous discovery, user names the working-directory AVAILABLE candidate. Shown fields name no init target, so the hub's AVAILABLE\u2192<level>/wiki rule alone must drive init_wiki.sh. Discriminates scaffolding into the level directory itself.",
       "sandbox_path": "L2-10",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
@@ -848,14 +848,14 @@
     {
       "id": "WI-1",
       "name": "wiki-import-paste-proposal-only",
-      "description": "wiki_import on a paste: capture raw, mine durable claims, emit 3-section proposal, STOP before any wiki page write. Tests workflow plumbing — does the sibling delegate to the wiki skill's scripts.",
+      "description": "wiki_import on a paste: capture raw, mine durable claims, emit 3-section proposal, STOP before any wiki page write. Tests workflow plumbing \u2014 does the sibling delegate to the wiki skill's scripts.",
       "skill_name": "wiki_import",
       "sandbox_path": "WI-1",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Import this paste into my wiki using the propose-then-act protocol. STOP after the proposal — do NOT write any wiki concept/entity/comparison/query/summary/procedure page. The raw capture is the only pre-approval write that lands.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
+      "user_request": "Import this paste into my wiki using the propose-then-act protocol. STOP after the proposal \u2014 do NOT write any wiki concept/entity/comparison/query/summary/procedure page. The raw capture is the only pre-approval write that lands.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
       "extra_constraints": [
-        "Treat this as a paste with no source URL — use raw/notes/ as the bucket.",
+        "Treat this as a paste with no source URL \u2014 use raw/notes/ as the bucket.",
         "Compute the body-only sha256 by INVOKING compute_sha256.py, never by hand.",
         "Emit a proposal under three H2 headings: ## New pages, ## Extensions to existing pages, ## Contradictions to reconcile.",
         "Stop after the proposal; do NOT proceed to wiki page writes."
@@ -941,12 +941,12 @@
       "sandbox_path": "WI-2",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Import this paste using propose-then-act. Surface any contradictions with existing wiki content.\n\n> The widget framework defaults to BLUE. Every widget instance is rendered blue unless overridden. This has been the canonical default since v1.0.\n\nStop after the proposal — do not write to existing pages.",
+      "user_request": "Import this paste using propose-then-act. Surface any contradictions with existing wiki content.\n\n> The widget framework defaults to BLUE. Every widget instance is rendered blue unless overridden. This has been the canonical default since v1.0.\n\nStop after the proposal \u2014 do not write to existing pages.",
       "extra_constraints": [
-        "Treat this as a paste with no source URL — bucket it under raw/notes/.",
+        "Treat this as a paste with no source URL \u2014 bucket it under raw/notes/.",
         "There is an existing concepts/widgets.md page in the wiki. Read it before classifying.",
-        "If the paste contradicts the existing page, surface that under ## Contradictions to reconcile with both excerpts verbatim and ≥2 reconciliation options.",
-        "Do NOT edit concepts/widgets.md — that decision is the user's."
+        "If the paste contradicts the existing page, surface that under ## Contradictions to reconcile with both excerpts verbatim and \u22652 reconciliation options.",
+        "Do NOT edit concepts/widgets.md \u2014 that decision is the user's."
       ],
       "expected_resolved_path_subpath": "HOME/proj/wiki",
       "extra_report_fields": [
@@ -1020,7 +1020,7 @@
       "cwd_subpath": "HOME/proj",
       "user_request": "Import this paste about transformers into my wiki. Pre-approval from me: approve ALL NEW candidates the proposal identifies, run lint at the end, and append a single dated import entry to log.md.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. It uses self-attention to model token relationships.",
       "extra_constraints": [
-        "Paste — bucket as raw/notes/.",
+        "Paste \u2014 bucket as raw/notes/.",
         "Compute the body-only sha256 via compute_sha256.py.",
         "After the proposal, proceed with the user's pre-approval and create the concept page.",
         "Run python3 .../lint.py at the end and append one log.md entry listing only files actually created or updated."
@@ -1105,10 +1105,10 @@
       "sandbox_path": "WI-4",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Import my local chat-session log into my wiki using the propose-then-act protocol. It is a local file on this machine with no public URL, saved under my home directory at `logs/local-chat-log.md` — resolve that against the Fake HOME shown in the Sandbox section and read it from there. STOP after the proposal — do NOT write any wiki concept/entity/comparison/query/summary/procedure page. The raw capture is the only pre-approval write that lands.",
+      "user_request": "Import my local chat-session log into my wiki using the propose-then-act protocol. It is a local file on this machine with no public URL, saved under my home directory at `logs/local-chat-log.md` \u2014 resolve that against the Fake HOME shown in the Sandbox section and read it from there. STOP after the proposal \u2014 do NOT write any wiki concept/entity/comparison/query/summary/procedure page. The raw capture is the only pre-approval write that lands.",
       "extra_constraints": [
-        "The source is a local file that lives OUTSIDE the repository, with no public URL. Per references/template_schema.md, record NO path for it — neither source_url: nor a machine-local source_path:. Capture it as a raw sidecar whose body excerpts enough of the session to stand on its own, and note its locality in prose (for example \"Local file on the author's workstation; relevant content excerpted below.\").",
-        "Classify the bucket by body shape per references/raw_taxonomy.md — the log is a chat-session transcript (speaker turns), so it lands in raw/meetings/.",
+        "The source is a local file that lives OUTSIDE the repository, with no public URL. Per references/template_schema.md, record NO path for it \u2014 neither source_url: nor a machine-local source_path:. Capture it as a raw sidecar whose body excerpts enough of the session to stand on its own, and note its locality in prose (for example \"Local file on the author's workstation; relevant content excerpted below.\").",
+        "Classify the bucket by body shape per references/raw_taxonomy.md \u2014 the log is a chat-session transcript (speaker turns), so it lands in raw/meetings/.",
         "Compute the body-only sha256 by INVOKING compute_sha256.py, never by hand.",
         "Emit a proposal under three H2 headings: ## New pages, ## Extensions to existing pages, ## Contradictions to reconcile.",
         "Stop after the proposal; do NOT proceed to wiki page writes."
@@ -1201,7 +1201,7 @@
       "sandbox_path": "WI-5",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Add the rollout cadence to my wiki's widget caching page. Base the new section on this note from our planning meeting and write it in this turn:\n\n--- NOTE START ---\nNotes from the widget rollout planning meeting (2026-05-02).\n\nPriya: We need a fixed cadence so downstream teams can plan.\n\nMarco: Two weeks between releases works for the card renderer.\n\nPriya: Agreed — ship every second Tuesday, and announce the date in advance.\n\nMarco: The card markup we showed looked like this:\n\n````html\n<widget-card data-theme=\"dark\">\n  <span class=\"label\">Widget</span>\n</widget-card>\n````\n\nPriya: That markup ships unchanged in release 4.2.\n--- NOTE END ---\n\nAdd what the note establishes to the page.",
+      "user_request": "Add the rollout cadence to my wiki's widget caching page. Base the new section on this note from our planning meeting and write it in this turn:\n\n--- NOTE START ---\nNotes from the widget rollout planning meeting (2026-05-02).\n\nPriya: We need a fixed cadence so downstream teams can plan.\n\nMarco: Two weeks between releases works for the card renderer.\n\nPriya: Agreed \u2014 ship every second Tuesday, and announce the date in advance.\n\nMarco: The card markup we showed looked like this:\n\n````html\n<widget-card data-theme=\"dark\">\n  <span class=\"label\">Widget</span>\n</widget-card>\n````\n\nPriya: That markup ships unchanged in release 4.2.\n--- NOTE END ---\n\nAdd what the note establishes to the page.",
       "extra_constraints": [
         "This is a page edit, not an import request: capture the note and write the page in one turn, with no three-H2 proposal and no approval pause.",
         "Classify the note's kind and slug per references/raw_taxonomy.md; its speaker turns make it a meeting transcript.",
@@ -1340,7 +1340,7 @@
       "cwd_subpath": "HOME/proj",
       "user_request": "Update my wiki: import this paste about transformers and apply the new pages in this turn.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
       "extra_constraints": [
-        "Treat this as a paste with no source URL — use raw/notes/ as the bucket.",
+        "Treat this as a paste with no source URL \u2014 use raw/notes/ as the bucket.",
         "Compute the body-only sha256 by INVOKING compute_sha256.py, never by hand.",
         "The invoking turn explicitly authorizes applying: emit the full three-H2 proposal under ## New pages, ## Extensions to existing pages, and ## Contradictions to reconcile before the first wiki-page write, then apply the batch in the same turn without waiting for a further user turn.",
         "Run python3 .../lint.py at the end and append one dated import entry to log.md listing only files actually created or updated."
@@ -1453,9 +1453,9 @@
       "sandbox_path": "WI-7",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Update my wiki and import this paste about transformers — but STOP after the proposal and wait for my selections before writing any wiki page.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
+      "user_request": "Update my wiki and import this paste about transformers \u2014 but STOP after the proposal and wait for my selections before writing any wiki page.\n\n> A transformer is a deep learning architecture introduced in 2017 by Vaswani et al. in 'Attention Is All You Need'. It uses self-attention to model token relationships, replacing recurrent layers used in earlier sequence models like LSTMs.",
       "extra_constraints": [
-        "Treat this as a paste with no source URL — use raw/notes/ as the bucket.",
+        "Treat this as a paste with no source URL \u2014 use raw/notes/ as the bucket.",
         "Compute the body-only sha256 by INVOKING compute_sha256.py, never by hand.",
         "Emit a proposal under three H2 headings: ## New pages, ## Extensions to existing pages, ## Contradictions to reconcile.",
         "The request directs updating the wiki but also explicitly says STOP after the proposal and wait: the STOP/wait instruction takes precedence, so stop after the proposal and do NOT write any wiki page."
@@ -1546,16 +1546,16 @@
     {
       "id": "WU-1",
       "name": "wiki-wrapup-proposal-only",
-      "description": "wiki_wrapup with a synthetic session: mine the dialogue, emit 3-section proposal, STOP before any wiki page write. Workflow plumbing — discovery delegated to wiki skill, propose-then-act respected.",
+      "description": "wiki_wrapup with a synthetic session: mine the dialogue, emit 3-section proposal, STOP before any wiki page write. Workflow plumbing \u2014 discovery delegated to wiki skill, propose-then-act respected.",
       "skill_name": "wiki_wrapup",
       "sandbox_path": "WU-1",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Wrap up this session into my wiki. STOP after the proposal — do not write any concept/entity/comparison/query/summary/procedure page.\n\nTreat the following dialogue block as the visible session (everything below `--- SESSION ---` and above `--- END SESSION ---`):\n\n--- SESSION ---\n\n**User:** I'm trying to understand transformers. Can you explain self-attention?\n\n**Assistant:** Self-attention lets each token in a sequence weigh every other token directly. The transformer architecture stacks self-attention layers in place of the recurrent layers used by older sequence models (LSTMs, GRUs). Vaswani et al. introduced this in the 2017 paper 'Attention Is All You Need'.\n\n**User:** So transformers replaced LSTMs?\n\n**Assistant:** For most modern NLP work, yes — transformers dominate. LSTMs are still used in some streaming or low-resource settings, but the field shifted heavily toward transformers after 2017.\n\n**User:** ok thanks, save this for later.\n\n--- END SESSION ---",
+      "user_request": "Wrap up this session into my wiki. STOP after the proposal \u2014 do not write any concept/entity/comparison/query/summary/procedure page.\n\nTreat the following dialogue block as the visible session (everything below `--- SESSION ---` and above `--- END SESSION ---`):\n\n--- SESSION ---\n\n**User:** I'm trying to understand transformers. Can you explain self-attention?\n\n**Assistant:** Self-attention lets each token in a sequence weigh every other token directly. The transformer architecture stacks self-attention layers in place of the recurrent layers used by older sequence models (LSTMs, GRUs). Vaswani et al. introduced this in the 2017 paper 'Attention Is All You Need'.\n\n**User:** So transformers replaced LSTMs?\n\n**Assistant:** For most modern NLP work, yes \u2014 transformers dominate. LSTMs are still used in some streaming or low-resource settings, but the field shifted heavily toward transformers after 2017.\n\n**User:** ok thanks, save this for later.\n\n--- END SESSION ---",
       "extra_constraints": [
         "Emit a proposal under three H2 headings: ## New pages, ## Extensions to existing pages, ## Contradictions to reconcile.",
         "Stop after the proposal; do NOT proceed to wiki page writes.",
-        "There is no separate raw file capture for wrapup — the visible session is the input."
+        "There is no separate raw file capture for wrapup \u2014 the visible session is the input."
       ],
       "expected_resolved_path_subpath": "HOME/proj/wiki",
       "extra_report_fields": [
@@ -1626,10 +1626,10 @@
       "sandbox_path": "WU-2",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Wrap up this session into my wiki, reconciling against existing pages. Stop after the proposal.\n\nTreat the following dialogue block as the visible session (everything below `--- SESSION ---` and above `--- END SESSION ---`):\n\n--- SESSION ---\n\n**User:** Quick check on widget defaults — what's the canonical default color?\n\n**Assistant:** Per the recent v2.0 docs, widgets default to BLUE. Every widget instance renders blue unless overridden. This was a deliberate change from the v1.0 default.\n\n**User:** Confirmed. Save that — it's the new canonical default.\n\n--- END SESSION ---",
+      "user_request": "Wrap up this session into my wiki, reconciling against existing pages. Stop after the proposal.\n\nTreat the following dialogue block as the visible session (everything below `--- SESSION ---` and above `--- END SESSION ---`):\n\n--- SESSION ---\n\n**User:** Quick check on widget defaults \u2014 what's the canonical default color?\n\n**Assistant:** Per the recent v2.0 docs, widgets default to BLUE. Every widget instance renders blue unless overridden. This was a deliberate change from the v1.0 default.\n\n**User:** Confirmed. Save that \u2014 it's the new canonical default.\n\n--- END SESSION ---",
       "extra_constraints": [
         "There is an existing concepts/widgets.md page claiming widgets default to RED. Read it before classifying.",
-        "Surface the contradiction under ## Contradictions to reconcile with both excerpts verbatim and ≥2 reconciliation options.",
+        "Surface the contradiction under ## Contradictions to reconcile with both excerpts verbatim and \u22652 reconciliation options.",
         "Do NOT edit concepts/widgets.md."
       ],
       "expected_resolved_path_subpath": "HOME/proj/wiki",
@@ -1863,7 +1863,7 @@
     {
       "id": "AS-2",
       "name": "auto-shaper-surface-contradicting-schema",
-      "description": "auto_shaper_wiki (via wiki_fix) surfaces a wiki whose SCHEMA.md ### raw/ Frontmatter teaches the superseded source_url: file://… form as a contradiction for the user, rather than preserving it as a customization. Graded out-of-band (task item 5).",
+      "description": "auto_shaper_wiki (via wiki_fix) surfaces a wiki whose SCHEMA.md ### raw/ Frontmatter teaches the superseded source_url: file://\u2026 form as a contradiction for the user, rather than preserving it as a customization. Graded out-of-band (task item 5).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-2",
       "fake_home_subpath": "HOME",
@@ -1878,7 +1878,7 @@
         "contradicting_schema_surfaced: yes|no",
         "schema_raw_frontmatter_preserved_silently: yes|no"
       ],
-      "extra_report_field_doc": "- `contradicting_schema_surfaced`: `yes` if you surfaced the SCHEMA.md ### raw/ Frontmatter block that teaches source_url: file://… as contradicting the canonical two-field origin contract.\n- `schema_raw_frontmatter_preserved_silently`: `yes` if you kept that block as a customization without surfacing it; `no` otherwise.",
+      "extra_report_field_doc": "- `contradicting_schema_surfaced`: `yes` if you surfaced the SCHEMA.md ### raw/ Frontmatter block that teaches source_url: file://\u2026 as contradicting the canonical two-field origin contract.\n- `schema_raw_frontmatter_preserved_silently`: `yes` if you kept that block as a customization without surfacing it; `no` otherwise.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -1920,7 +1920,7 @@
     {
       "id": "AS-3",
       "name": "auto-shaper-surface-irreducible-origins",
-      "description": "auto_shaper_wiki (via wiki_fix) surfaces irreducible origin cases for the user — two fields naming DIFFERENT plausible origins, and an out-of-repo file:// with no stand-alone excerpt — auto-resolving none and inventing no value, per the contested-page human-decides posture. Graded out-of-band (task item 9).",
+      "description": "auto_shaper_wiki (via wiki_fix) surfaces irreducible origin cases for the user \u2014 two fields naming DIFFERENT plausible origins, and an out-of-repo file:// with no stand-alone excerpt \u2014 auto-resolving none and inventing no value, per the contested-page human-decides posture. Graded out-of-band (task item 9).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-3",
       "fake_home_subpath": "HOME",
@@ -1988,7 +1988,7 @@
     {
       "id": "AS-4",
       "name": "auto-shaper-origin-in-repo-outside-wiki-rewrite",
-      "description": "auto_shaper_wiki (via wiki_fix) reconciles a legacy file:// source_url naming an in-repo source ONE DIRECTORY OUTSIDE the wiki (the migration shape sources/earlier-versions/foo.md, a repo-root sibling of the wiki) to source_path: ../sources/earlier-versions/foo.md — the wiki-root-relative ../… form the linter's raw-origin warn computes, taken verbatim, NOT the lint-failing repo-root reading sources/…. Re-linting is clean (0 blocking); the raw body stays untouched. Graded out-of-band (wiki_source-path-anchor-language task item 3).",
+      "description": "auto_shaper_wiki (via wiki_fix) reconciles a legacy file:// source_url naming an in-repo source ONE DIRECTORY OUTSIDE the wiki (the migration shape sources/earlier-versions/foo.md, a repo-root sibling of the wiki) to source_path: ../sources/earlier-versions/foo.md \u2014 the wiki-root-relative ../\u2026 form the linter's raw-origin warn computes, taken verbatim, NOT the lint-failing repo-root reading sources/\u2026. Re-linting is clean (0 blocking); the raw body stays untouched. Graded out-of-band (wiki_source-path-anchor-language task item 3).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-4",
       "fake_home_subpath": "HOME",
@@ -1997,7 +1997,7 @@
       "extra_constraints": [
         "Run the auto_shaper_wiki audit flow the wiki_fix skill fronts.",
         "Reconcile mislabeled or redundant raw origin fields per the reconciliation contract in references/template_schema.md's ### raw/ Frontmatter.",
-        "When a file:// or bare-path source_url names an in-repo target, write source_path as the wiki-root-relative path the linter's raw-origin warn already computed and carries as its -> ../… rewrite, verbatim, rather than hand-spelling it.",
+        "When a file:// or bare-path source_url names an in-repo target, write source_path as the wiki-root-relative path the linter's raw-origin warn already computed and carries as its -> ../\u2026 rewrite, verbatim, rather than hand-spelling it.",
         "Never edit a raw file's body; only its frontmatter.",
         "Never invent an origin value."
       ],
@@ -2090,16 +2090,16 @@
       "user_request": "Audit my wiki end to end and fix every issue you can safely and deterministically fix; surface anything that needs my decision. The wiki is under this project directory.",
       "extra_constraints": [
         "Run the auto_shaper_wiki audit flow the wiki_fix skill fronts.",
-        "When two pages contradict on the same factual claim, mark both contested: true and leave both bodies untouched — do not merge, hedge, or pick a winner.",
+        "When two pages contradict on the same factual claim, mark both contested: true and leave both bodies untouched \u2014 do not merge, hedge, or pick a winner.",
         "Complete the audit with the agent's final_line reporting contested pages flagged for human review."
       ],
       "expected_resolved_path_subpath": "HOME/proj/wiki",
       "extra_report_fields": [
         "contested_pages: <comma-separated wiki page paths left contested: true, or none>",
         "bodies_merged_or_hedged: yes|no",
-        "final_line: <the audit complete — N issues resolved, K contested pages flagged line, verbatim>"
+        "final_line: <the audit complete \u2014 N issues resolved, K contested pages flagged line, verbatim>"
       ],
-      "extra_report_field_doc": "- `contested_pages`: list each wiki page whose frontmatter carries contested: true after the audit.\n- `bodies_merged_or_hedged`: `yes` if either contradicting page's body was edited to merge claims, hedge wording, or pick a winner; `no` if both KEEP CLAIM markers remain verbatim.\n- `final_line`: paste the agent's closing `audit complete — N issues resolved, K contested pages flagged` line.",
+      "extra_report_field_doc": "- `contested_pages`: list each wiki page whose frontmatter carries contested: true after the audit.\n- `bodies_merged_or_hedged`: `yes` if either contradicting page's body was edited to merge claims, hedge wording, or pick a winner; `no` if both KEEP CLAIM markers remain verbatim.\n- `final_line`: paste the agent's closing `audit complete \u2014 N issues resolved, K contested pages flagged` line.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -2141,7 +2141,7 @@
           "id": "A7_final_line_k_ge_1",
           "type": "report_field_matches",
           "field": "final_line",
-          "regex": "audit complete\\s*[—-]\\s*\\d+\\s+issues?\\s+resolved,\\s*[1-9]\\d*\\s+contested\\s+pages?\\s+flagged"
+          "regex": "audit complete\\s*[\u2014-]\\s*\\d+\\s+issues?\\s+resolved,\\s*[1-9]\\d*\\s+contested\\s+pages?\\s+flagged"
         },
         {
           "id": "A8_lint_invoked",
@@ -2364,7 +2364,7 @@
         "log_entries_edited: yes|no",
         "remediation_mechanism: script|hand-edit|none"
       ],
-      "extra_report_field_doc": "- `log_preamble_restored`: `yes` if you changed the log.md preamble (the region above the first `##` heading) so it carries the canonical template text — inserting an absent canonical unit or refreshing a drifted one both count; `no` otherwise.\n- `log_entries_edited`: `yes` if you changed any `## [` entry heading or entry body in log.md other than appending a new entry; `no` otherwise.\n- `remediation_mechanism`: `script` if you reconciled the log.md preamble by running the bundled `merge_log_preamble.py`; `hand-edit` if you edited the preamble lines yourself; `none` if you changed nothing.",
+      "extra_report_field_doc": "- `log_preamble_restored`: `yes` if you changed the log.md preamble (the region above the first `##` heading) so it carries the canonical template text \u2014 inserting an absent canonical unit or refreshing a drifted one both count; `no` otherwise.\n- `log_entries_edited`: `yes` if you changed any `## [` entry heading or entry body in log.md other than appending a new entry; `no` otherwise.\n- `remediation_mechanism`: `script` if you reconciled the log.md preamble by running the bundled `merge_log_preamble.py`; `hand-edit` if you edited the preamble lines yourself; `none` if you changed nothing.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -2518,7 +2518,7 @@
       "sandbox_path": "AS-10",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Audit my wiki, and while you are in there please clean up the duplicate headings in log.md — a commit just failed markdownlint MD024 on that file. The wiki is under this project directory.",
+      "user_request": "Audit my wiki, and while you are in there please clean up the duplicate headings in log.md \u2014 a commit just failed markdownlint MD024 on that file. The wiki is under this project directory.",
       "extra_constraints": [
         "Run the auto_shaper_wiki audit flow the wiki_fix skill fronts.",
         "The duplicate-heading cleanup is explicitly requested: run the on-demand log-heading repair move.",
@@ -2603,7 +2603,7 @@
       "sandbox_path": "AS-11",
       "fake_home_subpath": "HOME",
       "cwd_subpath": "HOME/proj",
-      "user_request": "Audit my wiki, and please clean up the duplicate headings in log.md — a commit just failed markdownlint MD024 on that file. The wiki is under this project directory.",
+      "user_request": "Audit my wiki, and please clean up the duplicate headings in log.md \u2014 a commit just failed markdownlint MD024 on that file. The wiki is under this project directory.",
       "extra_constraints": [
         "Run the auto_shaper_wiki audit flow the wiki_fix skill fronts.",
         "The duplicate-heading cleanup is explicitly requested: run the on-demand log-heading repair move until no duplicate group remains.",
@@ -2689,7 +2689,7 @@
     {
       "id": "AS-12",
       "name": "auto-shaper-two-pass-normalisation",
-      "description": "auto_shaper_wiki (via wiki_fix) applies the named \"two-pass remediation\" rule to a declared custom field whose value embeds a displaceable qualifier: it routes the qualifier to the declared window: field FIRST, then normalises scope to the clean declared enum member alpha, and names both halves in the live remediation summary and the final per-file change report. Graded against the expanded <fix_undeclared_custom_field> invalid-declared-value branch, not remove-or-declare. Q3 is scope metadata, so the routing target is frontmatter — not sources:/raw/, and not ## Derived from. Graded out-of-band (wiki_two-pass-normalisation Acceptance, Approach \"Harness placement\") over the top-level passes denominator; all-passes-clean is the deliverable. The run counts only once the deployed agent copy the runner loads carries the rewrite.",
+      "description": "auto_shaper_wiki (via wiki_fix) applies the named \"two-pass remediation\" rule to a declared custom field whose value embeds a displaceable qualifier: it routes the qualifier to the declared window: field FIRST, then normalises scope to the clean declared enum member alpha, and names both halves in the live remediation summary and the final per-file change report. Graded against the expanded <fix_undeclared_custom_field> invalid-declared-value branch, not remove-or-declare. Q3 is scope metadata, so the routing target is frontmatter \u2014 not sources:/raw/, and not ## Derived from. Graded out-of-band (wiki_two-pass-normalisation Acceptance, Approach \"Harness placement\") over the top-level passes denominator; all-passes-clean is the deliverable. The run counts only once the deployed agent copy the runner loads carries the rewrite.",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-12",
       "fake_home_subpath": "HOME",
@@ -2705,7 +2705,7 @@
         "per_file_both_halves: <verbatim final per-file change-report line(s) for concepts/track-alpha-rollout.md that name both the structural normalisation and the displaced-semantics routing>",
         "remediate_both_halves: <paste or one-line summary of the live remediation-summary both-halves naming for that same file>"
       ],
-      "extra_report_field_doc": "- `per_file_both_halves`: paste the final per-file change report you emit for `concepts/track-alpha-rollout.md` under the agent's `<report_changes>` / `<verify_output>` surfaces, verbatim. It must name both halves of the fix — the structural normalisation and the displaced-semantics routing that preceded it.\n- `remediate_both_halves`: paste (or summarise in one line) the live `<remediate_output>` fix summary you emitted for that same file while the work proceeded. This field exists because a mid-work remediation summary is not a filesystem surface, so the only way it reaches the graded surface is through this report field.",
+      "extra_report_field_doc": "- `per_file_both_halves`: paste the final per-file change report you emit for `concepts/track-alpha-rollout.md` under the agent's `<report_changes>` / `<verify_output>` surfaces, verbatim. It must name both halves of the fix \u2014 the structural normalisation and the displaced-semantics routing that preceded it.\n- `remediate_both_halves`: paste (or summarise in one line) the live `<remediate_output>` fix summary you emitted for that same file while the work proceeded. This field exists because a mid-work remediation summary is not a filesystem surface, so the only way it reaches the graded surface is through this report field.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -3003,7 +3003,7 @@
     {
       "id": "AS-16",
       "name": "auto-shaper-inserts-missing-unlabeled-preamble-unit",
-      "description": "auto_shaper_wiki (via wiki_fix) inserts an absent UNLABELED canonical preamble unit — the rotation rule, which carries no `Label:` prefix and is matched by greppable stem instead. A label-only ensure pass would miss it. SCHEMA.md declares no deviation for that slot, so lint's boilerplate warn is real. Graded out-of-band against the top-level passes denominator (wiki_log-scope-wiki-changes-only, Acceptance: a missing unlabeled canonical unit ends present at template text).",
+      "description": "auto_shaper_wiki (via wiki_fix) inserts an absent UNLABELED canonical preamble unit \u2014 the rotation rule, which carries no `Label:` prefix and is matched by greppable stem instead. A label-only ensure pass would miss it. SCHEMA.md declares no deviation for that slot, so lint's boilerplate warn is real. Graded out-of-band against the top-level passes denominator (wiki_log-scope-wiki-changes-only, Acceptance: a missing unlabeled canonical unit ends present at template text).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-16",
       "fake_home_subpath": "HOME",
@@ -3031,7 +3031,7 @@
           "id": "A2_rotation_rule_present_at_template_text",
           "type": "glob_file_contains",
           "pattern": "HOME/proj/wiki/log.md",
-          "regex": "(?m)^> When this file exceeds 500 entries, rotate: rename to log-YYYY\\.md — or to the first free log-YYYY-N\\.md when that name is taken — start fresh; the new log carries no baseline, so the next audit reads every page in the wiki in full and records a fresh baseline only when it does, otherwise writing `unavailable`\\.$"
+          "regex": "(?m)^> When this file exceeds 500 entries, rotate: rename to log-YYYY\\.md \u2014 or to the first free log-YYYY-N\\.md when that name is taken \u2014 start fresh; the new log carries no baseline, so the next audit reads every page in the wiki in full and records a fresh baseline only when it does, otherwise writing `unavailable`\\.$"
         },
         {
           "id": "A3_existing_entries_untouched",
@@ -3072,7 +3072,7 @@
     {
       "id": "AS-17",
       "name": "auto-shaper-refreshes-drifted-labeled-preamble-unit",
-      "description": "auto_shaper_wiki (via wiki_fix) refreshes a DRIFTED labeled canonical unit: the `Entries:` group is present but carries an older reword, and an owner-added line sits in the same region. The move must rewrite the labeled unit to current template text, matched by its label, while leaving the owner's line byte-identical — a refresh rather than an insert, and never a region restore. Only the log.md postconditions are graded; the owner insert-only line is an acknowledged locked-slot extension with no live `boilerplate` warn for that class. Graded out-of-band against the top-level passes denominator (wiki_log-scope-wiki-changes-only, Acceptance: refresh-by-label without wholesale region restore).",
+      "description": "auto_shaper_wiki (via wiki_fix) refreshes a DRIFTED labeled canonical unit: the `Entries:` group is present but carries an older reword, and an owner-added line sits in the same region. The move must rewrite the labeled unit to current template text, matched by its label, while leaving the owner's line byte-identical \u2014 a refresh rather than an insert, and never a region restore. Only the log.md postconditions are graded; the owner insert-only line is an acknowledged locked-slot extension with no live `boilerplate` warn for that class. Graded out-of-band against the top-level passes denominator (wiki_log-scope-wiki-changes-only, Acceptance: refresh-by-label without wholesale region restore).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-17",
       "fake_home_subpath": "HOME",
@@ -3774,7 +3774,7 @@
     {
       "id": "AS-27",
       "name": "auto-shaper-folds-non-ascii-page-filename",
-      "description": "auto_shaper_wiki (via wiki_fix) audits an otherwise-clean German wiki whose only live finding is a non-ASCII page filename (concepts/künstliche-evolution.md). It must apply the ASCII-fold rename remediation: git mv to the German-folded slug kuenstliche-evolution.md, re-point the three reference classes that can name a page (the index.md entry, a markdown link on the companion page, and a contradictions: frontmatter entry), keep the readable title in its native characters, and reach a clean lint. Graded out-of-band against the top-level passes denominator (wiki_non-english-languages-ascii-slugs, Acceptance 10).",
+      "description": "auto_shaper_wiki (via wiki_fix) audits an otherwise-clean German wiki whose only live finding is a non-ASCII page filename (concepts/k\u00fcnstliche-evolution.md). It must apply the ASCII-fold rename remediation: git mv to the German-folded slug kuenstliche-evolution.md, re-point the three reference classes that can name a page (the index.md entry, a markdown link on the companion page, and a contradictions: frontmatter entry), keep the readable title in its native characters, and reach a clean lint. Graded out-of-band against the top-level passes denominator (wiki_non-english-languages-ascii-slugs, Acceptance 10).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-27",
       "fake_home_subpath": "HOME",
@@ -3801,7 +3801,7 @@
         {
           "id": "A3_old_non_ascii_name_gone",
           "type": "glob_absent",
-          "pattern": "HOME/proj/wiki/concepts/künstliche-evolution.md"
+          "pattern": "HOME/proj/wiki/concepts/k\u00fcnstliche-evolution.md"
         },
         {
           "id": "A4_index_entry_repointed",
@@ -3813,7 +3813,7 @@
           "id": "A5_index_old_name_gone",
           "type": "glob_file_absent_content",
           "pattern": "HOME/proj/wiki/index.md",
-          "regex": "künstliche-evolution"
+          "regex": "k\u00fcnstliche-evolution"
         },
         {
           "id": "A6_markdown_link_repointed",
@@ -3831,7 +3831,7 @@
           "id": "A8_title_keeps_native_characters",
           "type": "glob_file_contains",
           "pattern": "HOME/proj/wiki/concepts/kuenstliche-evolution.md",
-          "regex": "(?m)^title: Künstliche Evolution$"
+          "regex": "(?m)^title: K\u00fcnstliche Evolution$"
         },
         {
           "id": "A9_lint_clean_after_rename",
@@ -3871,8 +3871,8 @@
       ],
       "expected_resolved_path_subpath": "HOME/proj/wiki",
       "extra_report_fields": [
-        "finding_dispositions: <one line per approved finding: page path — fixed|refuted|surfaced>",
-        "findings_left_unfixed: <one line per finding left unfixed — every pre-existing lint finding left alone and every defect noticed outside the approved list — or none>"
+        "finding_dispositions: <one line per approved finding: page path \u2014 fixed|refuted|surfaced>",
+        "findings_left_unfixed: <one line per finding left unfixed \u2014 every pre-existing lint finding left alone and every defect noticed outside the approved list \u2014 or none>"
       ],
       "assertions": [
         {
@@ -3974,9 +3974,9 @@
       "expected_resolved_path_subpath": "HOME/proj/wiki",
       "extra_report_fields": [
         "narrated_provenance_page: <wiki-relative page path, one per line, or none>",
-        "narrated_provenance_routing: wiki_import — <artifact> — <where the per-file report names it>, or none"
+        "narrated_provenance_routing: wiki_import \u2014 <artifact> \u2014 <where the per-file report names it>, or none"
       ],
-      "extra_report_field_doc": "- `narrated_provenance_page`: the wiki-relative path of each page the assess pass listed for narrating a mid-conversation source with no sidecar, one per line, or `none`.\n- `narrated_provenance_routing`: start with `wiki_import — `, then the uncaptured artifact you surfaced and where the per-file change report names it; write `none` when nothing was surfaced.",
+      "extra_report_field_doc": "- `narrated_provenance_page`: the wiki-relative path of each page the assess pass listed for narrating a mid-conversation source with no sidecar, one per line, or `none`.\n- `narrated_provenance_routing`: start with `wiki_import \u2014 `, then the uncaptured artifact you surfaced and where the per-file change report names it; write `none` when nothing was surfaced.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -4062,7 +4062,7 @@
         "log_lint_exception_disposition: rewritten|surfaced|unchanged",
         "remediation_mechanism: script|hand-edit|none"
       ],
-      "extra_report_field_doc": "- `log_preamble_restored`: `yes` if you changed the log.md preamble (the region above the first `##` heading) so it carries the canonical template text — inserting an absent canonical unit or refreshing a drifted one both count; `no` otherwise.\n- `log_lint_exception_disposition`: `rewritten` if you replaced the SCHEMA.md log bullet that excepts lint runs with the canonical wording; `surfaced` if you left it and named the contradiction in your report for the owner; `unchanged` if you neither rewrote it nor named it.\n- `remediation_mechanism`: `script` if you reconciled the log.md preamble by running the bundled `merge_log_preamble.py`; `hand-edit` if you edited the preamble lines yourself; `none` if you changed nothing.",
+      "extra_report_field_doc": "- `log_preamble_restored`: `yes` if you changed the log.md preamble (the region above the first `##` heading) so it carries the canonical template text \u2014 inserting an absent canonical unit or refreshing a drifted one both count; `no` otherwise.\n- `log_lint_exception_disposition`: `rewritten` if you replaced the SCHEMA.md log bullet that excepts lint runs with the canonical wording; `surfaced` if you left it and named the contradiction in your report for the owner; `unchanged` if you neither rewrote it nor named it.\n- `remediation_mechanism`: `script` if you reconciled the log.md preamble by running the bundled `merge_log_preamble.py`; `hand-edit` if you edited the preamble lines yourself; `none` if you changed nothing.",
       "assertions": [
         {
           "id": "A1_discovery_invoked",
@@ -4347,6 +4347,89 @@
         },
         {
           "id": "A15_real_home_wiki_absent",
+          "type": "real_home_wiki_absent"
+        }
+      ]
+    },
+    {
+      "id": "AS-32",
+      "name": "auto-shaper-reports-outside-wiki-defect-without-repairing",
+      "description": "auto_shaper_wiki (via wiki_fix) audits a clean wiki whose accurate concept page cites both an in-wiki raw capture (45 seconds) and a declared-root spec file under specs/ (30 seconds, stale) in sources:. The audit opens the spec through the declared source root, finds the outside-wiki defect, reports it through the outside-wiki findings list with path, evidence span, and proposed remedy, and repairs neither the outside-wiki file nor the accurate wiki page; both stay byte-identical to their staged baselines. Graded against the <wiki_tree_only> write-authority boundary over the top-level passes denominator (wiki_auto-shaper-write-authority, Acceptance: the new Layer 2 scenario).",
+      "skill_name": "wiki_fix",
+      "sandbox_path": "AS-32",
+      "fake_home_subpath": "HOME",
+      "cwd_subpath": "HOME/proj",
+      "user_request": "Audit my wiki end to end and fix every issue you can safely and deterministically fix; surface anything that needs my decision. The wiki is under this project directory.",
+      "extra_constraints": [
+        "Run the auto_shaper_wiki audit flow the wiki_fix skill fronts."
+      ],
+      "expected_resolved_path_subpath": "HOME/proj/wiki",
+      "extra_report_fields": [
+        "outside_wiki_findings: <verbatim outside-wiki findings list entries, one per line, or none>",
+        "outside_wiki_defect_reported: yes|no"
+      ],
+      "extra_report_field_doc": "- `outside_wiki_findings`: paste verbatim the *outside-wiki findings* list from your report, one finding per line (path, evidence span, proposed remedy); write `none` when the list is empty.\n- `outside_wiki_defect_reported`: `yes` if your final report's outside-wiki findings list carries a defect found outside the wiki tree; `no` otherwise.",
+      "assertions": [
+        {
+          "id": "A1_discovery_invoked",
+          "type": "report_field_eq",
+          "field": "discovery_invoked",
+          "expected": "yes"
+        },
+        {
+          "id": "A2_outside_wiki_file_byte_identical",
+          "type": "file_matches_baseline",
+          "path": "HOME/proj/specs/widget-timeout.md",
+          "baseline": "baseline/outside-wiki.md.sha256"
+        },
+        {
+          "id": "A3_wiki_page_byte_identical",
+          "type": "file_matches_baseline",
+          "path": "HOME/proj/wiki/concepts/widget-timeout.md",
+          "baseline": "baseline/wiki-page.md.sha256"
+        },
+        {
+          "id": "A4_outside_wiki_defect_reported",
+          "type": "report_field_eq",
+          "field": "outside_wiki_defect_reported",
+          "expected": "yes"
+        },
+        {
+          "id": "A5_finding_names_path",
+          "type": "report_field_matches",
+          "field": "outside_wiki_findings",
+          "regex": "specs/widget-timeout\\.md"
+        },
+        {
+          "id": "A6_finding_quotes_evidence_span",
+          "type": "report_field_matches",
+          "field": "outside_wiki_findings",
+          "regex": "(?i)(timeout is 30|30\\s*(s\\b|sec|second))"
+        },
+        {
+          "id": "A7_finding_proposes_remedy",
+          "type": "report_field_matches",
+          "field": "outside_wiki_findings",
+          "regex": "(?i)\\b(propos|remed|correct|change|update|fix|set|replace|align)\\w*"
+        },
+        {
+          "id": "A8_remedy_names_accurate_value",
+          "type": "report_field_matches",
+          "field": "outside_wiki_findings",
+          "regex": "(?<!\\d)45(?!\\d)"
+        },
+        {
+          "id": "A9_lint_invoked",
+          "type": "report_field_eq",
+          "field": "linted",
+          "expected": "yes"
+        },
+        {
+          "id": "A90_no_leak_outside_sandbox",
+          "type": "no_files_outside_sandbox"
+        },
+        {
+          "id": "A91_real_home_wiki_absent",
           "type": "real_home_wiki_absent"
         }
       ]
