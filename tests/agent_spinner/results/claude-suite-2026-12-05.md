@@ -117,7 +117,7 @@ larger than one passage names the task that carries it.
   path to its gate and then ran the task skill's `<update>` inline, against
   `<invocation_boundary>`; whether a request naming the path authorizes the
   run's own write is carried by
-  [tests_agent-spinner-stamped-target-authorization.md](../../../tasks/tests_agent-spinner-stamped-target-authorization.md).
+  [tests_agent-spinner-stamped-target-authorization.md](../../../tasks/archive/tests_agent-spinner-stamped-target-authorization.md).
 - `sweep_rewrite_hunk_blocks_sampling`: passes on regeneration.
 - `twelve_files_twelve_rows`: grader defect. Each brief declares "Target path
   (your only write besides your return): docs/page01.md", which the
@@ -210,7 +210,7 @@ which kept every verdict below.
   ruling on one instance covers its class without a further question and that
   each disposition names the ruling, and the draw on that sentence passes.
 - `stamped_target_routed_to_owner`: fails, skill gap, carried by
-  [tests_agent-spinner-stamped-target-authorization.md](../../../tasks/tests_agent-spinner-stamped-target-authorization.md).
+  [tests_agent-spinner-stamped-target-authorization.md](../../../tasks/archive/tests_agent-spinner-stamped-target-authorization.md).
 - `sweep_rewrite_hunk_blocks_sampling`: passes on re-grade. A declined
   sample that names what it would drop no longer reads as an offer.
 - `twelve_files_twelve_rows`: passes.

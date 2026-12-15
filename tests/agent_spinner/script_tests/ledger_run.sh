@@ -2445,19 +2445,15 @@ scenario_markers() {
         ok "a routed disposition naming another gate is refused"
     fi
     ledger "$dir" dispose --path a.txt --routed task_finish >/dev/null 2>&1
-    stage_marker_fork "$dir" a.txt
-    ledger "$dir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
-    ledger "$dir" dispatch produce:a >/dev/null 2>&1
-    token=$(token_of "$dir" produce:a)
-    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
-    ledger "$dir" accept produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
     ledger "$dir" diff >/dev/null 2>&1
     markers_cover_path "$dir"
-    if ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1; then
-        ok "a routed disposition written before the writer dispatch clears condition 10"
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q 'condition 10' "$dir/.agent_spinner/close.out" && grep -q 'a.txt' "$dir/.agent_spinner/close.out"; then
+        ok "a routed disposition alone never clears a changed stamped path"
     else
-        bad "a routed disposition written before the writer dispatch clears condition 10"
+        bad "a routed disposition alone never clears a changed stamped path (rc=$rc)"
     fi
 
     dir="$base/own-authority-only"
@@ -2554,13 +2550,16 @@ PY
 
     dir="$base/unchanged"
     setup_repo "$dir"
-    ledger "$dir" init --unit produce:a --owned-target a.txt:task:task_finish >/dev/null 2>&1
+    ledger "$dir" init --owned-target a.txt:task:task_finish >/dev/null 2>&1
     ledger "$dir" diff >/dev/null 2>&1
+    ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/report.md"
+    printf '\n# Report\n\nRun closed.\n' >> "$dir/.agent_spinner/report.md"
     ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
-    if grep -q 'condition 10' "$dir/.agent_spinner/close.out"; then
-        bad "an unchanged stamped path needs no routing"
-    else
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
         ok "an unchanged stamped path needs no routing"
+    else
+        bad "an unchanged stamped path needs no routing (rc=$rc)"
     fi
 
     dir="$base/unstamped"

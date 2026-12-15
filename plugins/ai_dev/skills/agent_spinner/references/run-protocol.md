@@ -596,13 +596,11 @@ any close condition holds:
 7. `report.md` does not carry the current tally block.
 8. An accepted, inability, or failed row has no recorded source.
 9. A checker sits below its producer with no flag naming it.
-10. A changed path `init` recorded as stamped or marked has no route ahead of
-    its first writer dispatch: a routed disposition naming its owning gate must
-    precede that dispatch, and a path routed only through an answered fork,
-    carrying no routed disposition, clears on the guard's prior ordering check.
-    A routed disposition that postdates the dispatch fails this condition
-    naming the path, and a `path` field on a fork record clears the path only as
-    that answered fork.
+10. A changed path `init` recorded as stamped or marked has no answered fork
+    naming the path, whatever the write changed; a routed disposition alone
+    never clears it. A routed disposition that postdates the path's first writer
+    dispatch fails this condition naming the path, and a `path` field on a fork
+    record clears the path only as that answered fork.
 11. The report carries an assertion word from the table at
     `references/report-shapes.md` `## Provenance tags` in a sentence with no
     provenance tag, outside the tally block. The lint matches each word as a
