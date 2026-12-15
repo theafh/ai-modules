@@ -52,7 +52,7 @@ foreach tasks(name=agent-spinner_grouped-check-rows) as lane_1 parallel 5
 end
 
 # ---- Lane 2: harness-plugins/opencode_v2/macro-loop (4 tasks) ----
-foreach tasks(name=macro-loop_fold-commit-order) as lane_2 parallel 5
+foreach tasks(name=macro-loop_fold-failure-lifecycle) as lane_2 parallel 5
   do tasks(scope_exact=harness-plugins/opencode_v2/macro-loop) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
