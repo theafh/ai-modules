@@ -250,6 +250,27 @@ def _skill_dirs(root: pathlib.Path) -> dict[str, str]:
     return skills
 
 
+def _declared_skill_names(text: str) -> set[str]:
+    """Skill names a harness declares in its evals.json."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return set()
+    names: set[str] = set()
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            for key, value in item.items():
+                if key in ("skill", "skill_name") and isinstance(value, str):
+                    names.add(value)
+                elif isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(item, list):
+            stack.extend(item)
+    return names
+
+
 def discover_skill_harnesses(
     root: pathlib.Path, harnesses: list[str]
 ) -> dict[str, list[str]]:
@@ -258,14 +279,13 @@ def discover_skill_harnesses(
     if not skills:
         return relation
     patterns = {
-        name: (
-            re.compile(re.escape(path) + r"(?![A-Za-z0-9_-])"),
-            re.compile(
-                r"(?<![A-Za-z0-9_-])" + re.escape(name) + r"(?![A-Za-z0-9_-])"
-            ),
+        name: re.compile(
+            r"(?<![A-Za-z0-9_-])" + re.escape(path) + r"(?![A-Za-z0-9_-])"
         )
         for name, path in skills.items()
     }
+    declared_relation: dict[str, list[str]] = {name: [] for name in skills}
+    path_relation: dict[str, list[str]] = {name: [] for name in skills}
     for harness in harnesses:
         listed = _git(
             root,
@@ -285,11 +305,20 @@ def discover_skill_harnesses(
                 text = file_path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            for skill, (path_pattern, name_pattern) in patterns.items():
-                if path_pattern.search(text) or name_pattern.search(text):
-                    relation[skill].append(harness)
+            declared = (
+                _declared_skill_names(text)
+                if file_path.name == "evals.json"
+                else set()
+            )
+            for skill in declared:
+                if skill in declared_relation:
+                    declared_relation[skill].append(harness)
+            for skill, path_pattern in patterns.items():
+                if path_pattern.search(text):
+                    path_relation[skill].append(harness)
     for skill in relation:
-        relation[skill] = sorted(set(relation[skill]))
+        chosen = declared_relation[skill] or path_relation[skill]
+        relation[skill] = sorted(set(chosen))
     return relation
 
 
