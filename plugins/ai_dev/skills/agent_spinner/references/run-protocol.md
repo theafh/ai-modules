@@ -503,13 +503,27 @@ Record what became of each record.
 
 Measure what changed against the baseline.
 
-- `--add-checks`: add a `check:<slug>` row per changed path. New ignored
-  residue is the exception: it lands as one aggregate `<ignored-residue>`
-  change carrying the integer `ignored_total` and a capped
-  `diffs/ignored-residue.diff` that lists the first 50 paths, and it creates
-  no `check:` row, so the `new-ignored-residue` flag stays visible in the
-  diff record while a large ignored tree stays one record rather than one
-  dispatchable row per file.
+- `--add-checks`: add a `check:<slug>` row per changed path. A homogeneous
+  class of changed paths whose edits share one edit kind and one acceptance
+  contract may instead take one grouped check row through `--group`, whose
+  checker reads every covered path's diff against the baseline; a grouped path
+  gets no per-path `check:<slug>` row, and every changed path outside the named
+  groups keeps its own. New ignored residue is the exception: it lands as one
+  aggregate `<ignored-residue>` change carrying the integer `ignored_total`
+  and a capped `diffs/ignored-residue.diff` that lists the first 50 paths, and
+  it creates no `check:` row, so the `new-ignored-residue` flag stays visible
+  in the diff record while a large ignored tree stays one record rather than
+  one dispatchable row per file.
+- `--group NAME=PATH[,PATH...]` (repeatable, valid only with `--add-checks`):
+  create one `check:<slugify(NAME)>` roster row with kind `check` and an empty
+  single `path`, append one ledger `check` record carrying `paths` as the
+  ordered covered-path list, and attach that label to each covered path's
+  change. Every named path must be a current non-angle-bracket change, appear
+  in no other group, and carry no per-path `check:<slugify(path)>` row; each
+  group name must be non-empty, its slug unique among groups, and its slug
+  different from every changed path's slug. A refusal leaves the roster, ledger,
+  and `run.json` changes unchanged. Re-running the same group re-attaches its
+  label without adding a second row or check record.
 - `--approved-edits PATH`: map changed blocks to approved edits.
 - `--count`: print each counter's known-positive count, failing closed on a
   pattern that misses the positive and storing each counter it accepts with
@@ -588,6 +602,10 @@ order, and refuses with a non-zero exit while any close condition holds:
    written by `dispose --fork --own-decision` carries its decision and is its
    own disposition; one imported from a return takes `dispose --id`.
 3. A changed path has no accepted check, gate, or taken-on-word disposition.
+   An accepted grouped check row covers every changed path its check record's
+   `paths` list names, and an unaccepted grouped row covers none of them; a
+   row closed by `accept --classify` covers its path only when a narrowing's
+   `--drops` list names it.
 4. A change is unattributed.
 5. The tree guard sees an undisposed path, HEAD moved, or the stash changed.
 6. A fork carries a `surfaced` disposition and no answer record, a fork is not

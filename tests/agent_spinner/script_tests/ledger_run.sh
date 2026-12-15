@@ -5525,6 +5525,303 @@ PY
     fi
 }
 
+# Grouped check rows: one check row over a homogeneous class of changed paths.
+scenario_grouped_checks() {
+    base="$1"
+
+    # Acceptance 1 and 2: one grouped row, one ledger record carrying paths,
+    # per-path row for the outside path, snapshot receipts, classification with
+    # narrowing, and a clean close with checks 1.
+    dir="$base/group-close"
+    setup_repo "$dir"
+    printf 'delta\n' > "$dir/c.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "third changed path"
+    ledger "$dir" init --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    printf 'delta\nepsilon\n' > "$dir/c.txt"
+    if ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1; then
+        ok "diff --add-checks accepts a grouped check definition"
+    else
+        bad "diff --add-checks accepts a grouped check definition"
+    fi
+    if "$PY" - "$dir/.agent_spinner/roster.tsv" <<'PY'
+import sys
+
+rows = [line.rstrip("\n").split("\t") for line in open(sys.argv[1]) if line.strip()]
+pair = [r for r in rows if r[0] == "check:pair"]
+if len(pair) != 1:
+    raise SystemExit("check:pair row count is %d" % len(pair))
+r = pair[0]
+if r[2] != "check" or r[3] != "pair" or r[4] != "" or r[5] != "check":
+    raise SystemExit("bad grouped row: %r" % r)
+labels = [r[0] for r in rows]
+if "check:a.txt" in labels or "check:b.txt" in labels:
+    raise SystemExit("grouped path kept a per-path check row")
+if "check:c.txt" not in labels:
+    raise SystemExit("outside path lost its per-path check row")
+PY
+    then
+        ok "a grouped row carries kind check, an empty path, and no per-path rows for covered paths"
+    else
+        bad "a grouped row carries kind check, an empty path, and no per-path rows for covered paths"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+pair = [
+    rec for rec in records
+    if rec.get("type") == "check" and rec.get("label") == "check:pair"
+]
+if len(pair) != 1:
+    raise SystemExit("check:pair record count is %d" % len(pair))
+if pair[0].get("paths") != ["a.txt", "b.txt"]:
+    raise SystemExit("bad grouped check paths: %r" % pair[0].get("paths"))
+PY
+    then
+        ok "one ledger check record carries the ordered covered-path list"
+    else
+        bad "one ledger check record carries the ordered covered-path list"
+    fi
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+changes = {c.get("path"): c for c in run.get("changes", [])}
+if "check:pair" not in changes.get("a.txt", {}).get("checks", []):
+    raise SystemExit("a.txt does not name check:pair")
+if "check:pair" not in changes.get("b.txt", {}).get("checks", []):
+    raise SystemExit("b.txt does not name check:pair")
+if "check:c.txt" not in changes.get("c.txt", {}).get("checks", []):
+    raise SystemExit("c.txt does not name check:c.txt")
+if "check:pair" in changes.get("c.txt", {}).get("checks", []):
+    raise SystemExit("c.txt wrongly names check:pair")
+PY
+    then
+        ok "the grouped label attaches to each covered change and c.txt keeps its own check"
+    else
+        bad "the grouped label attaches to each covered change and c.txt keeps its own check"
+    fi
+
+    ledger "$dir" snapshot check:pair a.txt b.txt >/dev/null 2>&1
+    check "snapshot records a.txt under snapshots/inputs/check:pair" \
+        test -f "$dir/.agent_spinner/snapshots/inputs/check:pair/a.txt"
+    check "snapshot records b.txt under snapshots/inputs/check:pair" \
+        test -f "$dir/.agent_spinner/snapshots/inputs/check:pair/b.txt"
+    ledger "$dir" brief check:pair --checker --body "Check the grouped pair. Diffs: diffs/a.txt.diff and diffs/b.txt.diff. Snapshot copies: snapshots/inputs/check:pair/a.txt and snapshots/inputs/check:pair/b.txt." >/dev/null 2>&1
+    if "$PY" - "$dir" <<'PY'
+import json
+import os
+import sys
+
+root = sys.argv[1]
+brief = open(os.path.join(root, ".agent_spinner", "briefs", "check:pair.txt")).read()
+for token in (
+    "diffs/a.txt.diff",
+    "diffs/b.txt.diff",
+    "snapshots/inputs/check:pair/a.txt",
+    "snapshots/inputs/check:pair/b.txt",
+):
+    if token not in brief:
+        raise SystemExit("brief misses %s" % token)
+rows = {}
+for line in open(os.path.join(root, ".agent_spinner", "roster.tsv")):
+    parts = line.rstrip("\n").split("\t")
+    rows[parts[0]] = parts
+versions = json.loads(rows["check:pair"][9] or "{}")
+if "target" in versions or "target_path" in versions:
+    raise SystemExit("grouped brief recorded a single target: %r" % versions)
+PY
+    then
+        ok "the grouped brief names each covered path's diff and snapshot copy with no single target"
+    else
+        bad "the grouped brief names each covered path's diff and snapshot copy with no single target"
+    fi
+
+    ledger "$dir" close > "$dir/.agent_spinner/before-close.out" 2>&1
+    if grep -q 'condition 3: changed path a.txt' "$dir/.agent_spinner/before-close.out" && grep -q 'condition 3: changed path b.txt' "$dir/.agent_spinner/before-close.out"; then
+        ok "an unaccepted grouped row covers none of its paths under condition 3"
+    else
+        bad "an unaccepted grouped row covers none of its paths under condition 3"
+    fi
+
+    ledger "$dir" dispatch check:pair >/dev/null 2>&1
+    token=$(token_of "$dir" check:pair)
+    # Rewrite the live a.txt so only the recorded snapshot copy carries the
+    # receipt the grouped return cites.
+    printf 'live-rewrite\n' > "$dir/a.txt"
+    emit_return "$dir" check:pair "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"gamma"},{"path":"b.txt","how":"full","receipt":"delta"}]}'
+    if ledger "$dir" accept check:pair >/dev/null 2>&1; then
+        ok "a valid grouped return finds each examined path's receipt in its snapshot copy"
+    else
+        bad "a valid grouped return finds each examined path's receipt in its snapshot copy"
+    fi
+    ledger "$dir" dispatch check:c.txt >/dev/null 2>&1
+    ledger "$dir" accept check:c.txt --stdin --classify 'sampled out; grouped row covers the pair' < /dev/null >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'sampled out; grouped row covers the pair' --drops check:c.txt >/dev/null 2>&1
+    ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/report.md"
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ] && grep -q '^checks 1$' "$dir/.agent_spinner/close.out"; then
+        ok "close exits 0 and prints checks 1 with an accepted grouped row and a narrowed classified row"
+    else
+        bad "close exits 0 and prints checks 1 with an accepted grouped row and a narrowed classified row (rc=$rc)"
+    fi
+
+    # Acceptance 3: an accepted grouped row covering a.txt stops produce:a
+    # counting toward wave_size 1.
+    dir="$base/wave"
+    setup_repo "$dir"
+    printf 'delta\n' > "$dir/c.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "third changed path"
+    ledger "$dir" init --unit produce:a --unit produce:c --unit-path produce:a=a.txt --unit-path produce:c=c.txt --wave 1 --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    printf 'delta\nepsilon\n' > "$dir/c.txt"
+    ledger "$dir" brief produce:a --body "Write a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:c --body "Write c.txt." --target c.txt >/dev/null 2>&1
+    ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"gamma"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" dispatch produce:c > "$dir/.agent_spinner/wave-refused.out" 2>&1
+    rc=$?
+    if [ "$rc" -ne 0 ] && grep -q 'wave size 1 reached' "$dir/.agent_spinner/wave-refused.out"; then
+        ok "an unaccepted grouped row leaves produce:a counting toward wave_size"
+    else
+        bad "an unaccepted grouped row leaves produce:a counting toward wave_size (rc=$rc)"
+    fi
+    ledger "$dir" snapshot check:pair a.txt b.txt >/dev/null 2>&1
+    ledger "$dir" brief check:pair --checker --body "Check the grouped pair. Diffs: diffs/a.txt.diff and diffs/b.txt.diff. Snapshot copies: snapshots/inputs/check:pair/a.txt and snapshots/inputs/check:pair/b.txt." >/dev/null 2>&1
+    ledger "$dir" dispatch check:pair >/dev/null 2>&1
+    token=$(token_of "$dir" check:pair)
+    emit_return "$dir" check:pair "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"gamma"},{"path":"b.txt","how":"full","receipt":"delta"}]}'
+    ledger "$dir" accept check:pair >/dev/null 2>&1
+    if ledger "$dir" dispatch produce:c >/dev/null 2>&1; then
+        ok "an accepted grouped row covering a.txt admits the next writer at wave_size 1"
+    else
+        bad "an accepted grouped row covering a.txt admits the next writer at wave_size 1"
+    fi
+
+    # Acceptance 4: idempotent grouped diff and stopped dropped_check naming.
+    dir="$base/idempotent"
+    setup_repo "$dir"
+    ledger "$dir" init --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
+    ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    if "$PY" - "$dir" <<'PY'
+import json
+import os
+import sys
+
+root = sys.argv[1]
+run_dir = os.path.join(root, ".agent_spinner")
+rows = [line.rstrip("\n").split("\t") for line in open(os.path.join(run_dir, "roster.tsv")) if line.strip()]
+pair = [r for r in rows if r[0] == "check:pair"]
+if len(pair) != 1:
+    raise SystemExit("check:pair roster rows: %d" % len(pair))
+labels = [r[0] for r in rows]
+if "check:a.txt" in labels or "check:b.txt" in labels:
+    raise SystemExit("per-path check row appeared on re-run")
+records = [json.loads(line) for line in open(os.path.join(run_dir, "ledger.jsonl")) if line.strip()]
+pair_records = [
+    rec for rec in records
+    if rec.get("type") == "check" and rec.get("label") == "check:pair"
+]
+if len(pair_records) != 1:
+    raise SystemExit("check:pair ledger records: %d" % len(pair_records))
+if pair_records[0].get("paths") != ["a.txt", "b.txt"]:
+    raise SystemExit("bad paths after re-run: %r" % pair_records[0].get("paths"))
+run = json.load(open(os.path.join(run_dir, "run.json")))
+changes = {c.get("path"): c for c in run.get("changes", [])}
+for path in ("a.txt", "b.txt"):
+    if "check:pair" not in changes.get(path, {}).get("checks", []):
+        raise SystemExit("%s lost check:pair" % path)
+PY
+    then
+        ok "re-running a grouped diff keeps one row, one record, and both change mappings"
+    else
+        bad "re-running a grouped diff keeps one row, one record, and both change mappings"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+for path in ("a.txt", "b.txt"):
+    found = [
+        rec for rec in records
+        if rec.get("type") == "stopped"
+        and rec.get("path") == path
+        and not rec.get("label")
+    ]
+    if len(found) != 1:
+        raise SystemExit("%s path stopped records: %d" % (path, len(found)))
+    if "check:pair" not in (found[0].get("dropped_check") or []):
+        raise SystemExit("%s dropped_check misses check:pair: %r" % (path, found[0].get("dropped_check")))
+PY
+    then
+        ok "close --stopped names check:pair in each covered path's dropped_check"
+    else
+        bad "close --stopped names check:pair in each covered path's dropped_check"
+    fi
+
+    # Acceptance 5: refusals leave roster, ledger, and run.json unchanged.
+    assert_group_refused() {
+        rdir="$1"
+        rlabel="$2"
+        shift 2
+        cp "$rdir/.agent_spinner/roster.tsv" "$rdir/.agent_spinner/scratch/roster.before"
+        cp "$rdir/.agent_spinner/ledger.jsonl" "$rdir/.agent_spinner/scratch/ledger.before"
+        cp "$rdir/.agent_spinner/run.json" "$rdir/.agent_spinner/scratch/run.before"
+        if ledger "$rdir" "$@" >/dev/null 2>&1; then
+            bad "$rlabel exits non-zero"
+            return
+        fi
+        if cmp -s "$rdir/.agent_spinner/roster.tsv" "$rdir/.agent_spinner/scratch/roster.before" \
+            && cmp -s "$rdir/.agent_spinner/ledger.jsonl" "$rdir/.agent_spinner/scratch/ledger.before" \
+            && cmp -s "$rdir/.agent_spinner/run.json" "$rdir/.agent_spinner/scratch/run.before"; then
+            ok "$rlabel is refused leaving roster, ledger, and run.json unchanged"
+        else
+            bad "$rlabel is refused leaving roster, ledger, and run.json unchanged"
+        fi
+    }
+
+    dir="$base/refusals"
+    setup_repo "$dir"
+    printf 'delta\n' > "$dir/c.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "third changed path"
+    ledger "$dir" init --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    printf 'delta\nepsilon\n' > "$dir/c.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    assert_group_refused "$dir" "a group naming an unknown path" diff --add-checks --group pair=a.txt,missing.txt
+    assert_group_refused "$dir" "a path named in two groups" diff --add-checks --group g1=a.txt --group g2=a.txt
+    assert_group_refused "$dir" "two group names that slugify alike" diff --add-checks --group 'pair one=a.txt' --group pair-one=b.txt
+    assert_group_refused "$dir" "a group slug equal to a changed path's slug" diff --add-checks --group c.txt=a.txt
+    assert_group_refused "$dir" "--group without --add-checks" diff --group pair=a.txt
+
+    dir="$base/refuse-existing"
+    setup_repo "$dir"
+    ledger "$dir" init --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    assert_group_refused "$dir" "a group covering a path with an existing per-path check row" diff --add-checks --group pair=a.txt,b.txt
+}
+
 # --- runner -----------------------------------------------------------------
 
 run_all_scenarios() {
@@ -5540,6 +5837,7 @@ run_all_scenarios() {
     scenario_rejection "$root/rejection"
     scenario_joins "$root/joins"
     scenario_diff "$root/diff"
+    scenario_grouped_checks "$root/grouped-checks"
     scenario_ignored_residue "$root/ignored-residue"
     scenario_ignored_residue_no_change "$root/ignored-residue-no-change"
     scenario_nonrepo_walk "$root/nonrepo"

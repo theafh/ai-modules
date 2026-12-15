@@ -167,7 +167,9 @@ unit carrying that unit's `path` and the `span` that cleared it. An empty
 
 ```text
 Read the producer's return at [path] in full, then read [the artifact] and its
-per-file diff under [the diff path].
+per-file diff under [the diff path]. A grouped checker reads every covered path
+and each covered path's diff under [the diff path], and must examine every
+covered path.
 
 [invariant preamble]
 
