@@ -1945,7 +1945,7 @@ WRITER_SUBSTITUTION_TABLE = {
         "replacement": "check:policy:findings:0",
     },
     ("artifact-repair.md", 1): {
-        "pattern": "<critic-finding-pattern>",
+        "pattern": "<confirmed-critic-finding-record>",
         "replacement": "check:policy:findings:[02]",
     },
     ("fidelity-review.md", 0): {

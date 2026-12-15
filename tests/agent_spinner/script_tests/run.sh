@@ -1558,7 +1558,7 @@ for m in re.finditer(r"`([^`]*)`", text):
         verify = m
     if (
         opts.get("--role", [None])[0] == "writer"
-        and opts.get("--from-records", [None])[0] == "<critic-finding-pattern>"
+        and opts.get("--from-records", [None])[0] == "<confirmed-critic-finding-record>"
     ):
         writer = m
 if verify is None or writer is None or verify.start() > writer.start():
