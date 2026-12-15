@@ -1,7 +1,7 @@
 ---
 name: slop_catch
 description: "Diagnose the AI writing tells a draft carries, score their weighted density as a likelihood and reduction read, and propose replacements and rewrite directions while leaving the text untouched. Use when checking prose a writing skill just delivered (language_humanizer or ghost_writer) for remaining AI tells, or when reviewing any draft, article, report, README, or status update for slop vocabulary, stock phrase templates, typographic anomalies, or structural tells. This skill diagnoses, scores, and proposes fixes; the rewriting siblings language_humanizer and ghost_writer deliver the rewritten text itself."
-version: 1.0.0
+version: 1.0.1
 author: Andreas F. Hoffmann
 license: MIT
 ---
