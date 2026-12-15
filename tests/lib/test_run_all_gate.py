@@ -686,11 +686,6 @@ def live_skill_harness_cases() -> None:
     skills = surface_selection._skill_dirs(REPO_ROOT)
     relation = surface_selection.discover_skill_harnesses(REPO_ROOT, harnesses)
     expected = {
-        "wiki": "wiki",
-        "wiki_fix": "wiki",
-        "wiki_import": "wiki",
-        "wiki_wrapup": "wiki",
-        "task_select": "task",
         "format_markdown": "deployment",
         "guardrail": "guardrail_audit",
     }
@@ -708,6 +703,38 @@ def live_skill_harness_cases() -> None:
         check(
             f"live selection for {skill} selects its single harness {harness}",
             selection.harnesses == (harness,) and not selection.forced,
+        )
+    shared = {
+        "wiki": {"task_auto_check", "wiki"},
+        "wiki_fix": {"task_auto_check", "wiki"},
+        "wiki_import": {"task_auto_check", "wiki"},
+        "wiki_wrapup": {"task_auto_check", "wiki"},
+        "task_select": {"task", "task_auto_check"},
+        "git_review": {"git_auto_review", "git_review"},
+        "task": {
+            "skill_doctor",
+            "task",
+            "task_auto_check",
+            "task_create",
+            "task_fix",
+            "update_features",
+        },
+    }
+    for skill, expected_harnesses in shared.items():
+        skill_dir = skills.get(skill)
+        actual = set(relation.get(skill, []))
+        check(
+            f"live shared skill relation maps {skill} to {sorted(expected_harnesses)}",
+            skill_dir is not None and expected_harnesses <= actual,
+        )
+        if skill_dir is None:
+            continue
+        selection = surface_selection.select_surfaces(
+            [f"{skill_dir}/SKILL.md"], harnesses, [], relation
+        )
+        check(
+            f"live selection for shared {skill} forces shared-skill",
+            selection.forced and selection.reason == "shared-skill",
         )
 
 
