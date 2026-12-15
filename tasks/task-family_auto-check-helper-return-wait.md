@@ -2,9 +2,11 @@
 description: "State a conditional helper-wait and save-on-arrival protocol in task_auto_check so orchestrators wait for completion notices, save each return to its relay file, and never invent a wait tool."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-15T10:28:00Z
-updated: 2026-12-15T19:57:19Z
-status: ready
+updated: 2026-12-15T20:16:36Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # State the helper-return wait protocol in task_auto_check
