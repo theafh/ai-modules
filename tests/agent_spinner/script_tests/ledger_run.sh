@@ -5446,6 +5446,33 @@ PY
         bad "close --stopped passes once the recheck row's gate is answered"
     fi
 
+    # A recheck row created by rows --phase check --role recheck --from-records
+    # is a check row too, though it carries role recheck and kind reader.
+    dir="$base/rows-recheck"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"findings":[{"claim":"A defect","severity":"major","quote":"alpha","anchor":"a.txt:1"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" dispose --id 'produce:a:findings:*' --disposition applied >/dev/null 2>&1
+    recheck_label=$(ledger "$dir" rows --phase check --role recheck --from-records 'produce:a:findings:*' | sed -n 's/^row: //p' | head -1)
+    case "$recheck_label" in
+        recheck:*) recheck_ok=1 ;;
+        *) recheck_ok=0 ;;
+    esac
+    if [ "$recheck_ok" -eq 1 ] && ledger "$dir" dispose --narrowing 'rows-created recheck row retired' --rows "$recheck_label" >/dev/null 2>&1; then
+        gate=$(last_narrowing_gate "$dir")
+    else
+        gate=""
+    fi
+    if [ -n "$gate" ]; then
+        ok "a --rows narrowing over a rows-created recheck row opens a user gate"
+    else
+        bad "a --rows narrowing over a rows-created recheck row opens a user gate"
+    fi
+
     # A grouped check row falls under the same gate.
     dir="$base/grouped"
     setup_repo "$dir"
@@ -6020,6 +6047,11 @@ PY
         ok "re-running a grouped diff and a plain diff --add-checks exit 0"
     else
         bad "re-running a grouped diff and a plain diff --add-checks exit 0"
+    fi
+    if ledger "$dir" diff --add-checks --group pair=b.txt,a.txt >/dev/null 2>&1; then
+        ok "re-running a grouped diff with the same paths in a different order exits 0"
+    else
+        bad "re-running a grouped diff with the same paths in a different order exits 0"
     fi
     if "$PY" - "$dir" <<'PY'
 import json

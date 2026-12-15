@@ -1568,6 +1568,7 @@ def row_is_checker(row):
         "checker",
         "verify",
         "verifier",
+        "recheck",
     )
 
 
@@ -3121,7 +3122,7 @@ def parse_group_specs(led, specs, changes):
         if not paths:
             die("group %r names no path" % name)
         existing = grouped_check_record(led, label)
-        if existing is not None and list(existing.get("paths") or []) != paths:
+        if existing is not None and sorted(existing.get("paths") or []) != sorted(paths):
             die(
                 "group %r changes the covered paths of existing grouped check row %s"
                 % (name, label)
