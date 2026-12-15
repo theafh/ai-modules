@@ -161,6 +161,26 @@ emit_return() {
     "$PY" "$HELPER" "$dir/.agent_spinner/returns/$label.md" "$label" "$token" "$spec"
 }
 
+last_narrowing_gate() {
+    "$PY" - "$1/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+gate = ""
+try:
+    for line in open(sys.argv[1]):
+        line = line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        if rec.get("type") == "narrowing" and rec.get("gate"):
+            gate = rec.get("gate")
+except OSError:
+    pass
+sys.stdout.write(gate)
+PY
+}
+
 write_helper_files() {
     mkdir -p "$SCRATCH"
     cat > "$HELPER" <<'PY'
@@ -811,10 +831,18 @@ scenario_dispatch() {
         ok "an unnarrowed classified check leaves its writer unchecked and refuses the next writer"
     fi
     ledger "$dir8" dispose --narrowing 'sampled out; per-file gates cover it' --drops check:a.txt,check:b.txt >/dev/null 2>&1
-    if ledger "$dir8" dispatch produce:c >/dev/null 2>&1; then
-        ok "a narrowing that drops both classified checks admits the next writer"
+    gate8=$(last_narrowing_gate "$dir8")
+    ledger "$dir8" dispatch produce:c > "$dir8/.agent_spinner/dispatch-gated.out" 2>&1
+    if [ -z "$gate8" ] || ! grep -q 'a user gate is open' "$dir8/.agent_spinner/dispatch-gated.out"; then
+        bad "a check-removing narrowing opens a user gate that refuses the next writer"
     else
-        bad "a narrowing that drops both classified checks admits the next writer"
+        ok "a check-removing narrowing opens a user gate that refuses the next writer"
+    fi
+    ledger "$dir8" dispose --gate "$gate8" --answered 'approved sampled-out checks' >/dev/null 2>&1
+    if ledger "$dir8" dispatch produce:c >/dev/null 2>&1; then
+        ok "a narrowing that drops both classified checks admits the next writer once its gate is answered"
+    else
+        bad "a narrowing that drops both classified checks admits the next writer once its gate is answered"
     fi
 }
 
@@ -1267,6 +1295,11 @@ scenario_nonrepo_walk() {
         ok "non-repository init records the hashed-walk narrowing"
     else
         bad "non-repository init records the hashed-walk narrowing"
+    fi
+    if grep -q '"type": "user_gate"' "$dir/.agent_spinner/ledger.jsonl"; then
+        bad "non-repository init opens no user gate"
+    else
+        ok "non-repository init opens no user gate"
     fi
     printf 'alpha changed\n' > "$dir/a.txt"
     ledger "$dir" diff --add-checks > "$dir/diff.txt" 2>&1
@@ -4245,10 +4278,19 @@ scenario_classify_narrowing() {
     fi
 
     ledger "$dir" dispose --narrowing 'sampled out; per-file gates cover it' --drops check:a.txt >/dev/null 2>&1
-    if ledger "$dir" close > "$dir/.agent_spinner/close-narrowed.out" 2>&1; then
-        ok "a narrowing that drops the row lets close pass"
+    gate=$(last_narrowing_gate "$dir")
+    ledger "$dir" close > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ -n "$gate" ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "a narrowing that drops a classified check opens a user gate and close refuses it"
     else
-        bad "a narrowing that drops the row lets close pass"
+        bad "a narrowing that drops a classified check opens a user gate and close refuses it (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved sampled-out check' >/dev/null 2>&1
+    if ledger "$dir" close > "$dir/.agent_spinner/close-narrowed.out" 2>&1; then
+        ok "a narrowing that drops the row lets close pass once its gate is answered"
+    else
+        bad "a narrowing that drops the row lets close pass once its gate is answered"
     fi
 
     dir2="$dir/tally"
@@ -4289,6 +4331,15 @@ scenario_tally_check_count() {
     printf 'gamma\ndelta\n' > "$dir/b.txt"
     ledger "$dir" diff --add-checks >/dev/null 2>&1
     ledger "$dir" dispose --narrowing 'both checks dropped' --rows check:a.txt,check:b.txt >/dev/null 2>&1
+    gate=$(last_narrowing_gate "$dir")
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ -n "$gate" ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "an unanswered narrowing gate refuses close --stopped before the checks tally"
+    else
+        bad "an unanswered narrowing gate refuses close --stopped before the checks tally (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved dropping both checks' >/dev/null 2>&1
     ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
     if grep -q '^checks 0$' "$dir/.agent_spinner/close.out"; then
         ok "close --stopped prints checks 0 when every check row was dropped by narrowing"
@@ -4332,6 +4383,15 @@ scenario_tally_check_count() {
     emit_return "$dir" check:a.txt "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"delta"}]}'
     ledger "$dir" accept check:a.txt >/dev/null 2>&1
     ledger "$dir" dispose --narrowing 'b check dropped' --rows check:b.txt >/dev/null 2>&1
+    gate=$(last_narrowing_gate "$dir")
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ -n "$gate" ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "an unanswered narrowing gate refuses close --stopped before the accepted-and-dropped tally"
+    else
+        bad "an unanswered narrowing gate refuses close --stopped before the accepted-and-dropped tally (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved dropping the b check' >/dev/null 2>&1
     ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
     if grep -q '^checks 1$' "$dir/.agent_spinner/close.out"; then
         ok "close --stopped prints checks 1 when one check row was accepted and one dropped"
@@ -5191,6 +5251,236 @@ scenario_narrowing_print() {
     fi
 }
 
+scenario_narrowing_gate() {
+    base="$1"
+
+    # A --rows narrowing retiring check rows opens one gate naming the text and
+    # labels; close and close --stopped refuse it until answered.
+    dir="$base/rows"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit check:a.txt --unit check:b.txt --unit-path produce:a=a.txt --unit-path check:a.txt=a.txt --unit-path check:b.txt=b.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'grouped verifier' --rows check:a.txt,check:b.txt >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+gates = [rec for rec in records if rec.get("type") == "user_gate"]
+if len(gates) != 1:
+    raise SystemExit("user_gate count is %d" % len(gates))
+gate = gates[0]
+if gate.get("state") != "open":
+    raise SystemExit("gate state is %r" % gate.get("state"))
+question = gate.get("question", "")
+for token in ("grouped verifier", "check:a.txt", "check:b.txt"):
+    if token not in question:
+        raise SystemExit("question misses %s" % token)
+narrowings = [rec for rec in records if rec.get("type") == "narrowing"]
+if not narrowings:
+    raise SystemExit("no narrowing record")
+narrowing = narrowings[-1]
+if narrowing.get("gate") != gate.get("id"):
+    raise SystemExit("narrowing gate is %r" % narrowing.get("gate"))
+if records.index(gate) > records.index(narrowing):
+    raise SystemExit("gate does not precede the narrowing")
+PY
+    then
+        ok "a --rows narrowing over check rows opens one gate naming the text and labels before the narrowing"
+    else
+        bad "a --rows narrowing over check rows opens one gate naming the text and labels before the narrowing"
+    fi
+    gate=$(last_narrowing_gate "$dir")
+    ledger "$dir" close > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ -n "$gate" ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "close refuses a check-removing narrowing's unanswered gate with condition 6"
+    else
+        bad "close refuses a check-removing narrowing's unanswered gate with condition 6 (rc=$rc)"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ -n "$gate" ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/stopped-gated.out"; then
+        ok "close --stopped refuses a check-removing narrowing's unanswered gate with condition 6"
+    else
+        bad "close --stopped refuses a check-removing narrowing's unanswered gate with condition 6 (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved grouped verifier' >/dev/null 2>&1
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ] && grep -Fxq 'narrowing: grouped verifier' "$dir/.agent_spinner/stopped.out"; then
+        ok "after its gate is answered close --stopped exits 0 and prints the narrowing"
+    else
+        bad "after its gate is answered close --stopped exits 0 and prints the narrowing (rc=$rc)"
+    fi
+
+    # A second check-removing narrowing gets a fresh gate id; the first
+    # gate's answer never marks it answered.
+    dir="$base/second"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:a.txt --unit check:b.txt --unit-path check:a.txt=a.txt --unit-path check:b.txt=b.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'first check retired' --rows check:a.txt >/dev/null 2>&1
+    gate1=$(last_narrowing_gate "$dir")
+    ledger "$dir" dispose --gate "$gate1" --answered 'approved first' >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'second check retired' --rows check:b.txt >/dev/null 2>&1
+    gate2=$(last_narrowing_gate "$dir")
+    if [ -n "$gate1" ] && [ -n "$gate2" ] && [ "$gate1" != "$gate2" ]; then
+        ok "a second check-removing narrowing gets a distinct gate id"
+    else
+        bad "a second check-removing narrowing gets a distinct gate id ($gate1 vs $gate2)"
+    fi
+    if "$PY" - "$LEDGER" "$dir" "$gate2" <<'PY'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("run_ledger", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+ledger = module.Ledger(cwd=sys.argv[2])
+open_ids = [gate.get("id") for gate in ledger.open_gates()]
+if open_ids != [sys.argv[3]]:
+    raise SystemExit("open_gates returned %r" % open_ids)
+PY
+    then
+        ok "open_gates treats only the second gate as open after the first is answered"
+    else
+        bad "open_gates treats only the second gate as open after the first is answered"
+    fi
+    ledger "$dir" close > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q "condition 6: user gate $gate2 has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "the first gate's answer does not answer the second gate for close"
+    else
+        bad "the first gate's answer does not answer the second gate for close (rc=$rc)"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && grep -q "condition 6: user gate $gate2 has no answered record" "$dir/.agent_spinner/stopped-gated.out"; then
+        ok "the first gate's answer does not answer the second gate for close --stopped"
+    else
+        bad "the first gate's answer does not answer the second gate for close --stopped (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate2" --answered 'approved second' >/dev/null 2>&1
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped.out" 2>&1; then
+        ok "close --stopped passes once the second gate is answered"
+    else
+        bad "close --stopped passes once the second gate is answered"
+    fi
+
+    # A verify:<slug> row created by rows --phase verify --role verify is a
+    # check row even though its label does not start with check:.
+    dir="$base/verify"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"findings":[{"claim":"A defect","severity":"major","quote":"alpha","anchor":"a.txt:1"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" dispose --id 'produce:a:findings:*' --disposition applied >/dev/null 2>&1
+    verify_label=$(ledger "$dir" rows --phase verify --role verify --from-records 'produce:a:findings:*' | sed -n 's/^row: //p' | head -1)
+    case "$verify_label" in
+        verify:*) verify_ok=1 ;;
+        *) verify_ok=0 ;;
+    esac
+    if [ "$verify_ok" -eq 1 ] && ledger "$dir" dispose --narrowing 'verify row retired' --rows "$verify_label" >/dev/null 2>&1; then
+        gate=$(last_narrowing_gate "$dir")
+    else
+        gate=""
+    fi
+    if [ -n "$gate" ]; then
+        ok "a --rows narrowing over a verify:<slug> row opens a user gate"
+    else
+        bad "a --rows narrowing over a verify:<slug> row opens a user gate"
+    fi
+    ledger "$dir" close > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ -n "$gate" ] && [ "$rc" -eq 3 ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "close refuses the verify row's unanswered gate with condition 6"
+    else
+        bad "close refuses the verify row's unanswered gate with condition 6 (rc=$rc)"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped-gated.out" 2>&1
+    rc=$?
+    if [ -n "$gate" ] && [ "$rc" -eq 3 ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/stopped-gated.out"; then
+        ok "close --stopped refuses the verify row's unanswered gate with condition 6"
+    else
+        bad "close --stopped refuses the verify row's unanswered gate with condition 6 (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved verify retirement' >/dev/null 2>&1
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped.out" 2>&1; then
+        ok "close --stopped passes once the verify row's gate is answered"
+    else
+        bad "close --stopped passes once the verify row's gate is answered"
+    fi
+
+    # A recheck:<slug> row is a check row too, and --drops names it.
+    dir="$base/recheck"
+    setup_repo "$dir"
+    ledger "$dir" init --unit recheck:a --unit-path recheck:a=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief recheck:a --body "A" --kind recheck >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'recheck row sampled out' --drops recheck:a >/dev/null 2>&1
+    gate=$(last_narrowing_gate "$dir")
+    if [ -n "$gate" ]; then
+        ok "a --drops narrowing over a recheck:<slug> row opens a user gate"
+    else
+        bad "a --drops narrowing over a recheck:<slug> row opens a user gate"
+    fi
+    ledger "$dir" close > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ -n "$gate" ] && [ "$rc" -eq 3 ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "close refuses the recheck row's unanswered gate with condition 6"
+    else
+        bad "close refuses the recheck row's unanswered gate with condition 6 (rc=$rc)"
+    fi
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped-gated.out" 2>&1
+    rc=$?
+    if [ -n "$gate" ] && [ "$rc" -eq 3 ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/stopped-gated.out"; then
+        ok "close --stopped refuses the recheck row's unanswered gate with condition 6"
+    else
+        bad "close --stopped refuses the recheck row's unanswered gate with condition 6 (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved recheck retirement' >/dev/null 2>&1
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped.out" 2>&1; then
+        ok "close --stopped passes once the recheck row's gate is answered"
+    else
+        bad "close --stopped passes once the recheck row's gate is answered"
+    fi
+
+    # A grouped check row falls under the same gate.
+    dir="$base/grouped"
+    setup_repo "$dir"
+    ledger "$dir" init --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    ledger "$dir" diff --add-checks --group pair=a.txt,b.txt >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'grouped row retired' --rows check:pair >/dev/null 2>&1
+    gate=$(last_narrowing_gate "$dir")
+    if [ -n "$gate" ] && grep -q '"type": "user_gate"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "a --rows narrowing over a grouped check row opens a user gate"
+    else
+        bad "a --rows narrowing over a grouped check row opens a user gate"
+    fi
+
+    # Narrowings that remove no check row open no gate and close as before.
+    dir="$base/non-check"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit produce:b --bound 60 >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'stop after one writer' --rows produce:a >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'drop a non-check label' --drops produce:b >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'the user chose the generic route' >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'empty drops list' --drops "" >/dev/null 2>&1
+    if grep -q '"type": "user_gate"' "$dir/.agent_spinner/ledger.jsonl"; then
+        bad "a narrowing that removes no check row opens no user gate"
+    else
+        ok "a narrowing that removes no check row opens no user gate"
+    fi
+    if ledger "$dir" close --stopped > "$dir/.agent_spinner/stopped.out" 2>&1; then
+        ok "close --stopped passes with only non-check narrowings"
+    else
+        bad "close --stopped passes with only non-check narrowings"
+    fi
+}
+
 scenario_incident_surfacing() {
     base="$1"
 
@@ -5663,6 +5953,15 @@ PY
     ledger "$dir" dispatch check:c.txt >/dev/null 2>&1
     ledger "$dir" accept check:c.txt --stdin --classify 'sampled out; grouped row covers the pair' < /dev/null >/dev/null 2>&1
     ledger "$dir" dispose --narrowing 'sampled out; grouped row covers the pair' --drops check:c.txt >/dev/null 2>&1
+    gate=$(last_narrowing_gate "$dir")
+    ledger "$dir" close > "$dir/.agent_spinner/close-gated.out" 2>&1
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ -n "$gate" ] && grep -q "condition 6: user gate $gate has no answered record" "$dir/.agent_spinner/close-gated.out"; then
+        ok "a narrowing that drops the grouped scenario's classified check opens a user gate"
+    else
+        bad "a narrowing that drops the grouped scenario's classified check opens a user gate (rc=$rc)"
+    fi
+    ledger "$dir" dispose --gate "$gate" --answered 'approved sampled-out check' >/dev/null 2>&1
     ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/report.md"
     ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
     rc=$?
@@ -5865,6 +6164,7 @@ run_all_scenarios() {
     scenario_gate_expect "$root/gate-expect"
     scenario_close_conditions "$root/close"
     scenario_narrowing_print "$root/narrowing-print"
+    scenario_narrowing_gate "$root/narrowing-gate"
     scenario_incident_surfacing "$root/incident-surfacing"
     scenario_attribution_writing_rows "$root/attribution-writing-rows"
     scenario_run_directory "$root/run-directory"

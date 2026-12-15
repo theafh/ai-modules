@@ -1583,6 +1583,25 @@ def classified_labels(led):
     return classified - accepted
 
 
+def next_narrowing_gate_id(led):
+    """Return the next deterministic narrowing gate id, never reused."""
+    existing = set()
+    highest = 0
+    for rec in led.records():
+        if rec.get("type") == "user_gate":
+            gate_id = rec.get("id")
+            existing.add(gate_id)
+            match = re.match(r"^narrowing:(\d+)$", str(gate_id or ""))
+            if match:
+                highest = max(highest, int(match.group(1)))
+        elif rec.get("type") == "gate_answered":
+            existing.add(rec.get("gate_id"))
+    number = highest + 1
+    while "narrowing:%d" % number in existing:
+        number += 1
+    return "narrowing:%d" % number
+
+
 def narrowing_drops(led):
     """Every label a narrowing's ``drops`` list names, old string shape included."""
     drops = set()
@@ -2668,6 +2687,33 @@ def cmd_dispose(args):
             if row.get("state") != "pending":
                 die("row %s is %s, not pending" % (label, row.get("state")))
         dropped_rows = labels
+    narrowing_drops_labels = []
+    narrowing_removes_check = False
+    narrowing_gate_id = ""
+    narrowing_gate_question = ""
+    if args.narrowing:
+        for label in (args.drops or "").split(","):
+            label = label.strip()
+            if not label or label in narrowing_drops_labels:
+                continue
+            if led.row_or_none(label) is None:
+                die("--drops names %s, which is no roster row" % label)
+            narrowing_drops_labels.append(label)
+        named_labels = list(dropped_rows)
+        for label in narrowing_drops_labels:
+            if label not in named_labels:
+                named_labels.append(label)
+        for label in named_labels:
+            row = led.row_or_none(label)
+            if row is not None and row_is_checker(row):
+                narrowing_removes_check = True
+                break
+        if narrowing_removes_check:
+            narrowing_gate_id = next_narrowing_gate_id(led)
+            narrowing_gate_question = (
+                "narrowing: %s; dropped labels (%d): %s"
+                % (args.narrowing, len(named_labels), ", ".join(named_labels))
+            )
     if args.id:
         targets = [
             rec
@@ -2723,15 +2769,23 @@ def cmd_dispose(args):
         )
         changed = True
     if args.narrowing:
-        drops = []
-        for label in (args.drops or "").split(","):
-            label = label.strip()
-            if not label or label in drops:
-                continue
-            if led.row_or_none(label) is None:
-                die("--drops names %s, which is no roster row" % label)
-            drops.append(label)
-        led.append({"type": "narrowing", "text": args.narrowing, "drops": drops})
+        if narrowing_removes_check:
+            led.append(
+                {
+                    "type": "user_gate",
+                    "id": narrowing_gate_id,
+                    "question": narrowing_gate_question,
+                    "state": "open",
+                }
+            )
+        narrowing_record = {
+            "type": "narrowing",
+            "text": args.narrowing,
+            "drops": narrowing_drops_labels,
+        }
+        if narrowing_removes_check:
+            narrowing_record["gate"] = narrowing_gate_id
+        led.append(narrowing_record)
         for label in dropped_rows:
             row = led.find_row(label)
             row["state"] = "dropped"
