@@ -488,7 +488,7 @@ Record what became of each record.
   otherwise and changes nothing. A narrowing is check-removing when any
   `--rows` or `--drops` label names a roster row for which `row_is_checker`
   holds, covering kind `check`/`checker`/`recheck` and role
-  `check`/`checker`/`verify`/`verifier`. A check-removing narrowing opens one
+  `check`/`checker`/`verify`/`verifier`/`recheck`. A check-removing narrowing opens one
   `user_gate` before its narrowing and dropped records, with a deterministic
   `narrowing:<n>` id never reused across answered or open gates; the narrowing
   record carries that id as `gate`, and the gate's `question` names the
