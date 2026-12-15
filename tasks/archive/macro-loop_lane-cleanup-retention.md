@@ -2,9 +2,11 @@
 description: "Clean up completed lanes whose skipped folding steps come from early-exit repeats, while retaining dirty, abandoned, or failed lanes as evidence."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-15T03:07:42Z
-updated: 2026-12-15T14:48:44Z
-status: ready
+updated: 2026-12-15T23:45:57Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Clean up completed lanes whose skipped folds came from early-exit repeats
@@ -15,7 +17,7 @@ A completed lane whose skipped folding steps are later superseded by a successfu
 
 ## Context
 
-`finalizeLanes` computes `skippedFold` as any folding `commit` or `finish` step with status `skipped` or `abandoned`, and skips lane removal whenever that matches. In one observed run, every task's `repeat max_rounds=4 ... until review_clean` exited after round 1 and marked the later `commit` steps `skipped`, so all 13 completed lane worktrees remained even though every lane folded cleanly and had a clean tree. [The lane-isolation task](archive/macro-loop_lane-isolation.md) established retention for a skipped folding step so the operator can inspect work the fold did not take; this task preserves that intent for genuine unintegrated or abandoned work while allowing cleanup once the lane branch is fully integrated and the tree is clean.
+`finalizeLanes` computes `skippedFold` as any folding `commit` or `finish` step with status `skipped` or `abandoned`, and skips lane removal whenever that matches. In one observed run, every task's `repeat max_rounds=4 ... until review_clean` exited after round 1 and marked the later `commit` steps `skipped`, so all 13 completed lane worktrees remained even though every lane folded cleanly and had a clean tree. [The lane-isolation task](macro-loop_lane-isolation.md) established retention for a skipped folding step so the operator can inspect work the fold did not take; this task preserves that intent for genuine unintegrated or abandoned work while allowing cleanup once the lane branch is fully integrated and the tree is clean.
 
 ## Approach
 
@@ -24,7 +26,7 @@ A completed lane whose skipped folding steps are later superseded by a successfu
 3. Add tests in `test/lane.test.ts` for: an early-exit repeat whose later `commit` steps are skipped and whose final fold succeeds removes the lane worktree and branch; a skipped folding step that leaves unintegrated commits still retains the worktree; abandoned, dirty, and failed-fold lanes still retain their worktrees.
 4. Rewrite the retention wording in `README.md` and `wiki/concepts/macro-loop-lane-isolation.md` in place so the documented rule matches the evidence-based cleanup condition.
 
-**Out of scope:** stale `foldStatus` recovery after a failed fold, owned by [the failure-lifecycle task](archive/macro-loop_fold-failure-lifecycle.md); LLM conflict resolution, owned by [the conflict-resolution task](archive/macro-loop_fold-conflict-resolution.md).
+**Out of scope:** stale `foldStatus` recovery after a failed fold, owned by [the failure-lifecycle task](macro-loop_fold-failure-lifecycle.md); LLM conflict resolution, owned by [the conflict-resolution task](macro-loop_fold-conflict-resolution.md).
 
 ## Acceptance
 
