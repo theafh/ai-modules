@@ -285,12 +285,14 @@ def run_isolated_pass(
     integrity["checkout_unread"] = checkout_unread["passed"]
     integrity["harness_copy_unread"] = harness_copy_unread["passed"]
 
-    void = completed and not integrity.get("report_written", True)
+    void = completed and not integrity.get("report_written", False)
     if void:
         assertions = {}
     passed = (
         completed
         and not void
+        and graded.returncode == 0
+        and mech.get("passed") is True
         and all(assertions.values())
         and all(integrity.values())
     )

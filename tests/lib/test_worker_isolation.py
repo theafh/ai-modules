@@ -37,6 +37,8 @@ ALLOWED_ISOLATION_PREFIXES = frozenset(
         "lh_judge_",
         "lh_pass_",
         "nl_",
+        "sc_judge_",
+        "sc_pass_",
         "skill_doctor_",
         "spr_",
         "spr_judge_",

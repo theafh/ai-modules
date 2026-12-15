@@ -682,7 +682,7 @@ def mask_prose(text: str) -> str:
     # Scan the already-masked copy for the remaining spans so a URL inside a
     # fenced block or frontmatter is never re-examined.
     current = "".join(chars)
-    tag_pattern = re.compile(r"<!--.*?-->|<[^>]*>", re.DOTALL)
+    tag_pattern = re.compile(r"<!--.*?-->|</?[A-Za-z][^>]*>", re.DOTALL)
     link_pattern = re.compile(r"(!?\[[^\]]*\]\()([^)\n]*)(\))")
     reference_pattern = re.compile(
         r"^[ \t]{0,3}\[[^\]]+\]:[ \t]*(\S+)(?:[ \t]+.*)?$", re.MULTILINE
