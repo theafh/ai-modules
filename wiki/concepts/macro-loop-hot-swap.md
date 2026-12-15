@@ -1,7 +1,7 @@
 ---
 title: Macro-loop hot swap
 created: 2026-12-06
-updated: 2026-12-09
+updated: 2026-12-14
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -13,7 +13,7 @@ A running macro's plan is fixed at start: `startRun` expands the spec once and w
 
 ## The reload point and its trigger
 
-The reload sits in the tick order after `reconcile` and before `consumeAnswers` ([`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts)). That position is deliberate: `reconcile` reads each in-flight child's mailbox and enforces its `instance.boundMs`, so a reload placed before it could change a child's bound mid-flight, while a reload placed after settlement would leave the tick executing the old plan. A stopped run is inert, so the only reload it receives is the one its `resume` performs before `resumeStopped`; that early reload is safe because a stop already abandoned every dispatched child, so none is in flight to lose its bound.
+The reload sits in the tick order after `reconcile` and before `consumeAnswers` ([`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts)). That position is deliberate: `reconcile` reads each in-flight child's mailbox and enforces its `instance.boundMs`, so a reload placed before it could change a child's bound mid-flight, while a reload placed after settlement would leave the tick executing the old plan. A stopped run is inert, so the only reload it receives is the one its `resume` performs before `resumeStopped`; that early reload is safe because a stop adopts or abandons every dispatched record, so none is left in flight to lose its bound.
 
 The trigger is the spec file's text, not the work set. `state.run.appliedSpecHash` records the hash of the last applied source; the tick hashes `state.run.specPath` (resolved against `state.run.repo`) and returns immediately when the two match, so a tick with no edit writes nothing and leaves `state.json` byte-identical. A run created before the field existed reads its baseline from the `sourceHash` stored in `spec.json`, which is why no state-version bump was needed.
 

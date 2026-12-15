@@ -2,9 +2,11 @@
 description: "Give the answer, park, and answer_rejected log events a consistent step field, drop the duplicate ids, and log an answered ask step's completion."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:25:31Z
-updated: 2026-12-14T08:42:10Z
-status: ready
+updated: 2026-12-15T00:15:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make the answer, park, and rejection log events name the step once

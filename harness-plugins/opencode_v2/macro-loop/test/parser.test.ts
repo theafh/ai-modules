@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { expand } from "../src/expander.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
 import type { MacroNode } from "../src/language/ast.js"
 import { MacroParseError, parse, validate } from "../src/language/parser.js"
@@ -386,6 +387,130 @@ end
       "bugfix_task",
       "delta_task",
     ])
+  })
+
+  test("parses scopes() and scopes(status=...) and rejects other scopes keys", () => {
+    expect(parseSelector("scopes()")).toEqual({ kind: "scopes", args: {} })
+    expect(parseSelector("scopes(status=ready)")).toEqual({
+      kind: "scopes",
+      args: { status: "ready" },
+    })
+    expect(parseSelector("scopes(status=open,ready)")).toEqual({
+      kind: "scopes",
+      args: { status: "open,ready" },
+    })
+    expect(parseSelector("scopes(scope=alpha)")).toBeNull()
+    expect(parseSelector("scopes(status=ready scope=alpha)")).toBeNull()
+  })
+
+  test("parses tasks(scope_exact=...) and rejects a second tasks key", () => {
+    expect(parseSelector("tasks(scope_exact=alpha)")).toEqual({
+      kind: "tasks",
+      args: { scope_exact: "alpha" },
+    })
+    expect(parseSelector("tasks(scope_exact=alpha status=open)")).toBeNull()
+  })
+
+  test("resolves scopes() on a temp tree with distinct sorted exact scopes and no unscoped item", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-scopes-"))
+    try {
+      const tasks = join(root, "tasks")
+      mkdirSync(tasks, { recursive: true })
+      const writeTask = (name: string, scope: string | null, status: string) => {
+        const scopeLine = scope === null ? "" : `scope: ${scope}\n`
+        writeFileSync(
+          join(tasks, `${name}.md`),
+          `---\nstatus: ${status}\n${scopeLine}description: ${name}\n---\n\n# ${name}\n`,
+        )
+      }
+      writeTask("a1", "beta", "ready")
+      writeTask("a2", "alpha", "open")
+      writeTask("a3", "alpha", "ready")
+      writeTask("a4", "alpha/sub", "ready")
+      writeTask("a5", null, "ready")
+
+      const ids = (raw: string) => {
+        const selector = parseSelector(raw)
+        if (!selector) throw new Error(`bad selector ${raw}`)
+        return resolveSelector(selector, root).map((item) => item.id)
+      }
+      expect(ids("scopes()")).toEqual(["alpha", "alpha/sub", "beta"])
+      expect(ids("scopes(status=ready)")).toEqual(["alpha", "alpha/sub", "beta"])
+      expect(ids("scopes(status=open)")).toEqual(["alpha"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("scope_exact matches the whole scope while scope keeps prefix matching", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-scope-exact-"))
+    try {
+      mkdirSync(join(root, "tasks"), { recursive: true })
+      writeFileSync(
+        join(root, "tasks", "one.md"),
+        "---\nstatus: ready\nscope: alpha\ndescription: one\n---\n",
+      )
+      writeFileSync(
+        join(root, "tasks", "two.md"),
+        "---\nstatus: ready\nscope: alpha/sub\ndescription: two\n---\n",
+      )
+      const ids = (raw: string) => {
+        const selector = parseSelector(raw)
+        if (!selector) throw new Error(`bad selector ${raw}`)
+        return resolveSelector(selector, root).map((item) => item.id)
+      }
+      expect(ids("tasks(scope_exact=alpha)")).toEqual(["one"])
+      expect(ids("tasks(scope=alpha)")).toEqual(["one", "two"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("expands scopes parallel foreach around a do with substituted scope_exact selector", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-scope-lanes-"))
+    try {
+      mkdirSync(join(root, "tasks"), { recursive: true })
+      const writeTask = (name: string, scope: string) => {
+        writeFileSync(
+          join(root, "tasks", `${name}.md`),
+          `---\nstatus: ready\nscope: ${scope}\ndescription: ${name}\n---\n\n# ${name}\n`,
+        )
+      }
+      writeTask("a1", "alpha")
+      writeTask("a2", "alpha")
+      writeTask("b1", "alpha/sub")
+      writeTask("c1", "beta")
+
+      const source = `macro scoped
+foreach scopes(status=ready) as scope parallel 4
+  do tasks(scope_exact=$scope) as task
+    step implement $task
+  until no_work_left
+end
+`
+      const { ast } = parse(source)
+      const { instances } = expand(ast, root)
+      const placeholders = instances.filter((instance) => instance.verb === "do")
+      expect(placeholders.map((instance) => instance.lane)).toEqual([
+        "s1/t1",
+        "s1/t2",
+        "s1/t3",
+      ])
+      expect(placeholders.map((instance) => instance.do?.selector)).toEqual([
+        { kind: "tasks", args: { scope_exact: "alpha" } },
+        { kind: "tasks", args: { scope_exact: "alpha/sub" } },
+        { kind: "tasks", args: { scope_exact: "beta" } },
+      ])
+      expect(placeholders.map((instance) => instance.blocks?.[0]?.width)).toEqual([4, 4, 4])
+      const resolved = placeholders.map((instance) => {
+        const selector = instance.do?.selector
+        if (!selector) throw new Error("placeholder has no do selector")
+        return resolveSelector(selector, root).map((item) => item.id)
+      })
+      expect(resolved).toEqual([["a1", "a2"], ["b1"], ["c1"]])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test("resolves files(glob=) and git(ahead_of=) against the repository", () => {

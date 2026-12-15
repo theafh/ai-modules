@@ -2,9 +2,11 @@
 description: "Adopt a valid mailbox return already on disk when an operator stop is consumed, so the finished step is not abandoned and re-dispatched."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:15:54Z
-updated: 2026-12-14T12:21:07Z
-status: ready
+updated: 2026-12-14T22:52:09Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Adopt a written return when an operator stop is consumed

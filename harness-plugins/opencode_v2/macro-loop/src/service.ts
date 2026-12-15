@@ -5,11 +5,20 @@
  */
 
 import { join } from "node:path"
+import { countVerified } from "./budget.js"
 import type { RuntimeDeps } from "./deps.js"
+import { grantDoResumeRound } from "./do-loop.js"
 import { hasFreshAnswer, writeAnswer } from "./inbox.js"
 import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
-import { isActiveRun, readLog, readState, runRootOf, writeState } from "./state.js"
+import {
+  isActiveRun,
+  readLog,
+  readState,
+  resetStoppedRecord,
+  runRootOf,
+  writeState,
+} from "./state.js"
 import { latestRun, listRuns, resolveRun, searchedRepo, snapshotOf, type RunSnapshot } from "./snapshot.js"
 import {
   discoverRepoRuns,
@@ -149,6 +158,11 @@ export function createService(
     pause(input) {
       const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
+      const state = readState(found.runDir)
+      if (!state) return { ok: false, error: "run state is unreadable" }
+      if (state.run.status !== "running") {
+        return { ok: false, error: `run is ${state.run.status}, not running` }
+      }
       writeControl(found.runDir, "pause", deps.clock.now())
       return { ok: true }
     },
@@ -174,10 +188,33 @@ export function createService(
         // rather than the record's `answered` flag, which a re-park resets while
         // the consumed answer file stays on disk.
         if (parked.some((step) => hasFreshAnswer(found.runDir, step.id))) {
+          // An operator stop that adopted a question-bearing return parks the
+          // record with `preParkStatus: "stopped"`, so the answered resume must
+          // undo the rest of the stop exactly as the resume control path does.
+          const operatorStop =
+            state.run.stopReason === "operator" &&
+            parked.some((step) => step.preParkStatus === "stopped")
           // The park recorded the status it interrupted. Clearing it makes the
           // adoption tick restore `running`, so that same tick re-dispatches the
           // answered step instead of stopping at a restored `paused`.
           for (const step of parked) step.preParkStatus = undefined
+          if (operatorStop) {
+            delete state.run.stopReason
+            for (const step of Object.values(state.steps)) {
+              if (step.status === "abandoned") resetStoppedRecord(step)
+            }
+            // A stopped resume clears the consecutive-error streak so the
+            // answered tick does not re-pause at the budget gate.
+            state.consumed = countVerified(state.consumed)
+            // A `do` loop already at its `max_rounds` gets one more round on
+            // the stopped resume path too, so the answered tick dispatches it.
+            for (const instance of state.instances) {
+              if (instance.verb !== "do") continue
+              if (state.steps[instance.id]?.status === "pending") {
+                grantDoResumeRound(state, found.runDir, instance, deps.clock.now())
+              }
+            }
+          }
           writeState(found.runDir, state)
           trackedRunDirs.add(found.runDir)
           await tickOne(found.runDir)

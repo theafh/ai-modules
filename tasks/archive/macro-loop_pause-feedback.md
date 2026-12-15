@@ -2,9 +2,11 @@
 description: "Refuse macro pause on a run the tick cannot pause, and log a consumed pause that reaches a non-running run instead of silently discarding it."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:25:31Z
-updated: 2026-12-13T22:22:27Z
-status: ready
+updated: 2026-12-15T01:02:48Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make macro pause report a run it cannot pause

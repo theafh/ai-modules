@@ -54,7 +54,7 @@ committed with it.
 /macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
-/macro resume <run> [--repo DIR]   resume a paused or stopped run, adopt an answered parked one, or adopt one left running by a restart
+/macro resume <run> [--repo DIR]   resume a paused or stopped run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
@@ -74,7 +74,7 @@ The CLI keeps its terminal surface:
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
-macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run, adopt an answered parked one, or adopt one left running by a restart
+macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
@@ -83,7 +83,9 @@ macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
-`resume` accepts a paused run, a stopped one, an `awaiting_operator` run whose
+`resume` accepts a paused run, a stopped one — a stopped run whose record is still
+`parked` resumes into `awaiting_operator` for the answer, while a stopped run with
+no parked record continues from its cursor — an `awaiting_operator` run whose
 parked step carries a recorded answer no older than that step's current question,
 and a `running` run left behind by a server that restarted. The answered-parked
 path is the recovery for a run whose owner died while a question was open:
@@ -126,8 +128,8 @@ child's return and answers with its own confirmation or error text.
 | `macro_logs` | `{ run, tail?, repo? }` | Return a run's log tail; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
-| `macro_pause` | `{ run, repo? }` | Write the pause control; the next tick applies it, and `repo` pauses a run in another checkout. |
-| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run, adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
+| `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
+| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
@@ -237,12 +239,14 @@ leaving no run directory.
 
 ## Selectors
 
-A `foreach` names its work with one selector: `tasks(...)`, `files(...)`, or
-`git(...)`.
+A `foreach` names its work with one selector: `tasks(...)`, `scopes(...)`,
+`files(...)`, or `git(...)`.
 
-`tasks(...)` accepts exactly one key — `status`, `scope`, `name`, `path`, or
-`match`. The `status` key takes a comma-separated list, so one loop covers
-several statuses:
+`tasks(...)` accepts exactly one key — `status`, `scope`, `scope_exact`,
+`name`, `path`, or `match`. `scope` matches by prefix, so `scope=alpha` also
+selects `alpha/sub`; `scope_exact` matches the whole frontmatter scope value.
+The `status` key takes a comma-separated list, so one loop covers several
+statuses:
 
 ```text
 foreach tasks(status=open,ready,implemented) as task
@@ -253,8 +257,33 @@ yields the untouched backlog plus the items a prior run left ready or
 implemented, and a re-run reaches work an earlier run stopped on. A one-entry
 list such as `status=open` behaves exactly like a single status.
 
+`scopes(...)` yields one work item per distinct non-empty exact frontmatter
+`scope` value among live `tasks/*.md`, sorted by scope. It takes no key, or a
+single `status` key with the same comma-separated status list as
+`tasks(status=...)`, so `scopes(status=ready)` names only the scopes that hold a
+ready task. An unscoped task contributes no item.
+
+Together the two selectors group tasks by exact scope into parallel lanes. The
+outer `scopes(status=ready)` names each scope that holds a ready task, and the
+inner `tasks(scope_exact=$scope)` walks every live task in that scope whatever
+its status. Since `tasks(...)` accepts only one key, `tasks(scope_exact=$scope)`
+cannot also carry `status=...`, so a status filter needs a separate selector or
+step filter. Each scope gets its own lane worktree and its tasks run
+sequentially in that lane, while up to four scopes run at once and a later
+scope opens a fresh lane worktree as a slot frees.
+
+```text
+foreach scopes(status=ready) as scope parallel 4
+  # walks every live task in $scope, not only its ready ones
+  do tasks(scope_exact=$scope) as task
+    step implement $task
+  until no_work_left
+end
+```
+
 `tasks(...)` and `files(...)` sort their work items by ascending repo-relative
-path; `git(ahead_of=...)` follows `git rev-list` order.
+path; `scopes(...)` sorts by scope; `git(ahead_of=...)` follows `git rev-list`
+order.
 
 ### Parallel blocks
 
@@ -284,8 +313,9 @@ repeat round's successor dispatches only once that round is decided, so a round
 that already met its `until` never runs an extra round behind another lane's
 pending work, and the next round's brief carries the prior round's deciding
 return under `Carried findings` when that return supplied a `findings` list. A
-stop abandons and interrupts every dispatched child, and a pause lets in-flight
-returns land without dispatching new work.
+stop adopts a dispatched child's already-written valid return, and abandons and
+interrupts every dispatched child without one. A pause lets in-flight returns
+land without dispatching new work.
 
 The position a status or registry line prints is display-only: while the flat
 index lands on a pending `do` placeholder with a live iteration, it steps into the
@@ -508,10 +538,15 @@ unread. A stalled parked entry with a readable open question prints exactly that
 two-step recipe; when no open question is readable, the hint drops the
 `macro answer` clause and keeps the `macro resume` step alone.
 
-A stop, a policy stop, a bound overrun, and a lost return each record the child's
+A policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host
 (`session.update` with `archived: true`, falling back to `session.remove` when
-archiving fails or is absent). The `prompt` hook re-interrupts an abandoned
+archiving fails or is absent); a stop does the same for every dispatched child
+it abandons and adopts the rest. The entry is persisted to `state.json` before
+the archive call, with the stop sites marking the record `abandoned` first, so a
+crash between the archive and the tick's final write leaves the guard on disk; a
+write that throws logs one `state_write_failed` line and is passed over, so the
+stop still archives the child and reaches `stopped`. The `prompt` hook re-interrupts an abandoned
 session the host brings back and appends a `post_stop_resume` log line naming the
 session and its step, so a host that resumes it anyway bounds the spend to the
 opening of one resumed turn. Whether the host's restart-resume sweep skips an

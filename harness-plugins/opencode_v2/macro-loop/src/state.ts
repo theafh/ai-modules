@@ -451,10 +451,11 @@ export function isTerminalStatus(status: StepStatus): boolean {
 /**
  * Whether a run is still active, the one definition every site uses. A running,
  * paused, or awaiting-operator run is active. A stopped run is not: the stop
- * tick already abandons every dispatched child, and a stopped run's pending
- * records never reach a terminal set on their own, so keeping it active would
- * tick it forever. Resume takes ownership again through the service, which
- * writes the resume control and ticks the run explicitly.
+ * tick settles every dispatched record by adopting its written return or
+ * abandoning it, and a stopped run's pending records never reach a terminal set
+ * on their own, so keeping it active would tick it forever. Resume takes
+ * ownership again through the service, which writes the resume control and
+ * ticks the run explicitly.
  */
 export function isActiveRun(state: RunState): boolean {
   return (
@@ -647,6 +648,23 @@ export function newStepRecord(runDir: string, id: string): StepRecord {
     retries: 0,
     returnPath: mailboxPath(runDir, id),
   }
+}
+
+/**
+ * Clear a stopped record back to pending with its retry state reset, so a
+ * resume re-dispatches it as a fresh attempt. Shared by the resume control path
+ * and the answered-parked resume path so the two cannot drift.
+ */
+export function resetStoppedRecord(record: StepRecord): void {
+  record.status = "pending"
+  record.retries = 0
+  record.backoffUntil = undefined
+  record.dispatchedAt = undefined
+  record.summary = undefined
+  record.returnStatus = undefined
+  record.settledActionApplied = false
+  record.settleAs = undefined
+  record.owedAction = undefined
 }
 
 /**

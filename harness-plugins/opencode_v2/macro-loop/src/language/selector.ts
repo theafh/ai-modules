@@ -35,7 +35,8 @@ export interface SelectorSpec {
  * `picked` validate their own keys in `parseSelector` itself.
  */
 export const SELECTORS: readonly SelectorSpec[] = [
-  { kind: "tasks", keys: ["status", "scope", "name", "path", "match"] },
+  { kind: "tasks", keys: ["status", "scope", "scope_exact", "name", "path", "match"] },
+  { kind: "scopes", keys: ["status"] },
   { kind: "files", keys: ["glob"] },
   { kind: "git", keys: ["ahead_of"] },
   { kind: "picked", keys: ["status"] },
@@ -61,8 +62,11 @@ export function parseSelector(raw: string): Selector | null {
   const inner = match[2].trim()
   if (inner.length === 0) {
     // `picked()` names the task a `pick` step chose for the next `do`
-    // iteration; every other selector needs at least one argument.
-    return kind === "picked" ? { kind: "picked", args } : null
+    // iteration, and `scopes()` names every distinct live scope; every other
+    // selector needs at least one argument.
+    if (kind === "picked") return { kind: "picked", args }
+    if (kind === "scopes") return { kind: "scopes", args }
+    return null
   }
   for (const part of inner.split(/\s+/)) {
     const eq = part.indexOf("=")
@@ -74,6 +78,10 @@ export function parseSelector(raw: string): Selector | null {
     if (keys.length !== 1 || !TASK_ARG_KEYS.includes(keys[0] as (typeof TASK_ARG_KEYS)[number])) {
       return null
     }
+  }
+  if (kind === "scopes") {
+    const keys = Object.keys(args)
+    if (keys.length !== 1 || keys[0] !== "status") return null
   }
   if (kind === "files" && Object.keys(args).length !== 1) return null
   if (kind === "files" && !("glob" in args)) return null
@@ -227,6 +235,7 @@ function taskItems(root: string, args: Readonly<Record<string, string>>): WorkIt
     const stem = entry.replace(/\.md$/, "")
     if (statuses !== null && !statuses.includes(meta.status ?? "")) continue
     if (args.scope !== undefined && !(meta.scope ?? "").startsWith(args.scope)) continue
+    if (args.scope_exact !== undefined && (meta.scope ?? "") !== args.scope_exact) continue
     if (args.name !== undefined && stem !== args.name) continue
     if (glob !== null && !glob.test(rel)) continue
     if (text !== undefined) {
@@ -237,6 +246,36 @@ function taskItems(root: string, args: Readonly<Record<string, string>>): WorkIt
   }
   items.sort((a, b) => (a.path as string).localeCompare(b.path as string))
   return items
+}
+
+/**
+ * Collect one work item per distinct non-empty exact frontmatter `scope` value
+ * among live `tasks/*.md`, optionally filtered by a comma-separated status list.
+ */
+function scopeItems(root: string, args: Readonly<Record<string, string>>): WorkItem[] {
+  const dir = join(root, "tasks")
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return []
+  }
+  const statuses = args.status === undefined ? null : splitStatusList(args.status)
+  const scopes = new Set<string>()
+  for (const entry of entries) {
+    if (!entry.endsWith(".md")) continue
+    let source: string
+    try {
+      source = readFileSync(join(dir, entry), "utf8")
+    } catch {
+      continue
+    }
+    const meta = readFrontmatter(source)
+    if (statuses !== null && !statuses.includes(meta.status ?? "")) continue
+    const scope = meta.scope ?? ""
+    if (scope.length > 0) scopes.add(scope)
+  }
+  return [...scopes].sort((a, b) => a.localeCompare(b)).map((scope) => ({ id: scope }))
 }
 
 function fileItems(root: string, glob: string): WorkItem[] {
@@ -269,6 +308,8 @@ export function resolveSelector(selector: Selector, root: string): WorkItem[] {
   switch (selector.kind) {
     case "tasks":
       return taskItems(root, selector.args)
+    case "scopes":
+      return scopeItems(root, selector.args)
     case "files":
       return fileItems(root, selector.args.glob)
     case "git":

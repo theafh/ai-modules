@@ -31,7 +31,7 @@ Commands:
   run <spec> --agent NAME [--repo DIR] [--server URL|local] [--dry-run] [--param key=value ...]
   status [<run>] [--repo DIR] [--json]
   list [--repo DIR] [--json]
-  resume <run> [--repo DIR] [--server URL|local]   (paused or stopped, answered parked, or running after a restart)
+  resume <run> [--repo DIR] [--server URL|local]   (paused or stopped, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart)
   pause <run> [--repo DIR]
   stop <run> [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
@@ -234,7 +234,7 @@ export async function runCli(argv: string[]): Promise<number> {
       }
       if (parsed.flags.has("json")) console.log(JSON.stringify(result, null, 2))
       else printSnapshot(result)
-      return result.status === "failed" || result.status === "stopped" ? 1 : 0
+      return result.status === "failed" ? 1 : 0
     }
 
     case "list": {
