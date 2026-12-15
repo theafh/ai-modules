@@ -2,8 +2,10 @@
 description: "Fix foldLane to cherry-pick lane commits oldest-first from graph order instead of reversing git cherry output, and cover multi-commit folds with a regression test."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-15T03:07:42Z
-updated: 2026-12-15T14:25:39Z
-status: ready
+updated: 2026-12-15T19:53:54Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
@@ -15,7 +17,7 @@ A lane fold with two or more commits cherry-picks them parent-before-child so mu
 
 ## Context
 
-`src/lanes.ts` `foldLane` selects commits from `git cherry HEAD <branch>` and calls `.reverse()` under the comment ``// `git cherry` lists newest first; cherry-pick wants oldest first.`` On the installed Git (`git version 2.54.0 (Apple Git-157)`), `git cherry` lists commits oldest-first, so `.reverse()` produces newest-first and causes artificial conflicts whenever a lane has multiple commits. The intended contract in [lane isolation](archive/macro-loop_lane-isolation.md) and `wiki/concepts/macro-loop-lane-isolation.md` is oldest-first; existing `test/lane.test.ts` folds only one commit per invocation, so the multi-commit path is untested.
+`src/lanes.ts` `foldLane` selects commits from `git cherry HEAD <branch>` and calls `.reverse()` under the comment ``// `git cherry` lists newest first; cherry-pick wants oldest first.`` On the installed Git (`git version 2.54.0 (Apple Git-157)`), `git cherry` lists commits oldest-first, so `.reverse()` produces newest-first and causes artificial conflicts whenever a lane has multiple commits. The intended contract in [lane isolation](macro-loop_lane-isolation.md) and `../../wiki/concepts/macro-loop-lane-isolation.md` is oldest-first; existing `test/lane.test.ts` folds only one commit per invocation, so the multi-commit path is untested.
 
 ## Approach
 
@@ -24,7 +26,7 @@ A lane fold with two or more commits cherry-picks them parent-before-child so mu
 3. Keep existing single-commit and empty-selection fold behavior unchanged, including abort-and-restore behavior for a genuine conflict.
 4. Update `README.md` or `wiki/concepts/macro-loop-lane-isolation.md` only if their existing oldest-first wording needs clarification; keep one canonical statement.
 
-**Out of scope:** LLM conflict resolution for genuine merge conflicts, owned by [the conflict-resolution task](macro-loop_fold-conflict-resolution.md).
+**Out of scope:** LLM conflict resolution for genuine merge conflicts, owned by [the conflict-resolution task](../macro-loop_fold-conflict-resolution.md).
 
 ## Acceptance
 
