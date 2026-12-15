@@ -697,9 +697,9 @@ end
     expect(pending?.reason).toBe("retained")
   })
 
-  test("a lane whose folding commit settled skipped keeps its worktree, and its finish folds the commits", async () => {
+  test("a lane whose folding commit settled skipped and whose finish folds the commits removes the worktree", async () => {
     const repo = tempRepo(tree(["a"]))
-    const { runDir, deps, child } = await boot(
+    const { runDir, runId, deps, child } = await boot(
       `macro lanes
 foreach tasks(status=open) as task
   step implement $task
@@ -719,9 +719,86 @@ end
     expect(state.run.status).toBe("done")
     expect(state.steps["s3@t1"].status).toBe("skipped")
     expect(state.steps["s4@t1"].status).toBe("done")
-    // The finish folded the commit the skipped commit step left behind.
+    // The finish folded the commit the skipped commit step left behind, so the
+    // skipped fold is superseded by a clean fold on a clean tree and the lane is
+    // removed (tasks/macro-loop_lane-cleanup-retention.md).
     expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add kept.txt")
-    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(git(repo, "branch", "--list", laneBranch(runId, "s1/t1"))).toBe("")
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_removed" && entry.lane === "s1/t1")).toBe(true)
+  })
+
+  test("a lane whose skipped folding step leaves unintegrated commits keeps its worktree and branch", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error skip
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "unfolded.txt", "x\n")
+      if (verb === "commit") return { status: "failed", summary: "commit failed" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    // The commit never folded, so the lane branch still carries unintegrated
+    // commits and the worktree and branch survive as evidence.
+    const path = laneWorktreePath(runDir, "s1/t1")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", laneBranch(runId, "s1/t1"))).toContain(
+      laneBranch(runId, "s1/t1"),
+    )
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).not.toContain("add unfolded.txt")
+    const pending = logEvents(runDir).find((entry) => entry.event === "lane_cleanup_pending")
+    expect(pending?.lane).toBe("s1/t1")
+    expect(pending?.reason).toBe("retained")
+  })
+
+  test("an early-exit repeat whose later commits are skipped and whose final fold is clean removes the lane", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+  repeat max_rounds=4 on_unmet stop
+    step review
+    step commit
+  until review_clean
+  step finish $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "early.txt", "x\n")
+      if (verb === "review") return { status: "ok", summary: "clean" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    // The repeat exited after round 1, marking its later commit steps skipped.
+    const laterCommits = state.instances.filter(
+      (instance) => instance.verb === "commit" && (instance.repeat?.round ?? 0) > 1,
+    )
+    expect(laterCommits.length).toBeGreaterThan(0)
+    for (const instance of laterCommits) {
+      expect(state.steps[instance.id]?.status).toBe("skipped")
+    }
+    // The finish folded the lane cleanly on a clean tree, so the skipped folds
+    // no longer retain the lane (tasks/macro-loop_lane-cleanup-retention.md).
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add early.txt")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(git(repo, "branch", "--list", laneBranch(runId, "s1/t1"))).toBe("")
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_removed" && entry.lane === "s1/t1")).toBe(true)
   })
 })
 
@@ -783,7 +860,7 @@ end
 
   test("a skipped fold's finish folds the commits the failed fold left behind", async () => {
     const repo = tempRepo(tree(["a"]))
-    const { runDir, deps, child } = await boot(
+    const { runDir, runId, deps, child } = await boot(
       `macro lanes
 foreach tasks(status=open) as task
   step implement $task
@@ -807,13 +884,17 @@ end
     expect(state.run.status).toBe("done")
     expect(state.steps["s3@t1"].status).toBe("skipped")
     // The finish's fold integrated the lane branch, so the skipped step's stale
-    // failed fold is cleared; its skipped status still retains the worktree.
+    // failed fold is cleared; with the skipped fold superseded by a clean fold
+    // on a clean tree the lane is removed
+    // (tasks/macro-loop_lane-cleanup-retention.md).
     expect(state.steps["s3@t1"].foldStatus).toBeUndefined()
     expect(state.steps["s4@t1"].status).toBe("done")
     expect(state.steps["s4@t1"].foldStatus).toBe("folded")
     expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add kept.txt")
     expect(git(repo, "status", "--porcelain")).toBe("")
-    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(git(repo, "branch", "--list", laneBranch(runId, "s1/t1"))).toBe("")
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_removed" && entry.lane === "s1/t1")).toBe(true)
   })
 
   test("a fold failure under retry(2) stops the run and dispatches no second committing child", async () => {

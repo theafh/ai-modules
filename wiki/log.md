@@ -2730,3 +2730,14 @@ retained.
 - concepts/macro-loop-lane-isolation.md: `## Push and cleanup` carries the
   bounded completion-fold lifecycle and stale-status recovery; `updated:` stays
   2026-12-15
+
+## [2026-12-16 00:00] update | Lane cleanup is evidence-based
+
+The push-and-cleanup passage now states that a lane is retained for a dirty
+tree, an abandoned instance, a failed fold, or a skipped or abandoned folding
+step whose lane branch still carries commits not integrated into the fold
+target, and that a skipped fold later superseded by a clean fold on a clean tree
+is removed with `lane_removed`.
+
+- concepts/macro-loop-lane-isolation.md: `## Push and cleanup` carries the
+  evidence-based retention and cleanup rule; `updated:` becomes 2026-12-16

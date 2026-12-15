@@ -429,8 +429,13 @@ tick probes the lane branch read-only with `git cherry HEAD <laneBranch>` in the
 fold target and, when the selection is empty and the worktree is clean, clears the
 stale `foldStatus: "failed"` where set and deletes the lane's `state.laneFolds`
 entry so the lane falls through to its normal fold and removal; a dirty tree or a
-non-empty selection keeps the state and retries. A lane the retention policy keeps
-as evidence logs `lane_dirty` for a dirty tree, and a completed run that still
+non-empty selection keeps the state and retries. A lane is retained as evidence
+when its tree is dirty, an instance was abandoned, a fold failed, or a skipped or
+abandoned folding step left commits not yet integrated into the fold target
+(`git cherry <target> <laneBranch>` still lists a `+` commit). A lane whose
+skipped or abandoned folding steps were later superseded by a clean fold on a
+clean tree proceeds to removal and logs `lane_removed`. A lane the retention
+policy keeps logs `lane_dirty` for a dirty tree, and a completed run that still
 holds a worktree appends one `lane_cleanup_pending` line per survivor with its
 lane, path, and a `reason` of `removal_failed` or `retained`. Every log line
 carries an ISO 8601 UTC `at`

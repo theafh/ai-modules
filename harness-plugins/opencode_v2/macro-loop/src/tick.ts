@@ -3453,8 +3453,10 @@ function lanesWithFailedRemoval(runDir: string): Set<string> {
 /**
  * Complete and clean up lanes. A lane completes once every instance in its
  * subtree is terminal; a lane with no folding step folds at completion. A lane
- * keeps its worktree when its tree is dirty, a folding step settled skipped or
- * abandoned, or an instance was abandoned, so the operator can inspect it. A
+ * keeps its worktree when its tree is dirty, an instance was abandoned, a fold
+ * failed, or a skipped or abandoned folding step left commits not yet integrated
+ * into the fold target, so the operator can inspect it. A skipped folding step
+ * later superseded by a clean fold on a clean tree proceeds to removal. A
  * completion-fold failure retries with exponential backoff up to three
  * consecutive attempts and then stops the run with a terminal escalation. A
  * removal or branch deletion that fails is logged with its git error instead of
@@ -3521,7 +3523,11 @@ async function finalizeLanes(
     const failedFold = folding.some(
       (instance) => state.steps[instance.id]?.foldStatus === "failed",
     )
-    if (anyAbandoned || skippedFold || failedFold) continue
+    if (anyAbandoned || failedFold) continue
+    // A skipped or abandoned folding step retains the lane only while its branch
+    // still carries commits not integrated into the fold target. Once a later
+    // clean fold supersedes it, the lane proceeds to completion and removal.
+    if (skippedFold && !laneIntegrated(target, state.run.id, key)) continue
 
     // A completion-fold failure waits out its backoff before retrying, so a
     // failing lane is not re-attempted or re-logged on every tick.
