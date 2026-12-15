@@ -120,11 +120,13 @@ files.
 - **`spr/`**: Pattern A. `script_tests/run.sh` proves the grader's PASS
   direction and one FAIL direction for each deterministic check: the
   bullet-per-paragraph floor, the no-numbered-list and no-trailing-punctuation
-  rules, the out-of-scope boundary, and the 1-to-10 rating. `evals/` holds two
-  behavioral evals over two fixtures, run through `evals/run.py` on the
-  default Cursor worker in the shared `tests/lib/eval_runner` pool with the
-  deterministic `grade.sh` plus the refute-biased `judge.py` for
-  reconstructability and non-overlap.
+  rules, the out-of-scope boundary, and the 1-to-10 rating, plus the
+  judge-record case over the committed `non_overlap/` pair. `evals/` holds two
+  behavioral evals over the staged `priming_basics/` and `memory_systems/`
+  fixtures beside the `non_overlap/` evidence fixture, run through
+  `evals/run.py` on the default Cursor worker in the shared
+  `tests/lib/eval_runner` pool with the deterministic `grade.sh` plus the
+  refute-biased `judge.py` for reconstructability and non-overlap.
 - **`wiki/`**: Pattern B. Full Layer 1 (deterministic, `layer1/run.sh`
   prints its own scenario tally) + Layer 2 (every scenario in
   `layer2/evals.json`, each over that file's top-level `passes`

@@ -1,0 +1,9 @@
+{
+  "reconstructability": "pass",
+  "non_overlap": "fail",
+  "reason": "The single bullet collapses two distinct claims (subjective difficulty and error rate during practice) instead of separating them.",
+  "eval_id": "non_overlap_compound_predicate",
+  "vendor": "cursor",
+  "judge_model": "auto",
+  "judge_effort": ""
+}
