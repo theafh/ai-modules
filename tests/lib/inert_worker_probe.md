@@ -11,10 +11,12 @@ python3 tests/lib/inert_worker_probe.py --harness task_auto_check
 ```
 
 Harness set: `git_checkout`, `git_review`, `git_refresh`, `git_auto_review`,
-`task`, `task_auto_check`, `natural_language`, and `wiki`. The first seven
-stage through their own `evals/stage.sh`; `wiki` grades a synthetic
-`L2-1/pass-1/response.txt` run directory because that harness's grader reads a
-run directory rather than one eval.
+`task`, `task_auto_check`, `task_create`, `natural_language`, and `wiki`.
+Every harness except `wiki` stages through its own `evals/stage.sh`:
+`git_checkout`, `git_review`, `git_refresh`, `git_auto_review`, `task`,
+`task_auto_check`, `task_create`, and `natural_language`. `wiki` grades a
+synthetic `L2-1/pass-1/response.txt` run directory because that harness's
+grader reads a run directory rather than one eval.
 
 The probe exits 1 when any eval grades PASS, and an inert pass outranks an
 unmeasured harness: it exits 2 when a harness could not be measured and no eval

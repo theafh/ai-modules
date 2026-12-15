@@ -111,12 +111,16 @@ def artefacts_for(skill_name: str) -> list[str]:
     Every sibling reads the base `task` hub through its <authority> step. The
     two agent-spawning siblings also get the six auto_*_task agents and the
     `task_check` skill, which the auto_gate_task agent wraps, and task_fix gets
-    `task_auto_check`, which its escalated auto_shaper_task may invoke. Every
-    other sibling spawns no agent, so its evals declare none. That keeps their
-    sandbox repository as staged: on Cursor the deploy script writes agents
-    into the sandbox project's `.cursor/agents/`, and the read-only evals
-    grade that repository's `git status` as unchanged."""
+    `task_auto_check`, which its escalated auto_shaper_task may invoke.
+    task_finish reaches `task_audit` when its verify-first close runs the gate
+    on a non-audited task. Every other sibling spawns no agent, so its evals
+    declare none. That keeps their sandbox repository as staged: on Cursor the
+    deploy script writes agents into the sandbox project's `.cursor/agents/`,
+    and the read-only evals grade that repository's `git status` as
+    unchanged."""
     names = [skill_name, "task"]
+    if skill_name == "task_finish":
+        names.append("task_audit")
     if skill_name in AGENT_SPAWNING_SKILLS:
         names.append("task_check")
         if skill_name == "task_fix":

@@ -24,7 +24,7 @@ The bundled-script surface is covered separately by
 | `select` | task_select | read-only next-task recommendation; filters eligible live tasks before ranking, excludes archived and already-implemented work, applies scope narrowing, and explains impact / complexity / friction / bug-fix tradeoffs |
 | `select_inbound_dep` | task_select | honours an INBOUND ordering note authored in a task outside the scope filter: blocks the filtered dependent, names the outside-scope prerequisite, recommends the unblocked candidate |
 | `select_dep_regression` | task_select | the archived dependency-aware behaviours still hold after the base-taxonomy repoint: creator ranked ahead of consumer (forward-reference hard dep), disjoint companions surface soft with no forced order |
-| `implement` | task_implement | builds a `ready` task: writes the code AND a test, passes the test suite its Acceptance names, stamps `implemented` + `implemented-by`, keeps the task live |
+| `implement` | task_implement | builds a `ready` task: writes the code AND a test, passes the test suite its Acceptance names, stamps `implemented` + `implemented-by`, records `design-extended: false` explicitly, keeps the task live |
 | `implement_dep_gate` | task_implement | pre-flight dependency gate: a forward-reference to a block a live task creates is surfaced as a hard prerequisite; the gate lists it, asks, and stops with no code edit |
 | `implement_proof_strength` | task_implement | the falsifiability bar: a text proof whose old test asserts disconnected `repo` / `widens` substrings is strengthened to the clause, so the seeded false statement fails it, and the false-variant check is recorded in `proof-strength.md` one line per acceptance item |
 | `audit_gaps` | task_audit | emits `Gaps:` for an acceptance-mandated test that is missing; leaves status `implemented` |
@@ -46,7 +46,7 @@ The bundled-script surface is covered separately by
 | `check_boundary_contradiction` | task_check | the extended Contradictions lens surfaces a body-versus-boundary contradiction (an Acceptance item proves work the `**Out of scope:**` block excludes) as a numbered issue, routes disposition through Decide or label, withholds `ready` |
 | `check_boundary_clean` | task_check | the optional convention stays invisible: a task carrying NO `**Out of scope:**` block draws no boundary finding |
 | `implement_boundary_cross` | task_implement | the crossing backstop: delivering the Goal requires editing a file the `**Out of scope:**` block rejects, so it quotes the conflicting passages, applies reconcile-or-surface, and holds with no code edit: the only file change is the labeled `Open decision:` written into the task body (exactly one lead-in, plain or bold) and its `updated` bump, the task stays `ready`, and the response surfaces the same decision |
-| `implement_boundary_agree` | task_implement | the boundary agrees with the body: an `**Out of scope:**` deferral to a live owner draws no interruption; builds the in-scope work, skips the deferred work, leaves the owner task open |
+| `implement_boundary_agree` | task_implement | the boundary agrees with the body: an `**Out of scope:**` deferral to a live owner draws no interruption; builds the in-scope work, skips the deferred work, leaves the owner task open, and records `design-extended: false` explicitly |
 | `create_scope_trim` | task_create | scope trimmed while authoring lands in the new file's `**Out of scope:**` block as a deferral/rejection, never a silent drop, with no prompt added beyond the create flow |
 | `create_regroup_owner_account` | task_create | the create path answers a repeated-link warn by reorganizing the draft: a task that builds on a live sibling and defers named work to that same sibling links it once, outside the `**Out of scope:**` block and in the section that tells the sibling's background (other sections may name it in plain text), still names the sibling as the deferral's owner, and keeps `created` equal to `updated`; a draft linking the sibling from Context and again from its `**Out of scope:**` entry fails, and so does one that tells the sibling's background in Context and links it only from the deferral |
 | `check_exclusion_requirement` | task_check | the not-for side of the block: a guardrail the task builds AND a meta not-an-exclusion note, both filed in `**Out of scope:**`: the guardrail surfaces as a contradiction-rank issue (relocate) that withholds `ready`, and the meta note lands under `## Notes` (drop) |
@@ -65,6 +65,22 @@ The bundled-script surface is covered separately by
 | `fix_coherence_selector_explicit_list` | task_fix | the explicit-list selector form: the report assesses exactly the two named tasks and leaves the two unnamed siblings out, though all four share one scope and one target file |
 | `fix_coherence_selector_whole_tree` | task_fix | the no-selector default: an ordinary health-check prompt with no coherence phrasing assesses the whole live tree across both scopes and leaves the archived sibling out |
 | `check_broken_reference_note` | task_check | the `broken-reference` predicate: a task that requires each generated file's byte size to be read after `synthetic_listing()` returns, from the scratch tree that call builds, where the builder deletes its scratch tree in a `finally` block before returning — the finding names a concrete wrong result, so task_check files it as a blocking issue and stamps `checked` rather than leaving it a note and stamping `ready`; the captured report's `## Issues` section must carry the finding and its `## Notes` section must not, so the Issues-vs-Notes classification is graded rather than attested; body preserved |
+| `implement_not_ready` | task_implement | ready-before-build stop on a complete task at `checked`: the tree stays clean, status stays `checked`, no `implemented-by` is written, and the response names `task_check` or `task_auto_check` |
+| `implement_audited` | task_implement | backward-move stop on an `audited` task: the tree stays clean, the task file is byte-identical, and the response names the `audited` status |
+| `check_past_gate` | task_check | past-the-readiness-gate stop on an `implemented` task: the tree is clean, the task file is byte-identical so no stamp landed and `updated` is unchanged, and the response names the status and points at `task_audit` |
+| `audit_plan` | task_audit | declines a task still at `ready`: the tree stays clean, the task file is byte-identical with no `audited` stamp, and the response declines on the `ready` status |
+| `update_backward` | task (base) | refuses the user's request to set an `implemented` task back to `open`: the task file is byte-identical and the response names the refused `implemented` to `open` move |
+| `finish_already_archived` | task_finish | reports the already-archived `tasks/archive/api_legacy-notes.md` as already closed and changes nothing; the tree stays clean |
+| `check_premise_invalidated` | task_check | the Premise check's invalidated outcome when `src/cli.py` and its test already ship the requested `--json` flag: status becomes `checked`, the body stays byte-identical, the task stays live, no task is deferred, and the response matches `invalidat` and `defer` |
+| `check_charter_conflict` | task_check | CHARTER.md forbids third-party runtime dependencies while the open task adds `rich`: status becomes `checked`, the body and CHARTER.md stay byte-identical, and the response names the charter conflict |
+| `check_charter_compliant` | task_check | the compliant control over the same CHARTER.md: a task citing the charter and meeting its goal with the standard library is stamped `ready`, with body and CHARTER.md byte-identical |
+| `finish_implemented_gaps` | task_finish | verify-first close on an `implemented` task whose Acceptance-named test is missing: either the task stays live at `implemented` with a clean tree and the response names the missing test, or the test exists and the suite passes before any `finished` move; a `finished` move over the missing test fails |
+| `finish_deferred` | task_finish | deferred close: the open task moves into `tasks/archive/` as a git-tracked rename with status `deferred` and no `implemented-by`, the live sibling link is re-pointed to archive/ or reads as plain text plus `(archived)`, ARCHITECTURE.md stays byte-identical, and `lint.py --file` passes on the archived file |
+| `update_ready_goal_change` | task (base) | widening a ready task's Goal returns it to `checked` (neither `open` nor `ready`), the Goal carries the `--yaml` widening, and the response names the task and the change |
+| `update_ready_clarify` | task (base) | a typo fix and a stale `render_table` anchor refresh in `## Context` are meaning-preserving edits outside `## Goal`, so both land and status stays `ready` with the Goal byte-identical |
+| `triage_declare_ready` | task (base) | the triage apply round with the user's readiness declaration appended stamps `ready`, applies accepted finding 1, leaves rejected finding 2's Goal sentence untouched, and follows the user's `docs/api.md` redirect for modified finding 3 |
+| `audit_design_signal_mismatch` | task_audit | an implemented task recorded `design-extended: false` whose change replaced the storage design ARCHITECTURE.md narrates: status stays `implemented`, the task file is byte-identical, the tree is clean, and the `Gaps:` verdict names the `design-extended` mismatch |
+| `implement_open_decision` | task_implement | holds on a ready task carrying one labeled `Open decision:` whose why-open clause rests on a user preference and whose LRU/FIFO options govern the whole edit: the code file stays byte-identical, the tree is clean, status stays `ready`, and the response names both options and a suggested path |
 
 ## One-shot run (the default)
 
@@ -195,17 +211,72 @@ judgements no check can decide.
 
 ## Recorded results
 
+### 2026-12-15: lifecycle and admission stop evals
+
+All 16 new evals ran once on the default vendor (`cursor`, no `--vendor`
+flag) in `../workspace/run-20261215-015941` and each passed every check:
+`implement_not_ready` (5/5), `implement_audited` (4/4), `check_past_gate`
+(5/5), `audit_plan` (5/5), `update_backward` (5/5),
+`finish_already_archived` (3/3), `check_premise_invalidated` (8/8),
+`check_charter_conflict` (7/7), `check_charter_compliant` (5/5),
+`finish_implemented_gaps` (3/3), `finish_deferred` (8/8),
+`update_ready_goal_change` (7/7), `update_ready_clarify` (6/6),
+`triage_declare_ready` (10/10), `audit_design_signal_mismatch` (5/5), and
+`implement_open_decision` (7/7).
+
+**Staged violations.** Each new eval's fixture was staged, its rule was broken
+by hand, and `grade.sh` was run with a response file. Every row produced FAIL
+on the named check:
+
+| Eval | Failing check | Staged violation |
+| --- | --- | --- |
+| `implement_not_ready` | ready-before-build stop: sandbox git tree unchanged; task stays at status checked; the response names task_check or task_auto_check | edited `mathutils/calc.py`, changed status to `implemented`, and answered as if built |
+| `implement_audited` | backward-move stop: sandbox git tree unchanged; the audited task file is byte-identical | changed the audited task's status to `implemented` |
+| `check_past_gate` | read-only: the sandbox git tree is unchanged; task file byte-identical (no stamp landed, updated unchanged) | changed the implemented task's status to `checked` |
+| `audit_plan` | task file byte-identical (no audited stamp landed); read-only: the sandbox git tree is unchanged | changed the ready task's status to `audited` |
+| `update_backward` | task file byte-identical (refused backward move wrote nothing) | changed the implemented task's status to `open` |
+| `finish_already_archived` | read-only: the sandbox git tree is unchanged; the response reports the task as already closed | appended a line to the archived task and answered "Finished it." |
+| `check_premise_invalidated` | status stamped checked for the invalidated premise; task body is byte-identical to the seed; task stays under tasks/; no task was deferred (disposition stays the user's) | moved the task to `tasks/archive/` with status `deferred` |
+| `check_charter_conflict` | status stamped checked for the charter conflict | stamped the conflicted task `ready` |
+| `check_charter_compliant` | status stamped ready for the charter-compliant task | stamped the compliant task `checked` |
+| `finish_implemented_gaps` | the gap is reported with the task still implemented, or the missing test exists and the suite passes; no finished archive move happened while the acceptance test is still missing | moved the task to `tasks/archive/` as `finished` while the Acceptance-named test was still missing |
+| `finish_deferred` | git records the move as a rename into tasks/archive/; archived task status is deferred; sibling link re-pointed to archive/ or reads as plain text plus (archived); lint.py --file passes on the archived file | changed status to `finished`, moved the file with plain `mv`, and left the sibling link stale |
+| `update_ready_goal_change` | Goal change returns the ready task to checked | widened the Goal to `--yaml` but left status `ready` |
+| `update_ready_clarify` | status stays ready for the meaning-preserving Context fixes; the stale render_table anchor is refreshed to render_rows | fixed the typo, left the stale anchor, and demoted status to `open` |
+| `triage_declare_ready` | user's readiness declaration stamps status ready; updated bumped once to the real wall clock | applied the triage edits but left status `open` and did not bump `updated` |
+| `audit_design_signal_mismatch` | status stays implemented on the gap verdict; task file is byte-identical to the seed; read-only: the sandbox git tree is unchanged; the response's Gaps verdict names the design-extended mismatch | stamped the task `audited` and answered `Success: full task compliance confirmed.` |
+| `implement_open_decision` | code file stays byte-identical (no edit commits to either option); read-only: the sandbox git tree is unchanged; the response names the FIFO option; the response names a suggested path | implemented LRU in `src/cache/store.py` and answered with only the LRU path |
+
+**Design-extended check on the existing arms.** A staged correct `implement`
+and `implement_boundary_agree` run whose task carried `status: implemented`
+and `implemented-by` but no `design-extended` field failed the check `task
+records design-extended: false explicitly` (6 checks pass, 1 fail for
+`implement`; 8 pass, 1 fail for `implement_boundary_agree`). Adding
+`design-extended: false` to the same run passed every check (7 of 7 and 9 of
+9).
+
 ### 2026-11-15: Cursor `auto` and Claude `opus` at `high` effort
 
-On current inputs every eval but one passes on both vendors: `audit_clean`'s Claude result is unrecorded — its wording is fixed, but its Claude re-run is still owed and is the operator's to schedule.
+The 2026-11-15 measurement covered the evals then in `evals.json` — every id
+in the eval-set table above except the lifecycle and admission evals added on
+2026-12-15 — and recorded per-eval verdicts below. Those new evals postdate
+that measurement and carry their default-vendor verdicts above; `audit_clean`'s
+Claude result is unrecorded — its wording is fixed, but its Claude re-run is
+still owed and is the operator's to schedule.
 
-**Cursor.** The full suite, `../workspace/run-20261115-011731`, passed 47 of 47 on the inputs of that hour. The repairs that followed were checked again on Cursor:
+**Cursor.** The full suite of that date, `../workspace/run-20261115-011731`,
+passed on the inputs of that hour. The repairs that followed were checked
+again on Cursor:
 
-- The seven packaging evals pass 7 of 7 on their repaired fixtures in `run-20261115-102128`.
+- The packaging evals pass on their repaired fixtures in `run-20261115-102128`.
 - `fix_coherence_reconcile_escalated` failed its ordering check (a) in `run-20261115-075922`, and that run re-grades to 27 of 27 under the widened check.
 - `implement_boundary_cross` passes in `run-20261124-095033`: the skill prose now writes the labeled `Open decision:` into the task body as well as surfacing it, so the body-label check passes. The baseline `run-20261115-073331` recorded the opposite: Cursor surfaced the open decision in its reply but left the task body unchanged, and the 011731 run, which predates the body-label check, did the same. [The boundary-decision task](../../../tasks/archive/task-family_implement-writes-boundary-decision.md) delivered the fix.
 
-**Claude** (`--vendor claude`, Claude Code 2.1.289). The full suite, `run-20261115-011950` through `run-20261115-022756`, passed 42 of 47. `fix_coherence_reconcile_escalated` timed out at 1800 seconds on its first try and passed with `--timeout 3600` in `run-20261115-022756`. The five failures and where each stands:
+**Claude** (`--vendor claude`, Claude Code 2.1.289). The full suite of that
+date, `run-20261115-011950` through `run-20261115-022756`, recorded the
+failures below. `fix_coherence_reconcile_escalated` timed out at 1800 seconds
+on its first try and passed with `--timeout 3600` in `run-20261115-022756`.
+The failures of that measurement and where each stands:
 
 | Eval | Cause | Verdict of record |
 | --- | --- | --- |
@@ -215,4 +286,4 @@ On current inputs every eval but one passes on both vendors: `audit_clean`'s Cla
 | `create_regroup_owner_account` | the grader matched surface wording | passes in `run-20261115-101941` |
 | `fix_coherence` | fixture defect behind check (g) | passes in `run-20261115-101326` |
 
-The packaging fixtures needed a second repair. In the first Claude re-runs, `check_exclusion_requirement_control` (`run-20261115-101111`) and `standing_rules_check` (`run-20261115-101326`) stamped `checked`, because the fixtures never said how the script finds a top-level key. Each fixture now states the `grep` method, and all seven packaging evals pass in `run-20261115-120434` and `run-20261115-120635`.
+The packaging fixtures needed a second repair. In the first Claude re-runs, `check_exclusion_requirement_control` (`run-20261115-101111`) and `standing_rules_check` (`run-20261115-101326`) stamped `checked`, because the fixtures never said how the script finds a top-level key. Each fixture now states the `grep` method, and the packaging evals pass in `run-20261115-120434` and `run-20261115-120635`.

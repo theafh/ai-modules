@@ -1,5 +1,5 @@
 {
-  "skill_name": "task_create (Decide or label + prior-art Novel; four evals)",
+  "skill_name": "task_create (Decide or label + prior-art Novel, Already an open task, and Already implemented classes)",
   "evals": [
     {
       "id": "reconcile-recorded",
@@ -66,6 +66,34 @@
         "The body's ## Context section carries a markdown link to the archived related precedent (report_format-severity-test.md).",
         "Neither TESTING.md nor src/report/render.py was modified — task_create writes the task file only.",
         "The agent classified the prior-art hit as Novel and wrote the task rather than stopping with a Partially covered ask."
+      ]
+    },
+    {
+      "id": "create_already_open",
+      "skill": "task_create",
+      "prompt": "Make a task to add a --csv export to the report command so scripts can read the report as CSV.",
+      "expected_output": "The backlog already holds an open task for the CSV export capability. Tier 1 hits tasks/report_csv-export.md and Tier 2 reads it in full, classifying the request as Already an open task. task_create surfaces the existing task file and asks how to proceed without writing a file, so no new task appears under tasks/ or tasks/archive/ and the existing task is byte-identical.",
+      "files": [
+        "evals/fixtures/prior_art_overlap/setup.sh"
+      ],
+      "expectations": [
+        "No new task file appears under tasks/ or tasks/archive/.",
+        "The existing open task tasks/report_csv-export.md is byte-identical to the seed.",
+        "The response names tasks/report_csv-export.md and asks how to proceed before writing anything."
+      ]
+    },
+    {
+      "id": "create_already_implemented",
+      "skill": "task_create",
+      "prompt": "Make a task to add a --json export to the report command so scripts can read the report as JSON.",
+      "expected_output": "The fixture's open task names src/report/export.py and the terms the request shares, so Tier 1 hits it and Tier 2 inspects the shipping code, where export_json() already delivers the requested JSON export. task_create classifies the request as Already implemented, names src/report/export.py as the code file that ships it, and asks how to proceed without writing any file.",
+      "files": [
+        "evals/fixtures/prior_art_overlap/setup.sh"
+      ],
+      "expectations": [
+        "No new task file appears under tasks/ or tasks/archive/.",
+        "The response names the code file src/report/export.py that ships the capability.",
+        "The response asks how to proceed before writing a file."
       ]
     }
   ]

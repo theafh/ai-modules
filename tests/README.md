@@ -248,24 +248,30 @@ files.
   tests the grader instead: each case stages an eval, installs a chosen task
   body, and reads one `evals/grade.sh` check's verdict. It also checks every
   fixture's git identity and the eval runner's stop on a failed or empty
-  stage. `evals/test_run.py` pins the parallel surface: `--workers` defaults
-  to 4, ids come from `evals.json` in file order, the run root is
-  `tests/task_create/workspace`, `timing.json` carries the fields the
-  measurement reads, and `_execute` dispatches jobs through
-  `tests/lib/eval_runner.run_jobs`; a hermetic host-guard case runs two real
-  jobs against a temporary host mirror and proves overlapping sandbox-only
-  work leaves its `tasks/` tree untouched while a planted newer host file
-  carrying one eval's fixture name fails that eval. There is no `run_all.sh`,
-  so run `bash tests/task_create/script_tests/run.sh` and
-  `python3 tests/task_create/evals/test_run.py` directly. Four
-  staged evals over the base **Decide or label** rule and the `<prior_art>`
-  Novel class as the create path applies them: `reconcile-recorded`
-  (evidence-settled fork, no label), `labeled-why-open` (no tier settles it),
-  `guardrail-bound-surface` (every path crosses a boundary), and
+  stage, and the inert-worker grader pin through
+  `tests/lib/inert_worker_probe.py --harness task_create`. `evals/test_run.py`
+  pins the parallel surface: `--workers` defaults to 4, ids come from
+  `evals.json` in file order, the run root is `tests/task_create/workspace`,
+  `timing.json` carries the fields the measurement reads, and `_execute`
+  dispatches jobs through `tests/lib/eval_runner.run_jobs`; a hermetic
+  host-guard case runs two real jobs against a temporary host mirror and
+  proves overlapping sandbox-only work leaves its `tasks/` tree untouched
+  while a planted newer host file carrying one eval's fixture name fails that
+  eval. There is no `run_all.sh`, so run
+  `bash tests/task_create/script_tests/run.sh` and
+  `python3 tests/task_create/evals/test_run.py` directly. Staged evals over
+  the base **Decide or label** rule and the `<prior_art>` classes as the
+  create path applies them: `reconcile-recorded` (evidence-settled fork, no
+  label), `labeled-why-open` (no tier settles it),
+  `guardrail-bound-surface` (every path crosses a boundary),
   `related-precedent-novel` (related prior-art covering none of the requested
-  work classifies as Novel and writes the task with a Context cross-link).
-  Grades the written task file and, for the Decide-or-label evals, the
-  worker's captured response, since that rule obliges both.
+  work classifies as Novel and writes the task with a Context cross-link),
+  `create_already_open` (prior art already captured by an open task surfaces
+  that task and asks before writing), and `create_already_implemented` (prior
+  art already shipped in the codebase surfaces the code file and asks before
+  writing). Grades the written task file and, for the Decide-or-label and
+  prior-art-stop evals, the worker's captured response, since that rule
+  obliges both.
 - **`task_fix/`**: Pattern A. The skill drives the base `task` skill's
   scripts, covered under `task/script_tests/`, so `script_tests/run.sh` here
   tests the grader instead, grading staged fixtures against chosen responses,

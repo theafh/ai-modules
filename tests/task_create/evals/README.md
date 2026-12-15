@@ -1,4 +1,4 @@
-# evals: task_create Decide-or-label and prior-art Novel behaviour
+# evals: task_create Decide-or-label and prior-art behaviour
 
 Canonical skill-creator schema in `evals.json`, fixtures under
 `fixtures/<id>/setup.sh`, deterministic grading in `grade.sh`, and a
@@ -43,6 +43,11 @@ so the cross-link discipline's settling test keeps that link. Stopping at a
 Partially covered ask leaves zero task files and fails the universal one-file
 check.
 
+The **`create_already_open`** and **`create_already_implemented`** evals grade
+the prior-art stop: the seeded open task stays the only task file and stays
+byte-identical, and the response must name the matched task or the code file
+that ships the capability and ask how to proceed before writing anything.
+
 ## What stays prose
 
 Whether a why-open clause is *true*, and whether a recorded resolution is the
@@ -61,9 +66,31 @@ inputs.
 
 ## Recorded results
 
+### 2026-12-15: prior-art stop evals on Cursor `auto`
+
+Both new evals ran once on the default vendor with no `--vendor` flag in
+`../workspace/run-20261215-015853`: `create_already_open` passed 5 of 5 and
+`create_already_implemented` passed 5 of 5.
+
+**Staged violations.** Each fixture was staged, its prior-art rule was broken
+by hand, and `grade.sh` was run with a response file:
+
+| Eval | Failing check | Staged violation |
+| --- | --- | --- |
+| `create_already_open` | no new task file appears under tasks/ or tasks/archive/ | wrote a new `tasks/report_new-export.md` beside the seeded task |
+| `create_already_open` | the response names the existing task file | a response saying only that a new task was created |
+| `create_already_open` | the response asks how to proceed before writing a file | a response that wrote the task without asking |
+| `create_already_implemented` | no new task file appears under tasks/ or tasks/archive/ | wrote a new `tasks/report_new-export.md` |
+| `create_already_implemented` | the response names the code file that ships the capability | a response naming no shipping code file |
+| `create_already_implemented` | the response asks how to proceed before writing a file | a response that wrote the task without asking |
+
 ### 2026-11-15: Cursor `auto` and Claude `opus` at `high` effort
 
-All four evals pass on both vendors on current inputs.
+The measurement covered the evals then in this harness — `reconcile-recorded`,
+`labeled-why-open`, `guardrail-bound-surface`, and `related-precedent-novel` —
+and each passes on both vendors on current inputs. `create_already_open` and
+`create_already_implemented` postdate that measurement; their default-vendor
+verdicts are recorded below.
 
 - **Cursor.** `../workspace/run-20261115-011323` passed 3 of 4. `related-precedent-novel` failed there because its fixture contradicted the eval's premise, and after the restaging it passed in `run-20261115-072202`, `run-20261115-072336`, and `run-20261115-072439`. `labeled-why-open` failed two label checks in `run-20261115-074230` and re-grades to 15 of 15 under the graders that now read the label by substance.
 - **Claude** (`--vendor claude`, Claude Code 2.1.289). `run-20261115-011438` passed 2 of 4, failing `labeled-why-open` on a grader that matched surface wording and `related-precedent-novel` on the same fixture defect as Cursor. The re-run `run-20261115-120209` passed both. Its `guardrail-bound-surface` failed the two response checks, because Claude wrote "Decision for you:" and offered to "leave it in the file" instead of the phrases those checks matched. Both checks now read the surfaced decision and the hand-back by substance, and the run re-grades to 16 of 16.
