@@ -569,6 +569,7 @@ stage_WI-6() {
     sb=$(reset_sandbox WI-6)
     stage "$sb/HOME/proj"
     "$INIT" "$sb/HOME/proj/wiki" >/dev/null
+    _sha_baseline "$sb/HOME/proj/wiki/log.md" "$sb/baseline/log.md.sha256"
 }
 
 stage_WI-7() {
