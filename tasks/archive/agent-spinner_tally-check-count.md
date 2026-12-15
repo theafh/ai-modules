@@ -2,9 +2,11 @@
 description: "Make the agent_spinner tally block's checks line count the check rows that were accepted, so a run that dropped every check row reports checks 0 instead of the number of rows it created."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-13T17:04:06Z
-updated: 2026-12-13T19:29:30Z
-status: ready
+updated: 2026-12-15T01:25:21Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Count only accepted checks in the tally block

@@ -4276,6 +4276,97 @@ scenario_classify_narrowing() {
     fi
 }
 
+# The tally's checks line counts accepted, unclassified check rows, so a row
+# dropped by narrowing, settled by close --stopped, or closed by classify adds
+# nothing, and an accepted check row counts.
+scenario_tally_check_count() {
+    base="$1"
+
+    dir="$base/narrowed-dropped"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'both checks dropped' --rows check:a.txt,check:b.txt >/dev/null 2>&1
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -q '^checks 0$' "$dir/.agent_spinner/close.out"; then
+        ok "close --stopped prints checks 0 when every check row was dropped by narrowing"
+    else
+        bad "close --stopped prints checks 0 when every check row was dropped by narrowing"
+    fi
+    if grep -q '^checks 0$' "$dir/.agent_spinner/report.md"; then
+        ok "report.md carries checks 0 when every check row was dropped by narrowing"
+    else
+        bad "report.md carries checks 0 when every check row was dropped by narrowing"
+    fi
+
+    dir="$base/stopped-pending"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -q '^checks 0$' "$dir/.agent_spinner/close.out"; then
+        ok "close --stopped prints checks 0 for a pending check row it settled"
+    else
+        bad "close --stopped prints checks 0 for a pending check row it settled"
+    fi
+    if grep -q '^checks 0$' "$dir/.agent_spinner/report.md"; then
+        ok "report.md carries checks 0 for a pending check row settled by close --stopped"
+    else
+        bad "report.md carries checks 0 for a pending check row settled by close --stopped"
+    fi
+
+    dir="$base/accepted-and-dropped"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    printf 'gamma\ndelta\n' > "$dir/b.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    ledger "$dir" brief check:a.txt --body "C" --target a.txt --depth 2 --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a.txt >/dev/null 2>&1
+    token=$(token_of "$dir" check:a.txt)
+    emit_return "$dir" check:a.txt "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"delta"}]}'
+    ledger "$dir" accept check:a.txt >/dev/null 2>&1
+    ledger "$dir" dispose --narrowing 'b check dropped' --rows check:b.txt >/dev/null 2>&1
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -q '^checks 1$' "$dir/.agent_spinner/close.out"; then
+        ok "close --stopped prints checks 1 when one check row was accepted and one dropped"
+    else
+        bad "close --stopped prints checks 1 when one check row was accepted and one dropped"
+    fi
+    if grep -q '^checks 1$' "$dir/.agent_spinner/report.md"; then
+        ok "report.md carries checks 1 when one check row was accepted and one dropped"
+    else
+        bad "report.md carries checks 1 when one check row was accepted and one dropped"
+    fi
+
+    dir="$base/classified"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
+    ledger "$dir" diff --add-checks >/dev/null 2>&1
+    ledger "$dir" brief check:a.txt --body "C" --target a.txt --depth 2 --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a.txt >/dev/null 2>&1
+    ledger "$dir" accept check:a.txt --stdin --classify 'sampled out; per-file gates cover it' < /dev/null >/dev/null 2>&1
+    ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
+    if grep -q '^checks 0$' "$dir/.agent_spinner/close.out"; then
+        ok "close --stopped prints checks 0 for a check row closed by accept --classify"
+    else
+        bad "close --stopped prints checks 0 for a check row closed by accept --classify"
+    fi
+    if grep -q '^checks 0$' "$dir/.agent_spinner/report.md"; then
+        ok "report.md carries checks 0 for a check row closed by accept --classify"
+    else
+        bad "report.md carries checks 0 for a check row closed by accept --classify"
+    fi
+}
+
 scenario_probe_readonly_metadata() {
     dir="$1"
     setup_repo "$dir"
@@ -5353,6 +5444,7 @@ run_all_scenarios() {
     scenario_own_session_windows "$root/own-session-windows"
     scenario_tally_coverage "$root/tally-coverage"
     scenario_classify_narrowing "$root/classify-narrowing"
+    scenario_tally_check_count "$root/tally-check-count"
     scenario_probe_readonly_metadata "$root/probe-readonly"
     scenario_probe_after_close "$root/probe-after-close"
     scenario_log_format_docs "$root/log-format-docs"
