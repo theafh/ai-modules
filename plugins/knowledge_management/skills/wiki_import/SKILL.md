@@ -1,7 +1,7 @@
 ---
 name: wiki_import
-description: Import a single external resource (URL, file, paper, PDF, transcript, meeting note, internal note, paste) into the wiki with a user-reviewable triage step that emits the full three-section proposal before any wiki page is written on an explicit import request, applying the batch in the same turn after that proposal when the invoking turn explicitly authorizes applying and waiting for user selections on proposal-only or review requests, and capture a paste, transcript, meeting note, screenshot OCR, voice memo, or internal scratch that informs a page mid-conversation as a `raw/` sidecar referenced from the page's `sources` frontmatter. Use when the user points at such a resource and asks to ingest, import, integrate, digest, absorb, review-before-adding, or propose-then-add it into their wiki; when they want a triage step on a single source rather than a straight ingest; or when a wiki page edit draws on an artifact the conversation supplied, whether or not the user called it an import.
-version: 1.3.7
+description: Import one external resource (URL, file, paper, PDF, transcript, meeting note, paste) into the wiki via a user-reviewable triage; emit the full three-section proposal before any wiki page is written, apply the batch in the same turn only when the invoking turn explicitly authorizes applying, and wait for user selections on proposal-only or review requests. Capture a mid-conversation paste, transcript, meeting note, screenshot OCR, voice memo, or internal scratch as a `raw/` sidecar cited in the page's `sources` frontmatter. Use when the user asks to ingest, import, integrate, digest, absorb, review-before-adding, or propose-then-add a pointed-at resource, or when a page edit draws on an artifact the conversation supplied, whether or not the user called it an import.
+version: 1.3.8
 author: Andreas F. Hoffmann
 license: MIT
 ---
