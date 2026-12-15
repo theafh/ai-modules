@@ -243,7 +243,9 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
       snapshot.recoveryHint !== undefined ? `; ${snapshot.recoveryHint}` : ""
     }`,
     `${positionLabel(snapshot.stepIndex, snapshot.totalSteps, snapshot.currentStep?.loopIteration)} elapsed ${elapsedText(snapshot.elapsedMs)}`,
-    `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} ${budget(
+    `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} wallclock ${elapsedText(
+      snapshot.wallclock.used,
+    )}/${snapshot.wallclock.total === null ? "unbounded" : boundText(snapshot.wallclock.total)} ${budget(
       "tokens",
       snapshot.tokens.used,
       snapshot.tokens.total,

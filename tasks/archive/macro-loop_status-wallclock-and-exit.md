@@ -2,9 +2,11 @@
 description: "Print the wallclock dimension in macro status's budget line and exit 0 for a stopped run, matching the registry detail and the resumable-stop semantics."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-13T17:25:31Z
-updated: 2026-12-13T23:01:56Z
-status: ready
+updated: 2026-12-15T01:39:56Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Report the wallclock budget and a resumable stop in macro status

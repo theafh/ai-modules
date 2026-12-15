@@ -167,3 +167,15 @@ describe("snapshot step position", () => {
     expect(text).not.toContain("cursor")
   })
 })
+
+describe("snapshot budget line", () => {
+  test("renders the wallclock segment as elapsed over bound or unbounded", () => {
+    const unbounded = snapshotAt(0, 1)
+    expect(formatSnapshot(unbounded)).toContain("wallclock 0s/unbounded")
+    const bounded: RunSnapshot = {
+      ...unbounded,
+      wallclock: { used: 90 * 60_000, total: 30 * 60_000 },
+    }
+    expect(formatSnapshot(bounded)).toContain("wallclock 1h 30m/30m")
+  })
+})
