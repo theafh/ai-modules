@@ -1,7 +1,7 @@
 ---
 name: git_auto_review
 description: "Run an automated review-and-fix loop over the checked-out branch's change since the default branch plus its working tree, and over the default branch's uncommitted changes: git_review is the only gate, a single writer agent fixes the findings that qualify, each round is verified refute-by-default and re-reviewed on its delta, the cumulative run change from round 2 on, and the loop stops under stated convergence rules. Use when the user asks to auto-review and fix uncommitted changes, auto-review and fix this branch, run the automated review loop, keep reviewing and fixing until the change is clean, loop review and fix over my branch against main, auto-fix what the review finds, or drive an automated review gate to a clean exit. Every fix stays uncommitted."
-version: 1.4.3
+version: 1.4.4
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -237,6 +237,18 @@ A helper failure stops the run, with no retry. A helper failure is one of five c
 
 Each class carries one label for the `final-state block` `stop` field, in this order: `spawn-failure`, `mid-run-death`, `contract-violating`, `declared-inability`, `helper-script`. The run stops with no unverified helper text applied, and `report.txt`'s `final-state block` `stop` field names the class by that label. A stop that lands before the round's first `auto_fixer_git` write leaves the working tree at its pre-run state, and a later one runs the round's Restore first, so no half-fixed tree remains, except when the failing helper is `scripts/run_restore.sh` itself: there Restore cannot have run, so the run leaves the working tree at the state that failed restore produced and makes no further working-tree write.
 </agent_failure_policy>
+
+<helper_wait>
+The orchestrator waits for each spawned helper through the harness rather than by polling. The branch order is fixed: when the host exposes a native wait tool, use that tool first; otherwise follow the delivery shape the host is recorded to have in `delegation-surfaces.md`; where the host's delivery is unrecorded — Antigravity, VS Code, and Codex's own delivery property — do not assume a result-bearing notice, name the verification gap, and use foreground/batch delivery.
+
+- **Native wait tool.** When the host exposes a native wait tool, use that tool to await the helper's return.
+- **In-turn blocking return.** When the spawn blocks in-turn and returns the helper's result inside the turn, consume that return directly.
+- **Result-bearing completion notice.** When the spawn returns a handle before the helper's result and the host delivers a result-bearing completion notice, end the turn with no further tool calls and let the notice resume the run. Ending the turn while a background helper is in flight is explicitly authorized. While the helper is in flight, do not write `report.txt`, do not reprint the run's answer to the caller, and do not otherwise take the stop path.
+- **No-result completion notice.** When a completion notice carries no result, use foreground/batch delivery or the helper's persisted return; do not end the turn expecting a result that will not arrive.
+- **Unrecorded delivery.** Where the host's delivery is unrecorded, name the verification gap and use foreground/batch delivery rather than assuming a result-bearing notice.
+- **No busy-polling.** Never busy-poll with shell `date`, `sleep`, `ls` of the relay, repeated `git status`, or other status checks; a poll cannot observe the helper and consumes a turn and context.
+- **No completion notice.** When no completion notice arrives — a helper that dies mid-run, a dropped notice, or an unrecorded headless wake — the orchestrator has no observation, timeout, or wake without the polling this block forbids. That is a verification gap: name it, and for a host-observed helper death point at `<agent_failure_policy>` class 2 (`mid-run-death`) for the stop it earns. This block adds no timeout, re-invocation, or re-entry fallback and no polling trigger.
+</helper_wait>
 
 <loop_bounds>
 The **Stop rule.** owns the round cap and every stop condition; this block points at that rule by name and restates none of them.

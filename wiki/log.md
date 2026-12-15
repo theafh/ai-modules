@@ -2689,3 +2689,14 @@ account and `## Derived from` list include the OpenCode arm and its generator.
   paragraph states why the replacing agent-prompt route lost; `## Derived from`
   names the OpenCode arm and `generate_opencode_style_file`; `updated:` becomes
   2026-12-14
+
+## [2026-12-15 20:50] ingest | OpenCode subagent delivery observations
+
+The OpenCode entity now records that a subagent call returns at launch with a
+handle and the result arrives later as a result-bearing background-result
+message that resumes the session after the parent ends its turn, observed
+2026-12-06 to 2026-12-13, with a note that a prompt-level polling ban did not
+stop busy-polling in that window.
+
+- raw/notes/opencode-subagent-delivery-observations-2026-12-15.md: new sidecar
+- entities/sst-opencode.md: `### Subagent delivery` records the fact with its date and an inline sidecar link; `sources:` adds the sidecar; `updated:` becomes 2026-12-15
