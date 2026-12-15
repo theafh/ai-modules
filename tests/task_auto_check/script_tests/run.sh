@@ -815,7 +815,7 @@ s23_helper_wait_protocol() {
   assert_contains "branch order: native wait tool first" "$block_file" \
     "when the host exposes a native wait tool, use that tool first" || ok=false
   assert_contains "branch order: then the host's recorded delivery shape" "$block_file" \
-    "otherwise follow the delivery shape the host is recorded to have in \`plugins/ai_dev/skills/harness_portability/references/delegation-surfaces.md\`" || ok=false
+    "otherwise follow the delivery shape the host is recorded to have in \`../harness_portability/references/delegation-surfaces.md\`" || ok=false
   assert_contains "branch order: then the unrecorded-host verification gap" "$block_file" \
     "where the host's delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice" || ok=false
   assert_contains "result-bearing notice ends the turn" "$block_file" \

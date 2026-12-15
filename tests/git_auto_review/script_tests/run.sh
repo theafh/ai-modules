@@ -1848,7 +1848,7 @@ s40_helper_wait_protocol() {
   assert_contains "native wait tool is the first branch" "$block_file" \
     "when the host exposes a native wait tool, use that tool first" || ok=false
   assert_contains "otherwise follow the recorded delivery shape" "$block_file" \
-    "otherwise follow the delivery shape the host is recorded to have in \`delegation-surfaces.md\`" \
+    "otherwise follow the delivery shape the host is recorded to have in \`../harness_portability/references/delegation-surfaces.md\`" \
     || ok=false
   assert_contains "unrecorded hosts are named" "$block_file" \
     "Antigravity, VS Code, and Codex's own delivery property" || ok=false

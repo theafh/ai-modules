@@ -1,7 +1,7 @@
 ---
 name: task_auto_check
 description: Autonomously drive one task from open or checked to ready through task_check, verifier-approved body repairs, and final mechanical task-lint cleanup. Use when a user asks to auto-fix readiness issues, make a task ready, refresh a stale task against the current codebase, or run an autonomous readiness loop without implementing the task. A task whose premise the code invalidates stops the loop and surfaces deferral as the user's option.
-version: 1.0.38
+version: 1.0.39
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -87,7 +87,7 @@ A saved return holds every section exactly as the helper returned it, with no su
 </relay>
 
 <helper_wait>
-The orchestrator waits for each spawned helper through the harness rather than by polling. The branch order is fixed: when the host exposes a native wait tool, use that tool first; otherwise follow the delivery shape the host is recorded to have in `plugins/ai_dev/skills/harness_portability/references/delegation-surfaces.md`; where the host's delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice.
+The orchestrator waits for each spawned helper through the harness rather than by polling. The branch order is fixed: when the host exposes a native wait tool, use that tool first; otherwise follow the delivery shape the host is recorded to have in `../harness_portability/references/delegation-surfaces.md`; where the host's delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice.
 
 - **Result-bearing completion notice.** When a helper spawn returns a handle before the helper's result and the host delivers a result-bearing completion notice, end the turn with no further tool calls and let the notice resume the run. Ending the turn while a background helper is in flight is authorized, and the orchestrator writes no report and no return file while the helper is in flight. When no completion notice arrives — a helper that dies mid-run, a dropped notice, or an unrecorded headless wake — the orchestrator has no observation, timeout, or wake without the polling this block forbids: name the case as a verification gap and, for a host-observed helper death, point at `<agent_failure_policy>` for the stop it earns. This block adds no timeout, re-invocation, re-entry fallback, or polling trigger.
 - **In-turn blocking return.** When the spawn blocks in-turn, consume its return directly.
@@ -95,7 +95,7 @@ The orchestrator waits for each spawned helper through the harness rather than b
 - **No-result completion notice.** When a completion notice carries no result, default to the host's foreground or batch delivery where it exists, otherwise the helper's persisted return, and do not end the turn expecting a result that will not arrive.
 - **No busy-polling.** Never busy-poll with shell `date`, `sleep`, `ls` of the relay directory, repeated status checks, or re-reading the target; a poll cannot observe the helper and consumes a turn and context. Never call a wait or poll tool the host has not exposed.
 - **Save on arrival.** When a helper result arrives, write it byte for byte to its relay file `r<N>-<helper>.txt` (or the `-2` re-call name `<relay>` defines) once, then verify that file exists and is readable before invoking any further helper or writing a prompt that names it. A prompt that names an unwritten relay path is a contract error.
-- **Recorded delivery shapes.** Name the host delivery shapes the repo has recorded in `plugins/ai_dev/skills/harness_portability/references/delegation-surfaces.md`; a host whose delivery is unrecorded is a verification gap rather than an assumed background-result message.
+- **Recorded delivery shapes.** Name the host delivery shapes the repo has recorded in `../harness_portability/references/delegation-surfaces.md`; a host whose delivery is unrecorded is a verification gap rather than an assumed background-result message.
 </helper_wait>
 
 <convergence>
