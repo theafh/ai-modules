@@ -189,6 +189,18 @@ No record shows what a helper sees on Codex.
 
 - `codex exec` exposes `create_goal`, `get_goal`, and `update_goal`. — Observed 2026-10-04; build `codex-cli` 0.160.0; source: a probe run.
 
+## OpenCode
+
+### Delivery and concurrency
+
+- **Delivery property.** A subagent call returns at launch with a handle before the helper's result. The result arrives later as a result-bearing background-result message, which resumes the session only after the parent ends its turn. — Observed 2026-12-06 to 2026-12-13; build unrecorded; source: local agent transcripts.
+- **Notice carries the result.** Yes: the background-result completion message carries the helper's result. — Observed 2026-12-06 to 2026-12-13; build unrecorded; source: local agent transcripts.
+- **Context window.** Unrecorded.
+- **Fixed load per helper.** Unrecorded.
+- **Context-fill figure.** Unrecorded.
+- **Largest observed batch.** Unrecorded.
+- **Helper tool-call record.** Unrecorded.
+
 ## Agent shells and scratch locations
 
 - A non-login `zsh -i` started from a bare environment resolves neither `markdownlint` nor `shellcheck`. It resolves `jq`, `python3` (3.9.6), and `bash` (3.2.57) to the operating system's builds, while a login `zsh -l` resolves the package-manager builds. The skill's non-login PATH rule gives the reason; this file records only the observation. — Observed 2026-09-27; build unrecorded; source: a command run.
