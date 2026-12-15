@@ -11,7 +11,15 @@ import {
 } from "../src/background.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
-import { readLog, readState, setBackgroundFlag, statePath, writeState, type RunState } from "../src/state.js"
+import {
+  readLog,
+  readState,
+  setBackgroundFlag,
+  statePath,
+  writeState,
+  type RunState,
+  type RunStatus,
+} from "../src/state.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
@@ -873,6 +881,33 @@ step implement tasks/alpha.md bound=1s
     state = readState(runDir) as RunState
     expect(state.steps.s1.retries).toBe(1)
     expect(boundOverrunLines(runDir)).toHaveLength(1)
+  })
+
+  test("a pause control consumed on a non-running run logs one pause_ignored and changes no status", async () => {
+    const nonRunning: Record<Exclude<RunStatus, "running">, true> = {
+      paused: true,
+      awaiting_operator: true,
+      stopped: true,
+      failed: true,
+      done: true,
+    }
+    for (const status of Object.keys(nonRunning) as Array<Exclude<RunStatus, "running">>) {
+      const { runDir, deps, clock } = await boot(SINGLE)
+      const state = readState(runDir) as RunState
+      state.run.status = status
+      writeState(runDir, state)
+      writeControl(runDir, "pause", clock.now())
+      await tick(runDir, deps)
+      expect({ status, after: (readState(runDir) as RunState).run.status }).toEqual({
+        status,
+        after: status,
+      })
+      const ignored = readLog(runDir, 0)
+        .map((line) => JSON.parse(line) as { event?: string; status?: string })
+        .filter((entry) => entry.event === "pause_ignored")
+        .map((entry) => ({ event: entry.event, status: entry.status }))
+      expect({ status, ignored }).toEqual({ status, ignored: [{ event: "pause_ignored", status }] })
+    }
   })
 
   test("a pending child question pauses the bound until the reply lands", async () => {
