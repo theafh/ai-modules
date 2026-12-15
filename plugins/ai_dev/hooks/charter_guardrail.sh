@@ -119,12 +119,83 @@ function is_assignment(s) {
 }
 
 function is_wrapper(s) {
-  return (s == "command" || s == "env" || s == "sudo" || s == "nohup" || s == "time")
+  return (s == "command" || s == "env" || s == "sudo" || s == "nohup" || s == "time" || s == "exec" || s == "nice" || s == "timeout" || s == "setsid" || s == "stdbuf")
+}
+
+function is_reserved(s) {
+  return (s == "if" || s == "then" || s == "else" || s == "elif" || s == "fi" || s == "do" || s == "done" || s == "while" || s == "until" || s == "for" || s == "case" || s == "esac" || s == "select" || s == "function" || s == "{" || s == "}" || s == "!" || s == "in")
+}
+
+function wrapper_option_takes_operand(wrap, opt) {
+  if (wrap == "sudo")
+    return (opt == "-u" || opt == "-g" || opt == "-h" || opt == "-p" || opt == "-C" || opt == "-D" || opt == "-R" || opt == "-T" || opt == "-U" || opt == "-r" || opt == "-t" || opt == "-a" || opt == "--user" || opt == "--group" || opt == "--host" || opt == "--prompt" || opt == "--close-from" || opt == "--chdir" || opt == "--chroot" || opt == "--command-timeout" || opt == "--other-user" || opt == "--role" || opt == "--type" || opt == "--auth-type")
+  if (wrap == "env")
+    return (opt == "-u" || opt == "-C" || opt == "-S" || opt == "--unset" || opt == "--chdir" || opt == "--split-string")
+  if (wrap == "time")
+    return (opt == "-f" || opt == "-o" || opt == "--format" || opt == "--output")
+  if (wrap == "exec")
+    return (opt == "-a")
+  if (wrap == "nice")
+    return (opt == "-n" || opt == "--adjustment")
+  if (wrap == "timeout")
+    return (opt == "-k" || opt == "-s" || opt == "--kill-after" || opt == "--signal")
+  if (wrap == "stdbuf")
+    return (opt == "-i" || opt == "-o" || opt == "-e" || opt == "--input" || opt == "--output" || opt == "--error")
+  return 0
+}
+
+function xargs_option_takes_operand(opt) {
+  return (opt == "-I" || opt == "-E" || opt == "-L" || opt == "-n" || opt == "-P" || opt == "-s" || opt == "-a" || opt == "-d" || opt == "--replace" || opt == "--eof" || opt == "--max-lines" || opt == "--max-args" || opt == "--max-procs" || opt == "--max-chars" || opt == "--arg-file" || opt == "--delimiter")
 }
 
 function is_mutator_simple(s,    b) {
   b = base_name(s)
   return (b == "tee" || b == "mv" || b == "cp" || b == "rm" || b == "ln" || b == "truncate")
+}
+
+function range_has_word(uid, seg, start, end, target,    k) {
+  for (k = start; k <= end; k++)
+    if (W[uid, seg, k] == target) return 1
+  return 0
+}
+
+function range_has_charter_word(uid, seg, start, end,    k) {
+  for (k = start; k <= end; k++)
+    if (ends_charter(W[uid, seg, k])) return 1
+  return 0
+}
+
+function supplied_has_path(uid, seg, start, end) {
+  return (range_has_word(uid, seg, start, end, "{}") || range_has_charter_word(uid, seg, start, end))
+}
+
+function inner_refs_positional(inner) {
+  return (inner ~ /\$[0-9@*]/ || inner ~ /\$\{/)
+}
+
+function inner_names_charter(inner) {
+  return inner ~ /CHARTER\.md/
+}
+
+function inner_refs_placeholder(inner) {
+  return inner ~ /\{\}/
+}
+
+# inner_reaches_supplied decides whether an inner command of a wrapper (sh -c,
+# eval, or env -S) can actually reach the CHARTER path that find -exec supplies
+# through `{}` or xargs appends from the pipeline, instead of only naming other
+# targets. mode is "sh" for sh -c/eval and "envs" for env -S.
+function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode) {
+  if (ctx == "") return 1
+  if (mode == "envs") {
+    if (ctx == "find") return (supplied_has_path(uid, seg, start, end) || inner_refs_placeholder(inner))
+    return 1
+  }
+  if (inner_names_charter(inner)) return 1
+  if (ctx == "find" && inner_refs_placeholder(inner)) return 1
+  if (!inner_refs_positional(inner)) return 0
+  if (ctx == "find") return supplied_has_path(uid, seg, start, end)
+  return 1
 }
 
 function lex_flush(    k) {
@@ -147,32 +218,81 @@ function lex_new_segment(is_pipe,    old) {
   PP[lex_uid, lex_seg] = is_pipe ? old : 0
 }
 
-function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, is_inplace, fseg, inner, s) {
-  n = NW[uid, seg]
-  i = 1
-  while (i <= n) {
+function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, seen_dur, inner, t) {
+  resolve_mut = 0
+  i = start
+  while (i <= end) {
     w = W[uid, seg, i]
     if (is_assignment(w)) { i++; continue }
-    if (is_wrapper(w)) { i++; continue }
+    if (is_reserved(w)) { i++; continue }
+    if (is_wrapper(w)) {
+      wrap = w
+      seen_dur = 0
+      i++
+      while (i <= end) {
+        w = W[uid, seg, i]
+        if (w == "--") { i++; break }
+        if (w ~ /^-/) {
+          if (wrap == "env" && (w == "-S" || w == "--split-string")) {
+            i++
+            inner = (i <= end) ? W[uid, seg, i] : ""
+            for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
+            if (inner != "" && scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs")) resolve_mut = 1
+            i = end + 1
+            continue
+          }
+          if (wrap == "env" && w ~ /^--split-string=/) {
+            inner = substr(w, 16)
+            for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
+            if (inner != "" && scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs")) resolve_mut = 1
+            i = end + 1
+            continue
+          }
+          if (wrap == "env" && w ~ /^-S./) {
+            inner = substr(w, 3)
+            for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
+            if (inner != "" && scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs")) resolve_mut = 1
+            i = end + 1
+            continue
+          }
+          i++
+          if (wrapper_option_takes_operand(wrap, w) && i <= end) i++
+          continue
+        }
+        if (is_assignment(w)) { i++; continue }
+        if (wrap == "timeout" && !seen_dur) {
+          seen_dur = 1
+          i++
+          break
+        }
+        break
+      }
+      continue
+    }
     break
   }
-  if (i > n) return
+  return i
+}
+
+function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner) {
+  if (i > n) return 0
   cmd = W[uid, seg, i]
   base = base_name(cmd)
-
   if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
       if (w == "-c" && j + 1 <= n) {
-        scan(W[uid, seg, j + 1], depth + 1)
-        return
+        inner = W[uid, seg, j + 1]
+        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh")) return 1
+        return 0
       }
       if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
-        scan(W[uid, seg, j + 1], depth + 1)
-        return
+        inner = W[uid, seg, j + 1]
+        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh")) return 1
+        return 0
       }
     }
-    return
+    return 0
   }
   if (base == "eval") {
     inner = ""
@@ -180,50 +300,21 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, is_inpl
       if (j > i + 1) inner = inner " "
       inner = inner W[uid, seg, j]
     }
-    if (inner != "") scan(inner, depth + 1)
-    return
+    if (inner == "") return 0
+    if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh")) return 1
+    return 0
   }
-  if (base == "find") {
-    mut = 0
-    for (j = i + 1; j <= n; j++) {
-      w = W[uid, seg, j]
-      if ((w == "-exec" || w == "-execdir") && j + 1 <= n && is_mutator_simple(W[uid, seg, j + 1])) {
-        mut = 1
-        break
-      }
-    }
-    if (mut) {
-      for (j = i + 1; j <= n; j++) {
-        if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
-      }
-    }
-    return
-  }
-  if (base == "xargs") {
-    mut = 0
-    for (j = i + 1; j <= n; j++) {
-      w = W[uid, seg, j]
-      if (w ~ /^-/) continue
-      if (is_mutator_simple(w)) mut = 1
-    }
-    if (mut) {
-      fseg = PP[uid, seg]
-      while (fseg > 0) {
-        for (j = 1; j <= NW[uid, fseg]; j++) {
-          if (ends_charter(W[uid, fseg, j])) print W[uid, fseg, j]
-        }
-        fseg = PP[uid, fseg]
-      }
-    }
-    return
-  }
-
   mut = 0
   if (is_mutator_simple(cmd)) {
     mut = 1
   } else if (base == "git") {
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
+      if (w == "-C" || w == "-c" || w == "--git-dir" || w == "--work-tree" || w == "--namespace" || w == "--super-prefix") {
+        j++
+        continue
+      }
+      if (w ~ /^--(git-dir|work-tree|namespace|super-prefix)=/) continue
       if (w ~ /^-/) continue
       if (w == "checkout" || w == "restore" || w == "rm" || w == "mv") mut = 1
       break
@@ -233,19 +324,161 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, is_inpl
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
       if (w ~ /^--in-place/) { is_inplace = 1; break }
-      if (w ~ /^-[A-Za-z]/ && w ~ /i/) { is_inplace = 1; break }
+      if (w ~ /^-[A-Za-z]*i([^A-Za-z]|$)/) { is_inplace = 1; break }
     }
     if (is_inplace) mut = 1
   }
+  return mut
+}
+
+function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner) {
+  n = NW[uid, seg]
+  i = resolve_command_index(uid, seg, 1, n, depth, "")
+  if (i > n) return resolve_mut
+  cmd = W[uid, seg, i]
+  base = base_name(cmd)
+
+  if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w == "-c" && j + 1 <= n) {
+        return scan(W[uid, seg, j + 1], depth + 1)
+      }
+      if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
+        return scan(W[uid, seg, j + 1], depth + 1)
+      }
+    }
+    return 0
+  }
+  if (base == "eval") {
+    inner = ""
+    for (j = i + 1; j <= n; j++) {
+      if (j > i + 1) inner = inner " "
+      inner = inner W[uid, seg, j]
+    }
+    if (inner == "") return 0
+    return scan(inner, depth + 1)
+  }
+  if (base == "find") {
+    mut = 0
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w == "-exec" || w == "-execdir") {
+        cstart = j + 1
+        cend = n
+        for (t = cstart; t <= n; t++) {
+          if (W[uid, seg, t] == ";" || W[uid, seg, t] == "+") { cend = t - 1; break }
+        }
+        if (cstart <= cend) {
+          ci = resolve_command_index(uid, seg, cstart, cend, depth, "find")
+          if (resolve_mut) mut = 1
+          if (command_mutates(uid, seg, ci, cend, depth, "find")) mut = 1
+        }
+      }
+    }
+    if (mut) {
+      for (j = i + 1; j <= n; j++) {
+        if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
+      }
+    }
+    return mut
+  }
+  if (base == "xargs") {
+    j = i + 1
+    while (j <= n) {
+      w = W[uid, seg, j]
+      if (w == "--") { j++; break }
+      if (w ~ /^-/) {
+        if (xargs_option_takes_operand(w)) j++
+        j++
+        continue
+      }
+      break
+    }
+    cstart = j
+    mut = 0
+    if (cstart <= n) {
+      ci = resolve_command_index(uid, seg, cstart, n, depth, "xargs")
+      if (resolve_mut) mut = 1
+      if (command_mutates(uid, seg, ci, n, depth, "xargs")) mut = 1
+    }
+    if (mut) {
+      for (j = cstart; j <= n; j++) {
+        if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
+      }
+      fseg = PP[uid, seg]
+      while (fseg > 0) {
+        for (j = 1; j <= NW[uid, fseg]; j++) {
+          if (ends_charter(W[uid, fseg, j])) print W[uid, fseg, j]
+        }
+        fseg = PP[uid, fseg]
+      }
+    }
+    return mut
+  }
+
+  mut = command_mutates(uid, seg, i, n, depth, "")
   if (mut) {
     for (j = i + 1; j <= n; j++) {
       if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
     }
   }
+  return mut
 }
 
-function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq) {
-  if (depth > 20) return
+function capture_dollar_paren(cmd, start, len,    j, c, d, in_s, in_d, sqc, dqc) {
+  sqc = "\047"
+  dqc = "\042"
+  j = start
+  d = 1
+  in_s = 0
+  in_d = 0
+  while (j <= len && d > 0) {
+    c = substr(cmd, j, 1)
+    if (in_s) {
+      if (c == sqc) in_s = 0
+      j++
+      continue
+    }
+    if (in_d) {
+      if (c == "\\") { j += 2; continue }
+      if (c == dqc) in_d = 0
+      j++
+      continue
+    }
+    if (c == "\\") { j += 2; continue }
+    if (c == sqc) { in_s = 1; j++; continue }
+    if (c == dqc) { in_d = 1; j++; continue }
+    if (c == "(") d++
+    else if (c == ")") d--
+    if (d == 0) break
+    j++
+  }
+  if (d == 0) {
+    cap_text = substr(cmd, start, j - start)
+    cap_next = j + 1
+  } else {
+    cap_text = substr(cmd, start)
+    cap_next = len + 1
+  }
+}
+
+function capture_backtick(cmd, start, len,    j, c) {
+  j = start
+  while (j <= len) {
+    c = substr(cmd, j, 1)
+    if (c == "\\") { j += 2; continue }
+    if (c == "`") break
+    j++
+  }
+  cap_text = substr(cmd, start, j - start)
+  if (j <= len) cap_next = j + 1
+  else cap_next = len + 1
+}
+
+function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut) {
+  if (depth > 20) return 0
+  any_mut = 0
   uid = ++call_seq
   lex_uid = uid
   lex_seg = 1
@@ -314,6 +547,22 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
           }
           lex_w = lex_w "\\"
           i++
+          continue
+        }
+        if (c == "$" && substr(cmd, i + 1, 1) == "(") {
+          capture_dollar_paren(cmd, i + 2, len)
+          NSUB[uid]++
+          SUB[uid, NSUB[uid]] = cap_text
+          lex_w = lex_w substr(cmd, i, cap_next - i)
+          i = cap_next
+          continue
+        }
+        if (c == "`") {
+          capture_backtick(cmd, i + 1, len)
+          NSUB[uid]++
+          SUB[uid, NSUB[uid]] = cap_text
+          lex_w = lex_w substr(cmd, i, cap_next - i)
+          i = cap_next
           continue
         }
         lex_w = lex_w c
@@ -415,6 +664,17 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     }
 
     if (c == "<") {
+      if (substr(cmd, i, 3) == "<<<") {
+        if (lex_inw && lex_w ~ /^[0-9]+$/) {
+          lex_w = ""
+          lex_inw = 0
+        } else {
+          lex_flush()
+        }
+        i += 3
+        lex_expect = 2
+        continue
+      }
       if (substr(cmd, i, 2) == "<<") {
         if (lex_inw && lex_w ~ /^[0-9]+$/) {
           lex_w = ""
@@ -488,8 +748,12 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     for (j = 1; j <= RCNT[uid, seg]; j++) {
       if (ends_charter(R[uid, seg, j])) print R[uid, seg, j]
     }
-    process_segment(uid, seg, depth)
+    if (process_segment(uid, seg, depth)) any_mut = 1
   }
+  for (k = 1; k <= NSUB[uid]; k++) {
+    if (scan(SUB[uid, k], depth + 1)) any_mut = 1
+  }
+  return any_mut
 }
 
 {
