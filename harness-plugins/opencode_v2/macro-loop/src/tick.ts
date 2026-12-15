@@ -2539,8 +2539,9 @@ async function applyFailure(
         return "stop"
       default:
         state.run.status = "stopped"
-        // A stop already taken by the operator keeps its own reason.
-        if (state.run.stopReason !== "operator") state.run.stopReason = "on_error"
+        // Only a terminal completion-fold stop keeps its own reason; an
+        // operator stop yields to the step's on_error reason.
+        if (state.run.stopReason !== "lane_fold_failed") state.run.stopReason = "on_error"
         state.stopAt = record.id
         appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
         await abandonDispatched(state, runDir, now, deps)
@@ -2630,7 +2631,9 @@ async function applyFailure(
       return "stop"
     default:
       state.run.status = "stopped"
-      state.run.stopReason = "on_error"
+      // Only a terminal completion-fold stop keeps its own reason; an
+      // operator stop yields to the step's on_error reason.
+      if (state.run.stopReason !== "lane_fold_failed") state.run.stopReason = "on_error"
       state.stopAt = record.id
       appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
       await abandonDispatched(state, runDir, now, deps)
@@ -3525,41 +3528,58 @@ async function finalizeLanes(
     const foldState = state.laneFolds?.[key]
     if (foldState?.retryAt !== undefined && now < foldState.retryAt) continue
 
-    // A settle-time fold a resolver completed already verified every lane
-    // commit applied, and a conflict resolution can change a commit's patch id
-    // so a later `git cherry` still lists it as pending; skip the completion
-    // fold for that lane instead of re-picking an applied commit.
-    const resolvedFold = folding.some(
-      (instance) =>
-        state.steps[instance.id]?.foldResolver?.status === "resolved" &&
-        state.steps[instance.id]?.foldStatus === "folded",
-    )
+    // A settle-time fold a resolver completed already verified its own lane
+    // commits applied, and a conflict resolution can change a commit's patch id
+    // so a later `git cherry` still lists those commits as pending. Exclude
+    // only the commits the resolver verified so later commits still fold.
+    const resolvedCommits = folding.flatMap((instance) => {
+      const record = state.steps[instance.id]
+      return record?.foldResolver?.status === "resolved" && record.foldStatus === "folded"
+        ? record.foldResolver.commits
+        : []
+    })
 
     // Fold at completion even when an earlier commit step already folded: a
     // nested lane that finished after that fold leaves commits the run still
     // needs, and a clean selection makes this a no-op.
-    if (!resolvedFold) {
-      if (targetHasPendingResolver(state, target)) continue
-      const result = foldLane({ target, runId: state.run.id, key })
-      if (result.status === "failed") {
-        const failures = (foldState?.failures ?? 0) + 1
-        const stepId =
-          folding.find((instance) => state.steps[instance.id]?.foldStatus === "failed")?.id ??
-          folding[0]?.id
-        const errorClass = result.errorClass ?? "git-error"
-        const entry: LaneFold = {
+    if (targetHasPendingResolver(state, target)) continue
+    const result = foldLane({
+      target,
+      runId: state.run.id,
+      key,
+      ...(resolvedCommits.length > 0 ? { excludeCommits: resolvedCommits } : {}),
+    })
+    if (result.status === "failed") {
+      const failures = (foldState?.failures ?? 0) + 1
+      const stepId =
+        folding.find((instance) => state.steps[instance.id]?.foldStatus === "failed")?.id ??
+        folding[0]?.id
+      const errorClass = result.errorClass ?? "git-error"
+      const entry: LaneFold = {
+        lane: key,
+        ...(stepId !== undefined ? { step: stepId } : {}),
+        failures,
+        errorClass,
+        ...(failures >= 3 ? { terminal: true } : { retryAt: now + nextBackoff(failures) }),
+      }
+      const folds = (state.laneFolds ??= {})
+      folds[key] = entry
+      appendLog(
+        runDir,
+        {
+          event: "lane_fold_failed",
           lane: key,
           ...(stepId !== undefined ? { step: stepId } : {}),
-          failures,
           errorClass,
-          ...(failures >= 3 ? { terminal: true } : { retryAt: now + nextBackoff(failures) }),
-        }
-        const folds = (state.laneFolds ??= {})
-        folds[key] = entry
+          failures,
+        },
+        now,
+      )
+      if (failures >= 3) {
         appendLog(
           runDir,
           {
-            event: "lane_fold_failed",
+            event: "lane_fold_escalated",
             lane: key,
             ...(stepId !== undefined ? { step: stepId } : {}),
             errorClass,
@@ -3567,42 +3587,27 @@ async function finalizeLanes(
           },
           now,
         )
-        if (failures >= 3) {
-          appendLog(
-            runDir,
-            {
-              event: "lane_fold_escalated",
-              lane: key,
-              ...(stepId !== undefined ? { step: stepId } : {}),
-              errorClass,
-              failures,
-            },
-            now,
-          )
-          state.run.status = "stopped"
-          state.run.stopReason = "lane_fold_failed"
-          await abandonDispatched(state, runDir, now, deps)
-        }
-        continue
+        state.run.status = "stopped"
+        state.run.stopReason = "lane_fold_failed"
+        await abandonDispatched(state, runDir, now, deps)
       }
-      if (state.laneFolds !== undefined) delete state.laneFolds[key]
-      if (result.status === "folded" && isRepo) {
-        const branch = currentBranch(state.run.repo)
-        if (branch !== null) {
-          // Record the branch so `pendingPushes` and `completeRun` retry this push
-          // exactly as they retry a settle-time fold's push.
-          const pushes = (state.lanePushes ??= {})
-          const existing = pushes[key]
-          const entry: LanePush =
-            existing !== undefined
-              ? { ...existing, runBranch: branch, pushed: false, pushFailures: 0 }
-              : { lane: key, runBranch: branch }
-          pushes[key] = entry
-          attemptLanePush(state, runDir, entry, now)
-        }
+      continue
+    }
+    if (state.laneFolds !== undefined) delete state.laneFolds[key]
+    if (result.status === "folded" && isRepo) {
+      const branch = currentBranch(state.run.repo)
+      if (branch !== null) {
+        // Record the branch so `pendingPushes` and `completeRun` retry this push
+        // exactly as they retry a settle-time fold's push.
+        const pushes = (state.lanePushes ??= {})
+        const existing = pushes[key]
+        const entry: LanePush =
+          existing !== undefined
+            ? { ...existing, runBranch: branch, pushed: false, pushFailures: 0 }
+            : { lane: key, runBranch: branch }
+        pushes[key] = entry
+        attemptLanePush(state, runDir, entry, now)
       }
-    } else if (state.laneFolds !== undefined) {
-      delete state.laneFolds[key]
     }
 
     if (laneDirty(path)) {
