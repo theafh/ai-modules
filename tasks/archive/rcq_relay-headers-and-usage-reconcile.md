@@ -2,9 +2,11 @@
 description: "Land the request-concurrency-queue relay headers and usage reconcile reload-safe, keeping the plugin and its config as the reference the relay follows."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-15T15:55:04Z
-updated: 2026-12-15T17:28:06Z
-status: ready
+updated: 2026-12-15T19:39:41Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Land the relay headers and usage reconcile reload-safe
@@ -38,7 +40,7 @@ relay:
 - **Reload.** `STORE_KEY` in `src/store.ts` kept its version, so the reloaded build adopted the running store and its old `RequestScheduler` objects, whose slots carry only `release`. The new `finish` closure in the response hook sets `finished = true` and then calls `entry.slot.reconcile(actual)`, which throws on an old slot. The stream's `catch` calls `finish("response-error")`, which returns early, so `releaseEntry` never runs. Every completed response leaked a slot until the queue stalled. The auxiliary path's `finishAux` has the same shape.
 - **Relay.** Once `x-relay-session` arrives, the relay keys each session by it, so every session starts with no relay record. The relay's `cold_precheck` then counts the whole body against its per-turn bound and answers a large session with `413`, on every retry.
 
-Precedent: [rcq_reload-lifecycle-hardening](archive/rcq_reload-lifecycle-hardening.md)
+Precedent: [rcq_reload-lifecycle-hardening](rcq_reload-lifecycle-hardening.md)
 set the rule that a change to what the store holds bumps `STORE_KEY`. Its store
 test, which registers a store under a `previousKey` one version below
 `STORE_KEY`, is the pattern the new store test follows.

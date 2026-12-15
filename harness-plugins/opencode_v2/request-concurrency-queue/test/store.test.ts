@@ -14,6 +14,7 @@ import {
   releaseStore,
   setSubagentProbe,
   snapshotOf,
+  STORE_KEY,
   subscribeStore,
   summaryOf,
   TransitionBuffer,
@@ -697,7 +698,7 @@ describe("summaryOf", () => {
 
 describe("reload and dispose lifecycle", () => {
   test("a store registered under the previous key version is not adopted", () => {
-    const previousKey = Symbol.for("opencode.request-concurrency-queue.store.v12")
+    const previousKey = Symbol.for("opencode.request-concurrency-queue.store.v13")
     const earlier = createStore(new Map([["acme", 1]]))
     ;(globalThis as Record<symbol, unknown>)[previousKey] = earlier
     try {
@@ -705,6 +706,7 @@ describe("reload and dispose lifecycle", () => {
 
       expect(store).not.toBe(earlier)
       expect(globalStore()).toBe(store)
+      expect((globalThis as Record<symbol, unknown>)[STORE_KEY]).toBe(store)
       // The earlier build's store stays in its own slot for its own release path.
       expect((globalThis as Record<symbol, unknown>)[previousKey]).toBe(earlier)
     } finally {

@@ -189,7 +189,7 @@ export interface Store {
  * suffix lets a later plugin release adopt a new shape without reading state a
  * different build wrote.
  */
-export const STORE_KEY = Symbol.for("opencode.request-concurrency-queue.store.v13")
+export const STORE_KEY = Symbol.for("opencode.request-concurrency-queue.store.v14")
 
 /**
  * Builds an isolated store with one limiter per provider. Tests call this
