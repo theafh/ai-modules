@@ -212,6 +212,19 @@ files.
   `tests/lib/worker_isolation.py`, and the recorded measurement runs on
   `--vendor cursor`. No verdict cache: the repeated draws are the
   measurement.
+- **`slop_catch/`**: Pattern A. `script_tests/run.sh` covers the static
+  contract (shipped files, pseudo-XML lint, description triggers, skill and
+  ruleset sections, all eighteen structural-tell entries, registration
+  lockstep, and the eval runner's stage guard), and
+  `script_tests/test_detect_slop.py` covers the detector's 35 vocabulary,
+  32 phrase, and 8 formatting patterns, translation parity, prose-only
+  masking, overlap resolution, replacement data, advisory notes, score
+  boundaries, reduction target, and gate exit paths. `evals/test_grade.py`
+  proves the grader passes a faithful report and fails each lossy variant.
+  `evals/` runs 3 scenarios × a fixed 5-pass denominator, graded by a
+  deterministic `grade.py` plus a refute-biased `judge.py`; every pass and
+  judge call runs from an isolated root through `tests/lib/worker_isolation.py`
+  and the recorded measurement runs on `--vendor cursor`.
 - **`natural_language/`**: Pattern A, behavioral only (the subject is an
   output style, so there is no `script_tests/`). `run_all.sh` drives the
   deterministic surface: `evals/test_run.py` (the style-route preflight,

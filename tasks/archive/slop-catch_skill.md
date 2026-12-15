@@ -2,9 +2,11 @@
 description: "Build slop_catch in ai_editorial: a ported Python linter plus a structural-tell ruleset that list a draft's AI tells, score weighted density, and state the reduction target."
 scope: "ai_editorial plugin"
 created: 2026-06-01T21:31:06Z
-updated: 2026-12-14T10:20:02Z
-status: ready
+updated: 2026-12-15T04:01:32Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Build the slop_catch skill
@@ -228,7 +230,7 @@ The output contract leads with the accumulation read and the reduction target â€
 
 **Out of scope:**
 
-- Rewriting the flagged prose. [language-humanizer_skill.md](archive/language-humanizer_skill.md) and [ghost-writer_skill.md](ghost-writer_skill.md) produce and rewrite prose; this skill checks what they produced and returns replacements for them to apply. The handoff needs nothing on their side, since the skill takes delivered text as its input, so build this one to be invocable that way rather than reaching into either skill's workflow. Keep the structural-tell ruleset readable as a standalone reference, because `ghost_writer` references it directly when the file exists, to keep the two consistent.
+- Rewriting the flagged prose. [language-humanizer_skill.md](language-humanizer_skill.md) and [ghost-writer_skill.md](../ghost-writer_skill.md) produce and rewrite prose; this skill checks what they produced and returns replacements for them to apply. The handoff needs nothing on their side, since the skill takes delivered text as its input, so build this one to be invocable that way rather than reaching into either skill's workflow. Keep the structural-tell ruleset readable as a standalone reference, because `ghost_writer` references it directly when the file exists, to keep the two consistent.
 - Wiring this check into either writing skill's own workflow, which changes that skill's contract and belongs to its task; this task delivers `slop_catch` so it can be invoked that way.
 - Changing the source extension the term and pattern tables come from, which is read-only input to this port.
 - Scoring whether a text was machine-generated, whether by statistical means such as perplexity and burstiness or by watermark detection. The density score rates how heavily a draft carries known tells, for an author to act on, rather than issuing an authorship verdict.
