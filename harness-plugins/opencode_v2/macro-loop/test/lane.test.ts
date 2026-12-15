@@ -797,6 +797,9 @@ end
     expect(state.run.status).toBe("awaiting_operator")
     expect(state.steps["s3@t1"].status).toBe("parked")
     expect(state.steps["s3@t1"].settleAs).toBe("skipped")
+    const skipBefore = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "skip" && record.step === "s3@t1").length
     clock.advance(1000)
     writeAnswer(runDir, {
       id: "s3@t1",
@@ -805,6 +808,15 @@ end
       at: new Date(clock.now()).toISOString(),
     })
     await tick(runDir, deps)
+    const skipAfter = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "skip" && record.step === "s3@t1").length
+    expect(skipAfter - skipBefore).toBe(1)
+    expect(
+      readLog(runDir, 0)
+        .map((line) => JSON.parse(line))
+        .some((record) => record.event === "done" && record.step === "s3@t1"),
+    ).toBe(false)
     state = readState(runDir) as RunState
     expect(state.steps["s3@t1"].status).toBe("skipped")
     expect(state.steps["s5@t1"].status).toBe("skipped")

@@ -11,6 +11,7 @@ import { startRun } from "../src/run.js"
 import { formatSnapshot, snapshotOf } from "../src/snapshot.js"
 import {
   STATE_VERSION,
+  readLog,
   readState,
   statePath,
   type RunState,
@@ -381,6 +382,10 @@ until audit_stamped
     const placeholder = state.instances.find((instance) => instance.verb === "do")
     expect(placeholder).toBeDefined()
     if (!placeholder) return
+    const doneBefore = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "done" && record.step === placeholder.id).length
+    expect(doneBefore).toBe(0)
 
     clock.advance(1000)
     writeAnswer(runDir, {
@@ -391,6 +396,10 @@ until audit_stamped
     })
     // `settle` only ticks a running run, so drive the tick that consumes it.
     await tick(runDir, deps)
+    const doneAfter = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "done" && record.step === placeholder.id).length
+    expect(doneAfter).toBe(1)
     state = await settle(runDir, deps)
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_unmet")

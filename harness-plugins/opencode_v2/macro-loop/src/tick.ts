@@ -1246,9 +1246,17 @@ async function park(
   openDispatchedWaits(state, now)
   record.status = "parked"
   state.run.status = "awaiting_operator"
-  appendLog(runDir, { event: "park", step: record.id, question: saved.id }, now)
+  appendLog(runDir, { event: "park", step: record.id }, now)
   await routeQuestion(state, runDir, saved, now, deps)
   writeState(runDir, state)
+}
+
+/** Whether `log.jsonl` already records a `done` event for `stepId`. */
+function hasDoneEvent(runDir: string, stepId: string): boolean {
+  return readLog(runDir, 0).some((line) => {
+    const record = JSON.parse(line) as { event?: string; step?: string }
+    return record.event === "done" && record.step === stepId
+  })
 }
 
 /** Consume a matching answer and turn the parked step back into a pending one. */
@@ -1275,7 +1283,7 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
       state.rejectedAnswers ??= []
       if (!state.rejectedAnswers.includes(answer.id)) {
         state.rejectedAnswers.push(answer.id)
-        appendLog(runDir, { event: "answer_rejected", answer: answer.id }, now)
+        appendLog(runDir, { event: "answer_rejected", step: answer.id }, now)
       }
       continue
     }
@@ -1292,6 +1300,7 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
 
     match.answered = true
     const instance = state.instances.find((candidate) => candidate.id === match.id)
+    let completion: "done" | "skip" | null = null
     if (match.settleAs !== undefined) {
       // An escalation answer writes the terminal status it carried instead of
       // re-dispatching a step whose return can never satisfy the predicate.
@@ -1309,16 +1318,21 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
         state.consumed = countVerified(state.consumed)
         markLaneSkipped(state, instance, true)
       }
+      if (settled === "done" && !hasDoneEvent(runDir, match.id)) completion = "done"
+      if (settled === "skipped") completion = "skip"
     } else if (instance?.verb === "ask") {
       // An `ask` node has no child to re-dispatch; the answer advances past it.
       match.status = "done"
+      completion = "done"
     } else {
       match.pendingAnswer = answer.answer
       match.status = "pending"
       match.settledActionApplied = false
       match.owedAction = undefined
     }
-    appendLog(runDir, { event: "answer", step: match.id, answer: answer.id }, now)
+    appendLog(runDir, { event: "answer", step: match.id }, now)
+    if (completion === "done") appendLog(runDir, { event: "done", step: match.id }, now)
+    if (completion === "skip") appendLog(runDir, { event: "skip", step: match.id }, now)
   }
 
   // Restore the status the first park interrupted only once no record remains
