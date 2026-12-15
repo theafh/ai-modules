@@ -691,12 +691,14 @@ def live_skill_harness_cases() -> None:
         "wiki_import": "wiki",
         "wiki_wrapup": "wiki",
         "task_select": "task",
+        "format_markdown": "deployment",
+        "guardrail": "guardrail_audit",
     }
     for skill, harness in expected.items():
         skill_dir = skills.get(skill)
         check(
-            f"live skill relation finds {skill} in its harness {harness}",
-            skill_dir is not None and harness in relation.get(skill, []),
+            f"live skill relation maps {skill} to its single harness {harness}",
+            skill_dir is not None and relation.get(skill, []) == [harness],
         )
         if skill_dir is None:
             continue
@@ -704,8 +706,8 @@ def live_skill_harness_cases() -> None:
             [f"{skill_dir}/SKILL.md"], harnesses, [], relation
         )
         check(
-            f"live selection for {skill} includes its harness {harness}",
-            harness in selection.harnesses,
+            f"live selection for {skill} selects its single harness {harness}",
+            selection.harnesses == (harness,) and not selection.forced,
         )
 
 
