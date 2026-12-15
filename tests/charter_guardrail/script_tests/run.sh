@@ -148,6 +148,7 @@ expect_block "quoted redirect target"       "$(bash_json "$charter_repo" 'echo x
 expect_block "here-doc redirect"            "$(bash_json "$charter_repo" "cat > CHARTER.md <<'EOF'
 drift
 EOF")"
+expect_block "here-string then rm charter"   "$(bash_json "$charter_repo" $'cat <<< "x"\nrm CHARTER.md')"
 expect_block "sed in place"                 "$(bash_json "$charter_repo" "sed -i 's/Charter/Drift/' CHARTER.md")"
 expect_block "sed in place with backup"     "$(bash_json "$charter_repo" "sed -i.bak 's/a/b/' CHARTER.md")"
 expect_block "sed combined flags"           "$(bash_json "$charter_repo" "sed -ri 's/a/b/' CHARTER.md")"
@@ -160,6 +161,8 @@ expect_block "rm charter"                   "$(bash_json "$charter_repo" 'rm -f 
 expect_block "git checkout ref -- charter"  "$(bash_json "$charter_repo" 'git checkout main -- CHARTER.md')"
 expect_block "git restore charter"          "$(bash_json "$charter_repo" 'git restore --source=main -- CHARTER.md')"
 expect_block "mutation after a read chain"  "$(bash_json "$charter_repo" 'cat README.md && sed -i s/a/b/ CHARTER.md')"
+expect_block "quoted dollar-paren rm charter" "$(bash_json "$charter_repo" 'echo "$(rm CHARTER.md)"')"
+expect_block "quoted backtick rm charter"    "$(bash_json "$charter_repo" 'echo "`rm CHARTER.md`"')"
 
 # Mutations wrapped in prefixes, a compound tail, or fd/combined redirections
 # still block.
@@ -168,6 +171,8 @@ expect_block "env prefix rm charter"         "$(bash_json "$charter_repo" 'env X
 expect_block "command rm charter"            "$(bash_json "$charter_repo" 'command rm CHARTER.md')"
 expect_block "nohup rm charter"              "$(bash_json "$charter_repo" 'nohup rm CHARTER.md')"
 expect_block "time rm charter"               "$(bash_json "$charter_repo" 'time rm CHARTER.md')"
+expect_block "sudo -u root rm charter"       "$(bash_json "$charter_repo" 'sudo -u root rm CHARTER.md')"
+expect_block "if then rm charter"            "$(bash_json "$charter_repo" 'if true; then rm CHARTER.md; fi')"
 expect_block "cp onto charter with tail"     "$(bash_json "$charter_repo" 'cp other.md CHARTER.md || true')"
 expect_block "fd-prefixed redirect"          "$(bash_json "$charter_repo" 'echo x 1> CHARTER.md')"
 expect_block "combined &> redirect"          "$(bash_json "$charter_repo" 'echo x &> CHARTER.md')"
@@ -179,6 +184,33 @@ expect_block "bash -c sed -i charter"        "$(bash_json "$charter_repo" "bash 
 expect_block "eval rm charter"               "$(bash_json "$charter_repo" "eval 'rm CHARTER.md'")"
 expect_block "find -exec rm charter"         "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec rm {} \;')"
 expect_block "piped xargs rm charter"        "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs rm')"
+expect_block "xargs rm charter argument"     "$(bash_json "$charter_repo" 'xargs rm CHARTER.md')"
+expect_block "exec rm charter"               "$(bash_json "$charter_repo" 'exec rm CHARTER.md')"
+expect_block "timeout 10 cp charter"         "$(bash_json "$charter_repo" 'timeout 10 cp x CHARTER.md')"
+expect_block "nice -n 5 rm charter"          "$(bash_json "$charter_repo" 'nice -n 5 rm CHARTER.md')"
+expect_block "setsid rm charter"             "$(bash_json "$charter_repo" 'setsid rm CHARTER.md')"
+expect_block "stdbuf -o0 rm charter"         "$(bash_json "$charter_repo" 'stdbuf -o0 rm CHARTER.md')"
+expect_block "sudo -r role rm charter"       "$(bash_json "$charter_repo" 'sudo -r role rm CHARTER.md')"
+expect_block "sudo -t type rm charter"       "$(bash_json "$charter_repo" 'sudo -t type rm CHARTER.md')"
+expect_block "sudo -a pam rm charter"        "$(bash_json "$charter_repo" 'sudo -a pam rm CHARTER.md')"
+expect_block "env -S rm charter"             "$(bash_json "$charter_repo" 'env -S "rm CHARTER.md"')"
+expect_block "env --split-string rm charter" "$(bash_json "$charter_repo" 'env --split-string="rm CHARTER.md"')"
+expect_block "xargs env -S rm charter"       "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs env -S "rm"')"
+expect_block "xargs env --split-string rm"   "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs env --split-string="rm"')"
+expect_block "xargs env -S rm other"         "$(bash_json "$charter_repo" "echo CHARTER.md | xargs env -S 'rm other.txt'")"
+expect_block "git -C . rm charter"           "$(bash_json "$charter_repo" 'git -C . rm CHARTER.md')"
+expect_block "git -c core.x=y rm charter"    "$(bash_json "$charter_repo" 'git -c core.x=y rm CHARTER.md')"
+expect_block "git --git-dir rm charter"      "$(bash_json "$charter_repo" 'git --git-dir=.git rm CHARTER.md')"
+expect_block "xargs sed -i charter"          "$(bash_json "$charter_repo" 'echo x | xargs sed -i s/a/b/ CHARTER.md')"
+expect_block "xargs git checkout charter"    "$(bash_json "$charter_repo" 'echo x | xargs git checkout -- CHARTER.md')"
+expect_block "xargs sh -c rm charter"        "$(bash_json "$charter_repo" 'echo x | xargs sh -c "rm CHARTER.md"')"
+expect_block "find -exec sh -c rm charter"   "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm \"\$1\"' _ {} \\;")"
+expect_block "find -exec sudo rm charter"    "$(bash_json "$charter_repo" 'find . -exec sudo rm {} \; -name CHARTER.md')"
+expect_block "xargs -n 1 rm charter"         "$(bash_json "$charter_repo" 'echo x | xargs -n 1 rm CHARTER.md')"
+expect_block "find -exec sh -c rm placeholder"      "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {}' \\;")"
+expect_block "find -exec sh -c quoted placeholder" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm \"{}\"' \\;")"
+expect_block "find -exec env -S rm placeholder"    "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env -S 'rm {}' \\;")"
+expect_block "find -exec env --split-string placeholder" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env --split-string='rm {}' \\;")"
 
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a
@@ -193,7 +225,31 @@ expect_pass "git log charter (read)"        "$(bash_json "$charter_repo" 'git lo
 expect_pass "git diff charter (read)"       "$(bash_json "$charter_repo" 'git diff -- CHARTER.md')"
 expect_pass "redirect to non-charter"       "$(bash_json "$charter_repo" 'echo x > README.md')"
 expect_pass "sed -i on non-charter"         "$(bash_json "$charter_repo" "sed -i 's/a/b/' README.md")"
+expect_pass "perl -Mstrict read charter"    "$(bash_json "$charter_repo" 'perl -Mstrict -e "print" CHARTER.md')"
 expect_pass "mutate a subdir CHARTER.md"    "$(bash_json "$charter_repo" 'echo x > docs/CHARTER.md')"
+expect_pass "xargs -I operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -I CHARTER.md rm')"
+expect_pass "xargs -E operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -E CHARTER.md rm')"
+expect_pass "xargs -L operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -L CHARTER.md rm')"
+expect_pass "xargs -n operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -n CHARTER.md rm')"
+expect_pass "xargs -P operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -P CHARTER.md rm')"
+expect_pass "xargs -s operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -s CHARTER.md rm')"
+expect_pass "xargs -a operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -a CHARTER.md rm')"
+expect_pass "xargs -d operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -d CHARTER.md rm')"
+
+# --- Inner commands reach the supplied CHARTER path only when they use it ----
+# A `sh -c`/`eval` or `env -S` inner command that names only other targets must
+# not block merely because find/xargs carried a CHARTER path, while an inner
+# command that reaches the supplied path stays blocked.
+expect_pass "find -exec sh -c rm other" \
+  "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm other.txt' \\;")"
+expect_pass "xargs sh -c rm other" \
+  "$(bash_json "$charter_repo" "cat CHARTER.md | xargs sh -c 'rm other.txt'")"
+expect_pass "xargs eval rm other" \
+  "$(bash_json "$charter_repo" "cat CHARTER.md | xargs eval 'rm other.txt'")"
+expect_pass "find -exec env -S rm other" \
+  "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env -S 'rm other.txt' \\;")"
+expect_pass "find -exec env --split-string rm other" \
+  "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env --split-string='rm other.txt' \\;")"
 
 # --- Simple-command scoping: read-only references stay allowed --------------
 # A read-only mention of CHARTER.md in one simple command must not be blocked by
