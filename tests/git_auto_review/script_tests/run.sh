@@ -324,7 +324,7 @@ s4_convergence_labels_single_source() {
 
 s5_carryover_blocks() {
   local ok=true skill="$SKILL_DIR/SKILL.md" block
-  for block in single_gate relay verification_standard audit_delta concurrent_modification_guard agent_failure_policy loop_bounds lane_classification snapshots charter_before_write; do
+  for block in single_gate relay verification_standard audit_delta concurrent_modification_guard agent_failure_policy helper_wait loop_bounds lane_classification snapshots charter_before_write; do
     assert_contains "carry-over block <$block>" "$skill" "<$block>" || ok=false
   done
   assert_contains "loop bounds points at the stop rule" "$skill" "this block points at that rule by name and restates none of them" || ok=false
@@ -1830,6 +1830,66 @@ s39_marker_stem_precedence() {
   $ok
 }
 
+# The helper-wait protocol: one conditional block inside <loop_policy> stating
+# the native-wait-first branch order, the end-the-turn authorization, the
+# in-turn and no-result branches, the unrecorded-host default, the forbidden
+# poll commands, and the no-notice/dead-helper verification gap.
+s40_helper_wait_protocol() {
+  local ok=true skill="$SKILL_DIR/SKILL.md" loop_file block_file
+  loop_file="$SCRATCH/s40_loop_policy.txt"
+  block_file="$SCRATCH/s40_helper_wait.txt"
+  awk '/<loop_policy>/,/<\/loop_policy>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$loop_file"
+  awk '/<helper_wait>/,/<\/helper_wait>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$block_file"
+
+  assert_contains "helper_wait sits inside loop_policy" "$loop_file" \
+    "<helper_wait>" || ok=false
+  assert_contains "native wait tool is the first branch" "$block_file" \
+    "when the host exposes a native wait tool, use that tool first" || ok=false
+  assert_contains "otherwise follow the recorded delivery shape" "$block_file" \
+    "otherwise follow the delivery shape the host is recorded to have in \`delegation-surfaces.md\`" \
+    || ok=false
+  assert_contains "unrecorded hosts are named" "$block_file" \
+    "Antigravity, VS Code, and Codex's own delivery property" || ok=false
+  assert_contains "unrecorded-host default names the gap and uses foreground/batch delivery" "$block_file" \
+    "do not assume a result-bearing notice, name the verification gap, and use foreground/batch delivery" \
+    || ok=false
+  assert_contains "end-the-turn wait on a result-bearing notice" "$block_file" \
+    "end the turn with no further tool calls and let the notice resume the run" \
+    || ok=false
+  assert_contains "ending the turn while a helper is in flight is authorized" "$block_file" \
+    "Ending the turn while a background helper is in flight is explicitly authorized" \
+    || ok=false
+  assert_contains "no report write, reprint, or stop path while in flight" "$block_file" \
+    "do not write \`report.txt\`, do not reprint the run's answer to the caller, and do not otherwise take the stop path" \
+    || ok=false
+  assert_contains "in-turn blocking return is consumed directly" "$block_file" \
+    "When the spawn blocks in-turn and returns the helper's result inside the turn, consume that return directly" \
+    || ok=false
+  assert_contains "no-result notice falls back to foreground/batch or persisted return" "$block_file" \
+    "When a completion notice carries no result, use foreground/batch delivery or the helper's persisted return" \
+    || ok=false
+  assert_contains "busy-polling is forbidden with named commands" "$block_file" \
+    "Never busy-poll with shell \`date\`, \`sleep\`, \`ls\` of the relay, repeated \`git status\`, or other status checks" \
+    || ok=false
+  assert_contains "no-notice case is a verification gap" "$block_file" \
+    "a helper that dies mid-run, a dropped notice, or an unrecorded headless wake" \
+    || ok=false
+  assert_contains "no-notice case states no observation, timeout, or wake" "$block_file" \
+    "no observation, timeout, or wake without the polling this block forbids" \
+    || ok=false
+  assert_contains "dead-helper stop points at agent_failure_policy class 2" "$block_file" \
+    "point at \`<agent_failure_policy>\` class 2 (\`mid-run-death\`) for the stop it earns" \
+    || ok=false
+  assert_contains "no timeout, re-invocation, re-entry fallback, or polling trigger" "$block_file" \
+    "adds no timeout, re-invocation, or re-entry fallback and no polling trigger" \
+    || ok=false
+  assert_not_contains "no host-specific return tool is named" "$block_file" \
+    "macro_return" || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -1880,6 +1940,7 @@ scenario s36 "the exclude input is documented, classified, and refused at init w
 scenario s37 "the Fix-named path licenses the hunk and the fixer names every path it writes" s37_fix_named_path_licensing
 scenario s38 "each run derives a unique stem and a live stem is refused before any relay write" s38_unique_stem_and_live_refusal
 scenario s39 "the .git_auto_review/STEM marker is the derivation's first source" s39_marker_stem_precedence
+scenario s40 "the helper-wait protocol states the conditional wait path and forbids busy-polling" s40_helper_wait_protocol
 
 log ""
 log "================================================================"

@@ -2,9 +2,11 @@
 description: "State a conditional helper-wait protocol in git_auto_review so spawned helpers are awaited through the harness instead of busy-polled with date, sleep, or relay status checks."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-15T09:52:01Z
-updated: 2026-12-15T14:26:12Z
-status: ready
+updated: 2026-12-15T19:57:19Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Give git_auto_review a helper-wait protocol

@@ -2,7 +2,7 @@
 description: "State a conditional helper-wait and save-on-arrival protocol in task_auto_check so orchestrators wait for completion notices, save each return to its relay file, and never invent a wait tool."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-15T10:28:00Z
-updated: 2026-12-15T15:51:54Z
+updated: 2026-12-15T19:57:19Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -17,7 +17,7 @@ reported-by: Andreas Hoffmann
 
 - `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>` says "Write each helper prompt before its call, send the helper exactly the text of that prompt file, and save the helper return byte for byte" and "Write it once, as its call completes." It never says that on some hosts a subagent call returns a handle before the result, that the result arrives later as a completion message after the turn ends, or how the orchestrator should wait. Its `<agent_failure_policy>` covers helper spawn failures, mid-run death, output-contract violations, output-budget failures, and `unassessable` returns; it does not classify an error from calling a wait tool the host does not expose.
 - Observed failure: session `ses_d9865e67fffdv2yr2c3ObDsU7f` (2026-12-12) made 14 calls to a nonexistent `background-result` tool, each failing with `No tool named "background-result" is currently available`; its reasoning records the loop trying to wait for a background result and then "Stop making that mistake. Just end the turn with text." Session `ses_da6121c08ffeqnhPrKAgNhegDy` (2026-12-09) received the round-3 dry-run return as a background message but invoked the gate without saving `r3-dryrun.txt`, and later had to write `r3-dryrun.txt` and `r3-gate.txt` after the fact and re-run a delta audit because `r3-gate.txt` was missing. The [gate dry-run task](task-family_auto-check-gate-requires-dry-run.md) owns the gate-side missing-input guard; this task owns the orchestrator-side wait and save contract.
-- The adjacent live [git_auto_review helper-wait task](git-auto-review_helper-wait-protocol.md) states the same conditional protocol for that skill and records the harness delivery facts; `plugins/ai_dev/skills/harness_portability/references/delegation-surfaces.md` is the in-repo per-host fact source. The `agent_spinner` skill already carries a conditional wait protocol. This task applies the pattern to `task_auto_check` and keeps unrecorded host delivery shapes as verification gaps instead of asserting one universal background-result message.
+- The adjacent live [git_auto_review helper-wait task](archive/git-auto-review_helper-wait-protocol.md) states the same conditional protocol for that skill and records the harness delivery facts; `plugins/ai_dev/skills/harness_portability/references/delegation-surfaces.md` is the in-repo per-host fact source. The `agent_spinner` skill already carries a conditional wait protocol. This task applies the pattern to `task_auto_check` and keeps unrecorded host delivery shapes as verification gaps instead of asserting one universal background-result message.
 
 ## Approach
 

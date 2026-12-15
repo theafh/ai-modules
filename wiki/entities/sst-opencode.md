@@ -1,10 +1,10 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-12-04
+updated: 2026-12-15
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
-sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md]
+sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md]
 confidence: high
 ---
 
@@ -177,6 +177,16 @@ on `deepseek/deepseek-v4.1-flash` at `max` each ended with finish reason
 `length` after 32,000 reasoning tokens and no output tokens, so the parent
 received an empty return
 ([run observations](../raw/notes/auto-check-open-weight-run-observations-2026-10-27.md)).
+
+### Subagent delivery
+
+A subagent call returns at launch with a handle before the helper's result, and
+the result arrives later as a result-bearing background-result message that
+resumes the session only after the parent ends its turn
+([subagent delivery observations](../raw/notes/opencode-subagent-delivery-observations-2026-12-15.md),
+observed 2026-12-06 to 2026-12-13). A prompt-level ban on polling did not stop
+sessions from busy-polling in that window, so a wait protocol also authorizes
+ending the turn while a background helper is in flight.
 
 ### Prompt assembly
 
