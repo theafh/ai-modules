@@ -469,6 +469,14 @@ Record what became of each record.
   `--routed`: it is recorded on the fork record as the changed path the fork is
   about, so a fork raised over a stamped or marked changed path clears `close`
   condition 10 once that fork is answered.
+- `--path PATH`, `--outside-source REASON`: record an `outside_source` path
+  disposition for a path the run did not write, with the non-empty `REASON` the
+  orchestrator gives. It requires `--path PATH` and a non-empty reason, and is
+  mutually exclusive with `--routed` and `--open-fork` on the same call. `diff`
+  attributes the path to `outside source` when no writing row owns it, `close`
+  condition 3 accepts it as covering the changed path, and `close` condition 5
+  accepts it as disposing the stray path; a writing row's attribution and check
+  requirement still win on a path it owns.
 - `--narrowing TEXT`, `--drops LABEL[,LABEL...]`, `--rows LABEL[,LABEL...]`: a
   named narrowing, the roster labels its `--drops` list carries, and the
   pending rows it retires as `dropped`. `--narrowing` alone records a narrowing whose
@@ -511,7 +519,9 @@ Record what became of each record.
 
 ### `diff`
 
-Measure what changed against the baseline.
+Measure what changed against the baseline. Each changed path is attributed to a
+writing row, `orchestrator`, or `outside source`; an outside-source path
+disposition gives `outside source` only where no writing row owns the path.
 
 - `--add-checks`: add a `check:<slug>` row per changed path. A homogeneous
   class of changed paths whose edits share one edit kind and one acceptance
@@ -619,9 +629,13 @@ order, and refuses with a non-zero exit while any close condition holds:
    An accepted grouped check row covers every changed path its check record's
    `paths` list names, and an unaccepted grouped row covers none of them; a
    row closed by `accept --classify` covers its path only when a narrowing's
-   `--drops` list names it.
+   `--drops` list names it. An outside-source path disposition covers a changed
+   path that no writing row owns; a writing-row path still requires its accepted
+   check or gate.
 4. A change is unattributed.
-5. The tree guard sees an undisposed path, HEAD moved, or the stash changed.
+5. The tree guard sees an undisposed path, HEAD moved, or the stash changed. An
+   outside-source path disposition disposes the path it names, so a stray path
+   carrying that disposition is no longer reported.
 6. A fork carries a `surfaced` disposition and no answer record, a fork is not
    surfaced and carries no own-authority decision, or a user gate is
    unanswered. An answer record is a `gate_answered` record whose `gate_id`

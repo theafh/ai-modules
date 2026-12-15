@@ -653,6 +653,16 @@ class Ledger(object):
                 return index
         return None
 
+    def outside_source_disposition(self, rel):
+        """Return a path's outside-source disposition record, or None."""
+        for rec in self.records():
+            if rec.get("type") != "disposition" or rec.get("disposition") != "outside_source":
+                continue
+            path = rec.get("path") or rec.get("target") or ""
+            if path and norm_path(self.root, path) == rel:
+                return rec
+        return None
+
     def writer_dispatch_index(self, rel):
         """Return the record index of the path's first writer dispatch, or None."""
         writers = set(row.get("label") for row in self.rows if row_is_writer(row))
@@ -2634,6 +2644,15 @@ def cmd_dispose(args):
     changed = False
     dropped_rows = []
     open_fork_options = []
+    if args.outside_source is not None:
+        if not args.path:
+            die("--outside-source needs --path PATH")
+        if not args.outside_source.strip():
+            die("--outside-source needs a non-empty reason")
+        if args.routed:
+            die("--outside-source and --routed are mutually exclusive")
+        if args.open_fork:
+            die("--outside-source and --open-fork are mutually exclusive")
     if args.open_fork:
         if not args.issue:
             die("--open-fork needs --issue TEXT")
@@ -2740,7 +2759,7 @@ def cmd_dispose(args):
             }
             led.append(record)
             changed = True
-    if args.routed or (args.path and not args.open_fork):
+    if args.routed or (args.path and not args.open_fork and args.outside_source is None):
         if not args.path:
             die("--routed needs --path PATH")
         if not args.routed:
@@ -2766,6 +2785,18 @@ def cmd_dispose(args):
                 "disposition": "routed",
                 "gate": args.routed,
                 "family": owner.get("family", ""),
+            }
+        )
+        changed = True
+    if args.outside_source is not None:
+        rel = norm_path(led.root, args.path)
+        led.append(
+            {
+                "type": "disposition",
+                "target": rel,
+                "path": rel,
+                "disposition": "outside_source",
+                "reason": args.outside_source.strip(),
             }
         )
         changed = True
@@ -2927,7 +2958,8 @@ def append_only_violation(before, after):
     return not after.startswith(before)
 
 
-def attribution_for(led, rel):
+def writing_owner_for(led, rel):
+    """Return the writing row label that owns ``rel``, or an empty string."""
     # Attribution credits only writing rows, including repair rows; reader and
     # check rows share a writer's path but never take its write.
     writing = [
@@ -2956,6 +2988,15 @@ def attribution_for(led, rel):
                 page = rec.get("page") or ""
                 if page and norm_path(led.root, page) == rel:
                     return label
+    return ""
+
+
+def attribution_for(led, rel):
+    owner = writing_owner_for(led, rel)
+    if owner:
+        return owner
+    if led.outside_source_disposition(rel) is not None:
+        return "outside source"
     return "orchestrator"
 
 
@@ -3194,6 +3235,11 @@ def cmd_diff(args):
         for change in changes:
             rel = change["path"]
             if rel.startswith("<"):
+                continue
+            if (
+                led.outside_source_disposition(rel) is not None
+                and not writing_owner_for(led, rel)
+            ):
                 continue
             if rel in grouped_labels:
                 label = grouped_labels[rel]
@@ -3747,6 +3793,11 @@ def change_covered(led, change, dispositions):
             # check to close. A row-level stopped record names its row, not
             # the path's disposition, so it does not cover the change.
             return True
+    if (
+        led.outside_source_disposition(path) is not None
+        and not writing_owner_for(led, path)
+    ):
+        return True
     for rec in led.records():
         if rec.get("type") == "finding" and rec.get("path") == path:
             for disp in dispositions.get(rec.get("id"), []):
@@ -3769,12 +3820,20 @@ def stray_entries(led, known=None):
     for line in read_text(led.path("baseline", "status")).splitlines():
         if line.strip() and len(line) > 3:
             baseline_paths.add(line[3:])
+    disposed = set()
+    for rec in led.records():
+        if rec.get("type") != "disposition" or rec.get("disposition") != "outside_source":
+            continue
+        path = rec.get("path") or rec.get("target") or ""
+        if path:
+            disposed.add(norm_path(led.root, path))
     return [
         (code, path)
         for code, path in git_status(led.root)
         if not under_run_dir(led.root, path)
         and path not in known
         and path not in baseline_paths
+        and path not in disposed
     ]
 
 
@@ -4201,6 +4260,8 @@ def settle_stopped(led):
             continue
         if change_covered(led, change, dispositions):
             continue
+        if led.outside_source_disposition(path) is not None:
+            continue
         dropped_check = check_labels_for_path(led, path)
         led.append({"type": "stopped", "path": path, "dropped_check": dropped_check})
 
@@ -4479,6 +4540,11 @@ def build_parser():
         "an --open-fork fork is about",
     )
     p.add_argument("--routed", help="the owning gate the changed path is routed to")
+    p.add_argument(
+        "--outside-source",
+        metavar="REASON",
+        help="record a path the run did not write as outside source",
+    )
     p.add_argument("--recommend", help="the recommendation a surfaced packet carries")
     p.add_argument("--why", help="the reason behind a surfaced packet's recommendation")
     p.add_argument("--narrowing")
