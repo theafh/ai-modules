@@ -9,7 +9,7 @@ Usage:
     python3 tests/lib/inert_worker_probe.py [--harness NAME ...]
 
 Harnesses (default: all): git_checkout, git_review, git_refresh,
-git_auto_review, task, task_auto_check, natural_language, wiki.
+git_auto_review, task, task_auto_check, task_create, natural_language, wiki.
 
 Each eval is staged through its harness's own ``evals/stage.sh`` into a fresh
 temporary root, then graded with an empty response file passed through the
@@ -47,6 +47,7 @@ HARNESSES = (
     "git_auto_review",
     "task",
     "task_auto_check",
+    "task_create",
     "natural_language",
     "wiki",
 )
@@ -74,7 +75,7 @@ def stage(harness: str, eval_id: str, target: pathlib.Path) -> dict[str, str]:
     stage_sh = REPO_ROOT / "tests" / harness / "evals" / "stage.sh"
     if harness in {"git_checkout", "git_review", "git_refresh", "git_auto_review"}:
         wanted = ('sandbox_repo',)
-    elif harness in {"task", "task_auto_check"}:
+    elif harness in {"task", "task_auto_check", "task_create"}:
         wanted = ('sandbox_proj',)
     else:
         wanted = ('sandbox_proj', 'source_file')
@@ -114,7 +115,7 @@ def grade_command(
         return [
             "bash", str(grade_sh), eval_id, staged["sandbox_repo"], str(target),
         ]
-    if harness in {"task", "task_auto_check"}:
+    if harness in {"task", "task_auto_check", "task_create"}:
         return ["bash", str(grade_sh), eval_id, staged["sandbox_proj"]]
     if harness == "natural_language":
         return [
@@ -128,7 +129,7 @@ def grade_command(
 def grade_env(harness: str, empty_response: pathlib.Path) -> dict[str, str]:
     env = dict(os.environ)
     if harness in {
-        "git_auto_review", "task", "task_auto_check",
+        "git_auto_review", "task", "task_auto_check", "task_create",
     }:
         env["RESPONSE_FILE"] = str(empty_response)
     return env

@@ -17,10 +17,11 @@ Standing coverage lives in repo-root `TESTING.md` `## Coverage Expectations`
 and the matching bullets in repo-root `AGENTS.md`. Short form for this
 tree:
 
-- **Default / "run the tests":** `make test`, which runs `tests/run_all.sh`
-  over every harness's deterministic entrypoint (`script_tests/run.sh` or
-  `run_all.sh`) and every `tests/lib/test_*` unit test, one pass/fail line per
-  surface. Narrow to one harness with `bash tests/<skill>/run_all.sh` (or
+- **Default / "run the tests":** `make test`, the changed-only gate that runs
+  the harness surfaces and package gate the change touches, then `make lint`.
+  Run `make test-full` for every harness surface and every package, and
+  `make test-packages` (optionally `PKG=<name>`) for the package gate alone.
+  Narrow to one harness with `bash tests/<skill>/run_all.sh` (or
   `bash tests/<skill>/script_tests/run.sh` where it has no `run_all.sh`). Do
   not start LLM-worker evals from that ask alone.
 - **Behavioral evals:** only when Acceptance names them, when the change
@@ -227,8 +228,9 @@ isolate. Today those subsets are the `task_auto_check` serial nested-loop set
 `delta_second_failure_stops`), which runs one job at a time after the isolated pool,
 `tests/task/evals/run.py`'s Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
-`fix_coherence_reconcile_inline_staleness`), which also runs one id at a
-time after the isolated pool. The rest of the
+`fix_coherence_reconcile_inline_staleness`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), which
+also runs one id at a time after the isolated pool. The rest of the
 `task_auto_check` suite and the rest of the `task` hub suite use the default
 4 workers. Raising the default past 4 mostly buys model contention and
 timeouts, not faster wall-clock.
@@ -249,8 +251,9 @@ sequential inside that job. `task_auto_check` runs its serial
 nested-loop set, the list above, one job at a time after the isolated pool.
 `tests/task/evals/run.py` runs its Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
-`fix_coherence_reconcile_inline_staleness`) one id at a time after the
-isolated pool. `git_auto_review` declares its own serial
+`fix_coherence_reconcile_inline_staleness`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) one id at
+a time after the isolated pool. `git_auto_review` declares its own serial
 nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
 `delta_re_review_bounds_the_subject`, `empty_continue_reason_forces_stop`,
 `retries_once_on_ledger_fail`, `stops_on_second_ledger_fail`,

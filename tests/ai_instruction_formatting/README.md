@@ -22,7 +22,7 @@ bash tests/ai_instruction_formatting/script_tests/run.sh
 ```
 
 `tests/run_all.sh` discovers this harness at run time, so `make test` runs it
-with every other deterministic surface. The authored harness is committed and
+when a change touches it and `make test-full` runs every surface. The authored harness is committed and
 linted; `tests/.gitignore` keeps its run output out of git.
 
 ## Fixtures

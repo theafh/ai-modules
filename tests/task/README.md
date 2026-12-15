@@ -81,7 +81,7 @@ stage that fails or names no sandbox project stops the eval before any worker
 starts.
 
 It also checks the Pattern A surface: `--workers` defaults to 4, the run root
-is `tests/task/workspace`, the Approach serial nested-loop set is the three
+is `tests/task/workspace`, the Approach serial nested-loop set is the five
 ids the task names, `timing.json` keeps the measurement fields, and a
 hermetic case runs two real jobs through `tests/lib/eval_runner.run_jobs`
 against a temporary host mirror. The mirror proves overlapping sandbox-only

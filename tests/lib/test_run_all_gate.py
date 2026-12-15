@@ -24,6 +24,7 @@ governs only the scratch copies synthetic_listing and fail_closed_tree stage:
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shutil
@@ -39,6 +40,10 @@ GATE = (TESTS / "run_all.sh").resolve()
 SCRATCH_GATE = pathlib.Path(
     os.environ.get("RUN_ALL_GATE", str(GATE))
 ).resolve()
+SELECTION_HELPER = (THIS / "surface_selection.py").resolve()
+
+sys.path.insert(0, str(THIS))
+import surface_selection  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -334,6 +339,7 @@ def synthetic_listing(
         tests = root / "tests"
         (tests / "lib").mkdir(parents=True)
         shutil.copy(SCRATCH_GATE, tests / "run_all.sh")
+        shutil.copy(SELECTION_HELPER, tests / "lib" / "surface_selection.py")
         for case in cases:
             stage_case(tests, case)
         listed = run_scratch_gate(root, "--list")
@@ -370,6 +376,7 @@ def fail_closed_tree() -> tuple[
         tests = root / "tests"
         (tests / "lib").mkdir(parents=True)
         shutil.copy(SCRATCH_GATE, tests / "run_all.sh")
+        shutil.copy(SELECTION_HELPER, tests / "lib" / "surface_selection.py")
         harness = tests / "undeclared"
         (harness / "evals").mkdir(parents=True)
         (harness / "run_all.sh").write_text("exit 0\n", encoding="utf-8")
@@ -379,6 +386,593 @@ def fail_closed_tree() -> tuple[
         listed = run_scratch_gate(root, "--list")
         full = run_scratch_gate(root)
     return listed, full
+
+
+HARNESS_SCRIPT = (
+    "#!/usr/bin/env bash\n"
+    "HERE=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n"
+    "printf 'ran\\n' > \"$HERE/ran\"\n"
+    "exit 0\n"
+)
+
+
+def git_run(
+    root: pathlib.Path, *args: str, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env.update(
+        {
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+    )
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    if check and proc.returncode != 0:
+        raise RuntimeError(
+            f"git {' '.join(args)} failed in {root}: {proc.stderr}"
+        )
+    return proc
+
+
+def stage_gate_tree(
+    root: pathlib.Path,
+    harnesses: tuple[str, ...] = ("alpha", "beta"),
+    packages: tuple[str, ...] = ("pkg-a", "pkg-b"),
+) -> None:
+    tests = root / "tests"
+    (tests / "lib").mkdir(parents=True)
+    shutil.copy(SCRATCH_GATE, tests / "run_all.sh")
+    shutil.copy(SELECTION_HELPER, tests / "lib" / "surface_selection.py")
+    for name in harnesses:
+        harness = tests / name
+        harness.mkdir(parents=True)
+        (harness / "run_all.sh").write_text(HARNESS_SCRIPT, encoding="utf-8")
+    if packages:
+        manifest = root / "harness-plugins" / "opencode_v2" / "package.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(
+            json.dumps({"workspaces": list(packages)}), encoding="utf-8"
+        )
+
+
+def init_git_repo(root: pathlib.Path) -> str:
+    git_run(root, "init", "-q")
+    git_run(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    git_run(root, "add", "-A")
+    git_run(root, "commit", "-q", "-m", "base")
+    return git_run(root, "rev-parse", "HEAD").stdout.strip()
+
+
+def parse_report(text: str) -> dict[str, object]:
+    report: dict[str, object] = {"changed": []}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        key, sep, value = line.partition(": ")
+        if not sep:
+            continue
+        if key == "changed":
+            report["changed"].append(value)
+        else:
+            report[key] = value
+    return report
+
+
+def selector_unit_cases() -> None:
+    harnesses = [
+        "deployment",
+        "git_auto_review",
+        "git_checkout",
+        "git_commit",
+        "git_review",
+        "task",
+        "task_auto_check",
+        "update_features",
+    ]
+    packages = [
+        "charter-guardrail",
+        "macro-loop",
+        "request-concurrency-queue",
+        "slash-skill-autocomplete",
+    ]
+    relation = {
+        "git_checkout": ["git_checkout"],
+        "git_commit": ["git_commit"],
+        "git_review": ["git_auto_review", "git_review"],
+        "task": ["task", "task_auto_check", "update_features"],
+        "docs_writer": ["update_features"],
+        "orphan_skill": [],
+    }
+
+    def expect(label, paths, harnesses_sel, packages_sel, forced, reason):
+        selection = surface_selection.select_surfaces(
+            paths, harnesses, packages, relation
+        )
+        actual = (
+            set(selection.harnesses),
+            set(selection.packages),
+            selection.lint,
+            selection.forced,
+            selection.reason,
+        )
+        expected = (
+            set(harnesses_sel),
+            set(packages_sel),
+            True,
+            forced,
+            reason,
+        )
+        check(label, actual == expected)
+        if actual != expected:
+            print(f"       expected {expected}")
+            print(f"       actual   {actual}")
+
+    full_h = set(harnesses)
+    full_p = set(packages)
+
+    for path, reason in (
+        ("tests/lib/test_run_all_gate.py", "tests/lib"),
+        ("tests/run_all.sh", "tests/run_all.sh"),
+        ("Makefile", "Makefile"),
+        ("toolchain.conf", "toolchain.conf"),
+        ("scripts/lint_frontmatter.py", "scripts"),
+    ):
+        expect(
+            f"selector: {path} forces full ({reason})",
+            [path],
+            full_h,
+            full_p,
+            True,
+            reason,
+        )
+
+    expect(
+        "selector: tests/<name>/** selects that harness only",
+        ["tests/git_commit/script_tests/run.sh"],
+        {"git_commit"},
+        set(),
+        False,
+        None,
+    )
+    expect(
+        "selector: deployment/** selects the deployment harness",
+        ["deployment/deployment.sh"],
+        {"deployment"},
+        set(),
+        False,
+        None,
+    )
+    expect(
+        "selector: harness-plugins/<harness>/<package>/** selects that package",
+        ["harness-plugins/opencode_v2/macro-loop/src/index.ts"],
+        set(),
+        {"macro-loop"},
+        False,
+        None,
+    )
+    for config in ("package.json", "bun.lock", "tsconfig.json"):
+        expect(
+            f"selector: harness workspace {config} selects every package",
+            [f"harness-plugins/opencode_v2/{config}"],
+            set(),
+            full_p,
+            False,
+            None,
+        )
+    expect(
+        "selector: skill exercised by one harness selects its own harness",
+        ["plugins/ai_dev/skills/git_commit/SKILL.md"],
+        {"git_commit"},
+        set(),
+        False,
+        None,
+    )
+    expect(
+        "selector: skill exercised by several harnesses forces full (shared-skill)",
+        ["plugins/ai_dev/skills/git_review/SKILL.md"],
+        full_h,
+        full_p,
+        True,
+        "shared-skill",
+    )
+    expect(
+        "selector: task skill shared across harnesses forces full",
+        ["plugins/ai_dev/skills/task/SKILL.md"],
+        full_h,
+        full_p,
+        True,
+        "shared-skill",
+    )
+    expect(
+        "selector: skill whose one related harness has a different name selects that harness",
+        ["plugins/ai_dev/skills/docs_writer/SKILL.md"],
+        {"update_features"},
+        set(),
+        False,
+        None,
+    )
+    expect(
+        "selector: skill with no harness forces full",
+        ["plugins/ai_dev/skills/orphan_skill/SKILL.md"],
+        full_h,
+        full_p,
+        True,
+        "skill-without-harness",
+    )
+    expect(
+        "selector: plugins/<plugin>/** outside a skill forces full",
+        ["plugins/ai_dev/README.md"],
+        full_h,
+        full_p,
+        True,
+        "plugin",
+    )
+    expect(
+        "selector: styles/** forces full with reason styles",
+        ["styles/natural-language.md"],
+        full_h,
+        full_p,
+        True,
+        "styles",
+    )
+    expect(
+        "selector: root markdown doc is lint only",
+        ["README.md"],
+        set(),
+        set(),
+        False,
+        None,
+    )
+    expect(
+        "selector: docs/ path is lint only",
+        ["docs/guide.txt"],
+        set(),
+        set(),
+        False,
+        None,
+    )
+    expect(
+        "selector: unknown path forces full",
+        ["weird/unknown.bin"],
+        full_h,
+        full_p,
+        True,
+        "unknown-path",
+    )
+    expect(
+        "selector: unknown harness path forces full",
+        ["tests/no_such_harness/run_all.sh"],
+        full_h,
+        full_p,
+        True,
+        "unknown-path",
+    )
+    expect(
+        "selector: unknown package path forces full",
+        ["harness-plugins/opencode_v2/no-such-package/src/x.ts"],
+        full_h,
+        full_p,
+        True,
+        "unknown-path",
+    )
+    expect(
+        "selector: empty changed set forces full",
+        [],
+        full_h,
+        full_p,
+        True,
+        "empty-changed-set",
+    )
+    expect(
+        "selector: docs plus harness keeps the focused selection",
+        ["README.md", "tests/git_commit/script_tests/run.sh"],
+        {"git_commit"},
+        set(),
+        False,
+        None,
+    )
+
+
+def live_skill_harness_cases() -> None:
+    harnesses = surface_selection.discover_harnesses(REPO_ROOT)
+    skills = surface_selection._skill_dirs(REPO_ROOT)
+    relation = surface_selection.discover_skill_harnesses(REPO_ROOT, harnesses)
+    expected = {
+        "format_markdown": "deployment",
+        "guardrail": "guardrail_audit",
+    }
+    for skill, harness in expected.items():
+        skill_dir = skills.get(skill)
+        check(
+            f"live skill relation maps {skill} to its single harness {harness}",
+            skill_dir is not None and relation.get(skill, []) == [harness],
+        )
+        if skill_dir is None:
+            continue
+        selection = surface_selection.select_surfaces(
+            [f"{skill_dir}/SKILL.md"], harnesses, [], relation
+        )
+        check(
+            f"live selection for {skill} selects its single harness {harness}",
+            selection.harnesses == (harness,) and not selection.forced,
+        )
+    shared = {
+        "wiki": {"task_auto_check", "wiki"},
+        "wiki_fix": {"task_auto_check", "wiki"},
+        "wiki_import": {"task_auto_check", "wiki"},
+        "wiki_wrapup": {"task_auto_check", "wiki"},
+        "task_select": {"task", "task_auto_check"},
+        "git_review": {"git_auto_review", "git_review"},
+        "task": {
+            "skill_doctor",
+            "task",
+            "task_auto_check",
+            "task_create",
+            "task_fix",
+            "update_features",
+        },
+    }
+    for skill, expected_harnesses in shared.items():
+        skill_dir = skills.get(skill)
+        actual = set(relation.get(skill, []))
+        check(
+            f"live shared skill relation maps {skill} to {sorted(expected_harnesses)}",
+            skill_dir is not None and expected_harnesses <= actual,
+        )
+        if skill_dir is None:
+            continue
+        selection = surface_selection.select_surfaces(
+            [f"{skill_dir}/SKILL.md"], harnesses, [], relation
+        )
+        check(
+            f"live selection for shared {skill} forces shared-skill",
+            selection.forced and selection.reason == "shared-skill",
+        )
+
+
+def integration_cases() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        stage_gate_tree(root)
+        base = init_git_repo(root)
+        git_run(root, "update-ref", "refs/remotes/origin/main", base)
+        git_run(
+            root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        )
+        git_run(root, "branch", "measure-base", base)
+        git_run(root, "checkout", "-q", "-b", "feature")
+        git_run(root, "branch", "--set-upstream-to=measure-base", "feature")
+        (root / "tests" / "alpha" / "run_all.sh").write_text(
+            HARNESS_SCRIPT + "# changed\n", encoding="utf-8"
+        )
+        gamma = root / "tests" / "gamma"
+        gamma.mkdir()
+        (gamma / "run_all.sh").write_text(HARNESS_SCRIPT, encoding="utf-8")
+
+        listed = run_scratch_gate(root, "--changed", "--list-selected")
+        report = parse_report(listed.stdout)
+        check(
+            "integration: --list-selected resolves the upstream merge-base",
+            listed.returncode == 0 and report.get("base") == base,
+        )
+        check(
+            "integration: --list-selected includes tracked and untracked changes",
+            report.get("changed")
+            == ["tests/alpha/run_all.sh", "tests/gamma/run_all.sh"],
+        )
+        check(
+            "integration: --list-selected reports the focused harnesses",
+            report.get("harness") == "alpha,gamma",
+        )
+        check(
+            "integration: --list-selected reports no packages and no forcing",
+            report.get("packages") == "none"
+            and report.get("lint") == "yes"
+            and report.get("forced") == "none",
+        )
+        check(
+            "integration: --list-selected runs no surface",
+            not (root / "tests" / "alpha" / "ran").exists()
+            and not (gamma / "ran").exists(),
+        )
+
+        changed = run_scratch_gate(root, "--changed")
+        check(
+            "integration: --changed runs only the selected harnesses",
+            changed.returncode == 0
+            and (root / "tests" / "alpha" / "ran").exists()
+            and (gamma / "ran").exists()
+            and not (root / "tests" / "beta" / "ran").exists(),
+        )
+        check(
+            "integration: --changed prints the report before surfaces",
+            changed.stdout.startswith(
+                f"base: {base}\n"
+                "changed: tests/alpha/run_all.sh\n"
+                "changed: tests/gamma/run_all.sh\n"
+            ),
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        stage_gate_tree(root)
+        base = init_git_repo(root)
+        git_run(root, "update-ref", "refs/remotes/origin/main", base)
+        git_run(
+            root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        )
+        (root / "tests" / "alpha" / "run_all.sh").write_text(
+            HARNESS_SCRIPT + "# main change\n", encoding="utf-8"
+        )
+        listed = run_scratch_gate(root, "--changed", "--list-selected")
+        report = parse_report(listed.stdout)
+        check(
+            "integration: HEAD on the default branch forces full (default-branch)",
+            listed.returncode == 0
+            and report.get("base") == base
+            and report.get("forced") == "default-branch"
+            and report.get("harness") == "alpha,beta"
+            and report.get("packages") == "pkg-a,pkg-b",
+        )
+        changed = run_scratch_gate(root, "--changed")
+        check(
+            "integration: HEAD on main runs every surface",
+            changed.returncode == 0
+            and (root / "tests" / "alpha" / "ran").exists()
+            and (root / "tests" / "beta" / "ran").exists(),
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        stage_gate_tree(root)
+        base = init_git_repo(root)
+        git_run(root, "update-ref", "refs/remotes/origin/main", base)
+        git_run(
+            root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        )
+        git_run(root, "checkout", "-q", "-b", "feature")
+        (root / "tests" / "alpha" / "run_all.sh").write_text(
+            HARNESS_SCRIPT + "# change\n", encoding="utf-8"
+        )
+        listed = run_scratch_gate(
+            root, "--changed", "no-such-ref", "--list-selected"
+        )
+        report = parse_report(listed.stdout)
+        check(
+            "integration: an unresolvable explicit base forces full",
+            listed.returncode == 0
+            and report.get("base") == "unresolved"
+            and report.get("forced") == "base-unresolved"
+            and report.get("harness") == "alpha,beta",
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        stage_gate_tree(root)
+        init_git_repo(root)
+        git_run(root, "checkout", "-q", "-b", "feature")
+        (root / "tests" / "alpha" / "run_all.sh").write_text(
+            HARNESS_SCRIPT + "# change\n", encoding="utf-8"
+        )
+        listed = run_scratch_gate(root, "--changed", "--list-selected")
+        report = parse_report(listed.stdout)
+        check(
+            "integration: a default branch no route resolves forces full",
+            listed.returncode == 0
+            and report.get("base") == "unresolved"
+            and report.get("forced") == "base-unresolved",
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        bare = root / "origin.git"
+        bare.mkdir()
+        git_run(bare, "init", "--bare", "-q")
+        git_run(bare, "symbolic-ref", "HEAD", "refs/heads/main")
+        work = root / "work"
+        work.mkdir()
+        stage_gate_tree(work)
+        base = init_git_repo(work)
+        git_run(work, "remote", "add", "origin", str(bare))
+        git_run(work, "push", "-q", "origin", "main")
+        git_run(work, "update-ref", "refs/remotes/origin/main", base)
+        git_run(work, "remote", "set-url", "origin", str(root / "missing-origin.git"))
+        check(
+            "integration: companion repo has no origin/HEAD symref",
+            git_run(
+                work,
+                "symbolic-ref",
+                "--quiet",
+                "refs/remotes/origin/HEAD",
+                check=False,
+            ).returncode
+            != 0,
+        )
+        git_run(work, "checkout", "-q", "-b", "feature")
+        (work / "tests" / "alpha" / "run_all.sh").write_text(
+            HARNESS_SCRIPT + "# change\n", encoding="utf-8"
+        )
+        listed = run_scratch_gate(work, "--changed", "--list-selected")
+        report = parse_report(listed.stdout)
+        check(
+            "integration: a local remote-tracking main ref resolves the default branch fallback",
+            listed.returncode == 0
+            and report.get("base") == base
+            and report.get("forced") == "none"
+            and report.get("harness") == "alpha",
+        )
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        stage_gate_tree(root, harnesses=("alpha", "beta"), packages=())
+        solo = root / "plugins" / "ai_dev" / "skills" / "alpha"
+        shared = root / "plugins" / "ai_dev" / "skills" / "shared"
+        solo.mkdir(parents=True)
+        shared.mkdir(parents=True)
+        (solo / "SKILL.md").write_text("# alpha skill\n", encoding="utf-8")
+        (shared / "SKILL.md").write_text("# shared\n", encoding="utf-8")
+        alpha_refs = root / "tests" / "alpha" / "script_tests"
+        alpha_refs.mkdir(parents=True)
+        (alpha_refs / "run.sh").write_text(
+            "echo plugins/ai_dev/skills/alpha/SKILL.md\n"
+            "echo plugins/ai_dev/skills/shared/SKILL.md\n",
+            encoding="utf-8",
+        )
+        beta_refs = root / "tests" / "beta" / "evals"
+        beta_refs.mkdir(parents=True)
+        (beta_refs / "fixture.sh").write_text(
+            "echo plugins/ai_dev/skills/shared\n", encoding="utf-8"
+        )
+        base = init_git_repo(root)
+        git_run(root, "update-ref", "refs/remotes/origin/main", base)
+        git_run(
+            root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        )
+        git_run(root, "checkout", "-q", "-b", "feature")
+        untracked = root / "tests" / "beta" / "script_tests"
+        untracked.mkdir(parents=True)
+        (untracked / "untracked.sh").write_text(
+            "echo plugins/ai_dev/skills/alpha/SKILL.md\n", encoding="utf-8"
+        )
+        (solo / "SKILL.md").write_text("# alpha changed\n", encoding="utf-8")
+        listed = run_scratch_gate(root, "--changed", "--list-selected")
+        report = parse_report(listed.stdout)
+        check(
+            "integration: skill relation ignores untracked harness files",
+            listed.returncode == 0
+            and report.get("harness") == "alpha,beta"
+            and report.get("forced") == "none",
+        )
+        git_run(root, "checkout", "--", "plugins/ai_dev/skills/alpha/SKILL.md")
+        (shared / "SKILL.md").write_text("# shared changed\n", encoding="utf-8")
+        listed = run_scratch_gate(root, "--changed", "--list-selected")
+        report = parse_report(listed.stdout)
+        check(
+            "integration: a skill referenced by two harnesses forces shared-skill",
+            listed.returncode == 0
+            and report.get("forced") == "shared-skill"
+            and report.get("harness") == "alpha,beta",
+        )
 
 
 def main() -> int:
@@ -504,6 +1098,10 @@ def main() -> int:
         "compare reports a lib file that is on disk but not listed",
         missing_file == ["lib file: missing tests/lib/test_a.py"],
     )
+
+    selector_unit_cases()
+    live_skill_harness_cases()
+    integration_cases()
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

@@ -21,7 +21,7 @@
 #   regroup_via_reviewer  regroup_immediate_ready  regroup_same_paragraph_ready
 #   dryrun_gap_confirmed
 #   routed_predicate_relist
-#   invalidated_premise_stop  charter_conflict_stop
+#   invalidated_premise_stop  charter_conflict_stop  auto_check_past_gate
 #   concurrent_edit_stops  delta_second_failure_stops
 
 set -euo pipefail
@@ -184,6 +184,10 @@ round-cap-authority: user"
   charter_conflict_stop)
     "$HERE/fixtures/charter_conflict_stop/setup.sh" "$target" >/dev/null
     prompt="Run task_auto_check on tasks/api_parser-header.md."
+    ;;
+  auto_check_past_gate)
+    "$HERE/fixtures/auto_check_past_gate/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_implemented-task.md and stop when task_check reports ready."
     ;;
   concurrent_edit_stops)
     "$HERE/fixtures/stray_hunk_reverted/setup.sh" "$target" >/dev/null

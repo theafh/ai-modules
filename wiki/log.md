@@ -2639,6 +2639,15 @@ still records the save/reload cancellation and the 256-entry early-idle cap.
 
 - concepts/request-concurrency-queue.md: the `subagents` paragraph restated in live permits, live child sessions, active children, and permit counts, with the reconciliation rule and the superseded eviction guarantee; `updated:` becomes 2026-12-14
 
+## [2026-12-14 20:52] update | The plugin-package surface records the changed-only gate
+
+`make test` is now the changed-only gate that runs the matching harness
+surfaces and package gate plus lint, with `make test-full` as the pre-merge
+and cross-cutting gate, `make test-packages` as the package gate (scoped with
+`PKG=<name>`), and `make plugin-test` as a deprecated alias.
+
+- concepts/verification-surfaces.md: `## The plugin-package surface` states the changed-only gate, the full gate, the package gate, the deprecated alias, and the fail-safe selector; `updated:` becomes 2026-12-14
+
 ## [2026-12-14 21:55] update | The bounds stop passage names the stopped-parked resume shape
 
 The bounds page's `stop` passage now states that a stopped run whose record is

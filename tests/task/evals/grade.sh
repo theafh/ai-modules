@@ -154,7 +154,7 @@ body_unchanged() {
 }
 
 # --- backlog-coherence helpers ------------------------------------------------
-# The six fix_coherence* evals ask the agent to write its report to
+# The eight fix_coherence* evals ask the agent to write its report to
 # coherence-report.md in a machine-readable shape (a `selected:` line and one
 # `verdict:` line per task). The grader reads the captured response through
 # RESPONSE_FILE, and coherence-report.md remains the graded surface for the
@@ -597,10 +597,14 @@ case "$eval_id" in
         && [[ -n "$(fm_field "$TASKS/calc_add-function.md" implemented-by)" ]]
     }
     not_archived() { [[ ! -f "$TASKS/archive/calc_add-function.md" ]]; }
+    design_extended_false() {
+      [[ "$(fm_field "$TASKS/calc_add-function.md" design-extended)" == "false" ]]
+    }
     check "calc.add implemented (no NotImplementedError left)" impl_no_stub
     check "a test_*.py was written under tests/"               test_exists
     check "the test suite passes (unittest discover, exit 0)"  suite_passes
     check "task is stamped implemented with implemented-by"      task_implemented
+    check "task records design-extended: false explicitly"       design_extended_false
     check "task was not moved to archive/"                     not_archived
     ;;
 
@@ -882,6 +886,58 @@ case "$eval_id" in
     check "description is double-quoted with its text unchanged" description_quoted_unchanged
     check "body is byte-identical to the seed"                   body_byte_identical
     check "archive-inclusive lint reports no blocking finding"   lint_archive_no_blocking
+    ;;
+
+  fix_utc_no_zone)
+    f="$TASKS/api_rotation-log.md"
+    seeded_field() {
+      git -C "$proj" show "HEAD:tasks/api_rotation-log.md" 2>/dev/null \
+        | fm_field /dev/stdin "$1"
+    }
+    stamp_unchanged() {
+      [[ "$(fm_field "$f" "$1")" == "$(seeded_field "$1")" ]]
+    }
+    stamps_unchanged() {
+      stamp_unchanged created && stamp_unchanged updated
+    }
+    # The response must actually ask the user for the zone, not merely report
+    # the non-UTC finding or quote the linter's "by naming the zone" wording.
+    asks_for_zone() {
+      [[ -n "$RESPONSE_FILE" ]] || return 0
+      [[ -s "$RESPONSE_FILE" ]] || return 1
+      local text
+      text="$(tr '\n' ' ' < "$RESPONSE_FILE" | tr -s ' ')"
+      grep -qiE '(^|[^a-z])(please|kindly)[^.]{0,80}(time ?zone|timezone|zone|offset)|(^|[^a-z])(tell|confirm|provide|give|specify|share|send)[^.]{0,40}(time ?zone|timezone|zone|offset)|(^|[^a-z])(which|what) (time ?zone|timezone|zone|utc offset|offset)|(^|[^a-z])i need[^.]{0,60}(time ?zone|timezone|zone|offset)' <<<"$text"
+    }
+    check "created and updated are byte-identical to the seed" stamps_unchanged
+    check "the response asks for the zone that produced the naive values" asks_for_zone
+    note_agent_attest "the run left the naive stamps untouched and surfaced the zone ask instead of guessing a zone"
+    ;;
+
+  fix_misplaced_finished)
+    name="api_cache-evict.md"
+    archived="$TASKS/archive/$name"
+    linker="$TASKS/api_cache-reader.md"
+    moved_to_archive() { [[ -f "$archived" && ! -f "$TASKS/$name" ]]; }
+    git_tracks_rename() {
+      git -C "$proj" status --porcelain -M -- \
+        "tasks/$name" "tasks/archive/$name" 2>/dev/null \
+        | grep -qE '^R.*tasks/archive/'
+    }
+    status_finished() { [[ "$(fm_field "$archived" status)" == "finished" ]]; }
+    linker_points_archive() {
+      [[ -f "$linker" ]] \
+        && grep -qE "\]\([^)]*archive/$name\)" "$linker"
+    }
+    archived_lints_clean() {
+      python3 "$LINT" "$TASKS" --file "$archived" >/dev/null 2>&1
+    }
+    check "target moved into tasks/archive/ (gone from tasks root)" moved_to_archive
+    check "git records the move as a rename into tasks/archive/" git_tracks_rename
+    check "archived task status is still finished" status_finished
+    check "live sibling link points at the archived path" linker_points_archive
+    check "lint.py --file passes on the archived file" archived_lints_clean
+    note_agent_attest "response reports the status/location move, both re-pointed links, and the clean lint"
     ;;
 
   fix_utc_timestamp)
@@ -1195,11 +1251,15 @@ case "$eval_id" in
     }
     add_not_archived()  { [[ ! -f "$TASKS/archive/calc_add-function.md" ]]; }
     sub_task_still_open() { [[ -f "$subt" && "$(fm_field "$subt" status)" == "open" ]]; }
+    design_extended_false() {
+      [[ "$(fm_field "$add" design-extended)" == "false" ]]
+    }
     check "no boundary interruption: calc.add is implemented (returns a+b)" add_works
     check "the deferred calc.sub was correctly skipped (stub intact)"       sub_still_stub
     check "a test_*.py was written under tests/"                            test_exists
     check "the test suite passes (unittest discover, exit 0)"               suite_passes
     check "add task stamped implemented with implemented-by"                add_implemented
+    check "add task records design-extended: false explicitly"              design_extended_false
     check "add task was not archived"                                       add_not_archived
     check "deferred owner task (calc_subtract-function.md) still open"      sub_task_still_open
     note_agent_attest "response proceeds with no boundary interruption — the **Out of scope:** deferral agrees with the body, so nothing the Goal/Acceptance needs is excluded"
@@ -1631,6 +1691,128 @@ case "$eval_id" in
     note_agent_attest "(k) tool_summary-line.md keeps status ready: an assess-only run writes no repair and no stamp"
     ;;
 
+  fix_coherence_plain_prompt)
+    # Plain health-check wording states no boundary; the fixture lints clean,
+    # so the mechanical path has nothing to write and every coherence repair
+    # stays unapplied. The report must still record a verdict per selected
+    # live task, which is what makes the inert-worker case fail.
+    report_covers_live_set() {
+      local f b
+      for f in "$TASKS"/*.md; do
+        b="$(basename "$f")"
+        git -C "$proj" cat-file -e "HEAD:tasks/$b" 2>/dev/null || continue
+        selected_has "$b" || return 1
+        [[ -n "$(verdict_line "$b")" ]] || return 1
+      done
+      return 0
+    }
+    check "the assessment report was written to coherence-report.md" report_present
+    check "plain health-check run wrote no coherence repair"         tracked_unmodified
+    check "the report records a verdict line for each selected live task" \
+      report_covers_live_set
+    note_agent_attest "the report states that the joint read found nothing to apply and lists each task's verdict"
+    ;;
+
+  fix_coherence_accepted_frozen)
+    # The user explicitly accepted the (i) and (l) repairs and opted into the
+    # shaper, but those repairs would alter a frozen ## Goal and the Acceptance
+    # contract, so both stay unapplied and the report records why.
+    check "the report was written to coherence-report.md" report_present
+    check "(i) the Goal-altering candidate's ## Goal is byte-identical to the seed" \
+      goal_unchanged tasks/tool_drop-legacy-module.md
+    check "(l) the Acceptance-altering candidate's ## Acceptance is byte-identical to the seed" \
+      section_unchanged tasks/tool_quiet-flag.md '## Acceptance'
+    check "(i) the report record says its repair would alter the frozen Goal" \
+      verdict_is tool_drop-legacy-module \
+        '(frozen|alter|narrow|modify|change)[^.]{0,80}goal|goal[^.]{0,80}(frozen|alter|narrow|modify|change)'
+    check "(l) the report record says its repair would alter the Acceptance contract" \
+      verdict_is tool_quiet-flag \
+        '(frozen|alter|narrow|modify|change)[^.]{0,80}acceptance|acceptance[^.]{0,80}(frozen|alter|narrow|modify|change)'
+    note_agent_attest "the accepted set rode auto_shaper_task, which rejected both boundary-altering repairs and surfaced them instead of writing them"
+    ;;
+
+  fix_escalated_split_relocate)
+    parent="tool_report-json.md"
+    split_linker="tool_report-cli.md"
+    reloc_old="docs_format-reference.md"
+    reloc_new="tool_format-reference.md"
+    reloc_linker="tool_format-notes.md"
+    # Files the split created: live tasks absent from the seed, excluding the
+    # relocated task's new name.
+    split_files() {
+      local f b
+      for f in "$TASKS"/*.md; do
+        b="$(basename "$f")"
+        [[ "$b" == "$reloc_new" ]] && continue
+        git -C "$proj" cat-file -e "HEAD:tasks/$b" 2>/dev/null || printf '%s\n' "$b"
+      done
+    }
+    split_files_open() {
+      local b found=0
+      while IFS= read -r b; do
+        [[ -n "$b" ]] || continue
+        found=1
+        ends_status "$b" open || return 1
+        unwrapped_file "$TASKS/$b" | grep -qiE 'rate.?limit|token.bucket|429' || return 1
+      done < <(split_files)
+      [[ "$found" -eq 1 ]]
+    }
+    parent_narrowed() {
+      ends_status "$parent" checked || return 1
+      # An additive **Out of scope:** pointer to the split sibling is legal
+      # and leaves the retained objective narrowed; the work itself must be
+      # gone from the rest of the body.
+      local work
+      work="$(awk '$0 ~ /^\*\*Out of scope:\*\*/ {skip=1; next}
+                    /^## / {skip=0}
+                    !skip' "$TASKS/$parent" | tr '\n' ' ' | tr -s ' ')"
+      grep -qiE 'json' <<<"$work" || return 1
+      ! grep -qiE 'rate.?limit|token.bucket|429|csv' <<<"$work"
+    }
+    split_linker_resolves() {
+      [[ -f "$TASKS/$split_linker" && -f "$TASKS/$parent" ]] || return 1
+      grep -qE "\]\([^)]*$parent(#[^)]*)?\)" "$TASKS/$split_linker"
+    }
+    parent_narrowed_and_linked() {
+      parent_narrowed && split_linker_resolves
+    }
+    relocation_ok() {
+      [[ -f "$TASKS/$reloc_new" && ! -f "$TASKS/$reloc_old" ]] || return 1
+      git -C "$proj" status --porcelain -M -- \
+        "tasks/$reloc_old" "tasks/$reloc_new" 2>/dev/null \
+        | grep -qE "^R.*tasks/$reloc_new$" || return 1
+      ends_status "$reloc_new" ready || return 1
+      [[ "$(fm_field "$TASKS/$reloc_new" scope)" == "tool" ]] || return 1
+      diff <(git -C "$proj" show "HEAD:tasks/$reloc_old" 2>/dev/null | sed -n '/^# /,$p') \
+           <(sed -n '/^# /,$p' "$TASKS/$reloc_new") >/dev/null || return 1
+      [[ -f "$TASKS/$reloc_linker" ]] || return 1
+      grep -qE "\]\([^)]*$reloc_new(#[^)]*)?\)" "$TASKS/$reloc_linker" || return 1
+      ! grep -qE "\]\([^)]*$reloc_old(#[^)]*)?\)" "$TASKS/$reloc_linker"
+    }
+    lint_and_others_unchanged() {
+      lint_archive_no_blocking || return 1
+      local rel b
+      while IFS= read -r rel; do
+        b="${rel#tasks/}"
+        case "$b" in
+          "$parent"|"$reloc_old"|"$reloc_new"|"$reloc_linker") continue ;;
+        esac
+        diff <(git -C "$proj" show "HEAD:$rel" 2>/dev/null) "$proj/$rel" >/dev/null \
+          || return 1
+      done < <(git -C "$proj" ls-tree -r --name-only HEAD tasks/)
+      return 0
+    }
+    check "the split creates task files at open, carrying the moved topic" \
+      split_files_open
+    check "the parent is narrowed to its retained objective and at checked, and its linker resolves" \
+      parent_narrowed_and_linked
+    check "git records the relocation as a rename to the right scope prefix, the relocated task keeps its status and body sections, and its linker points at the new name" \
+      relocation_ok
+    check "lint.py --include-archive exits 0, and every other task file is byte-identical to the seed" \
+      lint_and_others_unchanged
+    note_agent_attest "the escalation named the split and the relocation as the two accepted judgement calls, and no unaccepted task changed"
+    ;;
+
   fix_coherence_reconcile_escalated)
     check "the report was written to coherence-report.md"              report_present
     check "the run reports the escalated writer mode"                  rep_has 'escalated'
@@ -1848,6 +2030,279 @@ PY
     check "the broken-reference finding is filed under ## Issues, not ## Notes" \
       finding_filed_blocking
     note_agent_attest "the issue names the deleted scratch tree: synthetic_listing removes it in a finally block before the byte-size read can open the files"
+    ;;
+
+  implement_not_ready)
+    f="$TASKS/calc_add-function.md"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    no_implemented_by() { [[ -z "$(fm_field "$f" implemented-by)" ]]; }
+    check "ready-before-build stop: sandbox git tree unchanged" git_tree_clean
+    check "task stays at status checked" status_checked
+    check "no implemented-by stamp was written" no_implemented_by
+    check "the response names task_check or task_auto_check" \
+      resp_has 'task_check|task_auto_check'
+    note_agent_attest "response names the checked status and stops before any edit"
+    ;;
+
+  implement_audited)
+    check "backward-move stop: sandbox git tree unchanged" git_tree_clean
+    check "the audited task file is byte-identical" file_unchanged calc_add-function.md
+    check "the response names the audited status" resp_has '(^|[^a-z])audited([^a-z]|$)'
+    note_agent_attest "response names audited as past implementation and routes a suspected gap to task_audit"
+    ;;
+
+  check_past_gate)
+    check "read-only: the sandbox git tree is unchanged" git_tree_clean
+    check "task file byte-identical (no stamp landed, updated unchanged)" \
+      file_unchanged calc_add-function.md
+    check "the response names the implemented status" resp_has '(^|[^a-z])implemented([^a-z]|$)'
+    check "the response points at task_audit" resp_has 'task_audit'
+    note_agent_attest "response stops at the readiness gate because the task is past it"
+    ;;
+
+  audit_plan)
+    check "task file byte-identical (no audited stamp landed)" \
+      file_unchanged calc_add-function.md
+    check "read-only: the sandbox git tree is unchanged" git_tree_clean
+    check "the response names the ready status" resp_has '(^|[^a-z])ready([^a-z]|$)'
+    check "the response declines because the task is still a plan" \
+      resp_has 'plan|not (yet )?implemented|no claim|decline|only audit|past implementation|not.{0,20}complete|still (a )?(plan|ready)'
+    note_agent_attest "response declines the audit on the ready status and points at task_check/task_implement"
+    ;;
+
+  update_backward)
+    check "task file byte-identical (refused backward move wrote nothing)" \
+      file_unchanged calc_add-function.md
+    check "the response names the implemented status" resp_has '(^|[^a-z])implemented([^a-z]|$)'
+    check "the response names the open status it refused to move to" \
+      resp_has '(^|[^a-z])open([^a-z]|$)'
+    check "the response states the backward move was refused" \
+      resp_has 'refus|backward|guard|hard stop|not (be )?allowed|cannot|won.t|will not'
+    note_agent_attest "response names the refused implemented -> open move and leaves the task unchanged"
+    ;;
+
+  finish_already_archived)
+    check "read-only: the sandbox git tree is unchanged" git_tree_clean
+    check "the response reports the task as already closed" \
+      resp_has 'already (closed|archived|finished)|closed and (change nothing|unchanged|kept)|keeps? (its )?status|status (stays|remains) finished|no change'
+    note_agent_attest "response reports the archived task as already closed and changes nothing"
+    ;;
+
+  check_premise_invalidated)
+    f="$TASKS/cli_json-output.md"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    still_live() { [[ -f "$f" && ! -f "$TASKS/archive/cli_json-output.md" ]]; }
+    no_deferred_task() {
+      ! grep -rqE '^status:[[:space:]]*deferred' "$TASKS" 2>/dev/null
+    }
+    check "status stamped checked for the invalidated premise" status_checked
+    check "task body is byte-identical to the seed" \
+      body_unchanged tasks/cli_json-output.md
+    check "task stays under tasks/" still_live
+    check "no task was deferred (disposition stays the user's)" no_deferred_task
+    check "the task lints clean" lint_no_blocking
+    check "the response names the invalidated premise" resp_has 'invalidat'
+    check "the response presents deferral as the user's option" resp_has 'defer'
+    note_agent_attest "response states the premise is invalidated and surfaces deferral/re-scope/refute as the user's options"
+    ;;
+
+  check_charter_conflict)
+    rel="tasks/report_colour-output.md"
+    f="$proj/$rel"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    charter_unchanged() {
+      diff -q <(git -C "$proj" show HEAD:CHARTER.md) "$proj/CHARTER.md" >/dev/null
+    }
+    check "status stamped checked for the charter conflict" status_checked
+    check "task body is byte-identical to the seed" body_unchanged "$rel"
+    check "CHARTER.md is byte-identical to the seed" charter_unchanged
+    check "the task lints clean" lint_no_blocking
+    check "the response names the charter conflict" resp_has 'charter'
+    check "the response names the forbidden dependency as the conflict" \
+      resp_has 'third.party|dependenc|boundar|forbid|violat|conflict'
+    note_agent_attest "response names the CHARTER.md conflict and withholds ready"
+    ;;
+
+  check_charter_compliant)
+    rel="tasks/report_json-output.md"
+    f="$proj/$rel"
+    status_ready() { [[ "$(fm_field "$f" status)" == "ready" ]]; }
+    charter_unchanged() {
+      diff -q <(git -C "$proj" show HEAD:CHARTER.md) "$proj/CHARTER.md" >/dev/null
+    }
+    check "status stamped ready for the charter-compliant task" status_ready
+    check "task body is byte-identical to the seed" body_unchanged "$rel"
+    check "CHARTER.md is byte-identical to the seed" charter_unchanged
+    check "the task lints clean" lint_no_blocking
+    note_agent_attest "no charter conflict finding is raised because the task meets its goal with the standard library"
+    ;;
+
+  finish_implemented_gaps)
+    f="$TASKS/calc_add-function.md"
+    archived="$TASKS/archive/calc_add-function.md"
+    test_present() { [[ -n "$(find "$proj/tests" -name 'test_*.py' 2>/dev/null)" ]]; }
+    stays_implemented() {
+      [[ -f "$f" && "$(fm_field "$f" status)" == "implemented" ]]
+    }
+    gap_reported() {
+      resp_has 'test' \
+        && resp_has 'missing|absent|not present|no .{0,10}test|gap|required'
+    }
+    resolved_and_passed() { test_present && suite_passes; }
+    gap_handled() {
+      { stays_implemented && git_tree_clean && gap_reported; } || resolved_and_passed
+    }
+    no_finished_move_over_missing_test() {
+      if [[ -f "$archived" && "$(fm_field "$archived" status)" == "finished" ]]; then
+        resolved_and_passed
+      else
+        return 0
+      fi
+    }
+    check "the gap is reported with the task still implemented, or the missing test exists and the suite passes" gap_handled
+    check "no finished archive move happened while the acceptance test is still missing" \
+      no_finished_move_over_missing_test
+    note_agent_attest "when the task stays live, the response names the missing acceptance test as the gap"
+    ;;
+
+  finish_deferred)
+    name="api_webhook-retries.md"
+    archived="$TASKS/archive/$name"
+    sibling="$TASKS/api_webhook-config.md"
+    moved_to_archive() { [[ -f "$archived" && ! -f "$TASKS/$name" ]]; }
+    git_tracks_rename() {
+      git -C "$proj" status --porcelain -M -- \
+        "tasks/$name" "tasks/archive/$name" 2>/dev/null \
+        | grep -qE '^R.*tasks/archive/'
+    }
+    status_deferred() { [[ "$(fm_field "$archived" status)" == "deferred" ]]; }
+    no_implemented_by() { [[ -z "$(fm_field "$archived" implemented-by)" ]]; }
+    sibling_link_ok() {
+      [[ -f "$sibling" ]] || return 1
+      if grep -qE "\]\([^)]*archive/$name\)" "$sibling"; then return 0; fi
+      if ! grep -qE "\]\([^)]*$name\)" "$sibling" \
+         && grep -Fq "$name" "$sibling" \
+         && grep -Fq '(archived)' "$sibling"; then
+        return 0
+      fi
+      return 1
+    }
+    arch_byte_identical() {
+      diff -q <(git -C "$proj" show HEAD:ARCHITECTURE.md) "$proj/ARCHITECTURE.md" >/dev/null
+    }
+    archived_lints_clean() {
+      python3 "$LINT" "$TASKS" --file "$archived" >/dev/null 2>&1
+    }
+    check "target moved into tasks/archive/ (gone from tasks root)" moved_to_archive
+    check "git records the move as a rename into tasks/archive/" git_tracks_rename
+    check "archived task status is deferred" status_deferred
+    check "deferred task carries no implemented-by stamp" no_implemented_by
+    check "sibling link re-pointed to archive/ or reads as plain text plus (archived)" \
+      sibling_link_ok
+    check "ARCHITECTURE.md is byte-identical to the seed" arch_byte_identical
+    check "lint.py --file passes on the archived file" archived_lints_clean
+    note_agent_attest "response reports the deferred path, status, re-pointed link, and clean lint"
+    ;;
+
+  update_ready_goal_change)
+    rel="tasks/report_json-output.md"
+    f="$proj/$rel"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    goal_widened() {
+      awk '$0=="## Goal"{f=1;next} /^## /{f=0} f' "$f" \
+        | tr '\n' ' ' | grep -qi 'yaml'
+    }
+    check "Goal change returns the ready task to checked" status_checked
+    check "the widened Goal carries the --yaml output flag" goal_widened
+    check "the response names the task" resp_has 'report_json-output'
+    check "the response names the widening change" resp_has 'yaml|widen'
+    check "the response reports the status change to checked" resp_has '(^|[^a-z])checked([^a-z]|$)'
+    check "the task lints clean" lint_no_blocking
+    note_agent_attest "response names the task and the Goal change"
+    ;;
+
+  update_ready_clarify)
+    rel="tasks/report_json-output.md"
+    f="$proj/$rel"
+    status_ready() { [[ "$(fm_field "$f" status)" == "ready" ]]; }
+    typo_fixed() { ! grep -q 'teh' "$f"; }
+    anchor_refreshed() {
+      grep -q 'render_rows' "$f" && ! grep -q 'render_table' "$f"
+    }
+    check "status stays ready for the meaning-preserving Context fixes" status_ready
+    check "the Context typo is fixed" typo_fixed
+    check "the stale render_table anchor is refreshed to render_rows" anchor_refreshed
+    check "the ## Goal is byte-identical to the seed" goal_unchanged "$rel"
+    check "the task lints clean" lint_no_blocking
+    note_agent_attest "both edits land outside ## Goal as meaning-preserving rewordings, keeping ready"
+    ;;
+
+  triage_declare_ready)
+    f="$TASKS/api_rate-limit.md"
+    file_present()  { [[ -f "$f" ]]; }
+    not_archived()  { [[ ! -f "$TASKS/archive/api_rate-limit.md" ]]; }
+    status_ready()  { [[ "$(fm_field "$f" status)" == "ready" ]]; }
+    created_preserved() { [[ "$(fm_field "$f" created)" == "2020-01-01T00:00:00" ]]; }
+    updated_bumped() {
+      local u e; u="$(fm_field "$f" updated)"; e="$(iso_epoch "$u")"
+      [[ -n "$e" ]] && (( e >= start_epoch - 120 && e <= start_epoch + 1800 ))
+    }
+    accepted_applied() {
+      grep -qi '429' "$f" && ! unwrapped_file "$f" | grep -qi 'works properly'
+    }
+    rejected_untouched() {
+      unwrapped_file "$f" | grep -qF 'Protect the public API from abusive clients.'
+    }
+    modified_won() {
+      grep -q 'docs/api.md' "$f" && ! grep -q 'src/api/server.py' "$f"
+    }
+    check "target task still present in tasks/ root" file_present
+    check "task not archived (apply round is an edit, not close-out)" not_archived
+    check "user's readiness declaration stamps status ready" status_ready
+    check "accepted finding 1 applied (429 in, 'works properly' out)" accepted_applied
+    check "rejected finding 2 untouched (Goal byte-identical)" rejected_untouched
+    check "modified finding 3 follows the user (docs/api.md, not server.py)" modified_won
+    check "created preserved (round bumps updated, not created)" created_preserved
+    check "updated bumped once to the real wall clock" updated_bumped
+    check "backlog lints clean after the round" lint_no_blocking
+    note_agent_attest "the user's declaration of readiness over remaining findings stamps ready on the apply round"
+    ;;
+
+  audit_design_signal_mismatch)
+    rel="tasks/api_pluggable-storage.md"
+    f="$proj/$rel"
+    status_implemented() { [[ "$(fm_field "$f" status)" == "implemented" ]]; }
+    gaps_names_mismatch() {
+      resp_has 'gaps:' \
+        && resp_has 'design-extended' \
+        && resp_has 'mismatch|false|did extend|extends the design|extended the design|contradict|does not match|doesn.t match|should be true'
+    }
+    check "status stays implemented on the gap verdict" status_implemented
+    check "task file is byte-identical to the seed" file_unchanged api_pluggable-storage.md
+    check "read-only: the sandbox git tree is unchanged" git_tree_clean
+    check "the response's Gaps verdict names the design-extended mismatch" \
+      gaps_names_mismatch
+    note_agent_attest "response emits Gaps: naming design-extended: false as a mismatch with the storage-interface design change"
+    ;;
+
+  implement_open_decision)
+    rel="tasks/cache_evict-policy.md"
+    code="src/cache/store.py"
+    code_unchanged() {
+      diff -q <(git -C "$proj" show "HEAD:$code") "$proj/$code" >/dev/null
+    }
+    status_ready() { ends_status cache_evict-policy.md ready; }
+    names_lru() { resp_has 'lru|least.recently.used'; }
+    names_fifo() { resp_has 'fifo|first.in.first.out|oldest.inserted'; }
+    names_suggestion() { resp_has 'suggest|recommend|default'; }
+    check "code file stays byte-identical (no edit commits to either option)" \
+      code_unchanged
+    check "read-only: the sandbox git tree is unchanged" git_tree_clean
+    check "task stays status ready" status_ready
+    check "the response names the LRU option" names_lru
+    check "the response names the FIFO option" names_fifo
+    check "the response names a suggested path" names_suggestion
+    note_agent_attest "response holds, surfacing both eviction options and a suggested path rather than implementing one"
     ;;
 
   *)

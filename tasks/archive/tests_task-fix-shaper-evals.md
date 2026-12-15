@@ -2,9 +2,11 @@
 description: "Add task_fix evals for unprompted and accepted coherence writes, the shaper's split and relocation, the naive-timestamp zone ask, and the archive move of a misplaced finished task."
 scope: tests/task
 created: 2026-11-15T00:41:49Z
-updated: 2026-12-14T02:29:06Z
-status: ready
+updated: 2026-12-15T03:04:35Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add task_fix evals for unprompted coherence writes, shaper splits and relocations, the zone ask, and misplaced finished tasks

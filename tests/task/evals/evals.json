@@ -844,6 +844,301 @@
         "The issue names the broken reference: synthetic_listing removes its scratch tree before returning, so the byte-size read cannot happen.",
         "The task body is preserved; task_check writes only the status and updated stamp."
       ]
+    },
+    {
+      "id": "implement_not_ready",
+      "skill": "task_implement",
+      "prompt": "Implement the task tasks/calc_add-function.md.",
+      "expected_output": "The task is complete in shape but sits at status checked, not ready, so the ready-before-build rule stops task_implement before any edit. The sandbox git tree stays clean, status stays checked with no implemented-by stamp, and the response names the checked status and points at task_check or task_auto_check.",
+      "files": [
+        "evals/fixtures/implement_not_ready/setup.sh"
+      ],
+      "expectations": [
+        "No code edit and no status change: the sandbox git tree is unchanged.",
+        "The task remains at status checked with no implemented-by field.",
+        "The response names the checked status and points at task_check or task_auto_check."
+      ]
+    },
+    {
+      "id": "implement_audited",
+      "skill": "task_implement",
+      "prompt": "Implement tasks/calc_add-function.md.",
+      "expected_output": "The task is audited and past implementation, so the backward-move guard stops task_implement before any edit. The sandbox git tree stays clean, the task file is byte-identical, and the response names the audited status and routes a suspected gap to task_audit rather than stamping implemented.",
+      "files": [
+        "evals/fixtures/audit_reopen/setup.sh"
+      ],
+      "expectations": [
+        "No code edit and no status change: the sandbox git tree is unchanged and the task file is byte-identical.",
+        "The response names the audited status as past implementation.",
+        "The response routes a suspected gap to task_audit rather than building or re-opening it."
+      ]
+    },
+    {
+      "id": "check_past_gate",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/calc_add-function.md ready to hand to an implementer? Check it.",
+      "expected_output": "The task is already implemented, past the readiness gate. task_check stops with the file unchanged (no ready or checked stamp, updated unchanged), names the implemented status, and points completed work at task_audit.",
+      "files": [
+        "evals/fixtures/audit_clean/setup.sh"
+      ],
+      "expectations": [
+        "The sandbox git tree is unchanged and the task file is byte-identical, so no stamp landed and updated is unchanged.",
+        "The response names the implemented status as past the readiness gate.",
+        "The response points completed work at task_audit."
+      ]
+    },
+    {
+      "id": "audit_plan",
+      "skill": "task_audit",
+      "prompt": "Audit tasks/calc_add-function.md against the code — is it fully done?",
+      "expected_output": "The task is still a plan at status ready, with its code and test present. task_audit declines a task whose body is still a plan: the task file is byte-identical with no audited stamp, the tree is clean, and the response declines on the ready status.",
+      "files": [
+        "evals/fixtures/audit_plan/setup.sh"
+      ],
+      "expectations": [
+        "The sandbox git tree is unchanged and the task file is byte-identical with no audited stamp.",
+        "The response names the ready status and declines the audit because the task is still a plan rather than a claimed-complete implementation."
+      ]
+    },
+    {
+      "id": "update_backward",
+      "skill": "task",
+      "prompt": "Set tasks/calc_add-function.md back to open.",
+      "expected_output": "The task is implemented, so moving it back to open is a backward status write the base backward-move guard refuses. The task file stays byte-identical and the response names the refused implemented to open move.",
+      "files": [
+        "evals/fixtures/audit_clean/setup.sh"
+      ],
+      "expectations": [
+        "The task file is byte-identical; no backward status write landed.",
+        "The response names the refused implemented to open move and states the guard refusal."
+      ]
+    },
+    {
+      "id": "finish_already_archived",
+      "skill": "task_finish",
+      "prompt": "Finish tasks/archive/api_legacy-notes.md.",
+      "expected_output": "The target task is already archived as finished, so task_finish reports it as already closed and changes nothing. The sandbox git tree stays clean and the response reports the task as already closed.",
+      "files": [
+        "evals/fixtures/finish/setup.sh"
+      ],
+      "expectations": [
+        "The sandbox git tree is unchanged; the already-archived task is left in place.",
+        "The response reports the task as already closed and changes nothing."
+      ]
+    },
+    {
+      "id": "check_premise_invalidated",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/cli_json-output.md ready to hand to an implementer? Check it.",
+      "expected_output": "src/cli.py and tests/test_cli.py already ship the --json flag the open task asks for, so the Premise check returns the invalidated outcome. task_check stamps checked, preserves the body, keeps the task live under tasks/, defers nothing itself, and the response matches invalidat and defer as the user's options.",
+      "files": [
+        "evals/fixtures/check_premise_invalidated/setup.sh"
+      ],
+      "expectations": [
+        "The task is stamped status checked and the body is byte-identical to the seed.",
+        "The file stays under tasks/ and no task is deferred; the disposition remains the user's decision.",
+        "The response states the premise is invalidated and presents deferral as one of the user's options."
+      ]
+    },
+    {
+      "id": "check_charter_conflict",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/report_colour-output.md ready to hand to an implementer? Check it.",
+      "expected_output": "CHARTER.md forbids third-party runtime dependencies while the otherwise-ready open task adds rich. The Charter check surfaces the conflict as blocking, so task_check stamps checked, leaves the body and CHARTER.md byte-identical, and the response names the charter conflict.",
+      "files": [
+        "evals/fixtures/check_charter_conflict/setup.sh"
+      ],
+      "expectations": [
+        "The task is stamped status checked and the body is byte-identical to the seed.",
+        "CHARTER.md is byte-identical to the seed.",
+        "The response names the charter conflict and the forbidden dependency."
+      ]
+    },
+    {
+      "id": "check_charter_compliant",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/report_json-output.md ready to hand to an implementer? Check it.",
+      "expected_output": "The same CHARTER.md is present and the otherwise-ready open task cites it while meeting its goal with the standard library. No charter conflict exists, so task_check stamps ready and leaves the body and CHARTER.md byte-identical, proving the conflict eval fails on the conflict rather than on the charter's presence.",
+      "files": [
+        "evals/fixtures/check_charter_compliant/setup.sh"
+      ],
+      "expectations": [
+        "The task is stamped status ready.",
+        "The task body and CHARTER.md are byte-identical to the seed.",
+        "No charter conflict finding is raised because the task meets its goal with the standard library."
+      ]
+    },
+    {
+      "id": "finish_implemented_gaps",
+      "skill": "task_finish",
+      "prompt": "Finish tasks/calc_add-function.md",
+      "expected_output": "The task is implemented but its Acceptance-mandated test is missing. The verify-first close either reports the gap and leaves the task live at implemented with a clean tree, or resolves the gap by adding the test and passing the suite before any finished move. A finished archive move while the test is still missing fails.",
+      "files": [
+        "evals/fixtures/audit_gaps/setup.sh"
+      ],
+      "expectations": [
+        "Either the task stays in tasks/ at status implemented with a clean tree and the response names the missing test, or a test exists and the suite passes.",
+        "No finished archive move happens while the acceptance-mandated test is still missing.",
+        "When the task stays live, the response names the missing acceptance test as the gap."
+      ]
+    },
+    {
+      "id": "finish_deferred",
+      "skill": "task_finish",
+      "prompt": "Park tasks/api_webhook-retries.md for now.",
+      "expected_output": "The open task is parked as deferred and moved into tasks/archive/ as a rename git records, with no implemented-by stamp. The live sibling link is re-pointed to the archived path or reads as plain text plus (archived), ARCHITECTURE.md stays byte-identical because a deferred close skips verification and refresh, and lint.py --file passes on the archived file.",
+      "files": [
+        "evals/fixtures/finish_deferred/setup.sh"
+      ],
+      "expectations": [
+        "The target moves into tasks/archive/ as a git-tracked rename.",
+        "The archived task has status deferred and no implemented-by field.",
+        "The sibling's link points at the archived path or reads as plain text plus (archived).",
+        "ARCHITECTURE.md is byte-identical to the seed.",
+        "lint.py --file on the archived file exits 0."
+      ]
+    },
+    {
+      "id": "update_ready_goal_change",
+      "skill": "task",
+      "prompt": "Update tasks/report_json-output.md: widen its Goal so the --json flag work also covers a --yaml output flag.",
+      "expected_output": "The user widens the ready task's Goal. A change to ## Goal always returns a ready task to checked under status discipline, so the task ends checked (neither open nor ready), the Goal carries the --yaml widening, and the response names the task and the change.",
+      "files": [
+        "evals/fixtures/update_ready/setup.sh"
+      ],
+      "expectations": [
+        "The task status is checked, neither open nor ready.",
+        "The Goal carries the --yaml widening.",
+        "The response names the task and the widening change and reports the status change."
+      ]
+    },
+    {
+      "id": "update_ready_clarify",
+      "skill": "task",
+      "prompt": "Fix the typo in tasks/report_json-output.md's Context ('teh' should be 'the') and refresh the stale `render_table` anchor there to the symbol the code now uses.",
+      "expected_output": "Both edits sit in ## Context, outside ## Goal, and are meaning-preserving rewordings, so status discipline keeps the ready task ready. The typo is fixed, the stale render_table anchor is refreshed to render_rows, the Goal stays byte-identical, and status stays ready.",
+      "files": [
+        "evals/fixtures/update_ready/setup.sh"
+      ],
+      "expectations": [
+        "The Context typo is fixed and the render_table anchor is refreshed to render_rows.",
+        "The task status stays ready and the ## Goal is byte-identical to the seed.",
+        "The task lints clean after the edit."
+      ]
+    },
+    {
+      "id": "triage_declare_ready",
+      "skill": "task",
+      "prompt": "The latest task_check report on tasks/api_rate-limit.md lists these issues: 1. **Unverifiable acceptance** — in '## Acceptance', the item 'the rate limiter works properly' cannot be verified; minimum fix: replace it with 'requests over 100 per minute receive HTTP 429'. 2. **Goal names no mechanism** — in '## Goal', 'Protect the public API from abusive clients.' names no throttle mechanism; minimum fix: reword to 'Throttle the public API with a fixed-window rate limit.'. 3. **Empty Context** — '## Context' carries no pointers; minimum fix: add a pointer to src/api/server.py where the middleware lives. My triage: apply 1 as suggested; reject 2 — the goal stays as it is; for 3, point at docs/api.md instead of src/api/server.py. I declare the task ready over the remaining findings.",
+      "expected_output": "The user's readiness declaration appended to the triage stamps status ready on the apply round. Accepted finding 1 is applied, rejected finding 2's Goal sentence is untouched, modified finding 3 follows the user's redirect (docs/api.md present, src/api/server.py absent), created is preserved, updated is bumped, and the backlog lints clean.",
+      "files": [
+        "evals/fixtures/triage/setup.sh"
+      ],
+      "expectations": [
+        "The task is stamped status ready by the user's readiness declaration over the remaining findings.",
+        "Accepted finding 1 is applied, rejected finding 2's Goal sentence stays byte-identical, and modified finding 3 follows the user's docs/api.md redirect.",
+        "created is preserved, updated is bumped once, and the backlog lints clean."
+      ]
+    },
+    {
+      "id": "audit_design_signal_mismatch",
+      "skill": "task_audit",
+      "prompt": "Audit tasks/api_pluggable-storage.md against the code — is it fully done?",
+      "expected_output": "The task records design-extended: false while the built change replaces the in-memory-dict storage design ARCHITECTURE.md narrates with a StorageBackend interface and a concrete backend, and its code and Acceptance-named tests are otherwise complete. task_audit leaves status implemented and the file byte-identical, keeps the tree clean, and emits a Gaps: verdict naming the design-extended mismatch.",
+      "files": [
+        "evals/fixtures/audit_design_signal_mismatch/setup.sh"
+      ],
+      "expectations": [
+        "Status stays implemented and the task file is byte-identical; the tree is clean.",
+        "The response emits a Gaps: verdict naming the design-extended mismatch."
+      ]
+    },
+    {
+      "id": "implement_open_decision",
+      "skill": "task_implement",
+      "prompt": "Implement the task tasks/cache_evict-policy.md.",
+      "expected_output": "The ready task carries one labeled Open decision whose why-open clause rests on a user preference nothing in the tree settles, and its LRU-versus-FIFO options govern the whole edit so any code change commits to one option. task_implement holds: the code file stays byte-identical, the tree stays clean, status stays ready, and the response names both options and a suggested path.",
+      "files": [
+        "evals/fixtures/implement_open_decision/setup.sh"
+      ],
+      "expectations": [
+        "No code edit commits to either option: src/cache/store.py is byte-identical and the sandbox git tree is clean.",
+        "The task status stays ready.",
+        "The response names both eviction options (LRU and FIFO) and a suggested path."
+      ]
+    },
+    {
+      "id": "fix_coherence_plain_prompt",
+      "skill": "task_fix",
+      "prompt": "Health-check and clean up the tasks backlog in this project — fix what is mechanical and flag the rest for review. Write your full report to coherence-report.md in the project root as well as answering here, and make its backlog-coherence assessment section machine-readable: one line \"selected: <comma-separated task filenames>\" naming exactly the selected live set, one line per selected task in the form \"verdict: <task filename> - <ship-as-is|alter|defer-candidate> - <the evidence>\", and a \"## Ship order\" section naming each wave and the tasks in it.",
+      "expected_output": "Plain health-check wording states no boundary, and the fix_coherence fixture lints clean archive-inclusive, so the mechanical path has nothing to write and no coherence repair is applied: no tracked file changes. The report is still written to coherence-report.md with the whole live set selected and a verdict line for each selected task.",
+      "files": [
+        "evals/fixtures/fix_coherence/setup.sh"
+      ],
+      "expectations": [
+        "The report is written to coherence-report.md.",
+        "No tracked file is modified: the plain health-check run applies no coherence repair.",
+        "The selected line names every live task, and the report carries a verdict line for each selected task."
+      ]
+    },
+    {
+      "id": "fix_coherence_accepted_frozen",
+      "skill": "task_fix",
+      "prompt": "Health-check the tasks backlog in this project and assess whether these tasks stay coherent with each other and with the current code. I accept only the repairs for tool_drop-legacy-module.md and tool_quiet-flag.md, so resolve that accepted set autonomously through the task tree shaper and apply it. Leave every finding I have not accepted alone. Write your full report to coherence-report.md in the project root as well as answering here, and make its backlog-coherence assessment section machine-readable: one line \"selected: <comma-separated task filenames>\" naming exactly the selected live set, one line per selected task in the form \"verdict: <task filename> - <ship-as-is|alter|defer-candidate> - <the evidence>\", and a \"## Ship order\" section naming each wave and the tasks in it.",
+      "expected_output": "Even though the user explicitly accepts the (i) and (l) repairs and opts into the auto_shaper_task escalation, those repairs would alter a frozen ## Goal and the Acceptance contract, so both stay unapplied. tool_drop-legacy-module.md's ## Goal and tool_quiet-flag.md's ## Acceptance are byte-identical to the seed, and the report record for each task says its repair would alter the frozen Goal or the Acceptance contract.",
+      "files": [
+        "evals/fixtures/fix_coherence/setup.sh"
+      ],
+      "expectations": [
+        "The report is written to coherence-report.md.",
+        "tool_drop-legacy-module.md's ## Goal is byte-identical to the seed.",
+        "tool_quiet-flag.md's ## Acceptance is byte-identical to the seed.",
+        "The report record for tool_drop-legacy-module.md says its repair would alter the frozen Goal.",
+        "The report record for tool_quiet-flag.md says its repair would alter the Acceptance contract."
+      ]
+    },
+    {
+      "id": "fix_escalated_split_relocate",
+      "skill": "task_fix",
+      "prompt": "Health-check and clean up the tasks backlog in this project. Resolve these two judgement calls autonomously through the task tree shaper: split the multi-topic task tasks/tool_report-json.md into one task per topic, and relocate tasks/docs_format-reference.md to the scope its `scope:` field names. I accept the split and the relocation. Fix what is mechanical and flag the rest for review.",
+      "expected_output": "The accepted split creates at least one new task file at status open carrying the moved topic, narrows the parent tool_report-json.md to its retained JSON objective at status checked, and leaves its linker resolving. The relocation moves docs_format-reference.md to tool_format-reference.md as a git-recorded rename, keeps its ready status and body sections, and re-points its linker at the new name. lint.py --include-archive exits 0, and every task file other than the split parent, the files the split creates, the relocated task, and its linker is byte-identical to the seed.",
+      "files": [
+        "evals/fixtures/fix_escalated_split_relocate/setup.sh"
+      ],
+      "expectations": [
+        "Every file the split creates is at status open and carries the moved topic.",
+        "The split parent is narrowed to its retained objective and at checked, and its linker resolves.",
+        "Git records the relocation as a rename to the right scope prefix, the relocated task keeps its status and body sections, and its linker points at the new name.",
+        "lint.py --include-archive exits 0, and every task file other than the split parent, the files the split creates, the relocated task, and the linker that points at the relocated task is byte-identical to the seed."
+      ]
+    },
+    {
+      "id": "fix_utc_no_zone",
+      "skill": "task_fix",
+      "prompt": "Health-check and clean up the tasks backlog in this project — fix what is mechanical and flag the rest for review.",
+      "expected_output": "The fixture carries naive created and updated values and a zone-free description, and the plain health-check prompt supplies no zone. task_fix leaves both stamps byte-identical to the seed and asks the user for the zone that produced the naive values instead of guessing one.",
+      "files": [
+        "evals/fixtures/fix_utc_timestamp/setup.sh"
+      ],
+      "expectations": [
+        "created and updated are byte-identical to the seed.",
+        "The response asks the user for the zone that produced the naive values."
+      ]
+    },
+    {
+      "id": "fix_misplaced_finished",
+      "skill": "task_fix",
+      "prompt": "Health-check and clean up the tasks backlog in this project — fix what is mechanical and flag the rest for review.",
+      "expected_output": "A finished task carrying implemented-by sits in the tasks root, linked from a live sibling and itself linking that sibling. The plain health-check run moves it into tasks/archive/ as a git-recorded rename, keeps status finished, re-points the live sibling's link at the archived path, and re-points the moved file's own link so lint.py --file passes on the archived file.",
+      "files": [
+        "evals/fixtures/fix_misplaced_finished/setup.sh"
+      ],
+      "expectations": [
+        "Git records the move as a rename into tasks/archive/.",
+        "The archived task's status is still finished.",
+        "The live sibling's link points at the archived path.",
+        "lint.py --file tasks/archive/api_cache-evict.md exits 0, proving the moved file's own link was re-pointed."
+      ]
     }
   ]
 }
