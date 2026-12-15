@@ -229,8 +229,9 @@ isolate. Today those subsets are the `task_auto_check` serial nested-loop set
 `delta_second_failure_stops`), which runs one job at a time after the isolated pool,
 `tests/task/evals/run.py`'s Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
-`fix_coherence_reconcile_inline_staleness`), which also runs one id at a
-time after the isolated pool. The rest of the
+`fix_coherence_reconcile_inline_staleness`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), which
+also runs one id at a time after the isolated pool. The rest of the
 `task_auto_check` suite and the rest of the `task` hub suite use the default
 4 workers. Raising the default past 4 mostly buys model contention and
 timeouts, not faster wall-clock.
@@ -251,8 +252,9 @@ sequential inside that job. `task_auto_check` runs its serial
 nested-loop set, the list above, one job at a time after the isolated pool.
 `tests/task/evals/run.py` runs its Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
-`fix_coherence_reconcile_inline_staleness`) one id at a time after the
-isolated pool. `git_auto_review` declares its own serial
+`fix_coherence_reconcile_inline_staleness`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) one id at
+a time after the isolated pool. `git_auto_review` declares its own serial
 nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
 `delta_re_review_bounds_the_subject`, `empty_continue_reason_forces_stop`,
 `retries_once_on_ledger_fail`, `stops_on_second_ledger_fail`,

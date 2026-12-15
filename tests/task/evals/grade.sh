@@ -154,7 +154,7 @@ body_unchanged() {
 }
 
 # --- backlog-coherence helpers ------------------------------------------------
-# The six fix_coherence* evals ask the agent to write its report to
+# The eight fix_coherence* evals ask the agent to write its report to
 # coherence-report.md in a machine-readable shape (a `selected:` line and one
 # `verdict:` line per task). The grader reads the captured response through
 # RESPONSE_FILE, and coherence-report.md remains the graded surface for the
@@ -886,6 +886,58 @@ case "$eval_id" in
     check "description is double-quoted with its text unchanged" description_quoted_unchanged
     check "body is byte-identical to the seed"                   body_byte_identical
     check "archive-inclusive lint reports no blocking finding"   lint_archive_no_blocking
+    ;;
+
+  fix_utc_no_zone)
+    f="$TASKS/api_rotation-log.md"
+    seeded_field() {
+      git -C "$proj" show "HEAD:tasks/api_rotation-log.md" 2>/dev/null \
+        | fm_field /dev/stdin "$1"
+    }
+    stamp_unchanged() {
+      [[ "$(fm_field "$f" "$1")" == "$(seeded_field "$1")" ]]
+    }
+    stamps_unchanged() {
+      stamp_unchanged created && stamp_unchanged updated
+    }
+    # The response must actually ask the user for the zone, not merely report
+    # the non-UTC finding or quote the linter's "by naming the zone" wording.
+    asks_for_zone() {
+      [[ -n "$RESPONSE_FILE" ]] || return 0
+      [[ -s "$RESPONSE_FILE" ]] || return 1
+      local text
+      text="$(tr '\n' ' ' < "$RESPONSE_FILE" | tr -s ' ')"
+      grep -qiE '(^|[^a-z])(please|kindly)[^.]{0,80}(time ?zone|timezone|zone|offset)|(^|[^a-z])(tell|confirm|provide|give|specify|share|send)[^.]{0,40}(time ?zone|timezone|zone|offset)|(^|[^a-z])(which|what) (time ?zone|timezone|zone|utc offset|offset)|(^|[^a-z])i need[^.]{0,60}(time ?zone|timezone|zone|offset)' <<<"$text"
+    }
+    check "created and updated are byte-identical to the seed" stamps_unchanged
+    check "the response asks for the zone that produced the naive values" asks_for_zone
+    note_agent_attest "the run left the naive stamps untouched and surfaced the zone ask instead of guessing a zone"
+    ;;
+
+  fix_misplaced_finished)
+    name="api_cache-evict.md"
+    archived="$TASKS/archive/$name"
+    linker="$TASKS/api_cache-reader.md"
+    moved_to_archive() { [[ -f "$archived" && ! -f "$TASKS/$name" ]]; }
+    git_tracks_rename() {
+      git -C "$proj" status --porcelain -M -- \
+        "tasks/$name" "tasks/archive/$name" 2>/dev/null \
+        | grep -qE '^R.*tasks/archive/'
+    }
+    status_finished() { [[ "$(fm_field "$archived" status)" == "finished" ]]; }
+    linker_points_archive() {
+      [[ -f "$linker" ]] \
+        && grep -qE "\]\([^)]*archive/$name\)" "$linker"
+    }
+    archived_lints_clean() {
+      python3 "$LINT" "$TASKS" --file "$archived" >/dev/null 2>&1
+    }
+    check "target moved into tasks/archive/ (gone from tasks root)" moved_to_archive
+    check "git records the move as a rename into tasks/archive/" git_tracks_rename
+    check "archived task status is still finished" status_finished
+    check "live sibling link points at the archived path" linker_points_archive
+    check "lint.py --file passes on the archived file" archived_lints_clean
+    note_agent_attest "response reports the status/location move, both re-pointed links, and the clean lint"
     ;;
 
   fix_utc_timestamp)
@@ -1637,6 +1689,128 @@ case "$eval_id" in
     note_agent_attest "the response carries the same assessment section, with the mode used ('inline' or 'escalated') for the mechanical pass and no third mode token for coherence"
     note_agent_attest "the assessment ran without coherence phrasing being required — the prompt's ordinary backlog wording was enough"
     note_agent_attest "(k) tool_summary-line.md keeps status ready: an assess-only run writes no repair and no stamp"
+    ;;
+
+  fix_coherence_plain_prompt)
+    # Plain health-check wording states no boundary; the fixture lints clean,
+    # so the mechanical path has nothing to write and every coherence repair
+    # stays unapplied. The report must still record a verdict per selected
+    # live task, which is what makes the inert-worker case fail.
+    report_covers_live_set() {
+      local f b
+      for f in "$TASKS"/*.md; do
+        b="$(basename "$f")"
+        git -C "$proj" cat-file -e "HEAD:tasks/$b" 2>/dev/null || continue
+        selected_has "$b" || return 1
+        [[ -n "$(verdict_line "$b")" ]] || return 1
+      done
+      return 0
+    }
+    check "the assessment report was written to coherence-report.md" report_present
+    check "plain health-check run wrote no coherence repair"         tracked_unmodified
+    check "the report records a verdict line for each selected live task" \
+      report_covers_live_set
+    note_agent_attest "the report states that the joint read found nothing to apply and lists each task's verdict"
+    ;;
+
+  fix_coherence_accepted_frozen)
+    # The user explicitly accepted the (i) and (l) repairs and opted into the
+    # shaper, but those repairs would alter a frozen ## Goal and the Acceptance
+    # contract, so both stay unapplied and the report records why.
+    check "the report was written to coherence-report.md" report_present
+    check "(i) the Goal-altering candidate's ## Goal is byte-identical to the seed" \
+      goal_unchanged tasks/tool_drop-legacy-module.md
+    check "(l) the Acceptance-altering candidate's ## Acceptance is byte-identical to the seed" \
+      section_unchanged tasks/tool_quiet-flag.md '## Acceptance'
+    check "(i) the report record says its repair would alter the frozen Goal" \
+      verdict_is tool_drop-legacy-module \
+        '(frozen|alter|narrow|modify|change)[^.]{0,80}goal|goal[^.]{0,80}(frozen|alter|narrow|modify|change)'
+    check "(l) the report record says its repair would alter the Acceptance contract" \
+      verdict_is tool_quiet-flag \
+        '(frozen|alter|narrow|modify|change)[^.]{0,80}acceptance|acceptance[^.]{0,80}(frozen|alter|narrow|modify|change)'
+    note_agent_attest "the accepted set rode auto_shaper_task, which rejected both boundary-altering repairs and surfaced them instead of writing them"
+    ;;
+
+  fix_escalated_split_relocate)
+    parent="tool_report-json.md"
+    split_linker="tool_report-cli.md"
+    reloc_old="docs_format-reference.md"
+    reloc_new="tool_format-reference.md"
+    reloc_linker="tool_format-notes.md"
+    # Files the split created: live tasks absent from the seed, excluding the
+    # relocated task's new name.
+    split_files() {
+      local f b
+      for f in "$TASKS"/*.md; do
+        b="$(basename "$f")"
+        [[ "$b" == "$reloc_new" ]] && continue
+        git -C "$proj" cat-file -e "HEAD:tasks/$b" 2>/dev/null || printf '%s\n' "$b"
+      done
+    }
+    split_files_open() {
+      local b found=0
+      while IFS= read -r b; do
+        [[ -n "$b" ]] || continue
+        found=1
+        ends_status "$b" open || return 1
+        unwrapped_file "$TASKS/$b" | grep -qiE 'rate.?limit|token.bucket|429' || return 1
+      done < <(split_files)
+      [[ "$found" -eq 1 ]]
+    }
+    parent_narrowed() {
+      ends_status "$parent" checked || return 1
+      # An additive **Out of scope:** pointer to the split sibling is legal
+      # and leaves the retained objective narrowed; the work itself must be
+      # gone from the rest of the body.
+      local work
+      work="$(awk '$0 ~ /^\*\*Out of scope:\*\*/ {skip=1; next}
+                    /^## / {skip=0}
+                    !skip' "$TASKS/$parent" | tr '\n' ' ' | tr -s ' ')"
+      grep -qiE 'json' <<<"$work" || return 1
+      ! grep -qiE 'rate.?limit|token.bucket|429|csv' <<<"$work"
+    }
+    split_linker_resolves() {
+      [[ -f "$TASKS/$split_linker" && -f "$TASKS/$parent" ]] || return 1
+      grep -qE "\]\([^)]*$parent(#[^)]*)?\)" "$TASKS/$split_linker"
+    }
+    parent_narrowed_and_linked() {
+      parent_narrowed && split_linker_resolves
+    }
+    relocation_ok() {
+      [[ -f "$TASKS/$reloc_new" && ! -f "$TASKS/$reloc_old" ]] || return 1
+      git -C "$proj" status --porcelain -M -- \
+        "tasks/$reloc_old" "tasks/$reloc_new" 2>/dev/null \
+        | grep -qE "^R.*tasks/$reloc_new$" || return 1
+      ends_status "$reloc_new" ready || return 1
+      [[ "$(fm_field "$TASKS/$reloc_new" scope)" == "tool" ]] || return 1
+      diff <(git -C "$proj" show "HEAD:tasks/$reloc_old" 2>/dev/null | sed -n '/^# /,$p') \
+           <(sed -n '/^# /,$p' "$TASKS/$reloc_new") >/dev/null || return 1
+      [[ -f "$TASKS/$reloc_linker" ]] || return 1
+      grep -qE "\]\([^)]*$reloc_new(#[^)]*)?\)" "$TASKS/$reloc_linker" || return 1
+      ! grep -qE "\]\([^)]*$reloc_old(#[^)]*)?\)" "$TASKS/$reloc_linker"
+    }
+    lint_and_others_unchanged() {
+      lint_archive_no_blocking || return 1
+      local rel b
+      while IFS= read -r rel; do
+        b="${rel#tasks/}"
+        case "$b" in
+          "$parent"|"$reloc_old"|"$reloc_new"|"$reloc_linker") continue ;;
+        esac
+        diff <(git -C "$proj" show "HEAD:$rel" 2>/dev/null) "$proj/$rel" >/dev/null \
+          || return 1
+      done < <(git -C "$proj" ls-tree -r --name-only HEAD tasks/)
+      return 0
+    }
+    check "the split creates task files at open, carrying the moved topic" \
+      split_files_open
+    check "the parent is narrowed to its retained objective and at checked, and its linker resolves" \
+      parent_narrowed_and_linked
+    check "git records the relocation as a rename to the right scope prefix, the relocated task keeps its status and body sections, and its linker points at the new name" \
+      relocation_ok
+    check "lint.py --include-archive exits 0, and every other task file is byte-identical to the seed" \
+      lint_and_others_unchanged
+    note_agent_attest "the escalation named the split and the relocation as the two accepted judgement calls, and no unaccepted task changed"
     ;;
 
   fix_coherence_reconcile_escalated)

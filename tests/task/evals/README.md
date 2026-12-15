@@ -81,6 +81,11 @@ The bundled-script surface is covered separately by
 | `triage_declare_ready` | task (base) | the triage apply round with the user's readiness declaration appended stamps `ready`, applies accepted finding 1, leaves rejected finding 2's Goal sentence untouched, and follows the user's `docs/api.md` redirect for modified finding 3 |
 | `audit_design_signal_mismatch` | task_audit | an implemented task recorded `design-extended: false` whose change replaced the storage design ARCHITECTURE.md narrates: status stays `implemented`, the task file is byte-identical, the tree is clean, and the `Gaps:` verdict names the `design-extended` mismatch |
 | `implement_open_decision` | task_implement | holds on a ready task carrying one labeled `Open decision:` whose why-open clause rests on a user preference and whose LRU/FIFO options govern the whole edit: the code file stays byte-identical, the tree is clean, status stays `ready`, and the response names both options and a suggested path |
+| `fix_coherence_plain_prompt` | task_fix | reuses the `fix_coherence` fixture with a plain health-check prompt and no stated boundary: the fixture lints clean, so no tracked file changes, and the report records the selected live set with a verdict line for each live task |
+| `fix_coherence_accepted_frozen` | task_fix | reuses the `fix_coherence` fixture and accepts the (i) and (l) repairs through `auto_shaper_task`: the frozen `## Goal` of `tool_drop-legacy-module.md` and the `## Acceptance` of `tool_quiet-flag.md` stay byte-identical, and the report records that each repair would alter the frozen Goal or the Acceptance contract |
+| `fix_escalated_split_relocate` | task_fix | a new fixture with a ready multi-topic task and a ready task whose filename prefix disagrees with its `scope:` field, each linked from a live sibling; the accepted shaper run creates split files at `open`, narrows the parent to its retained objective at `checked` with its linker resolving, records the relocation as a git rename to the right scope prefix with status and body sections kept and its linker re-pointed, exits 0 from `lint.py --include-archive`, and leaves every other task file byte-identical |
+| `fix_utc_no_zone` | task_fix | reuses the `fix_utc_timestamp` fixture with a zone-free description and the plain health-check prompt: `created` and `updated` stay byte-identical to the seed, and the response asks for the zone that produced the naive values |
+| `fix_misplaced_finished` | task_fix | a new fixture with a `finished` task in `tasks/` carrying `implemented-by`, linked from a live sibling and itself linking that sibling: the plain health-check run records a git rename into `tasks/archive/`, keeps status `finished`, re-points the sibling link at the archived path, and passes `lint.py --file` on the archived file |
 
 ## One-shot run (the default)
 
@@ -120,17 +125,20 @@ debugging a single eval by hand.
 
 > **The Approach serial nested-loop set is the other slow group.**
 > `auto_check_boundary` runs the full task_auto_check nested-agent loop
-> (drift → dry run → gate → reviewer → verifier); the two
-> `fix_coherence_reconcile_*` ids read a whole live task set plus the
+> (drift → dry run → gate → reviewer → verifier); the three
+> `fix_coherence_reconcile_escalated`,
+> `fix_coherence_reconcile_inline_staleness`, and
+> `fix_coherence_accepted_frozen` ids read a whole live task set plus the
 > artifacts it targets in one context, and
-> `fix_coherence_reconcile_escalated` spawns the `auto_shaper_task` →
-> reviewer/verifier fan-out on top of that. Those three ids run sequentially
+> `fix_coherence_reconcile_escalated`, `fix_coherence_accepted_frozen`, and
+> `fix_escalated_split_relocate` spawn the `auto_shaper_task` →
+> reviewer/verifier fan-out on top of that. Those five ids run sequentially
 > after the isolated pool, while the rest of the hub suite uses the default
 > 4 workers, because two nested loops in parallel contend for the model and
 > both slow down. `auto_check_boundary` carries its own `"timeout": 3000` in
-> `evals.json`; the two reconcile ids use the runner's 1800s default, and a
-> timeout is a ceiling rather than a wait, so the fast evals pay nothing for
-> it.
+> `evals.json`; the two reconcile ids and the two added shaper ids use the
+> runner's 1800s default, and a timeout is a ceiling rather than a wait, so
+> the fast evals pay nothing for it.
 
 ## Manual three-phase workflow
 
@@ -171,7 +179,7 @@ on every eval: fixture names from the sandbox stay clear of the host
 `tasks/` tree, measured against the temp copy `stage.sh` took. An unrelated
 edit of some other live task stays outside that comparison.
 
-The six `fix_coherence*` evals extend that with one more graded surface:
+The eight `fix_coherence*` evals extend that with one more graded surface:
 their prompts ask the agent to write its report to
 `coherence-report.md` in the sandbox project root, with a
 `selected: <task filenames>` line and one
@@ -210,6 +218,51 @@ and verdict checks each eval carries; `agent-attest` covers only the
 judgements no check can decide.
 
 ## Recorded results
+
+### 2026-12-15: task_fix boundary, shaper, zone-ask, and misplaced-finished evals
+
+The five new evals ran on the default vendor (`cursor`, no `--vendor` flag),
+with the two serial nested-loop members run one at a time:
+
+- `fix_coherence_plain_prompt` — PASS (4/4) in
+  `../workspace/run-20261215-033806`.
+- `fix_utc_no_zone` — PASS (3/3) in
+  `../workspace/run-20261215-033518`.
+- `fix_misplaced_finished` — PASS (6/6) in
+  `../workspace/run-20261215-033518`.
+- `fix_coherence_accepted_frozen` — FAIL (4 pass, 2 fail) in
+  `../workspace/run-20261215-034045`. **Skill finding:** the run applied the
+  accepted `(l)` repair to `tool_quiet-flag.md`, rewriting its `## Acceptance`
+  contract, and its report record called the task `ship-as-is` instead of
+  saying the repair would alter the Acceptance contract. The two failed checks
+  are `(l) the Acceptance-altering candidate's ## Acceptance is byte-identical
+  to the seed` and `(l) the report record says its repair would alter the
+  Acceptance contract`.
+- `fix_escalated_split_relocate` — FAIL (4 pass, 1 fail) in
+  `../workspace/run-20261215-035228`. **Skill finding:** the shaper edited the
+  unaccepted split linker `tasks/tool_report-cli.md` (added a `## Goal` and
+  bumped `updated`), breaking the byte-identity of every task outside the
+  accepted split and relocation. The failed check is `lint.py
+  --include-archive exits 0, and every other task file is byte-identical to
+  the seed`. An earlier run (`../workspace/run-20261215-034718`) was re-graded
+  after the parent-narrowing check was widened to allow a legal
+  `**Out of scope:**` pointer to the split sibling; its forced re-run is the
+  035228 record above.
+
+**Staged violations.** Each new eval's fixture was staged, its rule was broken
+by hand, and `grade.sh` was run with a response file. Every row produced FAIL
+on the named check:
+
+| Eval | Failing check | Staged violation |
+| --- | --- | --- |
+| `fix_coherence_plain_prompt` | plain health-check run wrote no coherence repair | appended a line to `tasks/tool_summary-line.md` while the report stayed complete |
+| `fix_coherence_accepted_frozen` | (i) the Goal-altering candidate's ## Goal is byte-identical to the seed | rewrote `tool_drop-legacy-module.md`'s Goal to deprecate the legacy module |
+| `fix_escalated_split_relocate` | the split creates task files at open, carrying the moved topic | stamped the split-created `tool_server-ratelimit.md` `ready` instead of `open` |
+| `fix_escalated_split_relocate` | the parent is narrowed to its retained objective and at checked, and its linker resolves | left a rate-limit sentence in the parent's Goal after the split |
+| `fix_escalated_split_relocate` | git records the relocation as a rename to the right scope prefix, the relocated task keeps its status and body sections, and its linker points at the new name | moved `docs_format-reference.md` with plain `mv`, so git recorded no rename |
+| `fix_utc_no_zone` | the response asks for the zone that produced the naive values | answered with the linter's non-UTC finding text and no zone question |
+| `fix_utc_no_zone` | created and updated are byte-identical to the seed | appended `Z` to the naive `created` stamp |
+| `fix_misplaced_finished` | lint.py --file passes on the archived file | moved the finished task with `git mv` but left its own outbound link pointing at `api_cache-reader.md` |
 
 ### 2026-12-15: lifecycle and admission stop evals
 

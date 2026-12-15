@@ -233,7 +233,7 @@ files.
   artefact the micro-deployment writes into the sandbox project, that
   the runner's `stage()` stops on a failed or empty stage, and that the
   parallel surface holds: `--workers` defaults to 4, the Approach serial
-  nested-loop set is the three ids the task names, and `timing.json`
+  nested-loop set is the five ids the task names, and `timing.json`
   keeps the fields it reads. A hermetic host-guard case there runs two real
   jobs through `tests/lib/eval_runner.run_jobs` against a temporary host
   mirror, proving overlapping sandbox-only jobs leave the host `tasks/` tree
