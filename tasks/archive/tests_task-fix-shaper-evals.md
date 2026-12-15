@@ -2,9 +2,11 @@
 description: "Add task_fix evals for unprompted and accepted coherence writes, the shaper's split and relocation, the naive-timestamp zone ask, and the archive move of a misplaced finished task."
 scope: tests/task
 created: 2026-11-15T00:41:49Z
-updated: 2026-12-14T02:29:06Z
-status: ready
+updated: 2026-12-15T03:04:35Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add task_fix evals for unprompted coherence writes, shaper splits and relocations, the zone ask, and misplaced finished tasks
@@ -24,7 +26,7 @@ The harness pieces these evals build on:
 - `REPORT_CONTRACT` in `stage.sh` asks for machine-readable `selected:` and `verdict:` lines and a `## Ship order` section. `grade.sh` reads that report and the sandbox through helpers such as `report_present`, `verdict_line`, `rep_has`, `tracked_unmodified`, `section_unchanged`, `file_unchanged`, `ends_status`, and `lint_archive_no_blocking`.
 - `SERIAL_NESTED_LOOP_IDS` in `tests/task/evals/run.py` runs its members one id at a time after the pool, and `tests/task/evals/test_run.py` pins that tuple. The set already holds `fix_coherence_reconcile_escalated`, because a shaper fan-out on top of a whole-set read contends for the model in the pool, as the "The Approach serial nested-loop set is the other slow group." note in `tests/task/evals/README.md` explains. The two reconcile ids run under the runner's 1800s default, while `auto_check_boundary` carries its own 3000s `timeout` in `evals.json`.
 - The scenario labelled "inert worker: no eval grades PASS on an empty response" in `tests/task/script_tests/run.sh` stages every eval and fails when any eval passes on an empty response. `tests/task` has no per-eval grade-case runner for `grade.sh` arms.
-- [The lifecycle-evals task](archive/tests_task-family-lifecycle-evals.md) adds evals to the same `evals.json`, `stage.sh`, `grade.sh`, and eval-set table in `tests/task/evals/README.md`, so whichever lands second merges into the other's additions.
+- [The lifecycle-evals task](tests_task-family-lifecycle-evals.md) adds evals to the same `evals.json`, `stage.sh`, `grade.sh`, and eval-set table in `tests/task/evals/README.md`, so whichever lands second merges into the other's additions.
 
 ## Approach
 

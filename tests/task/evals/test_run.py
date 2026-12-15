@@ -54,6 +54,8 @@ SERIAL_NESTED_LOOP_IDS = (
     "auto_check_boundary",
     "fix_coherence_reconcile_escalated",
     "fix_coherence_reconcile_inline_staleness",
+    "fix_coherence_accepted_frozen",
+    "fix_escalated_split_relocate",
 )
 
 # The fields run_one adds to the shared timing record; the measurement and

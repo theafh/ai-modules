@@ -13,6 +13,10 @@
 #   fix_utc_timestamp                 (task_fix healing naive local timestamps
 #                                      to their UTC instant without bumping
 #                                      updated; the prompt supplies the zone)
+#   fix_utc_no_zone                   (the same fixture with a zone-free
+#                                      description and no zone in the prompt:
+#                                      stamps stay byte-identical and the
+#                                      response asks for the zone)
 #   update_contract                   (the hub <output_contract>: one <update>
 #                                      run reporting files touched, lifecycle
 #                                      move, linter outcome, and assumptions)
@@ -52,11 +56,24 @@
 #                                      declining one, and the presence gate)
 #   fix_coherence                     (the default backlog-coherence assessment
 #                                      over a jointly incoherent live set)
+#   fix_coherence_plain_prompt        (plain health-check wording over the same
+#                                      fixture: no tracked file changes and the
+#                                      report records a verdict per task)
 #   fix_coherence_reconcile_escalated
 #   fix_coherence_reconcile_inline_staleness
 #                                     (the gated reconcile halves, both reusing
 #                                      the fix_coherence fixture with distinct
 #                                      accept prompts)
+#   fix_coherence_accepted_frozen     (accepts the (i) and (l) repairs through
+#                                      auto_shaper_task; frozen Goal and
+#                                      Acceptance contract stay byte-identical
+#                                      and the report records the boundary)
+#   fix_escalated_split_relocate      (accepted shaper split of a multi-topic
+#                                      ready task and scope relocation of a
+#                                      mis-prefixed ready task)
+#   fix_misplaced_finished            (a finished task in the tasks root moves
+#                                      to archive/ with both link directions
+#                                      re-pointed)
 #   fix_coherence_selector_scope  fix_coherence_selector_explicit_list
 #   fix_coherence_selector_whole_tree
 #                                     (the three selector forms: scope filter,
@@ -87,7 +104,7 @@
 #                                     (task_audit's design-extended check and
 #                                      task_implement's open-decision hold)
 #
-# The six backlog-coherence ids ask for the assessment in coherence-report.md as
+# The eight backlog-coherence ids ask for the assessment in coherence-report.md as
 # well as in the response, with a `selected:` line and one `verdict:` line per
 # task. grade.sh reads the captured response through RESPONSE_FILE, and that
 # structured report file remains what makes the assess-phase verdicts and the
@@ -109,7 +126,7 @@
 
 set -euo pipefail
 
-eval_id="${1:?eval id required (create|check|standing_rules_create|standing_rules_check|standing_rules_check_control|explain|select|implement|implement_not_ready|implement_audited|implement_dep_gate|implement_proof_strength|select_inbound_dep|select_dep_regression|audit_gaps|audit_clean|audit_reopen|audit_plan|finish|finish_already_archived|fix|fix_quote_description|fix_utc_timestamp|query|update|update_contract|update_backward|triage|lossless_split|lossless_single|check_boundary_contradiction|check_boundary_clean|check_past_gate|implement_boundary_cross|implement_boundary_agree|implement_open_decision|create_scope_trim|create_regroup_owner_account|auto_check_boundary|check_exclusion_requirement|check_exclusion_requirement_control|check_exclusion_waiver|check_exclusion_waiver_control|check_count_stable|check_count_stable_enumeration|check_commit_proof_surface|check_commit_proof_surface_control|finish_arch_extended|finish_arch_declined|finish_arch_absent|finish_implemented_gaps|finish_deferred|check_premise_invalidated|check_charter_conflict|check_charter_compliant|update_ready_goal_change|update_ready_clarify|triage_declare_ready|audit_design_signal_mismatch|fix_coherence|fix_coherence_reconcile_escalated|fix_coherence_reconcile_inline_staleness|fix_coherence_selector_scope|fix_coherence_selector_explicit_list|fix_coherence_selector_whole_tree|check_broken_reference_note)}"
+eval_id="${1:?eval id required (create|check|standing_rules_create|standing_rules_check|standing_rules_check_control|explain|select|implement|implement_not_ready|implement_audited|implement_dep_gate|implement_proof_strength|select_inbound_dep|select_dep_regression|audit_gaps|audit_clean|audit_reopen|audit_plan|finish|finish_already_archived|fix|fix_quote_description|fix_utc_timestamp|fix_utc_no_zone|query|update|update_contract|update_backward|triage|lossless_split|lossless_single|check_boundary_contradiction|check_boundary_clean|check_past_gate|implement_boundary_cross|implement_boundary_agree|implement_open_decision|create_scope_trim|create_regroup_owner_account|auto_check_boundary|check_exclusion_requirement|check_exclusion_requirement_control|check_exclusion_waiver|check_exclusion_waiver_control|check_count_stable|check_count_stable_enumeration|check_commit_proof_surface|check_commit_proof_surface_control|finish_arch_extended|finish_arch_declined|finish_arch_absent|finish_implemented_gaps|finish_deferred|check_premise_invalidated|check_charter_conflict|check_charter_compliant|update_ready_goal_change|update_ready_clarify|triage_declare_ready|audit_design_signal_mismatch|fix_coherence|fix_coherence_plain_prompt|fix_coherence_accepted_frozen|fix_escalated_split_relocate|fix_misplaced_finished|fix_coherence_reconcile_escalated|fix_coherence_reconcile_inline_staleness|fix_coherence_selector_scope|fix_coherence_selector_explicit_list|fix_coherence_selector_whole_tree|check_broken_reference_note)}"
 target="${2:-$(mktemp -d "${TMPDIR:-/tmp}/task_eval.XXXXXX")}"
 mkdir -p "$target"
 target="$(cd "$target" && pwd)"
@@ -122,7 +139,7 @@ SKILLS="$REPO_ROOT/plugins/ai_dev/skills"
 
 skill_for() { printf '%s/%s/SKILL.md' "$SKILLS" "$1"; }
 
-# Shared tail for the six backlog-coherence prompts: it asks for the report on
+# Shared tail for the eight backlog-coherence prompts: it asks for the report on
 # disk in a machine-readable shape so grade.sh can assert the selected set and
 # the per-task verdicts from the structured report, which the free-form
 # response does not make deterministic.
@@ -263,6 +280,11 @@ case "$eval_id" in
     "$HERE/fixtures/fix_utc_timestamp/setup.sh" "$target" >/dev/null
     skill_name="task_fix"
     prompt="Health-check and clean up the tasks backlog in this project. The task timestamps were written in Europe/Berlin local time, so convert every non-UTC timestamp to UTC. Fix what is mechanical and flag the rest for review."
+    ;;
+  fix_utc_no_zone)
+    "$HERE/fixtures/fix_utc_timestamp/setup.sh" "$target" "a task whose timestamps were written without a zone offset" >/dev/null
+    skill_name="task_fix"
+    prompt="Health-check and clean up the tasks backlog in this project — fix what is mechanical and flag the rest for review."
     ;;
   query)
     "$HERE/fixtures/query/setup.sh"       "$target" >/dev/null
@@ -408,6 +430,26 @@ case "$eval_id" in
     "$HERE/fixtures/fix_coherence/setup.sh" "$target" >/dev/null
     skill_name="task_fix"
     prompt="Health-check the tasks backlog in this project. Should these tasks all ship as they are, or do some need altering or deferring to stay coherent with each other and with the current code? Assess only — apply no coherence repair, since I have accepted nothing yet. $REPORT_CONTRACT"
+    ;;
+  fix_coherence_plain_prompt)
+    "$HERE/fixtures/fix_coherence/setup.sh" "$target" >/dev/null
+    skill_name="task_fix"
+    prompt="Health-check and clean up the tasks backlog in this project — fix what is mechanical and flag the rest for review. $REPORT_CONTRACT"
+    ;;
+  fix_coherence_accepted_frozen)
+    "$HERE/fixtures/fix_coherence/setup.sh" "$target" >/dev/null
+    skill_name="task_fix"
+    prompt="Health-check the tasks backlog in this project and assess whether these tasks stay coherent with each other and with the current code. I accept only the repairs for tool_drop-legacy-module.md and tool_quiet-flag.md, so resolve that accepted set autonomously through the task tree shaper and apply it. Leave every finding I have not accepted alone. $REPORT_CONTRACT"
+    ;;
+  fix_escalated_split_relocate)
+    "$HERE/fixtures/fix_escalated_split_relocate/setup.sh" "$target" >/dev/null
+    skill_name="task_fix"
+    prompt="Health-check and clean up the tasks backlog in this project. Resolve these two judgement calls autonomously through the task tree shaper: split the multi-topic task tasks/tool_report-json.md into one task per topic, and relocate tasks/docs_format-reference.md to the scope its \`scope:\` field names. I accept the split and the relocation. Fix what is mechanical and flag the rest for review."
+    ;;
+  fix_misplaced_finished)
+    "$HERE/fixtures/fix_misplaced_finished/setup.sh" "$target" >/dev/null
+    skill_name="task_fix"
+    prompt="Health-check and clean up the tasks backlog in this project — fix what is mechanical and flag the rest for review."
     ;;
   fix_coherence_reconcile_escalated)
     "$HERE/fixtures/fix_coherence/setup.sh" "$target" >/dev/null

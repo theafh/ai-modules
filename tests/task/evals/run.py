@@ -14,8 +14,10 @@ deterministic `grade.sh`, which reads the captured response through
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
 (default 4). The Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
-`fix_coherence_reconcile_inline_staleness`) runs afterward at one worker,
-so those jobs do not overlap one another or the isolated pool.
+`fix_coherence_reconcile_inline_staleness`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) runs
+afterward at one worker, so those jobs do not overlap one another or the
+isolated pool.
 
 Per eval the runner:
 
@@ -100,6 +102,8 @@ SERIAL_NESTED_LOOP_IDS = (
     "auto_check_boundary",
     "fix_coherence_reconcile_escalated",
     "fix_coherence_reconcile_inline_staleness",
+    "fix_coherence_accepted_frozen",
+    "fix_escalated_split_relocate",
 )
 
 DEFAULT_IDS = eval_runner.load_eval_ids(THIS / "evals.json")
