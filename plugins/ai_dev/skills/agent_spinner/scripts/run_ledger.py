@@ -1198,6 +1198,7 @@ def probe_brief(route, token, bound):
         "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
         "Establish each capability from the host's spawn surface and your own tool list. Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one; record a capability those two sources leave open as unverified.\n"
         "State each capability as established, assumed_absent, or unverified. Leave the read-only lever out: it is read from the route's declared role metadata.\n"
+        "Put the capabilities in a `capabilities` object inside the JSON block, mapping each capability name to established, assumed_absent, or unverified; a flat top-level capability key is also accepted.\n"
         "Return a fenced json block ending with END probe:%s; the orchestrator relays that return with accept --probe probe:%s --stdin\n"
         "The return's `brief` key carries this token verbatim: %s\n"
         "Bound: %d seconds\n%s\n"
@@ -2062,10 +2063,38 @@ def accept_probe(led, args):
             die("probe return %s is not readable json" % label)
     if token and data.get("brief") != token:
         die("probe return %s does not echo the brief token" % label)
-    caps = dict(data.get("capabilities") or {})
-    for key, value in list(caps.items()):
+    raw_caps = data.get("capabilities")
+    if "capabilities" in data and not isinstance(raw_caps, dict):
+        die(
+            "probe return %s carries a non-object capabilities value %r"
+            % (label, raw_caps)
+        )
+    caps = {}
+    for key, value in (raw_caps or {}).items():
         if isinstance(value, str):
             caps[key] = value.strip().lower().replace(" ", "_")
+        else:
+            caps[key] = value
+    reserved = (
+        set(RETURN_KEYS)
+        | set(RECORD_LISTS)
+        | set(PROBE_FIXED_VALUES)
+        | {"capabilities"}
+    )
+    for key, value in data.items():
+        if key in reserved:
+            continue
+        if not isinstance(value, str):
+            die("probe capability %s has non-string value %r" % (key, value))
+        normalized = value.strip().lower().replace(" ", "_")
+        if key in caps:
+            if caps[key] != normalized:
+                die(
+                    "probe capability %s conflicts between capabilities object (%r) "
+                    "and top level (%r)" % (key, caps[key], normalized)
+                )
+        else:
+            caps[key] = normalized
     declared = (row.get("read_only_declared") or "").strip()
     if declared == "readonly":
         caps["read_only"] = "established"

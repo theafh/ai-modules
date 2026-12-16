@@ -2,9 +2,11 @@
 description: "Make accept --probe record flat top-level capability keys as well as a nested capabilities object, and name the return shape in the probe brief."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-15T10:18:25Z
-updated: 2026-12-15T13:35:36Z
-status: ready
+updated: 2026-12-16T00:19:43Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Record a flat capability return in accept --probe
