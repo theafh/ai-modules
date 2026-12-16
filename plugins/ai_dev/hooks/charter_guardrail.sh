@@ -3526,13 +3526,47 @@ END {
 
 input_json=$(cat)
 
-# Fast path: a charter mutation we can statically detect names the file. When
-# the raw hook input never mentions CHARTER.md, there is nothing to protect, so
-# exit before any jq/git work. This keeps the guard nearly free on the vast
-# majority of Bash calls it now sees and avoids bricking a jq-less machine on
-# unrelated commands.
+# Fast path: a charter mutation we can statically detect names the file,
+# carries a glob or brace token that can expand to CHARTER.md, or carries a
+# quote, backslash escape, dollar/ANSI-C form, or command substitution that
+# the scanner resolves to CHARTER.md. When the raw hook input carries none of
+# those, there is nothing to protect, so exit before any jq/git work. This
+# keeps the guard nearly free on the vast majority of Bash calls it now sees
+# and avoids bricking a jq-less machine on unrelated commands.
 case "$input_json" in
   *CHARTER*) ;;
+  *[\*\?\[]*) ;;
+  *\`*|*\'*|*\$*|*\\*)
+    # A quote, backslash escape, or command substitution can only hide
+    # CHARTER.md when the raw input still spells C-H-A-R-T in order, unless it
+    # carries an ANSI-C form ($'...') or a decoded escape sequence (hex `\x`,
+    # unicode `\u`/`\U`, or octal `\0`-`\7`, which `echo -e` and `printf` also
+    # decode), any of which can spell the whole name through escapes. Admit
+    # those straight to the scanner; gate the rest on the subsequence so
+    # unrelated quoted, $-bearing, or backslash-bearing commands keep exiting
+    # here and a jq-less machine stays unblocked.
+    case "$input_json" in
+      *\$"'"*) ;;
+      *\\x*|*\\u*|*\\U*|*\\[0-7]*) ;;
+      *)
+        rest=$input_json
+        for letter in C H A R T; do
+          case "$rest" in
+            *"$letter"*) rest=${rest#*"$letter"} ;;
+            *) exit 0 ;;
+          esac
+        done
+        ;;
+    esac
+    ;;
+  *'{'* )
+    # JSON object braces are followed by whitespace, `"`, or `}` (when empty);
+    # a shell brace group that can expand to CHARTER.md is not.
+    case "$input_json" in
+      *'{'[![:space:]\"\}]* ) ;;
+      *) exit 0 ;;
+    esac
+    ;;
   *) exit 0 ;;
 esac
 
