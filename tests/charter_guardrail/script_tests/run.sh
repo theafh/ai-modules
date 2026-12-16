@@ -304,6 +304,75 @@ expect_block "sh -c redirect charter variable" "$(bash_json "$charter_repo" "sh 
 expect_block "for redirect charter variable" "$(bash_json "$charter_repo" 'for f in CHARTER.md; do echo x > "$f"; done')"
 expect_block "find placeholder redirect charter variable" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'f={}; echo x > \"\$f\"' \\;")"
 
+# A charter variable bound in an enclosing scan stays visible to nested scans
+# (eval, sh -c, and command substitution).
+expect_block "enclosing charter variable eval rm charter" \
+  "$(bash_json "$charter_repo" 'f=CHARTER.md; eval "rm $f"')"
+expect_block "enclosing charter variable sh -c rm charter" \
+  "$(bash_json "$charter_repo" 'f=CHARTER.md; sh -c "rm $f"')"
+expect_block "exported charter variable sh -c rm charter" \
+  "$(bash_json "$charter_repo" 'export f=CHARTER.md; sh -c '"'"'rm "$f"'"'"'')"
+expect_block "enclosing charter variable command substitution rm charter" \
+  "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "$(rm "$f")"')"
+
+# A nested sh -c keeps the enclosing positional owner unless its script word is
+# single-quoted.
+expect_block "nested sh -c derived positional rm charter" \
+  "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; sh -c \"rm \\\"\$f\\\"\"' _ CHARTER.md")"
+expect_block "nested sh -c derived positional redirect charter" \
+  "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; sh -c \"echo x > \\\"\$f\\\"\"' _ CHARTER.md")"
+expect_pass "nested sh -c derived positional rm other passes" \
+  "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; sh -c \"rm \\\"\$f\\\"\"' _ other.txt")"
+expect_pass "nested sh -c single-quoted script word rm passes" \
+  "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; sh -c '\\''rm \"\$f\"'\\''' _ CHARTER.md")"
+
+# An unquoted heredoc delimiter expands command and backtick substitutions in
+# the body, while a quoted delimiter and plain body text do not.
+expect_block "unquoted heredoc dollar-paren rm charter" \
+  "$(bash_json "$charter_repo" "cat <<EOF
+\$(rm CHARTER.md)
+EOF")"
+expect_block "unquoted heredoc backtick rm charter" \
+  "$(bash_json "$charter_repo" "cat <<EOF
+\`rm CHARTER.md\`
+EOF")"
+expect_pass "quoted heredoc dollar-paren rm charter passes" \
+  "$(bash_json "$charter_repo" "cat <<'EOF'
+\$(rm CHARTER.md)
+EOF")"
+expect_pass "unquoted heredoc plain rm charter passes" \
+  "$(bash_json "$charter_repo" "cat <<EOF
+rm CHARTER.md
+EOF")"
+expect_block "unquoted heredoc bound variable rm charter" \
+  "$(bash_json "$charter_repo" "f=CHARTER.md; cat <<EOF
+\$(rm \$f)
+EOF")"
+expect_block "unquoted heredoc second substitution bound variable rm charter" \
+  "$(bash_json "$charter_repo" "f=CHARTER.md; cat <<EOF
+\$(true)
+\$(rm \$f)
+EOF")"
+expect_block "unquoted heredoc positional rm charter" \
+  "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; cat <<EOF
+\$(rm \$f)
+EOF' _ CHARTER.md")"
+
+# A single-quoted word is literal: substitutions and charter variables inside
+# it do not resolve, while a literal single-quoted CHARTER.md still blocks.
+expect_pass "rm single-quoted dollar-paren echo charter passes" \
+  "$(bash_json "$charter_repo" "rm '\$(echo CHARTER.md)'")"
+expect_pass "rm single-quoted backtick echo charter passes" \
+  "$(bash_json "$charter_repo" "rm '\`echo CHARTER.md\`'")"
+expect_pass "mv single-quoted dollar-paren echo charter passes" \
+  "$(bash_json "$charter_repo" "mv notes.txt '\$(echo CHARTER.md)'")"
+expect_pass "rm single-quoted charter variable passes" \
+  "$(bash_json "$charter_repo" "f=CHARTER.md; rm '\$f'")"
+expect_pass "redirect single-quoted dollar-paren target passes" \
+  "$(bash_json "$charter_repo" "echo x > '\$(echo CHARTER.md)'")"
+expect_block "rm single-quoted literal charter" \
+  "$(bash_json "$charter_repo" "rm 'CHARTER.md'")"
+
 # xargs -I placeholder substitution reaches inner commands and nested clauses.
 expect_block "xargs placeholder sh -c rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} sh -c 'rm {}'")"
 expect_block "xargs placeholder bash -c quoted rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} bash -c 'rm \"{}\"'")"
