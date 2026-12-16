@@ -247,6 +247,51 @@ expect_block "tee process substitution before charter" "$(bash_json "$charter_re
 expect_block "cp process substitution before charter" "$(bash_json "$charter_repo" 'cp <(cat a) CHARTER.md')"
 expect_block "rm backtick substitution before charter" "$(bash_json "$charter_repo" 'rm `cat a` CHARTER.md')"
 expect_pass "cat dollar-paren read charter passes" "$(bash_json "$charter_repo" 'cat $(echo CHARTER.md)')"
+expect_block "rm dollar-paren echo charter" "$(bash_json "$charter_repo" 'rm "$(echo CHARTER.md)"')"
+expect_block "mv dollar-paren echo charter" "$(bash_json "$charter_repo" 'mv "$(echo CHARTER.md)" x')"
+expect_block "tee dollar-paren echo charter" "$(bash_json "$charter_repo" 'tee "$(echo CHARTER.md)" <<< x')"
+expect_block "cp dollar-paren echo charter" "$(bash_json "$charter_repo" 'cp x "$(echo CHARTER.md)"')"
+expect_block "sed -i dollar-paren echo charter" "$(bash_json "$charter_repo" "sed -i s/a/b/ \"\$(echo CHARTER.md)\"")"
+expect_block "rm backtick echo charter" "$(bash_json "$charter_repo" 'rm `echo CHARTER.md`')"
+expect_block "redirect dollar-paren echo charter" "$(bash_json "$charter_repo" 'echo x > "$(echo CHARTER.md)"')"
+expect_pass "rm dollar-paren cat charter passes" "$(bash_json "$charter_repo" 'rm "$(cat CHARTER.md)"')"
+expect_pass "cp dollar-paren cat charter passes" "$(bash_json "$charter_repo" 'cp "$(cat CHARTER.md)" out')"
+expect_pass "mv dollar-paren head charter passes" "$(bash_json "$charter_repo" 'mv "$(head -1 CHARTER.md)" dest')"
+expect_pass "rm dollar-paren grep charter passes" "$(bash_json "$charter_repo" 'rm "$(grep -m1 path CHARTER.md)"')"
+expect_pass "rm backtick cat charter passes" "$(bash_json "$charter_repo" 'rm `cat CHARTER.md`')"
+expect_pass "redirect dollar-paren cat charter passes" "$(bash_json "$charter_repo" 'echo x > "$(cat CHARTER.md)"')"
+expect_block "rm dollar-paren ls charter" "$(bash_json "$charter_repo" 'rm "$(ls CHARTER.md)"')"
+expect_block "rm dollar-paren find charter" "$(bash_json "$charter_repo" 'rm "$(find . -name CHARTER.md)"')"
+expect_block "rm dollar-paren realpath charter" "$(bash_json "$charter_repo" 'rm "$(realpath CHARTER.md)"')"
+expect_block "rm dollar-paren readlink charter" "$(bash_json "$charter_repo" 'rm "$(readlink -f CHARTER.md)"')"
+expect_block "cp dollar-paren ls charter" "$(bash_json "$charter_repo" 'cp "$(ls CHARTER.md)" /tmp/out')"
+expect_block "redirect dollar-paren ls charter" "$(bash_json "$charter_repo" 'echo x > "$(ls CHARTER.md)"')"
+expect_block "sed -i dollar-paren ls charter" "$(bash_json "$charter_repo" 'sed -i s/a/b/ "$(ls CHARTER.md)"')"
+expect_block "rm dollar-paren basename charter" "$(bash_json "$charter_repo" 'rm "$(basename /tmp/CHARTER.md)"')"
+expect_block "rm dollar-paren basename no suffix charter" "$(bash_json "$charter_repo" 'rm "$(basename CHARTER.md)"')"
+expect_pass "rm dollar-paren basename stripped suffix passes" "$(bash_json "$charter_repo" 'rm "$(basename CHARTER.md .md)"')"
+expect_pass "rm dollar-paren dirname charter passes" "$(bash_json "$charter_repo" 'rm "$(dirname CHARTER.md)"')"
+expect_pass "rm dollar-paren git show charter passes" "$(bash_json "$charter_repo" 'rm "$(git show CHARTER.md)"')"
+expect_pass "rm dollar-paren git log charter passes" "$(bash_json "$charter_repo" 'rm "$(git log -- CHARTER.md)"')"
+expect_pass "rm dollar-paren stat charter passes" "$(bash_json "$charter_repo" 'rm "$(stat CHARTER.md)"')"
+expect_pass "rm dollar-paren file charter passes" "$(bash_json "$charter_repo" 'rm "$(file CHARTER.md)"')"
+expect_pass "rm dollar-paren python3 charter passes" "$(bash_json "$charter_repo" 'rm "$(python3 -c "print(1)" CHARTER.md)"')"
+expect_block "rm dollar-paren printf charter" "$(bash_json "$charter_repo" 'rm "$(printf %s CHARTER.md)"')"
+expect_block "rm dollar-paren basename long path charter" "$(bash_json "$charter_repo" 'rm "$(basename /tmp/CHARTER.md)"')"
+expect_block "rm dollar-paren git ls-files charter" "$(bash_json "$charter_repo" 'rm "$(git ls-files CHARTER.md)"')"
+expect_block "rm dollar-paren stat name format N charter" "$(bash_json "$charter_repo" 'rm "$(stat -f %N CHARTER.md)"')"
+expect_block "rm dollar-paren stat name format n charter" "$(bash_json "$charter_repo" 'rm "$(stat -c %n CHARTER.md)"')"
+expect_block "rm dollar-paren grep -l charter" "$(bash_json "$charter_repo" 'rm "$(grep -l Fixture CHARTER.md)"')"
+expect_block "rm dollar-paren grep -L charter" "$(bash_json "$charter_repo" 'rm "$(grep -L Fixture CHARTER.md)"')"
+expect_block "rm dollar-paren basename -s nonmatching suffix charter" "$(bash_json "$charter_repo" 'rm "$(basename -s .txt CHARTER.md)"')"
+expect_block "rm dollar-paren basename --suffix nonmatching charter" "$(bash_json "$charter_repo" 'rm "$(basename --suffix=.txt CHARTER.md)"')"
+expect_pass "rm dollar-paren basename -s matching suffix passes" "$(bash_json "$charter_repo" 'rm "$(basename -s .md CHARTER.md)"')"
+expect_pass "rm dollar-paren git ls-files other passes" "$(bash_json "$charter_repo" 'rm "$(git ls-files other.txt)"')"
+expect_pass "rm dollar-paren grep -l other passes" "$(bash_json "$charter_repo" 'rm "$(grep -l Fixture other.txt)"')"
+expect_block "redirect charter variable" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo x > "$f"')"
+expect_block "sh -c redirect charter variable" "$(bash_json "$charter_repo" "sh -c 'f=CHARTER.md; echo x > \"\$f\"'")"
+expect_block "for redirect charter variable" "$(bash_json "$charter_repo" 'for f in CHARTER.md; do echo x > "$f"; done')"
+expect_block "find placeholder redirect charter variable" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'f={}; echo x > \"\$f\"' \\;")"
 
 # xargs -I placeholder substitution reaches inner commands and nested clauses.
 expect_block "xargs placeholder sh -c rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} sh -c 'rm {}'")"
@@ -338,6 +383,22 @@ expect_pass "find -exec sh -c rm other" \
   "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm other.txt' \\;")"
 expect_pass "xargs sh -c rm other" \
   "$(bash_json "$charter_repo" "cat CHARTER.md | xargs sh -c 'rm other.txt'")"
+expect_pass "xargs sh -c redirect other then read charter" \
+  "$(bash_json "$charter_repo" "echo CHARTER.md | xargs sh -c 'echo hi > /tmp/x; cat CHARTER.md'")"
+expect_pass "cat charter xargs sh -c redirect other then read charter" \
+  "$(bash_json "$charter_repo" "cat CHARTER.md | xargs sh -c 'echo hi > /tmp/x; cat CHARTER.md'")"
+expect_pass "echo assignment-shaped arg then rm unset var" \
+  "$(bash_json "$charter_repo" 'echo f=CHARTER.md; rm "$f"')"
+expect_pass "echo export assignment-shaped arg then rm unset var" \
+  "$(bash_json "$charter_repo" 'echo export f=CHARTER.md; rm "$f"')"
+expect_pass "echo declare assignment-shaped arg then rm unset var" \
+  "$(bash_json "$charter_repo" 'echo declare f=CHARTER.md; rm "$f"')"
+expect_pass "echo local assignment-shaped arg then rm unset var" \
+  "$(bash_json "$charter_repo" 'echo local f=CHARTER.md; rm "$f"')"
+expect_pass "echo readonly assignment-shaped arg then rm unset var" \
+  "$(bash_json "$charter_repo" 'echo readonly f=CHARTER.md; rm "$f"')"
+expect_pass "echo for header arg then rm unset var" \
+  "$(bash_json "$charter_repo" 'echo for x in CHARTER.md; rm "$x"')"
 expect_pass "xargs eval rm other" \
   "$(bash_json "$charter_repo" "cat CHARTER.md | xargs eval 'rm other.txt'")"
 expect_pass "find -exec env -S rm other" \

@@ -25,22 +25,29 @@ set -u
 #
 # The shell scan is a best-effort static reading of the command. It lexes the
 # command into simple-command segments, respecting single and double quotes,
-# backslash escapes, `#` comments, and heredoc bodies (`<<`/`<<-`, skipped
-# through their delimiter line), and treats unquoted `;`, `&&`, `||`, `|`, `&`,
-# newlines, parentheses, and backticks as segment boundaries. A mutating verb
-# only blocks a CHARTER.md path when that path is an argument of the same
-# simple command, the target of a write redirection, or reached through the
-# inner command of `sh -c`/`bash -c`/`eval`, a mutating `find -exec`/`-execdir`,
-# or an `xargs` fed by a pipeline segment naming CHARTER.md. A read-only
-# reference in another segment, a quoted word, or a heredoc body never blocks.
-# A path built from a shell variable, or an in-place edit by an interpreter
-# outside the known mutator set, is not caught here; that residual relies on
-# the agents' read-and-respect contract with the charter. Read-only shell
-# references (cat, grep, test -f, git show/log/diff) and Antigravity's
-# documented read tools (view_file, grep_search) emit no candidate and are
-# never blocked, so the every-session consumption that reads CHARTER.md keeps
-# working. Other Antigravity tool names fail closed when they pass a
-# CHARTER.md string, because their argument semantics are not documented.
+# backslash escapes, `#` comments, ANSI-C `$'...'` quoting, and heredoc bodies
+# (`<<`/`<<-`, read through their delimiter line), and treats unquoted `;`,
+# `&&`, `||`, `|`, `&`, newlines, and parentheses as segment boundaries. It
+# keeps `$(...)`, `<(...)`/`>(...)`, and backtick substitutions attached to
+# their word and scans their contents as nested commands. A mutating verb only
+# blocks a CHARTER.md path when that path is an argument of the same simple
+# command, the target of a write redirection (including a target produced by a
+# command or backtick substitution naming it), or reached through the inner
+# command of `sh -c`/`bash -c`/`eval`/`env -S`, a mutating
+# `find -exec`/`-execdir`, an `xargs`, a shell reading its script from stdin
+# (here-doc, here-string, or an `echo`/`printf` pipeline feeder), a shell
+# variable the scan bound to the charter or to a positional parameter, or a
+# find/xargs placeholder bound to the charter. A read-only reference in another
+# segment, a quoted word, or a heredoc body never blocks by itself; a heredoc
+# body blocks only when it feeds a shell that runs it. A path built from a
+# shell variable the scan cannot resolve to CHARTER.md, or an in-place edit by
+# an interpreter outside the known mutator set, is not caught here; that
+# residual relies on the agents' read-and-respect contract with the charter.
+# Read-only shell references (cat, grep, test -f, git show/log/diff) and
+# Antigravity's documented read tools (view_file, grep_search) emit no
+# candidate and are never blocked, so the every-session consumption that reads
+# CHARTER.md keeps working. Other Antigravity tool names fail closed when they
+# pass a CHARTER.md string, because their argument semantics are not documented.
 # Antigravity's treatment of a stdout decision paired with a non-zero exit is
 # undocumented; the two pre-JSON aborts emit both contracts so every harness
 # receives a denial signal.
@@ -112,6 +119,170 @@ BEGIN {
 
 function ends_charter(s) {
   return s ~ /CHARTER\.md$/
+}
+
+# is_path_printer reports whether c can print a path as data rather than
+# reading file contents. git, stat, and grep qualify only in their
+# path-printing forms (git ls-files, stat with a name format, grep -l/-L),
+# which word_sub_charter_target checks before returning a token.
+function is_path_printer(c) {
+  return (c == "echo" || c == "printf" || c == "ls" || c == "find" || c == "realpath" || c == "readlink" || c == "basename" || c == "dirname" || c == "git" || c == "stat" || c == "grep")
+}
+
+# word_sub_charter_target returns the CHARTER.md path printed by a command or
+# backtick substitution that makes up the whole word w, or "" when the word
+# carries no such substitution or the substitution does not print the path as
+# data. Only path-printing commands are allowed; any other command reads the
+# charter contents or otherwise does not print the path. basename and dirname
+# compute the path they print, including the optional basename suffix operand
+# (-s/--suffix or a trailing suffix operand). git counts only for ls-files,
+# stat only with a name format (%n/%N), and grep only with -l/-L, so
+# content-printing forms stay read-only. So "$(echo CHARTER.md)",
+# "$(ls CHARTER.md)", "$(find . -name CHARTER.md)", "$(realpath CHARTER.md)",
+# "$(readlink -f CHARTER.md)", "$(basename /tmp/CHARTER.md)",
+# "$(git ls-files CHARTER.md)", "$(stat -f %N CHARTER.md)",
+# "$(grep -l Fixture CHARTER.md)", and "$(basename -s .txt CHARTER.md)" target
+# the charter, while "$(cat CHARTER.md)", "$(git show CHARTER.md)",
+# "$(grep -m1 path CHARTER.md)", "$(stat CHARTER.md)", "$(dirname CHARTER.md)",
+# and "$(basename CHARTER.md .md)" are read-only references.
+function word_sub_charter_target(w,    inner, rest, tok, cmd, first, operand, suffix, s, b, charter_tok, name_fmt, grep_files, git_sub, stat_fmt, grep_opt, grep_pattern, bopt) {
+  inner = ""
+  if (substr(w, 1, 2) == "$(" && substr(w, length(w), 1) == ")" && length(w) >= 3) {
+    inner = substr(w, 3, length(w) - 3)
+  } else if (substr(w, 1, 1) == "`" && substr(w, length(w), 1) == "`" && length(w) >= 2) {
+    inner = substr(w, 2, length(w) - 2)
+  } else {
+    return ""
+  }
+  rest = inner
+  first = 1
+  cmd = ""
+  operand = ""
+  suffix = ""
+  charter_tok = ""
+  name_fmt = 0
+  grep_files = 0
+  git_sub = ""
+  stat_fmt = 0
+  grep_opt = 0
+  grep_pattern = 0
+  bopt = 0
+  while (match(rest, /[^ \t\r\n]+/)) {
+    tok = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    gsub(/["]/, "", tok)
+    gsub(sq, "", tok)
+    if (first) {
+      cmd = base_name(tok)
+      first = 0
+      if (!is_path_printer(cmd)) return ""
+      continue
+    }
+    if (cmd == "basename" || cmd == "dirname") {
+      if (bopt) {
+        suffix = tok
+        bopt = 0
+        continue
+      }
+      if (tok == "-s" || tok == "--suffix") {
+        bopt = 1
+        continue
+      }
+      if (substr(tok, 1, 9) == "--suffix=") {
+        suffix = substr(tok, 10)
+        continue
+      }
+      if (substr(tok, 1, 2) == "-s" && length(tok) > 2) {
+        suffix = substr(tok, 3)
+        continue
+      }
+      if (substr(tok, 1, 1) != "-") {
+        if (operand == "") operand = tok
+        else if (cmd == "basename" && suffix == "") suffix = tok
+      }
+      continue
+    }
+    if (cmd == "git") {
+      if (git_sub == "") {
+        if (substr(tok, 1, 1) != "-") git_sub = tok
+        continue
+      }
+      if (git_sub == "ls-files" && ends_charter(tok)) charter_tok = tok
+      continue
+    }
+    if (cmd == "stat") {
+      if (stat_fmt) {
+        if (tok ~ /%[nN]/) name_fmt = 1
+        stat_fmt = 0
+        continue
+      }
+      if (tok == "-f" || tok == "-c" || tok == "--format") {
+        stat_fmt = 1
+        continue
+      }
+      if (substr(tok, 1, 9) == "--format=") {
+        if (substr(tok, 10) ~ /%[nN]/) name_fmt = 1
+        continue
+      }
+      if (tok ~ /^-[fc].+/) {
+        if (substr(tok, 3) ~ /%[nN]/) name_fmt = 1
+        continue
+      }
+      if (substr(tok, 1, 1) == "-") continue
+      if (ends_charter(tok)) charter_tok = tok
+      continue
+    }
+    if (cmd == "grep") {
+      if (grep_opt) {
+        grep_pattern = 1
+        grep_opt = 0
+        continue
+      }
+      if (tok == "-e" || tok == "-f") {
+        grep_opt = 1
+        continue
+      }
+      if (tok ~ /^-[ef].+/) {
+        grep_pattern = 1
+        continue
+      }
+      if (tok == "--files-with-matches" || tok == "--files-without-match") {
+        grep_files = 1
+        continue
+      }
+      if (tok == "--") continue
+      if (substr(tok, 1, 1) == "-") {
+        if (tok ~ /^-[^-]/ && tok ~ /[lL]/) grep_files = 1
+        continue
+      }
+      if (!grep_pattern) {
+        grep_pattern = 1
+        continue
+      }
+      if (ends_charter(tok)) charter_tok = tok
+      continue
+    }
+    if (ends_charter(tok)) return tok
+  }
+  if (cmd == "basename" && operand != "") {
+    b = base_name(operand)
+    if (suffix != "" && length(b) >= length(suffix) && substr(b, length(b) - length(suffix) + 1) == suffix)
+      b = substr(b, 1, length(b) - length(suffix))
+    if (ends_charter(b)) return b
+    return ""
+  }
+  if (cmd == "dirname" && operand != "") {
+    s = operand
+    sub(/\/+$/, "", s)
+    if (s ~ /\//) sub(/\/[^\/]*$/, "", s)
+    else s = "."
+    if (ends_charter(s)) return s
+    return ""
+  }
+  if (cmd == "git" && git_sub == "ls-files" && charter_tok != "") return charter_tok
+  if (cmd == "stat" && name_fmt && charter_tok != "") return charter_tok
+  if (cmd == "grep" && grep_files && charter_tok != "") return charter_tok
+  return ""
 }
 
 function base_name(s,    b) {
@@ -354,36 +525,56 @@ function note_charter_binding(uid, name, val,    v) {
   }
 }
 
+# bind_assignment_word records the positional and CHARTER.md bindings of one
+# assignment-shaped word (name=value).
+function bind_assignment_word(uid, w,    eq, name, val) {
+  eq = index(w, "=")
+  name = substr(w, 1, eq - 1)
+  val = substr(w, eq + 1)
+  if (word_refs_positional(val)) {
+    DV[uid, name] = 1
+    bind_var_from_word(uid, name, val)
+  }
+  note_charter_binding(uid, name, val)
+}
+
 # record_derived_bindings records, for scan invocation uid, every shell
 # variable that a segment binds to a positional parameter, either through an
 # assignment (f="$1") or a for-loop header (for f in "$@"), and every variable
-# bound to a CHARTER.md path. Only those variables can carry a protected target
-# into a later mutation.
-function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
+# bound to a CHARTER.md path. Only leading assignment words of a simple
+# command, export/declare/local/readonly headers, and for-loop headers bind a
+# variable, so an argument that merely looks like an assignment (echo f=x)
+# binds nothing. Only those variables can carry a protected target into a
+# later mutation.
+function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw) {
   n = NW[uid, seg]
   for (j = 1; j <= n; j++) {
     w = W[uid, seg, j]
+    if (is_reserved(w)) continue
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
-      eq = index(w, "=")
-      name = substr(w, 1, eq - 1)
-      val = substr(w, eq + 1)
-      if (word_refs_positional(val)) {
-        DV[uid, name] = 1
-        bind_var_from_word(uid, name, val)
-      }
-      note_charter_binding(uid, name, val)
+      bind_assignment_word(uid, w)
+      continue
+    }
+    break
+  }
+  cw = 1
+  while (cw <= n && (is_assignment(W[uid, seg, cw]) || (is_reserved(W[uid, seg, cw]) && W[uid, seg, cw] != "for"))) cw++
+  if (cw <= n && (W[uid, seg, cw] == "export" || W[uid, seg, cw] == "declare" || W[uid, seg, cw] == "local" || W[uid, seg, cw] == "readonly")) {
+    for (k = cw + 1; k <= n; k++) {
+      w = W[uid, seg, k]
+      if (w ~ /^-/) continue
+      if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) bind_assignment_word(uid, w)
+      else break
     }
   }
-  for (j = 1; j + 2 <= n; j++) {
-    if (W[uid, seg, j] == "for" && W[uid, seg, j + 2] == "in") {
-      name = W[uid, seg, j + 1]
-      for (val = j + 3; val <= n; val++) {
-        if (word_refs_positional(W[uid, seg, val])) {
-          DV[uid, name] = 1
-          bind_var_from_word(uid, name, W[uid, seg, val])
-        }
-        note_charter_binding(uid, name, W[uid, seg, val])
+  if (cw + 2 <= n && W[uid, seg, cw] == "for" && W[uid, seg, cw + 2] == "in") {
+    name = W[uid, seg, cw + 1]
+    for (val = cw + 3; val <= n; val++) {
+      if (word_refs_positional(W[uid, seg, val])) {
+        DV[uid, name] = 1
+        bind_var_from_word(uid, name, W[uid, seg, val])
       }
+      note_charter_binding(uid, name, W[uid, seg, val])
     }
   }
 }
@@ -428,10 +619,6 @@ function positional_reach(inner, pos_before, dvar_before) {
 
 function inner_refs_positional(inner) {
   return (inner ~ /\$[0-9@*]/ || inner ~ /\$\{[0-9@*]/)
-}
-
-function inner_names_charter(inner) {
-  return inner ~ /CHARTER\.md/
 }
 
 function inner_refs_placeholder(inner) {
@@ -482,7 +669,6 @@ function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode, pos_befo
     }
     return 1
   }
-  if (inner_names_charter(inner)) return 1
   if (ctx == "find" && inner_refs_placeholder(inner)) return 1
   if (ctx == "find") {
     if (arg_reach) return 1
@@ -1146,6 +1332,10 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     for (j = i + 1; j <= n; j++) {
       if (ends_charter(W[uid, seg, j])) emit_target(W[uid, seg, j])
       else if (word_refs_chartervar(uid, W[uid, seg, j])) emit_target(chartervar_value(uid, W[uid, seg, j]))
+      else {
+        rw = word_sub_charter_target(W[uid, seg, j])
+        if (rw != "") emit_target(rw)
+      }
     }
   }
   return mut
@@ -1201,7 +1391,7 @@ function capture_backtick(cmd, start, len,    j, c) {
   else cap_next = len + 1
 }
 
-function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p) {
+function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw) {
   if (depth > 20) return 0
   any_mut = 0
   uid = ++call_seq
@@ -1614,6 +1804,11 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
       if (ends_charter(R[uid, seg, j])) emit_target(R[uid, seg, j])
+      else if (word_refs_chartervar(uid, R[uid, seg, j])) emit_target(chartervar_value(uid, R[uid, seg, j]))
+      else {
+        rw = word_sub_charter_target(R[uid, seg, j])
+        if (rw != "") emit_target(rw)
+      }
       if (word_refs_positional(R[uid, seg, j])) {
         pos_hits++
         note_word_indices(uid, R[uid, seg, j])
