@@ -257,13 +257,22 @@ function glob_match(p, s,    c, sc, k, neg, matched, first, ch, lo, hi, n) {
   }
 }
 
+# word_has_glob_meta reports whether w carries a brace or glob metacharacter,
+# so a word with one is resolved through the brace/glob branch rather than
+# returned as a literal path.
+function word_has_glob_meta(w) {
+  return (index(w, "{") > 0 || index(w, "*") > 0 || index(w, "?") > 0 || index(w, "[") > 0)
+}
+
 # charter_target returns the path ending in CHARTER.md that word w names
 # literally or through a brace or glob expansion that can expand to
 # CHARTER.md, or "" when w names no protected target. The directory part must
 # be literal so a subdir path still resolves away from the root charter.
 function charter_target(w,    alts, n, i, alt, slash, dir, base, k) {
-  if (ends_charter(w)) return w
-  if (index(w, "{") == 0 && index(w, "*") == 0 && index(w, "?") == 0 && index(w, "[") == 0) return ""
+  if (!word_has_glob_meta(w)) {
+    if (ends_charter(w)) return w
+    return ""
+  }
   n = brace_expand(w, alts, 64)
   for (i = 1; i <= n; i++) {
     alt = alts[i]
@@ -289,7 +298,7 @@ function charter_target(w,    alts, n, i, alt, slash, dir, base, k) {
 # path-printing forms (git ls-files, stat with a name format, grep -l/-L),
 # which word_sub_charter_target checks before returning a token.
 function is_path_printer(c) {
-  return (c == "echo" || c == "printf" || c == "ls" || c == "find" || c == "realpath" || c == "readlink" || c == "basename" || c == "dirname" || c == "git" || c == "stat" || c == "grep")
+  return (c == "echo" || c == "printf" || c == "ls" || c == "find" || c == "realpath" || c == "readlink" || c == "basename" || c == "dirname" || c == "pwd" || c == "git" || c == "stat" || c == "grep")
 }
 
 # sub_printed_path returns the path a path-printing command inside a command or
@@ -299,9 +308,11 @@ function is_path_printer(c) {
 # dirname compute the path they print, including the optional basename suffix
 # operand (-s/--suffix or a trailing suffix operand). git counts only for
 # ls-files, stat only with a name format (%n/%N), and grep only with -l/-L, so
-# content-printing forms stay read-only. git skips the separate operand of its
-# global options (-C, -c, --git-dir, --work-tree, --namespace, --super-prefix)
-# and their `=` forms before selecting the subcommand.
+# content-printing forms stay read-only. pwd resolves to the working directory
+# of the scan, `.`, so `$(pwd)/CHARTER.md` composes to a charter target. git
+# skips the separate operand of its global options (-C, -c, --git-dir,
+# --work-tree, --namespace, --super-prefix) and their `=` forms before
+# selecting the subcommand.
 function sub_printed_path(inner,    rest, tok, cmd, first, operand, suffix, s, b, charter_tok, name_fmt, grep_files, git_sub, git_operand, stat_fmt, grep_opt, grep_pattern, bopt, echo_out, fmt, argi, nargs, args, out, spec) {
   rest = inner
   first = 1
@@ -378,11 +389,11 @@ function sub_printed_path(inner,    rest, tok, cmd, first, operand, suffix, s, b
         stat_fmt = 0
         continue
       }
-      if (tok == "-f" || tok == "-c" || tok == "--format") {
+      if (tok == "-f" || tok == "-c" || tok == "--format" || tok == "--printf") {
         stat_fmt = 1
         continue
       }
-      if (substr(tok, 1, 9) == "--format=") {
+      if (substr(tok, 1, 9) == "--format=" || substr(tok, 1, 9) == "--printf=") {
         if (substr(tok, 10) ~ /%[nN]/) name_fmt = 1
         continue
       }
@@ -400,11 +411,11 @@ function sub_printed_path(inner,    rest, tok, cmd, first, operand, suffix, s, b
         grep_opt = 0
         continue
       }
-      if (tok == "-e" || tok == "-f") {
+      if (tok == "-e" || tok == "-f" || tok == "--regexp" || tok == "--file") {
         grep_opt = 1
         continue
       }
-      if (tok ~ /^-[ef].+/) {
+      if (tok ~ /^-[ef].+/ || tok ~ /^--(regexp|file)=/) {
         grep_pattern = 1
         continue
       }
@@ -457,6 +468,10 @@ function sub_printed_path(inner,    rest, tok, cmd, first, operand, suffix, s, b
     if (s ~ /\//) sub(/\/[^\/]*$/, "", s)
     else s = "."
     return s
+  }
+  if (cmd == "pwd") {
+    if (operand == "") return "."
+    return ""
   }
   if (cmd == "echo") return echo_out
   if (cmd == "printf" && fmt != "") {
@@ -540,6 +555,37 @@ function find_close_backtick(s, start,    j, len, c) {
   return 0
 }
 
+# word_sub_path_text resolves every command or backtick substitution in word w
+# whose inner command is a path-printing form (see sub_printed_path) to the
+# path text it prints, composing any literal prefix and suffix around it, and
+# leaves an unresolved substitution in place.
+function word_sub_path_text(w,    rest, out, start, end, inner, sub_path, guard) {
+  rest = w
+  out = ""
+  guard = 0
+  while (match(rest, sub_re)) {
+    guard++
+    if (guard > 10) return w
+    start = RSTART
+    out = out substr(rest, 1, start - 1)
+    if (substr(rest, start, 2) == "$(" || (substr(rest, start, 1) == ed && substr(rest, start + 1, 1) == "(")) {
+      end = find_close_paren(rest, start + 2)
+      if (end == 0) return w
+      inner = substr(rest, start + 2, end - start - 2)
+    } else {
+      end = find_close_backtick(rest, start + 1)
+      if (end == 0) return w
+      inner = substr(rest, start + 1, end - start - 1)
+    }
+    sub_path = sub_printed_path(inner)
+    if (sub_path == "") out = out substr(rest, start, end - start + 1)
+    else out = out sub_path
+    rest = substr(rest, end + 1)
+  }
+  out = out rest
+  return out
+}
+
 # word_sub_charter_target returns the CHARTER.md path printed by a command or
 # backtick substitution inside word w, composed with any literal prefix and
 # suffix text around it, or "" when the word carries no such substitution or the
@@ -599,7 +645,7 @@ function substitution_or_literal_target(w,    rw) {
 function word_literal_target(uid, seg, j,    w) {
   w = W[uid, seg, j]
   if (WSQ[uid, seg, j] == 1) {
-    if (ends_charter(w)) return w
+    if (ends_charter(w) && !word_has_glob_meta(w)) return w
     return ""
   }
   return substitution_or_literal_target(w)
@@ -621,7 +667,7 @@ function word_target_value(uid, seg, j,    w, rw) {
 function redirect_target_value(uid, seg, j,    w, rw) {
   w = R[uid, seg, j]
   if (RWSQ[uid, seg, j] == 1) {
-    if (ends_charter(w)) return w
+    if (ends_charter(w) && !word_has_glob_meta(w)) return w
     return ""
   }
   rw = substitution_or_literal_target(w)
@@ -2017,16 +2063,47 @@ function command_mutates_cmd(uid, seg, i, n, depth, ctx, cmd,    w, base, j, mut
   return mut
 }
 
+# find_word_text resolves a find path operand or pattern word the way the shell
+# expands it before find reads it: a single-quoted word stays literal, while an
+# unquoted word resolves path-printing and printed command substitutions and
+# bound shell variables, leaving glob metacharacters for the find predicate
+# glob match.
+function find_word_text(uid, seg, j,    w, cur, nxt, guard) {
+  w = W[uid, seg, j]
+  if (WSQ[uid, seg, j] == 1) return w
+  cur = w
+  guard = 0
+  while (guard < 10) {
+    nxt = word_sub_printed_text(cur, uid)
+    nxt = word_sub_path_text(nxt)
+    nxt = expand_var_bindings(uid, nxt)
+    nxt = expand_charter_vars(uid, nxt)
+    if (nxt == cur) return cur
+    cur = nxt
+    guard++
+  }
+  return cur
+}
+
+# find_word_target_value returns the CHARTER.md target a find word names after
+# resolving substitutions and bound variables for a non-single-quoted word.
+function find_word_target_value(uid, seg, j,    rw, w) {
+  if (WSQ[uid, seg, j] == 1) return word_target_value(uid, seg, j)
+  w = find_word_text(uid, seg, j)
+  rw = substitution_or_literal_target(w)
+  if (rw != "") return rw
+  return word_target_value(uid, seg, j)
+}
+
 # find_matches_charter reports whether the find expression reaches a
 # CHARTER.md target or its -delete action on a CHARTER.md match, directly or
 # through a glob, substitution, or bound variable, or through a case-insensitive
 # -iname/-ipath/-ilname predicate (or matching -name/-path), so a -delete action
-# reaches the charter.
-function find_matches_charter(uid, seg, start, end, target,    k) {
-  for (k = start; k <= end; k++)
-    if (word_target_value(uid, seg, k) != "" || index(W[uid, seg, k], "{}") > 0) return 1
-  if (find_predicate_matches_charter(uid, seg, start, end, target)) return 1
-  return 0
+# reaches the charter. The three-valued predicate parser decides reachability,
+# so a -delete branch short-circuited by a negated or OR predicate does not
+# match the charter.
+function find_matches_charter(uid, seg, start, end, target) {
+  return find_predicate_matches_charter(uid, seg, start, end, target)
 }
 
 # find_name_pattern_matches reports whether a -name/-iname pattern can match
@@ -2091,9 +2168,10 @@ function find_path_pattern_matches(pat, icase,    k, p, base, slash, prefix, tra
 # action exit status is unknown (can be true or false). An action is reachable
 # only when its branch is not short-circuited, so the gate returns true only
 # when the target action can actually run on CHARTER.md. The leading find path
-# arguments and the carried command words of each action are skipped so neither
-# is read as a predicate.
-function find_predicate_matches_charter(uid, seg, start, end, target,    t) {
+# operands and the -name/-path patterns resolve substitutions, bound variables,
+# and brace/glob forms before matching, and the carried command words of each
+# action are skipped so neither is read as a predicate.
+function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, alts, b) {
   fp_uid = uid
   fp_seg = seg
   fp_end = end
@@ -2102,8 +2180,12 @@ function find_predicate_matches_charter(uid, seg, start, end, target,    t) {
   while (fp_k <= fp_end) {
     t = W[fp_uid, fp_seg, fp_k]
     if (t ~ /^-/ || t == "!" || t == "(") break
-    fp_npaths++
-    fp_paths[fp_npaths] = t
+    t = find_word_text(fp_uid, fp_seg, fp_k)
+    np = brace_expand(t, alts, 64)
+    for (b = 1; b <= np; b++) {
+      fp_npaths++
+      fp_paths[fp_npaths] = alts[b]
+    }
     fp_k++
   }
   if (fp_npaths == 0) {
@@ -2175,7 +2257,7 @@ function fp_and(    v, t, rval, active_save) {
   return v
 }
 
-function fp_primary(    t, pat, idx, rval, icase) {
+function fp_primary(    t, pat, idx, rval, icase, np, alts, b, ispath) {
   t = fp_peek()
   if (t == "") return 1
   if (t == "(") {
@@ -2208,14 +2290,16 @@ function fp_primary(    t, pat, idx, rval, icase) {
   if (t == "-name" || t == "-iname" || t == "-path" || t == "-wholename" || t == "-ipath" || t == "-ilname" || t == "-lname") {
     fp_k++
     if (fp_k > fp_end) return 2
-    pat = W[fp_uid, fp_seg, fp_k]
+    pat = find_word_text(fp_uid, fp_seg, fp_k)
     fp_k++
     icase = (t == "-iname" || t == "-ipath" || t == "-ilname")
-    if (t == "-path" || t == "-wholename" || t == "-ipath" || t == "-ilname" || t == "-lname") {
-      if (find_path_pattern_matches(pat, icase)) return 1
-      return 0
+    ispath = (t == "-path" || t == "-wholename" || t == "-ipath" || t == "-ilname" || t == "-lname")
+    np = brace_expand(pat, alts, 64)
+    for (b = 1; b <= np; b++) {
+      if (ispath) {
+        if (find_path_pattern_matches(alts[b], icase)) return 1
+      } else if (find_name_pattern_matches(alts[b], icase)) return 1
     }
-    if (find_name_pattern_matches(pat, icase)) return 1
     return 0
   }
   fp_k++
@@ -2610,8 +2694,8 @@ function xargs_feeder_text(uid, seg,    txt) {
 
 # segment_prints_paths reports whether a prior pipeline segment can feed a
 # CHARTER.md path token to a downstream xargs: its command is a path-printing
-# producer (echo, printf, ls, find, realpath, readlink, basename, dirname, git
-# ls-files, stat name format, or grep -l/-L), or its stdin is a here-string,
+# producer (echo, printf, ls, find, realpath, readlink, basename, dirname, pwd,
+# git ls-files, stat name format, or grep -l/-L), or its stdin is a here-string,
 # here-doc, or process substitution. A read-only feeder such as cat or a
 # content-printing grep prints the charter contents rather than its path, so
 # it is left out.
@@ -3001,7 +3085,7 @@ function process_segment_cmd(uid, seg, i, n, depth, cmd,    w, base, j, mut, fse
           mut = 1
           reaches = 0
           for (t = i + 1; t <= n; t++) {
-            rw = word_target_value(uid, seg, t)
+            rw = find_word_target_value(uid, seg, t)
             if (rw != "") {
               emit_target(rw)
               reaches = 1

@@ -310,6 +310,20 @@ expect_block "sh -c redirect charter variable" "$(bash_json "$charter_repo" "sh 
 expect_block "for redirect charter variable" "$(bash_json "$charter_repo" 'for f in CHARTER.md; do echo x > "$f"; done')"
 expect_block "find placeholder redirect charter variable" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'f={}; echo x > \"\$f\"' \\;")"
 
+# pwd resolves to the scan's working directory and the other path-printing
+# commands resolve their long-option forms, so a substitution target composes
+# to the charter path.
+expect_block "rm dollar-paren pwd charter" "$(bash_json "$charter_repo" 'rm "$(pwd)/CHARTER.md"')"
+expect_block "redirect dollar-paren pwd charter" "$(bash_json "$charter_repo" 'echo x > "$(pwd)/CHARTER.md"')"
+expect_block "find delete dollar-paren pwd charter" "$(bash_json "$charter_repo" 'find . -path "$(pwd)/CHARTER.md" -delete')"
+expect_block "rm dollar-paren pwd -P charter" "$(bash_json "$charter_repo" 'rm "$(pwd -P)/CHARTER.md"')"
+expect_block "rm dollar-paren pwd -L charter" "$(bash_json "$charter_repo" 'rm "$(pwd -L)/CHARTER.md"')"
+expect_block "rm backtick pwd charter" "$(bash_json "$charter_repo" 'rm "`pwd`/CHARTER.md"')"
+expect_pass "cat dollar-paren pwd charter passes" "$(bash_json "$charter_repo" 'cat "$(pwd)/CHARTER.md"')"
+expect_block "rm dollar-paren stat --printf charter" "$(bash_json "$charter_repo" 'rm "$(stat --printf=%n CHARTER.md)"')"
+expect_block "rm dollar-paren grep --regexp charter" "$(bash_json "$charter_repo" 'rm "$(grep --regexp=x -l CHARTER.md)"')"
+expect_block "rm dollar-paren grep --file charter" "$(bash_json "$charter_repo" 'rm "$(grep --file=patterns -l CHARTER.md)"')"
+
 # A charter variable bound in an enclosing scan stays visible to nested scans
 # (eval, sh -c, and command substitution).
 expect_block "enclosing charter variable eval rm charter" \
@@ -516,6 +530,10 @@ expect_block "find -iname charter placeholder" "$(bash_json "$charter_repo" "fin
 expect_block "find -iname charter delete" "$(bash_json "$charter_repo" "find . -iname 'charter.md' -delete")"
 expect_block "find type f delete" "$(bash_json "$charter_repo" "find . -type f -delete")"
 expect_block "find delete" "$(bash_json "$charter_repo" "find . -delete")"
+expect_pass "find delete negated charter name passes" "$(bash_json "$charter_repo" "find . ! -name CHARTER.md -delete")"
+expect_pass "find delete -not charter name passes" "$(bash_json "$charter_repo" "find . -not -name CHARTER.md -delete")"
+expect_pass "find delete OR charter then non-matching passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -o -name '*.txt' -delete")"
+expect_block "find delete OR non-matching then charter blocks" "$(bash_json "$charter_repo" "find . -name '*.txt' -o -name CHARTER.md -delete")"
 expect_block "find -exec absolute path charter" "$(bash_json "$charter_repo" "find '$charter_repo' -path '$charter_repo/CHARTER.md' -exec rm {} \\;")"
 expect_block "find -exec rm OR alternative charter" "$(bash_json "$charter_repo" "find . -name '*.txt' -o -name 'CHARTER.md' -exec rm {} \\;")"
 expect_block "find -exec parenthesized OR alternative charter" "$(bash_json "$charter_repo" "find . \\( -name '*.txt' -o -name 'CHARTER.md' \\) -exec rm {} \\;")"
@@ -658,6 +676,10 @@ expect_block "rm brace list charter"         "$(bash_json "$charter_repo" 'rm {C
 expect_block "rm brace list charter md old"  "$(bash_json "$charter_repo" 'rm CHARTER.{md,old}')"
 expect_block "rm glob wildcard charter"      "$(bash_json "$charter_repo" 'rm CHARTER.*')"
 expect_block "rm glob question charter"      "$(bash_json "$charter_repo" 'rm CHARTER.m?')"
+expect_block "rm glob prefix charter"        "$(bash_json "$charter_repo" 'rm *CHARTER.md')"
+expect_block "redirect glob prefix charter"  "$(bash_json "$charter_repo" 'echo x > *CHARTER.md')"
+expect_block "find delete glob prefix name charter" "$(bash_json "$charter_repo" "find . -name '*CHARTER.md' -delete")"
+expect_block "find delete glob dir path charter" "$(bash_json "$charter_repo" "find . -path '*/CHARTER.md' -delete")"
 expect_pass "single-quoted charter glob passes" "$(bash_json "$charter_repo" "rm 'CHARTER.md*'")"
 expect_pass "glob with required extra suffix passes" "$(bash_json "$charter_repo" 'rm CHARTER.md?.bak')"
 expect_block "rm glob expansion hidden charter" "$(bash_json "$charter_repo" 'rm CHART*.md')"
