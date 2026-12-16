@@ -277,6 +277,9 @@ expect_pass "rm dollar-paren stat charter passes" "$(bash_json "$charter_repo" '
 expect_pass "rm dollar-paren file charter passes" "$(bash_json "$charter_repo" 'rm "$(file CHARTER.md)"')"
 expect_pass "rm dollar-paren python3 charter passes" "$(bash_json "$charter_repo" 'rm "$(python3 -c "print(1)" CHARTER.md)"')"
 expect_block "rm dollar-paren printf charter" "$(bash_json "$charter_repo" 'rm "$(printf %s CHARTER.md)"')"
+expect_block "rm dollar-paren printf newline escape charter" "$(bash_json "$charter_repo" "rm \"\$(printf '%s\\n' CHARTER.md)\"")"
+expect_block "cp dollar-paren printf newline escape charter" "$(bash_json "$charter_repo" "cp x \"\$(printf '%s\\n' CHARTER.md)\"")"
+expect_block "redirect dollar-paren printf newline escape charter" "$(bash_json "$charter_repo" "echo x > \"\$(printf '%s\\n' CHARTER.md)\"")"
 expect_block "rm dollar-paren basename long path charter" "$(bash_json "$charter_repo" 'rm "$(basename /tmp/CHARTER.md)"')"
 expect_block "rm dollar-paren git ls-files charter" "$(bash_json "$charter_repo" 'rm "$(git ls-files CHARTER.md)"')"
 expect_block "rm dollar-paren stat name format N charter" "$(bash_json "$charter_repo" 'rm "$(stat -f %N CHARTER.md)"')"
@@ -288,6 +291,14 @@ expect_block "rm dollar-paren basename --suffix nonmatching charter" "$(bash_jso
 expect_pass "rm dollar-paren basename -s matching suffix passes" "$(bash_json "$charter_repo" 'rm "$(basename -s .md CHARTER.md)"')"
 expect_pass "rm dollar-paren git ls-files other passes" "$(bash_json "$charter_repo" 'rm "$(git ls-files other.txt)"')"
 expect_pass "rm dollar-paren grep -l other passes" "$(bash_json "$charter_repo" 'rm "$(grep -l Fixture other.txt)"')"
+expect_block "rm dollar-paren echo charter prefix" "$(bash_json "$charter_repo" 'rm ./$(echo CHARTER.md)')"
+expect_block "rm backtick echo charter prefix" "$(bash_json "$charter_repo" 'rm ./`echo CHARTER.md`')"
+expect_block "rm dollar-paren dirname suffix charter" "$(bash_json "$charter_repo" 'rm $(dirname CHARTER.md)/CHARTER.md')"
+expect_block "redirect dollar-paren echo charter prefix" "$(bash_json "$charter_repo" 'echo x > ./$(echo CHARTER.md)')"
+expect_pass "rm dollar-paren echo charter suffix passes" "$(bash_json "$charter_repo" 'rm "$(echo CHARTER.md).bak"')"
+expect_block "sh -c positional dollar-paren echo charter" "$(bash_json "$charter_repo" "sh -c 'rm \"\$1\"' _ \"\$(echo CHARTER.md)\"")"
+expect_block "find -exec dollar-paren echo charter" "$(bash_json "$charter_repo" 'find . -exec rm $(echo CHARTER.md) \;')"
+expect_block "xargs dollar-paren echo charter" "$(bash_json "$charter_repo" 'xargs rm "$(echo CHARTER.md)"')"
 expect_block "redirect charter variable" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo x > "$f"')"
 expect_block "sh -c redirect charter variable" "$(bash_json "$charter_repo" "sh -c 'f=CHARTER.md; echo x > \"\$f\"'")"
 expect_block "for redirect charter variable" "$(bash_json "$charter_repo" 'for f in CHARTER.md; do echo x > "$f"; done')"
@@ -306,6 +317,12 @@ expect_pass "xargs placeholder find -exec rm other passes" "$(bash_json "$charte
 expect_block "find -exec xargs rm charter" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec xargs rm \;')"
 expect_block "find -exec xargs sh -c placeholder rm charter" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec xargs sh -c 'rm {}' \\;")"
 expect_pass "find -exec xargs cat charter passes" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec xargs cat \;')"
+
+# git global options with separate operands before the subcommand.
+expect_block "rm dollar-paren git -C ls-files charter" "$(bash_json "$charter_repo" 'rm "$(git -C . ls-files CHARTER.md)"')"
+expect_block "rm dollar-paren git -c ls-files charter" "$(bash_json "$charter_repo" 'rm "$(git -c core.x=y ls-files CHARTER.md)"')"
+expect_block "rm dollar-paren git --git-dir ls-files charter" "$(bash_json "$charter_repo" 'rm "$(git --git-dir .git ls-files CHARTER.md)"')"
+expect_block "sed -i dollar-paren git -C ls-files charter" "$(bash_json "$charter_repo" "sed -i s/a/b/ \"\$(git -C . ls-files CHARTER.md)\"")"
 
 # --- Stdin-fed shells, wrapper operands, and find/xargs target emission -----
 # A shell script fed on stdin through a here-doc, here-string, or pipeline
