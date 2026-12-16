@@ -1,13 +1,13 @@
 # Five-lane balanced scope-grouped ship of the selected backlog.
 #
-# LANES. Five sibling lane anchors (one existing task per lane) open exactly
-# five lane worktrees at once. Each scope is assigned whole to one lane, so all
-# tasks of a scope run sequentially together in that lane. Nine included scopes
-# hold nineteen ready tasks, so the four single-task scopes are mixed into
-# lanes whose primary scope has fewer tasks, balancing the lanes at 4, 4, 4, 4,
-# and 3 tasks:
+# LANES. Four sibling lane anchors (one existing task per lane) open exactly
+# four lane worktrees at once; lane 2 was removed with its archived macro-loop
+# scope, and lanes 3-5 keep their numbers. Each scope is assigned whole to one
+# lane, so all tasks of a scope run sequentially together in that lane. Eight
+# included scopes hold fifteen ready tasks, so the five single-task scopes are
+# mixed into lanes whose primary scope has fewer tasks, balancing the lanes at
+# 4, 4, 4, and 3 tasks:
 #   Lane 1: plugins/ai_dev/skills/agent_spinner (4)
-#   Lane 2: harness-plugins/opencode_v2/macro-loop (4)
 #   Lane 3: plugins/knowledge_management (3), deployment (1)
 #   Lane 4: plugins/ai_dev (3), plugins/ai_dev/agents (1)
 #   Lane 5: harness-plugins/opencode_v2/request-concurrency-queue (1),
@@ -28,32 +28,14 @@
 # ERROR POSTURE. Unattended and skip-and-continue: select and finish skip on
 # failure; implement, audit, commit, and review retry twice then skip; a repeat
 # that misses its cap abandons the task so an unaudited or unreviewed task never
-# reaches the next step. A lane that skips a folding step keeps its worktree as
-# evidence.
+# reaches the next step. A skipped folding step retains the worktree only while
+# its lane branch still carries commits not integrated into the fold target.
 macro five-lane-scope-ship
 budget iterations=2000 wallclock=60d consecutive_errors=3
 
 # ---- Lane 1: plugins/ai_dev/skills/agent_spinner (4 tasks) ----
 foreach tasks(name=agent-spinner_grouped-check-rows) as lane_1 parallel 5
   do tasks(scope_exact=plugins/ai_dev/skills/agent_spinner) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
-      step audit bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files" bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-end
-
-# ---- Lane 2: harness-plugins/opencode_v2/macro-loop (4 tasks) ----
-foreach tasks(name=macro-loop_fold-failure-lifecycle) as lane_2 parallel 5
-  do tasks(scope_exact=harness-plugins/opencode_v2/macro-loop) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
       step implement "Implement this task. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
