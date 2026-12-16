@@ -105,7 +105,7 @@ git -C "$charter_repo" commit -q -m "add charter"
 # scenarios. It must exist before the Antigravity envelope checks use it.
 nojq_bin="${TMP_ROOT}/nojq-bin"
 mkdir -p "$nojq_bin"
-for tool in cat git mktemp dirname basename sed grep; do
+for tool in cat git mktemp dirname basename sed grep tr; do
   ln -sf "$(command -v "$tool")" "${nojq_bin}/${tool}"
 done
 
@@ -345,6 +345,12 @@ expect_block "multi-word double-quoted variable command word rm charter" \
   "$(bash_json "$charter_repo" 'X="rm -f"; $X CHARTER.md')"
 expect_block "multi-value for header mutator after non-mutator" \
   "$(bash_json "$charter_repo" 'for X in echo rm; do $X CHARTER.md; done')"
+expect_block "multi-value for target rm charter after non-charter value" \
+  "$(bash_json "$charter_repo" 'for f in README.md CHARTER.md; do rm "$f"; done')"
+expect_block "multi-value for target sed charter after non-charter value" \
+  "$(bash_json "$charter_repo" "for f in other.txt CHARTER.md; do sed -i s/a/b/ \"\$f\"; done")"
+expect_block "multi-value for target mv charter after non-charter value" \
+  "$(bash_json "$charter_repo" 'for f in other.txt CHARTER.md; do mv "$f" /tmp/; done')"
 expect_block "assignment-prefixed variable command word rm charter" \
   "$(bash_json "$charter_repo" "X='FOO=1 rm'; \$X CHARTER.md")"
 expect_block "env-prefixed variable command word rm charter" \
@@ -501,6 +507,23 @@ expect_block "xargs here-doc rm charter" "$(bash_json "$charter_repo" "xargs rm 
 CHARTER.md
 EOF")"
 expect_block "find -exec sh -c rm placeholder other" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {} other' \\;")"
+expect_pass "find -exec rm non-matching name passes" "$(bash_json "$charter_repo" "find . -name '*.txt' -exec rm {} \\;")"
+expect_pass "find -exec mv non-matching name passes" "$(bash_json "$charter_repo" "find . -name '*.log' -exec mv {} /tmp/ \\;")"
+expect_pass "find -exec tee non-matching name passes" "$(bash_json "$charter_repo" "find . -name '*.txt' -exec tee {} \\;")"
+expect_pass "find -exec rm non-matching path passes" "$(bash_json "$charter_repo" "find . -path './other/*' -exec rm {} \\;")"
+expect_block "find -exec rm placeholder without charter name" "$(bash_json "$charter_repo" "find . -type f -exec rm {} \\;")"
+expect_block "find -iname charter placeholder" "$(bash_json "$charter_repo" "find . -iname 'charter.md' -exec rm {} \\;")"
+expect_block "find -iname charter delete" "$(bash_json "$charter_repo" "find . -iname 'charter.md' -delete")"
+expect_block "find type f delete" "$(bash_json "$charter_repo" "find . -type f -delete")"
+expect_block "find delete" "$(bash_json "$charter_repo" "find . -delete")"
+expect_block "find -exec absolute path charter" "$(bash_json "$charter_repo" "find '$charter_repo' -path '$charter_repo/CHARTER.md' -exec rm {} \\;")"
+expect_block "find -exec rm OR alternative charter" "$(bash_json "$charter_repo" "find . -name '*.txt' -o -name 'CHARTER.md' -exec rm {} \\;")"
+expect_block "find -exec parenthesized OR alternative charter" "$(bash_json "$charter_repo" "find . \\( -name '*.txt' -o -name 'CHARTER.md' \\) -exec rm {} \\;")"
+expect_block "find -exec OR path alternative charter" "$(bash_json "$charter_repo" "find . -name '*.txt' -o -path './CHARTER.md' -exec rm {} \\;")"
+expect_pass "find -exec OR both non-matching passes" "$(bash_json "$charter_repo" "find . -name '*.txt' -o -name '*.log' -exec rm {} \\;")"
+expect_pass "find -exec parenthesized non-matching passes" "$(bash_json "$charter_repo" "find . \\( -name '*.txt' -o -name '*.log' \\) -exec rm {} \\;")"
+expect_pass "find -exec rm reversed OR charter passes" "$(bash_json "$charter_repo" "find . -name 'CHARTER.md' -o -name '*.txt' -exec rm {} \\;")"
+expect_pass "find -exec rm negated charter name passes" "$(bash_json "$charter_repo" "find . ! -name 'CHARTER.md' -exec rm {} \\;")"
 expect_pass "find -exec sh -c rm placeholder suffix passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {}.bak other' \\;")"
 expect_pass "find -exec sh -c cat placeholder redirect passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'cat {} > out.txt' \\;")"
 expect_pass "find -exec sh -c echo placeholder redirect passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'echo {} > out.txt' \\;")"
@@ -1045,7 +1068,7 @@ set -e
 
 # Quoted, $-bearing, and backslash-bearing non-charter commands must also stay
 # on the fast path, so the gate admits only input that can spell CHARTER.md.
-for non_charter_cmd in 'echo "hello"' "git commit -m 'fix'" 'echo $HOME'; do
+for non_charter_cmd in 'echo "hello"' "git commit -m 'fix'" 'echo $HOME' "grep 'foo' bar.txt"; do
   non_charter_json="$(bash_json "$charter_repo" "$non_charter_cmd")"
   set +e
   printf '%s' "$non_charter_json" | env -i PATH="$nojq_bin" /bin/sh "$HOOK" >/dev/null 2>&1

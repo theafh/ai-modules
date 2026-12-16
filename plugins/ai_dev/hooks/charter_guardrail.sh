@@ -1939,7 +1939,7 @@ function command_mutates_cmd(uid, seg, i, n, depth, ctx, cmd,    w, base, j, mut
           if (command_mutates(uid, seg, ci, cend, depth, "find")) return 1
         }
       } else if (w == "-delete") {
-        if (find_matches_charter(uid, seg, i + 1, n)) return 1
+        if (find_matches_charter(uid, seg, i + 1, n, j)) return 1
       } else if (w == "-fprint" || w == "-fprintf") {
         if (j + 1 <= n && word_target_value(uid, seg, j + 1) != "") return 1
       }
@@ -2017,14 +2017,209 @@ function command_mutates_cmd(uid, seg, i, n, depth, ctx, cmd,    w, base, j, mut
   return mut
 }
 
-# find_matches_charter reports whether any word of the find segment names a
-# CHARTER.md path, directly or through a glob, substitution, or bound variable,
-# or carries the `{}` placeholder, so a -delete action on the matched files
+# find_matches_charter reports whether the find expression reaches a
+# CHARTER.md target or its -delete action on a CHARTER.md match, directly or
+# through a glob, substitution, or bound variable, or through a case-insensitive
+# -iname/-ipath/-ilname predicate (or matching -name/-path), so a -delete action
 # reaches the charter.
-function find_matches_charter(uid, seg, start, end,    k) {
+function find_matches_charter(uid, seg, start, end, target,    k) {
   for (k = start; k <= end; k++)
     if (word_target_value(uid, seg, k) != "" || index(W[uid, seg, k], "{}") > 0) return 1
+  if (find_predicate_matches_charter(uid, seg, start, end, target)) return 1
   return 0
+}
+
+# find_name_pattern_matches reports whether a -name/-iname pattern can match
+# the charter basename.
+function find_name_pattern_matches(pat, icase,    base) {
+  if (icase) {
+    pat = tolower(pat)
+    base = "charter.md"
+  } else {
+    base = "CHARTER.md"
+  }
+  if (glob_match(pat, base) || glob_match(pat, "./" base)) return 1
+  return 0
+}
+
+# find_path_pattern_matches reports whether a -path/-wholename/-ipath pattern
+# can match the charter path under the find path operands. The trailing segment
+# must match CHARTER.md and the prefix must match a find path operand (default
+# `./`), so an absolute or prefixed path form still matches.
+function find_path_pattern_matches(pat, icase,    k, p, base, slash, prefix, trailing, op_slash) {
+  if (icase) {
+    pat = tolower(pat)
+    base = "charter.md"
+  } else {
+    base = "CHARTER.md"
+  }
+  if (glob_match(pat, base) || glob_match(pat, "./" base)) return 1
+  for (k = 1; k <= fp_npaths; k++) {
+    p = fp_paths[k]
+    if (icase) p = tolower(p)
+    if (p != "/") sub(/\/+$/, "", p)
+    if (p == "") p = "."
+    op_slash = (p == "/" ? "/" : p "/")
+    if (glob_match(pat, op_slash base)) return 1
+  }
+  slash = 0
+  for (k = length(pat); k >= 1; k--) {
+    if (substr(pat, k, 1) == "/") { slash = k; break }
+  }
+  if (slash > 0) {
+    prefix = substr(pat, 1, slash)
+    trailing = substr(pat, slash + 1)
+    if (trailing != "" && glob_match(trailing, base)) {
+      for (k = 1; k <= fp_npaths; k++) {
+        p = fp_paths[k]
+        if (icase) p = tolower(p)
+        if (p != "/") sub(/\/+$/, "", p)
+        if (p == "") p = "."
+        op_slash = (p == "/" ? "/" : p "/")
+        if (glob_match(prefix, op_slash)) return 1
+      }
+    }
+  }
+  return 0
+}
+
+# find_predicate_matches_charter reports whether the find expression reaches its
+# target -exec/-execdir/-ok/-okdir action on a CHARTER.md match, evaluating the
+# -o/-a short-circuit, `!`/`-not` negation, and parenthesized structure with
+# three-valued logic: a -name/-iname/-path/-wholename predicate is definitely
+# true or false for CHARTER.md by its glob, while every other predicate and an
+# action exit status is unknown (can be true or false). An action is reachable
+# only when its branch is not short-circuited, so the gate returns true only
+# when the target action can actually run on CHARTER.md. The leading find path
+# arguments and the carried command words of each action are skipped so neither
+# is read as a predicate.
+function find_predicate_matches_charter(uid, seg, start, end, target,    t) {
+  fp_uid = uid
+  fp_seg = seg
+  fp_end = end
+  fp_k = start
+  fp_npaths = 0
+  while (fp_k <= fp_end) {
+    t = W[fp_uid, fp_seg, fp_k]
+    if (t ~ /^-/ || t == "!" || t == "(") break
+    fp_npaths++
+    fp_paths[fp_npaths] = t
+    fp_k++
+  }
+  if (fp_npaths == 0) {
+    fp_npaths = 1
+    fp_paths[1] = "."
+  }
+  fp_target = target
+  fp_hit = 0
+  fp_active = 1
+  fp_or()
+  return fp_hit
+}
+
+function fp_peek(    t) {
+  if (fp_k > fp_end) return ""
+  return W[fp_uid, fp_seg, fp_k]
+}
+
+function fp_or(    v, t, rval, active_save) {
+  v = fp_and()
+  while (1) {
+    t = fp_peek()
+    if (t == "-o" || t == "-or") {
+      fp_k++
+      if (fp_active && v == 1) {
+        active_save = fp_active
+        fp_active = 0
+        fp_and()
+        fp_active = active_save
+      } else {
+        rval = fp_and()
+        if (v == 1 || rval == 1) v = 1
+        else if (v == 0 && rval == 0) v = 0
+        else v = 2
+      }
+      continue
+    }
+    if (t == ",") {
+      fp_k++
+      v = fp_and()
+      continue
+    }
+    break
+  }
+  return v
+}
+
+function fp_and(    v, t, rval, active_save) {
+  v = fp_primary()
+  while (1) {
+    t = fp_peek()
+    if (t == "" || t == ")" || t == "-o" || t == "-or" || t == ",") break
+    if (t == "-a" || t == "-and") {
+      fp_k++
+      continue
+    }
+    if (fp_active && v == 0) {
+      active_save = fp_active
+      fp_active = 0
+      fp_primary()
+      fp_active = active_save
+    } else {
+      rval = fp_primary()
+      if (v == 1 && rval == 1) v = 1
+      else if (v == 0 || rval == 0) v = 0
+      else v = 2
+    }
+  }
+  return v
+}
+
+function fp_primary(    t, pat, idx, rval, icase) {
+  t = fp_peek()
+  if (t == "") return 1
+  if (t == "(") {
+    fp_k++
+    rval = fp_or()
+    if (fp_peek() == ")") fp_k++
+    return rval
+  }
+  if (t == "!" || t == "-not") {
+    fp_k++
+    rval = fp_primary()
+    if (rval == 1) return 0
+    if (rval == 0) return 1
+    return 2
+  }
+  if (t == "-exec" || t == "-execdir" || t == "-ok" || t == "-okdir") {
+    idx = fp_k
+    fp_k++
+    while (fp_k <= fp_end && W[fp_uid, fp_seg, fp_k] != ";" && W[fp_uid, fp_seg, fp_k] != "+") fp_k++
+    if (fp_k <= fp_end) fp_k++
+    if (fp_active && idx == fp_target) fp_hit = 1
+    return 2
+  }
+  if (t == "-delete") {
+    idx = fp_k
+    fp_k++
+    if (fp_active && idx == fp_target) fp_hit = 1
+    return 2
+  }
+  if (t == "-name" || t == "-iname" || t == "-path" || t == "-wholename" || t == "-ipath" || t == "-ilname" || t == "-lname") {
+    fp_k++
+    if (fp_k > fp_end) return 2
+    pat = W[fp_uid, fp_seg, fp_k]
+    fp_k++
+    icase = (t == "-iname" || t == "-ipath" || t == "-ilname")
+    if (t == "-path" || t == "-wholename" || t == "-ipath" || t == "-ilname" || t == "-lname") {
+      if (find_path_pattern_matches(pat, icase)) return 1
+      return 0
+    }
+    if (find_name_pattern_matches(pat, icase)) return 1
+    return 0
+  }
+  fp_k++
+  return 2
 }
 
 # find_placeholder_target returns the path a find -exec argument denotes once
@@ -2618,7 +2813,7 @@ function splice_words_and_process(uid, seg, pos, fields, fc, quoted, depth,    o
 # into the fields the shell runs, trying every value a for-loop header binds,
 # then processes the spliced segment so wrappers, options, and arguments
 # carried in the value all reach the scan.
-function process_segment_expanded(uid, seg, depth,    j, n, w, name, quoted, vals, cnt, k, v, fields, fc, rest, tok) {
+function process_segment_expanded(uid, seg, depth,    j, n, w, name, quoted, vals, cnt, k, v, fields, fc, rest, tok, before, res, mut) {
   n = NW[uid, seg]
   for (j = 1; j <= n; j++) {
     w = W[uid, seg, j]
@@ -2630,6 +2825,7 @@ function process_segment_expanded(uid, seg, depth,    j, n, w, name, quoted, val
     quoted = WDQ[uid, seg, j]
     if (cnt == 0 && !quoted) continue
     if (cnt == 0 && quoted) { vals[1] = ""; cnt = 1 }
+    mut = 0
     for (k = 1; k <= cnt; k++) {
       v = expand_var_value(uid, vals[k])
       fc = 0
@@ -2644,9 +2840,12 @@ function process_segment_expanded(uid, seg, depth,    j, n, w, name, quoted, val
           fields[++fc] = tok
         }
       }
-      if (splice_words_and_process(uid, seg, j, fields, fc, quoted, depth)) return 1
+      before = charter_prints
+      res = splice_words_and_process(uid, seg, j, fields, fc, quoted, depth)
+      if (charter_prints > before) return 1
+      if (res) mut = 1
     }
-    return 0
+    return mut
   }
   return process_segment(uid, seg, depth)
 }
@@ -2786,8 +2985,10 @@ function process_segment_cmd(uid, seg, i, n, depth, cmd,    w, base, j, mut, fse
             for (t = cstart; t <= cend; t++) {
               w = W[uid, seg, t]
               if (index(w, "{}") > 0) {
-                rw = find_placeholder_target(uid, seg, cstart, cend, w, depth)
-                if (rw != "") emit_target(rw)
+                if (find_predicate_matches_charter(uid, seg, i + 1, n, j)) {
+                  rw = find_placeholder_target(uid, seg, cstart, cend, w, depth)
+                  if (rw != "") emit_target(rw)
+                }
               } else {
                 rw = word_target_value(uid, seg, t)
                 if (rw != "") emit_target(rw)
@@ -2796,12 +2997,17 @@ function process_segment_cmd(uid, seg, i, n, depth, cmd,    w, base, j, mut, fse
           }
         }
       } else if (w == "-delete") {
-        if (find_matches_charter(uid, seg, i + 1, n)) {
+        if (find_matches_charter(uid, seg, i + 1, n, j)) {
           mut = 1
+          reaches = 0
           for (t = i + 1; t <= n; t++) {
             rw = word_target_value(uid, seg, t)
-            if (rw != "") emit_target(rw)
+            if (rw != "") {
+              emit_target(rw)
+              reaches = 1
+            }
           }
+          if (!reaches) emit_target("CHARTER.md")
         }
       } else if (w == "-fprint" || w == "-fprintf") {
         if (j + 1 <= n) {
@@ -3533,42 +3739,61 @@ input_json=$(cat)
 # those, there is nothing to protect, so exit before any jq/git work. This
 # keeps the guard nearly free on the vast majority of Bash calls it now sees
 # and avoids bricking a jq-less machine on unrelated commands.
+admit=0
 case "$input_json" in
-  *CHARTER*) ;;
-  *[\*\?\[]*) ;;
-  *\`*|*\'*|*\$*|*\\*)
-    # A quote, backslash escape, or command substitution can only hide
-    # CHARTER.md when the raw input still spells C-H-A-R-T in order, unless it
-    # carries an ANSI-C form ($'...') or a decoded escape sequence (hex `\x`,
-    # unicode `\u`/`\U`, or octal `\0`-`\7`, which `echo -e` and `printf` also
-    # decode), any of which can spell the whole name through escapes. Admit
-    # those straight to the scanner; gate the rest on the subsequence so
-    # unrelated quoted, $-bearing, or backslash-bearing commands keep exiting
-    # here and a jq-less machine stays unblocked.
-    case "$input_json" in
-      *\$"'"*) ;;
-      *\\x*|*\\u*|*\\U*|*\\[0-7]*) ;;
-      *)
-        rest=$input_json
-        for letter in C H A R T; do
-          case "$rest" in
-            *"$letter"*) rest=${rest#*"$letter"} ;;
-            *) exit 0 ;;
-          esac
-        done
-        ;;
-    esac
-    ;;
-  *'{'* )
-    # JSON object braces are followed by whitespace, `"`, or `}` (when empty);
-    # a shell brace group that can expand to CHARTER.md is not.
-    case "$input_json" in
-      *'{'[![:space:]\"\}]* ) ;;
-      *) exit 0 ;;
-    esac
-    ;;
-  *) exit 0 ;;
+  *CHARTER*) admit=1 ;;
+  *[\*\?\[]*) admit=1 ;;
+  *find*-delete*) admit=1 ;;
 esac
+if [ "$admit" -eq 0 ]; then
+  case "$input_json" in
+    *'{'* )
+      # JSON object braces are followed by whitespace, `"`, or `}` (when
+      # empty); a shell brace group that can expand to CHARTER.md is not. A
+      # find action carrying the `{}` placeholder is admitted too, checked
+      # before the quote/backslash branch because its `\;` terminator would
+      # otherwise reach that branch.
+      case "$input_json" in
+        *'{'[![:space:]\"\}]* ) admit=1 ;;
+        *-exec*"{}"*|*-ok*"{}"*) admit=1 ;;
+      esac
+      ;;
+  esac
+fi
+if [ "$admit" -eq 0 ]; then
+  case "$input_json" in
+    *\`*|*\'*|*\$*|*\\*)
+      # A quote, backslash escape, or command substitution can only hide
+      # CHARTER.md when the raw input still spells C-H-A-R-T in order, unless
+      # it carries an ANSI-C form ($'...') or a decoded escape sequence (hex
+      # `\x`, unicode `\u`/`\U`, or octal `\0`-`\7`, which `echo -e` and
+      # `printf` also decode), any of which can spell the whole name through
+      # escapes. Admit those straight to the scanner; gate the rest on the
+      # case-folded subsequence so a case-insensitive spelling such as
+      # `charter.md` is admitted while unrelated quoted, $-bearing, or
+      # backslash-bearing commands keep exiting here and a jq-less machine
+      # stays unblocked.
+      case "$input_json" in
+        *\$"'"*) admit=1 ;;
+        *\\x*|*\\u*|*\\U*|*\\[0-7]*) admit=1 ;;
+        *)
+          cmd_raw=$(printf '%s' "$input_json" | sed -n \
+            -e 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"\\]*\(\\.[^"\\]*\)*\)".*/\1/p' \
+            -e 's/.*"CommandLine"[[:space:]]*:[[:space:]]*"\([^"\\]*\(\\.[^"\\]*\)*\)".*/\1/p')
+          rest=$(printf '%s' "$cmd_raw" | tr '[:upper:]' '[:lower:]')
+          for letter in c h a r t; do
+            case "$rest" in
+              *"$letter"*) rest=${rest#*"$letter"} ;;
+              *) exit 0 ;;
+            esac
+          done
+          admit=1
+          ;;
+      esac
+      ;;
+  esac
+fi
+[ "$admit" -eq 1 ] || exit 0
 
 if ! command -v jq >/dev/null 2>&1; then
   abort_all_contracts "charter_guardrail: jq is required to inspect hook input and protect CHARTER.md."

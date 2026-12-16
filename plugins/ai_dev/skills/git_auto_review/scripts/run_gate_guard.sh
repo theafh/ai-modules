@@ -170,7 +170,8 @@ write_untracked_tar() {
 
 write_tracked_patch() {
     local repo_root=$1 dest=$2
-    (cd "$repo_root" && git diff HEAD --binary --no-color --no-ext-diff) \
+    (cd "$repo_root" && git diff HEAD --binary --no-color --no-ext-diff \
+        --src-prefix=a/ --dst-prefix=b/) \
         > "$dest"
 }
 
