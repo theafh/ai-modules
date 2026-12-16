@@ -6,9 +6,9 @@ newer harnesses in this repo: `evals.json` carries prompts and
 expectations, and `fixtures/*/setup.sh` stages sandboxes for a worker to
 run in.
 
-The deterministic `script_tests/` surface verifies the five bundled scripts,
-including `run_round_diff.sh`, the scripted round diff over the pre-fix state, and the static
-contract. These evals verify loop behavior when a worker
+The deterministic `script_tests/` surface verifies the bundled scripts under
+`scripts/`, including `run_round_diff.sh`, the scripted round diff over the pre-fix state,
+`run_gate_guard.sh`, the gate-window tree guard, and the static contract. These evals verify loop behavior when a worker
 actually loads the skill and drives the round lifecycle on a staged
 repository.
 

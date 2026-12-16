@@ -72,7 +72,7 @@ git worktree add --detach "$WT" "$HEAD_REF"
 git worktree remove --force "$WT"
 ```
 
-Run no stash, no reset, and no checkout-discard on the user's tree on any path.
+`SKILL.md`'s `<leave_the_tree_alone>` owns the working-tree immutability rule: it names the forbidden commands, the independent-copy and hardlink rules, and the rule that byproduct cleanup never authorizes touching a reviewed-tree file.
 
 ## Collect the Git Layer
 
