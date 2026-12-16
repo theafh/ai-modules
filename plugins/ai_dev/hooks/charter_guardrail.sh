@@ -129,31 +129,17 @@ function is_path_printer(c) {
   return (c == "echo" || c == "printf" || c == "ls" || c == "find" || c == "realpath" || c == "readlink" || c == "basename" || c == "dirname" || c == "git" || c == "stat" || c == "grep")
 }
 
-# word_sub_charter_target returns the CHARTER.md path printed by a command or
-# backtick substitution that makes up the whole word w, or "" when the word
-# carries no such substitution or the substitution does not print the path as
-# data. Only path-printing commands are allowed; any other command reads the
-# charter contents or otherwise does not print the path. basename and dirname
-# compute the path they print, including the optional basename suffix operand
-# (-s/--suffix or a trailing suffix operand). git counts only for ls-files,
-# stat only with a name format (%n/%N), and grep only with -l/-L, so
-# content-printing forms stay read-only. So "$(echo CHARTER.md)",
-# "$(ls CHARTER.md)", "$(find . -name CHARTER.md)", "$(realpath CHARTER.md)",
-# "$(readlink -f CHARTER.md)", "$(basename /tmp/CHARTER.md)",
-# "$(git ls-files CHARTER.md)", "$(stat -f %N CHARTER.md)",
-# "$(grep -l Fixture CHARTER.md)", and "$(basename -s .txt CHARTER.md)" target
-# the charter, while "$(cat CHARTER.md)", "$(git show CHARTER.md)",
-# "$(grep -m1 path CHARTER.md)", "$(stat CHARTER.md)", "$(dirname CHARTER.md)",
-# and "$(basename CHARTER.md .md)" are read-only references.
-function word_sub_charter_target(w,    inner, rest, tok, cmd, first, operand, suffix, s, b, charter_tok, name_fmt, grep_files, git_sub, stat_fmt, grep_opt, grep_pattern, bopt) {
-  inner = ""
-  if (substr(w, 1, 2) == "$(" && substr(w, length(w), 1) == ")" && length(w) >= 3) {
-    inner = substr(w, 3, length(w) - 3)
-  } else if (substr(w, 1, 1) == "`" && substr(w, length(w), 1) == "`" && length(w) >= 2) {
-    inner = substr(w, 2, length(w) - 2)
-  } else {
-    return ""
-  }
+# sub_printed_path returns the path a path-printing command inside a command or
+# backtick substitution prints, or "" when the inner command is not a
+# path-printing form. Only path-printing commands are allowed; any other command
+# reads the charter contents or otherwise does not print the path. basename and
+# dirname compute the path they print, including the optional basename suffix
+# operand (-s/--suffix or a trailing suffix operand). git counts only for
+# ls-files, stat only with a name format (%n/%N), and grep only with -l/-L, so
+# content-printing forms stay read-only. git skips the separate operand of its
+# global options (-C, -c, --git-dir, --work-tree, --namespace, --super-prefix)
+# and their `=` forms before selecting the subcommand.
+function sub_printed_path(inner,    rest, tok, cmd, first, operand, suffix, s, b, charter_tok, name_fmt, grep_files, git_sub, git_operand, stat_fmt, grep_opt, grep_pattern, bopt, echo_out, fmt, argi, nargs, args, out, spec) {
   rest = inner
   first = 1
   cmd = ""
@@ -163,10 +149,14 @@ function word_sub_charter_target(w,    inner, rest, tok, cmd, first, operand, su
   name_fmt = 0
   grep_files = 0
   git_sub = ""
+  git_operand = 0
   stat_fmt = 0
   grep_opt = 0
   grep_pattern = 0
   bopt = 0
+  echo_out = ""
+  fmt = ""
+  nargs = 0
   while (match(rest, /[^ \t\r\n]+/)) {
     tok = substr(rest, RSTART, RLENGTH)
     rest = substr(rest, RSTART + RLENGTH)
@@ -204,6 +194,15 @@ function word_sub_charter_target(w,    inner, rest, tok, cmd, first, operand, su
     }
     if (cmd == "git") {
       if (git_sub == "") {
+        if (git_operand) {
+          git_operand = 0
+          continue
+        }
+        if (tok == "-C" || tok == "-c" || tok == "--git-dir" || tok == "--work-tree" || tok == "--namespace" || tok == "--super-prefix") {
+          git_operand = 1
+          continue
+        }
+        if (tok ~ /^--(git-dir|work-tree|namespace|super-prefix)=/) continue
         if (substr(tok, 1, 1) != "-") git_sub = tok
         continue
       }
@@ -262,26 +261,171 @@ function word_sub_charter_target(w,    inner, rest, tok, cmd, first, operand, su
       if (ends_charter(tok)) charter_tok = tok
       continue
     }
-    if (ends_charter(tok)) return tok
+    if (cmd == "echo") {
+      if (echo_out == "" && tok ~ /^-[neE]+$/) continue
+      if (echo_out != "") echo_out = echo_out " "
+      echo_out = echo_out tok
+      continue
+    }
+    if (cmd == "printf") {
+      if (fmt == "" && tok == "--") continue
+      if (fmt == "" && tok ~ /^-./) continue
+      if (fmt == "") {
+        fmt = tok
+        continue
+      }
+      nargs++
+      args[nargs] = tok
+      continue
+    }
+    if (substr(tok, 1, 1) == "-") continue
+    if (operand == "") operand = tok
+    if (ends_charter(tok)) charter_tok = tok
   }
   if (cmd == "basename" && operand != "") {
     b = base_name(operand)
     if (suffix != "" && length(b) >= length(suffix) && substr(b, length(b) - length(suffix) + 1) == suffix)
       b = substr(b, 1, length(b) - length(suffix))
-    if (ends_charter(b)) return b
-    return ""
+    return b
   }
   if (cmd == "dirname" && operand != "") {
     s = operand
     sub(/\/+$/, "", s)
     if (s ~ /\//) sub(/\/[^\/]*$/, "", s)
     else s = "."
-    if (ends_charter(s)) return s
-    return ""
+    return s
+  }
+  if (cmd == "echo") return echo_out
+  if (cmd == "printf" && fmt != "") {
+    out = ""
+    argi = 1
+    while (length(fmt) > 0) {
+      if (match(fmt, /%[-+ #0-9.*]*[a-zA-Z%]/)) {
+        out = out substr(fmt, 1, RSTART - 1)
+        spec = substr(fmt, RSTART, RLENGTH)
+        fmt = substr(fmt, RSTART + RLENGTH)
+        if (spec == "%%") out = out "%"
+        else {
+          if (argi <= nargs) out = out args[argi]
+          argi++
+        }
+      } else {
+        out = out fmt
+        fmt = ""
+      }
+    }
+    sub(/\\n+$/, "", out)
+    sub(/\n+$/, "", out)
+    return out
   }
   if (cmd == "git" && git_sub == "ls-files" && charter_tok != "") return charter_tok
   if (cmd == "stat" && name_fmt && charter_tok != "") return charter_tok
   if (cmd == "grep" && grep_files && charter_tok != "") return charter_tok
+  if (cmd == "find" && charter_tok != "") return charter_tok
+  if (cmd == "ls" || cmd == "realpath" || cmd == "readlink") {
+    if (charter_tok != "") return charter_tok
+    if (operand != "") return operand
+  }
+  return ""
+}
+
+# find_close_paren returns the index of the ")" matching the "(" just before
+# start in s, or 0 when no closing paren is present.
+function find_close_paren(s, start,    j, len, c, d, in_s, in_d) {
+  len = length(s)
+  d = 1
+  j = start
+  in_s = 0
+  in_d = 0
+  while (j <= len) {
+    c = substr(s, j, 1)
+    if (in_s) {
+      if (c == sq) in_s = 0
+      j++
+      continue
+    }
+    if (in_d) {
+      if (c == "\\") { j += 2; continue }
+      if (c == "\042") in_d = 0
+      j++
+      continue
+    }
+    if (c == "\\") { j += 2; continue }
+    if (c == sq) { in_s = 1; j++; continue }
+    if (c == "\042") { in_d = 1; j++; continue }
+    if (c == "(") d++
+    else if (c == ")") {
+      d--
+      if (d == 0) return j
+    }
+    j++
+  }
+  return 0
+}
+
+# find_close_backtick returns the index of the next unescaped "`" at or after
+# start in s, or 0 when none is present.
+function find_close_backtick(s, start,    j, len, c) {
+  len = length(s)
+  j = start
+  while (j <= len) {
+    c = substr(s, j, 1)
+    if (c == "\\") { j += 2; continue }
+    if (c == "`") return j
+    j++
+  }
+  return 0
+}
+
+# word_sub_charter_target returns the CHARTER.md path printed by a command or
+# backtick substitution inside word w, composed with any literal prefix and
+# suffix text around it, or "" when the word carries no such substitution or the
+# composed path does not end in CHARTER.md. Only path-printing commands are
+# allowed (see sub_printed_path); any other command reads the charter contents
+# or otherwise does not print the path. So "$(echo CHARTER.md)",
+# "./$(echo CHARTER.md)", "$(dirname CHARTER.md)/CHARTER.md",
+# "$(ls CHARTER.md)", "$(find . -name CHARTER.md)", "$(realpath CHARTER.md)",
+# "$(readlink -f CHARTER.md)", "$(basename /tmp/CHARTER.md)",
+# "$(git ls-files CHARTER.md)", "$(stat -f %N CHARTER.md)",
+# "$(grep -l Fixture CHARTER.md)", and "$(basename -s .txt CHARTER.md)" target
+# the charter, while "$(cat CHARTER.md)", "$(git show CHARTER.md)",
+# "$(grep -m1 path CHARTER.md)", "$(stat CHARTER.md)", "$(dirname CHARTER.md)",
+# "$(echo CHARTER.md).bak", and "$(basename CHARTER.md .md)" are read-only
+# references.
+function word_sub_charter_target(w,    rest, start, end, inner, prefix, suffix, sub_path, guard) {
+  rest = w
+  guard = 0
+  while (match(rest, /\$\(|`/)) {
+    guard++
+    if (guard > 10) return ""
+    start = RSTART
+    if (substr(rest, start, 2) == "$(") {
+      end = find_close_paren(rest, start + 2)
+      if (end == 0) return ""
+      inner = substr(rest, start + 2, end - start - 2)
+    } else {
+      end = find_close_backtick(rest, start + 1)
+      if (end == 0) return ""
+      inner = substr(rest, start + 1, end - start - 1)
+    }
+    prefix = substr(rest, 1, start - 1)
+    suffix = substr(rest, end + 1)
+    sub_path = sub_printed_path(inner)
+    if (sub_path == "") return ""
+    rest = prefix sub_path suffix
+  }
+  if (rest != w && ends_charter(rest)) return rest
+  return ""
+}
+
+# substitution_or_literal_target returns the composed path a path-printing
+# substitution names when it ends in CHARTER.md, or the word itself when it is a
+# literal CHARTER.md path, so a word ending in CHARTER.md with a substitution in
+# its prefix resolves to the composed path rather than the unexpanded text.
+function substitution_or_literal_target(w,    rw) {
+  rw = word_sub_charter_target(w)
+  if (rw != "") return rw
+  if (ends_charter(w)) return w
   return ""
 }
 
@@ -710,10 +854,12 @@ function lex_new_segment(is_pipe,    old) {
 # to a sh -c inner script that the inner mutation actually reaches. child_uid
 # is the scan invocation of the inner script; positional indices recorded under
 # its positional owner name only the mutated argument.
-function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx, t) {
+function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx, t, rw) {
   if (POS_ALL[child_uid]) {
-    for (t = j + 3; t <= n; t++)
-      if (ends_charter(W[uid, seg, t])) emit_target(W[uid, seg, t])
+    for (t = j + 3; t <= n; t++) {
+      rw = substitution_or_literal_target(W[uid, seg, t])
+      if (rw != "") emit_target(rw)
+    }
     return
   }
   for (key in POS_IDX) {
@@ -721,7 +867,10 @@ function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx,
     if (parts[1] + 0 == child_uid) {
       idx = parts[2] + 0
       t = j + 2 + idx
-      if (t >= j + 2 && t <= n && ends_charter(W[uid, seg, t])) emit_target(W[uid, seg, t])
+      if (t >= j + 2 && t <= n) {
+        rw = substitution_or_literal_target(W[uid, seg, t])
+        if (rw != "") emit_target(rw)
+      }
     }
   }
 }
@@ -836,7 +985,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
   return i
 }
 
-function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq, cstart, cend, t, ci, repl) {
+function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq, cstart, cend, t, ci, repl, rw) {
   if (i > n) return 0
   cmd = W[uid, seg, i]
   base = base_name(cmd)
@@ -940,8 +1089,10 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
       if (!mut && command_mutates(uid, seg, ci, n, depth, (ctx == "find") ? "find" : "xargs")) mut = 1
       if (mut) {
         if (ctx == "find") {
-          for (t = 1; t <= NW[uid, seg]; t++)
-            if (ends_charter(W[uid, seg, t])) emit_target(W[uid, seg, t])
+          for (t = 1; t <= NW[uid, seg]; t++) {
+            rw = substitution_or_literal_target(W[uid, seg, t])
+            if (rw != "") emit_target(rw)
+          }
         }
         return 1
       }
@@ -1230,10 +1381,10 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
               if (index(w, "{}") > 0) {
                 rw = find_placeholder_target(uid, seg, cstart, cend, w, depth)
                 if (rw != "") emit_target(rw)
-              } else if (ends_charter(w)) {
-                emit_target(w)
-              } else if (word_refs_chartervar(uid, w)) {
-                emit_target(chartervar_value(uid, w))
+              } else {
+                rw = substitution_or_literal_target(w)
+                if (rw != "") emit_target(rw)
+                else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
               }
             }
           }
@@ -1284,7 +1435,8 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       if (mut) {
         for (j = cstart; j <= n; j++) {
           w = W[uid, seg, j]
-          if (ends_charter(w) && (repl == "" || index(w, repl) == 0)) emit_target(w)
+          rw = substitution_or_literal_target(w)
+          if (rw != "" && (repl == "" || index(w, repl) == 0)) emit_target(rw)
           else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
         }
       }
@@ -1300,6 +1452,8 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         txt = substr(txt, RSTART + RLENGTH)
         gsub(/["]/, "", fw)
         gsub(sq, "", fw)
+        rw = substitution_or_literal_target(fw)
+        if (rw != "") fw = rw
         if (!ends_charter(fw)) continue
         if (repl == "") { emit_target(fw); continue }
         inner = ""
@@ -1330,12 +1484,9 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
   if (mut) {
     record_mut_reach(uid, seg, i + 1, n)
     for (j = i + 1; j <= n; j++) {
-      if (ends_charter(W[uid, seg, j])) emit_target(W[uid, seg, j])
+      rw = substitution_or_literal_target(W[uid, seg, j])
+      if (rw != "") emit_target(rw)
       else if (word_refs_chartervar(uid, W[uid, seg, j])) emit_target(chartervar_value(uid, W[uid, seg, j]))
-      else {
-        rw = word_sub_charter_target(W[uid, seg, j])
-        if (rw != "") emit_target(rw)
-      }
     }
   }
   return mut
@@ -1803,12 +1954,9 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   for (seg = 1; seg <= NSEG[uid]; seg++) {
     record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
-      if (ends_charter(R[uid, seg, j])) emit_target(R[uid, seg, j])
+      rw = substitution_or_literal_target(R[uid, seg, j])
+      if (rw != "") emit_target(rw)
       else if (word_refs_chartervar(uid, R[uid, seg, j])) emit_target(chartervar_value(uid, R[uid, seg, j]))
-      else {
-        rw = word_sub_charter_target(R[uid, seg, j])
-        if (rw != "") emit_target(rw)
-      }
       if (word_refs_positional(R[uid, seg, j])) {
         pos_hits++
         note_word_indices(uid, R[uid, seg, j])
