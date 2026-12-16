@@ -170,6 +170,7 @@ expect_block "quoted backtick rm charter"    "$(bash_json "$charter_repo" 'echo 
 # still block.
 expect_block "sudo rm charter"               "$(bash_json "$charter_repo" 'sudo rm CHARTER.md')"
 expect_block "env prefix rm charter"         "$(bash_json "$charter_repo" 'env X=1 rm CHARTER.md')"
+expect_block "env charter variable sh -c rm charter" "$(bash_json "$charter_repo" 'env f=CHARTER.md sh -c '\''rm "$f"'\''')"
 expect_block "absolute-path env rm charter"  "$(bash_json "$charter_repo" '/usr/bin/env rm CHARTER.md')"
 expect_block "command rm charter"            "$(bash_json "$charter_repo" 'command rm CHARTER.md')"
 expect_block "nohup rm charter"              "$(bash_json "$charter_repo" 'nohup rm CHARTER.md')"
@@ -235,6 +236,11 @@ expect_block "sh -c find derived script word rm charter" "$(bash_json "$charter_
 expect_block "sh -c find script word positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ x \"\$2\" \\;' _ CHARTER.md other.txt")"
 expect_block "sh -c find nested sh -c placeholder positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ {} \\;' _ CHARTER.md")"
 expect_block "sh -c find single-quoted script word enclosing positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c '\\''rm \"\$1\"'\\'' _ \"\$2\" \\;' _ other CHARTER.md")"
+expect_block "sh -c positional bound charter variable rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh -c '\''rm "$1"'\'' _ "$f"')"
+expect_block "sh -c all positional bound charter variable rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh -c '\''rm "$@"'\'' _ "$f"')"
+expect_block "find -exec sh -c positional bound charter variable rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; find . -exec sh -c '\''rm "$1"'\'' _ "$f" \;')"
+expect_block "find -exec sh -c positional dot-slash placeholder rm charter" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec sh -c '\''rm "$1"'\'' _ ./{} \;')"
+expect_block "find -exec xargs sh -c positional dot-slash placeholder rm charter" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec xargs sh -c '\''rm "$1"'\'' _ ./{} \;')"
 
 # Unquoted command, arithmetic, and process substitutions and backtick
 # substitutions stay attached to their simple command instead of splitting it.
@@ -314,6 +320,8 @@ expect_block "exported charter variable sh -c rm charter" \
   "$(bash_json "$charter_repo" 'export f=CHARTER.md; sh -c '"'"'rm "$f"'"'"'')"
 expect_block "enclosing charter variable command substitution rm charter" \
   "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "$(rm "$f")"')"
+expect_pass "leading charter assignment scoped to its command passes" \
+  "$(bash_json "$charter_repo" 'f=CHARTER.md true; rm "$f"')"
 
 # Assignment and for-header bindings whose value is a path-printing
 # substitution bind the charter too.
@@ -548,6 +556,9 @@ expect_block "mv brace expansion charter"    "$(bash_json "$charter_repo" 'mv CH
 expect_block "rm glob expansion charter"     "$(bash_json "$charter_repo" 'rm CHARTER.md*')"
 expect_block "redirect brace expansion charter" "$(bash_json "$charter_repo" 'echo x > CHARTER.md{,.bak}')"
 expect_block "rm brace list charter"         "$(bash_json "$charter_repo" 'rm {CHARTER.md,README.md}')"
+expect_block "rm brace list charter md old"  "$(bash_json "$charter_repo" 'rm CHARTER.{md,old}')"
+expect_block "rm glob wildcard charter"      "$(bash_json "$charter_repo" 'rm CHARTER.*')"
+expect_block "rm glob question charter"      "$(bash_json "$charter_repo" 'rm CHARTER.m?')"
 expect_pass "single-quoted charter glob passes" "$(bash_json "$charter_repo" "rm 'CHARTER.md*'")"
 expect_pass "glob with required extra suffix passes" "$(bash_json "$charter_repo" 'rm CHARTER.md?.bak')"
 expect_block "sh -ce option cluster rm charter" "$(bash_json "$charter_repo" "sh -ce 'rm CHARTER.md'")"

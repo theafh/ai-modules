@@ -259,17 +259,14 @@ function glob_match(p, s,    c, sc, k, neg, matched, first, ch, lo, hi, n) {
 
 # charter_target returns the path ending in CHARTER.md that word w names
 # literally or through a brace or glob expansion that can expand to
-# CHARTER.md, or "" when w names no protected target. The pattern must carry
-# the literal text CHARTER.md so an unrelated `*` stays unrelated to the
-# charter, and the directory part must be literal so a subdir path still
-# resolves away from the root charter.
+# CHARTER.md, or "" when w names no protected target. The directory part must
+# be literal so a subdir path still resolves away from the root charter.
 function charter_target(w,    alts, n, i, alt, slash, dir, base, k) {
   if (ends_charter(w)) return w
   if (index(w, "{") == 0 && index(w, "*") == 0 && index(w, "?") == 0 && index(w, "[") == 0) return ""
   n = brace_expand(w, alts, 64)
   for (i = 1; i <= n; i++) {
     alt = alts[i]
-    if (index(alt, "CHARTER.md") == 0) continue
     slash = 0
     for (k = length(alt); k >= 1; k--) {
       if (substr(alt, k, 1) == "/") { slash = k; break }
@@ -763,12 +760,18 @@ function range_has_word(uid, seg, start, end, target,    k) {
 
 function range_has_charter_word(uid, seg, start, end,    k) {
   for (k = start; k <= end; k++)
-    if (charter_target(W[uid, seg, k]) != "") return 1
+    if (word_target_value(uid, seg, k) != "") return 1
+  return 0
+}
+
+function range_has_placeholder(uid, seg, start, end,    k) {
+  for (k = start; k <= end; k++)
+    if (index(W[uid, seg, k], "{}") > 0) return 1
   return 0
 }
 
 function supplied_has_path(uid, seg, start, end) {
-  return (range_has_word(uid, seg, start, end, "{}") || range_has_charter_word(uid, seg, start, end))
+  return (range_has_placeholder(uid, seg, start, end) || range_has_charter_word(uid, seg, start, end))
 }
 
 function word_refs_positional(w) {
@@ -1049,6 +1052,51 @@ function bind_assignment_word(uid, w,    eq, name, val) {
   note_charter_binding(uid, name, val)
 }
 
+# bind_scope_save snapshots the binding state of shell variable name on scan
+# invocation uid so an assignment that applies only to one command (a leading
+# assignment prefix or a wrapper option assignment) can bind it for that
+# command while bind_scope_restore puts the prior state back.
+function bind_scope_save(uid, name,    key, parts) {
+  scope_top++
+  S_UID[scope_top] = uid
+  S_NAME[scope_top] = name
+  S_CV[scope_top] = CV[uid, name]
+  S_DV[scope_top] = DV[uid, name]
+  S_DVA[scope_top] = DV_ALL[uid, name]
+  S_DVL[scope_top] = DV_LIST[uid, name]
+  S_IDX[scope_top] = ""
+  for (key in DV_IDX) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid && parts[2] == name)
+      S_IDX[scope_top] = S_IDX[scope_top] " " parts[3]
+  }
+}
+
+function bind_scope_restore(base,    uid, name, key, parts, tmp, n, i, arr, cnt) {
+  while (scope_top > base) {
+    uid = S_UID[scope_top]
+    name = S_NAME[scope_top]
+    if (S_CV[scope_top] != "") CV[uid, name] = S_CV[scope_top]
+    else delete CV[uid, name]
+    if (S_DV[scope_top] != "") DV[uid, name] = S_DV[scope_top]
+    else delete DV[uid, name]
+    if (S_DVA[scope_top] != "") DV_ALL[uid, name] = S_DVA[scope_top]
+    else delete DV_ALL[uid, name]
+    if (S_DVL[scope_top] != "") DV_LIST[uid, name] = S_DVL[scope_top]
+    else delete DV_LIST[uid, name]
+    n = 0
+    for (key in DV_IDX) {
+      split(key, parts, SUBSEP)
+      if (parts[1] + 0 == uid && parts[2] == name) { n++; tmp[n] = key }
+    }
+    for (i = 1; i <= n; i++) delete DV_IDX[tmp[i]]
+    cnt = split(S_IDX[scope_top], arr, " ")
+    for (i = 1; i <= cnt; i++)
+      if (arr[i] != "") DV_IDX[uid, name, arr[i]] = 1
+    scope_top--
+  }
+}
+
 # record_derived_bindings records, for scan invocation uid, every shell
 # variable that a segment binds to a positional parameter, either through an
 # assignment (f="$1") or a for-loop header (for f in "$@"), and every variable
@@ -1056,13 +1104,24 @@ function bind_assignment_word(uid, w,    eq, name, val) {
 # command, export/declare/local/readonly headers, and for-loop headers bind a
 # variable, so an argument that merely looks like an assignment (echo f=x)
 # binds nothing. Only those variables can carry a protected target into a
-# later mutation.
-function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw) {
+# later mutation. A leading assignment that precedes a command applies only to
+# the environment of that command and is scoped to the segment; a standalone
+# assignment segment persists into later segments.
+function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw, prefix) {
   n = NW[uid, seg]
+  prefix = 0
+  for (j = 1; j <= n; j++) {
+    w = W[uid, seg, j]
+    if (is_reserved(w)) continue
+    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+    prefix = 1
+    break
+  }
   for (j = 1; j <= n; j++) {
     w = W[uid, seg, j]
     if (is_reserved(w)) continue
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+      if (prefix) bind_scope_save(uid, substr(w, 1, index(w, "=") - 1))
       bind_assignment_word(uid, w)
       continue
     }
@@ -1147,7 +1206,7 @@ function find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before
   reached = 0
   if (POS_ALL[child_uid]) {
     for (t = j + 3; t <= n; t++)
-      if (note_sh_arg_reach(uid, W[uid, seg, t])) reached = 1
+      if (note_sh_arg_reach(uid, W[uid, seg, t]) || index(W[uid, seg, t], "{}") > 0) reached = 1
   }
   for (key in POS_IDX) {
     split(key, parts, SUBSEP)
@@ -1155,7 +1214,7 @@ function find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before
       idx = parts[2] + 0
       t = j + 2 + idx
       if (t >= j + 2 && t <= n)
-        if (note_sh_arg_reach(uid, W[uid, seg, t])) reached = 1
+        if (note_sh_arg_reach(uid, W[uid, seg, t]) || index(W[uid, seg, t], "{}") > 0) reached = 1
     }
   }
   if (!script_sq && positional_reach("", pos_before, dvar_before)) reached = 1
@@ -1236,7 +1295,7 @@ function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx,
   o = pos_owner_of(child_uid)
   if (POS_ALL[o] || POS_ALL[child_uid]) {
     for (t = j + 3; t <= n; t++) {
-      rw = word_literal_target(uid, seg, t)
+      rw = word_target_value(uid, seg, t)
       if (rw != "") emit_target(rw)
     }
     return
@@ -1247,7 +1306,7 @@ function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx,
       idx = parts[2] + 0
       t = j + 2 + idx
       if (t >= j + 2 && t <= n) {
-        rw = word_literal_target(uid, seg, t)
+        rw = word_target_value(uid, seg, t)
         if (rw != "") emit_target(rw)
       }
     }
@@ -1407,7 +1466,12 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
           if (wrapper_option_takes_operand(wrap, w) && i <= end) i++
           continue
         }
-        if (is_assignment(w)) { i++; continue }
+        if (is_assignment(w)) {
+          bind_scope_save(uid, substr(w, 1, index(w, "=") - 1))
+          bind_assignment_word(uid, w)
+          i++
+          continue
+        }
         if (wrap == "timeout" && !seen_dur) {
           seen_dur = 1
           i++
@@ -1530,7 +1594,9 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
       if (mut) {
         if (ctx == "find") {
           for (t = 1; t <= NW[uid, seg]; t++) {
-            rw = word_literal_target(uid, seg, t)
+            w = W[uid, seg, t]
+            if (index(w, "{}") > 0) rw = charter_target(replace_all(w, "{}", "CHARTER.md"))
+            else rw = word_target_value(uid, seg, t)
             if (rw != "") emit_target(rw)
           }
         }
@@ -2302,7 +2368,7 @@ function scan_unquoted_heredoc_subs(body, depth,    i, len, c, inner, any_mut, p
   return any_mut
 }
 
-function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw, quoted, hk) {
+function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw, quoted, hk, scope_base) {
   if (depth > 20) return 0
   any_mut = 0
   uid = ++call_seq
@@ -2734,6 +2800,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   NSEG[uid] = lex_seg
 
   for (seg = 1; seg <= NSEG[uid]; seg++) {
+    scope_base = scope_top
     record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
       rw = redirect_target_value(uid, seg, j)
@@ -2749,6 +2816,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       any_mut = 1
     }
     if (process_segment(uid, seg, depth)) any_mut = 1
+    bind_scope_restore(scope_base)
   }
 
   for (hk = 1; hk <= NHDB[uid]; hk++) {
@@ -2785,7 +2853,7 @@ input_json=$(cat)
 # majority of Bash calls it now sees and avoids bricking a jq-less machine on
 # unrelated commands.
 case "$input_json" in
-  *CHARTER.md*) ;;
+  *CHARTER*) ;;
   *) exit 0 ;;
 esac
 
