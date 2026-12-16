@@ -104,6 +104,8 @@ emit_charter_shell_targets() {
   printf '%s' "$esst_cmd" | awk '
 BEGIN {
   sq = "\047"
+  ed = sprintf("%c", 3)
+  sub_re = "\\$\\(|" ed "\\(" "|`"
   call_seq = 0
   lex_w = ""
   lex_inw = 0
@@ -531,9 +533,36 @@ function shell_quote_word(s,    out, i, c) {
   return out sq
 }
 
+# normalize_target resolves backslash escapes the shell would remove from an
+# emitted path and turns the escaped-dollar marker back into a literal dollar,
+# so a target such as \CHARTER.md resolves to CHARTER.md.
+function normalize_target(s,    out, i, len, c) {
+  out = ""
+  len = length(s)
+  i = 1
+  while (i <= len) {
+    c = substr(s, i, 1)
+    if (c == "\\") {
+      if (i < len) {
+        out = out substr(s, i + 1, 1)
+        i += 2
+        continue
+      }
+      out = out "\\"
+      i++
+      continue
+    }
+    if (c == ed) { out = out "$"; i++; continue }
+    out = out c
+    i++
+  }
+  return out
+}
+
 # emit_target prints a detected CHARTER.md mutation target and counts it, so a
 # suppressed rescan can tell whether it would have emitted one.
 function emit_target(s) {
+  s = normalize_target(s)
   charter_prints++
   if (suppress_print == 0) print s
 }
@@ -683,43 +712,142 @@ function cv_lookup(uid, name,    o, guard) {
 # invocation or an enclosing one bound to a CHARTER.md path. chartervar_value
 # returns the first such bound path, so a mutation through the variable reaches
 # the charter target.
-function word_refs_chartervar(uid, w,    rest, name) {
-  rest = w
-  while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
-    name = substr(rest, RSTART + 1, RLENGTH - 1)
-    if (cv_lookup(uid, name) != "") return 1
-    rest = substr(rest, RSTART + RLENGTH)
-  }
-  rest = w
-  while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
-    name = substr(rest, RSTART + 2, RLENGTH - 3)
-    if (cv_lookup(uid, name) != "") return 1
-    rest = substr(rest, RSTART + RLENGTH)
+function word_refs_chartervar(uid, w,    i, len, c, j, name) {
+  len = length(w)
+  i = 1
+  while (i <= len) {
+    c = substr(w, i, 1)
+    if (c == "$") {
+      if (substr(w, i + 1, 1) == "{") {
+        j = index(substr(w, i + 2), "}")
+        if (j > 0) {
+          name = substr(w, i + 2, j - 1)
+          if (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && cv_lookup(uid, name) != "") return 1
+        }
+      } else if (substr(w, i + 1, 1) ~ /[A-Za-z_]/) {
+        j = i + 1
+        while (j <= len && substr(w, j, 1) ~ /[A-Za-z0-9_]/) j++
+        name = substr(w, i + 1, j - i - 1)
+        if (cv_lookup(uid, name) != "") return 1
+      }
+    }
+    i++
   }
   return 0
 }
 
-function chartervar_value(uid, w,    rest, name, v) {
-  rest = w
-  while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
-    name = substr(rest, RSTART + 1, RLENGTH - 1)
-    v = cv_lookup(uid, name)
-    if (v != "") return v
-    rest = substr(rest, RSTART + RLENGTH)
-  }
-  rest = w
-  while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
-    name = substr(rest, RSTART + 2, RLENGTH - 3)
-    v = cv_lookup(uid, name)
-    if (v != "") return v
-    rest = substr(rest, RSTART + RLENGTH)
+function chartervar_value(uid, w,    i, len, c, j, name, v) {
+  len = length(w)
+  i = 1
+  while (i <= len) {
+    c = substr(w, i, 1)
+    if (c == "$") {
+      if (substr(w, i + 1, 1) == "{") {
+        j = index(substr(w, i + 2), "}")
+        if (j > 0) {
+          name = substr(w, i + 2, j - 1)
+          if (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+            v = cv_lookup(uid, name)
+            if (v != "") return v
+          }
+        }
+      } else if (substr(w, i + 1, 1) ~ /[A-Za-z_]/) {
+        j = i + 1
+        while (j <= len && substr(w, j, 1) ~ /[A-Za-z0-9_]/) j++
+        name = substr(w, i + 1, j - i - 1)
+        v = cv_lookup(uid, name)
+        if (v != "") return v
+      }
+    }
+    i++
   }
   return ""
 }
 
+# expand_charter_vars replaces every $name or ${name} in s whose variable is
+# bound to a CHARTER.md path through cv_lookup with that path, leaving other
+# text unchanged. Callers apply it only where the shell expands variables:
+# non-single-quoted feeder words, unquoted here-doc bodies, non-single-quoted
+# here-strings, and unquoted xargs feeder tokens.
+function expand_charter_vars(uid, s,    out, i, len, c, j, name, val) {
+  out = ""
+  len = length(s)
+  i = 1
+  while (i <= len) {
+    c = substr(s, i, 1)
+    if (c == "$") {
+      if (substr(s, i + 1, 1) == "{") {
+        j = index(substr(s, i + 2), "}")
+        if (j > 0) {
+          name = substr(s, i + 2, j - 1)
+          if (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+            val = cv_lookup(uid, name)
+            if (val != "") {
+              out = out val
+              i = i + 2 + j
+              continue
+            }
+          }
+        }
+      } else if (substr(s, i + 1, 1) ~ /[A-Za-z_]/) {
+        j = i + 1
+        while (j <= len && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
+        name = substr(s, i + 1, j - i - 1)
+        val = cv_lookup(uid, name)
+        if (val != "") {
+          out = out val
+          i = j
+          continue
+        }
+      }
+    }
+    out = out c
+    i++
+  }
+  return out
+}
+
+# heredoc_text applies the backslash escapes an unquoted here-doc body
+# performs before the downstream shell reads it: \\ becomes a literal
+# backslash, \` a literal backtick, \$ an escaped-dollar marker, and a
+# backslash-newline is removed; any other backslash stays for the shell.
+function heredoc_text(s,    out, i, len, c, nxt) {
+  out = ""
+  len = length(s)
+  i = 1
+  while (i <= len) {
+    c = substr(s, i, 1)
+    if (c != "\\") { out = out c; i++; continue }
+    if (i == len) { out = out "\\"; i++; continue }
+    nxt = substr(s, i + 1, 1)
+    if (nxt == "$") { out = out ed; i += 2; continue }
+    if (nxt == "\\") { out = out "\\"; i += 2; continue }
+    if (nxt == "`") { out = out "`"; i += 2; continue }
+    if (nxt == "\n") { i += 2; continue }
+    out = out "\\" nxt
+    i += 2
+  }
+  return out
+}
+
+# mark_tokens prefixes each whitespace-separated token of s with marker so the
+# xargs feeder token loop can keep quoted or already-resolved tokens out of
+# variable expansion.
+function mark_tokens(s, marker,    out, rest, tok) {
+  out = ""
+  rest = s
+  while (match(rest, /[^ \t\r\n]+/)) {
+    tok = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    out = out " " marker tok
+  }
+  return out
+}
+
 function note_charter_binding(uid, name, val,    v) {
-  if (ends_charter(val)) {
-    CV[uid, name] = val
+  v = substitution_or_literal_target(val)
+  if (v != "") {
+    CV[uid, name] = v
   } else if (word_refs_chartervar(uid, val)) {
     v = chartervar_value(uid, val)
     if (v != "") CV[uid, name] = v
@@ -898,8 +1026,13 @@ function lex_flush(    k) {
       PSF[lex_uid, lex_seg, k] = lex_w
     }
   } else if (lex_expect == 3) {
-    if (HS[lex_uid, lex_seg] != "") HS[lex_uid, lex_seg] = HS[lex_uid, lex_seg] " " lex_w
-    else HS[lex_uid, lex_seg] = lex_w
+    if (HS[lex_uid, lex_seg] != "") {
+      HS[lex_uid, lex_seg] = HS[lex_uid, lex_seg] " " lex_w
+      if (lex_sq != 1) HSSQ[lex_uid, lex_seg] = 0
+    } else {
+      HS[lex_uid, lex_seg] = lex_w
+      HSSQ[lex_uid, lex_seg] = lex_sq
+    }
   }
   lex_expect = 0
   lex_w = ""
@@ -991,7 +1124,12 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
           if (wrap == "env" && (w == "-S" || w == "--split-string")) {
             i++
             inner = (i <= end) ? W[uid, seg, i] : ""
-            for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
+            if (i <= end && WSQ[uid, seg, i] != 1) inner = expand_charter_vars(uid, inner)
+            for (t = i + 1; t <= end; t++) {
+              w = W[uid, seg, t]
+              if (WSQ[uid, seg, t] != 1) w = expand_charter_vars(uid, w)
+              inner = inner " " w
+            }
             pos_before = pos_hits
             dvar_before = dvar_hits
             o = POS_OWNER[uid]
@@ -1006,7 +1144,12 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
           }
           if (wrap == "env" && w ~ /^--split-string=/) {
             inner = substr(w, 16)
-            for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
+            if (WSQ[uid, seg, i] != 1) inner = expand_charter_vars(uid, inner)
+            for (t = i + 1; t <= end; t++) {
+              w = W[uid, seg, t]
+              if (WSQ[uid, seg, t] != 1) w = expand_charter_vars(uid, w)
+              inner = inner " " w
+            }
             pos_before = pos_hits
             dvar_before = dvar_hits
             o = POS_OWNER[uid]
@@ -1021,7 +1164,12 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
           }
           if (wrap == "env" && w ~ /^-S./) {
             inner = substr(w, 3)
-            for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
+            if (WSQ[uid, seg, i] != 1) inner = expand_charter_vars(uid, inner)
+            for (t = i + 1; t <= end; t++) {
+              w = W[uid, seg, t]
+              if (WSQ[uid, seg, t] != 1) w = expand_charter_vars(uid, w)
+              inner = inner " " w
+            }
             pos_before = pos_hits
             dvar_before = dvar_hits
             o = POS_OWNER[uid]
@@ -1267,64 +1415,7 @@ function printed_text_from_argv(argv, n,    i, base, txt, fmt, argi, out, spec, 
       if (txt != "") txt = txt " "
       txt = txt argv[i]
     }
-    if (esc) {
-      out = ""
-      k = 1
-      while (k <= length(txt)) {
-        c = substr(txt, k, 1)
-        if (c != "\\") { out = out c; k++; continue }
-        k++
-        if (k > length(txt)) { out = out "\\"; break }
-        nxt = substr(txt, k, 1)
-        k++
-        if (nxt == "n") out = out "\n"
-        else if (nxt == "t") out = out "\t"
-        else if (nxt == "r") out = out "\r"
-        else if (nxt == "a") out = out sprintf("%c", 7)
-        else if (nxt == "b") out = out sprintf("%c", 8)
-        else if (nxt == "e" || nxt == "E") out = out sprintf("%c", 27)
-        else if (nxt == "f") out = out sprintf("%c", 12)
-        else if (nxt == "v") out = out sprintf("%c", 11)
-        else if (nxt == "\\") out = out "\\"
-        else if (nxt == sq) out = out sq
-        else if (nxt == "\042") out = out "\042"
-        else if (nxt == "?") out = out "?"
-        else if (nxt == "x") {
-          code = 0; cnt = 0
-          while (k <= length(txt) && cnt < 2) {
-            p = index("0123456789abcdef", tolower(substr(txt, k, 1)))
-            if (p == 0) break
-            code = code * 16 + p - 1
-            k++; cnt++
-          }
-          if (cnt > 0) out = out sprintf("%c", code)
-          else out = out "\\x"
-        } else if (nxt == "u" || nxt == "U") {
-          cnt = (nxt == "u") ? 4 : 8
-          code = 0; d = 0
-          while (k <= length(txt) && d < cnt) {
-            p = index("0123456789abcdef", tolower(substr(txt, k, 1)))
-            if (p == 0) break
-            code = code * 16 + p - 1
-            k++; d++
-          }
-          if (d > 0) out = out sprintf("%c", code)
-          else out = out "\\" nxt
-        } else if (nxt ~ /[0-7]/) {
-          code = nxt + 0; cnt = 1
-          while (k <= length(txt) && cnt < 3 && substr(txt, k, 1) ~ /[0-7]/) {
-            code = code * 8 + substr(txt, k, 1)
-            k++; cnt++
-          }
-          out = out sprintf("%c", code)
-        } else if (nxt == "c") {
-          break
-        } else {
-          out = out "\\" nxt
-        }
-      }
-      txt = out
-    }
+    if (esc) txt = decode_ansi_c(txt)
     return txt
   }
   while (i <= n && argv[i] ~ /^-/) {
@@ -1333,7 +1424,7 @@ function printed_text_from_argv(argv, n,    i, base, txt, fmt, argi, out, spec, 
     i++
   }
   if (i > n) return ""
-  fmt = argv[i]
+  fmt = decode_ansi_c(argv[i], 1)
   argi = i + 1
   out = ""
   while (length(fmt) > 0) {
@@ -1346,6 +1437,7 @@ function printed_text_from_argv(argv, n,    i, base, txt, fmt, argi, out, spec, 
       } else {
         val = (argi <= n) ? argv[argi] : ""
         argi++
+        if (substr(spec, length(spec), 1) == "b") val = decode_ansi_c(val, 1)
         out = out val
       }
     } else {
@@ -1353,14 +1445,14 @@ function printed_text_from_argv(argv, n,    i, base, txt, fmt, argi, out, spec, 
       fmt = ""
     }
   }
-  gsub(/\\n/, "\n", out)
-  gsub(/\\t/, " ", out)
   return out
 }
 
 # decode_ansi_c returns raw with backslash escapes decoded the way bash
-# ANSI-C dollar-quote quoting decodes them.
-function decode_ansi_c(raw,    out, k, c, nxt, code, cnt, d, p) {
+# ANSI-C dollar-quote quoting decodes them. When nul_sep is 1, a decoded NUL
+# byte becomes a space, so a NUL-delimited printf feeder keeps its token
+# boundary for the scanner.
+function decode_ansi_c(raw, nul_sep,    out, k, c, nxt, code, cnt, d, p) {
   out = ""
   k = 1
   while (k <= length(raw)) {
@@ -1390,8 +1482,10 @@ function decode_ansi_c(raw,    out, k, c, nxt, code, cnt, d, p) {
         code = code * 16 + p - 1
         k++; cnt++
       }
-      if (cnt > 0) out = out sprintf("%c", code)
-      else out = out "\\x"
+      if (cnt > 0) {
+        if (code == 0 && nul_sep) out = out " "
+        else out = out sprintf("%c", code)
+      } else out = out "\\x"
     } else if (nxt == "u" || nxt == "U") {
       cnt = (nxt == "u") ? 4 : 8
       code = 0; d = 0
@@ -1401,15 +1495,18 @@ function decode_ansi_c(raw,    out, k, c, nxt, code, cnt, d, p) {
         code = code * 16 + p - 1
         k++; d++
       }
-      if (d > 0) out = out sprintf("%c", code)
-      else out = out "\\" nxt
+      if (d > 0) {
+        if (code == 0 && nul_sep) out = out " "
+        else out = out sprintf("%c", code)
+      } else out = out "\\" nxt
     } else if (nxt ~ /[0-7]/) {
       code = nxt + 0; cnt = 1
       while (k <= length(raw) && cnt < 3 && substr(raw, k, 1) ~ /[0-7]/) {
         code = code * 8 + substr(raw, k, 1)
         k++; cnt++
       }
-      out = out sprintf("%c", code)
+      if (code == 0 && nul_sep) out = out " "
+      else out = out sprintf("%c", code)
     } else if (nxt == "c") {
       break
     } else {
@@ -1543,12 +1640,12 @@ function word_sub_printed_once(w, uid,    rest, out, start, end, inner, printed,
   rest = w
   out = ""
   guard = 0
-  while (match(rest, /\$\(|`/)) {
+  while (match(rest, sub_re)) {
     guard++
     if (guard > 10) return w
     start = RSTART
     out = out substr(rest, 1, start - 1)
-    if (substr(rest, start, 2) == "$(") {
+    if (substr(rest, start, 2) == "$(" || (substr(rest, start, 1) == ed && substr(rest, start + 1, 1) == "(")) {
       end = find_close_paren(rest, start + 2)
       if (end == 0) return w
       inner = substr(rest, start + 2, end - start - 2)
@@ -1602,13 +1699,41 @@ function process_sub_feeder(uid, seg,    j, w, end, inner, printed, txt) {
 
 # feeder_text returns the text a simple command writes to stdout when it is an
 # echo or printf producing a script for a downstream sh/bash on stdin.
-function feeder_text(uid, seg,    n, i, argv) {
+function feeder_text(uid, seg,    n, i, argv, w) {
   n = NW[uid, seg]
-  for (i = 1; i <= n; i++) argv[i] = W[uid, seg, i]
+  for (i = 1; i <= n; i++) {
+    w = W[uid, seg, i]
+    if (WSQ[uid, seg, i] != 1) {
+      w = word_sub_printed_text(w, uid)
+      w = expand_charter_vars(uid, w)
+    }
+    argv[i] = w
+  }
   return printed_text_from_argv(argv, n)
 }
 
-function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt, script_sq, wsq) {
+# xargs_feeder_text returns the stdin text a feeder segment supplies to xargs.
+# A here-string or here-doc expands shell variables only when the shell would
+# (a non-single-quoted here-string or an unquoted here-doc), so quoted text is
+# marked to keep the xargs token loop from expanding variables inside it, and
+# already-printed process-substitution text is marked the same way.
+function xargs_feeder_text(uid, seg,    txt) {
+  txt = ""
+  if (HS[uid, seg] != "") {
+    if (HSSQ[uid, seg] == 1)
+      txt = txt " " mark_tokens(word_sub_printed_text(HS[uid, seg], uid), "\002")
+    else
+      txt = txt " " word_sub_printed_text(HS[uid, seg], uid)
+  }
+  if (HDBODY[uid, seg] != "") {
+    if (HDBUNQ[uid, seg]) txt = txt " " heredoc_text(HDBODY[uid, seg])
+    else txt = txt " " mark_tokens(HDBODY[uid, seg], "\002")
+  }
+  txt = txt " " mark_tokens(process_sub_feeder(uid, seg), "\002")
+  return txt
+}
+
+function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt, script_sq, wsq, novar) {
   n = NW[uid, seg]
   i = resolve_command_index(uid, seg, 1, n, depth, "")
   if (i > n) return resolve_mut
@@ -1620,11 +1745,12 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       w = W[uid, seg, j]
       if ((w == "-c" || w ~ /^-[A-Za-z]*c$/) && j + 1 <= n) {
         inner = word_sub_printed_text(W[uid, seg, j + 1], uid)
+        script_sq = (WSQ[uid, seg, j + 1] == 1)
+        if (!script_sq) inner = expand_charter_vars(uid, inner)
         pos_before = pos_hits
         dvar_before = dvar_hits
         child_uid = call_seq + 1
         POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
-        script_sq = (WSQ[uid, seg, j + 1] == 1)
         SHC_CHILD[child_uid] = 1
         if (!script_sq) pos_owner_req = pos_owner_of(uid)
         else pos_owner_req = 0
@@ -1643,11 +1769,19 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     mut = 0
     if (HDBODY[uid, seg] != "") {
       pos_owner_req = 0
-      if (scan(HDBODY[uid, seg], depth + 1)) mut = 1
+      if (HDBUNQ[uid, seg]) {
+        cv_owner_req = uid
+        if (scan(expand_charter_vars(uid, word_sub_printed_text(heredoc_text(HDBODY[uid, seg]), uid)), depth + 1)) mut = 1
+      } else if (scan(HDBODY[uid, seg], depth + 1)) mut = 1
     }
     if (HS[uid, seg] != "") {
       pos_owner_req = 0
-      if (scan(word_sub_printed_text(HS[uid, seg], uid), depth + 1)) mut = 1
+      if (HSSQ[uid, seg] == 1) {
+        if (scan(word_sub_printed_text(HS[uid, seg], uid), depth + 1)) mut = 1
+      } else {
+        cv_owner_req = uid
+        if (scan(expand_charter_vars(uid, word_sub_printed_text(HS[uid, seg], uid)), depth + 1)) mut = 1
+      }
     }
     txt = process_sub_feeder(uid, seg)
     if (txt != "") {
@@ -1658,11 +1792,19 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     while (fseg > 0) {
       if (HDBODY[uid, fseg] != "") {
         pos_owner_req = 0
-        if (scan(HDBODY[uid, fseg], depth + 1)) mut = 1
+        if (HDBUNQ[uid, fseg]) {
+          cv_owner_req = uid
+          if (scan(expand_charter_vars(uid, word_sub_printed_text(heredoc_text(HDBODY[uid, fseg]), uid)), depth + 1)) mut = 1
+        } else if (scan(HDBODY[uid, fseg], depth + 1)) mut = 1
       }
       if (HS[uid, fseg] != "") {
         pos_owner_req = 0
-        if (scan(word_sub_printed_text(HS[uid, fseg], uid), depth + 1)) mut = 1
+        if (HSSQ[uid, fseg] == 1) {
+          if (scan(word_sub_printed_text(HS[uid, fseg], uid), depth + 1)) mut = 1
+        } else {
+          cv_owner_req = uid
+          if (scan(expand_charter_vars(uid, word_sub_printed_text(HS[uid, fseg], uid)), depth + 1)) mut = 1
+        }
       }
       txt = process_sub_feeder(uid, fseg)
       if (txt != "") {
@@ -1682,7 +1824,9 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     inner = ""
     for (j = i + 1; j <= n; j++) {
       if (j > i + 1) inner = inner " "
-      inner = inner word_sub_printed_text(W[uid, seg, j], uid)
+      w = word_sub_printed_text(W[uid, seg, j], uid)
+      if (WSQ[uid, seg, j] != 1) w = expand_charter_vars(uid, w)
+      inner = inner w
     }
     if (inner == "") return 0
     pos_owner_req = POS_OWNER[uid]
@@ -1782,23 +1926,27 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
           else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
         }
       }
-      txt = word_sub_printed_text(HS[uid, seg], uid) " " HDBODY[uid, seg] " " process_sub_feeder(uid, seg)
+      txt = xargs_feeder_text(uid, seg)
       fseg = PP[uid, seg]
       while (fseg > 0) {
-        txt = txt " " word_sub_printed_text(HS[uid, fseg], uid) " " HDBODY[uid, fseg] " " process_sub_feeder(uid, fseg)
+        txt = txt " " xargs_feeder_text(uid, fseg)
         for (t = 1; t <= NW[uid, fseg]; t++) {
           if (WSQ[uid, fseg, t] == 1) txt = txt " \001" W[uid, fseg, t]
           else txt = txt " " W[uid, fseg, t]
         }
-        txt = txt " " feeder_text(uid, fseg)
+        txt = txt " " mark_tokens(feeder_text(uid, fseg), "\002")
         fseg = PP[uid, fseg]
       }
       while (match(txt, /[^ \t\r\n]+/)) {
         fw = substr(txt, RSTART, RLENGTH)
         txt = substr(txt, RSTART + RLENGTH)
         wsq = 0
+        novar = 0
         if (substr(fw, 1, 1) == "\001") {
           wsq = 1
+          fw = substr(fw, 2)
+        } else if (substr(fw, 1, 1) == "\002") {
+          novar = 1
           fw = substr(fw, 2)
         }
         gsub(/["]/, "", fw)
@@ -1806,6 +1954,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         if (wsq == 0) {
           rw = substitution_or_literal_target(fw)
           if (rw != "") fw = rw
+          if (novar == 0) fw = expand_charter_vars(uid, fw)
         }
         if (!ends_charter(fw)) continue
         if (repl == "") { emit_target(fw); continue }
@@ -1991,6 +2140,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
             if (HDBODY[uid, seg_hd] != "") HDBODY[uid, seg_hd] = HDBODY[uid, seg_hd] "\n" body
             else HDBODY[uid, seg_hd] = body
             if (lex_hdquoted[uid, h] != 1) {
+              HDBUNQ[uid, seg_hd] = 1
               NHDB[uid]++
               HDBTEXT[uid, NHDB[uid]] = body
             }
@@ -2104,7 +2254,12 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
         if (c == "\\") {
           nextc = substr(cmd, i + 1, 1)
           if (nextc == "\n") { i += 2; continue }
-          if (nextc == dq || nextc == "\\" || nextc == "$" || nextc == "`") {
+          if (nextc == "$") {
+            lex_w = lex_w ed
+            i += 2
+            continue
+          }
+          if (nextc == dq || nextc == "\\" || nextc == "`") {
             lex_w = lex_w nextc
             i += 2
             continue
@@ -2141,7 +2296,8 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       if (nextc == "\n") { i += 2; continue }
       if (nextc != "") {
         lex_sq = 0
-        lex_w = lex_w nextc
+        if (nextc == "$") lex_w = lex_w ed
+        else lex_w = lex_w nextc
         lex_inw = 1
         i += 2
         continue
