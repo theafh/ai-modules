@@ -1913,6 +1913,9 @@ s40_helper_wait_protocol() {
     || ok=false
   assert_not_contains "no host-specific return tool is named" "$block_file" \
     "macro_return" || ok=false
+  $ok
+}
+
 # The gate-window tree immutability contract: the gate agent's policy block,
 # git_review's tree rule with its single owner, the git_auto_review guard and
 # stop condition, and every script enumeration naming run_gate_guard.sh.
