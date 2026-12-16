@@ -429,6 +429,44 @@ function substitution_or_literal_target(w,    rw) {
   return ""
 }
 
+# word_literal_target resolves a target while honoring single quotes: a word
+# the lexer recorded as starting single-quoted (WSQ is 1) is a literal, so a
+# `$(...)` or backtick inside it is not expanded and only a literal CHARTER.md
+# path matches.
+function word_literal_target(uid, seg, j,    w) {
+  w = W[uid, seg, j]
+  if (WSQ[uid, seg, j] == 1) {
+    if (ends_charter(w)) return w
+    return ""
+  }
+  return substitution_or_literal_target(w)
+}
+
+# word_target_value returns the CHARTER.md target a word names through a literal
+# path, a path-printing substitution, or a bound charter variable, skipping
+# substitution and variable resolution for a single-quoted word.
+function word_target_value(uid, seg, j,    w, rw) {
+  w = W[uid, seg, j]
+  rw = word_literal_target(uid, seg, j)
+  if (rw != "") return rw
+  if (WSQ[uid, seg, j] != 1 && word_refs_chartervar(uid, w)) return chartervar_value(uid, w)
+  return ""
+}
+
+# redirect_target_value resolves a redirection target the same way, reading the
+# R word and its RWSQ flag.
+function redirect_target_value(uid, seg, j,    w, rw) {
+  w = R[uid, seg, j]
+  if (RWSQ[uid, seg, j] == 1) {
+    if (ends_charter(w)) return w
+    return ""
+  }
+  rw = substitution_or_literal_target(w)
+  if (rw != "") return rw
+  if (word_refs_chartervar(uid, w)) return chartervar_value(uid, w)
+  return ""
+}
+
 function base_name(s,    b) {
   b = s
   sub(/^.*\//, "", b)
@@ -567,7 +605,7 @@ function bind_var_from_word(uid, name, val,    rest, m, inner) {
 # parameters.
 function note_word_indices(uid, w,    rest, m, inner, o) {
   o = POS_OWNER[uid]
-  if (o == 0) o = uid
+  if (o == 0 || SHC_CHILD[uid]) o = uid
   rest = w
   while (match(rest, /\$(\{[^}]*\}|[0-9]+|[@*])/)) {
     m = substr(rest, RSTART, RLENGTH)
@@ -625,36 +663,55 @@ function record_mut_reach(uid, seg, start, end,    j, w) {
   }
 }
 
+# cv_lookup walks the binding-owner chain from scan invocation uid and returns
+# the first CHARTER.md path bound to shell variable name. CV_OWNER links a
+# nested scan (eval, sh -c, env -S, command substitution) to the enclosing scan
+# that created it, so a variable the enclosing scan bound to the charter still
+# resolves inside the nested scan.
+function cv_lookup(uid, name,    o, guard) {
+  o = uid
+  guard = 0
+  while (o != 0 && guard < 64) {
+    if (CV[o, name] != "") return CV[o, name]
+    o = CV_OWNER[o]
+    guard++
+  }
+  return ""
+}
+
 # word_refs_chartervar reports whether w references a shell variable this scan
-# invocation bound to a CHARTER.md path. chartervar_value returns the first such
-# bound path, so a mutation through the variable reaches the charter target.
+# invocation or an enclosing one bound to a CHARTER.md path. chartervar_value
+# returns the first such bound path, so a mutation through the variable reaches
+# the charter target.
 function word_refs_chartervar(uid, w,    rest, name) {
   rest = w
   while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
     name = substr(rest, RSTART + 1, RLENGTH - 1)
-    if (CV[uid, name] != "") return 1
+    if (cv_lookup(uid, name) != "") return 1
     rest = substr(rest, RSTART + RLENGTH)
   }
   rest = w
   while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
     name = substr(rest, RSTART + 2, RLENGTH - 3)
-    if (CV[uid, name] != "") return 1
+    if (cv_lookup(uid, name) != "") return 1
     rest = substr(rest, RSTART + RLENGTH)
   }
   return 0
 }
 
-function chartervar_value(uid, w,    rest, name) {
+function chartervar_value(uid, w,    rest, name, v) {
   rest = w
   while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
     name = substr(rest, RSTART + 1, RLENGTH - 1)
-    if (CV[uid, name] != "") return CV[uid, name]
+    v = cv_lookup(uid, name)
+    if (v != "") return v
     rest = substr(rest, RSTART + RLENGTH)
   }
   rest = w
   while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
     name = substr(rest, RSTART + 2, RLENGTH - 3)
-    if (CV[uid, name] != "") return CV[uid, name]
+    v = cv_lookup(uid, name)
+    if (v != "") return v
     rest = substr(rest, RSTART + RLENGTH)
   }
   return ""
@@ -830,6 +887,7 @@ function lex_flush(    k) {
   if (lex_expect == 1) {
     k = ++RCNT[lex_uid, lex_seg]
     R[lex_uid, lex_seg, k] = lex_w
+    RWSQ[lex_uid, lex_seg, k] = lex_sq
   } else if (lex_expect == 0) {
     k = ++NW[lex_uid, lex_seg]
     W[lex_uid, lex_seg, k] = lex_w
@@ -854,21 +912,22 @@ function lex_new_segment(is_pipe,    old) {
 # to a sh -c inner script that the inner mutation actually reaches. child_uid
 # is the scan invocation of the inner script; positional indices recorded under
 # its positional owner name only the mutated argument.
-function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx, t, rw) {
-  if (POS_ALL[child_uid]) {
+function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx, t, rw, o) {
+  o = pos_owner_of(child_uid)
+  if (POS_ALL[o] || POS_ALL[child_uid]) {
     for (t = j + 3; t <= n; t++) {
-      rw = substitution_or_literal_target(W[uid, seg, t])
+      rw = word_literal_target(uid, seg, t)
       if (rw != "") emit_target(rw)
     }
     return
   }
   for (key in POS_IDX) {
     split(key, parts, SUBSEP)
-    if (parts[1] + 0 == child_uid) {
+    if (parts[1] + 0 == o || parts[1] + 0 == child_uid) {
       idx = parts[2] + 0
       t = j + 2 + idx
       if (t >= j + 2 && t <= n) {
-        rw = substitution_or_literal_target(W[uid, seg, t])
+        rw = word_literal_target(uid, seg, t)
         if (rw != "") emit_target(rw)
       }
     }
@@ -878,15 +937,16 @@ function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx,
 # propagate_sh_args records, under the positional owner of the enclosing scan, any
 # positional reference carried by the argument token a nested sh -c script
 # actually mutates, so an outer sh -c sees which of its arguments is reached.
-function propagate_sh_args(uid, seg, j, n, child_uid,    key, parts, idx, t) {
-  if (POS_ALL[child_uid]) {
+function propagate_sh_args(uid, seg, j, n, child_uid,    key, parts, idx, t, o) {
+  o = pos_owner_of(child_uid)
+  if (POS_ALL[o] || POS_ALL[child_uid]) {
     for (t = j + 3; t <= n; t++)
       note_sh_arg_reach(uid, W[uid, seg, t])
     return
   }
   for (key in POS_IDX) {
     split(key, parts, SUBSEP)
-    if (parts[1] + 0 == child_uid) {
+    if (parts[1] + 0 == o || parts[1] + 0 == child_uid) {
       idx = parts[2] + 0
       t = j + 2 + idx
       if (t >= j + 2 && t <= n)
@@ -932,6 +992,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
             o = POS_OWNER[uid]
             if (o == 0) o = uid
             pos_owner_req = o
+            cv_owner_req = uid
             nested = (inner != "") ? scan(inner, depth + 1) : 0
             resolve_mut = 0
             if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs", pos_before, dvar_before, 0, 0)) resolve_mut = 1
@@ -946,6 +1007,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
             o = POS_OWNER[uid]
             if (o == 0) o = uid
             pos_owner_req = o
+            cv_owner_req = uid
             nested = (inner != "") ? scan(inner, depth + 1) : 0
             resolve_mut = 0
             if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs", pos_before, dvar_before, 0, 0)) resolve_mut = 1
@@ -960,6 +1022,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
             o = POS_OWNER[uid]
             if (o == 0) o = uid
             pos_owner_req = o
+            cv_owner_req = uid
             nested = (inner != "") ? scan(inner, depth + 1) : 0
             resolve_mut = 0
             if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs", pos_before, dvar_before, 0, 0)) resolve_mut = 1
@@ -999,8 +1062,10 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
         child_uid = call_seq + 1
         POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
         script_sq = (WSQ[uid, seg, j + 1] == 1)
-        if (ctx == "find" && !script_sq) pos_owner_req = pos_owner_of(uid)
+        if (ctx != "find") SHC_CHILD[child_uid] = 1
+        if (!script_sq) pos_owner_req = pos_owner_of(uid)
         else pos_owner_req = 0
+        cv_owner_req = uid
         nested = scan(inner, depth + 1)
         arg_reach = 0
         if (nested && ctx == "find") arg_reach = find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before, script_sq)
@@ -1014,8 +1079,10 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
         child_uid = call_seq + 1
         POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
         script_sq = (WSQ[uid, seg, j + 1] == 1)
-        if (ctx == "find" && !script_sq) pos_owner_req = pos_owner_of(uid)
+        if (ctx != "find") SHC_CHILD[child_uid] = 1
+        if (!script_sq) pos_owner_req = pos_owner_of(uid)
         else pos_owner_req = 0
+        cv_owner_req = uid
         nested = scan(inner, depth + 1)
         arg_reach = 0
         if (nested && ctx == "find") arg_reach = find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before, script_sq)
@@ -1036,6 +1103,7 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
     dvar_before = dvar_hits
     o = pos_owner_of(uid)
     pos_owner_req = o
+    cv_owner_req = uid
     nested = scan(inner, depth + 1)
     if (nested && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before, 0, POS_SUPPLIED[o])) return 1
     return 0
@@ -1090,7 +1158,7 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
       if (mut) {
         if (ctx == "find") {
           for (t = 1; t <= NW[uid, seg]; t++) {
-            rw = substitution_or_literal_target(W[uid, seg, t])
+            rw = word_literal_target(uid, seg, t)
             if (rw != "") emit_target(rw)
           }
         }
@@ -1284,7 +1352,7 @@ function feeder_text(uid, seg,    n, i, base, txt, fmt, argi, out, spec, val, es
   return out
 }
 
-function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt) {
+function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt, script_sq, wsq) {
   n = NW[uid, seg]
   i = resolve_command_index(uid, seg, 1, n, depth, "")
   if (i > n) return resolve_mut
@@ -1300,7 +1368,11 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         dvar_before = dvar_hits
         child_uid = call_seq + 1
         POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
-        pos_owner_req = 0
+        script_sq = (WSQ[uid, seg, j + 1] == 1)
+        SHC_CHILD[child_uid] = 1
+        if (!script_sq) pos_owner_req = pos_owner_of(uid)
+        else pos_owner_req = 0
+        cv_owner_req = uid
         mut = scan(inner, depth + 1)
         if (mut && positional_reach(inner, pos_before, dvar_before)) {
           print_positional_targets(uid, seg, j, n, child_uid)
@@ -1349,6 +1421,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     if (inner == "") return 0
     pos_owner_req = POS_OWNER[uid]
     if (pos_owner_req == 0) pos_owner_req = uid
+    cv_owner_req = uid
     return scan(inner, depth + 1)
   }
   if (base == "find") {
@@ -1382,9 +1455,8 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
                 rw = find_placeholder_target(uid, seg, cstart, cend, w, depth)
                 if (rw != "") emit_target(rw)
               } else {
-                rw = substitution_or_literal_target(w)
+                rw = word_target_value(uid, seg, t)
                 if (rw != "") emit_target(rw)
-                else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
               }
             }
           }
@@ -1435,6 +1507,10 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       if (mut) {
         for (j = cstart; j <= n; j++) {
           w = W[uid, seg, j]
+          if (WSQ[uid, seg, j] == 1) {
+            if (ends_charter(w) && (repl == "" || index(w, repl) == 0)) emit_target(w)
+            continue
+          }
           rw = substitution_or_literal_target(w)
           if (rw != "" && (repl == "" || index(w, repl) == 0)) emit_target(rw)
           else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
@@ -1444,16 +1520,26 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       fseg = PP[uid, seg]
       while (fseg > 0) {
         txt = txt " " HS[uid, fseg] " " HDBODY[uid, fseg]
-        for (t = 1; t <= NW[uid, fseg]; t++) txt = txt " " W[uid, fseg, t]
+        for (t = 1; t <= NW[uid, fseg]; t++) {
+          if (WSQ[uid, fseg, t] == 1) txt = txt " \001" W[uid, fseg, t]
+          else txt = txt " " W[uid, fseg, t]
+        }
         fseg = PP[uid, fseg]
       }
       while (match(txt, /[^ \t\r\n]+/)) {
         fw = substr(txt, RSTART, RLENGTH)
         txt = substr(txt, RSTART + RLENGTH)
+        wsq = 0
+        if (substr(fw, 1, 1) == "\001") {
+          wsq = 1
+          fw = substr(fw, 2)
+        }
         gsub(/["]/, "", fw)
         gsub(sq, "", fw)
-        rw = substitution_or_literal_target(fw)
-        if (rw != "") fw = rw
+        if (wsq == 0) {
+          rw = substitution_or_literal_target(fw)
+          if (rw != "") fw = rw
+        }
         if (!ends_charter(fw)) continue
         if (repl == "") { emit_target(fw); continue }
         inner = ""
@@ -1484,9 +1570,8 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
   if (mut) {
     record_mut_reach(uid, seg, i + 1, n)
     for (j = i + 1; j <= n; j++) {
-      rw = substitution_or_literal_target(W[uid, seg, j])
+      rw = word_target_value(uid, seg, j)
       if (rw != "") emit_target(rw)
-      else if (word_refs_chartervar(uid, W[uid, seg, j])) emit_target(chartervar_value(uid, W[uid, seg, j]))
     }
   }
   return mut
@@ -1542,7 +1627,46 @@ function capture_backtick(cmd, start, len,    j, c) {
   else cap_next = len + 1
 }
 
-function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw) {
+# scan_unquoted_heredoc_subs scans the command and backtick substitutions an
+# unquoted heredoc body expands, without treating the plain body text as a
+# command. A quoted delimiter suppresses expansion, so the caller skips it.
+function scan_unquoted_heredoc_subs(body, depth,    i, len, c, inner, any_mut, pos_req, cv_req) {
+  any_mut = 0
+  pos_req = pos_owner_req
+  cv_req = cv_owner_req
+  len = length(body)
+  i = 1
+  while (i <= len) {
+    c = substr(body, i, 1)
+    if (c == "\\") { i += 2; continue }
+    if (c == "$" && substr(body, i + 1, 1) == "(") {
+      capture_dollar_paren(body, i + 2, len)
+      inner = cap_text
+      i = cap_next
+      if (inner != "") {
+        pos_owner_req = pos_req
+        cv_owner_req = cv_req
+        if (scan(inner, depth + 1)) any_mut = 1
+      }
+      continue
+    }
+    if (c == "`") {
+      capture_backtick(body, i + 1, len)
+      inner = cap_text
+      i = cap_next
+      if (inner != "") {
+        pos_owner_req = pos_req
+        cv_owner_req = cv_req
+        if (scan(inner, depth + 1)) any_mut = 1
+      }
+      continue
+    }
+    i++
+  }
+  return any_mut
+}
+
+function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw, quoted, hk) {
   if (depth > 20) return 0
   any_mut = 0
   uid = ++call_seq
@@ -1551,6 +1675,12 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     pos_owner_req = 0
   } else {
     POS_OWNER[uid] = uid
+  }
+  if (cv_owner_req != 0) {
+    CV_OWNER[uid] = cv_owner_req
+    cv_owner_req = 0
+  } else {
+    CV_OWNER[uid] = 0
   }
   lex_uid = uid
   lex_seg = 1
@@ -1593,6 +1723,10 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
           if (body != "") {
             if (HDBODY[uid, seg_hd] != "") HDBODY[uid, seg_hd] = HDBODY[uid, seg_hd] "\n" body
             else HDBODY[uid, seg_hd] = body
+            if (lex_hdquoted[uid, h] != 1) {
+              NHDB[uid]++
+              HDBTEXT[uid, NHDB[uid]] = body
+            }
           }
         }
         lex_nh = 0
@@ -1889,12 +2023,14 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
         }
         i += 2
         strip = 0
+        quoted = 0
         if (substr(cmd, i, 1) == "-") { strip = 1; i++ }
         while (i <= len && (substr(cmd, i, 1) == " " || substr(cmd, i, 1) == "\t")) i++
         delim = ""
         while (i <= len) {
           c = substr(cmd, i, 1)
           if (c == sq) {
+            quoted = 1
             i++
             while (i <= len && substr(cmd, i, 1) != sq) {
               delim = delim substr(cmd, i, 1)
@@ -1902,6 +2038,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
             }
             i++
           } else if (c == dq) {
+            quoted = 1
             i++
             while (i <= len && substr(cmd, i, 1) != dq) {
               if (substr(cmd, i, 1) == "\\") {
@@ -1915,6 +2052,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
             }
             i++
           } else if (c == "\\") {
+            quoted = 1
             i++
             delim = delim substr(cmd, i, 1)
             i++
@@ -1929,6 +2067,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
         lex_hd[uid, lex_nh] = delim
         lex_hdstrip[uid, lex_nh] = strip
         lex_hdseg[uid, lex_nh] = lex_seg
+        lex_hdquoted[uid, lex_nh] = quoted
         continue
       }
       if (lex_inw && lex_w ~ /^[0-9]+$/) {
@@ -1954,9 +2093,8 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   for (seg = 1; seg <= NSEG[uid]; seg++) {
     record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
-      rw = substitution_or_literal_target(R[uid, seg, j])
+      rw = redirect_target_value(uid, seg, j)
       if (rw != "") emit_target(rw)
-      else if (word_refs_chartervar(uid, R[uid, seg, j])) emit_target(chartervar_value(uid, R[uid, seg, j]))
       if (word_refs_positional(R[uid, seg, j])) {
         pos_hits++
         note_word_indices(uid, R[uid, seg, j])
@@ -1969,9 +2107,18 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     }
     if (process_segment(uid, seg, depth)) any_mut = 1
   }
+
+  for (hk = 1; hk <= NHDB[uid]; hk++) {
+    pos_owner_req = POS_OWNER[uid]
+    if (pos_owner_req == 0) pos_owner_req = uid
+    cv_owner_req = uid
+    if (scan_unquoted_heredoc_subs(HDBTEXT[uid, hk], depth + 1)) any_mut = 1
+  }
+
   for (k = 1; k <= NSUB[uid]; k++) {
     pos_owner_req = POS_OWNER[uid]
     if (pos_owner_req == 0) pos_owner_req = uid
+    cv_owner_req = uid
     if (scan(SUB[uid, k], depth + 1)) any_mut = 1
   }
   return any_mut
