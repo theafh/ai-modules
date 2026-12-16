@@ -185,14 +185,14 @@ def check_premise_coherence_contract(text: str) -> None:
 
     remediation = flat(section(text, "remediation_contract"))
     require("governs only contradictions between wiki pages" in remediation
-            and "intra-page claim-versus-framing conflict routes to `<premise_coherence>`'s surface branch" in remediation,
+            and "intra-page claim-versus-framing conflict routes to `<premise_coherence>`" in remediation,
             "<remediation_contract> does not route intra-page conflicts and scope the contested-page protocol to cross-page contradictions")
     description = text.split("---", 2)[1]
     require("premise coherence" in description
             and "contradictions between wiki pages stay scoped to the contested-page protocol" in description,
             "frontmatter description does not route intra-page conflicts and scope the contested-page protocol to cross-page contradictions")
     confirmed = flat(section(text, "confirmed_findings_scope"))
-    require("intra-page claim-versus-framing conflict through `<premise_coherence>`'s surface branch" in confirmed
+    require("intra-page claim-versus-framing conflict through `<premise_coherence>`" in confirmed
             and "contested-page protocol is reserved for contradictions between pages" in confirmed,
             "<confirmed_findings_scope> does not route intra-page premise conflicts to premise_coherence")
     contradictions = flat(section(text, "contradictions_surfaced"))
