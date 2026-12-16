@@ -2299,6 +2299,50 @@ s44_run_gate_guard_detects_mode_changes() {
   $ok
 }
 
+# A tracked path marked export-ignore in .gitattributes is absent from
+# `git archive HEAD`, so the pre-gate tree must be rebuilt from the HEAD tree
+# entries and blob contents instead; a modified export-ignored path captured
+# before the gate compares clean, and a gate-window change to it diverges.
+s45_run_gate_guard_export_ignore_paths() {
+  local ok=true dir stem rc out outdir
+  dir="$(new_sandbox gate_guard_export_ignore)"
+  outdir="$SCRATCH/gate_guard_export_ignore_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  printf 'secret.txt export-ignore\n' > "$dir/.gitattributes"
+  printf 's1\n' > "$dir/secret.txt"
+  (
+    set -e
+    cd "$dir"
+    git add .gitattributes secret.txt
+    git commit --quiet -m "add export-ignore path"
+  ) || return 1
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  printf 's1\nS2\n' > "$dir/secret.txt"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/capture.out" 2>&1 \
+    || { log "    capture with a modified export-ignore path exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/clean.out" 2>&1 \
+    || { log "    compare with a modified export-ignore path exited non-zero"; ok=false; }
+  assert_eq "export-ignore clean compare prints its stem directory last" \
+    "$(tail -n 1 "$outdir/clean.out")" "$stem" || ok=false
+
+  printf 's1\nS3\n' > "$dir/secret.txt"
+  out="$outdir/changed.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    export-ignore change: expected exit 3, got $rc"; ok=false; }
+  assert_contains "export-ignore change prints its path" "$out" "secret.txt" \
+    || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -2354,6 +2398,7 @@ scenario s41 "the gate-window tree immutability policy and guard contract are pi
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
 scenario s44 "run_gate_guard.sh detects mode-only tree changes" s44_run_gate_guard_detects_mode_changes
+scenario s45 "run_gate_guard.sh rebuilds export-ignore paths from the HEAD tree" s45_run_gate_guard_export_ignore_paths
 
 log ""
 log "================================================================"
