@@ -105,6 +105,7 @@ BEGIN {
   pos_hits = 0
   var_hits = 0
   dvar_hits = 0
+  pos_owner_req = 0
 }
 
 function ends_charter(s) {
@@ -181,6 +182,101 @@ function word_refs_shellvar(w) {
   return (w ~ /\$[A-Za-z_]/ || w ~ /\$\{[A-Za-z_]/)
 }
 
+# add_dv_index records that variable name (for scan invocation uid) can carry
+# positional parameter idx.
+function add_dv_index(uid, name, idx) {
+  if (!DV_IDX[uid, name, idx]) {
+    DV_IDX[uid, name, idx] = 1
+    DV_LIST[uid, name] = DV_LIST[uid, name] "," idx
+  }
+}
+
+# bind_var_from_word records the positional indices that a word (an assignment
+# value or for-loop list) binds into shell variable name.
+function bind_var_from_word(uid, name, val,    rest, m, inner) {
+  rest = val
+  while (match(rest, /\$(\{[^}]*\}|[0-9]+|[@*])/)) {
+    m = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    inner = m
+    sub(/^\$/, "", inner)
+    if (substr(inner, 1, 1) == "{") inner = substr(inner, 2, length(inner) - 2)
+    if (inner == "@" || inner == "*") {
+      DV_ALL[uid, name] = 1
+    } else if (inner ~ /^[0-9]+$/) {
+      add_dv_index(uid, name, inner)
+    } else if (inner ~ /^[0-9]+/) {
+      match(inner, /^[0-9]+/)
+      add_dv_index(uid, name, substr(inner, 1, RLENGTH))
+    }
+  }
+}
+
+# note_word_indices records, on the positional owner of the current scan uid,
+# every positional index a word directly references ($1, ${2}, $@, ...). The
+# owner is the immediate inner scan uid for an sh -c script, or the inherited
+# owner for eval and env -S, whose strings share the surrounding positional
+# parameters.
+function note_word_indices(uid, w,    rest, m, inner, o) {
+  o = POS_OWNER[uid]
+  if (o == 0) o = uid
+  rest = w
+  while (match(rest, /\$(\{[^}]*\}|[0-9]+|[@*])/)) {
+    m = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    inner = m
+    sub(/^\$/, "", inner)
+    if (substr(inner, 1, 1) == "{") inner = substr(inner, 2, length(inner) - 2)
+    if (inner == "@" || inner == "*") {
+      POS_ALL[o] = 1
+    } else if (inner ~ /^[0-9]+$/) {
+      POS_IDX[o, inner] = 1
+    } else if (inner ~ /^[0-9]+/) {
+      match(inner, /^[0-9]+/)
+      POS_IDX[o, substr(inner, 1, RLENGTH)] = 1
+    }
+  }
+}
+
+# note_derived_indices records the positional indices carried by any derived
+# shell variable a word references.
+function note_derived_indices(uid, w,    rest, m, inner, name, arr, cnt, i, o, src) {
+  o = pos_owner_of(uid)
+  rest = w
+  while (match(rest, /\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)/)) {
+    m = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    name = m
+    sub(/^\$/, "", name)
+    if (substr(name, 1, 1) == "{") name = substr(name, 2, length(name) - 2)
+    src = dv_owner(uid, name)
+    if (src) {
+      if (DV_ALL[src, name]) POS_ALL[o] = 1
+      if (DV_LIST[src, name] != "") {
+        cnt = split(DV_LIST[src, name], arr, ",")
+        for (i = 1; i <= cnt; i++)
+          if (arr[i] != "") POS_IDX[o, arr[i]] = 1
+      }
+    }
+  }
+}
+
+# record_mut_reach records positional reach for the arguments of a mutating
+# command, the same way the generic segment fallthrough does.
+function record_mut_reach(uid, seg, start, end,    j, w) {
+  for (j = start; j <= end; j++) {
+    w = W[uid, seg, j]
+    if (word_refs_positional(w)) {
+      pos_hits++
+      note_word_indices(uid, w)
+    }
+    if (word_derived_shellvar(uid, w)) {
+      dvar_hits++
+      note_derived_indices(uid, w)
+    }
+  }
+}
+
 # record_derived_bindings records, for scan invocation uid, every shell
 # variable that a segment binds to a positional parameter, either through an
 # assignment (f="$1") or a for-loop header (for f in "$@"). Only those
@@ -193,14 +289,20 @@ function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
       eq = index(w, "=")
       name = substr(w, 1, eq - 1)
       val = substr(w, eq + 1)
-      if (word_refs_positional(val)) DV[uid, name] = 1
+      if (word_refs_positional(val)) {
+        DV[uid, name] = 1
+        bind_var_from_word(uid, name, val)
+      }
     }
   }
   for (j = 1; j + 2 <= n; j++) {
     if (W[uid, seg, j] == "for" && W[uid, seg, j + 2] == "in") {
       name = W[uid, seg, j + 1]
       for (val = j + 3; val <= n; val++) {
-        if (word_refs_positional(W[uid, seg, val])) { DV[uid, name] = 1; break }
+        if (word_refs_positional(W[uid, seg, val])) {
+          DV[uid, name] = 1
+          bind_var_from_word(uid, name, W[uid, seg, val])
+        }
       }
     }
   }
@@ -208,17 +310,30 @@ function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
 
 # word_derived_shellvar returns true when w references a shell variable that
 # this scan invocation bound to a positional parameter.
+function pos_owner_of(uid,    o) {
+  o = POS_OWNER[uid]
+  if (o == 0) o = uid
+  return o
+}
+
+function dv_owner(uid, name,    o) {
+  if (DV[uid, name]) return uid
+  o = POS_OWNER[uid]
+  if (o != 0 && o != uid && DV[o, name]) return o
+  return 0
+}
+
 function word_derived_shellvar(uid, w,    rest, name) {
   rest = w
   while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
     name = substr(rest, RSTART + 1, RLENGTH - 1)
-    if (DV[uid, name]) return 1
+    if (dv_owner(uid, name)) return 1
     rest = substr(rest, RSTART + RLENGTH)
   }
   rest = w
   while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
     name = substr(rest, RSTART + 2, RLENGTH - 3)
-    if (DV[uid, name]) return 1
+    if (dv_owner(uid, name)) return 1
     rest = substr(rest, RSTART + RLENGTH)
   }
   return 0
@@ -243,21 +358,60 @@ function inner_refs_placeholder(inner) {
   return inner ~ /\{\}/
 }
 
+# find_inner_arg_reach reports the enclosing positional and derived reach a
+# find -exec inner sh -c script carries. For each positional the inner script
+# mutates, map it to the find-supplied word at j + 2 + idx and note the
+# enclosing positional or derived reference of that word on the owner. A script word the
+# enclosing shell expands also reaches the owner directly, so a positional or
+# derived reach recorded while scanning it counts; a single-quoted script word
+# is the inner sh own text and only its mapped find-supplied words count.
+function find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before, script_sq,    key, parts, idx, t, reached) {
+  reached = 0
+  if (POS_ALL[child_uid]) {
+    for (t = j + 3; t <= n; t++)
+      if (note_sh_arg_reach(uid, W[uid, seg, t])) reached = 1
+  }
+  for (key in POS_IDX) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == child_uid) {
+      idx = parts[2] + 0
+      t = j + 2 + idx
+      if (t >= j + 2 && t <= n)
+        if (note_sh_arg_reach(uid, W[uid, seg, t])) reached = 1
+    }
+  }
+  if (!script_sq && positional_reach("", pos_before, dvar_before)) reached = 1
+  return reached
+}
+
 # inner_reaches_supplied decides whether an inner command of a wrapper (sh -c,
 # eval, or env -S) can actually reach the CHARTER path that find -exec supplies
 # through `{}` or xargs appends from the pipeline, instead of only naming other
-# targets. mode is "sh" for sh -c/eval and "envs" for env -S.
-function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode, pos_before, dvar_before) {
+# targets. mode is "sh" for sh -c/eval and "envs" for env -S. arg_reach is set
+# when a find -exec inner sh -c script word carries an enclosing positional or
+# derived reference; shared_supplied is set when an eval shares enclosing
+# positional parameters that were supplied.
+function inner_reaches_supplied(uid, seg, start, end, inner, ctx, mode, pos_before, dvar_before, arg_reach, shared_supplied,    o) {
   if (ctx == "") return 1
   if (mode == "envs") {
-    if (ctx == "find") return (supplied_has_path(uid, seg, start, end) || inner_refs_placeholder(inner))
+    if (ctx == "find") {
+      o = pos_owner_of(uid)
+      if (supplied_has_path(uid, seg, start, end) || inner_refs_placeholder(inner)) return 1
+      if (POS_SUPPLIED[o] && positional_reach(inner, pos_before, dvar_before)) return 1
+      return 0
+    }
     return 1
   }
   if (inner_names_charter(inner)) return 1
   if (ctx == "find" && inner_refs_placeholder(inner)) return 1
+  if (ctx == "find") {
+    if (arg_reach) return 1
+    if (shared_supplied && positional_reach(inner, pos_before, dvar_before)) return 1
+    if (inner_refs_positional(inner) && positional_reach(inner, pos_before, dvar_before) && supplied_has_path(uid, seg, start, end)) return 1
+    return 0
+  }
   if (!inner_refs_positional(inner)) return 0
   if (!positional_reach(inner, pos_before, dvar_before)) return 0
-  if (ctx == "find") return supplied_has_path(uid, seg, start, end)
   return 1
 }
 
@@ -269,10 +423,12 @@ function lex_flush(    k) {
   } else if (lex_expect == 0) {
     k = ++NW[lex_uid, lex_seg]
     W[lex_uid, lex_seg, k] = lex_w
+    WSQ[lex_uid, lex_seg, k] = lex_sq
   }
   lex_expect = 0
   lex_w = ""
   lex_inw = 0
+  lex_sq = 0
 }
 
 function lex_new_segment(is_pipe,    old) {
@@ -281,7 +437,60 @@ function lex_new_segment(is_pipe,    old) {
   PP[lex_uid, lex_seg] = is_pipe ? old : 0
 }
 
-function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, seen_dur, inner, t) {
+# print_positional_targets prints the CHARTER.md positional arguments supplied
+# to a sh -c inner script that the inner mutation actually reaches. child_uid
+# is the scan invocation of the inner script; positional indices recorded under
+# its positional owner name only the mutated argument.
+function print_positional_targets(uid, seg, j, n, child_uid,    key, parts, idx, t) {
+  if (POS_ALL[child_uid]) {
+    for (t = j + 3; t <= n; t++)
+      if (ends_charter(W[uid, seg, t])) print W[uid, seg, t]
+    return
+  }
+  for (key in POS_IDX) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == child_uid) {
+      idx = parts[2] + 0
+      t = j + 2 + idx
+      if (t >= j + 2 && t <= n && ends_charter(W[uid, seg, t])) print W[uid, seg, t]
+    }
+  }
+}
+
+# propagate_sh_args records, under the positional owner of the enclosing scan, any
+# positional reference carried by the argument token a nested sh -c script
+# actually mutates, so an outer sh -c sees which of its arguments is reached.
+function propagate_sh_args(uid, seg, j, n, child_uid,    key, parts, idx, t) {
+  if (POS_ALL[child_uid]) {
+    for (t = j + 3; t <= n; t++)
+      note_sh_arg_reach(uid, W[uid, seg, t])
+    return
+  }
+  for (key in POS_IDX) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == child_uid) {
+      idx = parts[2] + 0
+      t = j + 2 + idx
+      if (t >= j + 2 && t <= n)
+        note_sh_arg_reach(uid, W[uid, seg, t])
+    }
+  }
+}
+
+function note_sh_arg_reach(uid, w,    reached) {
+  reached = 0
+  if (word_refs_positional(w)) {
+    note_word_indices(uid, w)
+    reached = 1
+  }
+  if (word_derived_shellvar(uid, w)) {
+    note_derived_indices(uid, w)
+    reached = 1
+  }
+  return reached
+}
+
+function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, seen_dur, inner, t, nested, pos_before, dvar_before, o) {
   resolve_mut = 0
   i = start
   while (i <= end) {
@@ -300,21 +509,42 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
             i++
             inner = (i <= end) ? W[uid, seg, i] : ""
             for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
-            if (inner != "" && scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs")) resolve_mut = 1
+            pos_before = pos_hits
+            dvar_before = dvar_hits
+            o = POS_OWNER[uid]
+            if (o == 0) o = uid
+            pos_owner_req = o
+            nested = (inner != "") ? scan(inner, depth + 1) : 0
+            resolve_mut = 0
+            if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs", pos_before, dvar_before, 0, 0)) resolve_mut = 1
             i = end + 1
             continue
           }
           if (wrap == "env" && w ~ /^--split-string=/) {
             inner = substr(w, 16)
             for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
-            if (inner != "" && scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs")) resolve_mut = 1
+            pos_before = pos_hits
+            dvar_before = dvar_hits
+            o = POS_OWNER[uid]
+            if (o == 0) o = uid
+            pos_owner_req = o
+            nested = (inner != "") ? scan(inner, depth + 1) : 0
+            resolve_mut = 0
+            if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs", pos_before, dvar_before, 0, 0)) resolve_mut = 1
             i = end + 1
             continue
           }
           if (wrap == "env" && w ~ /^-S./) {
             inner = substr(w, 3)
             for (t = i + 1; t <= end; t++) inner = inner " " W[uid, seg, t]
-            if (inner != "" && scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs")) resolve_mut = 1
+            pos_before = pos_hits
+            dvar_before = dvar_hits
+            o = POS_OWNER[uid]
+            if (o == 0) o = uid
+            pos_owner_req = o
+            nested = (inner != "") ? scan(inner, depth + 1) : 0
+            resolve_mut = 0
+            if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "envs", pos_before, dvar_before, 0, 0)) resolve_mut = 1
             i = end + 1
             continue
           }
@@ -337,7 +567,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
   return i
 }
 
-function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before) {
+function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq) {
   if (i > n) return 0
   cmd = W[uid, seg, i]
   base = base_name(cmd)
@@ -348,14 +578,30 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
         inner = W[uid, seg, j + 1]
         pos_before = pos_hits
         dvar_before = dvar_hits
-        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before)) return 1
+        child_uid = call_seq + 1
+        POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
+        script_sq = (WSQ[uid, seg, j + 1] == 1)
+        if (ctx == "find" && !script_sq) pos_owner_req = pos_owner_of(uid)
+        else pos_owner_req = 0
+        nested = scan(inner, depth + 1)
+        arg_reach = 0
+        if (nested && ctx == "find") arg_reach = find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before, script_sq)
+        if (nested && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before, arg_reach, 0)) return 1
         return 0
       }
       if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
         inner = W[uid, seg, j + 1]
         pos_before = pos_hits
         dvar_before = dvar_hits
-        if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before)) return 1
+        child_uid = call_seq + 1
+        POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
+        script_sq = (WSQ[uid, seg, j + 1] == 1)
+        if (ctx == "find" && !script_sq) pos_owner_req = pos_owner_of(uid)
+        else pos_owner_req = 0
+        nested = scan(inner, depth + 1)
+        arg_reach = 0
+        if (nested && ctx == "find") arg_reach = find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before, script_sq)
+        if (nested && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before, arg_reach, 0)) return 1
         return 0
       }
     }
@@ -370,7 +616,10 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
     if (inner == "") return 0
     pos_before = pos_hits
     dvar_before = dvar_hits
-    if (scan(inner, depth + 1) && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before)) return 1
+    o = pos_owner_of(uid)
+    pos_owner_req = o
+    nested = scan(inner, depth + 1)
+    if (nested && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before, 0, POS_SUPPLIED[o])) return 1
     return 0
   }
   mut = 0
@@ -401,7 +650,7 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
   return mut
 }
 
-function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before) {
+function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart) {
   n = NW[uid, seg]
   i = resolve_command_index(uid, seg, 1, n, depth, "")
   if (i > n) return resolve_mut
@@ -415,11 +664,13 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         inner = W[uid, seg, j + 1]
         pos_before = pos_hits
         dvar_before = dvar_hits
+        child_uid = call_seq + 1
+        POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
+        pos_owner_req = 0
         mut = scan(inner, depth + 1)
         if (mut && positional_reach(inner, pos_before, dvar_before)) {
-          for (t = j + 2; t <= n; t++) {
-            if (ends_charter(W[uid, seg, t])) print W[uid, seg, t]
-          }
+          print_positional_targets(uid, seg, j, n, child_uid)
+          propagate_sh_args(uid, seg, j, n, child_uid)
         }
         return mut
       }
@@ -433,6 +684,8 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       inner = inner W[uid, seg, j]
     }
     if (inner == "") return 0
+    pos_owner_req = POS_OWNER[uid]
+    if (pos_owner_req == 0) pos_owner_req = uid
     return scan(inner, depth + 1)
   }
   if (base == "find") {
@@ -447,8 +700,16 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         }
         if (cstart <= cend) {
           ci = resolve_command_index(uid, seg, cstart, cend, depth, "find")
-          if (resolve_mut) mut = 1
-          if (command_mutates(uid, seg, ci, cend, depth, "find")) mut = 1
+          if (resolve_mut) {
+            mut = 1
+            record_mut_reach(uid, seg, cstart, cend)
+          }
+          if (command_mutates(uid, seg, ci, cend, depth, "find")) {
+            mut = 1
+            rstart = ci + 1
+            if (base_name(W[uid, seg, ci]) ~ /^(sh|bash|dash|zsh)$/) rstart = cend + 1
+            record_mut_reach(uid, seg, rstart, cend)
+          }
         }
       }
     }
@@ -475,8 +736,14 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     mut = 0
     if (cstart <= n) {
       ci = resolve_command_index(uid, seg, cstart, n, depth, "xargs")
-      if (resolve_mut) mut = 1
-      if (command_mutates(uid, seg, ci, n, depth, "xargs")) mut = 1
+      if (resolve_mut) {
+        mut = 1
+        record_mut_reach(uid, seg, cstart, n)
+      }
+      if (command_mutates(uid, seg, ci, n, depth, "xargs")) {
+        mut = 1
+        record_mut_reach(uid, seg, ci + 1, n)
+      }
     }
     if (mut) {
       for (j = cstart; j <= n; j++) {
@@ -495,12 +762,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
 
   mut = command_mutates(uid, seg, i, n, depth, "")
   if (mut) {
-    for (j = i + 1; j <= n; j++) {
-      if (word_refs_positional(W[uid, seg, j])) { pos_hits++; break }
-    }
-    for (j = i + 1; j <= n; j++) {
-      if (word_derived_shellvar(uid, W[uid, seg, j])) { dvar_hits++; break }
-    }
+    record_mut_reach(uid, seg, i + 1, n)
     for (j = i + 1; j <= n; j++) {
       if (ends_charter(W[uid, seg, j])) print W[uid, seg, j]
     }
@@ -562,11 +824,18 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   if (depth > 20) return 0
   any_mut = 0
   uid = ++call_seq
+  if (pos_owner_req != 0) {
+    POS_OWNER[uid] = pos_owner_req
+    pos_owner_req = 0
+  } else {
+    POS_OWNER[uid] = uid
+  }
   lex_uid = uid
   lex_seg = 1
   lex_w = ""
   lex_inw = 0
   lex_expect = 0
+  lex_sq = 0
   lex_nh = 0
   PP[uid, 1] = 0
   len = length(cmd)
@@ -603,6 +872,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     }
 
     if (c == sq) {
+      if (!lex_inw && lex_w == "") lex_sq = 1
       i++
       while (i <= len) {
         c = substr(cmd, i, 1)
@@ -615,6 +885,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     }
 
     if (c == dq) {
+      lex_sq = 0
       i++
       while (i <= len) {
         c = substr(cmd, i, 1)
@@ -658,6 +929,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       nextc = substr(cmd, i + 1, 1)
       if (nextc == "\n") { i += 2; continue }
       if (nextc != "") {
+        lex_sq = 0
         lex_w = lex_w nextc
         lex_inw = 1
         i += 2
@@ -827,6 +1099,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       continue
     }
 
+    lex_sq = 0
     lex_w = lex_w c
     lex_inw = 1
     i++
@@ -838,14 +1111,21 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
       if (ends_charter(R[uid, seg, j])) print R[uid, seg, j]
-      if (word_refs_positional(R[uid, seg, j])) pos_hits++
-      else if (word_derived_shellvar(uid, R[uid, seg, j])) dvar_hits++
+      if (word_refs_positional(R[uid, seg, j])) {
+        pos_hits++
+        note_word_indices(uid, R[uid, seg, j])
+      } else if (word_derived_shellvar(uid, R[uid, seg, j])) {
+        dvar_hits++
+        note_derived_indices(uid, R[uid, seg, j])
+      }
       if (word_refs_shellvar(R[uid, seg, j])) var_hits++
       any_mut = 1
     }
     if (process_segment(uid, seg, depth)) any_mut = 1
   }
   for (k = 1; k <= NSUB[uid]; k++) {
+    pos_owner_req = POS_OWNER[uid]
+    if (pos_owner_req == 0) pos_owner_req = uid
     if (scan(SUB[uid, k], depth + 1)) any_mut = 1
   }
   return any_mut

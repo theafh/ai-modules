@@ -84,7 +84,7 @@ foreach tasks(name=wiki_approval-gate-authorized-apply) as lane_3 parallel 5
 end
 
 # ---- Lane 4: plugins/ai_dev (3), plugins/ai_dev/agents (1) ----
-foreach tasks(name=charter-guardrail_shell-command-false-positive) as lane_4 parallel 5
+foreach tasks(name=git-auto-review_gate-tree-immutability) as lane_4 parallel 5
   do tasks(scope_exact=plugins/ai_dev) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
