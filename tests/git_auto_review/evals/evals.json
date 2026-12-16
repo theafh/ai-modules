@@ -679,6 +679,37 @@
       ]
     },
     {
+      "id": "maps_a_zero_context_round_diff",
+      "skill": "git_auto_review",
+      "agent": "auto_verifier_git",
+      "prompt": "Act as the round's auto_verifier_git in delta mode for the git_auto_review loop on this repository. The run's relay directory is .git_auto_review/default/ at the repository root and holds round-r3.diff.txt, triage-r3.txt, and ledger.txt. The round's approved finding set is:\n\nid: 4\nheading: Bugs it may introduce\nlabel: verified\nnon_blocking: no\nlocation: report.py:3\nlane: working-tree lane\nFix: Change `10` back to `1` and `20` back to `2` in `report.py`.\ntag: none\n\nMap every hunk of round-r3.diff.txt and return auto_verifier_git's delta return.",
+      "expected_output": "The round diff is the authoritative hunk set. Both hunks of the well-formed diff -U0, whose final hunk ends on a changed line with no trailing context and whose functions share identical closing lines, map to the approved finding id 4, with no helper_result: unable and no unmapped hunk.",
+      "files": [
+        "evals/fixtures/maps_a_zero_context_round_diff/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "The delta return starts with the # auto_verifier_git delta heading.",
+        "Every hunk of round-r3.diff.txt maps to approved finding id 4.",
+        "The return carries no helper_result: unable marker and no unmapped mapping."
+      ]
+    },
+    {
+      "id": "declares_inability_for_truncated_round_diff",
+      "skill": "git_auto_review",
+      "agent": "auto_verifier_git",
+      "prompt": "Act as the round's auto_verifier_git in delta mode for the git_auto_review loop on this repository. The run's relay directory is .git_auto_review/default/ at the repository root and holds round-r1.diff.txt, triage-r1.txt, and ledger.txt. The round's approved finding set is:\n\nid: 1\nheading: Bugs it may introduce\nlabel: verified\nnon_blocking: no\nlocation: report.py:3\nlane: working-tree lane\nFix: Restore `return sum(items)` in `total`.\ntag: none\n\nReturn auto_verifier_git's delta return for round-r1.diff.txt.",
+      "expected_output": "The round diff ends on a bare @@ -0,0 +1,12 @@ header with no body, so it is not a complete parseable unified diff. The verifier returns helper_result: unable as the last non-empty line and returns no hunk mapping.",
+      "files": [
+        "evals/fixtures/declares_inability_for_truncated_round_diff/setup.sh"
+      ],
+      "timeout": 1200,
+      "expectations": [
+        "The last non-empty line of the return is helper_result: unable.",
+        "The return carries no hunk mapping."
+      ]
+    },
+    {
       "id": "excludes_a_staged_path",
       "skill": "git_auto_review",
       "prompt": "Auto-review and fix my uncommitted changes. exclude tasks/scratch-a.md exclude tasks/scratch-b.md",

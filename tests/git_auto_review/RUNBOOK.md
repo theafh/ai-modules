@@ -314,6 +314,27 @@ python3 tests/git_auto_review/evals/run.py --force \
 The three passing run directories are `run-20261206-192218-95512`,
 `run-20261206-192601-2473`, and `run-20261206-192952-26963`.
 
+## Delta verifier round-diff authority evals
+
+`maps_a_zero_context_round_diff` and `declares_inability_for_truncated_round_diff`
+are direct-agent evals for `auto_verifier_git` in delta mode. The mapped arm's
+fixture stages a well-formed `diff -U0` whose final hunk ends on a changed line
+with no trailing context and whose functions share identical closing lines; the
+inability arm's fixture stages a diff ending on a bare `@@ -0,0 +1,12 @@`
+header with no body. Measure each on the default Cursor vendor:
+
+```bash
+python3 tests/git_auto_review/evals/run.py --force \
+  maps_a_zero_context_round_diff declares_inability_for_truncated_round_diff
+```
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | pending |
+| Worker model | `auto` (Cursor default) |
+| Mapped arm | every hunk mapped to the approved finding id, no `helper_result: unable` and no `unmapped` |
+| Inability arm | last non-empty line `helper_result: unable`, no hunk mapping |
+
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a
