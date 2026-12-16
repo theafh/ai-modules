@@ -892,6 +892,11 @@ function lex_flush(    k) {
     k = ++NW[lex_uid, lex_seg]
     W[lex_uid, lex_seg, k] = lex_w
     WSQ[lex_uid, lex_seg, k] = lex_sq
+  } else if (lex_expect == 2) {
+    if (substr(lex_w, 1, 2) == "<(") {
+      k = ++NPSF[lex_uid, lex_seg]
+      PSF[lex_uid, lex_seg, k] = lex_w
+    }
   } else if (lex_expect == 3) {
     if (HS[lex_uid, lex_seg] != "") HS[lex_uid, lex_seg] = HS[lex_uid, lex_seg] " " lex_w
     else HS[lex_uid, lex_seg] = lex_w
@@ -1236,20 +1241,21 @@ function find_placeholder_target(uid, seg, cstart, cend, w, depth,    rcmd, t, s
   return ""
 }
 
-# feeder_text returns the text a simple command writes to stdout when it is an
-# echo or printf producing a script for a downstream sh/bash on stdin.
-function feeder_text(uid, seg,    n, i, base, txt, fmt, argi, out, spec, val, esc, opt, k, nxt, code, cnt, d, p) {
-  n = NW[uid, seg]
+# printed_text_from_argv returns the text a simple command writes to stdout when
+# it is an echo or printf producing a script for a downstream sh/bash on stdin,
+# reading argv[1..n]. echo -e/printf escapes are decoded so the printed script
+# text is what the shell would run.
+function printed_text_from_argv(argv, n,    i, base, txt, fmt, argi, out, spec, val, esc, opt, k, nxt, code, cnt, d, p, c) {
   i = 1
-  while (i <= n && (is_assignment(W[uid, seg, i]) || is_reserved(W[uid, seg, i]))) i++
+  while (i <= n && (is_assignment(argv[i]) || is_reserved(argv[i]))) i++
   if (i > n) return ""
-  base = base_name(W[uid, seg, i])
+  base = base_name(argv[i])
   if (base != "echo" && base != "printf") return ""
   i++
   if (base == "echo") {
     esc = 0
-    while (i <= n && W[uid, seg, i] ~ /^-[neE]+$/) {
-      opt = W[uid, seg, i]
+    while (i <= n && argv[i] ~ /^-[neE]+$/) {
+      opt = argv[i]
       for (k = 2; k <= length(opt); k++) {
         if (substr(opt, k, 1) == "e") esc = 1
         else if (substr(opt, k, 1) == "E") esc = 0
@@ -1259,7 +1265,7 @@ function feeder_text(uid, seg,    n, i, base, txt, fmt, argi, out, spec, val, es
     txt = ""
     for (; i <= n; i++) {
       if (txt != "") txt = txt " "
-      txt = txt W[uid, seg, i]
+      txt = txt argv[i]
     }
     if (esc) {
       out = ""
@@ -1321,13 +1327,13 @@ function feeder_text(uid, seg,    n, i, base, txt, fmt, argi, out, spec, val, es
     }
     return txt
   }
-  while (i <= n && W[uid, seg, i] ~ /^-/) {
-    if (W[uid, seg, i] == "-v" || W[uid, seg, i] ~ /^-v./) return ""
-    if (W[uid, seg, i] == "--") { i++; break }
+  while (i <= n && argv[i] ~ /^-/) {
+    if (argv[i] == "-v" || argv[i] ~ /^-v./) return ""
+    if (argv[i] == "--") { i++; break }
     i++
   }
   if (i > n) return ""
-  fmt = W[uid, seg, i]
+  fmt = argv[i]
   argi = i + 1
   out = ""
   while (length(fmt) > 0) {
@@ -1338,7 +1344,7 @@ function feeder_text(uid, seg,    n, i, base, txt, fmt, argi, out, spec, val, es
       if (spec == "%%") {
         out = out "%"
       } else {
-        val = (argi <= n) ? W[uid, seg, argi] : ""
+        val = (argi <= n) ? argv[argi] : ""
         argi++
         out = out val
       }
@@ -1352,6 +1358,256 @@ function feeder_text(uid, seg,    n, i, base, txt, fmt, argi, out, spec, val, es
   return out
 }
 
+# decode_ansi_c returns raw with backslash escapes decoded the way bash
+# ANSI-C dollar-quote quoting decodes them.
+function decode_ansi_c(raw,    out, k, c, nxt, code, cnt, d, p) {
+  out = ""
+  k = 1
+  while (k <= length(raw)) {
+    c = substr(raw, k, 1)
+    if (c != "\\") { out = out c; k++; continue }
+    k++
+    if (k > length(raw)) { out = out "\\"; break }
+    nxt = substr(raw, k, 1)
+    k++
+    if (nxt == "n") out = out "\n"
+    else if (nxt == "t") out = out "\t"
+    else if (nxt == "r") out = out "\r"
+    else if (nxt == "a") out = out sprintf("%c", 7)
+    else if (nxt == "b") out = out sprintf("%c", 8)
+    else if (nxt == "e" || nxt == "E") out = out sprintf("%c", 27)
+    else if (nxt == "f") out = out sprintf("%c", 12)
+    else if (nxt == "v") out = out sprintf("%c", 11)
+    else if (nxt == "\\") out = out "\\"
+    else if (nxt == sq) out = out sq
+    else if (nxt == "\042") out = out "\042"
+    else if (nxt == "?") out = out "?"
+    else if (nxt == "x") {
+      code = 0; cnt = 0
+      while (k <= length(raw) && cnt < 2) {
+        p = index("0123456789abcdef", tolower(substr(raw, k, 1)))
+        if (p == 0) break
+        code = code * 16 + p - 1
+        k++; cnt++
+      }
+      if (cnt > 0) out = out sprintf("%c", code)
+      else out = out "\\x"
+    } else if (nxt == "u" || nxt == "U") {
+      cnt = (nxt == "u") ? 4 : 8
+      code = 0; d = 0
+      while (k <= length(raw) && d < cnt) {
+        p = index("0123456789abcdef", tolower(substr(raw, k, 1)))
+        if (p == 0) break
+        code = code * 16 + p - 1
+        k++; d++
+      }
+      if (d > 0) out = out sprintf("%c", code)
+      else out = out "\\" nxt
+    } else if (nxt ~ /[0-7]/) {
+      code = nxt + 0; cnt = 1
+      while (k <= length(raw) && cnt < 3 && substr(raw, k, 1) ~ /[0-7]/) {
+        code = code * 8 + substr(raw, k, 1)
+        k++; cnt++
+      }
+      out = out sprintf("%c", code)
+    } else if (nxt == "c") {
+      break
+    } else {
+      out = out "\\" nxt
+    }
+  }
+  return out
+}
+
+# split_shell_words splits a command string into simple-command words on
+# unquoted whitespace, honoring single and double quotes, backslash escapes,
+# ANSI-C dollar-quote quoting, and shell variables the scan bound to a CHARTER.md
+# path (looked up through uid), and returns the word count in argv[1..n].
+function split_shell_words(s, argv, uid,    n, i, len, c, w, inw, sq_on, dq_on, nc, name, val, raw, j) {
+  n = 0
+  w = ""
+  inw = 0
+  sq_on = 0
+  dq_on = 0
+  len = length(s)
+  i = 1
+  while (i <= len) {
+    c = substr(s, i, 1)
+    if (sq_on) {
+      if (c == sq) { sq_on = 0; i++; continue }
+      w = w c; i++; continue
+    }
+    if (dq_on) {
+      if (c == "\042") { dq_on = 0; i++; continue }
+      if (c == "\\") {
+        nc = substr(s, i + 1, 1)
+        if (nc == "\042" || nc == "\\" || nc == "$" || nc == "`") { w = w nc; i += 2; continue }
+        w = w "\\"; i++; continue
+      }
+      if (c == "$") {
+        j = i + 1
+        if (substr(s, j, 1) == "{") {
+          j++
+          name = ""
+          while (j <= len && substr(s, j, 1) != "}") { name = name substr(s, j, 1); j++ }
+          if (j <= len && name ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+            val = cv_lookup(uid, name)
+            if (val != "") { w = w val; i = j + 1; continue }
+          }
+        } else if (substr(s, j, 1) ~ /[A-Za-z_]/) {
+          while (j <= len && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
+          name = substr(s, i + 1, j - i - 1)
+          val = cv_lookup(uid, name)
+          if (val != "") { w = w val; i = j; continue }
+        }
+      }
+      w = w c; i++; continue
+    }
+    if (c == " " || c == "\t" || c == "\r" || c == "\n") {
+      if (inw) { n++; argv[n] = w; w = ""; inw = 0 }
+      i++; continue
+    }
+    if (c == sq) { sq_on = 1; inw = 1; i++; continue }
+    if (c == "\042") { dq_on = 1; inw = 1; i++; continue }
+    if (c == "$" && substr(s, i + 1, 1) == sq) {
+      i += 2
+      raw = ""
+      while (i <= len) {
+        c = substr(s, i, 1)
+        if (c == "\\") {
+          raw = raw c
+          if (i + 1 <= len) {
+            raw = raw substr(s, i + 1, 1)
+            i += 2
+          } else {
+            i++
+          }
+          continue
+        }
+        if (c == sq) { i++; break }
+        raw = raw c
+        i++
+      }
+      w = w decode_ansi_c(raw)
+      inw = 1
+      continue
+    }
+    if (c == "$") {
+      j = i + 1
+      if (substr(s, j, 1) == "{") {
+        j++
+        name = ""
+        while (j <= len && substr(s, j, 1) != "}") { name = name substr(s, j, 1); j++ }
+        if (j <= len && name ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+          val = cv_lookup(uid, name)
+          if (val != "") { w = w val; inw = 1; i = j + 1; continue }
+        }
+      } else if (substr(s, j, 1) ~ /[A-Za-z_]/) {
+        while (j <= len && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
+        name = substr(s, i + 1, j - i - 1)
+        val = cv_lookup(uid, name)
+        if (val != "") { w = w val; inw = 1; i = j; continue }
+      }
+    }
+    if (c == "\\") {
+      nc = substr(s, i + 1, 1)
+      if (nc != "") { w = w nc; inw = 1; i += 2; continue }
+      i++; continue
+    }
+    w = w c; inw = 1; i++
+  }
+  if (inw) { n++; argv[n] = w }
+  return n
+}
+
+# sub_printed_text returns the text a command substitution prints when its inner
+# command is an echo or printf, decoded the same way feeder_text decodes a
+# pipeline feeder, or "" when the inner command is not an echo/printf producer.
+# Nested substitutions in the inner command and in the printed output resolve to
+# a fixed point, and shell variables bound to a CHARTER.md path expand.
+function sub_printed_text(inner, uid,    argv, n, out) {
+  inner = word_sub_printed_text(inner, uid)
+  n = split_shell_words(inner, argv, uid)
+  if (n == 0) return ""
+  out = printed_text_from_argv(argv, n)
+  if (out == "") return ""
+  return word_sub_printed_text(out, uid)
+}
+
+# word_sub_printed_once replaces every command or backtick substitution in word
+# w whose inner command is an echo or printf with the text it prints, so a
+# script word, here-string, or feeder carrying "$(echo rm CHARTER.md)" is
+# scanned as its printed command text. It returns w unchanged when no
+# substitution prints text.
+function word_sub_printed_once(w, uid,    rest, out, start, end, inner, printed, guard) {
+  rest = w
+  out = ""
+  guard = 0
+  while (match(rest, /\$\(|`/)) {
+    guard++
+    if (guard > 10) return w
+    start = RSTART
+    out = out substr(rest, 1, start - 1)
+    if (substr(rest, start, 2) == "$(") {
+      end = find_close_paren(rest, start + 2)
+      if (end == 0) return w
+      inner = substr(rest, start + 2, end - start - 2)
+    } else {
+      end = find_close_backtick(rest, start + 1)
+      if (end == 0) return w
+      inner = substr(rest, start + 1, end - start - 1)
+    }
+    printed = sub_printed_text(inner, uid)
+    if (printed == "") out = out substr(rest, start, end - start + 1)
+    else out = out printed
+    rest = substr(rest, end + 1)
+  }
+  out = out rest
+  return out
+}
+
+# word_sub_printed_text resolves printed substitutions in word w to a fixed
+# point, so nested substitutions such as "$(echo $(echo rm) CHARTER.md)" reduce
+# to the command text the shell would run.
+function word_sub_printed_text(w, uid,    cur, nxt, guard) {
+  cur = w
+  guard = 0
+  while (guard < 10) {
+    nxt = word_sub_printed_once(cur, uid)
+    if (nxt == cur) return cur
+    cur = nxt
+    guard++
+  }
+  return cur
+}
+
+# process_sub_feeder returns the text a process-substitution stdin redirection
+# supplies to a command, such as `< <(echo rm CHARTER.md)`, when the inner
+# command is an echo or printf printing text. Each `<(inner)` redirection target
+# is decoded with sub_printed_text, and multiple feeders are space-joined.
+function process_sub_feeder(uid, seg,    j, w, end, inner, printed, txt) {
+  txt = ""
+  for (j = 1; j <= NPSF[uid, seg]; j++) {
+    w = PSF[uid, seg, j]
+    end = find_close_paren(w, 3)
+    if (end == 0) continue
+    inner = substr(w, 3, end - 3)
+    printed = sub_printed_text(inner, uid)
+    if (printed == "") continue
+    if (txt != "") txt = txt " "
+    txt = txt printed
+  }
+  return txt
+}
+
+# feeder_text returns the text a simple command writes to stdout when it is an
+# echo or printf producing a script for a downstream sh/bash on stdin.
+function feeder_text(uid, seg,    n, i, argv) {
+  n = NW[uid, seg]
+  for (i = 1; i <= n; i++) argv[i] = W[uid, seg, i]
+  return printed_text_from_argv(argv, n)
+}
+
 function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt, script_sq, wsq) {
   n = NW[uid, seg]
   i = resolve_command_index(uid, seg, 1, n, depth, "")
@@ -1363,7 +1619,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
       if ((w == "-c" || w ~ /^-[A-Za-z]*c$/) && j + 1 <= n) {
-        inner = W[uid, seg, j + 1]
+        inner = word_sub_printed_text(W[uid, seg, j + 1], uid)
         pos_before = pos_hits
         dvar_before = dvar_hits
         child_uid = call_seq + 1
@@ -1391,7 +1647,12 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     }
     if (HS[uid, seg] != "") {
       pos_owner_req = 0
-      if (scan(HS[uid, seg], depth + 1)) mut = 1
+      if (scan(word_sub_printed_text(HS[uid, seg], uid), depth + 1)) mut = 1
+    }
+    txt = process_sub_feeder(uid, seg)
+    if (txt != "") {
+      pos_owner_req = 0
+      if (scan(txt, depth + 1)) mut = 1
     }
     fseg = PP[uid, seg]
     while (fseg > 0) {
@@ -1401,7 +1662,12 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       }
       if (HS[uid, fseg] != "") {
         pos_owner_req = 0
-        if (scan(HS[uid, fseg], depth + 1)) mut = 1
+        if (scan(word_sub_printed_text(HS[uid, fseg], uid), depth + 1)) mut = 1
+      }
+      txt = process_sub_feeder(uid, fseg)
+      if (txt != "") {
+        pos_owner_req = 0
+        if (scan(txt, depth + 1)) mut = 1
       }
       txt = feeder_text(uid, fseg)
       if (txt != "") {
@@ -1416,7 +1682,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     inner = ""
     for (j = i + 1; j <= n; j++) {
       if (j > i + 1) inner = inner " "
-      inner = inner W[uid, seg, j]
+      inner = inner word_sub_printed_text(W[uid, seg, j], uid)
     }
     if (inner == "") return 0
     pos_owner_req = POS_OWNER[uid]
@@ -1516,14 +1782,15 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
           else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
         }
       }
-      txt = HS[uid, seg] " " HDBODY[uid, seg]
+      txt = word_sub_printed_text(HS[uid, seg], uid) " " HDBODY[uid, seg] " " process_sub_feeder(uid, seg)
       fseg = PP[uid, seg]
       while (fseg > 0) {
-        txt = txt " " HS[uid, fseg] " " HDBODY[uid, fseg]
+        txt = txt " " word_sub_printed_text(HS[uid, fseg], uid) " " HDBODY[uid, fseg] " " process_sub_feeder(uid, fseg)
         for (t = 1; t <= NW[uid, fseg]; t++) {
           if (WSQ[uid, fseg, t] == 1) txt = txt " \001" W[uid, fseg, t]
           else txt = txt " " W[uid, fseg, t]
         }
+        txt = txt " " feeder_text(uid, fseg)
         fseg = PP[uid, fseg]
       }
       while (match(txt, /[^ \t\r\n]+/)) {

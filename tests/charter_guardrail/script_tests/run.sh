@@ -432,6 +432,23 @@ expect_block "ansi-c quoted feeder to sh rm charter" "$(bash_json "$charter_repo
 expect_pass "ansi-c quoted read charter passes" "$(bash_json "$charter_repo" "cat \$'CHARTER.md'")"
 expect_block "echo -e tab feeder to sh rm charter" "$(bash_json "$charter_repo" "echo -e 'rm\\tCHARTER.md' | sh")"
 expect_pass "echo -E literal feeder passes" "$(bash_json "$charter_repo" "echo -E 'rm\\tCHARTER.md' | sh")"
+expect_block "sh process-sub stdin rm charter" "$(bash_json "$charter_repo" "sh < <(echo 'rm CHARTER.md')")"
+expect_block "xargs process-sub stdin rm charter" "$(bash_json "$charter_repo" 'xargs rm < <(echo CHARTER.md)')"
+expect_block "sh -c dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'sh -c "$(echo rm CHARTER.md)"')"
+expect_block "eval dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'eval "$(echo rm CHARTER.md)"')"
+expect_block "bash here-string dollar-paren echo rm charter" "$(bash_json "$charter_repo" 'bash <<< "$(echo rm CHARTER.md)"')"
+expect_block "sh process-sub printf stdin rm charter" "$(bash_json "$charter_repo" "sh < <(printf 'rm %s\\n' CHARTER.md)")"
+expect_block "bash here-string dollar-paren printf rm charter" "$(bash_json "$charter_repo" "bash <<< \"\$(printf '%s' 'rm CHARTER.md')\"")"
+expect_block "xargs process-sub printf stdin rm charter" "$(bash_json "$charter_repo" "xargs rm < <(printf '%s' CHARTER.md)")"
+expect_block "printf newline escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "printf 'CHARTER.md\\n' | xargs rm")"
+expect_block "echo -e newline escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "echo -e 'CHARTER.md\\n' | xargs rm")"
+expect_block "sh -c nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'sh -c "$(echo $(echo rm) CHARTER.md)"')"
+expect_block "eval nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'eval "$(echo $(echo rm) CHARTER.md)"')"
+expect_block "bash here-string nested dollar-paren echo rm charter" "$(bash_json "$charter_repo" 'bash <<< "$(echo $(echo rm) CHARTER.md)"')"
+expect_block "sh process-sub nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'sh < <(echo $(echo rm CHARTER.md))')"
+expect_block "xargs process-sub nested dollar-paren echo charter" "$(bash_json "$charter_repo" 'xargs rm < <(echo $(echo CHARTER.md))')"
+expect_block "sh process-sub variable-bound charter rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh < <(echo "rm $f")')"
+expect_block "sh -c dollar-paren echo ansi-c script rm charter" "$(bash_json "$charter_repo" "sh -c \"\$(echo \$'rm CHARTER.md')\"")"
 
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a
