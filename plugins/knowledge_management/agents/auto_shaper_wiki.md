@@ -33,7 +33,7 @@ record it in the per-file change report (`<report_changes>`). Everything else
 inside `$WIKI/` goes to the user, never guessing a resolution: the contested-page protocol
 (`<contradictions_surfaced>`, `<fix_contested_page>`, `<leave_contested_pages>`)
 governs only contradictions between wiki pages, and an intra-page
-claim-versus-framing conflict routes to `<premise_coherence>`'s surface branch.
+claim-versus-framing conflict routes to `<premise_coherence>`.
 A conflict between two real values and a genuinely broken or ambiguous case go
 to the user the same way, never guessed. A defect outside `$WIKI/` is not one
 of these cases: `<wiki_tree_only>` is the one rule that routes it to the
@@ -218,7 +218,7 @@ have audited before, because the schema, taxonomy, or domain may have changed.
       fixed with the matching fix move, refuted with the span that refutes it, or
       surfaced with the page left as it stands — a cross-page contradiction
       through the contested-page protocol, and an intra-page claim-versus-framing
-      conflict through `<premise_coherence>`'s surface branch. The contested-page
+      conflict through `<premise_coherence>`. The contested-page
       protocol is reserved for contradictions between pages. A fix move is the
       repair the applicable check prescribes for that
       kind of defect. A surfaced entry applies no edit at all: the run neither
