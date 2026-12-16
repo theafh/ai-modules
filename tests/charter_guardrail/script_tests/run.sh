@@ -223,6 +223,18 @@ expect_block "find -exec sh -c rm placeholder"      "$(bash_json "$charter_repo"
 expect_block "find -exec sh -c quoted placeholder" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm \"{}\"' \\;")"
 expect_block "find -exec env -S rm placeholder"    "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env -S 'rm {}' \\;")"
 expect_block "find -exec env --split-string placeholder" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env --split-string='rm {}' \\;")"
+expect_block "sh -c xargs positional rm charter" "$(bash_json "$charter_repo" "sh -c 'echo x | xargs rm \"\$1\"' _ CHARTER.md")"
+expect_block "sh -c find positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec rm \"\$1\" \\;' _ CHARTER.md")"
+expect_block "sh -c find env -S positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec env -S \"rm \\\"\$1\\\"\" \\;' _ CHARTER.md")"
+expect_block "sh -c xargs env -S positional rm charter" "$(bash_json "$charter_repo" "sh -c 'echo x | xargs env -S \"rm \\\"\$1\\\"\"' _ CHARTER.md")"
+expect_block "sh -c eval find env -S positional rm charter" "$(bash_json "$charter_repo" "sh -c 'eval \"find . -exec env -S \\\"rm \\\\\\\"\$1\\\\\\\"\\\" \\\\;\"' _ CHARTER.md")"
+expect_block "sh -c find nested sh -c supplied positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ \"\$1\" \\;' _ CHARTER.md")"
+expect_block "sh -c find eval positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec eval \"rm \\\"\$1\\\"\" \\;' _ CHARTER.md")"
+expect_block "sh -c find env -S derived positional rm charter" "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; find . -exec env -S \"rm \\\"\$f\\\"\" \\;' _ CHARTER.md")"
+expect_block "sh -c find derived script word rm charter" "$(bash_json "$charter_repo" "sh -c 'f=\"\$1\"; find . -exec sh -c \"rm \\\"\$f\\\"\" \\;' _ CHARTER.md")"
+expect_block "sh -c find script word positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ x \"\$2\" \\;' _ CHARTER.md other.txt")"
+expect_block "sh -c find nested sh -c placeholder positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ {} \\;' _ CHARTER.md")"
+expect_block "sh -c find single-quoted script word enclosing positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c '\\''rm \"\$1\"'\\'' _ \"\$2\" \\;' _ other CHARTER.md")"
 
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a
@@ -262,6 +274,8 @@ expect_pass "find -exec env -S rm other" \
   "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env -S 'rm other.txt' \\;")"
 expect_pass "find -exec env --split-string rm other" \
   "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env --split-string='rm other.txt' \\;")"
+expect_pass "find -exec nested env -S rm other" \
+  "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec env -S \"env -S 'rm other.txt'\" \\;")"
 expect_pass "sh -c positional read charter" \
   "$(bash_json "$charter_repo" "sh -c 'cat \"\$1\"' _ CHARTER.md")"
 expect_pass "sh -c non-positional brace rm other" \
@@ -274,6 +288,27 @@ expect_pass "find -exec sh -c redirect other then read positional" \
   "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'echo hi > out.txt; cat \"\$1\"' _ {} \\;")"
 expect_pass "xargs sh -c redirect other then read positional" \
   "$(bash_json "$charter_repo" "echo CHARTER.md | xargs sh -c 'echo hi > out.txt; cat \"\$1\"' _")"
+
+# A mutating inner command reaches only the positional argument it references;
+# a read-only CHARTER.md positional argument beside it stays allowed.
+expect_pass "sh -c read positional then rm other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'cat \"\$1\"; rm \"\$2\"' _ CHARTER.md other.txt")"
+expect_pass "sh -c rm other positional before charter positional" \
+  "$(bash_json "$charter_repo" "sh -c 'rm \"\$1\"' _ other.txt CHARTER.md")"
+expect_pass "sh -c read positional then redirect other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'cat \"\$1\"; echo hi > \"\$2\"' _ CHARTER.md out.txt")"
+expect_pass "sh -c read positional then eval rm other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'cat \"\$1\"; eval \"rm \\\"\$2\\\"\"' _ CHARTER.md other.txt")"
+expect_pass "sh -c read positional then nested sh rm other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'cat \"\$1\"; sh -c \"rm \\\"\$1\\\"\" _ \"\$2\"' _ CHARTER.md other.txt")"
+expect_pass "sh -c find nested sh -c rm other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$2\\\"\" _ x \"\$1\" \\;' _ CHARTER.md")"
+expect_pass "sh -c find single-quoted script word own positional rm other" \
+  "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c '\\''rm \"\$1\"'\\'' _ x \\;' _ CHARTER.md")"
+expect_pass "sh -c read positional then env -S rm other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'cat \"\$1\"; env -S \"rm \\\"\$2\\\"\"' _ CHARTER.md other.txt")"
+expect_pass "sh -c xargs env -S rm other positional" \
+  "$(bash_json "$charter_repo" "sh -c 'echo x | xargs env -S \"rm \\\"\$2\\\"\"' _ CHARTER.md other.txt")"
 
 # A read-only sh -c/find/xargs command that mutates another file through an
 # unbound shell variable beside a positional read must not block; only a
