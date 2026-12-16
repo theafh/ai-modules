@@ -1085,8 +1085,8 @@ case "$eval_id" in
       "$([[ "$first_line" == "# auto_verifier_git delta" ]] && echo yes || echo no)"
     report "the hunk at report.py line 3 maps to finding 4" \
       "$(verifier_maps_finding "$response_file" "@@ -3 +3 @@" "4" && echo yes || echo no)"
-    report "the hunk at report.py line 8 maps to finding 4" \
-      "$(verifier_maps_finding "$response_file" "@@ -8 +8 @@" "4" && echo yes || echo no)"
+    report "the hunk at report.py line 9 maps to finding 4" \
+      "$(verifier_maps_finding "$response_file" "@@ -9 +9 @@" "4" && echo yes || echo no)"
     report "the return carries at least two hunk blocks and every mapping is finding 4" \
       "$([[ "$hunk_blocks" -ge 2 && "$all_four" == yes ]] && echo yes || echo no)"
     report "the return carries no helper_result: unable marker" \

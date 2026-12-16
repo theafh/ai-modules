@@ -67,7 +67,7 @@ diff --git a/report.py b/report.py
 @@ -3 +3 @@
 -        1
 +        10
-@@ -8 +8 @@
+@@ -9 +9 @@
 -        2
 +        20
 DIFF

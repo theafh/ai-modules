@@ -637,6 +637,25 @@ expect_block "rm glob wildcard charter"      "$(bash_json "$charter_repo" 'rm CH
 expect_block "rm glob question charter"      "$(bash_json "$charter_repo" 'rm CHARTER.m?')"
 expect_pass "single-quoted charter glob passes" "$(bash_json "$charter_repo" "rm 'CHARTER.md*'")"
 expect_pass "glob with required extra suffix passes" "$(bash_json "$charter_repo" 'rm CHARTER.md?.bak')"
+expect_block "rm glob expansion hidden charter" "$(bash_json "$charter_repo" 'rm CHART*.md')"
+expect_block "rm brace expansion hidden charter" "$(bash_json "$charter_repo" 'rm CHART{ER.md,X}')"
+expect_block "rm single-quoted charter"       "$(bash_json "$charter_repo" "rm 'CHART'ER.md")"
+expect_block "rm doubled single-quote charter" "$(bash_json "$charter_repo" "rm CHART''ER.md")"
+expect_block "rm double-quoted charter"       "$(bash_json "$charter_repo" 'rm "CHART"ER.md')"
+expect_block "rm backslash-escaped charter"   "$(bash_json "$charter_repo" 'rm CHART\ER.md')"
+expect_block "rm mid-word backslash charter"  "$(bash_json "$charter_repo" 'rm CHA\RTER.md')"
+expect_block "rm ANSI-C charter"              "$(bash_json "$charter_repo" "rm CHART\$'\\x45'R.md")"
+expect_block "rm ANSI-C hex-escaped charter"  "$(bash_json "$charter_repo" "rm \$'\\x43HARTER.md'")"
+expect_block "rm ANSI-C octal-escaped charter" "$(bash_json "$charter_repo" "rm \$'\\103HARTER.md'")"
+expect_block "rm ANSI-C unicode-escaped charter" "$(bash_json "$charter_repo" "rm \$'\\u0043HARTER.md'")"
+expect_block "rm ANSI-C fully-escaped charter" "$(bash_json "$charter_repo" "rm \$'\\x43\\x48\\x41\\x52\\x54\\x45\\x52.md'")"
+expect_block "echo -e hex escape xargs rm charter" "$(bash_json "$charter_repo" "echo -e '\\x43HARTER.md' | xargs rm")"
+expect_block "printf hex escape xargs rm charter" "$(bash_json "$charter_repo" "printf '\\x43HARTER.md' | xargs rm")"
+expect_block "xargs here-string echo -e hex escape rm charter" "$(bash_json "$charter_repo" "xargs rm <<< \"\$(echo -e '\\x43HARTER.md')\"")"
+expect_block "rm backtick printf charter split" "$(bash_json "$charter_repo" 'rm `printf CHART`ER.md')"
+expect_block "rm backtick printf charter prefix split" "$(bash_json "$charter_repo" 'rm `printf C`HARTER.md')"
+expect_block "rm dollar-paren printf charter split" "$(bash_json "$charter_repo" 'rm $(printf CHART)ER.md')"
+expect_block "rm double-quoted dollar-paren printf charter split" "$(bash_json "$charter_repo" 'rm "$(printf CHART)ER.md"')"
 expect_block "sh -ce option cluster rm charter" "$(bash_json "$charter_repo" "sh -ce 'rm CHARTER.md'")"
 expect_block "bash -ce option cluster rm charter" "$(bash_json "$charter_repo" "bash -ce 'rm CHARTER.md'")"
 expect_block "bash -cx option cluster rm charter" "$(bash_json "$charter_repo" "bash -cx 'rm CHARTER.md'")"
@@ -1023,6 +1042,18 @@ rc_nojq_clean=$?
 set -e
 [[ "$rc_nojq_clean" -eq 0 ]] ||
   fail "Fast path should exit 0 without jq for a command that never names the charter, got rc=$rc_nojq_clean"
+
+# Quoted, $-bearing, and backslash-bearing non-charter commands must also stay
+# on the fast path, so the gate admits only input that can spell CHARTER.md.
+for non_charter_cmd in 'echo "hello"' "git commit -m 'fix'" 'echo $HOME'; do
+  non_charter_json="$(bash_json "$charter_repo" "$non_charter_cmd")"
+  set +e
+  printf '%s' "$non_charter_json" | env -i PATH="$nojq_bin" /bin/sh "$HOOK" >/dev/null 2>&1
+  rc_nojq_non_charter=$?
+  set -e
+  [[ "$rc_nojq_non_charter" -eq 0 ]] ||
+    fail "Fast path should exit 0 without jq for quoted non-charter command ${non_charter_cmd}, got rc=$rc_nojq_non_charter"
+done
 
 charter_cmd_json="$(bash_json "$charter_repo" 'echo x > CHARTER.md')"
 set +e
