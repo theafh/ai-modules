@@ -236,6 +236,32 @@ expect_block "sh -c find script word positional rm charter" "$(bash_json "$chart
 expect_block "sh -c find nested sh -c placeholder positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ {} \\;' _ CHARTER.md")"
 expect_block "sh -c find single-quoted script word enclosing positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c '\\''rm \"\$1\"'\\'' _ \"\$2\" \\;' _ other CHARTER.md")"
 
+# Unquoted command, arithmetic, and process substitutions and backtick
+# substitutions stay attached to their simple command instead of splitting it.
+expect_block "cp dollar-paren expansion before charter" "$(bash_json "$charter_repo" 'cp $(cat a) CHARTER.md')"
+expect_block "mv dollar-paren expansion before charter" "$(bash_json "$charter_repo" 'mv $(ls) CHARTER.md')"
+expect_block "tee dollar-paren expansion before charter" "$(bash_json "$charter_repo" 'tee $(cat a) CHARTER.md')"
+expect_block "cp dollar-paren path prefix before charter" "$(bash_json "$charter_repo" 'cp $(pwd)/src CHARTER.md')"
+expect_block "truncate arithmetic expansion before charter" "$(bash_json "$charter_repo" 'truncate -s $((0)) CHARTER.md')"
+expect_block "tee process substitution before charter" "$(bash_json "$charter_repo" 'tee >(cat) CHARTER.md')"
+expect_block "cp process substitution before charter" "$(bash_json "$charter_repo" 'cp <(cat a) CHARTER.md')"
+expect_block "rm backtick substitution before charter" "$(bash_json "$charter_repo" 'rm `cat a` CHARTER.md')"
+expect_pass "cat dollar-paren read charter passes" "$(bash_json "$charter_repo" 'cat $(echo CHARTER.md)')"
+
+# xargs -I placeholder substitution reaches inner commands and nested clauses.
+expect_block "xargs placeholder sh -c rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} sh -c 'rm {}'")"
+expect_block "xargs placeholder bash -c quoted rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} bash -c 'rm \"{}\"'")"
+expect_block "xargs placeholder eval rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} eval 'rm {}'")"
+expect_block "xargs placeholder env -S rm charter" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} env -S 'rm {}'")"
+expect_block "xargs placeholder find -exec rm charter" "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs -I{} find . -name {} -exec rm {} \;')"
+expect_pass "xargs placeholder sh -c cat charter passes" "$(bash_json "$charter_repo" "echo CHARTER.md | xargs -I{} sh -c 'cat {}'")"
+expect_pass "xargs placeholder find -exec rm other passes" "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs -I{} find . -name {} -exec rm other.txt \;')"
+
+# find -exec clauses carrying xargs route through the find/xargs reach rules.
+expect_block "find -exec xargs rm charter" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec xargs rm \;')"
+expect_block "find -exec xargs sh -c placeholder rm charter" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec xargs sh -c 'rm {}' \\;")"
+expect_pass "find -exec xargs cat charter passes" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec xargs cat \;')"
+
 # --- Stdin-fed shells, wrapper operands, and find/xargs target emission -----
 # A shell script fed on stdin through a here-doc, here-string, or pipeline
 # feeder, wrapper operands that take values, and find/xargs placeholder
@@ -262,6 +288,14 @@ CHARTER.md
 EOF")"
 expect_block "find -exec sh -c rm placeholder other" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {} other' \\;")"
 expect_pass "find -exec sh -c rm placeholder suffix passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {}.bak other' \\;")"
+expect_pass "find -exec sh -c cat placeholder redirect passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'cat {} > out.txt' \\;")"
+expect_pass "find -exec sh -c echo placeholder redirect passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'echo {} > out.txt' \\;")"
+expect_pass "find -exec sh -c echo placeholder then rm other passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'echo {}; rm other.txt' \\;")"
+expect_pass "find -exec nested sh -c cat placeholder redirect passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'sh -c \"cat {} > out.txt\"' \\;")"
+expect_block "find -exec sh -c assigned placeholder rm charter" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'f={}; rm \"\$f\"' \\;")"
+expect_block "find -exec sh -c exported placeholder rm charter" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'export f={}; rm \"\$f\"' \\;")"
+expect_block "find -exec sh -c for-loop placeholder rm charter" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'for f in {}; do rm \"\$f\"; done' \\;")"
+expect_block "find -exec sh -c chained placeholder rm charter" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'g={}; f=\"\$g\"; rm \"\$f\"' \\;")"
 expect_block "ansi-c quoted rm charter" "$(bash_json "$charter_repo" "rm \$'CHARTER.md'")"
 expect_block "ansi-c quoted feeder to sh rm charter" "$(bash_json "$charter_repo" "echo \$'rm CHARTER.md' | sh")"
 expect_pass "ansi-c quoted read charter passes" "$(bash_json "$charter_repo" "cat \$'CHARTER.md'")"

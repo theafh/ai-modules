@@ -310,10 +310,55 @@ function record_mut_reach(uid, seg, start, end,    j, w) {
   }
 }
 
+# word_refs_chartervar reports whether w references a shell variable this scan
+# invocation bound to a CHARTER.md path. chartervar_value returns the first such
+# bound path, so a mutation through the variable reaches the charter target.
+function word_refs_chartervar(uid, w,    rest, name) {
+  rest = w
+  while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
+    name = substr(rest, RSTART + 1, RLENGTH - 1)
+    if (CV[uid, name] != "") return 1
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  rest = w
+  while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
+    name = substr(rest, RSTART + 2, RLENGTH - 3)
+    if (CV[uid, name] != "") return 1
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  return 0
+}
+
+function chartervar_value(uid, w,    rest, name) {
+  rest = w
+  while (match(rest, /\$[A-Za-z_][A-Za-z0-9_]*/)) {
+    name = substr(rest, RSTART + 1, RLENGTH - 1)
+    if (CV[uid, name] != "") return CV[uid, name]
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  rest = w
+  while (match(rest, /\$\{[A-Za-z_][A-Za-z0-9_]*\}/)) {
+    name = substr(rest, RSTART + 2, RLENGTH - 3)
+    if (CV[uid, name] != "") return CV[uid, name]
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  return ""
+}
+
+function note_charter_binding(uid, name, val,    v) {
+  if (ends_charter(val)) {
+    CV[uid, name] = val
+  } else if (word_refs_chartervar(uid, val)) {
+    v = chartervar_value(uid, val)
+    if (v != "") CV[uid, name] = v
+  }
+}
+
 # record_derived_bindings records, for scan invocation uid, every shell
 # variable that a segment binds to a positional parameter, either through an
-# assignment (f="$1") or a for-loop header (for f in "$@"). Only those
-# variables can carry the positional target into a later mutation.
+# assignment (f="$1") or a for-loop header (for f in "$@"), and every variable
+# bound to a CHARTER.md path. Only those variables can carry a protected target
+# into a later mutation.
 function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
   n = NW[uid, seg]
   for (j = 1; j <= n; j++) {
@@ -326,6 +371,7 @@ function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
         DV[uid, name] = 1
         bind_var_from_word(uid, name, val)
       }
+      note_charter_binding(uid, name, val)
     }
   }
   for (j = 1; j + 2 <= n; j++) {
@@ -336,6 +382,7 @@ function record_derived_bindings(uid, seg,    n, j, w, eq, name, val) {
           DV[uid, name] = 1
           bind_var_from_word(uid, name, W[uid, seg, val])
         }
+        note_charter_binding(uid, name, W[uid, seg, val])
       }
     }
   }
@@ -603,7 +650,7 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
   return i
 }
 
-function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq) {
+function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq, cstart, cend, t, ci, repl) {
   if (i > n) return 0
   cmd = W[uid, seg, i]
   base = base_name(cmd)
@@ -656,6 +703,63 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
     pos_owner_req = o
     nested = scan(inner, depth + 1)
     if (nested && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before, 0, POS_SUPPLIED[o])) return 1
+    return 0
+  }
+  if (base == "find") {
+    for (j = i + 1; j <= n; j++) {
+      w = W[uid, seg, j]
+      if (w == "-exec" || w == "-execdir") {
+        cstart = j + 1
+        cend = n
+        for (t = cstart; t <= n; t++) {
+          if (W[uid, seg, t] == ";" || W[uid, seg, t] == "+") { cend = t - 1; break }
+        }
+        if (cstart <= cend) {
+          ci = resolve_command_index(uid, seg, cstart, cend, depth, "find")
+          if (resolve_mut) return 1
+          if (command_mutates(uid, seg, ci, cend, depth, "find")) return 1
+        }
+      }
+    }
+    return 0
+  }
+  if (base == "xargs") {
+    j = i + 1
+    repl = ""
+    while (j <= n) {
+      w = W[uid, seg, j]
+      if (w == "--") { j++; break }
+      if (w ~ /^-/) {
+        if (w == "-I" || w == "--replace") {
+          if (j + 1 <= n) { j++; repl = W[uid, seg, j] }
+        } else if (w ~ /^-I./) {
+          repl = substr(w, 3)
+        } else if (w == "-i") {
+          repl = "{}"
+        } else if (w ~ /^-i./) {
+          repl = substr(w, 3)
+        } else if (w ~ /^--replace=/) {
+          repl = substr(w, 11)
+        } else if (xargs_option_takes_operand(w)) {
+          j++
+        }
+        j++
+        continue
+      }
+      break
+    }
+    if (j <= n) {
+      ci = resolve_command_index(uid, seg, j, n, depth, "xargs")
+      mut = resolve_mut
+      if (!mut && command_mutates(uid, seg, ci, n, depth, (ctx == "find") ? "find" : "xargs")) mut = 1
+      if (mut) {
+        if (ctx == "find") {
+          for (t = 1; t <= NW[uid, seg]; t++)
+            if (ends_charter(W[uid, seg, t])) emit_target(W[uid, seg, t])
+        }
+        return 1
+      }
+    }
     return 0
   }
   mut = 0
@@ -721,6 +825,7 @@ function find_placeholder_target(uid, seg, cstart, cend, w, depth,    rcmd, t, s
     gsub(sq, "", tok)
     gsub(/^[;|&()]+/, "", tok)
     gsub(/[;|&()]+$/, "", tok)
+    if (tok ~ /^[A-Za-z_][A-Za-z0-9_]*=/) sub(/^[^=]*=/, "", tok)
     if (ends_charter(tok)) return tok
   }
   return ""
@@ -941,6 +1046,8 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
                 if (rw != "") emit_target(rw)
               } else if (ends_charter(w)) {
                 emit_target(w)
+              } else if (word_refs_chartervar(uid, w)) {
+                emit_target(chartervar_value(uid, w))
               }
             }
           }
@@ -987,10 +1094,13 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         record_mut_reach(uid, seg, ci + 1, n)
       }
     }
-    if (mut) {
-      for (j = cstart; j <= n; j++) {
-        w = W[uid, seg, j]
-        if (ends_charter(w) && (repl == "" || index(w, repl) == 0)) emit_target(w)
+    if (mut || repl != "") {
+      if (mut) {
+        for (j = cstart; j <= n; j++) {
+          w = W[uid, seg, j]
+          if (ends_charter(w) && (repl == "" || index(w, repl) == 0)) emit_target(w)
+          else if (word_refs_chartervar(uid, w)) emit_target(chartervar_value(uid, w))
+        }
       }
       txt = HS[uid, seg] " " HDBODY[uid, seg]
       fseg = PP[uid, seg]
@@ -1006,12 +1116,24 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
         gsub(sq, "", fw)
         if (!ends_charter(fw)) continue
         if (repl == "") { emit_target(fw); continue }
+        inner = ""
         for (j = cstart; j <= n; j++) {
           aw = W[uid, seg, j]
-          if (index(aw, repl) > 0) {
-            rw = replace_all(aw, repl, fw)
-            if (ends_charter(rw)) emit_target(rw)
-          }
+          rw = replace_all(aw, repl, fw)
+          if (inner != "") inner = inner " "
+          inner = inner shell_quote_word(rw)
+        }
+        if (inner != "") {
+          reaches = charter_prints
+          pos_before = pos_hits
+          dvar_before = dvar_hits
+          rstart = pos_owner_req
+          pos_owner_req = 0
+          scan(inner, depth + 1)
+          pos_owner_req = rstart
+          pos_hits = pos_before
+          dvar_hits = dvar_before
+          if (charter_prints > reaches) mut = 1
         }
       }
     }
@@ -1023,6 +1145,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     record_mut_reach(uid, seg, i + 1, n)
     for (j = i + 1; j <= n; j++) {
       if (ends_charter(W[uid, seg, j])) emit_target(W[uid, seg, j])
+      else if (word_refs_chartervar(uid, W[uid, seg, j])) emit_target(chartervar_value(uid, W[uid, seg, j]))
     }
   }
   return mut
@@ -1337,7 +1460,40 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       continue
     }
 
-    if (c == "(" || c == ")" || c == "`") {
+    if (c == "$" && substr(cmd, i + 1, 1) == "(") {
+      capture_dollar_paren(cmd, i + 2, len)
+      NSUB[uid]++
+      SUB[uid, NSUB[uid]] = cap_text
+      lex_sq = 0
+      lex_w = lex_w substr(cmd, i, cap_next - i)
+      lex_inw = 1
+      i = cap_next
+      continue
+    }
+
+    if ((c == "<" || c == ">") && substr(cmd, i + 1, 1) == "(") {
+      capture_dollar_paren(cmd, i + 2, len)
+      NSUB[uid]++
+      SUB[uid, NSUB[uid]] = cap_text
+      lex_sq = 0
+      lex_w = lex_w substr(cmd, i, cap_next - i)
+      lex_inw = 1
+      i = cap_next
+      continue
+    }
+
+    if (c == "`") {
+      capture_backtick(cmd, i + 1, len)
+      NSUB[uid]++
+      SUB[uid, NSUB[uid]] = cap_text
+      lex_sq = 0
+      lex_w = lex_w substr(cmd, i, cap_next - i)
+      lex_inw = 1
+      i = cap_next
+      continue
+    }
+
+    if (c == "(" || c == ")") {
       lex_flush()
       i++
       lex_new_segment(0)
