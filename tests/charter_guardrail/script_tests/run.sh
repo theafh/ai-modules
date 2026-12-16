@@ -236,6 +236,38 @@ expect_block "sh -c find script word positional rm charter" "$(bash_json "$chart
 expect_block "sh -c find nested sh -c placeholder positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c \"rm \\\"\$1\\\"\" _ {} \\;' _ CHARTER.md")"
 expect_block "sh -c find single-quoted script word enclosing positional rm charter" "$(bash_json "$charter_repo" "sh -c 'find . -exec sh -c '\\''rm \"\$1\"'\\'' _ \"\$2\" \\;' _ other CHARTER.md")"
 
+# --- Stdin-fed shells, wrapper operands, and find/xargs target emission -----
+# A shell script fed on stdin through a here-doc, here-string, or pipeline
+# feeder, wrapper operands that take values, and find/xargs placeholder
+# targets that reach the charter must still block.
+expect_block "sh stdin here-doc rm charter" "$(bash_json "$charter_repo" "sh <<'EOF'
+rm CHARTER.md
+EOF")"
+expect_block "bash stdin here-string rm charter" "$(bash_json "$charter_repo" "bash <<< 'rm CHARTER.md'")"
+expect_block "echo feeder to sh rm charter" "$(bash_json "$charter_repo" "echo 'rm CHARTER.md' | sh")"
+expect_block "echo -e feeder to sh rm charter" "$(bash_json "$charter_repo" "echo -e 'rm CHARTER.md' | sh")"
+expect_block "echo -n feeder to sh rm charter" "$(bash_json "$charter_repo" "echo -n 'rm CHARTER.md' | sh")"
+expect_block "printf feeder to sh rm charter" "$(bash_json "$charter_repo" "printf 'rm %s\\n' CHARTER.md | sh")"
+expect_pass "printf -v feeder to sh emits nothing" "$(bash_json "$charter_repo" "printf -v x 'rm %s\\n' CHARTER.md | sh")"
+expect_block "cat here-string pipe sh rm charter" "$(bash_json "$charter_repo" "cat <<< 'rm CHARTER.md' | sh")"
+expect_block "env -P operand rm charter" "$(bash_json "$charter_repo" 'env -P /usr/bin rm CHARTER.md')"
+expect_block "env -a operand rm charter" "$(bash_json "$charter_repo" 'env -a foo rm CHARTER.md')"
+expect_block "env --argv0 operand rm charter" "$(bash_json "$charter_repo" 'env --argv0 foo rm CHARTER.md')"
+expect_block "xargs --process-slot-var operand rm charter" "$(bash_json "$charter_repo" 'xargs --process-slot-var FOO rm CHARTER.md')"
+expect_block "xargs -I exact charter target" "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs -I{} rm {}')"
+expect_block "xargs here-string rm charter" "$(bash_json "$charter_repo" 'xargs rm <<< CHARTER.md')"
+expect_pass "xargs here-string non-charter passes" "$(bash_json "$charter_repo" 'xargs rm <<< CHARTER.md.bak')"
+expect_block "xargs here-doc rm charter" "$(bash_json "$charter_repo" "xargs rm <<'EOF'
+CHARTER.md
+EOF")"
+expect_block "find -exec sh -c rm placeholder other" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {} other' \\;")"
+expect_pass "find -exec sh -c rm placeholder suffix passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {}.bak other' \\;")"
+expect_block "ansi-c quoted rm charter" "$(bash_json "$charter_repo" "rm \$'CHARTER.md'")"
+expect_block "ansi-c quoted feeder to sh rm charter" "$(bash_json "$charter_repo" "echo \$'rm CHARTER.md' | sh")"
+expect_pass "ansi-c quoted read charter passes" "$(bash_json "$charter_repo" "cat \$'CHARTER.md'")"
+expect_block "echo -e tab feeder to sh rm charter" "$(bash_json "$charter_repo" "echo -e 'rm\\tCHARTER.md' | sh")"
+expect_pass "echo -E literal feeder passes" "$(bash_json "$charter_repo" "echo -E 'rm\\tCHARTER.md' | sh")"
+
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a
 # read would break it. A subdir CHARTER.md is not the protected root contract.
@@ -259,6 +291,10 @@ expect_pass "xargs -P operand charter name" "$(bash_json "$charter_repo" 'echo x
 expect_pass "xargs -s operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -s CHARTER.md rm')"
 expect_pass "xargs -a operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -a CHARTER.md rm')"
 expect_pass "xargs -d operand charter name" "$(bash_json "$charter_repo" 'echo x | xargs -d CHARTER.md rm')"
+expect_pass "find -exec rm suffix placeholder" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec rm {}.bak \;')"
+expect_pass "find -exec ls placeholder then rm other" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -exec ls {} \; -exec rm other.txt \;')"
+expect_pass "find -exec sh suffix placeholder" "$(bash_json "$charter_repo" "find . -name CHARTER.md -exec sh -c 'rm {}.bak' \\;")"
+expect_pass "xargs -I suffix placeholder" "$(bash_json "$charter_repo" 'echo CHARTER.md | xargs -I{} rm {}.bak')"
 
 # --- Inner commands reach the supplied CHARTER path only when they use it ----
 # A `sh -c`/`eval` or `env -S` inner command that names only other targets must
