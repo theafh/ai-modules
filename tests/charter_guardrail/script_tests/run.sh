@@ -334,6 +334,70 @@ expect_block "for dollar-paren echo charter variable rm charter" \
 expect_block "assignment dollar-paren echo charter variable sh -c rm charter" \
   "$(bash_json "$charter_repo" "f=\$(echo CHARTER.md); sh -c 'rm \"\$f\"'")"
 
+# A multi-value for-loop header and a multi-word variable value resolve the
+# command word the shell runs, so each listed value and each split field
+# reaches the mutator set.
+expect_block "multi-value for header command word rm charter" \
+  "$(bash_json "$charter_repo" 'for X in rm rm; do $X CHARTER.md; done')"
+expect_block "multi-word single-quoted variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='rm -f'; \$X CHARTER.md")"
+expect_block "multi-word double-quoted variable command word rm charter" \
+  "$(bash_json "$charter_repo" 'X="rm -f"; $X CHARTER.md')"
+expect_block "multi-value for header mutator after non-mutator" \
+  "$(bash_json "$charter_repo" 'for X in echo rm; do $X CHARTER.md; done')"
+expect_block "assignment-prefixed variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='FOO=1 rm'; \$X CHARTER.md")"
+expect_block "env-prefixed variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='env rm'; \$X CHARTER.md")"
+expect_block "sudo-prefixed variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='sudo rm'; \$X CHARTER.md")"
+expect_pass "quoted variable command word with space passes" \
+  "$(bash_json "$charter_repo" 'X="rm -f"; "$X" CHARTER.md')"
+expect_block "wrapper-only env variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='env'; \$X rm CHARTER.md")"
+expect_block "wrapper-only command variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='command'; \$X rm CHARTER.md")"
+expect_block "wrapper-only nohup variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='nohup'; \$X rm CHARTER.md")"
+expect_block "quoted wrapper-only env variable command word rm charter" \
+  "$(bash_json "$charter_repo" "X='env'; \"\$X\" rm CHARTER.md")"
+expect_block "for header wrapper-only env command word rm charter" \
+  "$(bash_json "$charter_repo" 'for X in env; do $X rm CHARTER.md; done')"
+expect_block "multi-value for header wrapper-only env command word rm charter" \
+  "$(bash_json "$charter_repo" 'for X in echo env; do $X rm CHARTER.md; done')"
+expect_block "variable command word carrying env -S rm charter" \
+  "$(bash_json "$charter_repo" "X='env -S rm CHARTER.md'; \$X")"
+expect_block "variable command word carrying rm and target charter" \
+  "$(bash_json "$charter_repo" "X='rm CHARTER.md'; \$X")"
+expect_block "variable command word carrying rm -f and target charter" \
+  "$(bash_json "$charter_repo" "X='rm -f CHARTER.md'; \$X")"
+expect_block "variable command word carrying cp and target charter" \
+  "$(bash_json "$charter_repo" "X='cp CHARTER.md /tmp/x'; \$X")"
+expect_block "variable command word carrying sed -i and target charter" \
+  "$(bash_json "$charter_repo" "X='sed -i s/a/b/ CHARTER.md'; \$X")"
+expect_block "variable command word carrying git rm subcommand" \
+  "$(bash_json "$charter_repo" "X='git rm'; \$X CHARTER.md")"
+expect_block "variable command word carrying sh -c option" \
+  "$(bash_json "$charter_repo" "X='sh -c'; \$X 'rm CHARTER.md'")"
+expect_block "scoped prefix assignment preserves for-loop values" \
+  "$(bash_json "$charter_repo" 'for X in echo rm; do X=foo true; $X CHARTER.md; done')"
+expect_block "leading prefix assignment keeps outer command binding" \
+  "$(bash_json "$charter_repo" 'X=rm; X=foo $X CHARTER.md')"
+expect_block "loop prefix assignment keeps outer command binding" \
+  "$(bash_json "$charter_repo" 'for X in echo rm; do X=foo $X CHARTER.md; done')"
+expect_pass "variable command word read-only passes" \
+  "$(bash_json "$charter_repo" "X='cat'; \$X CHARTER.md")"
+expect_block "subshell reassignment preserves outer command binding" \
+  "$(bash_json "$charter_repo" 'X=rm; (X=cat; true); $X CHARTER.md')"
+expect_pass "subshell assignment does not leak to parent" \
+  "$(bash_json "$charter_repo" '(X=rm); $X CHARTER.md')"
+expect_pass "single-quoted variable value is not re-expanded" \
+  "$(bash_json "$charter_repo" "X=rm; Y='\$X CHARTER.md'; \$Y")"
+expect_pass "single-quoted command substitution value is literal" \
+  "$(bash_json "$charter_repo" "X='rm \$(echo CHARTER.md)'; \$X")"
+expect_pass "single-quoted variable reference is not re-expanded" \
+  "$(bash_json "$charter_repo" "X='\$Y'; Y=rm; \$X CHARTER.md")"
+
 # A nested sh -c keeps the enclosing positional owner unless its script word is
 # single-quoted.
 expect_block "nested sh -c derived positional rm charter" \
@@ -468,6 +532,18 @@ expect_block "printf nul escape feeder to xargs -0 rm charter" "$(bash_json "$ch
 expect_block "printf %b octal escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "printf '%b' 'CHARTER.md\\040' | xargs rm")"
 expect_block "printf %b newline escape feeder to sh rm charter" "$(bash_json "$charter_repo" "printf '%b' 'rm CHARTER.md\\n' | sh")"
 expect_block "printf %b nul escape feeder to xargs -0 rm charter" "$(bash_json "$charter_repo" "printf '%b' 'CHARTER.md\\000' | xargs -0 rm")"
+expect_block "env echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'env echo CHARTER.md | xargs rm')"
+expect_block "env -S echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'env -S "echo CHARTER.md" | xargs rm')"
+expect_block "env --split-string echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'env --split-string="echo CHARTER.md" | xargs rm')"
+expect_block "env assignment echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'env FOO=1 echo CHARTER.md | xargs rm')"
+expect_block "sudo echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'sudo echo CHARTER.md | xargs rm')"
+expect_block "command echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'command echo CHARTER.md | xargs rm')"
+expect_block "command -p echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'command -p echo CHARTER.md | xargs rm')"
+expect_block "nohup echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'nohup echo CHARTER.md | xargs rm')"
+expect_block "timeout echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'timeout 5 echo CHARTER.md | xargs rm')"
+expect_block "nice echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'nice echo CHARTER.md | xargs rm')"
+expect_block "exec echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'exec echo CHARTER.md | xargs rm')"
+expect_block "busybox echo feeder to xargs rm charter" "$(bash_json "$charter_repo" 'busybox echo CHARTER.md | xargs rm')"
 expect_block "sh -c nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'sh -c "$(echo $(echo rm) CHARTER.md)"')"
 expect_block "eval nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'eval "$(echo $(echo rm) CHARTER.md)"')"
 expect_block "bash here-string nested dollar-paren echo rm charter" "$(bash_json "$charter_repo" 'bash <<< "$(echo $(echo rm) CHARTER.md)"')"

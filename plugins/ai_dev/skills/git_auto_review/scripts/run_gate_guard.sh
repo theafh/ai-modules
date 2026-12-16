@@ -212,8 +212,11 @@ compare_state() {
         || { rm -rf "$work"; die_env "cannot create $work"; }
 
     local ls_tree_nul="$lists/ls_tree.nul"
+    local gitlinks_nul="$lists/gitlinks.nul"
     (cd "$repo_root" && git ls-tree -r -z HEAD) > "$ls_tree_nul" \
         || { rm -rf "$work"; die_env "cannot read HEAD tree"; }
+    : > "$gitlinks_nul" \
+        || { rm -rf "$work"; die_env "cannot write $gitlinks_nul"; }
 
     # Rebuild the pre-gate tracked tree from the HEAD tree entries and each
     # blob's content, so a path marked export-ignore (which `git archive HEAD`
@@ -245,6 +248,8 @@ compare_state() {
                 fi
                 ;;
             160000)
+                printf '%s\0' "$path" >> "$gitlinks_nul" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
                 mkdir -p -- "$pre/$path" \
                     || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
                 ;;
@@ -328,6 +333,7 @@ status = read_nul(os.path.join(lists, "status.nul"))
 cur_ignored = read_nul(os.path.join(lists, "cur_ignored.nul"))
 pre_ignored = read_nul(os.path.join(lists, "pre_ignored.nul"))
 pre_untracked = read_nul(os.path.join(lists, "pre_untracked.nul"))
+gitlinks = read_nul(os.path.join(lists, "gitlinks.nul"))
 
 pre_patch = set()
 numstat_path = os.path.join(lists, "pre_patch.nul")
@@ -594,7 +600,7 @@ def differs(pre_path, work_path, pre_mode_exec):
 
 
 for item in union:
-    if item in ignored:
+    if item in ignored or item in gitlinks:
         continue
     pre_path = os.path.join(pre_root, item)
     work_path = os.path.join(repo_root, item)
