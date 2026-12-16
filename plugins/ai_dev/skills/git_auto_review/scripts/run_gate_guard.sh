@@ -227,10 +227,13 @@ compare_state() {
     local pre_ignored_nul="$lists/pre_ignored.nul"
     local pre_untracked_nul="$lists/pre_untracked.nul"
     local pre_patch_nul="$lists/pre_patch.nul"
+    local ls_tree_nul="$lists/ls_tree.nul"
     : > "$status_nul" || { rm -rf "$work"; die_env "cannot write $status_nul"; }
     : > "$cur_ignored_nul" || { rm -rf "$work"; die_env "cannot write $cur_ignored_nul"; }
     : > "$pre_ignored_nul" || { rm -rf "$work"; die_env "cannot write $pre_ignored_nul"; }
     : > "$pre_untracked_nul" || { rm -rf "$work"; die_env "cannot write $pre_untracked_nul"; }
+    (cd "$repo_root" && git ls-tree -r -z HEAD) > "$ls_tree_nul" \
+        || { rm -rf "$work"; die_env "cannot read HEAD tree"; }
 
     local record status path expect_original=0
     while IFS= read -r -d '' record; do
@@ -274,11 +277,12 @@ compare_state() {
             || { rm -rf "$work"; die_env "cannot write $pre_patch_nul"; }
     fi
 
-    python3 - "$pre" "$repo_root" "$lists" "$patch" <<'PY'
+    python3 - "$pre" "$repo_root" "$lists" "$patch" "$untracked_tar" <<'PY'
 import os
 import sys
+import tarfile
 
-pre, repo, lists, patch = sys.argv[1:5]
+pre, repo, lists, patch, untracked_tar = sys.argv[1:6]
 
 
 def read_nul(path):
@@ -346,8 +350,181 @@ union = status | cur_ignored | pre_ignored | pre_untracked | pre_patch
 pre_root = os.fsencode(pre)
 repo_root = os.fsencode(repo)
 
+# pre_exec maps a repository-root-relative path to whether the pre-gate state
+# carried an executable bit. The rebuilt `pre` tree cannot be trusted for the
+# mode: `git archive` carries HEAD's mode and `git apply` does not always
+# restore a pre-gate mode change, so the mode comes from `git ls-tree HEAD`
+# for tracked paths, the captured patch's mode lines where they override HEAD,
+# and the untracked tar's member modes for untracked paths.
+pre_exec = {}
 
-def differs(pre_path, work_path):
+
+def unquote_git_path(raw):
+    if not (raw.startswith(b'"') and raw.endswith(b'"') and len(raw) >= 2):
+        return raw
+    body = raw[1:-1]
+    out = bytearray()
+    i = 0
+    simple = {
+        b"n": b"\n",
+        b"t": b"\t",
+        b"r": b"\r",
+        b"a": b"\a",
+        b"b": b"\b",
+        b"f": b"\f",
+        b"v": b"\v",
+        b'"': b'"',
+        b"\\": b"\\",
+    }
+    while i < len(body):
+        ch = body[i : i + 1]
+        if ch == b"\\" and i + 1 < len(body):
+            nxt = body[i + 1 : i + 2]
+            if nxt in simple:
+                out.extend(simple[nxt])
+                i += 2
+                continue
+            if nxt in b"01234567":
+                j = i + 1
+                digits = b""
+                while (
+                    j < len(body)
+                    and len(digits) < 3
+                    and body[j : j + 1] in b"01234567"
+                ):
+                    digits += body[j : j + 1]
+                    j += 1
+                out.append(int(digits, 8) & 0xFF)
+                i = j
+                continue
+            out.extend(nxt)
+            i += 2
+            continue
+        out.extend(ch)
+        i += 1
+    return bytes(out)
+
+
+ls_tree_path = os.path.join(lists, "ls_tree.nul")
+try:
+    with open(ls_tree_path, "rb") as handle:
+        for record in handle.read().split(b"\0"):
+            if not record:
+                continue
+            meta, sep, path = record.partition(b"\t")
+            if not sep or not path:
+                continue
+            fields = meta.split()
+            if len(fields) < 3:
+                continue
+            try:
+                mode = int(fields[0], 8)
+            except ValueError:
+                continue
+            pre_exec[path] = bool(mode & 0o111)
+except OSError:
+    pass
+
+
+def diff_block_path(lines, header):
+    path = None
+    for line in lines:
+        if line.startswith(b"rename to ") or line.startswith(b"copy to "):
+            path = unquote_git_path(line.split(b" ", 2)[2])
+        elif line.startswith(b"+++ "):
+            raw = line[4:].rstrip(b"\t")
+            if raw.startswith(b'"'):
+                raw = unquote_git_path(raw)
+            if raw.startswith(b"b/"):
+                path = raw[2:]
+    if path is not None:
+        return path
+    rest = header[len(b"diff --git ") :]
+    if rest.startswith(b'"'):
+        # Two quoted paths: parse the first, then the second, and use them
+        # only when they name the same path.
+        def take_quoted(data, pos):
+            start = pos
+            pos += 1
+            while pos < len(data):
+                if data[pos : pos + 1] == b"\\":
+                    pos += 2
+                    continue
+                if data[pos : pos + 1] == b'"':
+                    return data[start : pos + 1], pos + 1
+                pos += 1
+            return data[start:], len(data)
+
+        first, pos = take_quoted(rest, 0)
+        second = rest[pos:].lstrip(b" ")
+        if second.startswith(b'"'):
+            second, _ = take_quoted(second, 0)
+        a = unquote_git_path(first)
+        b = unquote_git_path(second)
+        if a.startswith(b"a/") and b.startswith(b"b/") and a[2:] == b[2:]:
+            return a[2:]
+        return None
+    if rest.startswith(b"a/") and len(rest) >= 5 and (len(rest) - 5) % 2 == 0:
+        plen = (len(rest) - 5) // 2
+        left = rest[2 : 2 + plen]
+        if rest[2 + plen : 2 + plen + 3] == b" b/" and left == rest[2 + plen + 3 :]:
+            return left
+    return None
+
+
+try:
+    with open(patch, "rb") as handle:
+        patch_lines = handle.read().splitlines()
+except OSError:
+    patch_lines = []
+
+block_header = None
+block_lines = []
+
+
+def flush_mode_block(header, lines):
+    if header is None:
+        return
+    mode = None
+    for line in lines:
+        if line.startswith(b"new mode "):
+            mode = line[len(b"new mode ") :].strip()
+        elif line.startswith(b"new file mode ") and mode is None:
+            mode = line[len(b"new file mode ") :].strip()
+    if mode is None:
+        return
+    try:
+        mode_int = int(mode, 8)
+    except ValueError:
+        return
+    path = diff_block_path(lines, header)
+    if path is not None:
+        pre_exec[path] = bool(mode_int & 0o111)
+
+
+for line in patch_lines:
+    if line.startswith(b"diff --git "):
+        flush_mode_block(block_header, block_lines)
+        block_header = line
+        block_lines = []
+    elif block_header is not None:
+        block_lines.append(line)
+flush_mode_block(block_header, block_lines)
+
+try:
+    with tarfile.open(untracked_tar, "r:*") as archive:
+        for member in archive.getmembers():
+            if not member.isfile():
+                continue
+            name = member.name
+            if name.startswith("./"):
+                name = name[2:]
+            pre_exec[os.fsencode(name)] = bool(member.mode & 0o111)
+except (OSError, tarfile.TarError):
+    pass
+
+
+def differs(pre_path, work_path, pre_mode_exec):
     pre_exists = os.path.lexists(pre_path)
     work_exists = os.path.lexists(work_path)
     if pre_exists != work_exists:
@@ -372,7 +549,12 @@ def differs(pre_path, work_path):
                 if left_chunk != right_chunk:
                     return True
                 if not left_chunk:
-                    return False
+                    break
+        if pre_mode_exec is not None:
+            work_exec = bool(os.stat(work_path).st_mode & 0o111)
+            if work_exec != pre_mode_exec:
+                return True
+        return False
     except OSError:
         return True
 
@@ -382,7 +564,7 @@ for item in union:
         continue
     pre_path = os.path.join(pre_root, item)
     work_path = os.path.join(repo_root, item)
-    if differs(pre_path, work_path):
+    if differs(pre_path, work_path, pre_exec.get(item)):
         changed.add(item)
 
 if changed:

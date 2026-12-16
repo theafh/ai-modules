@@ -315,6 +315,17 @@ expect_block "exported charter variable sh -c rm charter" \
 expect_block "enclosing charter variable command substitution rm charter" \
   "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "$(rm "$f")"')"
 
+# Assignment and for-header bindings whose value is a path-printing
+# substitution bind the charter too.
+expect_block "assignment dollar-paren echo charter variable rm charter" \
+  "$(bash_json "$charter_repo" 'f=$(echo CHARTER.md); rm "$f"')"
+expect_block "assignment backtick echo charter variable rm charter" \
+  "$(bash_json "$charter_repo" 'f=`echo CHARTER.md`; rm "$f"')"
+expect_block "for dollar-paren echo charter variable rm charter" \
+  "$(bash_json "$charter_repo" 'for f in $(echo CHARTER.md); do rm "$f"; done')"
+expect_block "assignment dollar-paren echo charter variable sh -c rm charter" \
+  "$(bash_json "$charter_repo" "f=\$(echo CHARTER.md); sh -c 'rm \"\$f\"'")"
+
 # A nested sh -c keeps the enclosing positional owner unless its script word is
 # single-quoted.
 expect_block "nested sh -c derived positional rm charter" \
@@ -442,6 +453,13 @@ expect_block "bash here-string dollar-paren printf rm charter" "$(bash_json "$ch
 expect_block "xargs process-sub printf stdin rm charter" "$(bash_json "$charter_repo" "xargs rm < <(printf '%s' CHARTER.md)")"
 expect_block "printf newline escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "printf 'CHARTER.md\\n' | xargs rm")"
 expect_block "echo -e newline escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "echo -e 'CHARTER.md\\n' | xargs rm")"
+expect_block "printf octal escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "printf 'CHARTER.md\\040' | xargs rm")"
+expect_block "printf hex escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "printf 'CHARTER.md\\x20' | xargs rm")"
+expect_block "printf nul escape feeder to sh rm charter" "$(bash_json "$charter_repo" "printf 'rm CHARTER.md\\0' | sh")"
+expect_block "printf nul escape feeder to xargs -0 rm charter" "$(bash_json "$charter_repo" "printf 'CHARTER.md\\000' | xargs -0 rm")"
+expect_block "printf %b octal escape feeder to xargs rm charter" "$(bash_json "$charter_repo" "printf '%b' 'CHARTER.md\\040' | xargs rm")"
+expect_block "printf %b newline escape feeder to sh rm charter" "$(bash_json "$charter_repo" "printf '%b' 'rm CHARTER.md\\n' | sh")"
+expect_block "printf %b nul escape feeder to xargs -0 rm charter" "$(bash_json "$charter_repo" "printf '%b' 'CHARTER.md\\000' | xargs -0 rm")"
 expect_block "sh -c nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'sh -c "$(echo $(echo rm) CHARTER.md)"')"
 expect_block "eval nested dollar-paren echo script rm charter" "$(bash_json "$charter_repo" 'eval "$(echo $(echo rm) CHARTER.md)"')"
 expect_block "bash here-string nested dollar-paren echo rm charter" "$(bash_json "$charter_repo" 'bash <<< "$(echo $(echo rm) CHARTER.md)"')"
@@ -449,6 +467,77 @@ expect_block "sh process-sub nested dollar-paren echo script rm charter" "$(bash
 expect_block "xargs process-sub nested dollar-paren echo charter" "$(bash_json "$charter_repo" 'xargs rm < <(echo $(echo CHARTER.md))')"
 expect_block "sh process-sub variable-bound charter rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh < <(echo "rm $f")')"
 expect_block "sh -c dollar-paren echo ansi-c script rm charter" "$(bash_json "$charter_repo" "sh -c \"\$(echo \$'rm CHARTER.md')\"")"
+
+# A shell variable bound to a CHARTER.md path resolves through a pipeline
+# feeder, a stdin here-doc or here-string, and the xargs feeder tokens, while
+# a quoted feeder that suppresses shell expansion still passes.
+expect_block "echo variable-bound feeder to sh rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "rm $f" | sh')"
+expect_block "printf variable-bound feeder to sh rm charter" "$(bash_json "$charter_repo" "f=CHARTER.md; printf 'rm %s\\n' \"\$f\" | sh")"
+expect_block "braced variable-bound feeder to sh rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "rm ${f}" | sh')"
+expect_block "sh here-doc variable-bound charter rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh <<EOF
+rm $f
+EOF')"
+expect_block "bash here-string variable-bound charter rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; bash <<< "rm $f"')"
+expect_block "echo variable-bound feeder to xargs rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "$f" | xargs rm')"
+expect_block "printf variable-bound feeder to xargs rm charter" "$(bash_json "$charter_repo" "f=CHARTER.md; printf '%s\\n' \"\$f\" | xargs rm")"
+expect_block "ls variable-bound feeder to xargs rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; ls "$f" | xargs rm')"
+expect_block "xargs here-string variable-bound charter rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; xargs rm <<< "$f"')"
+expect_block "xargs here-doc variable-bound charter rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; xargs rm <<EOF
+$f
+EOF')"
+expect_pass "echo single-quoted variable feeder to sh passes" "$(bash_json "$charter_repo" "f=CHARTER.md; echo 'rm \$f' | sh")"
+expect_pass "sh quoted here-doc variable-bound passes" "$(bash_json "$charter_repo" "f=CHARTER.md; sh <<'EOF'
+rm \$f
+EOF")"
+expect_pass "bash single-quoted variable here-string passes" "$(bash_json "$charter_repo" "f=CHARTER.md; bash <<< 'rm \$f'")"
+expect_pass "echo single-quoted variable feeder to xargs passes" "$(bash_json "$charter_repo" "f=CHARTER.md; echo '\$f' | xargs rm")"
+expect_pass "xargs single-quoted here-string variable passes" "$(bash_json "$charter_repo" "f=CHARTER.md; xargs rm <<< '\$f'")"
+
+# An escaped dollar stays a literal dollar through the lexer, so a variable
+# bound to a CHARTER.md path is not resolved through it in a double-quoted or
+# unquoted feeder word, a here-string, an unquoted here-doc, or an xargs feeder.
+expect_pass "echo double-quoted escaped dollar feeder to sh passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "rm \$f" | sh')"
+expect_pass "echo unquoted escaped dollar feeder to sh passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo rm \$f | sh')"
+expect_pass "bash double-quoted escaped dollar here-string passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; bash <<< "rm \$f"')"
+expect_pass "sh unquoted here-doc escaped dollar passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh <<EOF
+rm \$f
+EOF')"
+expect_pass "echo escaped dollar feeder to xargs rm passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "\$f" | xargs rm')"
+expect_pass "xargs escaped dollar here-string passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; xargs rm <<< "\$f"')"
+expect_pass "xargs unquoted here-doc escaped dollar passes" "$(bash_json "$charter_repo" 'f=CHARTER.md; xargs rm <<EOF
+\$f
+EOF')"
+
+# A shell-removed backslash from \\ leaves a literal backslash, so a live
+# variable bound to a CHARTER.md path after it still resolves, and the
+# shell-removed backslash in an emitted target is normalized.
+expect_block "sh -c literal backslash variable-bound rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh -c "rm \\$f"')"
+expect_block "bash here-string literal backslash variable-bound rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; bash <<< "rm \\$f"')"
+expect_block "echo literal backslash variable-bound feeder to sh rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "rm \\$f" | sh')"
+expect_block "sh unquoted here-doc literal backslash variable-bound rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; sh <<EOF
+rm \\$f
+EOF')"
+expect_block "sh unquoted here-doc double-backslash charter rm charter" "$(bash_json "$charter_repo" 'sh <<EOF
+rm \\CHARTER.md
+EOF')"
+expect_block "echo literal backslash variable-bound feeder to xargs rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; echo "\\$f" | xargs rm')"
+expect_block "xargs here-string literal backslash variable-bound rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; xargs rm <<< "\\$f"')"
+expect_block "xargs unquoted here-doc literal backslash variable-bound rm charter" "$(bash_json "$charter_repo" 'f=CHARTER.md; xargs rm <<EOF
+\\$f
+EOF')"
+
+# A printed command substitution resolves in a non-single-quoted feeder word
+# and in an unquoted here-doc body before the downstream shell scan.
+expect_block "echo double-quoted dollar-paren feeder to sh rm charter" "$(bash_json "$charter_repo" 'echo "$(echo rm) CHARTER.md" | sh')"
+expect_block "printf double-quoted dollar-paren feeder to sh rm charter" "$(bash_json "$charter_repo" "printf '%s\\n' \"\$(echo rm) CHARTER.md\" | sh")"
+expect_block "echo escaped dollar dollar-paren feeder to sh rm charter" "$(bash_json "$charter_repo" 'echo "\$(echo rm) CHARTER.md" | sh')"
+expect_block "sh unquoted here-doc dollar-paren echo rm charter" "$(bash_json "$charter_repo" 'sh <<EOF
+$(echo rm) CHARTER.md
+EOF')"
+expect_block "sh unquoted here-doc dollar-paren echo charter path" "$(bash_json "$charter_repo" 'sh <<EOF
+$(echo rm CHARTER.md)
+EOF')"
+expect_block "echo dollar-paren feeder to xargs rm charter" "$(bash_json "$charter_repo" 'echo "$(echo rm) CHARTER.md" | xargs rm')"
 
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a

@@ -2234,6 +2234,71 @@ s43_run_gate_guard_empty_patch() {
   $ok
 }
 
+# A mode-only change during the gate window is a tree change: the pre-gate
+# executable bit comes from the patch mode lines, git ls-tree HEAD, and the
+# untracked tar member modes.
+s44_run_gate_guard_detects_mode_changes() {
+  local ok=true dir stem rc out outdir
+  dir="$(new_sandbox gate_guard_mode)"
+  outdir="$SCRATCH/gate_guard_mode_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/capture.out" 2>&1 \
+    || { log "    run_gate_guard.sh --capture exited non-zero"; ok=false; }
+
+  chmod +x "$dir/tracked.txt"
+  out="$outdir/tracked_mode.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    tracked mode change: expected exit 3, got $rc"; ok=false; }
+  assert_contains "tracked mode change prints its path" "$out" "tracked.txt" \
+    || ok=false
+  chmod -x "$dir/tracked.txt"
+
+  # A mode change already present at capture is the pre-gate state, not a
+  # gate-window divergence, and flipping it back is.
+  chmod +x "$dir/tracked.txt"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/tracked_pre_capture.out" 2>&1 \
+    || { log "    capture with an executable tracked file exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/tracked_pre_clean.out" 2>&1 \
+    || { log "    executable tracked file at capture was reported as a change"; ok=false; }
+  chmod -x "$dir/tracked.txt"
+  out="$outdir/tracked_pre_mode.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    pre-gate tracked mode flip: expected exit 3, got $rc"; ok=false; }
+  assert_contains "pre-gate tracked mode flip prints its path" "$out" "tracked.txt" \
+    || ok=false
+
+  printf 'u1\n' > "$dir/untracked.txt"
+  chmod +x "$dir/untracked.txt"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/untracked_capture.out" 2>&1 \
+    || { log "    capture with an executable untracked file exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/untracked_clean.out" 2>&1 \
+    || { log "    executable untracked file at capture was reported as a change"; ok=false; }
+  chmod -x "$dir/untracked.txt"
+  out="$outdir/untracked_mode.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    untracked mode change: expected exit 3, got $rc"; ok=false; }
+  assert_contains "untracked mode change prints its path" "$out" "untracked.txt" \
+    || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -2288,6 +2353,7 @@ scenario s40 "the helper-wait protocol states the conditional wait path and forb
 scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
+scenario s44 "run_gate_guard.sh detects mode-only tree changes" s44_run_gate_guard_detects_mode_changes
 
 log ""
 log "================================================================"
