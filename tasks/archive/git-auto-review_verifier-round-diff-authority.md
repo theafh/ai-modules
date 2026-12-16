@@ -2,9 +2,11 @@
 description: "Make auto_verifier_git delta mode treat the round diff as the authoritative hunk set, so a valid zero-context diff ending without trailing context is mapped instead of returning unable."
 scope: plugins/ai_dev/agents
 created: 2026-12-15T09:52:01Z
-updated: 2026-12-15T14:35:45Z
-status: ready
+updated: 2026-12-16T11:14:09Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Treat the round diff as authoritative in delta verification
@@ -15,7 +17,7 @@ In delta mode, `auto_verifier_git` maps every hunk and path-only entry of `round
 
 ## Context
 
-- `plugins/ai_dev/agents/auto_verifier_git.md` carries the delta mapping rules in `<policy>`, an edit-no-file rule that tells the verifier to read the working tree, relay, and target, and the generic `status: unable` rule. None says the round diff is authoritative, and the unable rule has stayed unchanged since the rule was introduced. The rule was last touched by the archived [test-write licensing task](archive/git-auto-review_test-write-licensing.md).
+- `plugins/ai_dev/agents/auto_verifier_git.md` carries the delta mapping rules in `<policy>`, an edit-no-file rule that tells the verifier to read the working tree, relay, and target, and the generic `status: unable` rule. None says the round diff is authoritative, and the unable rule has stayed unchanged since the rule was introduced. The rule was last touched by the archived [test-write licensing task](git-auto-review_test-write-licensing.md).
 - The false unable is observed. Session `ses_dbbaaf63dffeOx21v2oksWoBFx` read a valid `round-r3.diff.txt` ending on `+    );` with no trailing context; the trailing `}` matched the pre-fix file's closing line, so `diff -U0` printed no context for it. The verifier compared the diff with `pre-fix.patch` (a HEAD-relative patch, not the round's pre-fix tree), treated the diff as truncated and inconsistent, and returned `helper_result: unable`. The orchestrator rebuilt the pre-fix tree, applied the diff cleanly, and reproduced the working tree byte-for-byte; retry session `ses_dbba7c52bffeh7XgdwtsG6UFW9` mapped five hunks to finding id 4.
 - The malformed-diff branch is real and must stay unable. Session `ses_ddc793aa2ffeyk17Dcm4J8x8gq` read a 155,007-line `round-r1.diff.txt` that ended on a bare `@@ -0,0 +1,12 @@` header with no body. A later unable event, `ses_da4645ff6ffeMGtXc0imoKepOU`, was a triage call with a genuinely missing `gate-r3.txt`, not this case.
 - `git_auto_review`'s `<audit_delta>` and the `<relay>` paragraph on `round-r<round>.diff.txt` own the loop side, and `scripts/run_round_diff.sh` is the diff's sole writer. `tests/git_auto_review/evals/evals.json` has direct-agent evals for `auto_gate_git` and `auto_fixer_git` but none for `auto_verifier_git`.

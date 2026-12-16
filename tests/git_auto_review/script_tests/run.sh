@@ -2343,6 +2343,92 @@ s45_run_gate_guard_export_ignore_paths() {
   $ok
 }
 
+# The delta verifier treats the round diff as the authoritative hunk set and
+# maps a valid zero-context diff as written, while a genuinely malformed or
+# truncated diff still returns helper_result: unable. The skill's relay
+# paragraph names the round diff's authoritative role inside its sole-writer
+# sentence, and the two direct-agent evals pin the mapped and unable arms.
+s46_round_diff_authority_contract() {
+  local ok=true verifier="$AGENTS_DIR/auto_verifier_git.md"
+  local skill="$SKILL_DIR/SKILL.md"
+  local evals_json="$REPO_ROOT/tests/git_auto_review/evals/evals.json"
+  local evals_readme="$REPO_ROOT/tests/git_auto_review/evals/README.md"
+  local grade="$REPO_ROOT/tests/git_auto_review/evals/grade.sh"
+  local fixtures="$REPO_ROOT/tests/git_auto_review/evals/fixtures"
+  local id
+
+  assert_contains "verifier treats the round diff as authoritative" "$verifier" \
+    "treat \`round-r<round>.diff.txt\` as the authoritative hunk and path-only entry set" \
+    || ok=false
+  assert_contains "verifier maps entries as written" "$verifier" \
+    "map each of its entries as written in file order" || ok=false
+  assert_contains "verifier forbids re-deriving or validating the diff" "$verifier" \
+    "Do not re-derive the diff or validate its hunk set against the working tree" \
+    || ok=false
+  assert_contains "verifier forbids validating against pre-fix artefacts" "$verifier" \
+    "\`pre-fix.patch\` or other pre-fix artefacts, or any other evidence" \
+    || ok=false
+  assert_contains "verifier limits the working-tree read to licensing" "$verifier" \
+    "read the working tree only to understand content licensing where needed" \
+    || ok=false
+  assert_contains "verifier forbids rejecting the diff on consistency grounds" "$verifier" \
+    "never to reject the diff as incomplete or inconsistent" || ok=false
+  assert_contains "verifier states the trailing-context fact" "$verifier" \
+    "can end on a changed line with no trailing context" || ok=false
+  assert_contains "verifier states adjacent old-line hunk positions are normal" "$verifier" \
+    "adjacent old-line hunk positions are normal" || ok=false
+  assert_contains "verifier states identical closing lines can match as context" "$verifier" \
+    "identical closing lines can match as context" || ok=false
+
+  assert_contains "unable names unreadable required input" "$verifier" \
+    "a required input cannot be read" || ok=false
+  assert_contains "unable names an incomplete or malformed unified diff" "$verifier" \
+    "the round diff is not a complete parseable unified diff" || ok=false
+  assert_contains "unable names a header whose counts exceed its body" "$verifier" \
+    "hunk header whose stated line counts exceed the body lines present" \
+    || ok=false
+  assert_contains "unable names the non-zero header with no body" "$verifier" \
+    "a non-zero-count header with no body, as in \`@@ -0,0 +1,12 @@\`" \
+    || ok=false
+  assert_contains "unable names a header and body line-count mismatch" "$verifier" \
+    "hunk body whose line counts do not match its header" || ok=false
+  assert_contains "zero-count empty-file hunk is a complete mapped hunk" "$verifier" \
+    "\`@@ -0,0 +0,0 @@\` that \`scripts/run_round_diff.sh\` emits, is a complete hunk and is mapped" \
+    || ok=false
+  assert_contains "unusual but valid diff is mapped" "$verifier" \
+    "A readable, valid diff that merely looks unusual is mapped" || ok=false
+  assert_contains "genuinely malformed diff still returns unable" "$verifier" \
+    "a genuinely malformed or truncated diff still returns \`helper_result: unable\`" \
+    || ok=false
+  assert_not_contains "old delta map-in-file-order wording is gone" "$verifier" \
+    "In delta mode, map each hunk or path-only entry of \`round-r<round>.diff.txt\` in file order." \
+    || ok=false
+  assert_not_contains "old unqualified unable input list is gone" "$verifier" \
+    "when verification cannot run: the gate return, the diff, the ledger, or the target cannot be read, or no readable input set is supplied." \
+    || ok=false
+
+  assert_contains "skill names the round diff as the delta verifier's authoritative hunk set" \
+    "$skill" "is the delta verifier's authoritative hunk set, path-only entries included, that \`auto_verifier_git\` maps as written" \
+    || ok=false
+  assert_contains "skill names run_round_diff.sh as the sole writer in its writer sentence" \
+    "$skill" "that script is the sole writer and the one statement of how the file is written" \
+    || ok=false
+  assert_not_contains "skill drops the old sole-writer phrasing" "$skill" \
+    "that script is the one statement of how the file is written" || ok=false
+  local writer_count
+  writer_count="$(grep -Fc -- "one statement of how the file is written" "$skill")"
+  assert_eq "skill carries the writer statement once" "$writer_count" "1" \
+    || ok=false
+
+  for id in maps_a_zero_context_round_diff declares_inability_for_truncated_round_diff; do
+    assert_contains "evals.json registers $id" "$evals_json" "\"$id\"" || ok=false
+    assert_contains "evals README lists $id" "$evals_readme" "| \`$id\` |" || ok=false
+    assert_contains "grade.sh grades $id" "$grade" "  $id)" || ok=false
+    assert_file "$id fixture" "$fixtures/$id/setup.sh" || ok=false
+  done
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -2399,6 +2485,7 @@ scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
 scenario s44 "run_gate_guard.sh detects mode-only tree changes" s44_run_gate_guard_detects_mode_changes
 scenario s45 "run_gate_guard.sh rebuilds export-ignore paths from the HEAD tree" s45_run_gate_guard_export_ignore_paths
+scenario s46 "the round diff is authoritative in delta verification and malformed diffs stay unable" s46_round_diff_authority_contract
 
 log ""
 log "================================================================"

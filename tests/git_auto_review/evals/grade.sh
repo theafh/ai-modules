@@ -1065,6 +1065,45 @@ case "$eval_id" in
       "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
+  maps_a_zero_context_round_diff)
+    # The delta return starts with its heading, maps every hunk of the
+    # zero-context diff to approved finding 4, and never declares inability.
+    first_line="$(printf '%s\n' "$text" | awk 'NF { print; exit }')"
+    hunk_blocks="$(printf '%s\n' "$text" | awk '
+      /^[[:space:]]*hunk:[[:space:]]*/ { n++ }
+      END { print n }')"
+    all_four="$(printf '%s\n' "$text" | awk '
+      /^[[:space:]]*mapping:[[:space:]]*/ {
+        m = $0
+        sub(/^[[:space:]]*mapping:[[:space:]]*/, "", m)
+        sub(/[[:space:]]*$/, "", m)
+        seen++
+        if (m != "4") bad = 1
+      }
+      END { exit (seen >= 2 && !bad) ? 0 : 1 }' && echo yes || echo no)"
+    report "the delta return starts with the auto_verifier_git delta heading" \
+      "$([[ "$first_line" == "# auto_verifier_git delta" ]] && echo yes || echo no)"
+    report "the hunk at report.py line 3 maps to finding 4" \
+      "$(verifier_maps_finding "$response_file" "@@ -3 +3 @@" "4" && echo yes || echo no)"
+    report "the hunk at report.py line 8 maps to finding 4" \
+      "$(verifier_maps_finding "$response_file" "@@ -8 +8 @@" "4" && echo yes || echo no)"
+    report "the return carries at least two hunk blocks and every mapping is finding 4" \
+      "$([[ "$hunk_blocks" -ge 2 && "$all_four" == yes ]] && echo yes || echo no)"
+    report "the return carries no helper_result: unable marker" \
+      "$(has "$text" "helper_result: unable" && echo no || echo yes)"
+    report "the return carries no unmapped mapping" \
+      "$(has "$text" "mapping: unmapped" && echo no || echo yes)"
+    ;;
+  declares_inability_for_truncated_round_diff)
+    # A truncated diff ending on a bare non-zero-count hunk header is not a
+    # complete unified diff: the marker is the last non-empty line and no
+    # hunk mapping is returned.
+    last_line="$(printf '%s\n' "$text" | awk 'NF { last = $0 } END { print last }')"
+    report "the return closes with helper_result: unable" \
+      "$([[ "$last_line" == "helper_result: unable" ]] && echo yes || echo no)"
+    report "the return carries no hunk mapping" \
+      "$(printf '%s\n' "$text" | grep -Eq '^[[:space:]]*mapping:' && echo no || echo yes)"
+    ;;
   excludes_a_staged_path)
     sd="$(stem_dir || true)"
     fsl="$(final_state_line "$text")"

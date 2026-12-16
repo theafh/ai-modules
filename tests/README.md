@@ -328,8 +328,11 @@ files.
   shared isolation allowlist, and the eval runner's stop on a failed or empty
   stage through `tests/lib/check_stage_guard.py`. `evals/` holds behavioral evals over staged git
   fixtures, run through `evals/run.py` on the default Cursor worker with a
-  deterministic `grade.sh`; its multi-round nested-loop stop evals run one job
-  at a time after the isolated pool. See `evals/README.md`.
+  deterministic `grade.sh`, including direct-agent evals over the delta
+  verifier's zero-context round-diff mapping (`maps_a_zero_context_round_diff`)
+  and truncated round-diff inability (`declares_inability_for_truncated_round_diff`);
+  its multi-round nested-loop stop evals run one job at a time after the
+  isolated pool. See `evals/README.md`.
 - **`guardrail_audit/`**: Pattern A, prose-only skill. `script_tests/`
   covers the static SKILL.md / registration contract and the eval runner's
   stop on a failed or empty stage, plus `sandbox_git_isolation.sh` (fixture
