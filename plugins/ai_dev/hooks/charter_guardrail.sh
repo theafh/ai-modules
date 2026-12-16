@@ -949,6 +949,75 @@ function chartervar_value(uid, w,    i, len, c, j, name, v) {
   return ""
 }
 
+# vv_lookup walks the binding-owner chain from scan invocation uid and returns
+# the first literal value bound to shell variable name by an assignment or a
+# for-loop header, so a command word written through a variable such as
+# `X=rm; $X CHARTER.md` resolves to the command the shell runs.
+function vv_lookup(uid, name,    o, guard) {
+  o = uid
+  guard = 0
+  while (o != 0 && guard < 64) {
+    if (VV[o, name] != "") return VV[o, name]
+    o = CV_OWNER[o]
+    guard++
+  }
+  return ""
+}
+
+# expand_var_bindings_once replaces every $name or ${name} in s whose variable
+# vv_lookup resolves with that bound value, leaving other text unchanged.
+function expand_var_bindings_once(uid, s,    out, i, len, c, j, name, val) {
+  out = ""
+  len = length(s)
+  i = 1
+  while (i <= len) {
+    c = substr(s, i, 1)
+    if (c == "$") {
+      if (substr(s, i + 1, 1) == "{") {
+        j = index(substr(s, i + 2), "}")
+        if (j > 0) {
+          name = substr(s, i + 2, j - 1)
+          if (name ~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
+            val = vv_lookup(uid, name)
+            if (val != "") {
+              out = out val
+              i = i + 2 + j
+              continue
+            }
+          }
+        }
+      } else if (substr(s, i + 1, 1) ~ /[A-Za-z_]/) {
+        j = i + 1
+        while (j <= len && substr(s, j, 1) ~ /[A-Za-z0-9_]/) j++
+        name = substr(s, i + 1, j - i - 1)
+        val = vv_lookup(uid, name)
+        if (val != "") {
+          out = out val
+          i = j
+          continue
+        }
+      }
+    }
+    out = out c
+    i++
+  }
+  return out
+}
+
+# expand_var_bindings resolves bound shell-variable values to a fixed point so
+# chained assignments such as `X=rm; Y=$X; $Y CHARTER.md` reduce to `rm`.
+function expand_var_bindings(uid, s,    cur, nxt, guard) {
+  cur = s
+  guard = 0
+  while (guard < 10) {
+    nxt = expand_var_bindings_once(uid, cur)
+    if (nxt == cur) return cur
+    cur = nxt
+    guard++
+  }
+  return cur
+}
+
 # expand_charter_vars replaces every $name or ${name} in s whose variable is
 # bound to a CHARTER.md path through cv_lookup with that path, leaving other
 # text unchanged. Callers apply it only where the shell expands variables:
@@ -1039,28 +1108,70 @@ function note_charter_binding(uid, name, val,    v) {
   }
 }
 
+# clear_var_bindings drops every CHARTER.md, literal-value, and positional
+# binding recorded for shell variable name on scan invocation uid, so a later
+# assignment or for-loop header that binds a non-charter or non-positional
+# value does not leave the earlier binding behind.
+function clear_var_bindings(uid, name,    key, parts, n, tmp, i, k) {
+  delete CV[uid, name]
+  delete VV[uid, name]
+  for (k = 1; k <= NVVE[uid, name]; k++) delete VVE[uid, name, k]
+  delete NVVE[uid, name]
+  delete DV[uid, name]
+  delete DV_ALL[uid, name]
+  delete DV_LIST[uid, name]
+  n = 0
+  for (key in DV_IDX) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid && parts[2] == name) { n++; tmp[n] = key }
+  }
+  for (i = 1; i <= n; i++) delete DV_IDX[tmp[i]]
+}
+
+# expand_assignment_value expands a value once as the shell does at assignment
+# or for-header time. A single-quoted word stays literal, so a later expansion
+# of the variable never re-expands $name or $(...) that the shell left literal.
+function expand_assignment_value(uid, val, single_quoted,    out) {
+  if (single_quoted) return val
+  out = word_sub_printed_once(val, uid)
+  out = expand_var_bindings_once(uid, out)
+  return out
+}
+
 # bind_assignment_word records the positional and CHARTER.md bindings of one
-# assignment-shaped word (name=value).
-function bind_assignment_word(uid, w,    eq, name, val) {
+# assignment-shaped word (name=value), clearing the earlier bindings for the
+# name so a reassignment to a non-charter or non-positional value replaces them.
+function bind_assignment_word(uid, w, single_quoted,    eq, name, raw, val) {
   eq = index(w, "=")
   name = substr(w, 1, eq - 1)
-  val = substr(w, eq + 1)
-  if (word_refs_positional(val)) {
+  raw = substr(w, eq + 1)
+  val = expand_assignment_value(uid, raw, single_quoted)
+  clear_var_bindings(uid, name)
+  VV[uid, name] = val
+  if (!single_quoted && word_refs_positional(raw)) {
     DV[uid, name] = 1
-    bind_var_from_word(uid, name, val)
+    bind_var_from_word(uid, name, raw)
   }
-  note_charter_binding(uid, name, val)
+  if (single_quoted) {
+    if (ends_charter(val)) CV[uid, name] = val
+  } else {
+    note_charter_binding(uid, name, val)
+  }
 }
 
 # bind_scope_save snapshots the binding state of shell variable name on scan
 # invocation uid so an assignment that applies only to one command (a leading
 # assignment prefix or a wrapper option assignment) can bind it for that
 # command while bind_scope_restore puts the prior state back.
-function bind_scope_save(uid, name,    key, parts) {
+function bind_scope_save(uid, name,    key, parts, k) {
   scope_top++
   S_UID[scope_top] = uid
   S_NAME[scope_top] = name
   S_CV[scope_top] = CV[uid, name]
+  S_VV[scope_top] = VV[uid, name]
+  S_NVVE[scope_top] = NVVE[uid, name]
+  for (k = 1; k <= NVVE[uid, name]; k++)
+    S_VVE[scope_top, k] = VVE[uid, name, k]
   S_DV[scope_top] = DV[uid, name]
   S_DVA[scope_top] = DV_ALL[uid, name]
   S_DVL[scope_top] = DV_LIST[uid, name]
@@ -1072,12 +1183,18 @@ function bind_scope_save(uid, name,    key, parts) {
   }
 }
 
-function bind_scope_restore(base,    uid, name, key, parts, tmp, n, i, arr, cnt) {
+function bind_scope_restore(base,    uid, name, key, parts, tmp, n, i, arr, cnt, k) {
   while (scope_top > base) {
     uid = S_UID[scope_top]
     name = S_NAME[scope_top]
     if (S_CV[scope_top] != "") CV[uid, name] = S_CV[scope_top]
     else delete CV[uid, name]
+    if (S_VV[scope_top] != "") VV[uid, name] = S_VV[scope_top]
+    else delete VV[uid, name]
+    for (k = 1; k <= NVVE[uid, name]; k++) delete VVE[uid, name, k]
+    NVVE[uid, name] = S_NVVE[scope_top]
+    for (k = 1; k <= S_NVVE[scope_top]; k++)
+      VVE[uid, name, k] = S_VVE[scope_top, k]
     if (S_DV[scope_top] != "") DV[uid, name] = S_DV[scope_top]
     else delete DV[uid, name]
     if (S_DVA[scope_top] != "") DV_ALL[uid, name] = S_DVA[scope_top]
@@ -1097,6 +1214,91 @@ function bind_scope_restore(base,    uid, name, key, parts, tmp, n, i, arr, cnt)
   }
 }
 
+# subshell_scope_push snapshots every binding for scan invocation uid when the
+# lexer enters a (...) subshell, and subshell_scope_pop restores that snapshot
+# when it leaves, so a subshell assignment neither clears nor leaks the parent
+# shell bindings.
+function subshell_scope_push(uid, depth,    key, parts, n) {
+  sub_top++
+  SUB_UID[sub_top] = uid
+  SUB_DEPTH[sub_top] = depth
+  n = 0
+  for (key in CV) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "CV"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = CV[key] }
+  }
+  for (key in VV) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "VV"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = VV[key] }
+  }
+  for (key in NVVE) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "NVVE"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = NVVE[key] }
+  }
+  for (key in VVE) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "VVE"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = VVE[key] }
+  }
+  for (key in DV) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "DV"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = DV[key] }
+  }
+  for (key in DV_ALL) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "DV_ALL"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = DV_ALL[key] }
+  }
+  for (key in DV_LIST) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "DV_LIST"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = DV_LIST[key] }
+  }
+  for (key in DV_IDX) {
+    split(key, parts, SUBSEP)
+    if (parts[1] + 0 == uid) { n++; SUB_KIND[sub_top, n] = "DV_IDX"; SUB_KEY[sub_top, n] = key; SUB_VAL[sub_top, n] = DV_IDX[key] }
+  }
+  SUB_N[sub_top] = n
+}
+
+function subshell_scope_pop(uid,    key, parts, n, i, kind, keys, kn) {
+  kn = 0
+  for (key in CV) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete CV[keys[i]]
+  kn = 0
+  for (key in VV) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete VV[keys[i]]
+  kn = 0
+  for (key in NVVE) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete NVVE[keys[i]]
+  kn = 0
+  for (key in VVE) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete VVE[keys[i]]
+  kn = 0
+  for (key in DV) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete DV[keys[i]]
+  kn = 0
+  for (key in DV_ALL) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete DV_ALL[keys[i]]
+  kn = 0
+  for (key in DV_LIST) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete DV_LIST[keys[i]]
+  kn = 0
+  for (key in DV_IDX) { split(key, parts, SUBSEP); if (parts[1] + 0 == uid) keys[++kn] = key }
+  for (i = 1; i <= kn; i++) delete DV_IDX[keys[i]]
+  n = SUB_N[sub_top]
+  for (i = 1; i <= n; i++) {
+    kind = SUB_KIND[sub_top, i]
+    key = SUB_KEY[sub_top, i]
+    if (kind == "CV") CV[key] = SUB_VAL[sub_top, i]
+    else if (kind == "VV") VV[key] = SUB_VAL[sub_top, i]
+    else if (kind == "NVVE") NVVE[key] = SUB_VAL[sub_top, i]
+    else if (kind == "VVE") VVE[key] = SUB_VAL[sub_top, i]
+    else if (kind == "DV") DV[key] = SUB_VAL[sub_top, i]
+    else if (kind == "DV_ALL") DV_ALL[key] = SUB_VAL[sub_top, i]
+    else if (kind == "DV_LIST") DV_LIST[key] = SUB_VAL[sub_top, i]
+    else if (kind == "DV_IDX") DV_IDX[key] = SUB_VAL[sub_top, i]
+  }
+  sub_top--
+}
+
 # record_derived_bindings records, for scan invocation uid, every shell
 # variable that a segment binds to a positional parameter, either through an
 # assignment (f="$1") or a for-loop header (for f in "$@"), and every variable
@@ -1107,7 +1309,7 @@ function bind_scope_restore(base,    uid, name, key, parts, tmp, n, i, arr, cnt)
 # later mutation. A leading assignment that precedes a command applies only to
 # the environment of that command and is scoped to the segment; a standalone
 # assignment segment persists into later segments.
-function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw, prefix) {
+function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw, prefix, vv_val, cnt, expanded, sq_flag) {
   n = NW[uid, seg]
   prefix = 0
   for (j = 1; j <= n; j++) {
@@ -1121,8 +1323,19 @@ function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw, prefix)
     w = W[uid, seg, j]
     if (is_reserved(w)) continue
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
-      if (prefix) bind_scope_save(uid, substr(w, 1, index(w, "=") - 1))
-      bind_assignment_word(uid, w)
+      name = substr(w, 1, index(w, "=") - 1)
+      if (prefix) {
+        bind_scope_save(uid, name)
+        if (!PHAS[uid, seg, name]) {
+          PHAS[uid, seg, name] = 1
+          PVV[uid, seg, name] = VV[uid, name]
+          PNVVE[uid, seg, name] = NVVE[uid, name]
+          for (k = 1; k <= NVVE[uid, name]; k++)
+            PVVE[uid, seg, name, k] = VVE[uid, name, k]
+        }
+      }
+      sq_flag = (WSQ[uid, seg, j] == 1 || WSQC[uid, seg, j] == 1) ? 1 : 0
+      bind_assignment_word(uid, w, sq_flag)
       continue
     }
     break
@@ -1133,18 +1346,41 @@ function record_derived_bindings(uid, seg,    n, j, k, w, name, val, cw, prefix)
     for (k = cw + 1; k <= n; k++) {
       w = W[uid, seg, k]
       if (w ~ /^-/) continue
-      if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) bind_assignment_word(uid, w)
-      else break
+      if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+        sq_flag = (WSQ[uid, seg, k] == 1 || WSQC[uid, seg, k] == 1) ? 1 : 0
+        bind_assignment_word(uid, w, sq_flag)
+      } else break
     }
   }
   if (cw + 2 <= n && W[uid, seg, cw] == "for" && W[uid, seg, cw + 2] == "in") {
     name = W[uid, seg, cw + 1]
+    clear_var_bindings(uid, name)
+    vv_val = ""
+    cnt = 0
     for (val = cw + 3; val <= n; val++) {
-      if (word_refs_positional(W[uid, seg, val])) {
+      w = W[uid, seg, val]
+      sq_flag = (WSQ[uid, seg, val] == 1 || WSQC[uid, seg, val] == 1) ? 1 : 0
+      expanded = expand_assignment_value(uid, w, sq_flag)
+      if (vv_val != "") vv_val = vv_val " "
+      vv_val = vv_val expanded
+      cnt++
+      VVE[uid, name, cnt] = expanded
+    }
+    NVVE[uid, name] = cnt
+    if (vv_val != "") VV[uid, name] = vv_val
+    for (val = cw + 3; val <= n; val++) {
+      w = W[uid, seg, val]
+      sq_flag = (WSQ[uid, seg, val] == 1 || WSQC[uid, seg, val] == 1) ? 1 : 0
+      expanded = expand_assignment_value(uid, w, sq_flag)
+      if (!sq_flag && word_refs_positional(w)) {
         DV[uid, name] = 1
-        bind_var_from_word(uid, name, W[uid, seg, val])
+        bind_var_from_word(uid, name, w)
       }
-      note_charter_binding(uid, name, W[uid, seg, val])
+      if (sq_flag) {
+        if (ends_charter(expanded)) CV[uid, name] = expanded
+      } else {
+        note_charter_binding(uid, name, expanded)
+      }
     }
   }
 }
@@ -1261,6 +1497,8 @@ function lex_flush(    k) {
     k = ++NW[lex_uid, lex_seg]
     W[lex_uid, lex_seg, k] = lex_w
     WSQ[lex_uid, lex_seg, k] = lex_sq
+    WDQ[lex_uid, lex_seg, k] = lex_dq
+    WSQC[lex_uid, lex_seg, k] = lex_sqc
   } else if (lex_expect == 2) {
     if (substr(lex_w, 1, 2) == "<(") {
       k = ++NPSF[lex_uid, lex_seg]
@@ -1279,12 +1517,15 @@ function lex_flush(    k) {
   lex_w = ""
   lex_inw = 0
   lex_sq = 0
+  lex_dq = 0
+  lex_sqc = 0
 }
 
 function lex_new_segment(is_pipe,    old) {
   old = lex_seg
   lex_seg++
   PP[lex_uid, lex_seg] = is_pipe ? old : 0
+  SEG_DEPTH[lex_uid, lex_seg] = lex_depth
 }
 
 # print_positional_targets prints the CHARTER.md positional arguments supplied
@@ -1468,7 +1709,8 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
         }
         if (is_assignment(w)) {
           bind_scope_save(uid, substr(w, 1, index(w, "=") - 1))
-          bind_assignment_word(uid, w)
+          sq_flag = (WSQ[uid, seg, i] == 1 || WSQC[uid, seg, i] == 1) ? 1 : 0
+          bind_assignment_word(uid, w, sq_flag)
           i++
           continue
         }
@@ -1501,9 +1743,147 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
   return i
 }
 
-function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq, cstart, cend, t, ci, repl, rw) {
+# var_ref_name returns the variable name when w is a bare $name or ${name}
+# reference, and "" otherwise.
+function var_ref_name(w,    name) {
+  if (w ~ /^\$[A-Za-z_][A-Za-z0-9_]*$/) return substr(w, 2)
+  if (w ~ /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/) {
+    name = substr(w, 3)
+    sub(/\}$/, "", name)
+    return name
+  }
+  return ""
+}
+
+# nvv_owner walks the binding-owner chain from uid and returns the first scan
+# invocation that bound shell variable name through a for-loop header.
+function nvv_owner(uid, name,    o, guard) {
+  o = uid
+  guard = 0
+  while (o != 0 && guard < 64) {
+    if (NVVE[o, name] > 0) return o
+    o = CV_OWNER[o]
+    guard++
+  }
+  return 0
+}
+
+# normalize_command_word reduces an expanded command-word value to the command
+# word the shell runs. An unquoted value is word-split, so leading assignment
+# words and wrapper prefixes with their option operands are stripped before the
+# command word is taken; a quoted value stays one word, so it is returned
+# trimmed and unsplit.
+function normalize_command_word(s, quoted,    rest, n, toks, i, w, wrap, seen_dur, pos_done, cpu_opt, user_opt) {
+  sub(/^[ \t\r\n]+/, "", s)
+  if (quoted) {
+    sub(/[ \t\r\n]+$/, "", s)
+    return s
+  }
+  n = 0
+  rest = s
+  while (match(rest, /[^ \t\r\n]+/)) {
+    n++
+    toks[n] = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  i = 1
+  while (i <= n) {
+    w = toks[i]
+    if (is_assignment(w)) { i++; continue }
+    if (is_reserved(w)) { i++; continue }
+    if (is_wrapper(w)) {
+      wrap = base_name(w)
+      seen_dur = 0
+      pos_done = 0
+      cpu_opt = 0
+      user_opt = 0
+      i++
+      while (i <= n) {
+        w = toks[i]
+        if (w == "--") { i++; break }
+        if (w ~ /^-/) {
+          if ((wrap == "su" || wrap == "runuser" || wrap == "flock") && (w == "-c" || w == "--command" || w == "--session-command")) {
+            i += 2
+            continue
+          }
+          if (wrap == "taskset" && (w == "-c" || w == "--cpu-list" || w ~ /^-c./ || w ~ /^--cpu-list=/)) cpu_opt = 1
+          if ((wrap == "runuser" || wrap == "su") && (w == "-u" || w == "--user" || w ~ /^-u./ || w ~ /^--user=/)) user_opt = 1
+          i++
+          if (wrapper_option_takes_operand(wrap, w) && i <= n) i++
+          continue
+        }
+        if (is_assignment(w)) { i++; continue }
+        if (wrap == "timeout" && !seen_dur) {
+          seen_dur = 1
+          i++
+          break
+        }
+        if ((wrap == "flock" || wrap == "chroot") && !pos_done) {
+          pos_done = 1
+          i++
+          continue
+        }
+        if (wrap == "taskset" && !pos_done && !cpu_opt) {
+          pos_done = 1
+          i++
+          continue
+        }
+        if ((wrap == "su" || wrap == "runuser") && !pos_done && !user_opt) {
+          pos_done = 1
+          i++
+          continue
+        }
+        break
+      }
+      continue
+    }
+    break
+  }
+  if (i <= n) return toks[i]
+  return ""
+}
+
+# resolve_command_candidates resolves the command word at W[uid, seg, i]
+# through printed substitutions, shell-variable bindings, and charter-path
+# bindings, returning one command word per value a multi-value for-loop header
+# can give the variable. A single-quoted word is literal and is returned
+# unchanged.
+function resolve_command_candidates(uid, seg, i, out,    w, name, o, k, cnt, v, quoted) {
+  w = W[uid, seg, i]
+  if (WSQ[uid, seg, i] == 1) { out[1] = w; return 1 }
+  quoted = WDQ[uid, seg, i]
+  if (!quoted) {
+    name = var_ref_name(w)
+    if (name != "") {
+      o = nvv_owner(uid, name)
+      if (o != 0) {
+        cnt = 0
+        for (k = 1; k <= NVVE[o, name]; k++) {
+          v = VVE[o, name, k]
+          v = normalize_command_word(v, 0)
+          if (v != "") { cnt++; out[cnt] = v }
+        }
+        if (cnt > 0) return cnt
+      }
+    }
+  }
+  w = word_sub_printed_text(w, uid)
+  w = expand_var_bindings(uid, w)
+  w = expand_charter_vars(uid, w)
+  w = word_sub_printed_text(w, uid)
+  out[1] = normalize_command_word(w, quoted)
+  return 1
+}
+
+function command_mutates(uid, seg, i, n, depth, ctx,    cands, cnt, k) {
   if (i > n) return 0
-  cmd = W[uid, seg, i]
+  cnt = resolve_command_candidates(uid, seg, i, cands)
+  for (k = 1; k <= cnt; k++)
+    if (command_mutates_cmd(uid, seg, i, n, depth, ctx, cands[k])) return 1
+  return 0
+}
+
+function command_mutates_cmd(uid, seg, i, n, depth, ctx, cmd,    w, base, j, mut, is_inplace, inner, pos_before, dvar_before, o, child_uid, nested, arg_reach, script_sq, cstart, cend, t, ci, repl, rw) {
   base = base_name(cmd)
   if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
     for (j = i + 1; j <= n; j++) {
@@ -1547,7 +1927,7 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
   if (base == "find") {
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
-      if (w == "-exec" || w == "-execdir") {
+      if (w == "-exec" || w == "-execdir" || w == "-ok" || w == "-okdir") {
         cstart = j + 1
         cend = n
         for (t = cstart; t <= n; t++) {
@@ -1558,6 +1938,10 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
           if (resolve_mut) return 1
           if (command_mutates(uid, seg, ci, cend, depth, "find")) return 1
         }
+      } else if (w == "-delete") {
+        if (find_matches_charter(uid, seg, i + 1, n)) return 1
+      } else if (w == "-fprint" || w == "-fprintf") {
+        if (j + 1 <= n && word_target_value(uid, seg, j + 1) != "") return 1
       }
     }
     return 0
@@ -1631,6 +2015,16 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
     if (is_inplace) mut = 1
   }
   return mut
+}
+
+# find_matches_charter reports whether any word of the find segment names a
+# CHARTER.md path, directly or through a glob, substitution, or bound variable,
+# or carries the `{}` placeholder, so a -delete action on the matched files
+# reaches the charter.
+function find_matches_charter(uid, seg, start, end,    k) {
+  for (k = start; k <= end; k++)
+    if (word_target_value(uid, seg, k) != "" || index(W[uid, seg, k], "{}") > 0) return 1
+  return 0
 }
 
 # find_placeholder_target returns the path a find -exec argument denotes once
@@ -2019,11 +2413,255 @@ function xargs_feeder_text(uid, seg,    txt) {
   return txt
 }
 
-function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt, script_sq, wsq, novar) {
+# segment_prints_paths reports whether a prior pipeline segment can feed a
+# CHARTER.md path token to a downstream xargs: its command is a path-printing
+# producer (echo, printf, ls, find, realpath, readlink, basename, dirname, git
+# ls-files, stat name format, or grep -l/-L), or its stdin is a here-string,
+# here-doc, or process substitution. A read-only feeder such as cat or a
+# content-printing grep prints the charter contents rather than its path, so
+# it is left out.
+function segment_prints_paths(uid, seg,    t, w, cmd, i, n, wrap, seen_dur, pos_done, cpu_opt, user_opt, words, inner) {
+  if (HS[uid, seg] != "" || HDBODY[uid, seg] != "" || NPSF[uid, seg] > 0) return 1
+  n = NW[uid, seg]
+  for (t = 1; t <= n; t++) {
+    w = W[uid, seg, t]
+    if (WSQ[uid, seg, t] == 1) w = shell_quote_word(w)
+    else {
+      w = word_sub_printed_text(w, uid)
+      w = expand_var_bindings(uid, w)
+      w = expand_charter_vars(uid, w)
+    }
+    words[t] = w
+  }
+  i = 1
+  while (i <= n) {
+    w = words[i]
+    if (is_assignment(w)) { i++; continue }
+    if (is_reserved(w)) { i++; continue }
+    if (is_wrapper(w)) {
+      wrap = base_name(w)
+      seen_dur = 0
+      pos_done = 0
+      cpu_opt = 0
+      user_opt = 0
+      i++
+      while (i <= n) {
+        w = words[i]
+        if (w == "--") { i++; break }
+        if (w ~ /^-/) {
+          if (wrap == "env" && (w == "-S" || w == "--split-string")) {
+            i++
+            inner = (i <= n) ? words[i] : ""
+            for (t = i + 1; t <= n; t++) inner = inner " " words[t]
+            if (sub_printed_path(inner) != "") return 1
+            i = n + 1
+            break
+          }
+          if (wrap == "env" && w ~ /^--split-string=/) {
+            inner = substr(w, 16)
+            for (t = i + 1; t <= n; t++) inner = inner " " words[t]
+            if (sub_printed_path(inner) != "") return 1
+            i = n + 1
+            break
+          }
+          if (wrap == "env" && w ~ /^-S./) {
+            inner = substr(w, 3)
+            for (t = i + 1; t <= n; t++) inner = inner " " words[t]
+            if (sub_printed_path(inner) != "") return 1
+            i = n + 1
+            break
+          }
+          if (wrap == "taskset" && (w == "-c" || w == "--cpu-list" || w ~ /^-c./ || w ~ /^--cpu-list=/)) cpu_opt = 1
+          if ((wrap == "runuser" || wrap == "su") && (w == "-u" || w == "--user" || w ~ /^-u./ || w ~ /^--user=/)) user_opt = 1
+          i++
+          if (wrapper_option_takes_operand(wrap, w) && i <= n) i++
+          continue
+        }
+        if (is_assignment(w)) { i++; continue }
+        if (wrap == "timeout" && !seen_dur) {
+          seen_dur = 1
+          i++
+          break
+        }
+        if ((wrap == "flock" || wrap == "chroot") && !pos_done) {
+          pos_done = 1
+          i++
+          continue
+        }
+        if (wrap == "taskset" && !pos_done && !cpu_opt) {
+          pos_done = 1
+          i++
+          continue
+        }
+        if ((wrap == "su" || wrap == "runuser") && !pos_done && !user_opt) {
+          pos_done = 1
+          i++
+          continue
+        }
+        break
+      }
+      continue
+    }
+    break
+  }
+  cmd = ""
+  for (t = i; t <= n; t++) {
+    if (cmd != "") cmd = cmd " "
+    cmd = cmd words[t]
+  }
+  return (sub_printed_path(cmd) != "")
+}
+
+# var_is_positional reports whether shell variable name carries a positional
+# binding, which the dedicated positional-reach rules resolve instead of
+# literal word expansion.
+function var_is_positional(uid, name,    o, guard) {
+  o = uid
+  guard = 0
+  while (o != 0 && guard < 64) {
+    if (DV[o, name] != "" || DV_ALL[o, name] != "" || DV_LIST[o, name] != "")
+      return 1
+    o = CV_OWNER[o]
+    guard++
+  }
+  return 0
+}
+
+# var_binding_values returns the value alternatives bound to shell variable
+# name at segment seg: the pre-prefix binding when a leading prefix assignment
+# in that segment shadows the variable, otherwise every for-loop header value
+# or the single assignment value from the owner chain.
+function var_binding_values(uid, seg, name, out,    o, k, cnt, v) {
+  cnt = 0
+  if (PHAS[uid, seg, name]) {
+    if (PNVVE[uid, seg, name] > 0) {
+      for (k = 1; k <= PNVVE[uid, seg, name]; k++)
+        out[++cnt] = PVVE[uid, seg, name, k]
+    } else if (PVV[uid, seg, name] != "") {
+      out[++cnt] = PVV[uid, seg, name]
+    }
+    return cnt
+  }
+  o = nvv_owner(uid, name)
+  if (o != 0) {
+    for (k = 1; k <= NVVE[o, name]; k++) out[++cnt] = VVE[o, name, k]
+    return cnt
+  }
+  v = vv_lookup(uid, name)
+  if (v != "") out[++cnt] = v
+  return cnt
+}
+
+# expand_var_value returns a bound value as the shell yields it: the value was
+# already expanded once at assignment or for-header time, so parameter and
+# command substitution are not re-applied to the result.
+function expand_var_value(uid, v) {
+  return v
+}
+
+# splice_words_and_process replaces segment word pos with the expanded fields,
+# processes the resulting segment, and restores the original word arrays.
+function splice_words_and_process(uid, seg, pos, fields, fc, quoted, depth,    oldn, newn, sw, ssq, sdq, i, k, flag, res) {
+  oldn = NW[uid, seg]
+  for (i = 1; i <= oldn; i++) {
+    sw[i] = W[uid, seg, i]
+    ssq[i] = WSQ[uid, seg, i]
+    sdq[i] = WDQ[uid, seg, i]
+  }
+  newn = oldn - 1 + fc
+  if (fc > 1) {
+    for (i = oldn; i > pos; i--) {
+      W[uid, seg, i + fc - 1] = W[uid, seg, i]
+      WSQ[uid, seg, i + fc - 1] = WSQ[uid, seg, i]
+      WDQ[uid, seg, i + fc - 1] = WDQ[uid, seg, i]
+    }
+  } else if (fc == 0) {
+    for (i = pos; i < oldn; i++) {
+      W[uid, seg, i] = W[uid, seg, i + 1]
+      WSQ[uid, seg, i] = WSQ[uid, seg, i + 1]
+      WDQ[uid, seg, i] = WDQ[uid, seg, i + 1]
+    }
+  }
+  for (k = 1; k <= fc; k++) {
+    W[uid, seg, pos + k - 1] = fields[k]
+    if (quoted) {
+      WSQ[uid, seg, pos + k - 1] = 0
+      WDQ[uid, seg, pos + k - 1] = 1
+    } else {
+      flag = (index(fields[k], "$") > 0 || index(fields[k], "`") > 0) ? 1 : 0
+      WSQ[uid, seg, pos + k - 1] = flag
+      WDQ[uid, seg, pos + k - 1] = 0
+    }
+  }
+  for (i = newn + 1; i <= oldn; i++) {
+    delete W[uid, seg, i]
+    delete WSQ[uid, seg, i]
+    delete WDQ[uid, seg, i]
+  }
+  NW[uid, seg] = newn
+  res = process_segment_expanded(uid, seg, depth)
+  for (i = 1; i <= oldn; i++) {
+    W[uid, seg, i] = sw[i]
+    WSQ[uid, seg, i] = ssq[i]
+    WDQ[uid, seg, i] = sdq[i]
+  }
+  for (i = oldn + 1; i <= newn; i++) {
+    delete W[uid, seg, i]
+    delete WSQ[uid, seg, i]
+    delete WDQ[uid, seg, i]
+  }
+  NW[uid, seg] = oldn
+  return res
+}
+
+# process_segment_expanded expands a bare shell-variable word in the segment
+# into the fields the shell runs, trying every value a for-loop header binds,
+# then processes the spliced segment so wrappers, options, and arguments
+# carried in the value all reach the scan.
+function process_segment_expanded(uid, seg, depth,    j, n, w, name, quoted, vals, cnt, k, v, fields, fc, rest, tok) {
+  n = NW[uid, seg]
+  for (j = 1; j <= n; j++) {
+    w = W[uid, seg, j]
+    if (WSQ[uid, seg, j] == 1) continue
+    name = var_ref_name(w)
+    if (name == "") continue
+    if (var_is_positional(uid, name)) continue
+    cnt = var_binding_values(uid, seg, name, vals)
+    quoted = WDQ[uid, seg, j]
+    if (cnt == 0 && !quoted) continue
+    if (cnt == 0 && quoted) { vals[1] = ""; cnt = 1 }
+    for (k = 1; k <= cnt; k++) {
+      v = expand_var_value(uid, vals[k])
+      fc = 0
+      if (quoted) {
+        fc = 1
+        fields[1] = v
+      } else {
+        rest = v
+        while (match(rest, /[^ \t\r\n]+/)) {
+          tok = substr(rest, RSTART, RLENGTH)
+          rest = substr(rest, RSTART + RLENGTH)
+          fields[++fc] = tok
+        }
+      }
+      if (splice_words_and_process(uid, seg, j, fields, fc, quoted, depth)) return 1
+    }
+    return 0
+  }
+  return process_segment(uid, seg, depth)
+}
+
+function process_segment(uid, seg, depth,    n, i, cands, cnt, k) {
   n = NW[uid, seg]
   i = resolve_command_index(uid, seg, 1, n, depth, "")
   if (i > n) return resolve_mut
-  cmd = W[uid, seg, i]
+  cnt = resolve_command_candidates(uid, seg, i, cands)
+  for (k = 1; k <= cnt; k++)
+    if (process_segment_cmd(uid, seg, i, n, depth, cands[k])) return 1
+  return 0
+}
+
+function process_segment_cmd(uid, seg, i, n, depth, cmd,    w, base, j, mut, fseg, ci, cstart, cend, t, inner, pos_before, dvar_before, child_uid, rstart, exec_mut, reaches, repl, fw, aw, rw, txt, script_sq, wsq, novar, sq_flag) {
   base = base_name(cmd)
 
   if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
@@ -2124,7 +2762,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
     mut = 0
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
-      if (w == "-exec" || w == "-execdir") {
+      if (w == "-exec" || w == "-execdir" || w == "-ok" || w == "-okdir") {
         cstart = j + 1
         cend = n
         for (t = cstart; t <= n; t++) {
@@ -2155,6 +2793,22 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
                 if (rw != "") emit_target(rw)
               }
             }
+          }
+        }
+      } else if (w == "-delete") {
+        if (find_matches_charter(uid, seg, i + 1, n)) {
+          mut = 1
+          for (t = i + 1; t <= n; t++) {
+            rw = word_target_value(uid, seg, t)
+            if (rw != "") emit_target(rw)
+          }
+        }
+      } else if (w == "-fprint" || w == "-fprintf") {
+        if (j + 1 <= n) {
+          rw = word_target_value(uid, seg, j + 1)
+          if (rw != "") {
+            mut = 1
+            emit_target(rw)
           }
         }
       }
@@ -2216,9 +2870,11 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
       fseg = PP[uid, seg]
       while (fseg > 0) {
         txt = txt " " xargs_feeder_text(uid, fseg)
-        for (t = 1; t <= NW[uid, fseg]; t++) {
-          if (WSQ[uid, fseg, t] == 1) txt = txt " \001" W[uid, fseg, t]
-          else txt = txt " " W[uid, fseg, t]
+        if (segment_prints_paths(uid, fseg)) {
+          for (t = 1; t <= NW[uid, fseg]; t++) {
+            if (WSQ[uid, fseg, t] == 1) txt = txt " \001" W[uid, fseg, t]
+            else txt = txt " " W[uid, fseg, t]
+          }
         }
         txt = txt " " mark_tokens(feeder_text(uid, fseg), "\002")
         fseg = PP[uid, fseg]
@@ -2368,7 +3024,7 @@ function scan_unquoted_heredoc_subs(body, depth,    i, len, c, inner, any_mut, p
   return any_mut
 }
 
-function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw, quoted, hk, scope_base) {
+function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, delim, strip, dq, k, any_mut, seg_hd, body, raw, out, nxt, code, cnt, d, p, rw, quoted, hk, scope_base, cur_depth, seg_d) {
   if (depth > 20) return 0
   any_mut = 0
   uid = ++call_seq
@@ -2390,6 +3046,10 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   lex_inw = 0
   lex_expect = 0
   lex_sq = 0
+  lex_dq = 0
+  lex_sqc = 0
+  lex_depth = 0
+  SEG_DEPTH[uid, 1] = 0
   lex_nh = 0
   PP[uid, 1] = 0
   len = length(cmd)
@@ -2440,6 +3100,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
     if (c == "$" && substr(cmd, i + 1, 1) == sq) {
       if (!lex_inw && lex_w == "") lex_sq = 1
       else lex_sq = 0
+      lex_sqc = 1
       i += 2
       raw = ""
       while (i <= len) {
@@ -2520,6 +3181,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
 
     if (c == sq) {
       if (!lex_inw && lex_w == "") lex_sq = 1
+      lex_sqc = 1
       i++
       while (i <= len) {
         c = substr(cmd, i, 1)
@@ -2533,6 +3195,7 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
 
     if (c == dq) {
       lex_sq = 0
+      lex_dq = 1
       i++
       while (i <= len) {
         c = substr(cmd, i, 1)
@@ -2679,6 +3342,8 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
 
     if (c == "(" || c == ")") {
       lex_flush()
+      if (c == "(") lex_depth++
+      else if (lex_depth > 0) lex_depth--
       i++
       lex_new_segment(0)
       continue
@@ -2799,7 +3464,17 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
   lex_flush()
   NSEG[uid] = lex_seg
 
+  cur_depth = 0
   for (seg = 1; seg <= NSEG[uid]; seg++) {
+    seg_d = SEG_DEPTH[uid, seg] + 0
+    while (cur_depth > seg_d) {
+      subshell_scope_pop(uid)
+      cur_depth--
+    }
+    while (cur_depth < seg_d) {
+      cur_depth++
+      subshell_scope_push(uid, cur_depth)
+    }
     scope_base = scope_top
     record_derived_bindings(uid, seg)
     for (j = 1; j <= RCNT[uid, seg]; j++) {
@@ -2815,8 +3490,12 @@ function scan(cmd, depth,    uid, n, i, len, c, nextc, seg, h, j, line, cmp, del
       if (word_refs_shellvar(R[uid, seg, j])) var_hits++
       any_mut = 1
     }
-    if (process_segment(uid, seg, depth)) any_mut = 1
+    if (process_segment_expanded(uid, seg, depth)) any_mut = 1
     bind_scope_restore(scope_base)
+  }
+  while (cur_depth > 0) {
+    subshell_scope_pop(uid)
+    cur_depth--
   }
 
   for (hk = 1; hk <= NHDB[uid]; hk++) {
