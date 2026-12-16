@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Bundled-script unit tests for the git_auto_review skill.
 #
-# Drives the five bundled scripts this skill ships:
+# Drives the bundled scripts this skill ships:
 #   run_relay.sh       relay init: .gitignore, stem, staleness clear, preseed
 #   run_ledger.sh      the regression ledger runner and its exit contract
 #   run_snapshot.sh    the round's pre-fix artefacts and the round-1 baseline
 #   run_round_diff.sh  the round's fixer-write diff over the pre-fix state
+#   run_gate_guard.sh  the gate-window tree capture and comparison
 #   run_restore.sh     the Restore procedure against the working tree
 #
 # Every scenario stages its own git sandbox under scratch/<id>/, so no
@@ -1400,7 +1401,8 @@ s28_nested_run_mode_contract() {
 
 # Every script takes one flag vocabulary: --stem, --root, and --cwd on all of
 # them, --round on run_snapshot.sh and run_round_diff.sh, --task on
-# run_relay.sh, and --ledger only on run_ledger.sh.
+# run_relay.sh, --capture/--compare on run_gate_guard.sh, and --ledger only
+# on run_ledger.sh.
 s29_flag_vocabulary_parity() {
   local ok=true dir stem out
   dir="$(new_sandbox flag_parity)"
@@ -1436,6 +1438,17 @@ s29_flag_vocabulary_parity() {
   assert_eq "run_round_diff.sh prints its relay directory on its own line" \
     "$(tail -n 2 "$out/diff.out" | head -n 1)" "$stem" || ok=false
 
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$out/guard_capture.out" 2>&1 \
+    || { log "    run_gate_guard.sh --capture/--stem/--root exited non-zero"; ok=false; }
+  assert_eq "run_gate_guard.sh --capture prints its stem directory" \
+    "$(tail -n 1 "$out/guard_capture.out")" "$stem" || ok=false
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out/guard_compare.out" 2>&1 \
+    || { log "    run_gate_guard.sh --compare/--stem/--root exited non-zero"; ok=false; }
+  assert_eq "run_gate_guard.sh --compare prints its stem directory" \
+    "$(tail -n 1 "$out/guard_compare.out")" "$stem" || ok=false
+
   bash "$SCRIPTS/run_restore.sh" --stem default --root "$dir" \
     >"$out/restore.out" 2>&1 \
     || { log "    run_restore.sh --stem/--root exited non-zero"; ok=false; }
@@ -1449,7 +1462,7 @@ s29_flag_vocabulary_parity() {
 s30_help_states_each_flag_set() {
   local ok=true dir name out
   dir="$(new_sandbox help_flags)"
-  for name in run_snapshot run_restore run_round_diff run_relay; do
+  for name in run_snapshot run_restore run_round_diff run_relay run_gate_guard; do
     out="$dir/$name.help"
     bash "$SCRIPTS/$name.sh" --help > "$out" 2>&1 \
       || { log "    $name --help exited non-zero"; ok=false; }
@@ -1465,6 +1478,10 @@ s30_help_states_each_flag_set() {
     "$dir/run_round_diff.help" "--round" || ok=false
   assert_contains "run_relay help names --task" \
     "$dir/run_relay.help" "--task" || ok=false
+  assert_contains "run_gate_guard help names --capture" \
+    "$dir/run_gate_guard.help" "--capture" || ok=false
+  assert_contains "run_gate_guard help names --compare" \
+    "$dir/run_gate_guard.help" "--compare" || ok=false
   $ok
 }
 
@@ -1488,6 +1505,15 @@ s31_legacy_flag_aliases() {
   bash "$SCRIPTS/run_round_diff.sh" --stem demo_scale --round 1 --root "$dir" \
     >"$dir/diff.out" 2>&1 \
     || { log "    run_round_diff.sh --stem/--round/--root exited non-zero"; ok=false; }
+  local guard_out="$SCRATCH/legacy_flags_guard.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem demo_scale --cwd "$dir" --capture \
+    >"$guard_out.capture" 2>&1 \
+    || { log "    run_gate_guard.sh --cwd --capture exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem demo_scale --cwd "$dir" --compare \
+    >"$guard_out.compare" 2>&1 \
+    || { log "    run_gate_guard.sh --cwd --compare exited non-zero"; ok=false; }
+  assert_eq "the gate guard --cwd spelling prints the stem directory" \
+    "$(tail -n 1 "$guard_out.compare")" "$stem" || ok=false
   bash "$SCRIPTS/run_restore.sh" --stem demo_scale --root "$dir" \
     >"$dir/restore.out" 2>&1 \
     || { log "    run_restore.sh --stem/--root exited non-zero"; ok=false; }
@@ -1887,6 +1913,324 @@ s40_helper_wait_protocol() {
     || ok=false
   assert_not_contains "no host-specific return tool is named" "$block_file" \
     "macro_return" || ok=false
+# The gate-window tree immutability contract: the gate agent's policy block,
+# git_review's tree rule with its single owner, the git_auto_review guard and
+# stop condition, and every script enumeration naming run_gate_guard.sh.
+s41_gate_tree_immutability_contract() {
+  local ok=true work="$SCRATCH/gate_tree_immutability"
+  local gate="$AGENTS_DIR/auto_gate_git.md"
+  local skill="$SKILL_DIR/SKILL.md"
+  local greview="$REPO_ROOT/plugins/ai_dev/skills/git_review/SKILL.md"
+  local fallback="$REPO_ROOT/plugins/ai_dev/skills/git_review/references/manual_fallback.md"
+  local command
+  rm -rf "$work"
+  mkdir -p "$work"
+  awk '/<tree_immutability>/,/<\/tree_immutability>/' "$gate" \
+    > "$work/gate_block.txt"
+  awk '/<leave_the_tree_alone>/,/<\/leave_the_tree_alone>/' "$greview" \
+    > "$work/leave_block.txt"
+  awk '/<stop_rule>/,/<\/stop_rule>/' "$skill" > "$work/stop_rule.txt"
+  awk '/<round_driver>/,/<\/round_driver>/' "$skill" > "$work/round_driver.txt"
+
+  assert_contains "gate policy carries the tree_immutability block" \
+    "$work/gate_block.txt" "<tree_immutability>" || ok=false
+  assert_not_contains "gate old write-only rule is folded into the block" \
+    "$gate" "Write only the evidence-scratch files" || ok=false
+  for command in 'git restore' 'git checkout --' 'git checkout .' \
+    'git reset' 'git stash' 'git clean' 'git apply' 'git rm'; do
+    assert_contains "gate block forbids $command" \
+      "$work/gate_block.txt" "$command" || ok=false
+    assert_contains "git_review leave block forbids $command" \
+      "$work/leave_block.txt" "$command" || ok=false
+  done
+  assert_contains "gate block bans in-tree probes" \
+    "$work/gate_block.txt" "in-tree probe" || ok=false
+  assert_contains "gate block bans hardlink copies" \
+    "$work/gate_block.txt" "hardlink copy" || ok=false
+  assert_contains "gate block names cp -al" \
+    "$work/gate_block.txt" "cp -al" || ok=false
+  assert_contains "gate block names cp -l" \
+    "$work/gate_block.txt" "cp -l" || ok=false
+  assert_contains "gate block requires an independent copy outside the repo" \
+    "$work/gate_block.txt" "independent copy outside the repository" || ok=false
+  assert_contains "gate block bans restoring a changed path" \
+    "$work/gate_block.txt" "restore-based cleanup" || ok=false
+  assert_contains "gate block names the gate window" \
+    "$work/gate_block.txt" "changed during the gate window" || ok=false
+  assert_contains "gate block states permitted writes" \
+    "$work/gate_block.txt" "permitted paths" || ok=false
+  assert_contains "gate block permits the evidence scratch" \
+    "$work/gate_block.txt" "evidence-scratch" || ok=false
+  assert_contains "gate block permits the relay directory" \
+    "$work/gate_block.txt" ".git_auto_review/" || ok=false
+  assert_contains "gate block permits the review record" \
+    "$work/gate_block.txt" ".git_review/" || ok=false
+  for path in '<fast_forward_when_clean>' '<publishing>' \
+    '<reviewer_side_edits>' '<scratch_worktree>' '<fetch_first>' '--no-fetch'; do
+    assert_contains "gate block retains forbidden mutation path $path" \
+      "$work/gate_block.txt" "$path" || ok=false
+  done
+
+  assert_contains "leave block requires an independent copy outside the repo" \
+    "$work/leave_block.txt" "copy outside the repository" || ok=false
+  assert_contains "leave block bans hardlink copies" \
+    "$work/leave_block.txt" "hardlink copy" || ok=false
+  assert_contains "leave block names cp -al" \
+    "$work/leave_block.txt" "cp -al" || ok=false
+  assert_contains "leave block names cp -l" \
+    "$work/leave_block.txt" "cp -l" || ok=false
+  assert_contains "leave block keeps cleanup from authorizing a tree edit" \
+    "$work/leave_block.txt" \
+    "never authorizes removing, restoring, or editing a file inside the reviewed tree" \
+    || ok=false
+  assert_contains "leave block keeps the review record allowance" \
+    "$work/leave_block.txt" ".git_review/" || ok=false
+  assert_contains "manual fallback points at leave_the_tree_alone" \
+    "$fallback" "<leave_the_tree_alone>" || ok=false
+  assert_not_contains "manual fallback drops its narrower copy" \
+    "$fallback" "Run no stash, no reset, and no checkout-discard on the user's tree on any path." \
+    || ok=false
+
+  assert_contains "stop rule captures before the gate call" \
+    "$work/stop_rule.txt" "scripts/run_gate_guard.sh --capture" || ok=false
+  assert_contains "stop rule compares after the gate returns" \
+    "$work/stop_rule.txt" "scripts/run_gate_guard.sh --compare" || ok=false
+  assert_contains "stop rule captures tracked content" \
+    "$work/stop_rule.txt" "git diff HEAD --binary --no-color --no-ext-diff" \
+    || ok=false
+  assert_contains "stop rule captures untracked content" \
+    "$work/stop_rule.txt" "untracked file content" || ok=false
+  assert_contains "stop rule captures the ignored path set" \
+    "$work/stop_rule.txt" "ignored path set" || ok=false
+  assert_contains "stop rule compares before triage, early close, or Snapshot" \
+    "$work/stop_rule.txt" "before triage, any early close, or Snapshot" || ok=false
+  assert_contains "stop rule names the tree-change stop label" \
+    "$work/stop_rule.txt" "a tree change during the gate" || ok=false
+  assert_contains "stop rule forbids auto-revert" \
+    "$work/stop_rule.txt" "without auto-reverting" || ok=false
+  assert_contains "stop condition list carries the tree-change stop" \
+    "$skill" "- a tree change during the gate" || ok=false
+  assert_contains "final-state labels carry the tree-change stop" \
+    "$skill" '`a concurrent modification`; `a tree change during the gate`; and `a CHARTER-before-write refusal`' \
+    || ok=false
+  assert_contains "stop rule lists the permitted paths" \
+    "$work/stop_rule.txt" "evidence-scratch directory outside the reviewed tree" \
+    || ok=false
+  assert_contains "stop rule lists the relay directory" \
+    "$work/stop_rule.txt" ".git_auto_review/" || ok=false
+  assert_contains "stop rule lists the review record" \
+    "$work/stop_rule.txt" ".git_review/" || ok=false
+  assert_contains "stop rule points at the harness run-output trees" \
+    "$work/stop_rule.txt" "harness run-output trees" || ok=false
+
+  assert_contains "round driver captures before the gate call" \
+    "$work/round_driver.txt" "scripts/run_gate_guard.sh --capture" || ok=false
+  assert_contains "round driver compares after the gate returns" \
+    "$work/round_driver.txt" "scripts/run_gate_guard.sh --compare" || ok=false
+  assert_contains "round driver names the tree-change stop label" \
+    "$work/round_driver.txt" "a tree change during the gate" || ok=false
+  assert_contains "round driver compares before triage, early close, or Snapshot" \
+    "$work/round_driver.txt" "before triage, any early close, or Snapshot" \
+    || ok=false
+  assert_contains "round driver auto-reverts nothing" \
+    "$work/round_driver.txt" "auto-reverting nothing" || ok=false
+
+  assert_contains "failure policy class 5 names the gate guard exits" \
+    "$skill" '`scripts/run_gate_guard.sh` for its usage and environment exits' \
+    || ok=false
+  assert_contains "failure policy carves the divergence exit out" \
+    "$skill" "divergence exit, exit 3, stays outside this class" || ok=false
+  assert_contains "failure policy keeps the ledger carve-out beside it" \
+    "$skill" '`scripts/run_ledger.sh` stays outside this class' || ok=false
+
+  assert_contains "relay file list names gate-pre.patch" \
+    "$skill" "gate-pre.patch" || ok=false
+  assert_contains "relay file list names gate-pre.untracked.tar" \
+    "$skill" "gate-pre.untracked.tar" || ok=false
+  assert_contains "relay file list names gate-pre.ignored.manifest" \
+    "$skill" "gate-pre.ignored.manifest" || ok=false
+  assert_contains "flag vocabulary names the gate guard flags" \
+    "$skill" '`run_gate_guard.sh` takes `--stem` and `--root` plus one of `--capture` or `--compare`' \
+    || ok=false
+  assert_contains "snapshots ignored entry names the gate guard" \
+    "$skill" '`scripts/run_snapshot.sh`, `scripts/run_round_diff.sh`, `scripts/run_gate_guard.sh`, and `scripts/run_restore.sh` each apply this same exclusion' \
+    || ok=false
+
+  local file
+  for file in "$REPO_ROOT/tests/git_auto_review/README.md" \
+    "$REPO_ROOT/tests/git_auto_review/evals/README.md" \
+    "$REPO_ROOT/tests/CLAUDE.md" \
+    "$REPO_ROOT/tests/README.md" \
+    "$REPO_ROOT/tests/git_auto_review/script_tests/run.sh"; do
+    assert_contains "enumeration names run_gate_guard.sh in ${file##*/}" \
+      "$file" "run_gate_guard.sh" || ok=false
+    assert_not_contains "frozen five-script count is gone in ${file##*/}" \
+      "$file" "five bundled scri""pts" || ok=false
+  done
+  $ok
+}
+
+# The gate-window guard script: capture writes the three gate-pre artefacts,
+# a clean comparison prints the stem directory last, permitted paths stay
+# invisible, and a content change to an already-dirty tracked file, an
+# untracked content change/add/delete, or a new ignored path prints the changed
+# path and exits 3.
+s42_run_gate_guard_detects_tree_changes() {
+  local ok=true dir stem rc out outdir
+  dir="$(new_sandbox gate_guard)"
+  outdir="$SCRATCH/gate_guard_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  printf 'a1\nA2\n' > "$dir/tracked.txt"
+  printf 'u1\nu2\n' > "$dir/untracked.txt"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/capture.out" 2>&1 \
+    || { log "    run_gate_guard.sh --capture exited non-zero"; ok=false; }
+  assert_file "gate-pre.patch" "$stem/gate-pre.patch" || ok=false
+  assert_file "gate-pre.untracked.tar" "$stem/gate-pre.untracked.tar" || ok=false
+  assert_file "gate-pre.ignored.manifest" \
+    "$stem/gate-pre.ignored.manifest" || ok=false
+  assert_eq "capture prints its stem directory last" \
+    "$(tail -n 1 "$outdir/capture.out")" "$stem" || ok=false
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/clean.out" 2>&1 \
+    || { log "    compare on the unchanged tree exited non-zero"; ok=false; }
+  assert_eq "a clean compare prints its stem directory last" \
+    "$(tail -n 1 "$outdir/clean.out")" "$stem" || ok=false
+
+  mkdir -p "$dir/.git_review" "$dir/tests/sample/workspace"
+  printf '*\n' > "$dir/.git_review/.gitignore"
+  printf 'report\n' > "$dir/.git_review/report.md"
+  printf 'relay\n' > "$stem/relay-only.txt"
+  printf 'out\n' > "$dir/tests/sample/workspace/out.txt"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/permitted.out" 2>&1 \
+    || { log "    permitted paths were reported as a tree change"; ok=false; }
+  assert_eq "permitted paths leave the comparison clean" \
+    "$(tail -n 1 "$outdir/permitted.out")" "$stem" || ok=false
+
+  # Each mutation runs against the same captured state and is undone before
+  # the next one, so every case isolates its own changed path.
+  printf 'a1\nA2\nA3\n' > "$dir/tracked.txt"
+  out="$outdir/dirty.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    dirty tracked change: expected exit 3, got $rc"; ok=false; }
+  assert_contains "dirty tracked change prints its path" "$out" "tracked.txt" \
+    || ok=false
+  printf 'a1\nA2\n' > "$dir/tracked.txt"
+
+  printf 'u1\nU2\n' > "$dir/untracked.txt"
+  out="$outdir/untracked_change.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    untracked content change: expected exit 3, got $rc"; ok=false; }
+  assert_contains "untracked content change prints its path" "$out" "untracked.txt" \
+    || ok=false
+  printf 'u1\nu2\n' > "$dir/untracked.txt"
+
+  printf 'new\n' > "$dir/added.txt"
+  out="$outdir/untracked_add.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    untracked add: expected exit 3, got $rc"; ok=false; }
+  assert_contains "untracked add prints its path" "$out" "added.txt" || ok=false
+  rm -f "$dir/added.txt"
+
+  rm -f "$dir/untracked.txt"
+  out="$outdir/untracked_delete.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    untracked delete: expected exit 3, got $rc"; ok=false; }
+  assert_contains "untracked delete prints its path" "$out" "untracked.txt" \
+    || ok=false
+  printf 'u1\nu2\n' > "$dir/untracked.txt"
+
+  printf 'log\n' > "$dir/new.log"
+  out="$outdir/ignored_add.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    new ignored path: expected exit 3, got $rc"; ok=false; }
+  assert_contains "new ignored path prints its path" "$out" "new.log" || ok=false
+  rm -f "$dir/new.log"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/final_clean.out" 2>&1 \
+    || { log "    compare did not return clean after the mutations were undone"; ok=false; }
+  $ok
+}
+
+# The gate-window guard on an empty tracked patch: capture then compare on a
+# clean tree and on an untracked-only tree both exit 0 and print the stem
+# directory last, and a gate-time mutation from either state is reported as a
+# changed path with exit 3.
+s43_run_gate_guard_empty_patch() {
+  local ok=true dir stem rc out outdir
+  outdir="$SCRATCH/gate_guard_empty_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+
+  # Clean tree.
+  dir="$(new_sandbox gate_guard_clean)"
+  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/clean_capture.out" 2>&1 \
+    || { log "    clean tree capture exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/clean_compare.out" 2>&1 \
+    || { log "    clean tree compare exited non-zero"; ok=false; }
+  assert_eq "clean tree compare prints its stem directory last" \
+    "$(tail -n 1 "$outdir/clean_compare.out")" "$stem" || ok=false
+
+  printf 'a1\nA2\n' > "$dir/tracked.txt"
+  out="$outdir/clean_mutation.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    clean-tree mutation: expected exit 3, got $rc"; ok=false; }
+  assert_contains "clean-tree mutation prints its path" "$out" "tracked.txt" \
+    || ok=false
+
+  # Untracked-only tree.
+  dir="$(new_sandbox gate_guard_untracked_only)"
+  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  printf 'u1\nu2\n' > "$dir/untracked.txt"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/untracked_capture.out" 2>&1 \
+    || { log "    untracked-only tree capture exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/untracked_compare.out" 2>&1 \
+    || { log "    untracked-only tree compare exited non-zero"; ok=false; }
+  assert_eq "untracked-only tree compare prints its stem directory last" \
+    "$(tail -n 1 "$outdir/untracked_compare.out")" "$stem" || ok=false
+
+  printf 'u1\nU2\n' > "$dir/untracked.txt"
+  out="$outdir/untracked_mutation.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] || { log "    untracked-only mutation: expected exit 3, got $rc"; ok=false; }
+  assert_contains "untracked-only mutation prints its path" "$out" "untracked.txt" \
+    || ok=false
   $ok
 }
 
@@ -1941,6 +2285,9 @@ scenario s37 "the Fix-named path licenses the hunk and the fixer names every pat
 scenario s38 "each run derives a unique stem and a live stem is refused before any relay write" s38_unique_stem_and_live_refusal
 scenario s39 "the .git_auto_review/STEM marker is the derivation's first source" s39_marker_stem_precedence
 scenario s40 "the helper-wait protocol states the conditional wait path and forbids busy-polling" s40_helper_wait_protocol
+scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
+scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
+scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
 
 log ""
 log "================================================================"

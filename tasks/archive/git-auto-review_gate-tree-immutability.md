@@ -2,9 +2,11 @@
 description: "Keep auto_gate_git from changing the reviewed working tree and make git_auto_review detect a tree change across the gate call before any early close or snapshot."
 scope: plugins/ai_dev
 created: 2026-12-15T09:52:01Z
-updated: 2026-12-15T14:14:26Z
-status: ready
+updated: 2026-12-16T05:31:10Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Make the review gate working tree immutable and guard the gate window
@@ -20,7 +22,7 @@ reported-by: Andreas Hoffmann
   - Session `ses_da2b685c9ffeR8zbk5xHpCg0tB` started on a clean tree. It made a `cp -al` hardlink copy of the repository, then wrote `src/web/gallery.rs` inside the copy; the write truncated the shared inode in the real repository, reverting a committed fix as a 17-line working-tree diff. The gate noticed the corruption and ran `git checkout -- src/web/gallery.rs` to restore the committed file. No user change was lost because the tree started clean, but the gate mutated a product file and used a checkout discard that would destroy a dirty file's change.
   - Session `ses_da856a2b8ffeTGmj6KqFMUFiDs` observed a concurrent task-gate edit to `tasks/tests_changed-surface-gate.md`, misattributed it to its own test run, ran `git restore --worktree -- tasks/tests_changed-surface-gate.md`, then re-applied the identical edit with the edit tool after realizing it was a concurrent edit. The concurrent edit survived byte-identical, but the gate ran a destructive restore and wrote a product file while its report claimed it wrote none of the uncommitted files.
   - Session `ses_db2b03c53ffep71SPPgUBR8hRs` wrote its own untracked `test/zz-gate-probe.test.ts` inside the reviewed repository, ran it, and removed it; the tree ended clean, but the in-tree probe violates the scratch-only contract.
-- The existing `<concurrent_modification_guard>` compares against the round's pre-fix snapshot, which Snapshot writes after Open's gate call, and checks only before each `auto_fixer_git` invocation. A gate mutation is therefore absorbed into the baseline, and an early-close round that invokes no fixer never runs the guard. The archived [review-record guard task](archive/git-auto-review_review-record-guard-exclusion.md) was deferred on that post-Open timing premise and records the `.git_review/` path-set question.
+- The existing `<concurrent_modification_guard>` compares against the round's pre-fix snapshot, which Snapshot writes after Open's gate call, and checks only before each `auto_fixer_git` invocation. A gate mutation is therefore absorbed into the baseline, and an early-close round that invokes no fixer never runs the guard. The archived [review-record guard task](git-auto-review_review-record-guard-exclusion.md) was deferred on that post-Open timing premise and records the `.git_review/` path-set question.
 - A status-only pre/post check (`git status --porcelain --untracked-files=all`) is insufficient: it misses content changes to already-dirty tracked files, content changes to existing untracked files, and ignored-path writes, and it cannot attribute a concurrent edit to the gate. The existing `<agent_failure_policy>` `contract-violating` class covers only a summarized or missing `<output_contract>` return, so it does not by itself cover a tree-mutating helper action.
 - `tests/git_auto_review/evals/evals.json` carries the direct-agent `gate_moves_no_ref` eval, whose fixture starts with one uncommitted change and grades product files byte-identical; it did not catch the observed hardlink, restore, or probe cases. `tests/git_auto_review/script_tests/run.sh` pins agent and skill prose and the bundled-script flag vocabulary.
 
