@@ -211,8 +211,45 @@ compare_state() {
     mkdir -p "$pre" "$probe" "$lists" \
         || { rm -rf "$work"; die_env "cannot create $work"; }
 
-    (cd "$repo_root" && git archive HEAD) | tar -x -C "$pre" \
-        || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+    local ls_tree_nul="$lists/ls_tree.nul"
+    (cd "$repo_root" && git ls-tree -r -z HEAD) > "$ls_tree_nul" \
+        || { rm -rf "$work"; die_env "cannot read HEAD tree"; }
+
+    # Rebuild the pre-gate tracked tree from the HEAD tree entries and each
+    # blob's content, so a path marked export-ignore (which `git archive HEAD`
+    # omits) still exists when gate-pre.patch is applied.
+    local record meta path mode oid target
+    while IFS= read -r -d '' record; do
+        meta="${record%%$'\t'*}"
+        path="${record#*$'\t'}"
+        [[ "$meta" != "$record" ]] || continue
+        mode="${meta%% *}"
+        oid="${meta##* }"
+        case "$mode" in
+            120000)
+                target="$(cd "$repo_root" && git cat-file blob "$oid")" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                mkdir -p -- "$pre/$(dirname "$path")" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                ln -s -- "$target" "$pre/$path" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                ;;
+            100644|100755)
+                mkdir -p -- "$pre/$(dirname "$path")" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                (cd "$repo_root" && git cat-file blob "$oid") > "$pre/$path" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                if [[ "$mode" == 100755 ]]; then
+                    chmod +x "$pre/$path" \
+                        || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                fi
+                ;;
+            160000)
+                mkdir -p -- "$pre/$path" \
+                    || { rm -rf "$work"; die_env "cannot rebuild the pre-gate state"; }
+                ;;
+        esac
+    done < "$ls_tree_nul"
     if [[ -s "$patch" ]]; then
         (cd "$pre" && git apply --binary -- "$patch") \
             || { rm -rf "$work"; die_env "cannot apply gate-pre.patch"; }
@@ -227,13 +264,10 @@ compare_state() {
     local pre_ignored_nul="$lists/pre_ignored.nul"
     local pre_untracked_nul="$lists/pre_untracked.nul"
     local pre_patch_nul="$lists/pre_patch.nul"
-    local ls_tree_nul="$lists/ls_tree.nul"
     : > "$status_nul" || { rm -rf "$work"; die_env "cannot write $status_nul"; }
     : > "$cur_ignored_nul" || { rm -rf "$work"; die_env "cannot write $cur_ignored_nul"; }
     : > "$pre_ignored_nul" || { rm -rf "$work"; die_env "cannot write $pre_ignored_nul"; }
     : > "$pre_untracked_nul" || { rm -rf "$work"; die_env "cannot write $pre_untracked_nul"; }
-    (cd "$repo_root" && git ls-tree -r -z HEAD) > "$ls_tree_nul" \
-        || { rm -rf "$work"; die_env "cannot read HEAD tree"; }
 
     local record status path expect_original=0
     while IFS= read -r -d '' record; do
@@ -352,8 +386,8 @@ repo_root = os.fsencode(repo)
 
 # pre_exec maps a repository-root-relative path to whether the pre-gate state
 # carried an executable bit. The rebuilt `pre` tree cannot be trusted for the
-# mode: `git archive` carries HEAD's mode and `git apply` does not always
-# restore a pre-gate mode change, so the mode comes from `git ls-tree HEAD`
+# mode: it carries HEAD's mode and `git apply` does not always restore a
+# pre-gate mode change, so the mode comes from `git ls-tree HEAD`
 # for tracked paths, the captured patch's mode lines where they override HEAD,
 # and the untracked tar's member modes for untracked paths.
 pre_exec = {}

@@ -539,6 +539,43 @@ $(echo rm CHARTER.md)
 EOF')"
 expect_block "echo dollar-paren feeder to xargs rm charter" "$(bash_json "$charter_repo" 'echo "$(echo rm) CHARTER.md" | xargs rm')"
 
+# --- Brace/glob expansions, -c option clusters, and argv-executing wrappers --
+# A CHARTER.md path reached through shell brace or glob expansion, a shell
+# short-option cluster carrying c, or an argv-executing wrapper must still
+# block, while a read-only command through the same form stays allowed.
+expect_block "rm brace expansion charter"    "$(bash_json "$charter_repo" 'rm CHARTER.md{,.bak}')"
+expect_block "mv brace expansion charter"    "$(bash_json "$charter_repo" 'mv CHARTER.md{,.bak}')"
+expect_block "rm glob expansion charter"     "$(bash_json "$charter_repo" 'rm CHARTER.md*')"
+expect_block "redirect brace expansion charter" "$(bash_json "$charter_repo" 'echo x > CHARTER.md{,.bak}')"
+expect_block "rm brace list charter"         "$(bash_json "$charter_repo" 'rm {CHARTER.md,README.md}')"
+expect_pass "single-quoted charter glob passes" "$(bash_json "$charter_repo" "rm 'CHARTER.md*'")"
+expect_pass "glob with required extra suffix passes" "$(bash_json "$charter_repo" 'rm CHARTER.md?.bak')"
+expect_block "sh -ce option cluster rm charter" "$(bash_json "$charter_repo" "sh -ce 'rm CHARTER.md'")"
+expect_block "bash -ce option cluster rm charter" "$(bash_json "$charter_repo" "bash -ce 'rm CHARTER.md'")"
+expect_block "bash -cx option cluster rm charter" "$(bash_json "$charter_repo" "bash -cx 'rm CHARTER.md'")"
+expect_block "sh -ec option cluster rm charter" "$(bash_json "$charter_repo" "sh -ec 'rm CHARTER.md'")"
+expect_pass "sh -ce read-only script passes" "$(bash_json "$charter_repo" "sh -ce 'echo shell_ok'")"
+expect_block "watch wrapper rm charter"      "$(bash_json "$charter_repo" 'watch rm CHARTER.md')"
+expect_block "flock wrapper rm charter"      "$(bash_json "$charter_repo" 'flock /tmp/lock rm CHARTER.md')"
+expect_block "chroot wrapper rm charter"     "$(bash_json "$charter_repo" 'chroot . rm CHARTER.md')"
+expect_block "runuser wrapper rm charter"    "$(bash_json "$charter_repo" 'runuser -u root -- rm CHARTER.md')"
+expect_block "runuser attached user= rm charter" "$(bash_json "$charter_repo" 'runuser --user=root rm CHARTER.md')"
+expect_block "runuser attached -u rm charter" "$(bash_json "$charter_repo" 'runuser -uroot rm CHARTER.md')"
+expect_block "su attached -u rm charter"      "$(bash_json "$charter_repo" 'su -uroot rm CHARTER.md')"
+expect_block "flock attached timeout= rm charter" "$(bash_json "$charter_repo" 'flock --timeout=5 /tmp/lock rm CHARTER.md')"
+expect_block "chroot attached userspec= rm charter" "$(bash_json "$charter_repo" 'chroot --userspec=root . rm CHARTER.md')"
+expect_block "doas wrapper rm charter"       "$(bash_json "$charter_repo" 'doas rm CHARTER.md')"
+expect_block "ionice wrapper rm charter"     "$(bash_json "$charter_repo" 'ionice rm CHARTER.md')"
+expect_block "taskset wrapper rm charter"    "$(bash_json "$charter_repo" 'taskset -c 0 rm CHARTER.md')"
+expect_block "taskset attached cpu-list= rm charter" "$(bash_json "$charter_repo" 'taskset --cpu-list=0 rm CHARTER.md')"
+expect_block "unshare wrapper rm charter"    "$(bash_json "$charter_repo" 'unshare rm CHARTER.md')"
+expect_block "strace wrapper rm charter"     "$(bash_json "$charter_repo" 'strace rm CHARTER.md')"
+expect_block "busybox wrapper rm charter"    "$(bash_json "$charter_repo" 'busybox rm CHARTER.md')"
+expect_block "su -c command string rm charter" "$(bash_json "$charter_repo" "su -c 'rm CHARTER.md'")"
+expect_block "runuser -c command string rm charter" "$(bash_json "$charter_repo" "runuser -c 'rm CHARTER.md'")"
+expect_pass "watch wrapper read charter passes" "$(bash_json "$charter_repo" 'watch cat CHARTER.md')"
+expect_pass "su -c read-only command passes" "$(bash_json "$charter_repo" "su -c 'cat CHARTER.md'")"
+
 # --- Read-only and non-charter shell commands must never block --------------
 # The every-session consumption model reads CHARTER.md constantly; blocking a
 # read would break it. A subdir CHARTER.md is not the protected root contract.

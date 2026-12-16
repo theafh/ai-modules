@@ -123,6 +123,170 @@ function ends_charter(s) {
   return s ~ /CHARTER\.md$/
 }
 
+# split_top_commas splits a brace group body on commas outside nested braces,
+# writing each top-level part into parts and returning the part count.
+function split_top_commas(inner, parts,    i, len, depth, cur, n, c) {
+  n = 0
+  cur = ""
+  depth = 0
+  len = length(inner)
+  for (i = 1; i <= len; i++) {
+    c = substr(inner, i, 1)
+    if (c == "{") { depth++; cur = cur c; continue }
+    if (c == "}") { depth--; cur = cur c; continue }
+    if (c == "," && depth == 0) {
+      n++
+      parts[n] = cur
+      cur = ""
+      continue
+    }
+    cur = cur c
+  }
+  n++
+  parts[n] = cur
+  return n
+}
+
+# brace_expand expands shell brace groups carrying a top-level comma in s into
+# out, returning the number of alternatives (bounded by limit). A group with no
+# top-level comma stays literal, as the shell keeps it.
+function brace_expand(s, out, limit,    iter, n, i, cur, changed, cnt, nxt, parts, nparts, pos, j, depth, c, inner, pre, suf, k) {
+  n = 1
+  out[1] = s
+  for (iter = 0; iter < 8; iter++) {
+    changed = 0
+    cnt = 0
+    for (i = 1; i <= n; i++) {
+      cur = out[i]
+      nparts = 0
+      pos = 1
+      while (pos <= length(cur)) {
+        c = substr(cur, pos, 1)
+        if (c != "{") { pos++; continue }
+        depth = 1
+        j = pos + 1
+        while (j <= length(cur) && depth > 0) {
+          c = substr(cur, j, 1)
+          if (c == "{") depth++
+          else if (c == "}") depth--
+          if (depth == 0) break
+          j++
+        }
+        if (depth != 0) break
+        inner = substr(cur, pos + 1, j - pos - 1)
+        nparts = split_top_commas(inner, parts)
+        if (nparts > 1) break
+        pos = j + 1
+      }
+      if (nparts <= 1) {
+        if (cnt < limit) { cnt++; nxt[cnt] = cur }
+        continue
+      }
+      changed = 1
+      pre = substr(cur, 1, pos - 1)
+      suf = substr(cur, j + 1)
+      for (k = 1; k <= nparts; k++) {
+        if (cnt >= limit) break
+        cnt++
+        nxt[cnt] = pre parts[k] suf
+      }
+    }
+    if (!changed) break
+    n = cnt
+    for (i = 1; i <= n; i++) out[i] = nxt[i]
+  }
+  return n
+}
+
+# glob_match reports whether shell glob pattern p can match the literal string
+# s, honoring `*`, `?`, character classes, and backslash escapes.
+function glob_match(p, s,    c, sc, k, neg, matched, first, ch, lo, hi, n) {
+  while (1) {
+    if (p == "") return (s == "")
+    c = substr(p, 1, 1)
+    if (c == "*") {
+      while (substr(p, 1, 1) == "*") p = substr(p, 2)
+      if (p == "") return 1
+      while (1) {
+        if (glob_match(p, s)) return 1
+        if (s == "") return 0
+        s = substr(s, 2)
+      }
+    }
+    if (s == "") return 0
+    sc = substr(s, 1, 1)
+    if (c == "?") { p = substr(p, 2); s = substr(s, 2); continue }
+    if (c == "[") {
+      n = length(p)
+      k = 2
+      neg = 0
+      if (substr(p, k, 1) == "!" || substr(p, k, 1) == "^") { neg = 1; k++ }
+      matched = 0
+      first = 1
+      while (k <= n && (substr(p, k, 1) != "]" || first)) {
+        ch = substr(p, k, 1)
+        if (k + 2 <= n && substr(p, k + 1, 1) == "-" && substr(p, k + 2, 1) != "]") {
+          lo = ch
+          hi = substr(p, k + 2, 1)
+          if (sc >= lo && sc <= hi) matched = 1
+          k += 3
+        } else {
+          if (sc == ch) matched = 1
+          k++
+        }
+        first = 0
+      }
+      if (k > n) {
+        if (sc != "[") return 0
+        p = substr(p, 2)
+        s = substr(s, 2)
+        continue
+      }
+      if (matched == neg) return 0
+      p = substr(p, k + 1)
+      s = substr(s, 2)
+      continue
+    }
+    if (c == "\\" && length(p) > 1) {
+      p = substr(p, 2)
+      c = substr(p, 1, 1)
+    }
+    if (c != sc) return 0
+    p = substr(p, 2)
+    s = substr(s, 2)
+  }
+}
+
+# charter_target returns the path ending in CHARTER.md that word w names
+# literally or through a brace or glob expansion that can expand to
+# CHARTER.md, or "" when w names no protected target. The pattern must carry
+# the literal text CHARTER.md so an unrelated `*` stays unrelated to the
+# charter, and the directory part must be literal so a subdir path still
+# resolves away from the root charter.
+function charter_target(w,    alts, n, i, alt, slash, dir, base, k) {
+  if (ends_charter(w)) return w
+  if (index(w, "{") == 0 && index(w, "*") == 0 && index(w, "?") == 0 && index(w, "[") == 0) return ""
+  n = brace_expand(w, alts, 64)
+  for (i = 1; i <= n; i++) {
+    alt = alts[i]
+    if (index(alt, "CHARTER.md") == 0) continue
+    slash = 0
+    for (k = length(alt); k >= 1; k--) {
+      if (substr(alt, k, 1) == "/") { slash = k; break }
+    }
+    if (slash > 0) {
+      dir = substr(alt, 1, slash)
+      base = substr(alt, slash + 1)
+    } else {
+      dir = ""
+      base = alt
+    }
+    if (index(dir, "*") > 0 || index(dir, "?") > 0 || index(dir, "[") > 0) continue
+    if (glob_match(base, "CHARTER.md")) return dir "CHARTER.md"
+  }
+  return ""
+}
+
 # is_path_printer reports whether c can print a path as data rather than
 # reading file contents. git, stat, and grep qualify only in their
 # path-printing forms (git ls-files, stat with a name format, grep -l/-L),
@@ -416,19 +580,19 @@ function word_sub_charter_target(w,    rest, start, end, inner, prefix, suffix, 
     if (sub_path == "") return ""
     rest = prefix sub_path suffix
   }
-  if (rest != w && ends_charter(rest)) return rest
+  if (rest != w) return charter_target(rest)
   return ""
 }
 
 # substitution_or_literal_target returns the composed path a path-printing
 # substitution names when it ends in CHARTER.md, or the word itself when it is a
-# literal CHARTER.md path, so a word ending in CHARTER.md with a substitution in
-# its prefix resolves to the composed path rather than the unexpanded text.
+# literal CHARTER.md path or a brace/glob expansion that can expand to it, so a
+# word ending in CHARTER.md with a substitution in its prefix resolves to the
+# composed path rather than the unexpanded text.
 function substitution_or_literal_target(w,    rw) {
   rw = word_sub_charter_target(w)
   if (rw != "") return rw
-  if (ends_charter(w)) return w
-  return ""
+  return charter_target(w)
 }
 
 # word_literal_target resolves a target while honoring single quotes: a word
@@ -481,7 +645,7 @@ function is_assignment(s) {
 
 function is_wrapper(s,    b) {
   b = base_name(s)
-  return (b == "command" || b == "env" || b == "sudo" || b == "nohup" || b == "time" || b == "exec" || b == "nice" || b == "timeout" || b == "setsid" || b == "stdbuf")
+  return (b == "command" || b == "env" || b == "sudo" || b == "nohup" || b == "time" || b == "exec" || b == "nice" || b == "timeout" || b == "setsid" || b == "stdbuf" || b == "watch" || b == "flock" || b == "chroot" || b == "runuser" || b == "doas" || b == "ionice" || b == "taskset" || b == "unshare" || b == "strace" || b == "busybox" || b == "su")
 }
 
 function is_reserved(s) {
@@ -503,6 +667,24 @@ function wrapper_option_takes_operand(wrap, opt) {
     return (opt == "-k" || opt == "-s" || opt == "--kill-after" || opt == "--signal")
   if (wrap == "stdbuf")
     return (opt == "-i" || opt == "-o" || opt == "-e" || opt == "--input" || opt == "--output" || opt == "--error")
+  if (wrap == "watch")
+    return (opt == "-n" || opt == "--interval")
+  if (wrap == "flock")
+    return (opt == "-w" || opt == "--timeout" || opt == "-E" || opt == "--conflict-exit-code")
+  if (wrap == "chroot")
+    return (opt == "--userspec" || opt == "--groups")
+  if (wrap == "runuser" || wrap == "su")
+    return (opt == "-u" || opt == "-g" || opt == "-G" || opt == "-s" || opt == "-w" || opt == "--user" || opt == "--group" || opt == "--supp-group" || opt == "--shell" || opt == "--whitelist-environment")
+  if (wrap == "doas")
+    return (opt == "-C" || opt == "-u")
+  if (wrap == "ionice")
+    return (opt == "-c" || opt == "-n" || opt == "-p" || opt == "-P" || opt == "-u" || opt == "--class" || opt == "--classdata" || opt == "--pid" || opt == "--pgid" || opt == "--uid")
+  if (wrap == "taskset")
+    return (opt == "-c" || opt == "--cpu-list" || opt == "-p" || opt == "--pid")
+  if (wrap == "unshare")
+    return (opt == "-S" || opt == "--setuid" || opt == "-G" || opt == "--setgid" || opt == "-R" || opt == "--root" || opt == "--propagation" || opt == "--map-user" || opt == "--map-group" || opt == "--map-users" || opt == "--map-groups" || opt == "--setgroups")
+  if (wrap == "strace")
+    return (opt == "-o" || opt == "--output" || opt == "-e" || opt == "--trace" || opt == "--expr" || opt == "-p" || opt == "--attach" || opt == "-s" || opt == "--string-limit" || opt == "-u" || opt == "--user" || opt == "-a" || opt == "--columns" || opt == "-b" || opt == "--detach-on" || opt == "-I" || opt == "--interruptible" || opt == "-P" || opt == "--trace-path" || opt == "-S" || opt == "--sortby" || opt == "-U" || opt == "--summary-sort-by" || opt == "-E" || opt == "--env" || opt == "-X" || opt == "--const-print-style" || opt == "--status")
   return 0
 }
 
@@ -581,7 +763,7 @@ function range_has_word(uid, seg, start, end, target,    k) {
 
 function range_has_charter_word(uid, seg, start, end,    k) {
   for (k = start; k <= end; k++)
-    if (ends_charter(W[uid, seg, k])) return 1
+    if (charter_target(W[uid, seg, k]) != "") return 1
   return 0
 }
 
@@ -1106,7 +1288,7 @@ function note_sh_arg_reach(uid, w,    reached) {
   return reached
 }
 
-function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, seen_dur, inner, t, nested, pos_before, dvar_before, o) {
+function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, seen_dur, inner, t, nested, pos_before, dvar_before, o, pos_done, cpu_opt, user_opt, val) {
   resolve_mut = 0
   i = start
   while (i <= end) {
@@ -1116,11 +1298,50 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
     if (is_wrapper(w)) {
       wrap = base_name(w)
       seen_dur = 0
+      pos_done = 0
+      cpu_opt = 0
+      user_opt = 0
       i++
       while (i <= end) {
         w = W[uid, seg, i]
         if (w == "--") { i++; break }
         if (w ~ /^-/) {
+          if ((wrap == "su" || wrap == "runuser" || wrap == "flock") && (w == "-c" || w == "--command" || w == "--session-command")) {
+            if (i + 1 > end) { i = end + 1; continue }
+            inner = W[uid, seg, i + 1]
+            if (WSQ[uid, seg, i + 1] != 1) {
+              inner = word_sub_printed_text(inner, uid)
+              inner = expand_charter_vars(uid, inner)
+            }
+            pos_before = pos_hits
+            dvar_before = dvar_hits
+            pos_owner_req = 0
+            cv_owner_req = uid
+            nested = (inner != "") ? scan(inner, depth + 1) : 0
+            resolve_mut = 0
+            if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "sh", pos_before, dvar_before, 0, 0)) resolve_mut = 1
+            i = end + 1
+            continue
+          }
+          if ((wrap == "su" || wrap == "runuser" || wrap == "flock") && w ~ /^--(command|session-command)=/) {
+            val = index(w, "=")
+            inner = substr(w, val + 1)
+            if (WSQ[uid, seg, i] != 1) {
+              inner = word_sub_printed_text(inner, uid)
+              inner = expand_charter_vars(uid, inner)
+            }
+            pos_before = pos_hits
+            dvar_before = dvar_hits
+            pos_owner_req = 0
+            cv_owner_req = uid
+            nested = (inner != "") ? scan(inner, depth + 1) : 0
+            resolve_mut = 0
+            if (nested && inner_reaches_supplied(uid, seg, start, end, inner, ctx, "sh", pos_before, dvar_before, 0, 0)) resolve_mut = 1
+            i = end + 1
+            continue
+          }
+          if (wrap == "taskset" && (w == "-c" || w == "--cpu-list" || w ~ /^-c./ || w ~ /^--cpu-list=/)) cpu_opt = 1
+          if ((wrap == "runuser" || wrap == "su") && (w == "-u" || w == "--user" || w ~ /^-u./ || w ~ /^--user=/)) user_opt = 1
           if (wrap == "env" && (w == "-S" || w == "--split-string")) {
             i++
             inner = (i <= end) ? W[uid, seg, i] : ""
@@ -1192,6 +1413,21 @@ function resolve_command_index(uid, seg, start, end, depth, ctx,    i, w, wrap, 
           i++
           break
         }
+        if ((wrap == "flock" || wrap == "chroot") && !pos_done) {
+          pos_done = 1
+          i++
+          continue
+        }
+        if (wrap == "taskset" && !pos_done && !cpu_opt) {
+          pos_done = 1
+          i++
+          continue
+        }
+        if ((wrap == "su" || wrap == "runuser") && !pos_done && !user_opt) {
+          pos_done = 1
+          i++
+          continue
+        }
         break
       }
       continue
@@ -1208,24 +1444,7 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
   if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
-      if (w == "-c" && j + 1 <= n) {
-        inner = W[uid, seg, j + 1]
-        pos_before = pos_hits
-        dvar_before = dvar_hits
-        child_uid = call_seq + 1
-        POS_SUPPLIED[child_uid] = (j + 3 <= n) ? 1 : 0
-        script_sq = (WSQ[uid, seg, j + 1] == 1)
-        if (ctx != "find") SHC_CHILD[child_uid] = 1
-        if (!script_sq) pos_owner_req = pos_owner_of(uid)
-        else pos_owner_req = 0
-        cv_owner_req = uid
-        nested = scan(inner, depth + 1)
-        arg_reach = 0
-        if (nested && ctx == "find") arg_reach = find_inner_arg_reach(uid, seg, j, n, child_uid, pos_before, dvar_before, script_sq)
-        if (nested && inner_reaches_supplied(uid, seg, i, n, inner, ctx, "sh", pos_before, dvar_before, arg_reach, 0)) return 1
-        return 0
-      }
-      if (w ~ /^-[A-Za-z]*c$/ && j + 1 <= n) {
+      if (w ~ /^-[A-Za-z]*c[A-Za-z]*$/ && j + 1 <= n) {
         inner = W[uid, seg, j + 1]
         pos_before = pos_hits
         dvar_before = dvar_hits
@@ -1355,7 +1574,7 @@ function command_mutates(uid, seg, i, n, depth, ctx,    w, cmd, base, j, mut, is
 # such as sh -c "cat {} > out.txt" emits nothing while rm {} other blocks.
 # It returns "" when the argument does not name a CHARTER.md path, so a
 # `{}.bak` target is not mistaken for the charter itself.
-function find_placeholder_target(uid, seg, cstart, cend, w, depth,    rcmd, t, sw, parts, np, k, tok, before, pos_save, dvar_save, req_save) {
+function find_placeholder_target(uid, seg, cstart, cend, w, depth,    rcmd, t, sw, parts, np, k, tok, before, pos_save, dvar_save, req_save, rw) {
   if (index(w, "{}") == 0) return ""
   rcmd = ""
   for (t = cstart; t <= cend; t++) {
@@ -1384,7 +1603,8 @@ function find_placeholder_target(uid, seg, cstart, cend, w, depth,    rcmd, t, s
     gsub(/^[;|&()]+/, "", tok)
     gsub(/[;|&()]+$/, "", tok)
     if (tok ~ /^[A-Za-z_][A-Za-z0-9_]*=/) sub(/^[^=]*=/, "", tok)
-    if (ends_charter(tok)) return tok
+    rw = charter_target(tok)
+    if (rw != "") return rw
   }
   return ""
 }
@@ -1743,7 +1963,7 @@ function process_segment(uid, seg, depth,    n, i, w, base, cmd, j, mut, fseg, c
   if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") {
     for (j = i + 1; j <= n; j++) {
       w = W[uid, seg, j]
-      if ((w == "-c" || w ~ /^-[A-Za-z]*c$/) && j + 1 <= n) {
+      if (w ~ /^-[A-Za-z]*c[A-Za-z]*$/ && j + 1 <= n) {
         inner = word_sub_printed_text(W[uid, seg, j + 1], uid)
         script_sq = (WSQ[uid, seg, j + 1] == 1)
         if (!script_sq) inner = expand_charter_vars(uid, inner)
