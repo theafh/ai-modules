@@ -417,6 +417,124 @@ scenario_probe() {
         ok "a probe return with the wrong brief token is refused"
     fi
 
+    token=$(token_of "$dir" probe:cheap)
+    if grep -Fq 'Put the capabilities in a `capabilities` object inside the JSON block, mapping each capability name to established, assumed_absent, or unverified; a flat top-level capability key is also accepted.' "$dir/.agent_spinner/briefs/probe:cheap.txt" && [ "$(tail -1 "$dir/.agent_spinner/briefs/probe:cheap.txt")" = "$token" ]; then
+        ok "the probe brief names the capabilities object and still ends in the bare token"
+    else
+        bad "the probe brief names the capabilities object and still ends in the bare token"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"established","concurrency":"unverified","depth_control":"assumed_absent"}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
+        ok "accept --probe accepts a flat capability return"
+    else
+        bad "accept --probe accepts a flat capability return"
+    fi
+    if "$PY" - "$dir/.agent_spinner/probe.json" <<'PY'
+import json
+import sys
+
+store = json.load(open(sys.argv[1]))
+caps = store.get("probe:cheap", {})
+expected = {
+    "delegation_surface": "established",
+    "concurrency": "unverified",
+    "depth_control": "assumed_absent",
+    "read_only": "unverified",
+    "read_only_source": "none",
+    "model": "unobserved",
+    "depth": "unobserved",
+}
+if any(caps.get(k) != v for k, v in expected.items()):
+    sys.exit(1)
+PY
+    then
+        ok "a flat probe return records all returned capabilities beside the ledger-derived keys"
+    else
+        bad "a flat probe return records all returned capabilities beside the ledger-derived keys"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"assumed_absent","notes":"do not store this"}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json" && ! grep -q '"notes"' "$dir/.agent_spinner/probe.json"; then
+        ok "a flat return accepts capabilities and never stores an envelope key as a capability"
+    else
+        bad "a flat return accepts capabilities and never stores an envelope key as a capability"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"Assumed Absent"}'
+    ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
+    if grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
+        ok "a flat capability value is normalised before storage"
+    else
+        bad "a flat capability value is normalised before storage"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"Assumed Absent"},"delegation_surface":"assumed_absent"}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && [ "$(grep -c '"delegation_surface"' "$dir/.agent_spinner/probe.json")" = 1 ] && grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
+        ok "equal normalised nested and flat capability values are accepted and recorded once"
+    else
+        bad "equal normalised nested and flat capability values are accepted and recorded once"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
+    cp "$dir/.agent_spinner/probe.json" "$dir/.agent_spinner/probe.before.json"
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"},"delegation_surface":"assumed_absent"}'
+    if ledger_has "$dir" -i 'delegation_surface' accept --probe probe:cheap; then
+        ok "conflicting nested and flat capability values are refused naming the key"
+    else
+        bad "conflicting nested and flat capability values are refused naming the key"
+    fi
+    if ledger_has "$dir" 'established' accept --probe probe:cheap && ledger_has "$dir" 'assumed_absent' accept --probe probe:cheap; then
+        ok "a conflicting capability refusal names both normalised values"
+    else
+        bad "a conflicting capability refusal names both normalised values"
+    fi
+    if cmp -s "$dir/.agent_spinner/probe.json" "$dir/.agent_spinner/probe.before.json"; then
+        ok "a conflicting capability return leaves probe.json unchanged"
+    else
+        bad "a conflicting capability return leaves probe.json unchanged"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":["delegation_surface"]}'
+    if ledger_has "$dir" -i 'capabilities' accept --probe probe:cheap; then
+        ok "a list capabilities value is refused naming capabilities"
+    else
+        bad "a list capabilities value is refused naming capabilities"
+    fi
+    if cmp -s "$dir/.agent_spinner/probe.json" "$dir/.agent_spinner/probe.before.json"; then
+        ok "a list capabilities value leaves probe.json unchanged"
+    else
+        bad "a list capabilities value leaves probe.json unchanged"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":"established"}'
+    if ledger_has "$dir" -i 'capabilities' accept --probe probe:cheap; then
+        ok "a string capabilities value is refused naming capabilities"
+    else
+        bad "a string capabilities value is refused naming capabilities"
+    fi
+    if cmp -s "$dir/.agent_spinner/probe.json" "$dir/.agent_spinner/probe.before.json"; then
+        ok "a string capabilities value leaves probe.json unchanged"
+    else
+        bad "a string capabilities value leaves probe.json unchanged"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":42}'
+    if ledger_has "$dir" -i 'delegation_surface' accept --probe probe:cheap; then
+        ok "a non-string flat capability value is refused naming the key"
+    else
+        bad "a non-string flat capability value is refused naming the key"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"maybe"}'
+    if ledger_has "$dir" -i 'delegation_surface' accept --probe probe:cheap; then
+        ok "a flat capability value outside the accepted set is refused naming the key"
+    else
+        bad "a flat capability value outside the accepted set is refused naming the key"
+    fi
+
     if ledger "$dir" init --unit produce:doc --unit-path produce:doc=a.txt >/dev/null 2>&1; then ok "init opens a run after probe"; else bad "init opens a run after probe"; fi
     if grep -q '^probe:cheap' "$dir/.agent_spinner/roster.tsv"; then ok "init keeps probe rows"; else bad "init keeps probe rows"; fi
 }

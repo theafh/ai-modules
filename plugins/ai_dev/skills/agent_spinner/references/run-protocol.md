@@ -139,7 +139,9 @@ fans out on its own.
     in the announcement.
 13. Announce all of it.
 
-**Checks.** The probe rows and `probe.json` show all four capabilities, each
+**Checks.** The probe brief names the nested `capabilities` object inside the
+JSON block and that a flat top-level capability key is also accepted. The
+probe rows and `probe.json` show all four capabilities, each
 established, assumed absent, or unverified, and the read-only lever carries a
 `read_only_source` of `role-metadata` when a declared route established it and
 `none` otherwise. `run.json` records the delivery
@@ -441,7 +443,7 @@ Take in a helper's return.
   classification text closes the row, and the row covers no path until a
   narrowing's `--drops` list carries its label; `close` refuses a changed path
   whose only check is a classified row no narrowing names.
-- `--probe`: accept a probe return, record its capabilities, and import the return's record lists as plain `accept` does.
+- `--probe`: accept a probe return, record its capabilities from a nested `capabilities` object or flat top-level capability keys, and import the return's record lists as plain `accept` does.
 
 ### `rows`
 
