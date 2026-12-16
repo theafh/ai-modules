@@ -2429,6 +2429,32 @@ s46_round_diff_authority_contract() {
   $ok
 }
 
+# The gate-window guard pins its captured diff prefixes, so a user
+# diff.noprefix setting does not break compare on the guard's own patch.
+s47_run_gate_guard_pins_diff_prefixes() {
+  local ok=true dir stem outdir
+  outdir="$SCRATCH/gate_guard_prefixes_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+  dir="$(new_sandbox gate_guard_prefixes)"
+  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  git -C "$dir" config diff.noprefix true
+  printf 'a1\nA2\n' > "$dir/tracked.txt"
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/capture.out" 2>&1 \
+    || { log "    diff.noprefix capture exited non-zero"; ok=false; }
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/compare.out" 2>&1 \
+    || { log "    diff.noprefix compare exited non-zero"; ok=false; }
+  assert_eq "diff.noprefix compare prints its stem directory last" \
+    "$(tail -n 1 "$outdir/compare.out")" "$stem" || ok=false
+  $ok
+}
+
 scenario s1 "new skill and agents exist with aligned frontmatter" s1_files_and_frontmatter
 scenario s2 "new pseudo-XML artefacts lint clean" s2_pseudo_xml_lints
 scenario s3 "lane classification is stated once and read by the gate" s3_lane_classification_single_source
@@ -2486,6 +2512,7 @@ scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and unt
 scenario s44 "run_gate_guard.sh detects mode-only tree changes" s44_run_gate_guard_detects_mode_changes
 scenario s45 "run_gate_guard.sh rebuilds export-ignore paths from the HEAD tree" s45_run_gate_guard_export_ignore_paths
 scenario s46 "the round diff is authoritative in delta verification and malformed diffs stay unable" s46_round_diff_authority_contract
+scenario s47 "run_gate_guard.sh pins its captured diff prefixes against diff.noprefix" s47_run_gate_guard_pins_diff_prefixes
 
 log ""
 log "================================================================"
