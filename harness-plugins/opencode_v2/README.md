@@ -53,6 +53,12 @@ OpenCode supplies `@opencode/plugin` from its own runtime, so a deployed copy
 needs no `node_modules`. The dependency in each `package.json` exists for local
 type checking and tests only.
 
+A desktop GUI part targets OpenCode Desktop's Psychoscript contract: its
+`./gui-experimental` export points at a `plugin.toml` manifest beside a plain
+JavaScript entry (`gui/plugin.toml` and `gui/init.js`). OpenCode Desktop 2.6
+rejects the older prebuilt CommonJS `./gui-experimental` bundle, while the
+plugin's server part continues to load on its own.
+
 ## License
 
 MIT. See the repository [LICENSE](../../../LICENSE).

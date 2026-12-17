@@ -1,0 +1,7 @@
+id = "request-concurrency-queue"
+name = "Request Concurrency Queue"
+version = "3.0.0"
+contract = "1.21"
+description = "A window-bottom status bar and Concurrency dialog showing each provider's slots, queue depth, token budget, activity feed, and editable settings."
+entry = "init.js"
+capabilities = ["server-write"]

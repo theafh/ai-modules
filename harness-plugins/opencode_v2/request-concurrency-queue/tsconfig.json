@@ -3,14 +3,21 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM"],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js",
-    "types": ["bun"]
+    "types": [
+      "bun"
+    ]
   },
-  "include": ["index.ts", "src", "test", "vite.config.ts"]
+  "include": [
+    "index.ts",
+    "src",
+    "test"
+  ]
 }

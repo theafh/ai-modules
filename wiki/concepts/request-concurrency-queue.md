@@ -1,7 +1,7 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-14
+updated: 2026-12-17
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
@@ -246,7 +246,8 @@ waiter. The server emits a `changed` event on every count-changing transition: a
 free slot acquired, a request joining the wait queue, a queued request aborted, a
 release that frees a slot, and a release that hands the slot to the next waiter.
 
-A desktop GUI part ships as the prebuilt `./gui-experimental` bundle. The
+A desktop GUI part ships as a Psychoscript `./gui-experimental` manifest
+(`gui/plugin.toml`) whose window half is plain JavaScript (`gui/init.js`). The
 window-bottom status bar is its only persistent surface: a full-width bar in the
 window's bottom slot that shows the same per-provider state in every window,
 including Home, and opens a larger Concurrency dialog on click. It reads the
@@ -262,10 +263,10 @@ how many distinct sessions
 hold those slots, what waits and on which gate, and the remaining new-context
 tokens. Because the queue is process-wide, the count includes every open
 location and any headless `opencode run` session attached to the same server.
-The configured ceiling is a separate field in the config tab. Both tab panels
-stay mounted, and the inactive one is hidden through an inline `display`, so
-switching to the Queue tab and back keeps the config form's unsaved edits; a
-config that fails to load offers a **Retry** control that re-runs the read. The
+The configured ceiling is a separate field in the config tab. The form's field
+editors live in the window half's state, so switching to the Queue tab and back
+keeps its unsaved edits; a config that fails to load offers a **Retry** control
+that re-runs the read. The
 bar reads the
 compact `summary` — the provider rows and the subagent line, without the feed or
 session details — while the dialog opens its own full `status` subscription for
@@ -315,12 +316,14 @@ directory and documenting the `.ts` file entry as a manual alternative covers
 both paths. See [OpenCode plugin loading](opencode-plugin-loading.md) and
 [Install a local OpenCode plugin](../procedures/install-a-local-opencode-plugin.md).
 
-A desktop status bar ships through the V2 GUI plugin `Slot` and `Style` APIs.
-The plugin's `./gui-experimental` bundle contributes a window-bottom status bar
-and no side panel; it reads the server's per-provider state through the shared
-status RPC definition rather than a GUI-side IPC contract, and it is the
-plugin's `window.bottom` slot contribution with its CSS registered through
-`Style`.
+A desktop status bar ships through OpenCode Desktop's Psychoscript GUI contract:
+`gui/plugin.toml` names the manifest and `gui/init.js` is the window half. The
+window half contributes a `window.bottom` slot and a Concurrency dialog through
+`ctx.AddSlot` and `ctx.AddDialog`, and reads the server's per-provider state
+through `Server.RpcAsync` against the shared status RPC definition rather than a
+GUI-side IPC contract. It subscribes to the RPC `changed` event as the server
+event `rpc.request-concurrency-queue.changed`, coalescing refetches and keeping
+a slow poll as recovery.
 
 ## Related concepts
 
@@ -331,4 +334,5 @@ plugin's `window.bottom` slot contribution with its CSS registered through
 ## Derived from
 
 - The `request-concurrency-queue` plugin package under `harness-plugins/opencode_v2/`.
+- OpenCode 2.6.0 Psychoscript GUI authoring types from `@opencode/plugin/gui-experimental/*`.
 - OpenCode 2.2.5 plugin API types from `@opencode/plugin`.

@@ -1,0 +1,7 @@
+id = "macro-loop"
+name = "Macro Loop"
+version = "5.0.0"
+contract = "1.21"
+description = "A window-bottom bar and flyout listing every macro run's health, position, heartbeat, statistics, and recovery hint."
+entry = "init.js"
+capabilities = ["server-write"]

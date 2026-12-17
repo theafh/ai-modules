@@ -428,8 +428,11 @@ live children that are calling the model right now, so it is the number that
 agrees with the provider's `active`; `permits` counts live permits, the unit the
 ceiling bounds; and `liveSessionIDs` names the child sessions behind `live`.
 
-The desktop GUI part ships as the prebuilt `./gui-experimental` bundle and adds
-a full-width status bar in the window's bottom slot. The bar is the only
+The desktop GUI part ships as a Psychoscript `./gui-experimental` manifest
+(`gui/plugin.toml`) whose window half is plain JavaScript in `gui/init.js`, and
+adds a full-width status bar in the window's bottom slot. The manifest declares
+the `server-write` capability because the window half calls the plugin's RPC
+methods through `Server.RpcAsync`. The bar is the only
 persistent desktop surface. It is visible in every window, including Home, and
 shows each provider as its in-flight slot count `active/max`, plus a separate
 `+queued` badge only when something waits, so a fully loaded provider reads `8/8`
@@ -496,7 +499,6 @@ until a later fetch succeeds.
 bun install
 bun test
 bun run typecheck
-bun run build:gui
 ```
 
 ## Limitations

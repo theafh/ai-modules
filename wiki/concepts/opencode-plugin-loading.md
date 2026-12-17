@@ -1,11 +1,11 @@
 ---
 title: OpenCode plugin loading
 created: 2026-11-05
-updated: 2026-12-06
+updated: 2026-12-17
 type: concept
 tags: [opencode, plugin, discovery, deployment]
 confidence: high
-checked: 2026-12-06
+checked: 2026-12-17
 ---
 
 # OpenCode plugin loading
@@ -60,6 +60,30 @@ command list, so a command-contributing plugin picks up an installed skill
 without a restart. Plugin `setup` itself runs at server startup, so a changed
 plugin needs a restart to take effect.
 
+**Desktop GUI parts use the Psychoscript contract from OpenCode Desktop 2.6.**
+The desktop app resolves `./gui-experimental` through the plugin package's
+`exports` map and accepts a `plugin.toml` manifest there (format
+`psychoscript`); a `.cjs` or `.js` target is rejected as a legacy Electron
+bundle with the warning `legacy Electron .cjs GUI bundle is no longer supported;
+migrate to Psychoscript plugin.toml`. A manifest declares `id`, `name`,
+`version`, `contract` (the contract version the host implements, such as
+`1.21`), and `entry`, a plain JavaScript module such as `init.js` that
+default-exports `plugin.defineWindow((ctx) => ...)`. The window half requires
+`@opencode/plugin` and `@opencode/ui`, registers slots and dialogs through
+`ctx.AddSlot` and `ctx.AddDialog`, and calls server plugin RPC methods through
+`Server.RpcAsync(rpcId, method, input, { server: "local" })`; an RPC event
+`<rpcId>.<event>` reaches it through `Server.OnEvent` as
+`rpc.<rpcId>.<event>`. Third-party plugins are default-deny for privileged
+capabilities, and a plugin that calls `Server.RpcAsync` must declare
+`capabilities = ["server-write"]` in its `plugin.toml`; otherwise the host
+rejects the call with `plugin <id> does not declare required capability
+server-write in plugin.toml`. Only the GUI part is rejected when the target is legacy
+CJS: the server part of the same plugin still loads and stays active, as
+`opencode api plugin.list` reports with `features.server: true` and no `gui`.
+Verified on 2026-12-17 against the installed OpenCode Desktop 2.6.0 build and
+`@opencode/plugin@2.6.0`'s `gui-experimental` declarations and
+`plugin.schema.json`.
+
 **Package entry coverage.** The package root `index.ts` is the `exports["."]`
 target, so it is the file the loader actually evaluates, and it sits outside the
 source tree a type checker naturally covers. A `tsconfig.json` `include` that
@@ -88,5 +112,7 @@ manual alternative, which is what
 
 ## Derived from
 
+- OpenCode 2.6.0 Psychoscript GUI authoring declarations and `plugin.schema.json` from `@opencode/plugin/gui-experimental/*`.
+- OpenCode Desktop 2.6.0 server log warnings and `opencode api plugin.list` features on 2026-12-17.
 - OpenCode 2.2.5 plugin API types from `@opencode/plugin`.
 - Local load probes against an installed OpenCode 2.2.5 desktop build.
