@@ -1,7 +1,7 @@
 ---
 title: Macro-loop cross-repository run registry
 created: 2026-12-07
-updated: 2026-12-12
+updated: 2026-12-17
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -49,7 +49,7 @@ One service method backs every surface, so the tool, the command, the CLI, and t
 
 The registry is read-only across repositories on purpose. Control (`stop`, `pause`, `answer`) stays with the repository-scoped service, and a cross-machine store is out of scope because the store is the local user's runtime directory.
 
-The desktop bar and flyout are the registry's newest read surface. [`gui.tsx`](../../harness-plugins/opencode_v2/macro-loop/src/gui.tsx) registers a `Slot` at `window.bottom` and a `Style`, and polls a `summary` RPC method that returns [`summaryFrom`](../../harness-plugins/opencode_v2/macro-loop/src/summary.ts)'s payload: the running count (entries labeled `live`), the stalled count (`stalled` plus `unregistered`, so a run with no live owner reads as stalled), a health state (green when every active run is live, amber when any is stalled, red for a failed fetch), and the `N running · M stalled` text. The bar never reads the full report. Clicking it opens a flyout whose `runs` method returns the structured report plus one tool-worded `recoveryHintOf` value per run, and the flyout fetches each run's own `stats` under that run's `repo`, so a run in another repository or worktree resolves under its own checkout. Each `stats` success carries the full multi-line report beside the compact one-line `summaryLine`, which the flyout's statistics cell renders; a failed read, and a log with no completed step, both render the neutral `—` placeholder instead of a resolver error or a duplicated run id. `summaryFrom`, `barStateFrom`, and `flyoutRows` are pure, so the panel test drives them without a live server, and because macro-loop emits no `changed` event both surfaces poll every five seconds instead of subscribing.
+The desktop bar and flyout are the registry's newest read surface. [`gui/plugin.toml`](../../harness-plugins/opencode_v2/macro-loop/gui/plugin.toml) and [`gui/init.js`](../../harness-plugins/opencode_v2/macro-loop/gui/init.js) register a `window.bottom` slot and a dialog through OpenCode Desktop's Psychoscript GUI contract, and poll a `summary` RPC method that returns [`summaryFrom`](../../harness-plugins/opencode_v2/macro-loop/src/summary.ts)'s payload: the running count (entries labeled `live`), the stalled count (`stalled` plus `unregistered`, so a run with no live owner reads as stalled), a health state (green when every active run is live, amber when any is stalled, red for a failed fetch), and the `N running · M stalled` text. The bar never reads the full report. Clicking it opens a flyout whose `runs` method returns the structured report plus one tool-worded `recoveryHintOf` value per run, and the flyout fetches each run's own `stats` under that run's `repo`, so a run in another repository or worktree resolves under its own checkout. Each `stats` success carries the full multi-line report beside the compact one-line `summaryLine`, which the flyout's statistics cell renders; a failed read, and a log with no completed step, both render the neutral `—` placeholder instead of a resolver error or a duplicated run id. `summaryFrom`, `barStateFrom`, and `flyoutRows` are pure, so the panel test drives them without a live server, and because macro-loop emits no `changed` event both surfaces poll every five seconds instead of subscribing.
 
 `macro_registry` is the one tool that answers what runs exist: its `repo` filter scopes the answer to one repository and its worktrees, so a repository-scoped question reaches the same tool as the cross-repository one. The command's `list` verb and the CLI's `list` command keep the repository-scoped run list for human use, and they render through `formatRunList` rather than the registry report.
 
@@ -72,5 +72,5 @@ The empty answer discloses what it searched, because a bare `no runs found` read
 - `harness-plugins/opencode_v2/macro-loop/src/state.ts` and `src/snapshot.ts`: the flat scheduling position and the display walk into a live `do` iteration.
 - `harness-plugins/opencode_v2/macro-loop/src/ticker.ts`: the per-cycle prune.
 - `harness-plugins/opencode_v2/macro-loop/src/service.ts`: the registry query and its disk fallback merge.
-- `harness-plugins/opencode_v2/macro-loop/src/gui.tsx`, `src/summary.ts`, and `src/rpc.ts`: the desktop bar and flyout, their pure builders, and the `summary` and `runs` RPC methods.
+- `harness-plugins/opencode_v2/macro-loop/gui/plugin.toml` and `gui/init.js`, `src/summary.ts`, and `src/rpc.ts`: the desktop bar and flyout, their pure builders, and the `summary` and `runs` RPC methods.
 - `harness-plugins/opencode_v2/macro-loop/README.md`: the shipped description of the tool, command, and CLI.

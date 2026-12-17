@@ -640,9 +640,11 @@ text, question text, task descriptions, or tool arguments.
 
 ## Desktop bar and flyout
 
-The package's `./gui-experimental` export (`dist/gui.cjs`, built by `vite`
-through `@opencode/plugin/gui/vite`) registers a bar in the desktop window's
-bottom slot. The bar polls a compact `summary` RPC method every five seconds and
+The package's `./gui-experimental` export points at a Psychoscript manifest
+(`gui/plugin.toml`) whose window half (`gui/init.js`) registers a bar in the
+desktop window's bottom slot. The manifest declares the `server-write`
+capability because the window half calls the plugin's RPC methods through
+`Server.RpcAsync`. The bar polls a compact `summary` RPC method every five seconds and
 shows the active run count with a health indicator: green when every active run
 is `live`, amber when any is `stalled` or `unregistered`, and red with
 `Status unavailable` when the fetch fails. The summary's running count is the
@@ -721,7 +723,6 @@ The `specs/` directory ships one loop of each kind:
 ```bash
 bun test
 bun run typecheck
-bun run build:gui   # rebuild dist/gui.cjs after a src/gui.tsx edit
 ```
 
 `make plugin-test` at the repository root runs the tests and typecheck across

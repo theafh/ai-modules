@@ -2752,3 +2752,28 @@ unverified gap, since no live probe on that build ran.
 
 - concepts/agent-definition-portability.md: the read-only-role paragraph adds `execute` to both deny sets and states what the deny blocks; `updated:` becomes 2026-12-16
 - entities/sst-opencode.md: the `execute` paragraph records the pinned-build verification status as an unverified gap; `updated:` becomes 2026-12-16
+
+## [2026-12-17 09:40] update | Desktop GUI parts migrated to Psychoscript
+
+OpenCode Desktop 2.6.0 rejects prebuilt CommonJS `./gui-experimental` bundles
+with a legacy-Electron warning while still loading each plugin's server part.
+The plugin-loading page records the Psychoscript manifest contract (`plugin.toml`
+plus a plain-JavaScript window half), the server RPC and event access the window
+half uses, and the fact that only the GUI part is dropped for a legacy target.
+The request-concurrency-queue and macro-loop pages now describe their desktop
+surfaces as Psychoscript `gui/plugin.toml` and `gui/init.js` parts instead of
+Solid `gui.tsx` bundles.
+
+- concepts/opencode-plugin-loading.md: records the Psychoscript `plugin.toml` contract, `Server.RpcAsync`/`Server.OnEvent`, and the legacy CJS rejection; `updated:` becomes 2026-12-17
+- concepts/request-concurrency-queue.md: the desktop GUI paragraphs name the Psychoscript manifest and window half, the dialog/slot registrations, and the `rpc.request-concurrency-queue.changed` event; `updated:` becomes 2026-12-17
+- concepts/macro-loop-run-registry.md: the desktop bar and flyout links point at `gui/plugin.toml` and `gui/init.js`; `updated:` becomes 2026-12-17
+
+## [2026-12-17 09:50] update | Psychoscript GUI plugins declare server-write
+
+A Psychoscript GUI plugin that calls `Server.RpcAsync` is default-deny until its
+`plugin.toml` declares `capabilities = ["server-write"]`; without it the host
+rejects the RPC with `plugin <id> does not declare required capability
+server-write in plugin.toml`. Both desktop GUI manifests now declare the
+capability, and the loading page records the rule.
+
+- concepts/opencode-plugin-loading.md: records the `server-write` capability requirement for `Server.RpcAsync` and the host's rejection text; `updated:` stays 2026-12-17
