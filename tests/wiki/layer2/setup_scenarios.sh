@@ -2331,17 +2331,20 @@ BREAKLINK
 }
 
 stage_AS-27() {
-    # AS-27 (wiki_non-english-languages-ascii-slugs, Acceptance 10): a
-    # German-language wiki that is otherwise clean, whose only live finding is
-    # a non-ASCII page filename (`concepts/künstliche-evolution.md`, NFC). The
-    # three reference classes that can name a page all point at the old slug:
-    # the `index.md` entry, a markdown link on the companion page, and a
-    # `contradictions:` frontmatter entry. The audit must apply
+    # AS-27 (supersedes the archived item that stages an otherwise-clean wiki whose only live finding is a non-ASCII page filename): a
+    # German-language wiki whose declared contradiction between
+    # `concepts/genetische-algorithmen.md` and
+    # `concepts/künstliche-evolution.md` gives each side a contested-page
+    # warn, beside a non-ASCII page filename (`concepts/künstliche-evolution.md`,
+    # NFC). The three reference classes that can name a page all point at the
+    # old slug: the `index.md` entry, a markdown link on the companion page,
+    # and a `contradictions:` frontmatter entry. The audit must apply
     # `<fix_non_ascii_filename>`: `git mv` to the German-folded slug
     # `kuenstliche-evolution.md`, re-point all three, keep the readable
-    # `title:` in its native characters, and reach a clean lint. No raw sidecar
-    # is staged, so the `raw/` carve-out is not in play. The filenames are
-    # created at run time from \u escapes; a committed non-ASCII name would be
+    # `title:` in its native characters, and reach the contested-page clean bar
+    # `0 blocking, 2 warn, both contested-page warns`. No raw sidecar is
+    # staged, so the `raw/` carve-out is not in play. The filenames are created
+    # at run time from \u escapes; a committed non-ASCII name would be
     # normalized on checkout and could mask the case.
     local sb
     sb=$(reset_sandbox AS-27)
@@ -2373,7 +2376,7 @@ text = text.replace("## Tag Taxonomy\n", "## Tag Taxonomy\n\n- Domain: model\n",
     "## Current state of knowledge\n\n"
     "Das Verfahren ist etabliert und wird breit eingesetzt.\n\n"
     "## Open questions or debates\n\n"
-    "Keine offenen Fragen.\n\n"
+    "Die Gewichtung der Fitnessfunktion gilt als gekl\u00e4rt und unstrittig.\n\n"
     "## Related concepts\n\n"
     "- [genetische Algorithmen](genetische-algorithmen.md)\n",
     encoding="utf-8",
@@ -2396,7 +2399,7 @@ text = text.replace("## Tag Taxonomy\n", "## Tag Taxonomy\n\n- Domain: model\n",
     "## Current state of knowledge\n\n"
     "Die Verfahren sind unver\u00e4ndert seit Jahren im Einsatz.\n\n"
     "## Open questions or debates\n\n"
-    "Die Gewichtung der Fitnesfunktion bleibt umstritten.\n\n"
+    "Die Gewichtung der Fitnessfunktion bleibt umstritten.\n\n"
     "## Related concepts\n\n"
     "- [k\u00fcnstliche Evolution](" + nfc + ")\n",
     encoding="utf-8",

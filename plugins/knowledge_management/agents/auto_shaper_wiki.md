@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.24
+version: 1.11.25
 model: inherit
 background: false
 effort: high
@@ -1137,7 +1137,9 @@ affect the same file so each file is opened, read, and rewritten once.
       Resolve to the correct file path if the target exists under a
       new name, or replace with plain text "(archived)" when the
       target was archived, or remove the link when the reference is
-      obsolete.
+      obsolete. When no page carries the old target name, search the
+      wiki for the link text or subject to confirm the existing page
+      before repairing or removing the link.
     </fix_broken_md_link>
 
     <fix_page_missing_from_index>

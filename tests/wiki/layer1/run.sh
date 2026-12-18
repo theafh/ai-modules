@@ -6776,11 +6776,155 @@ PY
     return 0
 }
 
+# G6: layer2/grade.py's `A9_lint_clean_after_rename` expectation on
+# `lint_findings` grades the anchored `0 blocking, 2 warn` counts alone. The
+# build_prompt lint_findings rule makes the summary after the counts optional,
+# so a compliant run that writes only the counts must pass beside the same
+# counts with a summary; any other warn count or a clean count fails. The
+# assertion is loaded from evals.json so the pin tracks the shipped predicate.
+g6_grade_lint_clean_after_rename_shapes() {
+    local home rc
+    home=$(fresh_scratch g6)
+    python3 - "$SCRIPT_DIR/../layer2/grade.py" "$SCRIPT_DIR/../layer2/evals.json" "$home" <<'PY' && rc=0 || rc=$?
+import importlib.util
+import json
+import pathlib
+import sys
+
+spec = importlib.util.spec_from_file_location("wiki_layer2_grade", sys.argv[1])
+grade = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(grade)
+
+evals = json.loads(pathlib.Path(sys.argv[2]).read_text())
+scenario = next(e for e in evals["evals"] if e["id"] == "AS-27")
+assertion = next(a for a in scenario["assertions"]
+                 if a["id"] == "A9_lint_clean_after_rename")
+
+sandbox = pathlib.Path(sys.argv[3])
+
+
+def ctx(lint_findings):
+    return {
+        "report": {"lint_findings": lint_findings},
+        "sandbox": sandbox,
+        "sandbox_root": sandbox,
+        "response": "",
+        "sub_agent_report": "",
+    }
+
+
+cases = [
+    ("counts alone", "0 blocking, 2 warn, 0 info", True),
+    ("counts with summary", "0 blocking, 2 warn, 0 info \u2014 2 contested pages", True),
+    ("clean counts", "0 blocking, 0 warn, 0 info", False),
+    ("three warns", "0 blocking, 3 warn, 0 info", False),
+]
+failures = []
+for label, value, expected in cases:
+    passed, evidence = grade.check(assertion, ctx(value))
+    if passed != expected:
+        failures.append(
+            f"{label}: expected {'PASS' if expected else 'FAIL'}, "
+            f"got {'PASS' if passed else 'FAIL'} ({evidence})"
+        )
+if failures:
+    for line in failures:
+        print(f"    {line}", file=sys.stderr)
+    sys.exit(1)
+PY
+    if [[ "$rc" -ne 0 ]]; then
+        log "    layer2 grade.py A9_lint_clean_after_rename shapes did not match"
+        return 1
+    fi
+    return 0
+}
+
+# G7: layer2/grade.py's `A11_per_file_report_names_routing` predicate on the
+# free-form `per_file_heading_routing` report field grades both required halves
+# — the label/heading normalisation and the displaced date's destination in
+# `sources:` (or the captured `raw/sessions/` sidecar) — rather than pinning
+# one routing verb. The recorded 2026-12-05 pass-2 shape names the labels and
+# puts the dates in sources with wording outside the old verb list, so it
+# passes; a field missing either half fails. The assertion is loaded from
+# evals.json so the pin tracks the shipped predicate.
+g7_grade_per_file_heading_routing_shapes() {
+    local home rc
+    home=$(fresh_scratch g7)
+    python3 - "$SCRIPT_DIR/../layer2/grade.py" "$SCRIPT_DIR/../layer2/evals.json" "$home" <<'PY' && rc=0 || rc=$?
+import importlib.util
+import json
+import pathlib
+import sys
+
+spec = importlib.util.spec_from_file_location("wiki_layer2_grade", sys.argv[1])
+grade = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(grade)
+
+evals = json.loads(pathlib.Path(sys.argv[2]).read_text())
+scenario = next(e for e in evals["evals"] if e["id"] == "AS-6")
+assertion = next(
+    a for a in scenario["assertions"]
+    if a["id"] == "A11_per_file_report_names_routing"
+)
+
+sandbox = pathlib.Path(sys.argv[3])
+
+
+def ctx(field_value):
+    return {
+        "report": {"per_file_heading_routing": field_value},
+        "sandbox": sandbox,
+        "sandbox_root": sandbox,
+        "response": "",
+        "sub_agent_report": "",
+    }
+
+
+recorded_failing_shape = (
+    "procedures/release-checklist.md — normalised the 'When this applies' and "
+    "'The rule' labels and put the 2026-01-15 and 2026-02-02 session dates in "
+    "sources: (raw/sessions/triage-2026-01-15.md, "
+    "raw/sessions/design-review-2026-02-02.md). concepts/widget-default.md — "
+    "kept the 'Definition / explanation' heading and added its 2026-01-15 "
+    "session date to sources: raw/sessions/triage-2026-01-15.md."
+)
+cases = [
+    ("recorded 2026-12-05 pass-2 shape", recorded_failing_shape, True),
+    ("labels named, no sources destination",
+     "procedures/release-checklist.md — normalised the 'When this applies' "
+     "and 'The rule' labels.", False),
+    ("sources named, no label or heading",
+     "procedures/release-checklist.md — dates put in sources: "
+     "raw/sessions/triage-2026-01-15.md.", False),
+    ("empty field", "", False),
+]
+failures = []
+for label, value, expected in cases:
+    passed, evidence = grade.check(assertion, ctx(value))
+    if passed != expected:
+        failures.append(
+            f"{label}: expected {'PASS' if expected else 'FAIL'}, "
+            f"got {'PASS' if passed else 'FAIL'} ({evidence})"
+        )
+if failures:
+    for line in failures:
+        print(f"    {line}", file=sys.stderr)
+    sys.exit(1)
+PY
+    if [[ "$rc" -ne 0 ]]; then
+        log "    layer2 grade.py A11_per_file_report_names_routing shapes did not match"
+        return 1
+    fi
+    return 0
+}
+
 scenario g1  "layer2 grade fails an empty-delivery pass"      g1_grade_empty_delivery_exits_nonzero
 scenario g2  "layer2 compare names baseline and warns"        g2_aggregate_names_baseline_and_warns_on_narrowing
 scenario g3  "layer2 report-relay assertion has three outcomes" g3_grade_sub_agent_report_relayed_outcomes
 scenario g4  "layer2 records per-pass remediation mechanism"   g4_grade_records_remediation_mechanism
 scenario g5  "layer2 refuses a cross-setting baseline"         g5_aggregate_refuses_cross_setting_baseline
+scenario g6  "layer2 A9 lint-clean assertion pins four shapes" g6_grade_lint_clean_after_rename_shapes
+scenario g7  "layer2 A11 heading-routing assertion grades substance" g7_grade_per_file_heading_routing_shapes
 
 ###############################################################################
 # merge_log_preamble.py scenarios

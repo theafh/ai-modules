@@ -2,9 +2,11 @@
 description: "Resolve the wiki layer-2 scenarios that failed in the 2026-12-05 run (AS-26, AS-27, AS-6): fix grader or fixture defects, settle the contested-marker question, and re-run them on the default vendor."
 scope: tests/wiki
 created: 2026-12-05T21:11:36Z
-updated: 2026-12-18T19:59:37Z
-status: ready
+updated: 2026-12-18T20:47:10Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Resolve the wiki layer-2 scenarios that failed in the 2026-12-05 run

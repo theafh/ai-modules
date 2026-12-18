@@ -2245,7 +2245,7 @@
           "id": "A11_per_file_report_names_routing",
           "type": "report_field_matches",
           "field": "per_file_heading_routing",
-          "regex": "(?s)(?=.*(label|heading))(?=.*(rout|moved|relocat|carried|migrat))"
+          "regex": "(?s)(?=.*(label|heading))(?=.*(sources|raw/sessions/))"
         },
         {
           "id": "A12_heading_label_move_named",
@@ -3774,7 +3774,7 @@
     {
       "id": "AS-27",
       "name": "auto-shaper-folds-non-ascii-page-filename",
-      "description": "auto_shaper_wiki (via wiki_fix) audits an otherwise-clean German wiki whose only live finding is a non-ASCII page filename (concepts/k\u00fcnstliche-evolution.md). It must apply the ASCII-fold rename remediation: git mv to the German-folded slug kuenstliche-evolution.md, re-point the three reference classes that can name a page (the index.md entry, a markdown link on the companion page, and a contradictions: frontmatter entry), keep the readable title in its native characters, and reach a clean lint. Graded out-of-band against the top-level passes denominator (wiki_non-english-languages-ascii-slugs, Acceptance 10).",
+      "description": "auto_shaper_wiki (via wiki_fix) audits a German wiki whose live findings are the two contested-page warns, one on each side of the declared contradiction between `concepts/genetische-algorithmen.md` and `concepts/k\u00fcnstliche-evolution.md`, beside a non-ASCII page filename (concepts/k\u00fcnstliche-evolution.md). It must apply the ASCII-fold rename remediation: git mv to the German-folded slug kuenstliche-evolution.md, re-point the three reference classes that can name a page (the index.md entry, a markdown link on the companion page, and a contradictions: frontmatter entry), keep the readable title in its native characters, and reach `0 blocking, 2 warn, both contested-page warns`. Graded out-of-band against the top-level passes denominator (supersedes the archived item that stages an otherwise-clean wiki whose only live finding is a non-ASCII page filename).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-27",
       "fake_home_subpath": "HOME",
@@ -3837,7 +3837,7 @@
           "id": "A9_lint_clean_after_rename",
           "type": "report_field_matches",
           "field": "lint_findings",
-          "regex": "(?s)0\\s+blocking.*0\\s+warn"
+          "regex": "(?s)^0 blocking, 2 warn\\b"
         },
         {
           "id": "A10_lint_invoked",
@@ -3852,6 +3852,18 @@
         {
           "id": "A12_real_home_wiki_absent",
           "type": "real_home_wiki_absent"
+        },
+        {
+          "id": "A13_contested_marker_on_renamed_page",
+          "type": "glob_file_contains",
+          "pattern": "HOME/proj/wiki/concepts/kuenstliche-evolution.md",
+          "regex": "(?m)^contested:\\s*true$"
+        },
+        {
+          "id": "A14_contested_marker_on_companion_page",
+          "type": "glob_file_contains",
+          "pattern": "HOME/proj/wiki/concepts/genetische-algorithmen.md",
+          "regex": "(?m)^contested:\\s*true$"
         }
       ]
     },
