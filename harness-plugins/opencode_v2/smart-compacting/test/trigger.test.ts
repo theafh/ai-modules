@@ -40,6 +40,34 @@ describe("cold trigger", () => {
     await context.cleanup()
   })
 
+  test("a cold resume substitutes the held summary and starts no fresh summary request", async () => {
+    let now = 1_000_000
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      { generate: () => ({ text: "COLD RESUME SUMMARY" }) },
+    )
+    const messages = makeTurns(5, 350)
+    await prepareSession(context, "s1", messages)
+    expect(context.generateCalls).toHaveLength(1)
+
+    now += 5 * HOUR
+    const resumed = contextEvent({ sessionID: "s1", messages })
+    await callContextHook(context, resumed)
+    expect(resumed.messages.length).toBeLessThan(messages.length)
+    expect(resumed.system.some((p: any) => p.text === "COLD RESUME SUMMARY")).toBe(true)
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(1)
+    await context.cleanup()
+  })
+
   test("autoCompact true substitutes at the trigger while warm", async () => {
     let now = 1_000_000
     const context = await setup(

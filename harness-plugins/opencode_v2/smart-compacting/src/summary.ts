@@ -1,6 +1,7 @@
+import { BYTES_PER_TOKEN } from "./budget.js"
 import { estimateMessages } from "./estimator.js"
 import { computeKeepBoundary } from "./keep.js"
-import { formatTranscript, hashText, messageKey } from "./messages.js"
+import { formatTranscript, formatTranscriptMessage, hashText, messageKey } from "./messages.js"
 
 /** A model reference in the shape the runtime uses. */
 export interface ModelRefLike {
@@ -135,13 +136,112 @@ export function isSummaryFresh(summary: HeldSummary, input: SummaryCheckInput): 
 }
 
 /**
+ * The per-request new-token limit for one summary generation request. The relay
+ * rejects a cursor-less request whose new-token estimate reaches its
+ * 350,000-token per-turn bound, so the plugin keeps every prompt comfortably
+ * below that bound.
+ */
+export const SUMMARY_REQUEST_TOKEN_LIMIT = 300_000
+
+const SUMMARY_INSTRUCTION =
+  "\n\nSummarize the conversation above into a concise summary that preserves decisions, findings, open questions, and the current state of the work. Do not add new information."
+
+/**
  * Builds the summarizer prompt with the transcript first and the instruction
  * last, so the prompt stays a true prefix of the conversation and the warm
  * prompt cache serves it. The previous summary text is never included.
  */
 export function buildSummaryPrompt(messages: ReadonlyArray<unknown>): string {
   const transcript = formatTranscript(messages)
-  return `${transcript}\n\nSummarize the conversation above into a concise summary that preserves decisions, findings, open questions, and the current state of the work. Do not add new information.`
+  return `${transcript}${SUMMARY_INSTRUCTION}`
+}
+
+function sliceTextByBytes(text: string, maxBytes: number): string[] {
+  const pieces: string[] = []
+  let start = 0
+  while (start < text.length) {
+    let low = start + 1
+    let high = text.length
+    let best = start
+    while (low <= high) {
+      const mid = (low + high) >>> 1
+      const bytes = Buffer.byteLength(text.slice(start, mid), "utf8")
+      if (bytes <= maxBytes) {
+        best = mid
+        low = mid + 1
+      } else {
+        high = mid - 1
+      }
+    }
+    if (best === start) best = Math.min(text.length, start + 1)
+    // Never split a UTF-16 surrogate pair across two pieces.
+    if (
+      best < text.length &&
+      best > start &&
+      text.charCodeAt(best - 1) >= 0xd800 &&
+      text.charCodeAt(best - 1) <= 0xdbff &&
+      text.charCodeAt(best) >= 0xdc00 &&
+      text.charCodeAt(best) <= 0xdfff
+    ) {
+      best = best - 1 > start ? best - 1 : best + 1
+    }
+    pieces.push(text.slice(start, best))
+    start = best
+  }
+  return pieces
+}
+
+/**
+ * Splits a transcript into prompts that each stay at or below the summary
+ * request token limit, so every generated request stays acceptable to the
+ * relay's per-turn new-token rule. A single oversized message entry is sliced
+ * by UTF-8 byte budget rather than sent whole.
+ */
+export function buildSummaryPrompts(
+  messages: ReadonlyArray<unknown>,
+  maxTokens = SUMMARY_REQUEST_TOKEN_LIMIT,
+): string[] {
+  if (messages.length === 0) return [buildSummaryPrompt(messages)]
+  const promptByteBudget = Math.floor(maxTokens * BYTES_PER_TOKEN)
+  const transcriptByteBudget = promptByteBudget - Buffer.byteLength(SUMMARY_INSTRUCTION, "utf8")
+  if (transcriptByteBudget <= 0) return [buildSummaryPrompt(messages)]
+
+  const entries = messages.map((message, index) => formatTranscriptMessage(message, index))
+  const chunks: string[] = []
+  let current = ""
+  let currentBytes = 0
+  const separator = "\n\n"
+  const separatorBytes = Buffer.byteLength(separator, "utf8")
+
+  const flush = () => {
+    if (current.length > 0) {
+      chunks.push(current)
+      current = ""
+      currentBytes = 0
+    }
+  }
+
+  for (const entry of entries) {
+    const entryBytes = Buffer.byteLength(entry, "utf8")
+    const pieces = entryBytes <= transcriptByteBudget
+      ? [entry]
+      : sliceTextByBytes(entry, transcriptByteBudget)
+    for (const piece of pieces) {
+      const pieceBytes = Buffer.byteLength(piece, "utf8")
+      const needed = current.length > 0 ? currentBytes + separatorBytes + pieceBytes : pieceBytes
+      if (current.length > 0 && needed > transcriptByteBudget) flush()
+      if (current.length > 0) {
+        current += separator + piece
+        currentBytes += separatorBytes + pieceBytes
+      } else {
+        current = piece
+        currentBytes = pieceBytes
+      }
+    }
+  }
+  flush()
+  if (chunks.length === 0) chunks.push("")
+  return chunks.map((chunk) => `${chunk}${SUMMARY_INSTRUCTION}`)
 }
 
 /** Extends a summary with a delta summary without summarizing the summary. */

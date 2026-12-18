@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  estimateText,
   summaryStorageKey,
   fingerprintOf,
   type HeldSummary,
@@ -101,8 +102,11 @@ describe("rolling summary", () => {
       if (change === "first-message") {
         changed[0] = userMessage(`CHANGED-FIRST ${"a".repeat(350)}`, "u0-changed")
       }
-      const event = contextEvent(eventInput)
-      await callContextHook(context, event)
+      // The changed prefix is cold on its first context call; a second matching
+      // call establishes the warm prior request the changed prefix needs before
+      // step end prepares a fresh summary.
+      await callContextHook(context, contextEvent(eventInput))
+      await callContextHook(context, contextEvent(eventInput))
       await context.emit("session.step.ended", "s1")
 
       expect(context.generateCalls).toHaveLength(2)
@@ -252,7 +256,7 @@ describe("rolling summary", () => {
     await context.cleanup()
   })
 
-  test("a failed preparation logs, stores no summary, sends uncompacted, and retries", async () => {
+  test("a failed preparation logs, stores no summary, sends uncompacted, suppresses the unchanged retry, and retries after the transcript changes", async () => {
     let attempts = 0
     const context = await setup(
       {
@@ -278,6 +282,8 @@ describe("rolling summary", () => {
       errors.push(args)
     }
     try {
+      // Two matching context calls establish a warm prior request.
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
       await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(1)
@@ -289,7 +295,14 @@ describe("rolling summary", () => {
       await callContextHook(context, event)
       expect(event.messages).toEqual(messages)
 
-      // The next step.ended retries and succeeds.
+      // The next step.ended with the same transcript and fingerprint skips the
+      // unchanged failed request instead of repeating it.
+      await context.emit("session.step.ended", "s1")
+      expect(context.generateCalls).toHaveLength(1)
+
+      // Once the transcript changes, preparation retries and succeeds.
+      const longer = makeTurns(6, 350)
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages: longer }))
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(2)
       const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
@@ -297,6 +310,101 @@ describe("rolling summary", () => {
     } finally {
       console.error = originalError
     }
+    await context.cleanup()
+  })
+
+  test("a cold session at or above the preparation threshold starts no summary request", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "COLD SUMMARY" }) },
+    )
+    const messages = makeTurns(5, 350)
+    // The first request has no recorded prior request, so it is cold.
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(0)
+    expect(context.storageMap.get(summaryStorageKey("s1"))).toBeUndefined()
+    await context.cleanup()
+  })
+
+  test("a transcript above the relay bound sends multiple bounded summary requests under the 350,000-token rule", async () => {
+    const recorded413: Array<{ status: 413; tokens: number }> = []
+    const accepted: number[] = []
+    const context = await setup(
+      {
+        triggerSize: 100_000,
+        prepareMargin: 10_000,
+        keepSize: 200_000,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      {
+        generate: (input) => {
+          const tokens = estimateText(input.prompt)
+          // The relay's per-turn new-token rule for a cursor-less request.
+          if (tokens >= 350_000) {
+            recorded413.push({ status: 413, tokens })
+            throw new Error("413 context_length_exceeded")
+          }
+          accepted.push(tokens)
+          return { text: `CHUNK-${accepted.length}` }
+        },
+      },
+    )
+    const messages = makeTurns(8, 200_000)
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    await context.emit("session.step.ended", "s1")
+
+    expect(recorded413).toHaveLength(0)
+    expect(context.generateCalls.length).toBeGreaterThan(1)
+    expect(accepted).toHaveLength(context.generateCalls.length)
+    for (const call of context.generateCalls) {
+      expect(estimateText(call.prompt)).toBeLessThan(350_000)
+    }
+    const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(stored.summary).toContain("CHUNK-1")
+    expect(stored.summary).toContain(`CHUNK-${accepted.length}`)
+    await context.cleanup()
+  })
+
+  test("non-text image payloads render as bounded placeholders in the summary prompt", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: "IMAGE SUMMARY" }) },
+    )
+    const messages = makeTurns(5, 350)
+    const base64 = "A".repeat(2_000_000)
+    messages[1] = {
+      ...messages[1],
+      content: [
+        ...(messages[1].content as any[]),
+        { type: "image", image: base64, mediaType: "image/png" },
+      ],
+    }
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    await context.emit("session.step.ended", "s1")
+    expect(context.generateCalls).toHaveLength(1)
+    const prompt = context.generateCalls[0].prompt
+    expect(prompt).toContain("[image image/png]")
+    expect(prompt).not.toContain("AAAAAAAAAAAAAAAAAAAA")
+    expect(prompt.length).toBeLessThan(10_000)
     await context.cleanup()
   })
 

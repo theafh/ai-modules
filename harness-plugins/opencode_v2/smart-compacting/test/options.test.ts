@@ -93,6 +93,10 @@ describe("options", () => {
       const first = contextEvent({ sessionID: "s1", messages })
       await callContextHook(context, first)
       expect(first.messages).toEqual(messages)
+      // A second matching context call makes the session warm before step end.
+      const warm = contextEvent({ sessionID: "s1", messages })
+      await callContextHook(context, warm)
+      expect(warm.messages).toEqual(messages)
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(1)
       const second = contextEvent({ sessionID: "s1", messages })

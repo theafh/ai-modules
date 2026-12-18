@@ -5,7 +5,7 @@ import { estimateRequestSize } from "./estimator.js"
 import { computeKeepBoundary } from "./keep.js"
 import { loadConfigFile, resolveOptions, type SmartCompactingOptions } from "./options.js"
 import {
-  buildSummaryPrompt,
+  buildSummaryPrompts,
   combineSummary,
   fingerprintOf,
   isSummaryFresh,
@@ -15,6 +15,7 @@ import {
   type ModelRefLike,
   type SummaryFingerprint,
 } from "./summary.js"
+import { hashText } from "./messages.js"
 
 export {
   BYTES_PER_TOKEN,
@@ -31,7 +32,15 @@ export {
   usageTotal,
 } from "./estimator.js"
 export { computeKeepBoundary } from "./keep.js"
-export { formatTranscript, hashText, messageID, messageKey, messageRole, messageText } from "./messages.js"
+export {
+  formatTranscript,
+  formatTranscriptMessage,
+  hashText,
+  messageID,
+  messageKey,
+  messageRole,
+  messageText,
+} from "./messages.js"
 export {
   DEFAULT_OPTIONS,
   DEFAULT_PIN_ENTRIES,
@@ -42,7 +51,9 @@ export {
   type SmartCompactingOptions,
 } from "./options.js"
 export {
+  SUMMARY_REQUEST_TOKEN_LIMIT,
   buildSummaryPrompt,
+  buildSummaryPrompts,
   combineSummary,
   fingerprintOf,
   instructionsHashFromSystem,
@@ -78,6 +89,7 @@ interface RequestState {
   firstMessageKey?: string
   force?: boolean
   lastRejectionAt?: number
+  failedSummaryKey?: string
 }
 
 interface CachedRequest {
@@ -87,6 +99,7 @@ interface CachedRequest {
   readonly model: ModelRefLike | undefined
   readonly fingerprint: SummaryFingerprint
   readonly estimate: number
+  readonly cold: boolean
 }
 
 interface PinnedEntry {
@@ -264,6 +277,11 @@ export default Plugin.define({
       // recorded request instead.
       const cached = lastRequestCache.get(sessionID)
       if (!cached) return
+      // Preparation is warm-only: a cold request (first request after a
+      // restart or fork, idle beyond the cache lifetime, or a changed prefix)
+      // never starts a fresh summary-generation request. On a cold resume a
+      // held summary is substituted or native overflow recovery handles it.
+      if (cached.cold) return
       const { messages, model, fingerprint, estimate } = cached
 
       if (estimate < options.triggerSize - options.prepareMargin) return
@@ -295,33 +313,66 @@ export default Plugin.define({
 
       const delta = messages.slice(from, coveredEnd)
       if (delta.length === 0) return
-      const prompt = buildSummaryPrompt(delta)
+      const prompts = buildSummaryPrompts(delta)
+      const failureKey = hashText(
+        [
+          fingerprint.model,
+          fingerprint.instructionsHash,
+          fingerprint.firstMessageKey,
+          ...prompts,
+        ].join("\u0000"),
+      )
+      const requestState = await readRequestState(sessionID)
+      if (requestState?.failedSummaryKey === failureKey) {
+        info("skipping unchanged failed summary preparation", { sessionID })
+        return
+      }
+
+      const recordFailure = async () => {
+        await updateRequestState(sessionID, (state) => ({
+          ...state,
+          failedSummaryKey: failureKey,
+        }))
+      }
+      const clearFailure = async () => {
+        if (requestState?.failedSummaryKey === undefined) return
+        await updateRequestState(sessionID, (state) => {
+          const { failedSummaryKey: _cleared, ...rest } = state
+          return rest
+        })
+      }
 
       const agent = await runtime.agent
         .get({ agentID: "compaction" })
         .catch(() => undefined)
       const summarizerModel = (agent?.data?.model as ModelRefLike | undefined) ?? model
 
-      let generated: unknown
+      let text = ""
       try {
-        generated = await runtime.experimental.generate.text({
-          prompt,
-          ...(summarizerModel ? { model: summarizerModel } : {}),
-        })
+        for (const prompt of prompts) {
+          const generated: unknown = await runtime.experimental.generate.text({
+            prompt,
+            ...(summarizerModel ? { model: summarizerModel } : {}),
+          })
+          const chunkText =
+            typeof generated === "string"
+              ? generated
+              : typeof (generated as { text?: unknown })?.text === "string"
+                ? ((generated as { text: string }).text)
+                : ""
+          if (!chunkText) {
+            logError("summary preparation returned no text")
+            await recordFailure()
+            return
+          }
+          text = text ? combineSummary(text, chunkText) : chunkText
+        }
       } catch (error) {
         logError("summary preparation failed", error)
+        await recordFailure()
         return
       }
-      const text =
-        typeof generated === "string"
-          ? generated
-          : typeof (generated as { text?: unknown })?.text === "string"
-            ? ((generated as { text: string }).text)
-            : ""
-      if (!text) {
-        logError("summary preparation returned no text")
-        return
-      }
+      await clearFailure()
 
       const held: HeldSummary = {
         summary: extend ? combineSummary(previousSummary, text) : text,
@@ -364,15 +415,6 @@ export default Plugin.define({
         messages: originalMessages,
         context: contextList,
       })
-      lastRequestCache.set(sessionID, {
-        messages: originalMessages,
-        system: originalSystem,
-        tools: event.tools as Record<string, unknown> | undefined,
-        model: event.model as ModelRefLike | undefined,
-        fingerprint,
-        estimate,
-      })
-
       const pinned = await ensurePinnedEntries(sessionID)
       const requestState = (await readRequestState(sessionID)) ?? {}
       const held = await readSummary(sessionID)
@@ -394,6 +436,16 @@ export default Plugin.define({
         requestState.model !== fingerprint.model ||
         requestState.instructionsHash !== fingerprint.instructionsHash ||
         requestState.firstMessageKey !== fingerprint.firstMessageKey
+
+      lastRequestCache.set(sessionID, {
+        messages: originalMessages,
+        system: originalSystem,
+        tools: event.tools as Record<string, unknown> | undefined,
+        model: event.model as ModelRefLike | undefined,
+        fingerprint,
+        estimate,
+        cold,
+      })
 
       const force = requestState.force === true
       let substitute = false
