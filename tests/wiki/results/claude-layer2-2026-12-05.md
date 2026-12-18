@@ -31,8 +31,9 @@ benchmark on those settings, so the aggregate compared against no prior run.
   A4/A5 saw: `concepts/release-cadence.md` still carried
   `[the defaults table](defaults-table.md)` and no parenthesised
   `widget-colour-defaults.md` target. Evidence: the staged fixture's only page
-  containing "defaults table" is `concepts/widget-colour-defaults.md`, so the
-  predicate graded the real repair target correctly and the run missed it; the
+  besides the broken-link source that carries the defaults-table content is
+  `concepts/widget-colour-defaults.md`, so the predicate graded the real repair
+  target correctly and the run missed it; the
   `<fix_broken_md_link>` passage in
   `plugins/knowledge_management/agents/auto_shaper_wiki.md` named only the
   target-renamed, archived, and obsolete branches and never the search-and-
