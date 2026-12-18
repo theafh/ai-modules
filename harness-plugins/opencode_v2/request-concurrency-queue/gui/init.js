@@ -340,7 +340,6 @@ module.exports = plugin.defineWindow((ctx) => {
   let loaded = false
   let tab = "queue"
   let snapshot = null
-  let dialogLoaded = false
   let config = null
   let configLoading = false
   let configErrors = []
@@ -389,12 +388,10 @@ module.exports = plugin.defineWindow((ctx) => {
       const next = await callRpc(server, "status", {})
       if (request !== latestStatus) return
       snapshot = next
-      dialogLoaded = true
       notify()
     } catch {
       if (request !== latestStatus) return
       snapshot = null
-      dialogLoaded = true
       notify()
     }
   }
@@ -462,7 +459,6 @@ module.exports = plugin.defineWindow((ctx) => {
   function openDialog() {
     tab = "queue"
     snapshot = seedSnapshot(summary)
-    dialogLoaded = false
     configErrors = []
     notice = ""
     providerError = ""
