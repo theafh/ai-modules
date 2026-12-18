@@ -1,0 +1,5 @@
+# Lane anchor for the tests task family.
+# The tests-single-lane-ship macro selects this file as its one lane's single
+# work item, so the lane opens once and its inner `do` loops walk the `tests`
+# and `tests/lib` tasks serially. The file's content is never read; only its
+# path is matched.
