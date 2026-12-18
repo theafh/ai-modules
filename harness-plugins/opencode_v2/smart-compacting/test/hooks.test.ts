@@ -69,7 +69,10 @@ describe("apply and pinned entries", () => {
         ),
       ).toBe(true)
 
-      // Prepare the summary from the pushed step end.
+      // A second matching context call establishes a warm prior request; the
+      // pushed step end then prepares the summary.
+      const warm = contextEvent({ sessionID: "s1", messages: [...messages] })
+      await callContextHook(context, warm)
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(1)
       const held = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
@@ -191,6 +194,7 @@ describe("hook scope", () => {
       context.sessionMessages.set("s1", [...five])
       await callContextHook(context, contextEvent({ sessionID: "s1", messages: [...five] }))
       expect(context.instructionEntries).toHaveLength(1)
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages: [...five] }))
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(1)
       const first = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
@@ -210,6 +214,7 @@ describe("hook scope", () => {
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(1)
       expect(context.storageMap.has(summaryStorageKey("s1"))).toBe(false)
+      await callContextHook(context, contextEvent({ sessionID: "s1", messages: [...seven] }))
       await callContextHook(context, contextEvent({ sessionID: "s1", messages: [...seven] }))
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(2)

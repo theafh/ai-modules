@@ -11,6 +11,47 @@ function safeJson(value: unknown): string {
   }
 }
 
+function stringField(record: Record<string, unknown>, names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const value = record[name]
+    if (typeof value === "string" && value.length > 0) return value
+  }
+  return undefined
+}
+
+function isMediaPart(type: unknown): boolean {
+  if (typeof type !== "string") return false
+  return /^(?:image|image[-_]?url|file|file[-_]?(?:data|url|id)|audio|video|media|binary|attachment|blob)$/i.test(
+    type,
+  )
+}
+
+function mediaPlaceholder(record: Record<string, unknown>, type: string): string {
+  const name = stringField(record, ["name", "filename", "title"])
+  const mime = stringField(record, ["mimeType", "mediaType", "contentType"])
+  const details = [type, name, mime].filter((value): value is string => Boolean(value))
+  return `[${details.join(" ")}]`
+}
+
+function pushValue(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value)
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) pushPart(item, out)
+    return
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>
+    if (typeof record.type === "string" || Array.isArray(record.content)) {
+      pushPart(value, out)
+      return
+    }
+  }
+  out.push(safeJson(value))
+}
+
 function pushPart(part: unknown, out: string[]): void {
   if (typeof part === "string") {
     out.push(part)
@@ -30,17 +71,31 @@ function pushPart(part: unknown, out: string[]): void {
   }
   if (type === "tool-result") {
     if (typeof record.name === "string") out.push(`tool result ${record.name}`)
-    if (record.result !== undefined) out.push(safeJson(record.result))
+    if (record.result !== undefined) pushValue(record.result, out)
     return
   }
   if (type === "tool") {
     if (typeof record.name === "string") out.push(`tool ${record.name}`)
-    if (record.state !== undefined) out.push(safeJson(record.state))
+    if (record.state !== undefined) pushValue(record.state, out)
     return
   }
   if (type === "compaction") {
     if (typeof record.text === "string") out.push(record.text)
     return
+  }
+  if (isMediaPart(type)) {
+    out.push(mediaPlaceholder(record, String(type)))
+    return
+  }
+  // An unknown non-text part may still carry a binary payload; render a bounded
+  // placeholder when its only content is data-like rather than dumping bytes.
+  const hasText = typeof record.text === "string" || typeof record.content === "string"
+  if (!hasText && typeof type === "string") {
+    const payload = stringField(record, ["data", "image", "base64", "bytes", "source"])
+    if (payload !== undefined) {
+      out.push(mediaPlaceholder(record, type))
+      return
+    }
   }
   out.push(safeJson(part))
 }
@@ -108,12 +163,15 @@ export function hashText(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex")
 }
 
+/** Renders one message as a numbered transcript entry. */
+export function formatTranscriptMessage(message: AnyMessage, index: number): string {
+  const role = messageRole(message) ?? "message"
+  return `[${index + 1}] ${role}:\n${messageText(message)}`
+}
+
 /** Renders messages as a plain transcript for the summarizer. */
 export function formatTranscript(messages: ReadonlyArray<AnyMessage>): string {
   return messages
-    .map((message, index) => {
-      const role = messageRole(message) ?? "message"
-      return `[${index + 1}] ${role}:\n${messageText(message)}`
-    })
+    .map((message, index) => formatTranscriptMessage(message, index))
     .join("\n\n")
 }

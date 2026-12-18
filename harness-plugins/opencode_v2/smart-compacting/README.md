@@ -78,6 +78,27 @@ session's persisted summary and request storage alongside its in-memory caches. 
 summary and skip their model call; otherwise the hook sets no result and leaves
 native compaction to generate a fresh summary.
 
+## Warm-only preparation and bounded summary requests
+
+Summary preparation is warm-only. The `context` hook records its cold or warm
+verdict on the cached request, and `session.step.ended` prepares a summary only
+when that recorded request was warm and live at or above
+`triggerSize - prepareMargin`. A cold session or a cold resume never initiates
+a fresh summary-generation request: a valid held summary is substituted on the
+cold resume, and otherwise the request is left to OpenCode's native overflow
+recovery. A request with no recorded last request time — the first request
+after a restart or a fork — is cold.
+
+Every summary-generation request stays acceptable to the relay's
+350,000-new-token per-turn rule, which counts the whole prompt of a
+cursor-less `experimental.generate.text` request as new tokens. The plugin
+splits a transcript that would exceed its summary request limit into multiple
+bounded prompts, each below that limit, and combines their summaries
+incrementally. Non-text payloads such as images render as short placeholders
+instead of literal bytes in the transcript. A failed preparation is recorded
+against its prompt fingerprint and the same request is skipped until the
+transcript or fingerprint changes or a later preparation succeeds.
+
 ## Native-versus-plugin delta for OpenCode 2.4.2
 
 | Capability | Native (2.4.2) | Plugin |
