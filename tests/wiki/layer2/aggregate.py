@@ -69,7 +69,7 @@ def settings_mismatch(previous: dict, current: dict) -> str | None:
 
     base = normalized(previous)
     cur = normalized(current)
-    if "unknown" not in base[:2] + cur[:2] and base == cur:
+    if "unknown" not in base + cur and base == cur:
         return None
     message = (
         f"recorded on vendor {base[0]!r} with worker_model {base[1]!r}, "

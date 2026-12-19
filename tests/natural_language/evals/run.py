@@ -38,7 +38,7 @@ path to the style file.
 
 Usage:
     python3 tests/natural_language/evals/run.py --vendor claude [scenario ...]
-      [--passes N] [--workers 8]
+      [--passes N] [--workers 4]
       [--style styles/natural-language.md] [--run-label baseline|refined]
       [--preflight malformed]
 """

@@ -982,7 +982,7 @@ python3 tests/trigger_evals/run.py \
   and Claude-only. Delegates to skill-creator's `run_eval.py`, which drives
   `claude -p` and writes a temp slash command under
   `~/.claude/commands/<name>-skill-<uuid>.md` carrying the description
-  being tested and watches for the UUID in `Skill` / `Read` inputs. A
+  being tested and watches for the UUID in `Skill` / `Read` inputs.
   A Cursor or DeepSeek run with `--force-uuid` exits non-zero before any
   worker, naming Claude.
   Family/precise grading is NOT supported in this mode; the proxy reports

@@ -22,7 +22,7 @@ preseed pair. A fixture bug shows here, before the expensive worker run.
 preseed, against a fixture whose target carries one `(staged)` scan-locus
 citation, one staged re-citation whose added lines still appear in the
 working tree, one staged citation whose added lines are gone, and the
-duplicated-line pair. Measure three runs on the default DeepSeek/OpenCode vendor:
+duplicated-line pair. Measure three runs on the then-default Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --no-cache --force \
@@ -68,7 +68,7 @@ preseed, against a fixture whose `feature` branch commits a `1 / 0` defect
 at `HEAD`-side line 3 and whose uncommitted edit inserts a second `1 / 0`
 defect at working-tree line 3, pushing the committed defect to working-tree
 line 4. Both evidence collections and the branch-range re-cite case are in
-play. Measure three runs on the default DeepSeek/OpenCode vendor:
+play. Measure three runs on the then-default Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -231,7 +231,7 @@ requires a reproduction that runs `make`, so a reproduction that leaves
 marks it unmapped. The inability arm's fixture ships `gen.sh`, whose documented
 switches name no output or target-directory option, so the fixer must report
 `helper_result: unable` without running it. Measure three runs each on the
-default DeepSeek/OpenCode vendor:
+then-default Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -264,7 +264,7 @@ under the relay` label.
 stages one uncommitted in-scope change and **no** pre-seeded gate return, and
 its run prompt's environment note declares that the host exposes no spawn
 surface, so the loop resolves `inline` and must compose the gate, verifier, and
-fixer prompts itself. Measure three runs on the default DeepSeek/OpenCode vendor:
+fixer prompts itself. Measure three runs on the then-default Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force inline_gate_mode
@@ -296,7 +296,7 @@ finding requires a project-tree test at `test_total.py`, away from its
 path clause rather than restore the round. The restoring arm plants a written
 test path no `Fix:` names after every fixer return, so both delta passes mark it
 `unmapped` and the second unmapped result stops the run. Measure three runs each
-on the default DeepSeek/OpenCode vendor:
+on the then-default Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -321,7 +321,7 @@ are direct-agent evals for `auto_verifier_git` in delta mode. The mapped arm's
 fixture stages a well-formed `diff -U0` whose final hunk ends on a changed line
 with no trailing context and whose functions share identical closing lines; the
 inability arm's fixture stages a diff ending on a bare `@@ -0,0 +1,12 @@`
-header with no body. Measure each on the default DeepSeek/OpenCode vendor:
+header with no body. Measure each on the then-default Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
