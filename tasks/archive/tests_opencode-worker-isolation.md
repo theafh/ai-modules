@@ -2,9 +2,11 @@
 description: "Micro-deploy and run DeepSeek/OpenCode eval workers in isolated per-pass scratch homes with JSONL parsing, provenance, helper reports, withheld permissions, and parallel safety."
 scope: tests/lib
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T23:48:28Z
-status: ready
+updated: 2026-12-19T01:19:32Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Run DeepSeek/OpenCode eval workers in per-pass isolated micro-deployments
@@ -15,7 +17,7 @@ Every behavioral eval pass on the `deepseek` vendor runs OpenCode in its own scr
 
 ## Context
 
-- **Prerequisite.** [The vendor-layer task](archive/tests_deepseek-vendor-layer.md) adds the `deepseek` vendor, provider config helpers, command builders, environment stripping, withheld permission plan, and staging layout. Read its Goal and Approach before changing `micro_deploy.py`.
+- **Prerequisite.** [The vendor-layer task](tests_deepseek-vendor-layer.md) adds the `deepseek` vendor, provider config helpers, command builders, environment stripping, withheld permission plan, and staging layout. Read its Goal and Approach before changing `micro_deploy.py`.
 - **Current worker layer.** `tests/lib/micro_deploy.py` owns `micro_deploy`, `_build_env`, `_deployed_path`, `_seed_home_conf`, `run_worker`, `parse_stream_json`, `paths_from_tools`, `classify_out_of_set`, `classify_inside_checkout`, `classify_harness_copy`, `provenance_records`, `sub_agent_report`, `_ARTEFACT_PATH_RE`, and `_ARTEFACT_DIR_RE`; its hermetic tests live in `tests/lib/test_micro_deploy.py`. Today `_deployed_path` and `_build_env` hardcode Claude/Cursor layouts, `parse_stream_json` dispatches only Claude and Cursor, `sub_agent_report` understands only those two vendors, and the artefact regex covers `.cursor`, `.claude`, `.agents`, `.codex`, and `.grok` only.
 - **OpenCode 2.2.5 facts verified on 2026-12-18:**
   - `opencode run --standalone --auto --format json --model <provider>/<model> <prompt>` emits JSONL events `step_start`, `tool_use`, `text`, and `step_finish` with a top-level `sessionID`. A `tool_use` event's `part` carries `tool`, `state.status`, `state.input`, and `state.output`. Observed tools: `read` with `input.path`; `write` with `input.path` and `input.content`; `shell` with `input.command`; `skill` with `input.id` naming the loaded skill; and `subagent` with `input.agent`, `input.description`, and `input.prompt`, whose output wraps the helper report as `<subagent sessionID="..." state="completed">...</subagent>`.
@@ -53,9 +55,9 @@ Every behavioral eval pass on the `deepseek` vendor runs OpenCode in its own scr
 **Out of scope:**
 
 - The vendor layer, provider config helpers, command builders, and default-vendor switch: owned by the vendor-layer task named in Context.
-- Runner integration, cache identity, and trigger-eval detection: owned by [the default-runner integration task](tests_deepseek-default-runner-integration.md).
-- Live validation and throughput measurement: owned by [the parallel validation task](tests_deepseek-parallel-validation.md).
-- Repo documentation and wiki updates: owned by [the docs task](tests_deepseek-docs.md).
+- Runner integration, cache identity, and trigger-eval detection: owned by [the default-runner integration task](../tests_deepseek-default-runner-integration.md).
+- Live validation and throughput measurement: owned by [the parallel validation task](../tests_deepseek-parallel-validation.md).
+- Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
 
 ## Acceptance
 

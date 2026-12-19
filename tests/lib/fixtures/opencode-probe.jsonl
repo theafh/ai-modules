@@ -1,0 +1,11 @@
+{"type":"step_start","sessionID":"ses_probe","part":{}}
+{"type":"text","sessionID":"ses_probe","part":{"text":"Inspecting the project."}}
+{"type":"tool_use","sessionID":"ses_probe","part":{"id":"tool_read_1","tool":"read","state":{"status":"completed","input":{"path":"/work/project/README.md"},"output":"# Readme"}}}
+{"type":"tool_use","sessionID":"ses_probe","part":{"id":"tool_write_1","tool":"write","state":{"status":"completed","input":{"path":"/work/project/notes.md","content":"notes"},"output":"wrote"}}}
+{"type":"tool_use","sessionID":"ses_probe","part":{"id":"tool_shell_1","tool":"shell","state":{"status":"completed","input":{"command":"cat /work/project/README.md"},"output":"# Readme"}}}
+{"type":"tool_use","sessionID":"ses_probe","part":{"id":"tool_skill_1","tool":"skill","state":{"status":"completed","input":{"id":"language_humanizer"},"output":"loaded"}}}
+{"type":"tool_use","sessionID":"ses_probe","part":{"id":"tool_subagent_1","tool":"subagent","state":{"status":"completed","input":{"agent":"explore","description":"scan","prompt":"read files"},"output":"<subagent sessionID=\"ses_child\" state=\"completed\">Helper report body.</subagent>"}}}
+{"type":"step_start","sessionID":"ses_probe","part":{}}
+{"type":"text","sessionID":"ses_probe","part":{"text":"Final answer."}}
+{"type":"step_finish","sessionID":"ses_probe","part":{"reason":"stop"}}
+{"type":"error","sessionID":"ses_probe","error":{"data":{"message":"provider error"}}}

@@ -2,7 +2,7 @@
 description: "Extend deterministic eval test coverage for the DeepSeek/OpenCode default: trigger evals, judge settings, baseline comparisons, cache identity, withheld tools, and Claude-only refusals."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T23:48:28Z
+updated: 2026-12-19T01:19:49Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -15,7 +15,7 @@ The deterministic test suite pins the new default vendor, provider configuration
 
 ## Context
 
-- **Implementation prerequisites.** [The vendor-layer task](archive/tests_deepseek-vendor-layer.md) ships the vendor and provider contract; [the OpenCode worker-isolation task](tests_opencode-worker-isolation.md) ships micro-deployment and stream parsing; [the default-runner integration task](tests_deepseek-default-runner-integration.md) ships runner and cache integration; [the parallel validation task](tests_deepseek-parallel-validation.md) ships the measured worker default and live validation note. This task extends the deterministic tests that pin those changes across harnesses.
+- **Implementation prerequisites.** [The vendor-layer task](archive/tests_deepseek-vendor-layer.md) ships the vendor and provider contract; [the OpenCode worker-isolation task](archive/tests_opencode-worker-isolation.md) ships micro-deployment and stream parsing; [the default-runner integration task](tests_deepseek-default-runner-integration.md) ships runner and cache integration; [the parallel validation task](tests_deepseek-parallel-validation.md) ships the measured worker default and live validation note. This task extends the deterministic tests that pin those changes across harnesses.
 - **Test surfaces to extend.**
   - `tests/trigger_evals/script_tests/run.sh` drives `tests/trigger_evals/run.py` hermetically with a stub `--worker-bin`, canned record streams, staged temporary homes, and baseline comparisons. Today its vendor loops cover Claude and Cursor.
   - `tests/language_humanizer/evals/test_run.py` checks run settings, judge settings, and regrade refusal across settings. `tests/natural_language/evals/test_run.py` checks the Claude-only output-style route and its settings; the shared vendor-refusal gate is pinned in `tests/lib/test_vendor.py`.

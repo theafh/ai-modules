@@ -2,7 +2,7 @@
 description: "Add the deepseek vendor (OpenCode CLI plus configurable OpenAI-compatible DeepSeek provider) to tests/lib/vendor.py and make it the default behavioral-eval vendor."
 scope: tests/lib
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T23:48:28Z
+updated: 2026-12-19T01:19:49Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -30,7 +30,7 @@ design-extended: true
   - `EVAL_DEEPSEEK_CONTEXT_LIMIT` (optional; default `1000000`) and `EVAL_DEEPSEEK_OUTPUT_LIMIT` (optional; default `32000`): generated model `limit` values.
   - `EVAL_DEEPSEEK_REASONING` (optional `1` or `0`; default `1`): generated `capabilities.reasoning.supported` value.
   The generated config declares provider id `deepseek`, model reference `deepseek/<EVAL_DEEPSEEK_MODEL>`, and `experimental.disable_models_fetch`. On this machine the local gateway is the configured provider; another user changes only these environment variables (or `--model` / `--worker-bin`) to use a different provider or DeepSeek model. A `--model` override containing `/` is passed as the OpenCode model reference; a bare model id is prefixed with `deepseek/`. The deepseek judge defaults to the resolved worker model and accepts `--judge-model`; `--effort` and `--judge-effort` are refused with a message naming Claude, as on Cursor, because effort is carried by the model id or `#variant` when the provider exposes it.
-- **Consumers.** The micro-deployment and worker-runner work is [the OpenCode worker isolation task](../tests_opencode-worker-isolation.md); runner integration is [the default-runner integration task](../tests_deepseek-default-runner-integration.md); live validation is [the parallel validation task](../tests_deepseek-parallel-validation.md); documentation is [the docs task](../tests_deepseek-docs.md).
+- **Consumers.** The micro-deployment and worker-runner work is [the OpenCode worker isolation task](tests_opencode-worker-isolation.md); runner integration is [the default-runner integration task](../tests_deepseek-default-runner-integration.md); live validation is [the parallel validation task](../tests_deepseek-parallel-validation.md); documentation is [the docs task](../tests_deepseek-docs.md).
 
 ## Approach
 

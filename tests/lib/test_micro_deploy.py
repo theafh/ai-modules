@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -3107,6 +3108,1260 @@ def test_failed_read_tool_calls_kept() -> None:
         )
 
 
+DEEPSEEK_FIXTURE = (
+    pathlib.Path(__file__).resolve().parent / "fixtures" / "opencode-probe.jsonl"
+)
+DEEPSEEK_TEST_ENV = {
+    "EVAL_DEEPSEEK_BASE_URL": "http://127.0.0.1:9/v1",
+    "EVAL_DEEPSEEK_API_KEY": "sk-test-secret-value",
+}
+
+
+class deepseek_env:
+    """Context manager setting the deepseek provider variables for a test."""
+
+    def __init__(self, **overrides: str) -> None:
+        self.values = dict(DEEPSEEK_TEST_ENV)
+        self.values.update(overrides)
+        self.saved: dict[str, str | None] = {}
+
+    def __enter__(self):
+        for name, value in self.values.items():
+            self.saved[name] = os.environ.get(name)
+            os.environ[name] = value
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        for name, value in self.saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def seed_opencode_db(
+    scratch_home: pathlib.Path,
+    sessions: list[tuple[int, str, str | None]],
+    messages: list[tuple[str, int, dict]],
+) -> pathlib.Path:
+    """Create the scratch OpenCode session database with fixture rows."""
+
+    db_path = scratch_home / ".local" / "share" / "opencode" / "opencode.db"
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(str(db_path))
+    try:
+        connection.execute("DROP TABLE IF EXISTS session_v2")
+        connection.execute("DROP TABLE IF EXISTS session_message")
+        connection.execute(
+            "CREATE TABLE session_v2 ("
+            "id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT)"
+        )
+        connection.execute(
+            "CREATE TABLE session_message ("
+            "session_id TEXT, type TEXT, seq INTEGER, data TEXT)"
+        )
+        for rowid, session_id, parent_id in sessions:
+            connection.execute(
+                "INSERT INTO session_v2 (rowid, id, parent_id, directory, title) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (rowid, session_id, parent_id, "/work/project", session_id),
+            )
+        for session_id, seq, data in messages:
+            connection.execute(
+                "INSERT INTO session_message (session_id, type, seq, data) "
+                "VALUES (?, ?, ?, ?)",
+                (session_id, "assistant", seq, json.dumps(data)),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    return db_path
+
+
+def fixture_lines() -> list[str]:
+    return DEEPSEEK_FIXTURE.read_text().splitlines()
+
+
+def test_deepseek_scratch_layout_and_config() -> None:
+    saved = {
+        name: os.environ.get(name)
+        for name in ("PWD", "OLDPWD", "OPENCODE_SESSION_ID", "OPENCODE_CONFIG")
+    }
+    os.environ["PWD"] = str(REPO_ROOT)
+    os.environ["OLDPWD"] = str(REPO_ROOT / "tests")
+    os.environ["OPENCODE_SESSION_ID"] = "host-session"
+    os.environ["OPENCODE_CONFIG"] = "/host/opencode.json"
+    try:
+        with deepseek_env():
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                sandbox = root / "proj"
+                sandbox.mkdir()
+                plan = vendor.withheld_tool_plan(
+                    "deepseek", ["shell", "write", "spawn"]
+                )
+                model = "deepseek/deepseek-v41-flash-high"
+                handle = micro_deploy.micro_deploy(
+                    "deepseek",
+                    ["language_humanizer", "auto_shaper_wiki", "natural-language"],
+                    sandbox,
+                    model=model,
+                    preflight=False,
+                    withheld_plan=plan,
+                )
+                try:
+                    scratch = handle.scratch_home
+                    check(
+                        "deepseek scratch home holds HOME and XDG layout",
+                        handle.env.get("HOME") == str(scratch)
+                        and handle.env.get("XDG_CONFIG_HOME")
+                        == str(scratch / ".config")
+                        and handle.env.get("XDG_DATA_HOME")
+                        == str(scratch / ".local" / "share")
+                        and handle.env.get("XDG_CACHE_HOME")
+                        == str(scratch / ".cache")
+                        and handle.env.get("XDG_STATE_HOME")
+                        == str(scratch / ".local" / "state")
+                        and handle.env.get("XDG_RUNTIME_DIR")
+                        == str(scratch / "run"),
+                    )
+                    check(
+                        "deepseek env PWD is sandbox and OLDPWD is dropped",
+                        handle.env.get("PWD") == str(sandbox.resolve())
+                        and "OLDPWD" not in handle.env,
+                    )
+                    check(
+                        "deepseek env drops host OPENCODE session variables",
+                        "OPENCODE_SESSION_ID" not in handle.env
+                        and "OPENCODE_CONFIG" not in handle.env,
+                    )
+                    check(
+                        "deepseek scratch home carries login profiles",
+                        all(
+                            (scratch / name).is_file()
+                            for name in (".zprofile", ".bash_profile", ".profile")
+                        ),
+                    )
+                    check(
+                        "deepseek deploy log removed before worker",
+                        not (scratch / ".ai_asset_deploy" / "deployed.log").exists(),
+                    )
+                    skill_path = (
+                        scratch
+                        / ".config"
+                        / "opencode"
+                        / "skills"
+                        / "language_humanizer"
+                        / "SKILL.md"
+                    )
+                    agent_path = (
+                        scratch / ".config" / "opencode" / "agents"
+                        / "auto_shaper_wiki.md"
+                    )
+                    style_path = (
+                        sandbox
+                        / ".opencode"
+                        / "output-styles"
+                        / "natural-language.md"
+                    )
+                    check(
+                        "deepseek path map covers skill agent and style",
+                        handle.path_map.get("language_humanizer") == skill_path
+                        and handle.path_map.get("auto_shaper_wiki") == agent_path
+                        and handle.path_map.get("natural-language")
+                        == style_path.resolve()
+                        and skill_path.is_file()
+                        and agent_path.is_file()
+                        and style_path.is_file(),
+                    )
+                    config_path = sandbox / ".opencode" / "opencode.json"
+                    check(
+                        "deepseek writes one canonical config in the sandbox",
+                        config_path.is_file()
+                        and not (
+                            scratch / ".config" / "opencode" / "opencode.json"
+                        ).exists(),
+                    )
+                    config = json.loads(config_path.read_text())
+                    provider = config["providers"]["deepseek"]
+                    settings = provider["settings"]
+                    model_entry = provider["models"]["deepseek-v41-flash-high"]
+                    check(
+                        "deepseek config carries provider base URL and env key",
+                        settings.get("baseURL") == DEEPSEEK_TEST_ENV["EVAL_DEEPSEEK_BASE_URL"]
+                        and settings.get("apiKey") == "{env:EVAL_DEEPSEEK_API_KEY}",
+                    )
+                    check(
+                        "deepseek config model matches resolved model",
+                        config.get("model") == model,
+                    )
+                    check(
+                        "deepseek config carries model metadata and disable fetch",
+                        model_entry.get("limit", {}).get("context") == 1000000
+                        and model_entry.get("limit", {}).get("output") == 32000
+                        and model_entry.get("capabilities", {})
+                        .get("reasoning", {})
+                        .get("supported")
+                        is True
+                        and config.get("experimental", {}).get("disable_models_fetch")
+                        is True,
+                    )
+                    check(
+                        "deepseek config preserves deploy-written instructions",
+                        isinstance(config.get("instructions"), list)
+                        and str(style_path.resolve()) in config["instructions"],
+                    )
+                    permissions = config.get("permissions", [])
+                    normalized = [
+                        (
+                            rule.get("action"),
+                            rule.get("resource"),
+                            rule.get("effect"),
+                        )
+                        for rule in permissions
+                    ]
+                    check(
+                        "deepseek withheld plan lands as unique deny rules",
+                        set(normalized)
+                        == {
+                            ("subagent", "*", "deny"),
+                            ("shell", "*", "deny"),
+                            ("edit", "*", "deny"),
+                        }
+                        and len(normalized) == 3,
+                    )
+                    raw = config_path.read_text()
+                    check(
+                        "deepseek config holds no literal secret",
+                        DEEPSEEK_TEST_ENV["EVAL_DEEPSEEK_API_KEY"] not in raw,
+                    )
+                    hits = files_naming_checkout(scratch, sandbox)
+                    check(
+                        "deepseek scratch and sandbox name no checkout path"
+                        + (f" (found {hits[:3]})" if hits else ""),
+                        not hits,
+                    )
+                finally:
+                    scratch_home = handle.scratch_home
+                    handle.close()
+                check(
+                    "deepseek close removes the scratch tree",
+                    not scratch_home.exists(),
+                )
+
+                # Empty artefact declaration still writes the canonical config.
+                empty_sandbox = root / "empty_proj"
+                empty_sandbox.mkdir()
+                empty_handle = micro_deploy.micro_deploy(
+                    "deepseek", [], empty_sandbox, model=model, preflight=False
+                )
+                try:
+                    empty_config = empty_sandbox / ".opencode" / "opencode.json"
+                    check(
+                        "deepseek writes config with no declared artefacts",
+                        empty_config.is_file()
+                        and json.loads(empty_config.read_text()).get("model")
+                        == model
+                        and not (
+                            empty_handle.scratch_home
+                            / ".config"
+                            / "opencode"
+                            / "opencode.json"
+                        ).exists(),
+                    )
+                finally:
+                    empty_handle.close()
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def test_deepseek_stream_parser_and_paths() -> None:
+    lines = fixture_lines()
+    finish_index = next(
+        index
+        for index, line in enumerate(lines)
+        if json.loads(line).get("type") == "step_finish"
+    )
+    clean_prefix = lines[: finish_index + 1]
+    error_line = lines[finish_index + 1]
+
+    clean = micro_deploy.parse_stream_json("deepseek", "\n".join(clean_prefix))
+    check("deepseek clean parse final-step text", clean.final_message == "Final answer.")
+    check("deepseek clean parse session id", clean.session_id == "ses_probe")
+    check("deepseek clean parse is not failed", not clean.failed_turn)
+    check(
+        "deepseek clean parse tools",
+        [record.name for record in clean.tools]
+        == ["read", "write", "shell", "skill", "subagent"],
+    )
+    read_record = clean.tools[0]
+    check(
+        "deepseek read tool record shape",
+        read_record.input == {"path": "/work/project/README.md"}
+        and read_record.result_text == "# Readme"
+        and read_record.tool_class == "other"
+        and read_record.tool_use_id == "tool_read_1"
+        and not read_record.failed,
+    )
+    check(
+        "deepseek write and shell classes",
+        clean.tools[1].tool_class == "write"
+        and clean.tools[2].tool_class == "shell",
+    )
+    check(
+        "deepseek subagent record carries helper",
+        clean.tools[4].tool_class == "spawn"
+        and clean.tools[4].helper == "explore"
+        and clean.tools[4].tool_use_id == "tool_subagent_1",
+    )
+
+    text_line = next(
+        line for line in lines if json.loads(line).get("type") == "text"
+    )
+    text_only = micro_deploy.parse_stream_json("deepseek", text_line)
+    check(
+        "deepseek text-only slice reads the text event",
+        text_only.final_message == "Inspecting the project.",
+    )
+
+    error = micro_deploy.parse_stream_json("deepseek", error_line)
+    check("deepseek error event sets failed_turn", error.failed_turn)
+    missing_finish = micro_deploy.parse_stream_json(
+        "deepseek", "\n".join(clean_prefix[:-1])
+    )
+    check(
+        "deepseek missing step_finish sets failed_turn",
+        missing_finish.failed_turn
+        and missing_finish.final_message == "Final answer.",
+    )
+
+    original_bytes = DEEPSEEK_FIXTURE.read_bytes()
+    tool_line = next(
+        line for line in lines if json.loads(line).get("type") == "tool_use"
+    )
+    failed_event = json.loads(tool_line)
+    failed_event["part"]["state"]["status"] = "error"
+    failed = micro_deploy.parse_stream_json("deepseek", json.dumps(failed_event))
+    check(
+        "deepseek failed tool status marks record failed",
+        failed.tools and failed.tools[0].failed,
+    )
+    check(
+        "deepseek failed-status test leaves fixture unchanged",
+        DEEPSEEK_FIXTURE.read_bytes() == original_bytes,
+    )
+
+    mapped_skill = pathlib.Path("/tmp/deploy/skills/language_humanizer/SKILL.md")
+    paths = micro_deploy.paths_from_tools(
+        clean.tools, path_map={"language_humanizer": mapped_skill}
+    )
+    check(
+        "deepseek paths_from_tools extracts read write and shell paths",
+        "/work/project/README.md" in paths
+        and "/work/project/notes.md" in paths,
+    )
+    check(
+        "deepseek paths_from_tools resolves skill through path_map",
+        str(mapped_skill) in paths,
+    )
+    without_map = micro_deploy.paths_from_tools(clean.tools)
+    check(
+        "deepseek paths_from_tools needs path_map for skill id",
+        str(mapped_skill) not in without_map,
+    )
+
+
+def test_deepseek_session_database_provenance() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        scratch = root / "scratch"
+        scratch.mkdir()
+        sandbox = root / "proj"
+        sandbox.mkdir()
+
+        messages = [
+            (
+                "ses_parent",
+                1,
+                {
+                    "content": [
+                        {
+                            "type": "tool",
+                            "name": "shell",
+                            "state": {
+                                "status": "completed",
+                                "input": {"command": "cat /work/project/README.md"},
+                                "output": "ok",
+                            },
+                        },
+                        {"type": "text", "text": "parent narration"},
+                    ]
+                },
+            ),
+            (
+                "ses_child",
+                1,
+                {
+                    "content": [
+                        {
+                            "type": "tool",
+                            "name": "read",
+                            "state": {
+                                "status": "completed",
+                                "input": {"path": "/work/project/child.md"},
+                                "output": "child",
+                            },
+                        }
+                    ]
+                },
+            ),
+            (
+                "ses_child",
+                2,
+                {"content": [{"type": "text", "text": "Child helper report."}]},
+            ),
+        ]
+        seed_opencode_db(
+            scratch,
+            [
+                (1, "ses_parent", None),
+                (2, "ses_child", "ses_parent"),
+            ],
+            messages,
+        )
+        records = micro_deploy._opencode_session_tool_records(
+            scratch, "ses_parent"
+        )
+        check(
+            "deepseek database provenance walks parent and child sessions",
+            records is not None
+            and [record.name for record in records] == ["shell", "read"]
+            and records[1].input == {"path": "/work/project/child.md"}
+            and records[0].tool_use_id is None,
+        )
+
+        # A stream record and its database copy count once; child helper tool
+        # calls append to tools but not to stream_tools.
+        with deepseek_env():
+            handle = micro_deploy.micro_deploy(
+                "deepseek", [], sandbox, preflight=False
+            )
+            try:
+                seed_opencode_db(
+                    handle.scratch_home,
+                    [(1, "ses_turn", None), (2, "ses_kid", "ses_turn")],
+                    [
+                        (
+                            "ses_turn",
+                            1,
+                            {
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "name": "shell",
+                                        "state": {
+                                            "status": "completed",
+                                            "input": {
+                                                "command": "cat /work/project/README.md"
+                                            },
+                                            "output": "ok",
+                                        },
+                                    }
+                                ]
+                            },
+                        ),
+                        (
+                            "ses_kid",
+                            1,
+                            {
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "name": "read",
+                                        "state": {
+                                            "status": "completed",
+                                            "input": {
+                                                "path": "/work/project/child.md"
+                                            },
+                                            "output": "child",
+                                        },
+                                    }
+                                ]
+                            },
+                        ),
+                    ],
+                )
+                stream = "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "type": "tool_use",
+                                "sessionID": "ses_turn",
+                                "part": {
+                                    "id": "call_shell",
+                                    "tool": "shell",
+                                    "state": {
+                                        "status": "completed",
+                                        "input": {
+                                            "command": "cat /work/project/README.md"
+                                        },
+                                        "output": "ok",
+                                    },
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "text",
+                                "sessionID": "ses_turn",
+                                "part": {"text": "done"},
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "step_finish",
+                                "sessionID": "ses_turn",
+                                "part": {"reason": "stop"},
+                            }
+                        ),
+                    ]
+                )
+                real_run = subprocess.run
+
+                def fake_run(cmd, **kwargs):
+                    return fake_result(0, stream)
+
+                subprocess.run = fake_run  # type: ignore[assignment]
+                try:
+                    result = micro_deploy.run_worker(
+                        vendor_name="deepseek",
+                        bin_name="opencode",
+                        model="deepseek/deepseek-v41-flash-high",
+                        effort="",
+                        prompt="hi",
+                        deploy=handle,
+                        timeout=5,
+                    )
+                finally:
+                    subprocess.run = real_run  # type: ignore[assignment]
+                check(
+                    "deepseek deduplicates stream and database tool records",
+                    [record.name for record in result.tools] == ["shell", "read"]
+                    and [record.name for record in result.stream_tools]
+                    == ["shell"],
+                )
+                result.out_of_set_paths = ["/host/.claude/skills/x/SKILL.md"]
+                eval_dir = root / "eval_out"
+                eval_dir.mkdir()
+                written = micro_deploy.write_failed_read_tool_calls(
+                    eval_dir, [result]
+                )
+                lines = [
+                    json.loads(line)
+                    for line in (eval_dir / "tool_calls.jsonl")
+                    .read_text()
+                    .splitlines()
+                ]
+                calls = [
+                    line["name"]
+                    for line in lines
+                    if line.get("type") == "tool_call"
+                ]
+                check(
+                    "deepseek tool_calls.jsonl counts duplicate once and includes helper",
+                    written and calls.count("shell") == 1 and calls.count("read") == 1,
+                )
+            finally:
+                handle.close()
+
+        # Host OpenCode paths are out of set; scratch/sandbox deployed paths in.
+        host_skill = REAL_HOME / ".config" / "opencode" / "skills" / "x" / "SKILL.md"
+        scratch_skill = scratch / ".config" / "opencode" / "skills" / "x" / "SKILL.md"
+        sandbox_style = sandbox / ".opencode" / "output-styles" / "x.md"
+        config_path = scratch / ".config" / "opencode" / "opencode.json"
+        db_path = scratch / ".local" / "share" / "opencode" / "opencode.db"
+        checkout_skill = REPO_ROOT / "plugins" / "ai_dev" / "skills" / "x" / "SKILL.md"
+        out = micro_deploy.classify_out_of_set(
+            [
+                str(host_skill),
+                str(scratch_skill),
+                str(sandbox_style),
+                str(config_path),
+                str(db_path),
+                str(checkout_skill),
+            ],
+            scratch_home=scratch,
+            sandbox_project=sandbox,
+            cwd=sandbox,
+        )
+        check(
+            "deepseek host OpenCode and checkout paths are out of set",
+            str(host_skill) in out and str(checkout_skill.resolve()) in out,
+        )
+        check(
+            "deepseek deployed OpenCode paths stay in set and config/db unflagged",
+            not any(
+                str(path) in out
+                for path in (scratch_skill, sandbox_style, config_path, db_path)
+            ),
+        )
+
+        # sub_agent_report wrapper, database fallback, and refusal paths.
+        def deepseek_spawn(
+            result_text: str, *, failed: bool = False
+        ) -> micro_deploy.ToolRecord:
+            return micro_deploy.ToolRecord(
+                name="subagent",
+                tool_class="spawn",
+                helper="explore",
+                result_text=result_text,
+                failed=failed,
+            )
+
+        def worker_for(record: micro_deploy.ToolRecord, session: str = "ses_parent"):
+            return micro_deploy.WorkerRunResult(
+                returncode=0,
+                stdout="parent",
+                stderr="",
+                read_paths=[],
+                out_of_set_paths=[],
+                session_id=session,
+                tools=[record],
+                stream_tools=[record],
+            )
+
+        wrapped = deepseek_spawn(
+            '<subagent sessionID="ses_child" state="completed">'
+            "Wrapper report.</subagent>"
+        )
+        report = micro_deploy.sub_agent_report(
+            worker_for(wrapped),
+            "explore",
+            vendor_name="deepseek",
+            scratch_home=scratch,
+        )
+        check(
+            "deepseek sub_agent_report reads completed wrapper",
+            report == "Wrapper report.",
+        )
+        plain = deepseek_spawn("no wrapper here")
+        report = micro_deploy.sub_agent_report(
+            worker_for(plain),
+            "explore",
+            vendor_name="deepseek",
+            scratch_home=scratch,
+        )
+        check(
+            "deepseek sub_agent_report falls back to latest child text",
+            report == "Child helper report.",
+        )
+        failed = deepseek_spawn(
+            '<subagent sessionID="ses_child" state="completed">'
+            "Wrapper report.</subagent>",
+            failed=True,
+        )
+        check(
+            "deepseek failed spawn yields no report",
+            micro_deploy.sub_agent_report(
+                worker_for(failed),
+                "explore",
+                vendor_name="deepseek",
+                scratch_home=scratch,
+            )
+            is None,
+        )
+        refused = deepseek_spawn(
+            '<subagent sessionID="ses_child" state="error">'
+            "Refused.</subagent>"
+        )
+        check(
+            "deepseek non-completed wrapper does not fall through",
+            micro_deploy.sub_agent_report(
+                worker_for(refused),
+                "explore",
+                vendor_name="deepseek",
+                scratch_home=scratch,
+            )
+            is None,
+        )
+        check(
+            "deepseek missing child session yields no report",
+            micro_deploy.sub_agent_report(
+                worker_for(plain, session="ses_none"),
+                "explore",
+                vendor_name="deepseek",
+                scratch_home=scratch,
+            )
+            is None,
+        )
+
+        # Latest child by rowid wins, and empty child text yields no report.
+        seed_opencode_db(
+            scratch,
+            [
+                (1, "ses_parent", None),
+                (2, "ses_child", "ses_parent"),
+                (3, "ses_newer", "ses_parent"),
+            ],
+            [
+                ("ses_child", 1, {"content": [{"type": "text", "text": "Old."}]}),
+                (
+                    "ses_newer",
+                    1,
+                    {"content": [{"type": "text", "text": "Newer child report."}]},
+                ),
+            ],
+        )
+        check(
+            "deepseek sub_agent_report picks highest-rowid child",
+            micro_deploy.sub_agent_report(
+                worker_for(plain),
+                "explore",
+                vendor_name="deepseek",
+                scratch_home=scratch,
+            )
+            == "Newer child report.",
+        )
+        seed_opencode_db(
+            scratch,
+            [(1, "ses_parent", None), (2, "ses_empty", "ses_parent")],
+            [("ses_empty", 1, {"content": [{"type": "text", "text": ""}]})],
+        )
+        check(
+            "deepseek empty child text yields no report",
+            micro_deploy.sub_agent_report(
+                worker_for(plain),
+                "explore",
+                vendor_name="deepseek",
+                scratch_home=scratch,
+            )
+            is None,
+        )
+
+        # A subagent call with an unreadable database fails closed.
+        with deepseek_env():
+            fail_sandbox = root / "fail_proj"
+            fail_sandbox.mkdir()
+            handle = micro_deploy.micro_deploy(
+                "deepseek", [], fail_sandbox, preflight=False
+            )
+            try:
+                subagent_line = next(
+                    line
+                    for line in fixture_lines()
+                    if json.loads(line).get("type") == "tool_use"
+                    and json.loads(line)["part"]["tool"] == "subagent"
+                )
+                failed_stream = "\n".join(
+                    [
+                        subagent_line,
+                        json.dumps(
+                            {
+                                "type": "step_finish",
+                                "sessionID": "ses_probe",
+                                "part": {"reason": "stop"},
+                            }
+                        ),
+                    ]
+                )
+                real_run = subprocess.run
+
+                def fake_run(cmd, **kwargs):
+                    return fake_result(0, failed_stream)
+
+                subprocess.run = fake_run  # type: ignore[assignment]
+                try:
+                    result = micro_deploy.run_worker(
+                        vendor_name="deepseek",
+                        bin_name="opencode",
+                        model="deepseek/deepseek-v41-flash-high",
+                        effort="",
+                        prompt="hi",
+                        deploy=handle,
+                        timeout=5,
+                    )
+                finally:
+                    subprocess.run = real_run  # type: ignore[assignment]
+                check(
+                    "deepseek unreadable database sets provenance_failure",
+                    isinstance(result.provenance_failure, str)
+                    and bool(result.provenance_failure),
+                )
+                integrity, checkout_unread, harness_copy = (
+                    micro_deploy.provenance_records(result)
+                )
+                check(
+                    "deepseek provenance_records keeps three records and fails integrity",
+                    len(
+                        (integrity, checkout_unread, harness_copy)
+                    )
+                    == 3
+                    and integrity.get("passed") is False
+                    and integrity.get("provenance_failure")
+                    == result.provenance_failure,
+                )
+                message = micro_deploy.read_checks_fail_message(
+                    integrity, checkout_unread, harness_copy
+                )
+                check(
+                    "deepseek read_checks_fail_message reports provenance failure",
+                    isinstance(message, str)
+                    and result.provenance_failure in message,
+                )
+            finally:
+                handle.close()
+
+
+def test_deepseek_run_worker_and_preflight() -> None:
+    real_run = subprocess.run
+    with deepseek_env():
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sandbox = root / "proj"
+            sandbox.mkdir()
+            model = "deepseek/deepseek-v41-flash-high"
+            handle = micro_deploy.micro_deploy(
+                "deepseek",
+                ["language_humanizer"],
+                sandbox,
+                model=model,
+                preflight=False,
+            )
+            try:
+                seed_opencode_db(
+                    handle.scratch_home,
+                    [(1, "ses_turn", None), (2, "ses_kid", "ses_turn")],
+                    [
+                        (
+                            "ses_kid",
+                            1,
+                            {
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "name": "read",
+                                        "state": {
+                                            "status": "completed",
+                                            "input": {
+                                                "path": "/work/project/child.md"
+                                            },
+                                            "output": "child",
+                                        },
+                                    }
+                                ]
+                            },
+                        )
+                    ],
+                )
+                stream = "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "type": "step_start",
+                                "sessionID": "ses_turn",
+                                "part": {},
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "tool_use",
+                                "sessionID": "ses_turn",
+                                "part": {
+                                    "id": "call_skill",
+                                    "tool": "skill",
+                                    "state": {
+                                        "status": "completed",
+                                        "input": {"id": "language_humanizer"},
+                                        "output": "loaded",
+                                    },
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "tool_use",
+                                "sessionID": "ses_turn",
+                                "part": {
+                                    "id": "call_subagent",
+                                    "tool": "subagent",
+                                    "state": {
+                                        "status": "completed",
+                                        "input": {
+                                            "agent": "explore",
+                                            "description": "scan",
+                                            "prompt": "read",
+                                        },
+                                        "output": (
+                                            '<subagent sessionID="ses_kid" '
+                                            'state="completed">Helper.</subagent>'
+                                        ),
+                                    },
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "text",
+                                "sessionID": "ses_turn",
+                                "part": {"text": "ok"},
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "step_finish",
+                                "sessionID": "ses_turn",
+                                "part": {"reason": "stop"},
+                            }
+                        ),
+                    ]
+                )
+                recorded: dict[str, object] = {}
+
+                def fake_run(cmd, **kwargs):
+                    recorded["cmd"] = list(cmd)
+                    recorded["cwd"] = kwargs.get("cwd")
+                    recorded["env"] = dict(kwargs.get("env") or {})
+                    return fake_result(0, stream)
+
+                subprocess.run = fake_run  # type: ignore[assignment]
+                try:
+                    result = micro_deploy.run_worker(
+                        vendor_name="deepseek",
+                        bin_name="opencode",
+                        model=model,
+                        effort="",
+                        prompt="hi",
+                        deploy=handle,
+                        timeout=5,
+                    )
+                finally:
+                    subprocess.run = real_run  # type: ignore[assignment]
+                cmd = recorded["cmd"]
+                assert isinstance(cmd, list)
+                env = recorded["env"]
+                assert isinstance(env, dict)
+                check(
+                    "deepseek run_worker argv carries standalone auto json model",
+                    cmd[:2] == ["opencode", "run"]
+                    and "--standalone" in cmd
+                    and "--auto" in cmd
+                    and cmd[cmd.index("--format") + 1] == "json"
+                    and cmd[cmd.index("--model") + 1] == model,
+                )
+                check(
+                    "deepseek run_worker uses requested cwd and WORKER_PATH_VAR",
+                    recorded["cwd"] == str(sandbox.resolve())
+                    and env.get(micro_deploy.WORKER_PATH_VAR) == env.get("PATH", ""),
+                )
+                check(
+                    "deepseek config model equals worker --model value",
+                    json.loads(
+                        (sandbox / ".opencode" / "opencode.json").read_text()
+                    ).get("model")
+                    == cmd[cmd.index("--model") + 1],
+                )
+                check(
+                    "deepseek run_worker returns stream session and tools",
+                    result.session_id == "ses_turn"
+                    and [record.name for record in result.stream_tools]
+                    == ["skill", "subagent"]
+                    and [record.name for record in result.tools]
+                    == ["skill", "subagent", "read"],
+                )
+                skill_path = str(handle.path_map["language_humanizer"])
+                check(
+                    "deepseek run_worker records deployed skill path from path_map",
+                    skill_path in result.read_paths
+                    and skill_path not in result.out_of_set_paths,
+                )
+
+                class Boom(subprocess.TimeoutExpired):
+                    def __init__(self):
+                        super().__init__(cmd=["opencode"], timeout=1)
+                        self.stdout = b"partial-out"
+                        self.stderr = b"partial-err"
+
+                def boom_run(*_a, **_k):
+                    raise Boom()
+
+                subprocess.run = boom_run  # type: ignore[assignment]
+                try:
+                    timed = micro_deploy.run_worker(
+                        vendor_name="deepseek",
+                        bin_name="opencode",
+                        model=model,
+                        effort="",
+                        prompt="hi",
+                        deploy=handle,
+                        timeout=1,
+                    )
+                finally:
+                    subprocess.run = real_run  # type: ignore[assignment]
+                check(
+                    "deepseek timeout decodes through worker_io.as_text",
+                    timed.stdout == "partial-out"
+                    and "partial-err" in timed.stderr
+                    and "[TIMEOUT after 1s]" in timed.stderr
+                    and timed.returncode == -1,
+                )
+
+                # A failed deepseek turn returns non-zero even when the CLI
+                # process exited zero, so worker_completed stays false.
+                def failed_run(cmd, **kwargs):
+                    return fake_result(0, fixture_lines()[-1])
+
+                subprocess.run = failed_run  # type: ignore[assignment]
+                try:
+                    failed_turn = micro_deploy.run_worker(
+                        vendor_name="deepseek",
+                        bin_name="opencode",
+                        model=model,
+                        effort="",
+                        prompt="hi",
+                        deploy=handle,
+                        timeout=5,
+                    )
+                finally:
+                    subprocess.run = real_run  # type: ignore[assignment]
+                worker_completed = (
+                    lambda rc, stdout: rc == 0 and bool(stdout.strip())
+                )
+                check(
+                    "deepseek failed turn returns non-zero and worker_completed false",
+                    failed_turn.returncode != 0
+                    and not worker_completed(
+                        failed_turn.returncode, failed_turn.stdout
+                    ),
+                )
+            finally:
+                handle.close()
+
+            # Preflight: JSON probe, sandbox cwd holding the canonical config,
+            # text-event PROBE_OK parsing, and the deepseek remedy/launch label.
+            probe_sandbox = root / "probe_proj"
+            probe_sandbox.mkdir()
+            recorded_probe: dict[str, object] = {}
+
+            def probe_ok_run(cmd, **kwargs):
+                recorded_probe["cmd"] = list(cmd)
+                recorded_probe["cwd"] = kwargs.get("cwd")
+                recorded_probe["config_present"] = (
+                    probe_sandbox / ".opencode" / "opencode.json"
+                ).is_file()
+                return fake_result(
+                    0,
+                    json.dumps(
+                        {
+                            "type": "text",
+                            "sessionID": "ses_probe",
+                            "part": {"text": "PROBE_OK"},
+                        }
+                    ),
+                )
+
+            subprocess.run = probe_ok_run  # type: ignore[assignment]
+            try:
+                probe_handle = micro_deploy.micro_deploy(
+                    "deepseek",
+                    [],
+                    probe_sandbox,
+                    bin_name="opencode",
+                    model=model,
+                    preflight=True,
+                )
+                probe_handle.close()
+            finally:
+                subprocess.run = real_run  # type: ignore[assignment]
+            probe_cmd = recorded_probe["cmd"]
+            assert isinstance(probe_cmd, list)
+            check(
+                "deepseek preflight sends JSON probe to sandbox config cwd",
+                probe_cmd[:2] == ["opencode", "run"]
+                and "--format" in probe_cmd
+                and probe_cmd[probe_cmd.index("--format") + 1] == "json"
+                and recorded_probe["cwd"] == str(probe_sandbox.resolve())
+                and recorded_probe["config_present"] is True,
+            )
+
+            def probe_fail_run(cmd, **kwargs):
+                return fake_result(1, "", "CLI says: bad key")
+
+            subprocess.run = probe_fail_run  # type: ignore[assignment]
+            raised = None
+            try:
+                try:
+                    micro_deploy.micro_deploy(
+                        "deepseek",
+                        [],
+                        probe_sandbox,
+                        bin_name="opencode",
+                        model=model,
+                        preflight=True,
+                    )
+                except SystemExit as exc:
+                    raised = str(exc)
+            finally:
+                subprocess.run = real_run  # type: ignore[assignment]
+            check(
+                "deepseek preflight failure names remedy variables",
+                raised is not None
+                and "EVAL_DEEPSEEK_BASE_URL" in raised
+                and "EVAL_DEEPSEEK_API_KEY" in raised
+                and "opencode -p" not in raised,
+            )
+
+            def probe_launch_fail(cmd, **kwargs):
+                raise OSError("missing binary")
+
+            subprocess.run = probe_launch_fail  # type: ignore[assignment]
+            launched = None
+            try:
+                try:
+                    micro_deploy.micro_deploy(
+                        "deepseek",
+                        [],
+                        probe_sandbox,
+                        bin_name="opencode",
+                        model=model,
+                        preflight=True,
+                    )
+                except SystemExit as exc:
+                    launched = str(exc)
+            finally:
+                subprocess.run = real_run  # type: ignore[assignment]
+            check(
+                "deepseek preflight launch failure labels opencode run",
+                launched is not None
+                and "opencode run" in launched
+                and "opencode -p" not in launched,
+            )
+
+
+def test_deepseek_parallel_handles() -> None:
+    saved = {
+        name: os.environ.get(name)
+        for name in ("OPENCODE_SESSION_ID", "OPENCODE_CONFIG")
+    }
+    os.environ["OPENCODE_SESSION_ID"] = "host-session"
+    os.environ["OPENCODE_CONFIG"] = "/host/opencode.json"
+    real_run = subprocess.run
+    try:
+        with deepseek_env():
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                first_sandbox = root / "one"
+                second_sandbox = root / "two"
+                first_sandbox.mkdir()
+                second_sandbox.mkdir()
+                first = micro_deploy.micro_deploy(
+                    "deepseek", [], first_sandbox, preflight=False
+                )
+                second = micro_deploy.micro_deploy(
+                    "deepseek", [], second_sandbox, preflight=False
+                )
+                try:
+                    seed_opencode_db(
+                        first.scratch_home,
+                        [(1, "ses_one", None)],
+                        [],
+                    )
+                    seed_opencode_db(
+                        second.scratch_home,
+                        [(1, "ses_two", None)],
+                        [],
+                    )
+                    captured: list[dict[str, object]] = []
+
+                    def fake_run(cmd, **kwargs):
+                        env = dict(kwargs.get("env") or {})
+                        captured.append(env)
+                        session = (
+                            "ses_one"
+                            if env.get("HOME") == str(first.scratch_home)
+                            else "ses_two"
+                        )
+                        return fake_result(
+                            0,
+                            "\n".join(
+                                [
+                                    json.dumps(
+                                        {
+                                            "type": "text",
+                                            "sessionID": session,
+                                            "part": {"text": session},
+                                        }
+                                    ),
+                                    json.dumps(
+                                        {
+                                            "type": "step_finish",
+                                            "sessionID": session,
+                                            "part": {"reason": "stop"},
+                                        }
+                                    ),
+                                ]
+                            ),
+                        )
+
+                    subprocess.run = fake_run  # type: ignore[assignment]
+                    try:
+                        one = micro_deploy.run_worker(
+                            vendor_name="deepseek",
+                            bin_name="opencode",
+                            model="deepseek/deepseek-v41-flash-high",
+                            effort="",
+                            prompt="hi",
+                            deploy=first,
+                            timeout=5,
+                        )
+                        two = micro_deploy.run_worker(
+                            vendor_name="deepseek",
+                            bin_name="opencode",
+                            model="deepseek/deepseek-v41-flash-high",
+                            effort="",
+                            prompt="hi",
+                            deploy=second,
+                            timeout=5,
+                        )
+                    finally:
+                        subprocess.run = real_run  # type: ignore[assignment]
+                    check(
+                        "deepseek concurrent handles have distinct homes configs and dbs",
+                        first.scratch_home != second.scratch_home
+                        and first_sandbox / ".opencode" / "opencode.json"
+                        != second_sandbox / ".opencode" / "opencode.json"
+                        and micro_deploy._opencode_db_path(first.scratch_home)
+                        != micro_deploy._opencode_db_path(second.scratch_home),
+                    )
+                    check(
+                        "deepseek concurrent turns have distinct session ids",
+                        one.session_id == "ses_one"
+                        and two.session_id == "ses_two"
+                        and one.session_id != two.session_id,
+                    )
+                    check(
+                        "deepseek host OpenCode variables never reach a worker",
+                        all(
+                            "OPENCODE_SESSION_ID" not in env
+                            and "OPENCODE_CONFIG" not in env
+                            for env in captured
+                        ),
+                    )
+                finally:
+                    first.close()
+                    second.close()
+    finally:
+        subprocess.run = real_run  # type: ignore[assignment]
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 def main() -> int:
     print("test_micro_deploy")
     test_layouts_and_path_map()
@@ -3132,6 +4387,11 @@ def main() -> int:
     test_library_unlinked_before_removal()
     test_sub_agent_report_extraction()
     test_failed_read_tool_calls_kept()
+    test_deepseek_scratch_layout_and_config()
+    test_deepseek_stream_parser_and_paths()
+    test_deepseek_session_database_provenance()
+    test_deepseek_run_worker_and_preflight()
+    test_deepseek_parallel_handles()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
 
