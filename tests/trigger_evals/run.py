@@ -282,6 +282,37 @@ def _read_worker(
                     decision_made = True
                     break
 
+                if vendor_name == "deepseek":
+                    if event.get("type") == "error":
+                        triggered_skill = WORKER_FAILED
+                        decision_made = True
+                        break
+                    if event.get("type") != "tool_use":
+                        continue
+                    part = event.get("part")
+                    if not isinstance(part, dict):
+                        continue
+                    state = part.get("state")
+                    if not isinstance(state, dict):
+                        state = {}
+                    args = state.get("input")
+                    if not isinstance(args, dict):
+                        args = {}
+                    tool = str(part.get("tool") or "")
+                    if tool == "skill":
+                        skill_id = args.get("id")
+                        triggered_skill = (
+                            skill_id if isinstance(skill_id, str) else None
+                        )
+                    elif tool == "read":
+                        path = str(args.get("path") or "")
+                        match = READ_PATH_SKILL_RE.search(path)
+                        triggered_skill = match.group(1) if match else None
+                    else:
+                        triggered_skill = None
+                    decision_made = True
+                    continue
+
                 if vendor_name == "cursor":
                     if event.get("type") != "tool_call":
                         continue

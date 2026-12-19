@@ -36,6 +36,14 @@ DEPLOY_BASH = "/bin/bash"
 PLUGINS_ROOT = REPO_ROOT / "plugins"
 STYLES_ROOT = REPO_ROOT / "styles"
 
+# Worker vendor name -> the deployment.sh target id that installs its layout.
+# DeepSeek runs OpenCode, so it deploys through the `opencode` target.
+_DEPLOY_TARGETS = {
+    "claude": "claude",
+    "cursor": "cursor",
+    "deepseek": "opencode",
+}
+
 # Vendor discovery layouts, including every skill directory Cursor reads beside
 # its own. A fixture tree inside the sandbox project is in set by location, and
 # the checkout's own artefact sources are matched by _is_checkout_artefact.
@@ -287,9 +295,10 @@ def _seed_home_conf(scratch_home: pathlib.Path, style_names: list[str]) -> None:
     conf.write_text(DEPLOY_CONF_TEMPLATE.read_text())
     if style_names:
         with conf.open("a") as handle:
-            handle.write("\n#claude\n")
-            for style_name in style_names:
-                handle.write(f"style:{style_name}\n")
+            for tool_id in ("claude", "opencode"):
+                handle.write(f"\n#{tool_id}\n")
+                for style_name in style_names:
+                    handle.write(f"style:{style_name}\n")
 
 
 def _run_deploy(
@@ -323,13 +332,30 @@ def _deployed_path(
     sandbox_project: pathlib.Path,
 ) -> pathlib.Path:
     if art_type == "skill":
+        if vendor_name == "deepseek":
+            return (
+                scratch_home
+                / ".config"
+                / "opencode"
+                / "skills"
+                / name
+                / "SKILL.md"
+            )
         root = ".cursor" if vendor_name == "cursor" else ".claude"
         return scratch_home / root / "skills" / name / "SKILL.md"
     if art_type == "agent":
+        if vendor_name == "deepseek":
+            return (
+                scratch_home / ".config" / "opencode" / "agents" / f"{name}.md"
+            )
         if vendor_name == "cursor":
             return sandbox_project / ".cursor" / "agents" / f"{name}.md"
         return scratch_home / ".claude" / "agents" / f"{name}.md"
     if art_type == "style":
+        if vendor_name == "deepseek":
+            return (
+                sandbox_project / ".opencode" / "output-styles" / f"{name}.md"
+            )
         if vendor_name == "cursor":
             return sandbox_project / ".cursor" / "rules" / f"{name}.mdc"
         return sandbox_project / ".claude" / "output-styles" / f"{name}.md"
@@ -353,6 +379,15 @@ def _build_env(
     # artefacts stay out of reach. On Claude, CLAUDE_CONFIG_DIR and
     # `~/.claude` are then the same directory.
     env["HOME"] = str(scratch_home)
+    if vendor_name == "deepseek":
+        # OpenCode resolves its config, data, cache, state, and runtime
+        # directories through XDG, so pin every one under the scratch home
+        # instead of inheriting the host's.
+        env["XDG_CONFIG_HOME"] = str(scratch_home / ".config")
+        env["XDG_DATA_HOME"] = str(scratch_home / ".local" / "share")
+        env["XDG_CACHE_HOME"] = str(scratch_home / ".cache")
+        env["XDG_STATE_HOME"] = str(scratch_home / ".local" / "state")
+        env["XDG_RUNTIME_DIR"] = str(scratch_home / "run")
     if vendor_name != "cursor":
         env["CLAUDE_CONFIG_DIR"] = str(scratch_home / ".claude")
         env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = ""
@@ -502,11 +537,17 @@ def micro_deploy(
         path_map: dict[str, pathlib.Path] = {}
         if names:
             only = ",".join(names)
-            common = ["--target", chosen.name, "--only", only]
+            common = [
+                "--target",
+                _DEPLOY_TARGETS[chosen.name],
+                "--only",
+                only,
+            ]
 
-            # User-level layout: skills always; Claude agents load from config dir.
+            # User-level layout: skills always; Claude and OpenCode agents load
+            # from the config dir.
             global_types = ["skill"]
-            if chosen.name == "claude":
+            if chosen.name in ("claude", "deepseek"):
                 global_types.append("agent")
             _run_deploy(
                 args=["--global", "--type", ",".join(global_types), *common],
@@ -684,7 +725,7 @@ def _render_cursor_result(result: Any) -> str:
 def _helper_name(tool_class: str, args: dict[str, Any]) -> str | None:
     if tool_class != "spawn":
         return None
-    for key in ("subagent_type", "subagentType"):
+    for key in ("subagent_type", "subagentType", "agent"):
         value = args.get(key)
         if isinstance(value, str) and value:
             return value
@@ -750,6 +791,8 @@ def parse_stream_json(vendor_name: str, text: str) -> StreamParse:
 
         if chosen.name == "claude":
             _parse_claude_event(event, parsed, claude_index)
+        elif chosen.name == "deepseek":
+            _parse_opencode_event(event, parsed)
         else:
             _parse_cursor_event(event, parsed)
     return parsed
@@ -830,6 +873,62 @@ def _parse_claude_event(
             continue
         record.result_text = _render_claude_content(block.get("content"))
         record.failed = bool(block.get("is_error"))
+
+
+def _parse_opencode_event(event: dict[str, Any], parsed: StreamParse) -> None:
+    """Parse one OpenCode JSONL event into message, session, and tools.
+
+    Every event carries a top-level ``sessionID``. A ``step_start`` resets the
+    step-local text, and each ``text`` event appends its ``part.text`` to it,
+    so ``final_message`` holds the last step's joined text. A ``tool_use``
+    event's ``part`` carries ``tool``, ``state.status``, ``state.input``, and
+    ``state.output``.
+    """
+
+    sid = event.get("sessionID")
+    if isinstance(sid, str):
+        parsed.session_id = sid
+
+    event_type = event.get("type")
+    if event_type == "step_start":
+        parsed.final_message = ""
+        return
+    if event_type == "text":
+        part = event.get("part")
+        if isinstance(part, dict) and isinstance(part.get("text"), str):
+            if parsed.final_message:
+                parsed.final_message += "\n" + part["text"]
+            else:
+                parsed.final_message = part["text"]
+        return
+    if event_type != "tool_use":
+        return
+    part = event.get("part")
+    if not isinstance(part, dict):
+        return
+    state = part.get("state")
+    if not isinstance(state, dict):
+        state = {}
+    raw_input = state.get("input") or {}
+    if not isinstance(raw_input, dict):
+        raw_input = {"value": raw_input}
+    name = str(part.get("tool") or "other")
+    tool_class = vendor.classify_tool("deepseek", name)
+    failed = state.get("status") != "completed" or bool(state.get("error"))
+    tool_use_id = part.get("id")
+    parsed.tools.append(
+        ToolRecord(
+            name=name,
+            input=dict(raw_input),
+            failed=failed,
+            tool_class=tool_class,
+            helper=_helper_name(tool_class, raw_input),
+            result_text=_render_value(state.get("output")),
+            tool_use_id=(
+                str(tool_use_id) if tool_use_id is not None else None
+            ),
+        )
+    )
 
 
 def _parse_cursor_event(event: dict[str, Any], parsed: StreamParse) -> None:
