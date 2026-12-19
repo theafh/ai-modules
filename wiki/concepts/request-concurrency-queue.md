@@ -1,7 +1,7 @@
 ---
 title: Request concurrency queue
 created: 2026-11-05
-updated: 2026-12-17
+updated: 2026-12-19
 type: concept
 tags: [opencode, plugin, deployment]
 confidence: high
@@ -29,13 +29,14 @@ or when the session becomes idle, fails, or is deleted. Auxiliary model requests
 sees more than the configured maximum, and a waiting auxiliary request is
 admitted ahead of a waiting primary. Auxiliary requests are exempt from the
 context-in-flight cap: they take a slot but not context room, because a
-compaction resends the whole transcript as one large burst. A title or generate
-request whose response headers never arrive is freed by its admission lease
-(`scheduler.auxiliaryLeaseMs`, default 330000 ms; the settings save rejects a
-value below the client's 300000 ms header timeout, so the lease never frees a
-request the client still considers alive, and a below-floor `auxiliaryLeaseMs`
-in the config file or in plugin options also prevents the plugin from loading),
-and a compaction takes the same lease as its pre-header release path. A request
+compaction resends the whole transcript as one large burst. An auxiliary request
+whose response headers never arrive is freed immediately by its retry when its
+attempt is the newest recorded one, or by its admission lease when no retry
+arrives (`scheduler.auxiliaryLeaseMs`, default 330000 ms; the settings save
+rejects a value below the client's 300000 ms header timeout, so the lease never
+frees a request the client still considers alive, and a below-floor
+`auxiliaryLeaseMs` in the config file or in plugin options also prevents the
+plugin from loading). A request
 that finds every slot taken waits in the queue. The scheduler considers waiting
 auxiliary requests before waiting primary requests, and each tier keeps its
 existing fit order, so a smaller request can start ahead of an older one in the
@@ -53,21 +54,20 @@ waste the configured capacity.
 
 The V2 implementation uses the `http.request` and `http.response` hooks. The
 response hook replaces the response body with a wrapped stream so the slot is
-released only when the stream ends. A retry releases the newest recorded attempt
-for the retrying session and provider: the primary entry it recorded, or nothing
-when that attempt was an auxiliary request, whose slot a retry never releases
-because the `retry` event names no request identity. An auxiliary attempt is
-recorded beside the primary rather than over it, so a primary's record survives
-until a later retry finds it newest or the session goes idle. A completed `2xx`
-auxiliary body — one read to the end, or one the client cancels after it
-delivered a chunk — prunes its own record, so the retry that follows it releases
-the primary record instead. The shadowing case therefore applies only to an
-auxiliary request that keeps its record: while it is in flight, on a response
-error, on a cancel before any chunk, and on a non-`2xx` body completion. A
-primary shadowed by such an attempt is released by the idle path, never by that
-auxiliary retry. The `retry` hook and the `experimental.idle` hook provide
-release fallbacks, and the event stream covers session idle, deletion, failure,
-and interruption.
+released only when the stream ends. A retry releases the entry carried by the
+newest recorded attempt for the retrying session and provider, whether that
+attempt is primary or auxiliary. When a newer auxiliary attempt shadows a primary
+attempt, the retry frees the auxiliary slot and leaves the primary slot held; the
+shadowed primary record stays recorded for the retry that later finds it newest,
+or for idle. When the newest attempt is primary, the older auxiliary slot stays
+held until its response or admission lease. A completed `2xx` auxiliary body —
+one read to the end, or one the client cancels after it delivered a chunk —
+prunes its own record, so the retry that follows it releases the primary record
+instead. A failed auxiliary response or an auxiliary admission lease frees its
+slot while keeping its record, so the next retry consumes that auxiliary record
+and leaves a concurrent primary held. The `retry` hook and the `experimental.idle`
+hook provide release fallbacks, and the event stream covers session idle,
+deletion, failure, and interruption.
 
 The plugin is configured with a provider map, so each provider has its own
 queue and maximum: `{ "myprovider": 2, "openrouter": 4 }`. The provider-list

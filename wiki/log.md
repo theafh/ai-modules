@@ -2793,3 +2793,14 @@ eval worker's environment, and a new raw probe note records the verified
 - concepts/verification-surfaces.md: the model-policy and default-vendor passages state DeepSeek/OpenCode default, provider configuration, isolation and provenance, and parallel validation; `tags:` adds opencode; `sources:` adds the sidecar; `updated:` becomes 2026-12-19
 - procedures/isolating-opencode-from-foreign-config.md: `## Eval-worker isolation` states the worker's broad disable variable and scratch home; `sources:` adds the sidecar; `updated:` becomes 2026-12-19
 - index.md: SST OpenCode and verification-surfaces summaries updated; last updated and page total refreshed
+
+## [2026-12-19 10:32] update | Auxiliary retry releases its own recorded slot
+
+The request-concurrency-queue page now states the newest-attempt release rule:
+an auxiliary attempt records the entry it holds, a retry releases the newest
+recorded attempt's entry whether primary or auxiliary, and a failed auxiliary
+response or admission lease frees its slot while keeping its record for the next
+retry. The pre-header release passage names the immediate retry release beside
+the admission lease fallback.
+
+- concepts/request-concurrency-queue.md: rewrites the retry-attribution and pre-header release passages to match the shipped release behavior; `updated:` becomes 2026-12-19
