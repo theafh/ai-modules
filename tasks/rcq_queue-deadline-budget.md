@@ -2,8 +2,8 @@
 description: "Budget the plugin's local queue deadline together with the relay's queue deadline so both waits fit inside the client's 300 s header timeout."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-18T17:23:39Z
-updated: 2026-12-18T17:23:39Z
-status: open
+updated: 2026-12-19T08:52:14Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -34,11 +34,18 @@ timeout.
 
 - Add an optional `scheduler.relayQueueDeadlineMs` config/options field
   (default `0` meaning no relay queue or unknown) alongside `queueDeadlineMs`,
-  expose it in the status/config snapshot and save path, and validate that
+  expose it in the status/config snapshot and save path, including the
+  `gui/init.js` dialog (`seedEditors`, `currentConfigSnapshot`, and a
+  `relayQueueDeadlineMs` field row beside the queue-deadline row, whose help
+  text states the two-leg budget), and validate that
   when both values are positive their sum is strictly less than the client
   header timeout of 300000 ms; reject the bad pair at load and save with an
   error naming both fields. Keep `queueDeadlineMs: 0` as the no-local-deadline
-  sentinel and keep the existing non-negative integer validation.
+  sentinel and keep the existing non-negative integer validation. Give
+  `relayQueueDeadlineMs` the same non-negative integer validation as
+  `queueDeadlineMs` at both load (`resolveScheduler`) and save (`saveConfig`'s
+  scheduler field loop), so a negative or fractional value is rejected before
+  the sum check runs.
 - Update `config.example.json` to a pair that leaves room inside 300000 ms
   (for example `queueDeadlineMs: 50000` and `relayQueueDeadlineMs: 240000`),
   and update `README.md` and the scheduler doc comment to state the two-leg
@@ -47,8 +54,7 @@ timeout.
   separately when this lands; do not edit user config from the repo.
 - Add tests for the accepted pair, the rejected sum at and above the timeout,
   the zero/disabled combinations, config round-trip through save/status, and
-  the example file's values; bump the package version in `package.json` and
-  `bun.lock` at commit time per the repo's harness-plugin versioning rule.
+  the example file's values.
 
 **Out of scope:** Reading the relay's configuration file directly from the
 plugin; changing the client header timeout; changing the relay's
@@ -59,8 +65,15 @@ ordering.
 
 - Loading or saving a config with positive `queueDeadlineMs` and
   `relayQueueDeadlineMs` whose sum is `>= 300000` fails with an error naming
-  both fields; a fitting pair and the zero combinations load and round-trip
-  through the status/config surface.
+  both fields; a negative or fractional `relayQueueDeadlineMs` is rejected at
+  load and save; a fitting pair and the zero combinations load and round-trip
+  through the status/config surface, and a dialog save through `gui/init.js`
+  round-trips `relayQueueDeadlineMs`.
 - `config.example.json`, `README.md` and the scheduler doc comment state the
-  two-leg budget and carry a fitting example; `bun test` and
-  `bun run typecheck` pass for the package.
+  two-leg budget and carry a fitting example, and the prior single-leg passages
+  — `README.md` "Set it below the client's header timeout (240000 against a
+  300000 ms default) to turn a queue death into a named error." and
+  `src/scheduler.ts` "Kept below the client's own header timeout, so a request
+  is never killed silently while it is still queued." — are replaced so one
+  canonical two-leg statement remains; `bun test` and `bun run typecheck` pass
+  for the package.
