@@ -837,14 +837,14 @@ def main() -> int:
         None if args.force_uuid else deployed_skill_root(args.skill, args.vendor)
     )
     if deployed_root is None and not args.force_uuid:
-        root_hint = (
-            "~/.config/opencode/skills"
+        opencode_root = (
+            " (OpenCode root: ~/.config/opencode/skills/)"
             if resolved.vendor == "deepseek"
-            else str(native_root)
+            else ""
         )
         print(
             f"ERROR: skill '{args.skill}' is unavailable: not found under "
-            f"{native_root}/ (OpenCode root: {root_hint}/). Deploy the skill "
+            f"{native_root}/{opencode_root}. Deploy the skill "
             f"(make deploy) or pass --vendor claude --force-uuid to use the "
             f"Claude-only UUID-proxy path deliberately.",
             file=sys.stderr,

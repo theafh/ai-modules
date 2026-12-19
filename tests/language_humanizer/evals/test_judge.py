@@ -60,20 +60,30 @@ def flag_value(cmd: list[str], flag: str) -> str | None:
 
 @contextlib.contextmanager
 def deepseek_env():
-    """Provide the DeepSeek provider variables a DeepSeek judge needs."""
+    """Provide the fixed DeepSeek provider variables, clearing inherited ones."""
 
-    keys = ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY")
-    saved = {key: os.environ.get(key) for key in keys}
+    inherited = [key for key in os.environ if key.startswith("EVAL_DEEPSEEK_")]
+    saved = {key: os.environ.pop(key) for key in inherited}
     os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://gateway.example.invalid/v1"
     os.environ["EVAL_DEEPSEEK_API_KEY"] = "sk-test-placeholder"
+    os.environ["EVAL_DEEPSEEK_MODEL"] = "deepseek-v41-flash-high"
+    os.environ["EVAL_DEEPSEEK_CONTEXT_LIMIT"] = "1000000"
+    os.environ["EVAL_DEEPSEEK_OUTPUT_LIMIT"] = "32000"
+    os.environ["EVAL_DEEPSEEK_REASONING"] = "1"
     try:
         yield
     finally:
+        for key in (
+            "EVAL_DEEPSEEK_BASE_URL",
+            "EVAL_DEEPSEEK_API_KEY",
+            "EVAL_DEEPSEEK_MODEL",
+            "EVAL_DEEPSEEK_CONTEXT_LIMIT",
+            "EVAL_DEEPSEEK_OUTPUT_LIMIT",
+            "EVAL_DEEPSEEK_REASONING",
+        ):
+            os.environ.pop(key, None)
         for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
+            os.environ[key] = value
 
 
 def judge_command(
