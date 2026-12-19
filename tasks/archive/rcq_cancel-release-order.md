@@ -2,9 +2,10 @@
 description: "Await the upstream reader cancellation before releasing a local concurrency slot on response cancel, and do not count a failed cancel as a completed success."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-18T17:23:39Z
-updated: 2026-12-19T08:52:14Z
-status: ready
+updated: 2026-12-19T10:17:34Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
 ---
 
 # Await upstream cancel before releasing a slot

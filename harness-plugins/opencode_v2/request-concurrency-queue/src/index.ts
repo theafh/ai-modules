@@ -796,6 +796,11 @@ export default Plugin.define({
         const auxReader = body.getReader()
         const auxTap = new ChatUsageTap(response.headers.get("content-type"))
         let auxFinished = false
+        // Whether a cancel is awaiting its upstream reader's cancel promise. A
+        // pull-side end or error from the in-flight read must not release the
+        // slot or record an outcome while the cancel is pending; the cancel
+        // path settles the wrapper once its upstream cancel resolves or rejects.
+        let auxCancelling = false
         // Whether the provider body produced output. A body the runtime cancels
         // before any chunk is an aborted request, not a served one; one it
         // cancels after a chunk is the healthy completion signal, because the
@@ -827,6 +832,7 @@ export default Plugin.define({
           async pull(controller) {
             try {
               const result = await auxReader.read()
+              if (auxCancelling) return
               if (result.done) {
                 finishAux("response-end")
                 controller.close()
@@ -838,13 +844,20 @@ export default Plugin.define({
               }
               controller.enqueue(result.value)
             } catch (error) {
+              if (auxCancelling) return
               finishAux("response-error")
               controller.error(error)
             }
           },
           async cancel(reason) {
+            auxCancelling = true
+            try {
+              await auxReader.cancel(reason)
+            } catch (error) {
+              finishAux("response-cancel-error")
+              throw error
+            }
             finishAux("response-cancel")
-            await auxReader.cancel(reason)
           },
         })
         event.response = new Response(auxStream, {
@@ -869,6 +882,11 @@ export default Plugin.define({
       const reader = body.getReader()
       const tap = new ChatUsageTap(response.headers.get("content-type"))
       let finished = false
+      // Whether a cancel is awaiting its upstream reader's cancel promise. A
+      // pull-side end or error from the in-flight read must not release the
+      // slot or record an outcome while the cancel is pending; the cancel path
+      // settles the wrapper once its upstream cancel resolves or rejects.
+      let cancelling = false
       // Whether the provider body produced output. A body cancelled before any
       // chunk is an aborted request, not a served one; a body cancelled after a
       // chunk is a served response, because the runtime cancels a completed
@@ -903,6 +921,7 @@ export default Plugin.define({
         async pull(controller) {
           try {
             const result = await reader.read()
+            if (cancelling) return
             if (result.done) {
               finish("response-end")
               controller.close()
@@ -914,13 +933,20 @@ export default Plugin.define({
             }
             controller.enqueue(result.value)
           } catch (error) {
+            if (cancelling) return
             finish("response-error")
             controller.error(error)
           }
         },
         async cancel(reason) {
+          cancelling = true
+          try {
+            await reader.cancel(reason)
+          } catch (error) {
+            finish("response-cancel-error")
+            throw error
+          }
           finish("response-cancel")
-          await reader.cancel(reason)
         },
       })
 

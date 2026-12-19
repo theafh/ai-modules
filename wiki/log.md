@@ -2828,3 +2828,13 @@ armed, and never releases a concurrent primary entry or another provider's
 entry.
 
 - concepts/request-concurrency-queue.md: scopes the auxiliary response lookup fallback rule to session, kind, and provider; `updated:` stays 2026-12-19
+
+## [2026-12-19 11:11] update | Cancel waits for the upstream cancel before release and success
+
+The request-concurrency-queue page now states that a cancelled `2xx` body,
+primary or auxiliary, keeps its slot until the upstream reader's `cancel`
+promise settles, and that reconcile and success recording also wait for that
+settlement. A rejected cancel releases the slot as a failure without success
+recording, superseding the prior unconditional-release wording.
+
+- concepts/request-concurrency-queue.md: rewrites the completed-`2xx` auxiliary-body prune sentence and the `2xx` body success-on-cancel sentence; `updated:` stays 2026-12-19
