@@ -1412,6 +1412,394 @@ describe("request-concurrency-queue plugin", () => {
     await cleanup()
   })
 
+  test("a pending primary reader cancel keeps the slot held until the upstream cancel resolves", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const a = request("https://example.test/a")
+    await requestHook(hooks, "a", a)
+
+    let resolveCancel!: () => void
+    const cancelGate = new Promise<void>((resolve) => {
+      resolveCancel = resolve
+    })
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(new Uint8Array([1]))
+          return
+        }
+        return new Promise<void>(() => {})
+      },
+      cancel() {
+        return cancelGate
+      },
+    })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: a,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    let bAcquired = false
+    const bPromise = requestHook(hooks, "b", request("https://example.test/b")).then(() => {
+      bAcquired = true
+    })
+    await tick()
+    expect(bAcquired).toBe(false)
+
+    const reader = event.response.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+
+    const cancelPromise = reader.cancel("cancelled")
+    await tick()
+    expect(bAcquired).toBe(false)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 1 })
+
+    resolveCancel()
+    await cancelPromise
+    await bPromise
+    expect(bAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 0 })
+
+    await cleanup()
+  })
+
+  test("a pending auxiliary reader cancel keeps the slot held until the upstream cancel resolves", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    let resolveCancel!: () => void
+    const cancelGate = new Promise<void>((resolve) => {
+      resolveCancel = resolve
+    })
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(new Uint8Array([1]))
+          return
+        }
+        return new Promise<void>(() => {})
+      },
+      cancel() {
+        return cancelGate
+      },
+    })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    const reader = event.response.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+
+    const cancelPromise = reader.cancel("cancelled")
+    await tick()
+    expect(primaryAcquired).toBe(false)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 1 })
+
+    resolveCancel()
+    await cancelPromise
+    await primary
+    expect(primaryAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 0 })
+
+    await cleanup()
+  })
+
+  test("a cancel while a primary read is pending keeps the slot held until the upstream cancel settles", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const a = request("https://example.test/a")
+    await requestHook(hooks, "a", a)
+
+    let resolveCancel!: () => void
+    const cancelGate = new Promise<void>((resolve) => {
+      resolveCancel = resolve
+    })
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise<void>(() => {})
+      },
+      cancel() {
+        return cancelGate
+      },
+    })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: a,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    let bAcquired = false
+    const bPromise = requestHook(hooks, "b", request("https://example.test/b")).then(() => {
+      bAcquired = true
+    })
+    await tick()
+    expect(bAcquired).toBe(false)
+
+    const reader = event.response.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    const pendingRead = reader.read()
+    await tick()
+
+    const cancelPromise = reader.cancel("cancelled")
+    await tick()
+    expect(bAcquired).toBe(false)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 1 })
+
+    resolveCancel()
+    await cancelPromise
+    expect((await pendingRead).done).toBe(true)
+    await bPromise
+    expect(bAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 0 })
+
+    await cleanup()
+  })
+
+  test("a cancel while an auxiliary read is pending keeps the slot held until the upstream cancel settles", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+
+    let resolveCancel!: () => void
+    const cancelGate = new Promise<void>((resolve) => {
+      resolveCancel = resolve
+    })
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise<void>(() => {})
+      },
+      cancel() {
+        return cancelGate
+      },
+    })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    const reader = event.response.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    const pendingRead = reader.read()
+    await tick()
+
+    const cancelPromise = reader.cancel("cancelled")
+    await tick()
+    expect(primaryAcquired).toBe(false)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 1 })
+
+    resolveCancel()
+    await cancelPromise
+    expect((await pendingRead).done).toBe(true)
+    await primary
+    expect(primaryAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0]).toMatchObject({ active: 1, queued: 0 })
+
+    await cleanup()
+  })
+
+  test("a rejected primary reader cancel releases the slot once without recording success", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, breaker: { threshold: 1, cooldownMs: 50, mode: "wait" } },
+    })
+
+    // Open the circuit and let the cooldown end so the next request is a probe.
+    await requestHook(hooks, "seed", request("https://example.test/seed"))
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "seed",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
+
+    const a = request("https://example.test/a")
+    await requestHook(hooks, "a", a)
+    let bAcquired = false
+    const bPromise = requestHook(hooks, "b", request("https://example.test/b")).then(() => {
+      bAcquired = true
+    })
+    await tick()
+    expect(bAcquired).toBe(false)
+
+    let rejectCancel!: (error: unknown) => void
+    const cancelGate = new Promise<void>((_, reject) => {
+      rejectCancel = reject
+    })
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(new Uint8Array([1]))
+          return
+        }
+        return new Promise<void>(() => {})
+      },
+      cancel() {
+        return cancelGate
+      },
+    })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "primary",
+      request: a,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    const reader = event.response.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+
+    const cancelPromise = reader.cancel("cancelled")
+    await tick()
+    rejectCancel(new Error("upstream cancel failed"))
+    await expect(cancelPromise).rejects.toThrow("upstream cancel failed")
+
+    await bPromise
+    expect(bAcquired).toBe(true)
+    const snapshot = await statusSnapshot(rpc)
+    expect(snapshot.providers[0]).toMatchObject({ active: 1, queued: 0, breaker: "half-open", stalls: 1 })
+    const releases = snapshot.transitions.filter(
+      (transition: TransitionRecord) => transition.sessionID === "a" && transition.kind === "released",
+    )
+    expect(releases).toHaveLength(1)
+
+    await cleanup()
+  })
+
+  test("a rejected auxiliary reader cancel releases the slot once without recording success", async () => {
+    const { hooks, rpc, cleanup } = await setup({
+      maxConcurrency: 1,
+      providers: ["acme"],
+      scheduler: { contextCapacity: 0, breaker: { threshold: 1, cooldownMs: 50, mode: "wait" } },
+    })
+
+    // Open the circuit and let the cooldown end so the auxiliary request is a probe.
+    await requestHook(hooks, "seed", request("https://example.test/seed"))
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "seed",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect((await statusSnapshot(rpc)).providers[0].breaker).toBe("half-open")
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    let primaryAcquired = false
+    const primary = requestHook(hooks, "b", request("https://example.test/primary")).then(() => {
+      primaryAcquired = true
+    })
+    await tick()
+    expect(primaryAcquired).toBe(false)
+
+    let rejectCancel!: (error: unknown) => void
+    const cancelGate = new Promise<void>((_, reject) => {
+      rejectCancel = reject
+    })
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(new Uint8Array([1]))
+          return
+        }
+        return new Promise<void>(() => {})
+      },
+      cancel() {
+        return cancelGate
+      },
+    })
+    const responseHook = hooks.get("http.response")
+    if (!responseHook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: title,
+      response: new Response(body, { status: 200 }),
+    }
+    await responseHook(event)
+
+    const reader = event.response.body?.getReader()
+    if (!reader) throw new Error("missing response body")
+    expect((await reader.read()).done).toBe(false)
+
+    const cancelPromise = reader.cancel("cancelled")
+    await tick()
+    rejectCancel(new Error("upstream cancel failed"))
+    await expect(cancelPromise).rejects.toThrow("upstream cancel failed")
+
+    await primary
+    expect(primaryAcquired).toBe(true)
+    const snapshot = await statusSnapshot(rpc)
+    expect(snapshot.providers[0]).toMatchObject({ active: 1, queued: 0, breaker: "half-open", stalls: 1 })
+    const releases = snapshot.transitions.filter(
+      (transition: TransitionRecord) => transition.sessionID === "a" && transition.kind === "released",
+    )
+    expect(releases).toHaveLength(1)
+
+    await cleanup()
+  })
+
   test("uses a separate max for each provider", async () => {
     const { hooks, cleanup } = await setup({ providers: { acme: 1, other: 2 } })
     const a1 = request("https://example.test/a1")

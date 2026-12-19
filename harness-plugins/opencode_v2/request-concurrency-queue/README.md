@@ -23,7 +23,11 @@ request.
   budget.
 - The slot is released when its response body finishes, when its attempt fails
   and is retried, when an auxiliary request's admission lease expires, when the
-  session goes idle, or when the session is deleted or interrupted. An
+  session goes idle, or when the session is deleted or interrupted. When the
+  client cancels a response body, the slot stays held until the upstream
+  reader's `cancel` promise settles, for primary and auxiliary responses alike;
+  a rejected cancel releases the slot as a failure without reconciling usage or
+  recording a success. An
   auxiliary response whose `Request` object differs from the one stored by the
   request hook still resolves its own unreleased auxiliary entry by session,
   kind, and provider when exactly one matches, releasing that entry and pruning
@@ -67,8 +71,9 @@ request.
   closes the circuit, and a stall from the probe reopens it. A `2xx` body counts
   as a success whether it is read to the end or cancelled by the client after it
   delivered data, because the runtime cancels a completed provider stream
-  instead of reading it to the end; a body cancelled before any chunk is not a
-  success. A half-open circuit with no probe in flight admits an auxiliary
+  instead of reading it to the end; the success is recorded only after the
+  upstream cancel settles, a rejected cancel is not a success, and a body
+  cancelled before any chunk is not a success. A half-open circuit with no probe in flight admits an auxiliary
   request; an open circuit rejects or queues one like any other request, and an
   auxiliary `5xx` reopens the circuit. A `429` never counts as a stall, because
   the provider answered.

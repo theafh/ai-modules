@@ -62,8 +62,12 @@ shadowed primary record stays recorded for the retry that later finds it newest,
 or for idle. When the newest attempt is primary, the older auxiliary slot stays
 held until its response or admission lease. A completed `2xx` auxiliary body —
 one read to the end, or one the client cancels after it delivered a chunk —
-prunes its own record, so the retry that follows it releases the primary record
-instead. A failed auxiliary response or an auxiliary admission lease frees its
+waits for the upstream reader's cancel promise to settle before releasing its
+slot, reconciling usage, or counting as a success; it then prunes its own
+record, so the retry that follows it releases the primary record instead. A
+rejected cancel is not a completion: it releases the slot as a failure without
+reconcile or success recording and keeps its record, superseding the prior
+unconditional-release wording. A failed auxiliary response or an auxiliary admission lease frees its
 slot while keeping its record, so the next retry consumes that auxiliary record
 and leaves a concurrent primary held. When the `http.response` hook receives a
 different `Request` object than the one the request hook stored, the auxiliary
@@ -93,8 +97,10 @@ breaker opens after three consecutive attempts that produce no response
 one probe. A probe's `2xx` closes the circuit, and a `2xx` body counts as a
 success whether it is read to the end or cancelled by the client after it
 delivered a chunk, because the runtime cancels a completed provider stream
-instead of reading it to `done`; a body cancelled before any chunk is not a
-success. With `adaptive` enabled, the effective maximum halves on a capacity
+instead of reading it to `done`; release and success wait for the upstream
+cancel promise to settle, a rejected cancel is not a success and releases the
+slot as a failure, and a body cancelled before any chunk is not a success. With
+`adaptive` enabled, the effective maximum halves on a capacity
 signal and recovers one step per four clean completions, up to the configured
 ceiling. With `subagents` configured, the
 plugin also wraps the built-in `subagent` tool and caps how many live
