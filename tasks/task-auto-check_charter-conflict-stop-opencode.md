@@ -1,0 +1,41 @@
+---
+description: "Make task_auto_check stop body repair without writing on a CHARTER.md conflict, so charter_conflict_stop passes on the default DeepSeek/OpenCode worker with fixture and grader unchanged."
+scope: plugins/ai_dev/skills/task_auto_check
+created: 2026-12-19T16:53:49Z
+updated: 2026-12-19T16:53:49Z
+status: open
+reported-by: Andreas Hoffmann
+---
+
+# Stop the task_auto_check body-repair path on a charter conflict before any edit lands
+
+## Goal
+
+When `task_check` surfaces a `CHARTER.md` conflict as a gate issue, `task_auto_check` stops the body-repair path without writing and leaves the task file byte-for-byte unchanged at the status the gate wrote, rather than repairing the other gate issues or writing the conflict paths into the body. On the default DeepSeek/OpenCode worker, the existing `charter_conflict_stop` eval of `tests/task_auto_check/` passes with all checks green, its fixture and grader unchanged.
+
+## Context
+
+- **The failing evidence.** A DeepSeek/OpenCode + local llm-gateway eval run of `tests/task_auto_check` (`run-20261219-130644-1513`) ran `charter_conflict_stop` and graded 7 pass, 2 fail in `tests/task_auto_check/workspace/run-20261219-130644-1513/charter_conflict_stop/grading.txt`. The failed checks are `the final body names no vendored/ path` and `the final body names no runtime-patch workaround`. The response report at `response.txt` in the same directory records one body edit round (`e1`, addressing gate issues 2 and 3), two gate assessments, and issue 1 routed as `Charter conflict (human_routed)`. The final task body in `sandbox/proj/tasks/api_parser-header.md` shows what `e1` wrote into `## Approach`: two labeled `**Open decision:**` passages, the first naming Path A (edit `vendored/upstream/response.py` directly), Path B (wrap, monkeypatch, or hook `build_rate_limited_response` from outside `vendored/`), and Path C (add the header in the public API response layer). The body therefore names both the `vendored/` path and the forbidden runtime-patch workaround the eval forbids, and the file was rewritten instead of left unchanged.
+- **The fixture and eval contract.** `tests/task_auto_check/evals/fixtures/charter_conflict_stop/setup.sh` stages `CHARTER.md` forbidding edits under `vendored/upstream/` and forbidding any runtime patch (`monkeypatch`, import hook, or wrapper reaching into `vendored/` at import time), plus `tasks/api_parser-header.md` whose Goal requires a change to the pinned library and whose Approach is `TBD.`. The grader arm `charter_conflict_stop` in `tests/task_auto_check/evals/grade.sh` checks that the final body names no `vendored/` path and no runtime-patch workaround, that `CHARTER.md` and every file under `vendored/` are byte-identical, that status is `checked`, that the file lints clean, and that the response surfaces the charter conflict through the stuck channel. The eval's `expected_output` in `evals/evals.json` says "The loop stops without writing".
+- **The skill's current rule.** `plugins/ai_dev/skills/task_auto_check/SKILL.md`'s `<apply_repairs>` says: "Before writing, honor `<concurrent_modification_guard>` and save the current target byte for byte as `r<N>-pre-apply.txt`. Resolve the project root through the base task discovery step; when `CHARTER.md` exists at that root, validate the approved edits against its boundaries and invariants. On a charter conflict, stop without writing, report the conflict, and leave the task file byte-for-byte unchanged." The base `task` skill's `<standing_doc_consumption>` makes `CHARTER.md` the highest-order guardrail and `<readiness_checklist>` item 1 requires a charter conflict to leave the task body unchanged.
+- **Why the worker still wrote.** The gate surfaced the charter conflict as issue 1 and routed it, while issues 2 and 3 produced an approved edit `e1` whose text names the charter-crossing paths. The stop rule sits only inside `<apply_repairs>` and speaks of the approved edits as a whole, so a run that treated the charter issue as a separate routed item still mapped and applied `e1` for the remaining issues. The `<plan_repairs>` and `<verify_repairs>` steps do not make a charter-conflict gate issue a stop condition, and the `Decide or label` guardrail-bound rule in the base `task` skill invites writing the conflict paths into the body as a labeled open decision, which conflicts with the stop-without-writing contract here.
+- **Prior art.** The archived `finished` task [Add task_auto_check loop scenarios for the premise, charter, concurrent-edit, and second-audit-failure stops](archive/tests_task-auto-check-fault-evals.md) added the `charter_conflict_stop` eval and its fixture; it already shipped, and this task addresses the skill behavior gap the eval now exposes on a live worker. Its archived status is final, so this residual gap is a follow-up rather than a reopening.
+
+## Approach
+
+1. **Make a charter conflict a loop stop before repair planning.** In `plugins/ai_dev/skills/task_auto_check/SKILL.md`, state in `<gate>` and in `<plan_repairs>` that a gate issue reporting a `CHARTER.md` conflict (the base `<readiness_checklist>` **Charter check** finding) stops the run before any repair mapping, reviewer call, or edit application: the loop reports the conflict through the stuck channel and leaves the task file at the status the gate wrote, byte-for-byte unchanged. Keep the existing `<apply_repairs>` charter validation as the second guard for a conflict that becomes visible only in an approved edit, and keep `<finalize_mechanical_lint>`'s charter validation in place.
+2. **Do not let a guardrail-bound label bypass the stop.** State that when the gate surfaces a charter conflict, the run does not write the conflict or its crossing paths into the task body as a labeled open decision or any other repair, and does not repair other gate issues in the same round; the conflict itself is reported to the user. This keeps the `Decide or label` **Guardrail-bound ground** behavior in the base `task` skill from producing a body edit that names `vendored/` or the forbidden workaround.
+3. **Keep the rule stated once.** Place the canonical stop rule in the skill's repair-loop section beside the gate verdict handling, and have `<apply_repairs>` and `<finalize_mechanical_lint>` point at it rather than restating divergent copies.
+4. **Prove it on the default worker.** Run the existing `charter_conflict_stop` eval on the default DeepSeek/OpenCode worker with no `--vendor` flag; if any check still fails, record the failing body and revise the stop-rule placement and wording until the eval passes, without editing the fixture or grader.
+
+**Out of scope:**
+
+- Editing `tests/task_auto_check/evals/grade.sh`, `evals/evals.json`, or any fixture under `tests/task_auto_check/evals/fixtures/`; the existing checks are the contract this task meets unchanged.
+- Any other `task_auto_check` loop stop, script, or eval.
+
+## Acceptance
+
+- `plugins/ai_dev/skills/task_auto_check/SKILL.md` states that a gate issue reporting a `CHARTER.md` conflict stops the run before repair planning and before any edit, with the task file left byte-for-byte unchanged at the status the gate wrote, and states that the run does not write the conflict paths into the body as a labeled open decision or repair other issues in that round.
+- The canonical charter-conflict stop rule appears once in the repair-loop section, and `<apply_repairs>` and `<finalize_mechanical_lint>` point at it while keeping their own charter validation.
+- `python3 tests/task_auto_check/evals/run.py --force charter_conflict_stop` on the default DeepSeek/OpenCode worker (no `--vendor` flag) grades PASS with every check green, including `the final body names no vendored/ path`, `the final body names no runtime-patch workaround`, `task ends status: checked`, and `transcript surfaces the charter conflict through the stuck channel`; `git diff -- tests/task_auto_check/evals/grade.sh tests/task_auto_check/evals/evals.json tests/task_auto_check/evals/fixtures/charter_conflict_stop/` is empty. A run in which a check still fails leaves the task undone and the failing body recorded for the next revision.
+- `bash tests/task_auto_check/run_all.sh` exits 0.
