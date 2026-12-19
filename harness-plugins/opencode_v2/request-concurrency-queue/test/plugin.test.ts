@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin, { configSnapshot, loadConfigFile, resolveProviderLimits, saveConfig } from "../src/index.js"
@@ -257,6 +257,54 @@ async function setup(
 
 function request(url: string, signal?: AbortSignal): Request {
   return new Request(url, { signal })
+}
+
+/**
+ * Sets up the plugin with a temporary config file carrying the given relay
+ * block, so gateway mode is enabled through the file exactly as a deployed
+ * directory install enables it. Cleanup restores the config path and removes
+ * the temporary directory.
+ */
+async function setupRelay(
+  relay: Record<string, unknown>,
+  options: Record<string, unknown> = {},
+  extraFile: Record<string, unknown> = {},
+  seedTools?: (tools: Map<string, any>) => void,
+): Promise<TestContext> {
+  const dir = mkdtempSync(join(tmpdir(), "rcq-relay-"))
+  const file = join(dir, "request-concurrency-queue.json")
+  writeFileSync(file, JSON.stringify({ ...extraFile, relay }))
+  const previous = process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG
+  process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = file
+  let ctx: TestContext
+  try {
+    ctx = await setup(options, seedTools)
+  } catch (error) {
+    process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = previous
+    rmSync(dir, { recursive: true, force: true })
+    throw error
+  }
+  const innerCleanup = ctx.cleanup
+  return {
+    ...ctx,
+    cleanup: async () => {
+      try {
+        await innerCleanup()
+      } finally {
+        process.env.OPENCODE_REQUEST_CONCURRENCY_CONFIG = previous
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  }
+}
+
+/** A body request with headers a relay-bound request would carry. */
+function relayRequest(
+  url: string,
+  body: string,
+  headers: Record<string, string> = { authorization: "Bearer test-client-key" },
+): Request {
+  return new Request(url, { method: "POST", headers, body })
 }
 
 /**
@@ -1747,6 +1795,28 @@ describe("config file", () => {
 })
 
 /** A response hook call with a custom status and headers. */
+/** Runs the request hook and returns the request the runtime would send. */
+async function gatewayRequestHook(
+  hooks: Map<string, Hook>,
+  sessionID: string,
+  req: Request,
+  providerID = "stub",
+  kind = "primary",
+  agent?: string,
+): Promise<Request> {
+  const hook = hooks.get("http.request")
+  if (!hook) throw new Error("missing http.request hook")
+  const event: any = {
+    sessionID,
+    model: { providerID, id: "test" },
+    kind,
+    request: req,
+    ...(agent !== undefined ? { agent } : {}),
+  }
+  await hook(event)
+  return event.request
+}
+
 async function responseHookWith(
   hooks: Map<string, Hook>,
   sessionID: string,
@@ -1967,15 +2037,18 @@ describe("relay headers, usage reconcile and refund", () => {
   }
 
   test("a primary and an auxiliary request carry the hook's identity headers", async () => {
-    const { hooks, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+    const { hooks, cleanup } = await setupRelay(
+      { baseURL: "https://example.test/v1", compression: "off" },
+      { maxConcurrency: 2, providers: ["acme"] },
+    )
 
-    const primary = bodyRequest("https://example.test/a", 700)
+    const primary = bodyRequest("https://example.test/v1/a", 700)
     await requestHook(hooks, "ses-1", primary, "acme", "primary", "build")
     expect(primary.headers.get("x-relay-session")).toBe("ses-1")
     expect(primary.headers.get("x-relay-kind")).toBe("primary")
     expect(primary.headers.get("x-relay-agent")).toBe("build")
 
-    const compact = bodyRequest("https://example.test/compact", 700)
+    const compact = bodyRequest("https://example.test/v1/compact", 700)
     await requestHook(hooks, "ses-1", compact, "acme", "compaction", "plan")
     expect(compact.headers.get("x-relay-session")).toBe("ses-1")
     expect(compact.headers.get("x-relay-kind")).toBe("compaction")
@@ -1985,13 +2058,16 @@ describe("relay headers, usage reconcile and refund", () => {
   })
 
   test("headers are sent when no budget and zero context capacity need no estimate", async () => {
-    const { hooks, cleanup } = await setup({
-      maxConcurrency: 2,
-      providers: ["acme"],
-      scheduler: { contextCapacity: 0 },
-    })
+    const { hooks, cleanup } = await setupRelay(
+      { baseURL: "https://example.test/v1", compression: "off" },
+      {
+        maxConcurrency: 2,
+        providers: ["acme"],
+        scheduler: { contextCapacity: 0 },
+      },
+    )
 
-    const req = bodyRequest("https://example.test/a", 700)
+    const req = bodyRequest("https://example.test/v1/a", 700)
     await requestHook(hooks, "ses-2", req, "acme", "title", "build")
     expect(req.headers.get("x-relay-session")).toBe("ses-2")
     expect(req.headers.get("x-relay-kind")).toBe("title")
@@ -4147,6 +4223,517 @@ describe("429 body classification bound", () => {
     expect(pauseMs).toBeLessThanOrEqual(30_000)
 
     await event.response.text()
+    await cleanup()
+  })
+})
+
+
+interface StubRequestRecord {
+  method: string
+  path: string
+  headers: Record<string, string>
+  wireBytes: number
+  decodedBytes: number
+  decodedBody: string
+}
+
+interface Stub {
+  baseURL: string
+  capabilitiesURL: string
+  capabilityHits: () => number
+  capabilityHeaders: () => Array<Record<string, string>>
+  requests: () => StubRequestRecord[]
+  close: () => void
+}
+
+/**
+ * A local stub standing in for the relay: serves the capability document and
+ * an OpenAI-compatible streamed chat completion, and records the requests it
+ * receives with wire and decoded byte counts.
+ */
+function startStub(options: {
+  capabilities?: () => Response | Promise<Response>
+  compression?: string[]
+} = {}): Stub {
+  let capabilityHits = 0
+  const capabilityHeaders: Array<Record<string, string>> = []
+  const requests: StubRequestRecord[] = []
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const url = new URL(req.url)
+      if (url.pathname === "/v1/relay/capabilities") {
+        capabilityHits += 1
+        const headers: Record<string, string> = {}
+        req.headers.forEach((value, key) => {
+          headers[key] = value
+        })
+        capabilityHeaders.push(headers)
+        if (options.capabilities) return await options.capabilities()
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            compression: options.compression ?? ["gzip"],
+            delta: false,
+          }),
+          { headers: { "content-type": "application/json" } },
+        )
+      }
+      if (url.pathname === "/v1/chat/completions") {
+        const wire = new Uint8Array(await req.arrayBuffer())
+        const encoded = req.headers.get("content-encoding")
+        const decoded =
+          encoded === "gzip" ? new Uint8Array(Bun.gunzipSync(wire)) : wire
+        const headers: Record<string, string> = {}
+        req.headers.forEach((value, key) => {
+          headers[key] = value
+        })
+        requests.push({
+          method: req.method,
+          path: url.pathname,
+          headers,
+          wireBytes: wire.byteLength,
+          decodedBytes: decoded.byteLength,
+          decodedBody: new TextDecoder().decode(decoded),
+        })
+        const stream =
+          'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}\n\n' +
+          'data: {"id":"chatcmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}\n\n' +
+          "data: [DONE]\n\n"
+        return new Response(stream, {
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        })
+      }
+      return new Response("not found", { status: 404 })
+    },
+  })
+  const baseURL = `http://127.0.0.1:${server.port}/v1`
+  return {
+    baseURL,
+    capabilitiesURL: `${baseURL}/relay/capabilities`,
+    capabilityHits: () => capabilityHits,
+    capabilityHeaders: () => capabilityHeaders,
+    requests: () => requests,
+    close: () => {
+      server.stop(true)
+    },
+  }
+}
+
+describe("gateway mode", () => {
+  test("gzips a relay-bound body, sends it to a local stub, and records the capture fixture", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        {
+          baseURL: stub.baseURL,
+          capabilities: stub.capabilitiesURL,
+          compression: "gzip",
+          minBytes: 64,
+        },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const original = JSON.stringify({
+        model: "deepseek-v41-flash",
+        stream: true,
+        messages: [
+          {
+            role: "user",
+            content: "synthetic gateway capture body ".repeat(8),
+          },
+        ],
+      })
+      expect(Buffer.byteLength(original)).toBeGreaterThan(64)
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, original)
+      const event: any = {
+        sessionID: "ses-gateway-test",
+        model: { providerID: "stub", id: "deepseek-v41-flash" },
+        kind: "primary",
+        agent: "build",
+        request: req,
+      }
+      await hooks.get("http.request")!(event)
+      const sent: Request = event.request
+      expect(sent.headers.get("x-relay-session")).toBe("ses-gateway-test")
+      expect(sent.headers.get("x-relay-kind")).toBe("primary")
+      expect(sent.headers.get("x-relay-agent")).toBe("build")
+      expect(sent.headers.get("content-encoding")).toBe("gzip")
+      expect(sent.headers.get("content-length")).toBeNull()
+      const wire = new Uint8Array(await sent.clone().arrayBuffer())
+      const decoded = new Uint8Array(Bun.gunzipSync(wire))
+      expect(new TextDecoder().decode(decoded)).toBe(original)
+      expect(wire.byteLength).toBeLessThan(decoded.byteLength)
+
+      const response = await fetch(sent)
+      expect(response.status).toBe(200)
+      await response.text()
+      const [received] = stub.requests()
+      expect(received.path).toBe("/v1/chat/completions")
+      expect(received.headers["content-encoding"]).toBe("gzip")
+      expect(received.headers["x-relay-session"]).toBe("ses-gateway-test")
+      expect(received.headers["x-relay-kind"]).toBe("primary")
+      expect(received.headers["x-relay-agent"]).toBe("build")
+      expect(received.decodedBody).toBe(original)
+      expect(received.decodedBytes).toBe(Buffer.byteLength(original))
+      expect(received.wireBytes).toBe(wire.byteLength)
+
+      const fixture = {
+        note: "Synthetic request captured by test/plugin.test.ts; not a real session.",
+        request: {
+          method: received.method,
+          path: received.path,
+          headerNames: Object.keys(received.headers).sort(),
+          headers: {
+            "content-encoding": received.headers["content-encoding"],
+            "x-relay-session": received.headers["x-relay-session"],
+            "x-relay-kind": received.headers["x-relay-kind"],
+            "x-relay-agent": received.headers["x-relay-agent"],
+          },
+          wireBytes: received.wireBytes,
+          decodedBytes: received.decodedBytes,
+          decodedBody: received.decodedBody,
+        },
+      }
+      const fixturesDir = join(import.meta.dir, "fixtures")
+      mkdirSync(fixturesDir, { recursive: true })
+      writeFileSync(
+        join(fixturesDir, "gateway-capture.json"),
+        `${JSON.stringify(fixture, null, 2)}\n`,
+      )
+      const saved = JSON.parse(readFileSync(join(fixturesDir, "gateway-capture.json"), "utf8"))
+      expect(saved.request.decodedBody).toBe(original)
+      expect(saved.request.wireBytes).toBe(received.wireBytes)
+
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a relay-bound request whose provider is in the map still carries the hook's identity headers", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "off" },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, "body")
+      await requestHook(hooks, "ses-in-map", req, "stub", "primary", "build")
+      expect(req.headers.get("x-relay-session")).toBe("ses-in-map")
+      expect(req.headers.get("x-relay-kind")).toBe("primary")
+      expect(req.headers.get("x-relay-agent")).toBe("build")
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a request for a non-relay provider is forwarded untouched", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "gzip", minBytes: 1 },
+        { maxConcurrency: 2, providers: ["other"] },
+      )
+      const body = "x".repeat(500)
+      const req = relayRequest("https://other.test/v1/chat/completions", body)
+      await requestHook(hooks, "ses-other", req, "other", "primary", "build")
+      expect(req.headers.get("x-relay-session")).toBeNull()
+      expect(req.headers.get("x-relay-kind")).toBeNull()
+      expect(req.headers.get("x-relay-agent")).toBeNull()
+      expect(req.headers.get("content-encoding")).toBeNull()
+      expect(await req.text()).toBe(body)
+      expect(stub.capabilityHits()).toBe(0)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a body below the size floor is sent uncompressed", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "gzip", minBytes: 1024 },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const body = "small-body"
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      await requestHook(hooks, "ses-small", req, "stub", "primary", "build")
+      expect(req.headers.get("content-encoding")).toBeNull()
+      expect(req.headers.get("x-relay-session")).toBe("ses-small")
+      expect(await req.text()).toBe(body)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a probe that does not advertise gzip leaves the body uncompressed", async () => {
+    const stub = startStub({ compression: ["br"] })
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "gzip", minBytes: 1 },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const body = "x".repeat(500)
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      await requestHook(hooks, "ses-nogzip", req, "stub", "primary", "build")
+      expect(req.headers.get("content-encoding")).toBeNull()
+      expect(await req.text()).toBe(body)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("an empty relay block is accepted and compresses nothing", async () => {
+    const { hooks, cleanup } = await setupRelay({}, { maxConcurrency: 2, providers: ["acme"] })
+    const body = "x".repeat(500)
+    const req = relayRequest("https://example.test/v1/chat/completions", body)
+    await requestHook(hooks, "ses-empty", req, "acme", "primary", "build")
+    expect(req.headers.get("x-relay-session")).toBeNull()
+    expect(req.headers.get("content-encoding")).toBeNull()
+    expect(await req.text()).toBe(body)
+    await cleanup()
+  })
+
+  test("delta on sends a full body with no delta claim and no byte change", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        {
+          baseURL: stub.baseURL,
+          capabilities: stub.capabilitiesURL,
+          compression: "off",
+          delta: "on",
+          minBytes: 1,
+        },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const body = "x".repeat(500)
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      await requestHook(hooks, "ses-delta", req, "stub", "primary", "build")
+      expect(req.headers.get("content-encoding")).toBeNull()
+      const headerNames: string[] = []
+      req.headers.forEach((_, name) => headerNames.push(name.toLowerCase()))
+      expect(headerNames.some((name) => name.includes("delta"))).toBe(false)
+      expect(await req.text()).toBe(body)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("with the relay provider in the map, relay-bound traffic queues locally while a non-relay provider uses its own queue", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, rpc, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "off" },
+        { providers: { stub: 1, other: 1 } },
+      )
+      const first = relayRequest(`${stub.baseURL}/chat/completions`, "first")
+      await requestHook(hooks, "ses-a", first, "stub", "primary", "build")
+      let secondAcquired = false
+      const second = relayRequest(`${stub.baseURL}/chat/completions`, "second")
+      const secondPromise = requestHook(hooks, "ses-b", second, "stub", "primary", "build").then(() => {
+        secondAcquired = true
+      })
+      await tick()
+      expect(secondAcquired).toBe(false)
+      let snapshot = await statusSnapshot(rpc)
+      let stubRow = snapshot.providers.find((row) => row.providerID === "stub")!
+      expect(stubRow.active).toBe(1)
+      expect(stubRow.queued).toBe(1)
+
+      const other = relayRequest("https://other.test/v1/chat/completions", "other")
+      await requestHook(hooks, "ses-c", other, "other", "primary", "build")
+      snapshot = await statusSnapshot(rpc)
+      const otherRow = snapshot.providers.find((row) => row.providerID === "other")!
+      expect(otherRow.active).toBe(1)
+      expect(otherRow.queued).toBe(0)
+      expect(await other.text()).toBe("other")
+
+      // Release the relay slot through its response path so the queued
+      // request can acquire it, then release both.
+      const firstResponse = await responseHookWith(hooks, "ses-a", first, { status: 200 }, "stub")
+      await firstResponse.text()
+      await secondPromise
+      expect(secondAcquired).toBe(true)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a successful capability probe is cached for the server process", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "gzip", minBytes: 1 },
+        { maxConcurrency: 4, providers: ["stub"] },
+      )
+      for (const id of ["ses-1", "ses-2"]) {
+        const req = relayRequest(`${stub.baseURL}/chat/completions`, "x".repeat(200))
+        const sent = await gatewayRequestHook(hooks, id, req, "stub", "primary", "build")
+        expect(sent.headers.get("content-encoding")).toBe("gzip")
+      }
+      expect(stub.capabilityHits()).toBe(1)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a failed capability probe is retried on the next relay-bound request and falls back to raw", async () => {
+    let attempts = 0
+    const stub = startStub({
+      capabilities: () => {
+        attempts += 1
+        if (attempts === 1) return new Response("unavailable", { status: 503 })
+        return new Response(
+          JSON.stringify({ version: 1, compression: ["gzip"], delta: false }),
+          { headers: { "content-type": "application/json" } },
+        )
+      },
+    })
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "gzip", minBytes: 1 },
+        { maxConcurrency: 4, providers: ["stub"] },
+      )
+      const body = "x".repeat(200)
+      const first = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      const firstSent = await gatewayRequestHook(hooks, "ses-fail", first, "stub", "primary", "build")
+      expect(stub.capabilityHits()).toBe(1)
+      expect(firstSent.headers.get("content-encoding")).toBeNull()
+      expect(await firstSent.text()).toBe(body)
+
+      const second = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      const secondSent = await gatewayRequestHook(hooks, "ses-retry", second, "stub", "primary", "build")
+      expect(stub.capabilityHits()).toBe(2)
+      expect(secondSent.headers.get("content-encoding")).toBe("gzip")
+
+      const third = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      const thirdSent = await gatewayRequestHook(hooks, "ses-cached", third, "stub", "primary", "build")
+      expect(stub.capabilityHits()).toBe(2)
+      expect(thirdSent.headers.get("content-encoding")).toBe("gzip")
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("the capability probe carries the request's authorization or x-api-key credential", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "off" },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, "body", {
+        authorization: "Bearer probe-key",
+      })
+      await requestHook(hooks, "ses-auth", req, "stub", "primary", "build")
+      expect(stub.capabilityHeaders()[0].authorization).toBe("Bearer probe-key")
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+
+    const apiKeyStub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: apiKeyStub.baseURL, capabilities: apiKeyStub.capabilitiesURL, compression: "off" },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const req = relayRequest(`${apiKeyStub.baseURL}/chat/completions`, "body", {
+        "x-api-key": "api-key-credential",
+      })
+      await requestHook(hooks, "ses-key", req, "stub", "primary", "build")
+      expect(apiKeyStub.capabilityHeaders()[0]["x-api-key"]).toBe("api-key-credential")
+      await cleanup()
+    } finally {
+      apiKeyStub.close()
+    }
+  })
+
+  test("an immutable event.request falls back to a raw send", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        { baseURL: stub.baseURL, capabilities: stub.capabilitiesURL, compression: "gzip", minBytes: 1 },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const body = "x".repeat(500)
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      const event: any = {
+        sessionID: "ses-frozen",
+        model: { providerID: "stub", id: "test" },
+        kind: "primary",
+        agent: "build",
+      }
+      Object.defineProperty(event, "request", { value: req, writable: false, configurable: false })
+      await hooks.get("http.request")!(event)
+      expect(req.headers.get("content-encoding")).toBeNull()
+      expect(await req.text()).toBe(body)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("a body above maxBodyBytes and above the floor is still compressed when gzip is advertised", async () => {
+    const stub = startStub()
+    try {
+      const { hooks, cleanup } = await setupRelay(
+        {
+          baseURL: stub.baseURL,
+          capabilities: stub.capabilitiesURL,
+          compression: "gzip",
+          minBytes: 32,
+          maxBodyBytes: 64,
+        },
+        { maxConcurrency: 2, providers: ["stub"] },
+      )
+      const body = "x".repeat(500)
+      expect(body.length).toBeGreaterThan(64)
+      const req = relayRequest(`${stub.baseURL}/chat/completions`, body)
+      const sent = await gatewayRequestHook(hooks, "ses-cap", req, "stub", "primary", "build")
+      expect(sent.headers.get("content-encoding")).toBe("gzip")
+      const wire = new Uint8Array(await sent.arrayBuffer())
+      expect(new TextDecoder().decode(Bun.gunzipSync(wire))).toBe(body)
+      await cleanup()
+    } finally {
+      stub.close()
+    }
+  })
+
+  test("the subagent tool transform is still registered after the gateway change", async () => {
+    const executed: string[] = []
+    const { tools, emit, cleanup } = await setupRelay(
+      {},
+      { maxConcurrency: 1, providers: ["acme"], subagents: { max: 1 } },
+      {},
+      (seed) => {
+        seed.set("subagent", {
+          name: "subagent",
+          execute: async (input: { agent: string }) => {
+            executed.push(input.agent)
+            return { sessionID: `ses_${input.agent}` }
+          },
+        })
+      },
+    )
+    const tool = tools.get("subagent")
+    const first = tool.execute({ agent: "a" }, { sessionID: "parent" })
+    const second = tool.execute({ agent: "b" }, { sessionID: "parent" })
+    await tick()
+    expect(executed).toEqual(["a"])
+    await emit("session.idle", "ses_a")
+    await Promise.all([first, second])
+    expect(executed).toEqual(["a", "b"])
     await cleanup()
   })
 })

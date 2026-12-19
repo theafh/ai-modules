@@ -1,0 +1,29 @@
+{
+  "note": "Synthetic request captured by test/plugin.test.ts; not a real session.",
+  "request": {
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "headerNames": [
+      "accept",
+      "accept-encoding",
+      "authorization",
+      "connection",
+      "content-encoding",
+      "content-length",
+      "host",
+      "user-agent",
+      "x-relay-agent",
+      "x-relay-kind",
+      "x-relay-session"
+    ],
+    "headers": {
+      "content-encoding": "gzip",
+      "x-relay-session": "ses-gateway-test",
+      "x-relay-kind": "primary",
+      "x-relay-agent": "build"
+    },
+    "wireBytes": 123,
+    "decodedBytes": 334,
+    "decodedBody": "{\"model\":\"deepseek-v41-flash\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"synthetic gateway capture body synthetic gateway capture body synthetic gateway capture body synthetic gateway capture body synthetic gateway capture body synthetic gateway capture body synthetic gateway capture body synthetic gateway capture body \"}]}"
+  }
+}
