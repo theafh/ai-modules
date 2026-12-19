@@ -42,7 +42,7 @@ Every behavioral eval runner works without `--vendor` on the deepseek default, i
 - Vendor-layer provider configuration and command builders: owned by the vendor-layer task named in Context.
 - Micro-deployment, stream parsing, provenance, and scratch-home internals inside the shared layers (`tests/lib/micro_deploy.py`): owned by the OpenCode worker-isolation task named in Context. The trigger-eval runner's own per-worker scratch home in `run_one_deployed` (Approach step 2) is this task's wiring: it builds that home and its XDG overlay in `tests/trigger_evals/run.py` and takes the provider config and stripped `OPENCODE*` environment from the vendor-layer helpers.
 - Live validation and throughput measurement: owned by [the parallel validation task](tests_deepseek-parallel-validation.md).
-- Expanded cross-harness deterministic tests beyond the deterministic cases named in ## Acceptance: owned by [the runner test-coverage task](../tests_deepseek-runner-test-coverage.md).
+- Expanded cross-harness deterministic tests beyond the deterministic cases named in ## Acceptance: owned by [the runner test-coverage task](tests_deepseek-runner-test-coverage.md).
 - Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
 
 ## Acceptance

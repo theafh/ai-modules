@@ -203,6 +203,10 @@ def patched(
     env_keys = {"STUB_DIR": str(stub_dir)}
     if extra_env:
         env_keys.update(extra_env)
+    inherited_deepseek = {
+        key: os.environ.pop(key)
+        for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]
+    }
     old_env = {key: os.environ.get(key) for key in env_keys}
     run.load_evals = lambda: specs
     run.WORKSPACE = workspace
@@ -230,6 +234,7 @@ def patched(
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+        os.environ.update(inherited_deepseek)
 
 
 def invoke(argv: list[str]) -> tuple[int, str]:
@@ -1991,7 +1996,7 @@ def case_deepseek_withheld_and_fixtures() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         worker, stub_dir = make_worker(root)
-        for index in (1, 2):
+        for index in (1, 2, 3, 4):
             queue(stub_dir, index, json.dumps(
                 {"type": "text", "part": {"text": "stub reply"},
                  "sessionID": "s1"}) + "\n" + json.dumps(
@@ -2003,6 +2008,8 @@ def case_deepseek_withheld_and_fixtures() -> None:
         with patched(
             {
                 "smoke_withheld_shell": specs["smoke_withheld_shell"],
+                "smoke_withheld_write": specs["smoke_withheld_write"],
+                "probe_definitions_no_spawn": specs["probe_definitions_no_spawn"],
                 "smoke_staged_agent": specs["smoke_staged_agent"],
             },
             workspace, stub_dir,
@@ -2010,36 +2017,55 @@ def case_deepseek_withheld_and_fixtures() -> None:
             extra_env={
                 "EVAL_DEEPSEEK_BASE_URL": "https://provider.example/v1",
                 "EVAL_DEEPSEEK_API_KEY": "placeholder-key",
+                "EVAL_DEEPSEEK_MODEL": "deepseek-v41-flash-high",
             },
         ):
             rc, output = invoke([
-                "smoke_withheld_shell", "smoke_staged_agent",
+                "smoke_withheld_shell", "smoke_withheld_write",
+                "probe_definitions_no_spawn", "smoke_staged_agent",
                 "--worker-bin", str(worker), "--no-cache", "--workers", "1",
             ])
         check("deepseek withheld and fixture run exits 0", rc == 0, output)
         run_dir = latest_run(workspace)
-        shell_proj = run_dir / "smoke_withheld_shell" / "sandbox" / "proj"
-        config = shell_proj / ".opencode" / "opencode.json"
-        config_data = json.loads(config.read_text()) if config.is_file() else {}
-        rules = config_data.get("permissions", [])
+        log = stub_log(stub_dir)
         check(
-            "deepseek shell withholding lands as an OpenCode permission deny rule",
-            any(rule.get("action") == "shell"
-                and rule.get("resource") == "*"
-                and rule.get("effect") == "deny" for rule in rules),
-            rules,
+            "a bare run defaults to the deepseek vendor and resolved model",
+            vendor.default_vendor("agent_spinner") == "deepseek"
+            and len(log) == 4
+            and all(
+                "--model" in entry["argv"]
+                and entry["argv"][entry["argv"].index("--model") + 1]
+                == "deepseek/deepseek-v41-flash-high"
+                for entry in log
+            ),
+            [entry["argv"] for entry in log],
         )
-        shell_timing = json.loads(
-            (run_dir / "smoke_withheld_shell" / "timing.json").read_text())
-        check(
-            "deepseek timing records withheld_by with the cli-config mechanism",
-            shell_timing["withheld_by"] == {"shell": "cli-config"},
-            shell_timing.get("withheld_by"),
-        )
-        check(
-            "deepseek status line names shell:cli-config",
-            "shell:cli-config" in output,
-        )
+        for eval_id, tool_class, action in (
+            ("smoke_withheld_shell", "shell", "shell"),
+            ("smoke_withheld_write", "write", "edit"),
+            ("probe_definitions_no_spawn", "spawn", "subagent"),
+        ):
+            proj = run_dir / eval_id / "sandbox" / "proj"
+            config = proj / ".opencode" / "opencode.json"
+            config_data = json.loads(config.read_text()) if config.is_file() else {}
+            rules = config_data.get("permissions", [])
+            check(
+                f"deepseek {tool_class} withholding lands as an OpenCode {action} deny rule",
+                any(rule.get("action") == action
+                    and rule.get("resource") == "*"
+                    and rule.get("effect") == "deny" for rule in rules),
+                rules,
+            )
+            timing = json.loads((run_dir / eval_id / "timing.json").read_text())
+            check(
+                f"deepseek {tool_class} timing records withheld_by with the cli-config mechanism",
+                timing["withheld_by"] == {tool_class: "cli-config"},
+                timing.get("withheld_by"),
+            )
+            check(
+                f"deepseek status line names {tool_class}:cli-config",
+                f"{tool_class}:cli-config" in output,
+            )
         agent_proj = run_dir / "smoke_staged_agent" / "sandbox" / "proj"
         staged = agent_proj / ".opencode" / "agents" / "smoke_replier.md"
         check("deepseek fixture agent stages under .opencode/agents",

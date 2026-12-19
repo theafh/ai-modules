@@ -6625,27 +6625,38 @@ PY
 # settings through write_run_settings, and its automatic baseline choice skips
 # a newer benchmark on other settings for an older matching one.
 g5_aggregate_refuses_cross_setting_baseline() {
-    local home run out rc label
+    local home run run_ds out rc label
     home=$(fresh_scratch g5)
     run="$home/run-current"
+    run_ds="$home/run-deepseek"
     python3 - "$home" <<'PY'
 import json
 import pathlib
 import sys
 
 home = pathlib.Path(sys.argv[1])
-run = home / "run-current"
-pass_dir = run / "L2-1" / "pass-1"
-pass_dir.mkdir(parents=True)
-(pass_dir / "grading.json").write_text(json.dumps({
-    "pass_rate": 0.0,
-    "passed": False,
-    "expectations": [{"text": "assertion", "passed": False}],
-}))
-(pass_dir / "timing.json").write_text(json.dumps({"duration_ms": 1000}))
-(run / "run_settings.json").write_text(json.dumps(
-    {"vendor": "claude", "worker_model": "opus", "worker_effort": "high",
-     "provider_identity": "claude-provider-a"}))
+claude_run = {
+    "vendor": "claude", "worker_model": "opus", "worker_effort": "high",
+    "provider_identity": "claude-provider-a",
+}
+deepseek_run = {
+    "vendor": "deepseek",
+    "worker_model": "deepseek/deepseek-v41-flash-high",
+    "worker_effort": "",
+    "provider_identity": "deepseek-provider-a",
+}
+for name, settings in (("run-current", claude_run),
+                       ("run-deepseek", deepseek_run)):
+    run = home / name
+    pass_dir = run / "L2-1" / "pass-1"
+    pass_dir.mkdir(parents=True)
+    (pass_dir / "grading.json").write_text(json.dumps({
+        "pass_rate": 0.0,
+        "passed": False,
+        "expectations": [{"text": "assertion", "passed": False}],
+    }))
+    (pass_dir / "timing.json").write_text(json.dumps({"duration_ms": 1000}))
+    (run / "run_settings.json").write_text(json.dumps(settings))
 baselines = {
     "other-effort": {"vendor": "claude", "worker_model": "opus",
                      "worker_effort": "medium",
@@ -6660,6 +6671,17 @@ baselines = {
     "match": {"vendor": "claude", "worker_model": "opus",
               "worker_effort": "high",
               "provider_identity": "claude-provider-a"},
+    "ds-cursor": {"vendor": "cursor", "worker_model": "auto",
+                  "worker_effort": "",
+                  "provider_identity": "cursor-provider-a"},
+    "ds-claude": {"vendor": "claude", "worker_model": "opus",
+                  "worker_effort": "high",
+                  "provider_identity": "claude-provider-a"},
+    "ds-other-provider": {**deepseek_run,
+                          "provider_identity": "deepseek-provider-b"},
+    "ds-other-model": {**deepseek_run,
+                       "worker_model": "deepseek/other-model"},
+    "ds-match": deepseek_run,
 }
 for label, settings in baselines.items():
     path = home / label / "benchmark.json"
@@ -6740,6 +6762,74 @@ PY
         return 1
     fi
 
+    for label in ds-cursor ds-claude ds-other-provider ds-other-model; do
+        out=$(python3 "$SCRIPT_DIR/../layer2/aggregate.py" "$run_ds" \
+            --previous "$home/$label/benchmark.json" 2>&1) && rc=0 || rc=$?
+        assert_eq "$label deepseek baseline exits 1" "$rc" "1" \
+            || { log "$out"; return 1; }
+        if [[ "$out" != *"WARNING: baseline settings mismatch"* ]]; then
+            log "    $label deepseek compare printed no settings-mismatch warning"
+            log "$out"
+            return 1
+        fi
+        if ! python3 - "$run_ds" "$label" <<'PY'
+import json
+import pathlib
+import sys
+
+run = pathlib.Path(sys.argv[1])
+label = sys.argv[2]
+benchmark = json.loads((run / "benchmark.json").read_text())
+expected = {
+    "ds-cursor": ["vendor 'cursor'", "vendor 'deepseek'"],
+    "ds-claude": ["vendor 'claude'", "vendor 'deepseek'"],
+    "ds-other-provider": ["provider_identity 'deepseek-provider-b'",
+                          "provider_identity 'deepseek-provider-a'"],
+    "ds-other-model": ["worker_model 'deepseek/other-model'",
+                       "worker_model 'deepseek/deepseek-v41-flash-high'"],
+}[label]
+mismatch = benchmark.get("baseline_mismatch", "")
+assert all(needle in mismatch for needle in expected), mismatch
+assert benchmark["regressions"] == [], benchmark["regressions"]
+assert "baseline" not in benchmark, benchmark.get("baseline")
+assert {key: benchmark.get(key) for key in
+        ("vendor", "worker_model", "worker_effort", "provider_identity")} == {
+    "vendor": "deepseek",
+    "worker_model": "deepseek/deepseek-v41-flash-high",
+    "worker_effort": "",
+    "provider_identity": "deepseek-provider-a"}
+markdown = (run / "benchmark.md").read_text()
+assert "!! COMPARE REFUSED: baseline settings mismatch" in markdown, markdown
+assert ("Worker settings: vendor deepseek; worker model "
+        "deepseek/deepseek-v41-flash-high; worker effort <inherit>") in markdown, markdown
+PY
+        then
+            log "    $label deepseek baseline was not refused as expected"
+            return 1
+        fi
+    done
+
+    out=$(python3 "$SCRIPT_DIR/../layer2/aggregate.py" "$run_ds" \
+        --previous "$home/ds-match/benchmark.json" 2>&1) && rc=0 || rc=$?
+    assert_eq "matching deepseek baseline compares and reports the regression" "$rc" "1" \
+        || { log "$out"; return 1; }
+    if ! python3 - "$run_ds/benchmark.json" <<'PY'
+import json
+import sys
+
+benchmark = json.load(open(sys.argv[1]))
+assert "baseline_mismatch" not in benchmark, benchmark["baseline_mismatch"]
+assert benchmark["regressions"], "a matching deepseek baseline reported no regression"
+assert benchmark["baseline"]["run_id"] == "ds-match", benchmark["baseline"]
+assert benchmark["vendor"] == "deepseek"
+assert benchmark["provider_identity"] == "deepseek-provider-a"
+PY
+    then
+        log "    the matching deepseek baseline did not compare"
+        log "$out"
+        return 1
+    fi
+
     if ! python3 - "$SCRIPT_DIR/../layer2" "$home" <<'PY'
 import argparse
 import importlib.util
@@ -6802,6 +6892,34 @@ fresh.mkdir()
 recorded = run.write_run_settings(fresh, resolved)
 on_disk = json.loads((fresh / "run_settings.json").read_text())
 assert recorded == on_disk == claude_recorded, (recorded, on_disk)
+
+import os
+saved_deepseek = {
+    key: os.environ.pop(key)
+    for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]
+}
+try:
+    os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://provider-a.example/v1"
+    os.environ["EVAL_DEEPSEEK_API_KEY"] = "placeholder-key"
+    os.environ["EVAL_DEEPSEEK_MODEL"] = "deepseek-v41-flash-high"
+    resolved_default = run.vendor.resolve(parser.parse_args([]))
+    assert resolved_default.vendor == "deepseek", resolved_default
+    resolved_ds = run.vendor.resolve(
+        parser.parse_args(["--vendor", "deepseek"]))
+    fresh_ds = home / "fresh-deepseek"
+    fresh_ds.mkdir()
+    recorded_ds = run.write_run_settings(fresh_ds, resolved_ds)
+    on_disk_ds = json.loads((fresh_ds / "run_settings.json").read_text())
+    assert recorded_ds == on_disk_ds, (recorded_ds, on_disk_ds)
+    assert recorded_ds["vendor"] == "deepseek", recorded_ds
+    assert recorded_ds["worker_model"] == "deepseek/deepseek-v41-flash-high", recorded_ds
+    assert recorded_ds["worker_effort"] == "", recorded_ds
+    assert "provider-a.example" in recorded_ds["provider_identity"], recorded_ds
+finally:
+    for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY",
+                "EVAL_DEEPSEEK_MODEL"):
+        os.environ.pop(key, None)
+    os.environ.update(saved_deepseek)
 PY
     then
         log "    run.py's settings record or baseline choice did not hold"

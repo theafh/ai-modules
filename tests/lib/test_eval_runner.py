@@ -841,6 +841,10 @@ def test_vendor_constant_unchanged() -> None:
 
 
 def main() -> int:
+    saved_deepseek_env = {
+        key: os.environ.pop(key)
+        for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]
+    }
     test_argparse_default_workers()
     test_load_eval_ids_file_order()
     test_resolve_workspace()
@@ -860,6 +864,7 @@ def main() -> int:
     test_timeout_bytes_path()
     test_submission_order_summary()
     test_vendor_constant_unchanged()
+    os.environ.update(saved_deepseek_env)
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
