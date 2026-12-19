@@ -1390,9 +1390,30 @@ def _opencode_tree_session_ids(
     return ordered
 
 
+def _opencode_session_row_watermark(scratch_home: pathlib.Path) -> int:
+    """Highest ``session_message`` rowid already present, or 0 when none."""
+
+    connection = _connect_opencode_db(scratch_home)
+    if connection is None:
+        return 0
+    try:
+        row = connection.execute(
+            "SELECT COALESCE(MAX(rowid), 0) FROM session_message"
+        ).fetchone()
+    except sqlite3.Error:
+        return 0
+    finally:
+        connection.close()
+    if not row or row[0] is None:
+        return 0
+    return int(row[0])
+
+
 def _opencode_session_tool_records(
     scratch_home: pathlib.Path,
     session_id: str | None = None,
+    *,
+    after_rowid: int = 0,
 ) -> list[ToolRecord] | None:
     """Tool calls from the OpenCode session tree's ``session_message`` rows.
 
@@ -1400,7 +1421,9 @@ def _opencode_session_tool_records(
     caller can fail closed when a helper was spawned. Assistant rows are the
     ``session_message`` rows whose ``data`` carries ``content`` items, ordered
     by ``seq`` within each session; the tree is walked from ``session_id``
-    through ``session_v2.parent_id``.
+    through ``session_v2.parent_id``. Rows at or below ``after_rowid`` predate
+    the current turn (a watermark taken before the worker launched) and are
+    skipped, so a resumed session excludes earlier turns' calls.
     """
 
     connection = _connect_opencode_db(scratch_home)
@@ -1424,9 +1447,9 @@ def _opencode_session_tool_records(
         try:
             message_rows = connection.execute(
                 "SELECT session_id, seq, data FROM session_message "
-                f"WHERE session_id IN ({placeholders}) "
+                f"WHERE session_id IN ({placeholders}) AND rowid > ? "
                 "ORDER BY seq ASC, rowid ASC",
-                ordered,
+                [*ordered, int(after_rowid)],
             ).fetchall()
         except sqlite3.Error:
             return None
@@ -2384,6 +2407,13 @@ def run_worker(
     # Taken at launch, so a PATH the runner changed after micro_deploy
     # (a stub `gh` first, say) is the one the login profiles put back.
     env[WORKER_PATH_VAR] = env.get("PATH", "")
+    # Taken before launch so a resumed session's earlier turns stay out of
+    # this turn's database-derived tool records.
+    session_watermark = (
+        _opencode_session_row_watermark(deploy.scratch_home)
+        if chosen.name == "deepseek"
+        else 0
+    )
     try:
         completed = subprocess.run(
             cmd,
@@ -2412,7 +2442,9 @@ def run_worker(
         tools.extend(cursor_transcript_tools(deploy.scratch_home))
     if chosen.name == "deepseek":
         database_records = _opencode_session_tool_records(
-            deploy.scratch_home, parsed.session_id
+            deploy.scratch_home,
+            parsed.session_id,
+            after_rowid=session_watermark,
         )
         if database_records is None:
             if _has_subagent_call(tools):
