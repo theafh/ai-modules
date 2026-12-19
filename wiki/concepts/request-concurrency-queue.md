@@ -66,8 +66,8 @@ waits for the upstream reader's cancel promise to settle before releasing its
 slot, reconciling usage, or counting as a success; it then prunes its own
 record, so the retry that follows it releases the primary record instead. A
 rejected cancel is not a completion: it releases the slot as a failure without
-reconcile or success recording and keeps its record, superseding the prior
-unconditional-release wording. A failed auxiliary response or an auxiliary admission lease frees its
+reconcile or success recording and keeps its record. A failed auxiliary
+response or an auxiliary admission lease frees its
 slot while keeping its record, so the next retry consumes that auxiliary record
 and leaves a concurrent primary held. When the `http.response` hook receives a
 different `Request` object than the one the request hook stored, the auxiliary

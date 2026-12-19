@@ -2835,6 +2835,6 @@ The request-concurrency-queue page now states that a cancelled `2xx` body,
 primary or auxiliary, keeps its slot until the upstream reader's `cancel`
 promise settles, and that reconcile and success recording also wait for that
 settlement. A rejected cancel releases the slot as a failure without success
-recording, superseding the prior unconditional-release wording.
+recording.
 
 - concepts/request-concurrency-queue.md: rewrites the completed-`2xx` auxiliary-body prune sentence and the `2xx` body success-on-cancel sentence; `updated:` stays 2026-12-19
