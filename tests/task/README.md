@@ -104,8 +104,8 @@ own commit, separate from the skill change it covers.
 ## Trigger evals
 
 `../trigger_evals/task.json` validates family routing. See
-`../trigger_evals/` and `tests/CLAUDE.md`. Trigger evals run on both vendors,
-on Cursor by default, so run them without `--vendor` where a change needs the
+`../trigger_evals/` and `tests/CLAUDE.md`. Trigger evals run on DeepSeek/OpenCode, Claude, and Cursor,
+on DeepSeek by default, so run them without `--vendor` where a change needs the
 measurement:
 
 ```bash

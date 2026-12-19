@@ -2,15 +2,15 @@
 """Vendor-aware worker runner for the git_review behavioral evals.
 
 One vendor-resolved print-mode worker runs per eval, so the skill under test
-uses one explicit worker policy each run: the worker runs on Cursor by
-default (`auto`), `--vendor claude` (`opus` at `high` effort) runs where
-Claude is needed or asked for, and `--model ''` inherits the vendor CLI
-default. The meta level on top stays model-free: the deterministic `grade.sh`,
+uses one explicit worker policy each run: the worker runs on DeepSeek/OpenCode
+by default, `--vendor cursor` (`auto`) and `--vendor claude` (`opus` at `high`
+effort) run where that vendor is needed or asked for, and `--model ''`
+inherits the vendor CLI default. The meta level on top stays model-free: the deterministic `grade.sh`,
 and the operator's reading of `response.txt` for the prose-verdict
 expectations.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)`, each job with its own
 TMPDIR). Every eval stages its own sandbox root, so no two jobs share a
 repository. Per eval the job:
 
@@ -43,8 +43,8 @@ partially-correct sandbox state an aborted run left.
 
 Usage:
     python3 tests/git_review/evals/run.py [eval_id ...]   # default: all
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 600] [--worker-bin <bin>] [--force] [--no-cache]
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
+      [--workers 8] [--timeout 600] [--worker-bin <bin>] [--force] [--no-cache]
 """
 
 from __future__ import annotations
@@ -289,6 +289,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(EVALS, eval_id),
@@ -311,7 +313,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
         # The skills deploy into a scratch home beside, never inside, the repo
         # under review, so a review never sees a copied skill tree in its worktree.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as md:
             shim_deployed_scripts(md, target_root)
             # The worker writes its scratch files into the job's own TMPDIR.
@@ -420,6 +423,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

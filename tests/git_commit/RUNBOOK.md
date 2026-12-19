@@ -17,8 +17,8 @@ it. All harness logic lives in this directory. See
 ./tests/git_commit/run_all.sh
 
 # Behavioral evals (LLM cost). run.py drives all three phases with a
-# Cursor worker by default, over every id in evals/evals.json, four
-# evals at a time; see evals/README.md for its options.
+# DeepSeek/OpenCode worker by default, over every id in evals/evals.json,
+# eight evals at a time on DeepSeek (4 on Claude/Cursor); see evals/README.md.
 python3 tests/git_commit/evals/run.py
 python3 tests/git_commit/evals/run.py --workers 1   # one eval at a time
 

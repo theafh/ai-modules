@@ -184,11 +184,19 @@ def run_main(argv, home: Path):
     return rc, err.getvalue()
 
 def run_live(argv, home: Path, extra_env=None):
-    """Invoke main() under a staged HOME with the real deployed worker path."""
+    """Invoke main() under a staged HOME with the real deployed worker path.
+
+    Every inherited EVAL_DEEPSEEK_* variable is cleared before the case's own
+    values are applied and restored afterwards, so a deterministic deepseek
+    case never depends on the host gateway or an inherited provider setting.
+    """
     old_argv, old_home = sys.argv, os.environ.get("HOME")
     saved = {}
+    for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]:
+        saved[key] = os.environ.pop(key)
     for key, value in (extra_env or {}).items():
-        saved[key] = os.environ.get(key)
+        if key not in saved:
+            saved[key] = os.environ.get(key)
         os.environ[key] = value
     sys.argv = ["run.py", *argv]
     os.environ["HOME"] = str(home)
@@ -203,9 +211,8 @@ def run_live(argv, home: Path, extra_env=None):
         else:
             os.environ["HOME"] = old_home
         for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
+            os.environ.pop(key, None)
+            if value is not None:
                 os.environ[key] = value
     return rc, err.getvalue()
 
@@ -309,19 +316,38 @@ check(calls["uuid"] == 0 and calls["deployed"] == 0,
 # the Cursor cases below replace it.
 
 STUB = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, pathlib, sys, time
 
 argv = sys.argv[1:]
-log = os.environ.get("STUB_LOG")
-if log:
-    with open(log, "a") as fh:
-        fh.write(json.dumps({"argv": argv, "cwd": os.getcwd()}) + "\n")
-
 cursor = len(argv) > 1 and argv[1] == "--output-format"
-query = argv[-1] if cursor else (argv[1] if len(argv) > 1 else "")
+deepseek = bool(argv) and argv[0] == "run"
+query = argv[-1] if (cursor or deepseek) else (argv[1] if len(argv) > 1 else "")
 home = os.environ.get("HOME", "")
+xdg_config = os.environ.get("XDG_CONFIG_HOME", "")
 native = home + ("/.cursor/skills/demo/SKILL.md" if cursor else "/.claude/skills/demo/SKILL.md")
 compat = home + "/.claude/skills/demo/SKILL.md"
+log = os.environ.get("STUB_LOG")
+if log:
+    skills_root = pathlib.Path(xdg_config, "opencode", "skills") if xdg_config else None
+    skills = sorted(
+        p.name for p in skills_root.iterdir() if p.is_dir()
+    ) if skills_root is not None and skills_root.is_dir() else []
+    with open(log, "a") as fh:
+        fh.write(json.dumps({
+            "argv": argv,
+            "cwd": os.getcwd(),
+            "home": home,
+            "xdg_config": xdg_config,
+            "opencode_env": sorted(
+                k for k in os.environ
+                if k == "OPENCODE" or k.startswith("OPENCODE_")
+            ),
+            "config_exists": bool(xdg_config) and pathlib.Path(
+                xdg_config, "opencode", "opencode.json").is_file(),
+            "skill_exists": bool(xdg_config) and pathlib.Path(
+                xdg_config, "opencode", "skills", "demo", "SKILL.md").is_file(),
+            "skills": skills,
+        }) + "\n")
 
 def emit(obj):
     print(json.dumps(obj), flush=True)
@@ -337,38 +363,67 @@ def cursor_tool(kind, args):
     emit({"type": "tool_call", "subtype": "completed", "tool_call": {kind: {"args": args, "result": {"success": {}}}}})
     emit({"type": "result", "subtype": "success", "is_error": False})
 
+def deepseek_tool(tool, payload):
+    emit({"type": "tool_use", "part": {
+        "tool": tool,
+        "state": {"status": "completed", "input": payload, "output": ""},
+    }})
+
+def deepseek_skill_file():
+    return str(pathlib.Path(xdg_config, "opencode", "skills", "demo", "SKILL.md"))
+
 if query == "load":
-    if cursor:
+    if deepseek:
+        deepseek_tool("skill", {"id": "demo"})
+    elif cursor:
         cursor_tool("readToolCall", {"path": native})
     else:
         claude_tool("Skill", {"skill": "demo"})
 elif query == "read":
-    if cursor:
+    if deepseek:
+        deepseek_tool("read", {"path": deepseek_skill_file()})
+    elif cursor:
         cursor_tool("readToolCall", {"path": native})
     else:
         claude_tool("Read", {"file_path": native})
 elif query == "compat":
-    if cursor:
+    if deepseek:
+        deepseek_tool("read", {"path": deepseek_skill_file()})
+    elif cursor:
         cursor_tool("readToolCall", {"path": compat})
     else:
         claude_tool("Read", {"file_path": compat})
 elif query == "other":
-    if cursor:
+    if deepseek:
+        deepseek_tool("read", {"path": "/tmp/other/file.py"})
+    elif cursor:
         cursor_tool("readToolCall", {"path": "/tmp/other/file.py"})
     else:
         claude_tool("Read", {"file_path": "/tmp/other/file.py"})
 elif query == "shell":
-    if cursor:
+    if deepseek:
+        deepseek_tool("shell", {"command": "true"})
+    elif cursor:
         cursor_tool("shellToolCall", {"command": "true"})
     else:
         claude_tool("Bash", {"command": "true"})
 elif query == "no_tool":
-    emit({"type": "result", "subtype": "success", "is_error": False})
+    if deepseek:
+        emit({"type": "step_finish", "part": {"reason": "stop"}})
+    else:
+        emit({"type": "result", "subtype": "success", "is_error": False})
 elif query == "result_error":
-    emit({"type": "result", "subtype": "success", "is_error": True})
+    if deepseek:
+        emit({"type": "error", "error": "provider failure"})
+    else:
+        emit({"type": "result", "subtype": "success", "is_error": True})
     sys.exit(0)
 elif query == "exit_nonzero":
     sys.exit(3)
+elif query == "timeout":
+    time.sleep(5)
+    if deepseek:
+        deepseek_tool("skill", {"id": "demo"})
 elif query == "escape":
     path = os.environ.get("STUB_ESCAPE_PATH")
     if path:
@@ -376,7 +431,10 @@ elif query == "escape":
             fh.write("escaped\n")
     emit({"type": "result", "is_error": False})
 else:
-    emit({"type": "result", "is_error": False})
+    if deepseek:
+        emit({"type": "step_finish", "part": {"reason": "stop"}})
+    else:
+        emit({"type": "result", "is_error": False})
 '''
 
 stub_dir = Path(tempfile.mkdtemp())
@@ -395,75 +453,124 @@ HERMETIC = [
     {"query": "exit_nonzero", "expected_skill": None},
 ]
 hermetic_set = stage_eval_set(HERMETIC)
+hermetic_single = stage_eval_set([{"query": "load", "expected_skill": "demo"}])
 hermetic_src = stage_skill(Path(tempfile.mkdtemp()))
 
-def run_hermetic(vendor_name: str, root: str):
+def run_hermetic(vendor_name, root: str, extra_env=None):
     home = stage_home(root)
     deploy_skill(home, root, hermetic_src)
     results = Path(tempfile.mkdtemp()) / "out"
     log = Path(tempfile.mkdtemp()) / "stub.log"
-    rc, err = run_live(
-        ["--vendor", vendor_name, "--eval-set", str(hermetic_set),
-         "--skill", "demo", "--skill-path", str(hermetic_src),
-         "--results-dir", str(results), "--worker-bin", str(stub_path),
-         "--runs-per-query", "1"],
-        home,
-        {"STUB_LOG": str(log)},
-    )
+    env = {"STUB_LOG": str(log)}
+    env.update(extra_env or {})
+    argv = ["--eval-set", str(hermetic_set),
+            "--skill", "demo", "--skill-path", str(hermetic_src),
+            "--results-dir", str(results), "--worker-bin", str(stub_path),
+            "--runs-per-query", "1"]
+    if vendor_name is not None:
+        argv = ["--vendor", vendor_name, *argv]
+    rc, err = run_live(argv, home, env)
     return home, results, log, rc, err
+
+DEEPSEEK_ENV = {
+    "EVAL_DEEPSEEK_BASE_URL": "https://provider-a.example/v1",
+    "EVAL_DEEPSEEK_API_KEY": "placeholder-key",
+    "EVAL_DEEPSEEK_MODEL": "deepseek-v41-flash-high",
+}
 
 for vendor_name, root, model, effort in (
     ("claude", ".claude", "opus", "high"),
     ("cursor", ".cursor", "auto", ""),
+    (None, ".config/opencode", "deepseek/deepseek-v41-flash-high", ""),
 ):
-    home, results, log, rc, err = run_hermetic(vendor_name, root)
+    is_deepseek = vendor_name is None
+    display = "deepseek" if is_deepseek else vendor_name
+    home, results, log, rc, err = run_hermetic(
+        vendor_name, root,
+        {**DEEPSEEK_ENV,
+         "OPENCODE_HOST_SENTINEL": "host-state",
+         "OPENCODE_SESSION_ID": "host-session",
+         "OPENCODE_CLIENT": "host-client",
+         "OPENCODE_CONFIG": "/host/opencode.json",
+         "OPENCODE_DISABLE_AUTOUPDATE": "0"} if is_deepseek else None,
+    )
     data = json.loads((results / "results.json").read_text())
     by_query = {r["query"]: r["triggered_skill_per_run"][0] for r in data["results"]}
     run_log = (results / "run.log").read_text()
 
-    check(data["vendor"] == vendor_name,
-          f"{vendor_name}: results.json carries its vendor")
+    check(data["vendor"] == display,
+          f"{display}: results.json carries its vendor")
     check(data["worker_model"] == model,
-          f"{vendor_name}: results.json carries its worker model")
+          f"{display}: results.json carries its worker model")
     check(data.get("worker_effort") == effort,
-          f"{vendor_name}: results.json carries its resolved worker_effort {effort!r}")
+          f"{display}: results.json carries its resolved worker_effort {effort!r}")
+    check(bool(data.get("provider_identity")),
+          f"{display}: results.json records the provider identity")
     check(f"effort:         {effort or '<inherit>'}" in run_log,
-          f"{vendor_name}: run.log names the worker effort")
+          f"{display}: run.log names the worker effort")
+    check(f"provider_identity: {data.get('provider_identity')}" in run_log,
+          f"{display}: run.log records the same provider identity")
     check(f"{root}/skills/demo" in run_log,
-          f"{vendor_name}: the deployed-mode line names {root}/skills/demo")
-    check(f"workers:        {m.vendor.DEFAULT_PARALLEL_WORKERS}" in run_log,
-          f"{vendor_name}: --workers defaults to vendor.DEFAULT_PARALLEL_WORKERS")
+          f"{display}: the deployed-mode line names {root}/skills/demo")
+    check(f"workers:        {m.vendor.default_parallel_workers(display)}" in run_log,
+          f"{display}: --workers defaults to the resolved per-vendor default")
 
     check(by_query["load"] == "demo",
-          f"{vendor_name}: a skill load records demo")
+          f"{display}: a skill load records demo")
     check(by_query["read"] == "demo",
-          f"{vendor_name}: a read of the native SKILL.md records demo")
+          f"{display}: a read of the native SKILL.md records demo")
     check(by_query["compat"] == "demo",
-          f"{vendor_name}: a read of the compatibility SKILL.md records demo")
+          f"{display}: a read of the compatibility SKILL.md records demo")
     check(by_query["other"] is None,
-          f"{vendor_name}: a first read of another path records no skill")
+          f"{display}: a first read of another path records no skill")
     check(by_query["shell"] is None,
-          f"{vendor_name}: a first shell call records no skill")
+          f"{display}: a first shell call records no skill")
     check(by_query["no_tool"] is None,
-          f"{vendor_name}: a clean exit with no tool call records no skill")
+          f"{display}: a clean exit with no tool call records no skill")
     check(by_query["result_error"] == m.WORKER_FAILED,
-          f"{vendor_name}: a result with is_error true records a failed worker")
+          f"{display}: an error result or event records a failed worker")
     check(by_query["exit_nonzero"] == m.WORKER_FAILED,
-          f"{vendor_name}: a non-zero exit before any tool records a failed worker")
+          f"{display}: a non-zero exit before any tool records a failed worker")
 
     lines = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
     cwds = [Path(entry["cwd"]).resolve() for entry in lines]
     check(len(cwds) == len(set(cwds)),
-          f"{vendor_name}: every worker has its own directory")
+          f"{display}: every worker has its own directory")
     check(all(repo_root != cwd and repo_root not in cwd.parents for cwd in cwds),
-          f"{vendor_name}: every worker directory lies outside the checkout")
+          f"{display}: every worker directory lies outside the checkout")
     check(all(not cwd.exists() for cwd in cwds),
-          f"{vendor_name}: every worker directory is gone after the run")
+          f"{display}: every worker directory is gone after the run")
     check(all(
         not any(flag in entry["argv"] for flag in ("--permission-mode", "--force", "--yolo"))
         for entry in lines
-    ), f"{vendor_name}: no argv carries a permission override")
-    if vendor_name == "claude":
+    ), f"{display}: no argv carries a permission override")
+    if is_deepseek:
+        homes = [Path(entry["home"]).resolve() for entry in lines]
+        check(all(home != Path.home().resolve() for home in homes),
+              "deepseek: every worker runs under a fresh scratch home")
+        check(all(not home.exists() for home in homes),
+              "deepseek: every scratch home is gone after the run")
+        check(all(entry["config_exists"] and entry["skill_exists"] for entry in lines),
+              "deepseek: scratch home holds the provider config and deployed skill copy")
+        host_only = {"OPENCODE_HOST_SENTINEL", "OPENCODE_SESSION_ID",
+                     "OPENCODE_CLIENT", "OPENCODE_CONFIG"}
+        check(all(not (host_only & set(entry["opencode_env"])) for entry in lines),
+              "deepseek: host OPENCODE session/client/config state is stripped from the worker env")
+        check(all(
+            {"OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_CLAUDE_CODE",
+             "OPENCODE_DISABLE_MODELS_FETCH"} <= set(entry["opencode_env"])
+            and "OPENCODE_DISABLE_AUTOUPDATE=0" not in entry["opencode_env"]
+            for entry in lines
+        ), "deepseek: worker env carries the disable flags, not host values")
+        check(bool(lines) and all(
+            "--standalone" in entry["argv"] and "--format" in entry["argv"]
+            and entry["argv"][entry["argv"].index("--format") + 1] == "json"
+            and "--model" in entry["argv"]
+            and entry["argv"][entry["argv"].index("--model") + 1]
+            == "deepseek/deepseek-v41-flash-high"
+            for entry in lines
+        ), "deepseek: worker argv carries --standalone, --format json, and the resolved model")
+    if display == "claude":
         check(bool(lines) and all(
             "--effort" in entry["argv"]
             and entry["argv"][entry["argv"].index("--effort") + 1] == "high"
@@ -545,6 +652,206 @@ check(uuid_rc != 0 and "Claude-only" in uuid_err and "UUID-proxy" in uuid_err,
 check(not uuid_log.exists() or uuid_log.read_text() == "",
       "cursor --force-uuid: starts no worker")
 
+# --- DeepSeek drift warning over its native deployed root ------------------
+deepseek_drift_home = stage_home(".config/opencode")
+deploy_skill(deepseek_drift_home, ".config/opencode", hermetic_src,
+             description="a different description")
+deepseek_drift_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_drift_log = Path(tempfile.mkdtemp()) / "stub.log"
+run_live(
+    ["--eval-set", str(hermetic_single), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--results-dir",
+     str(deepseek_drift_results), "--worker-bin", str(stub_path),
+     "--runs-per-query", "1"],
+    deepseek_drift_home,
+    {"STUB_LOG": str(deepseek_drift_log), **DEEPSEEK_ENV},
+)
+deepseek_drift_run_log = (deepseek_drift_results / "run.log").read_text()
+check("WARNING: deployed description differs from source" in deepseek_drift_run_log,
+      "deepseek drift: warns about a differing deployed copy")
+check(".config/opencode/skills/demo/SKILL.md" in deepseek_drift_run_log,
+      "deepseek drift: names the native OpenCode copy")
+
+# --- DeepSeek scratch staging copies every deployed family skill -----------
+multi_home = stage_home(".config/opencode")
+deploy_skill(multi_home, ".config/opencode", hermetic_src)
+sibling_src = stage_skill(Path(tempfile.mkdtemp()), name="demo_sibling")
+deploy_skill(multi_home, ".config/opencode", sibling_src)
+multi_results = Path(tempfile.mkdtemp()) / "out"
+multi_log = Path(tempfile.mkdtemp()) / "stub.log"
+multi_rc, _multi_err = run_live(
+    ["--eval-set", str(hermetic_single), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--family", "demo,demo_sibling",
+     "--results-dir", str(multi_results), "--worker-bin", str(stub_path),
+     "--runs-per-query", "1"],
+    multi_home,
+    {"STUB_LOG": str(multi_log), **DEEPSEEK_ENV},
+)
+multi_entries = [
+    json.loads(line) for line in multi_log.read_text().splitlines() if line.strip()
+]
+check(bool(multi_entries) and all(
+    "demo" in entry["skills"] and "demo_sibling" in entry["skills"]
+    for entry in multi_entries
+), "deepseek multi-skill: scratch home stages every deployed family skill")
+
+# --- DeepSeek unavailability, --force-uuid refusal, and timeout ------------
+deepseek_missing_home = stage_home(".config/opencode")
+deepseek_missing_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_missing_log = Path(tempfile.mkdtemp()) / "stub.log"
+deepseek_missing_rc, deepseek_missing_err = run_live(
+    ["--eval-set", str(hermetic_set), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--results-dir",
+     str(deepseek_missing_results), "--worker-bin", str(stub_path)],
+    deepseek_missing_home,
+    {"STUB_LOG": str(deepseek_missing_log), **DEEPSEEK_ENV},
+)
+check(deepseek_missing_rc != 0 and "unavailable" in deepseek_missing_err.lower(),
+      "deepseek unavailable: exits non-zero naming the unavailability")
+check("OpenCode root" in deepseek_missing_err
+      and ".config/opencode/skills" in deepseek_missing_err,
+      "deepseek unavailable: names the OpenCode skill root")
+check("Claude-only" in deepseek_missing_err
+      and "UUID-proxy" in deepseek_missing_err,
+      "deepseek unavailable: names the Claude-only UUID proxy")
+check(not (deepseek_missing_results / "results.json").is_file(),
+      "deepseek unavailable: writes no scored results.json")
+check(not deepseek_missing_log.exists() or deepseek_missing_log.read_text() == "",
+      "deepseek unavailable: starts no worker")
+
+deepseek_uuid_home = stage_home(".config/opencode")
+deploy_skill(deepseek_uuid_home, ".config/opencode", hermetic_src)
+deepseek_uuid_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_uuid_log = Path(tempfile.mkdtemp()) / "stub.log"
+deepseek_uuid_rc, deepseek_uuid_err = run_live(
+    ["--eval-set", str(hermetic_set), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--results-dir",
+     str(deepseek_uuid_results), "--worker-bin", str(stub_path),
+     "--force-uuid"],
+    deepseek_uuid_home,
+    {"STUB_LOG": str(deepseek_uuid_log), **DEEPSEEK_ENV},
+)
+check(deepseek_uuid_rc != 0 and "Claude-only" in deepseek_uuid_err
+      and "UUID-proxy" in deepseek_uuid_err,
+      "deepseek --force-uuid: exits non-zero naming the UUID proxy as Claude-only")
+check(not deepseek_uuid_log.exists() or deepseek_uuid_log.read_text() == "",
+      "deepseek --force-uuid: starts no worker")
+
+deepseek_timeout_home = stage_home(".config/opencode")
+deploy_skill(deepseek_timeout_home, ".config/opencode", hermetic_src)
+deepseek_timeout_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_timeout_log = Path(tempfile.mkdtemp()) / "stub.log"
+deepseek_timeout_eval = stage_eval_set([{"query": "timeout", "expected_skill": None}])
+deepseek_timeout_rc, deepseek_timeout_err = run_live(
+    ["--eval-set", str(deepseek_timeout_eval), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--results-dir",
+     str(deepseek_timeout_results), "--worker-bin", str(stub_path),
+     "--runs-per-query", "1", "--timeout", "1"],
+    deepseek_timeout_home,
+    {"STUB_LOG": str(deepseek_timeout_log), **DEEPSEEK_ENV},
+)
+deepseek_timeout_data = json.loads(
+    (deepseek_timeout_results / "results.json").read_text())
+deepseek_timeout_runs = deepseek_timeout_data["results"][0]["triggered_skill_per_run"]
+check(deepseek_timeout_runs == [m.WORKER_FAILED],
+      "deepseek timeout: a worker that outlives the timeout records a failed worker")
+
+# --- DeepSeek provider-config refusal --------------------------------------
+#
+# The case leaves EVAL_DEEPSEEK_BASE_URL and EVAL_DEEPSEEK_API_KEY unset so the
+# missing-variable refusal is exercised; hostile inherited values are cleared
+# by run_live first, proving the refusal never depends on the host gateway.
+deepseek_noconfig_home = stage_home(".config/opencode")
+deploy_skill(deepseek_noconfig_home, ".config/opencode", hermetic_src)
+deepseek_noconfig_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_noconfig_log = Path(tempfile.mkdtemp()) / "stub.log"
+_saved_host = {
+    key: os.environ.get(key)
+    for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY",
+                "EVAL_DEEPSEEK_MODEL")
+}
+os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://host-gateway.example/v1"
+os.environ["EVAL_DEEPSEEK_API_KEY"] = "host-key"
+os.environ["EVAL_DEEPSEEK_MODEL"] = "host-model"
+try:
+    deepseek_noconfig_rc, deepseek_noconfig_msg = 0, ""
+    try:
+        deepseek_noconfig_rc, deepseek_noconfig_msg = run_live(
+            ["--eval-set", str(hermetic_single), "--skill", "demo",
+             "--skill-path", str(hermetic_src), "--results-dir",
+             str(deepseek_noconfig_results), "--worker-bin", str(stub_path),
+             "--runs-per-query", "1"],
+            deepseek_noconfig_home,
+            {"STUB_LOG": str(deepseek_noconfig_log)},
+        )
+    except SystemExit as exc:
+        deepseek_noconfig_rc = 1
+        deepseek_noconfig_msg = str(exc)
+finally:
+    for key, value in _saved_host.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+check(deepseek_noconfig_rc != 0
+      and "EVAL_DEEPSEEK_BASE_URL" in deepseek_noconfig_msg
+      and "EVAL_DEEPSEEK_API_KEY" in deepseek_noconfig_msg,
+      "deepseek provider config: missing variables are refused by name")
+check(not (deepseek_noconfig_results / "results.json").is_file(),
+      "deepseek provider config: writes no scored results.json")
+check(not deepseek_noconfig_log.exists()
+      or deepseek_noconfig_log.read_text() == "",
+      "deepseek provider config: starts no worker")
+
+# --- DeepSeek cases are hermetic against host EVAL_DEEPSEEK_* settings ------
+def deepseek_case_outcome():
+    home = stage_home(".config/opencode")
+    deploy_skill(home, ".config/opencode", hermetic_src)
+    results = Path(tempfile.mkdtemp()) / "out"
+    log = Path(tempfile.mkdtemp()) / "stub.log"
+    rc, err = run_live(
+        ["--eval-set", str(hermetic_single), "--skill", "demo",
+         "--skill-path", str(hermetic_src), "--results-dir", str(results),
+         "--worker-bin", str(stub_path), "--runs-per-query", "1"],
+        home,
+        {"STUB_LOG": str(log), **DEEPSEEK_ENV},
+    )
+    data = json.loads((results / "results.json").read_text())
+    return (
+        rc,
+        data["vendor"],
+        data["worker_model"],
+        data["worker_effort"],
+        data["provider_identity"],
+        [r["triggered_skill_per_run"] for r in data["results"]],
+    )
+
+_saved_host = {
+    key: os.environ.get(key)
+    for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY",
+                "EVAL_DEEPSEEK_MODEL")
+}
+try:
+    for key in _saved_host:
+        os.environ.pop(key, None)
+    unset_outcome = deepseek_case_outcome()
+    os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://host-gateway.example/v1"
+    os.environ["EVAL_DEEPSEEK_API_KEY"] = "host-key"
+    os.environ["EVAL_DEEPSEEK_MODEL"] = "host-model"
+    host_outcome = deepseek_case_outcome()
+finally:
+    for key, value in _saved_host.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+check(unset_outcome == host_outcome,
+      "deepseek hermetic: the same case yields the same result with EVAL_DEEPSEEK_* unset and set to different values")
+check("provider-a.example" in unset_outcome[4]
+      and "host-gateway.example" not in unset_outcome[4]
+      and unset_outcome[2] == "deepseek/deepseek-v41-flash-high",
+      "deepseek hermetic: the fixed test provider and model win over host values")
+
 # --- baseline vendor, model, and effort rule ------------------------------
 #
 # Every scenario that expects a comparison carries the run's worker_model in its
@@ -553,8 +860,10 @@ check(not uuid_log.exists() or uuid_log.read_text() == "",
 MISSING = object()
 
 def baseline_run(current_vendor: str, baseline_vendor, worker_model=MISSING,
-                 worker_effort=MISSING):
-    root = ".cursor" if current_vendor == "cursor" else ".claude"
+                 worker_effort=MISSING, provider_identity=MISSING):
+    root = (".cursor" if current_vendor == "cursor"
+            else ".config/opencode" if current_vendor == "deepseek"
+            else ".claude")
     home = stage_home(root)
     deploy_skill(home, root, hermetic_src)
     base = {"mode": "deployed", "results": [
@@ -566,17 +875,22 @@ def baseline_run(current_vendor: str, baseline_vendor, worker_model=MISSING,
         base["worker_model"] = worker_model
     if worker_effort is not MISSING:
         base["worker_effort"] = worker_effort
+    if provider_identity is not MISSING:
+        base["provider_identity"] = provider_identity
     base_dir = write_baseline(base)
     results = Path(tempfile.mkdtemp()) / "out"
     log = Path(tempfile.mkdtemp()) / "stub.log"
     eval_path = stage_eval_set([{"query": "load", "expected_skill": "demo"}])
+    env = {"STUB_LOG": str(log)}
+    if current_vendor == "deepseek":
+        env.update(DEEPSEEK_ENV)
     rc, err = run_live(
         ["--vendor", current_vendor, "--eval-set", str(eval_path),
          "--skill", "demo", "--skill-path", str(hermetic_src),
          "--results-dir", str(results), "--worker-bin", str(stub_path),
          "--runs-per-query", "1", "--baseline", str(base_dir)],
         home,
-        {"STUB_LOG": str(log)},
+        env,
     )
     data = json.loads((results / "results.json").read_text())
     return rc, err, data
@@ -636,6 +950,35 @@ check(rc != 0 and "worker_effort ''" in err and "'high'" in err,
 rc, err, data = baseline_run("cursor", "cursor", worker_model="auto")
 check(rc == 0 and "baseline_comparison" in data,
       "baseline: a Cursor baseline with worker_model auto and no worker_effort compares")
+
+# DeepSeek same-provider compares; a different provider identity or a
+# cross-vendor baseline is refused naming both compared values.
+_, _, ds_probe = baseline_run(
+    "deepseek", "deepseek", worker_model="deepseek/deepseek-v41-flash-high",
+    worker_effort="")
+ds_identity = ds_probe.get("provider_identity")
+check(bool(ds_identity) and "provider-a.example" in str(ds_identity),
+      "deepseek baseline: results.json records the provider identity")
+rc, err, data = baseline_run(
+    "deepseek", "deepseek", worker_model="deepseek/deepseek-v41-flash-high",
+    worker_effort="", provider_identity=ds_identity)
+check(rc == 0 and "baseline_comparison" in data,
+      "baseline: a same-vendor, same-provider deepseek baseline compares")
+rc, err, data = baseline_run(
+    "deepseek", "deepseek", worker_model="deepseek/deepseek-v41-flash-high",
+    worker_effort="", provider_identity=ds_identity.replace(
+        "provider-a.example", "provider-b.example"))
+check(rc != 0 and "provider-a.example" in err and "provider-b.example" in err,
+      "baseline: a different provider identity exits non-zero naming both identities")
+check("baseline_comparison" not in data,
+      "baseline: the different-provider deepseek run writes no comparison")
+rc, err, data = baseline_run(
+    "deepseek", "cursor", worker_model="deepseek/deepseek-v41-flash-high",
+    worker_effort="", provider_identity=ds_identity)
+check(rc != 0 and "deepseek" in err and "cursor" in err,
+      "baseline: a deepseek run given a Cursor baseline exits non-zero naming both vendors")
+check("baseline_comparison" not in data,
+      "baseline: the cross-vendor deepseek run writes no comparison")
 
 # --- escape guard: a worker writing into the checkout fails the run --------
 escape_repo = Path(tempfile.mkdtemp())

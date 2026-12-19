@@ -2,9 +2,11 @@
 description: "Micro-deploy and run DeepSeek/OpenCode eval workers in isolated per-pass scratch homes with JSONL parsing, provenance, helper reports, withheld permissions, and parallel safety."
 scope: tests/lib
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T22:26:16Z
-status: ready
+updated: 2026-12-19T05:57:57Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Run DeepSeek/OpenCode eval workers in per-pass isolated micro-deployments

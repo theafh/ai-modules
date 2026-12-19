@@ -51,7 +51,7 @@ fixture with a name no remote carries.
 
 `run_all.sh` drives the deterministic script tests. The behavioral evals run
 through `python3 tests/git_checkout/evals/run.py`, which stages each eval's
-fixture with `evals/stage.sh`, runs one worker per eval on the default Cursor
+fixture with `evals/stage.sh`, runs one worker per eval on the default DeepSeek/OpenCode
 vendor, grades the repository with `evals/grade.sh`, and records each verdict
 in the shared verdict cache. `evals/README.md` has the run options and what
 each grade asserts.

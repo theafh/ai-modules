@@ -9,9 +9,9 @@ report with grade.py plus judge.py.
 
 Usage:
     python3 tests/slop_catch/evals/run.py [scenario ...]
-      [--passes 5] [--workers 4] [--vendor claude|cursor]
-      [--model opus|auto|''] [--effort high|<level>|''] [--timeout 600]
-      [--judge-model opus|auto|''] [--judge-effort xhigh|<level>|'']
+      [--passes 5] [--workers 8] [--vendor deepseek|cursor|claude]
+      [--model <model>|''] [--effort high|<level>|''] [--timeout 600]
+      [--judge-model <model>|''] [--judge-effort xhigh|<level>|'']
       [--judge-timeout 300]
       [--worker-bin <bin>] [--skip-judge]
 """
@@ -184,7 +184,8 @@ def run_isolated_pass(
     )
     start = time.time()
     with micro_deploy.micro_deploy(
-        resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+        resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+        model=resolved.worker_model, preflight=False,
     ) as md:
         deployed_skill = md.path_map["slop_catch"]
         prompt = WORKER_PROMPT.format(
@@ -433,7 +434,12 @@ def main() -> int:
     parser.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
+        help=(
+            "Concurrent jobs, each with its own TMPDIR "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
+            "Pass 1 to serialize."
+        ),
     )
     vendor.add_vendor_arguments(parser, with_judge=True)
     parser.add_argument("--timeout", type=int, default=600)

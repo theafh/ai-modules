@@ -2,8 +2,10 @@
 description: "Extend deterministic eval test coverage for the DeepSeek/OpenCode default: trigger evals, judge settings, baseline comparisons, cache identity, withheld tools, and Claude-only refusals."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T22:39:21Z
-status: ready
+updated: 2026-12-19T05:57:57Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 

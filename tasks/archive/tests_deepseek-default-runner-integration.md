@@ -2,9 +2,11 @@
 description: "Integrate the deepseek/OpenCode default into every behavioral runner, cache identity, trigger evals, wiki layer2, judges, and withheld-tool handling while keeping cursor and claude options."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T18:19:33Z
-status: ready
+updated: 2026-12-19T05:57:57Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make DeepSeek/OpenCode the working default across every behavioral runner

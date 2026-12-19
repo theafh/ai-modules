@@ -13,9 +13,10 @@ outputStyle selection. The root and the worker arguments come from
 tests/lib/worker_isolation.py.
 
 The judge's model and effort come from the vendor's judge settings: `opus` at
-`xhigh` effort on Claude. Run on its own, this module resolves those same
-judge settings (`--judge-model`, `--judge-effort`), so a re-judged pass is
-graded the way the runner grades it.
+`xhigh` effort on Claude, the only vendor this Claude-only harness accepts.
+Run on its own, this module resolves those same judge settings
+(`--judge-model`, `--judge-effort`), so a re-judged pass is graded the way the
+runner grades it.
 """
 
 from __future__ import annotations

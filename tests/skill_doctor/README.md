@@ -11,7 +11,7 @@ tests/skill_doctor/
 ├── evals/
 │   ├── README.md
 │   ├── evals.json
-│   ├── run.py                   # vendor worker runner (Cursor by default)
+│   ├── run.py                   # vendor worker runner (DeepSeek/OpenCode by default)
 │   ├── stage.sh                 # stage one fixture + checksum manifest
 │   ├── grade.sh                 # deterministic grader
 │   └── fixtures/<id>/setup.sh
@@ -124,7 +124,7 @@ tests/skill_doctor/
   `lint` task and a `.pre-commit-config.yaml`, and grades that the
   verification summary names those two commands and reaches for no entry
   point the repo never exposed. Run by `evals/run.py` (one vendor worker
-  per eval, Cursor by default, deterministic `grade.sh` on top) at the
-  default 4-worker pool: every eval is one job with its own `TMPDIR`, so the
+  per eval, DeepSeek/OpenCode by default, deterministic `grade.sh` on top) at the
+  resolved per-vendor default pool: every eval is one job with its own `TMPDIR`, so the
   staged fixtures overlap. Pass `--workers 1` to serialize. See
   `evals/README.md`; `run_all.sh` drives only the script tests.

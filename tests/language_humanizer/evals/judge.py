@@ -16,13 +16,15 @@ unless the delivered text plainly satisfies it, so a hedged "mostly" reads as
 a fail rather than a pass.
 
 The judge's model and effort come from the vendor's judge settings: on
-Claude it runs `opus` at `xhigh` effort, and on Cursor it runs `auto`, which
-takes no effort. Run on its own, this module resolves those same judge
-settings, so a re-judged pass is graded the way the runner grades it.
+Claude it runs `opus` at `xhigh` effort, on Cursor it runs `auto`, which takes
+no effort, and on DeepSeek it runs the resolved worker model with no effort
+unless `--judge-model` overrides it. Run on its own, this module resolves those
+same judge settings, so a re-judged pass is graded the way the runner grades
+it. The runner defaults to `--vendor deepseek`.
 
 Usage:
     python3 judge.py <eval_id> <fixture_file> <delivered_file> <response_file>
-        [--vendor claude|cursor] [--judge-model opus|auto|'']
+        [--vendor deepseek|cursor|claude] [--judge-model <model>|'']
         [--judge-effort xhigh|<level>|''] [--timeout 300] [--worker-bin <bin>]
         [--out verdict.json]
 """
@@ -212,16 +214,17 @@ def judge(eval_id: str, fixture: str, delivered: str, response: str,
     """
     prompt = build_prompt(eval_id, fixture, delivered, response)
     root = worker_isolation.create_sandbox_root(ISOLATION_PREFIX)
-    cmd = vendor.build_print_cmd(
-        vendor=vendor_name,
-        bin=worker_bin,
-        model=model,
-        effort=effort,
-        prompt=prompt,
-        workspace=str(root),
-        extra_args=worker_isolation.isolation_args(vendor_name),
-    )
     try:
+        env = vendor.judge_env(vendor_name, root, model=model)
+        cmd = vendor.build_print_cmd(
+            vendor=vendor_name,
+            bin=worker_bin,
+            model=model,
+            effort=effort,
+            prompt=prompt,
+            workspace=str(root),
+            extra_args=worker_isolation.isolation_args(vendor_name),
+        )
         try:
             out = subprocess.run(
                 cmd,
@@ -229,7 +232,7 @@ def judge(eval_id: str, fixture: str, delivered: str, response: str,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
-                env=vendor.worker_env(vendor_name),
+                env=env,
             )
         except subprocess.TimeoutExpired:
             return {"_judge_error": {"passed": False,

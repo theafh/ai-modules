@@ -2,18 +2,21 @@
 """Trigger-eval runner for the skills shipped in this repo.
 
 Measures whether a skill's `description:` makes the agent load that skill for a
-realistic message, on Claude and on Cursor. Both vendors run the same eval sets
-and are graded the same way into one result schema.
+realistic message, on DeepSeek/OpenCode, Claude, and Cursor. All vendors run
+the same eval sets and are graded the same way into one result schema.
 
 Deployed mode measures the copy of the skill that `make deploy` installed under
-the run vendor's native root: `~/.claude/skills/<name>/` on Claude and
-`~/.cursor/skills/<name>/` on Cursor. Claude records a load as a
-`Skill(skill="<name>", ...)` call or a `Read` of a `/<name>/SKILL.md`; Cursor
-records it as a `tool_call` whose `readToolCall.args.path` ends in
-`/<name>/SKILL.md`, under its native root or a compatibility root. Each worker
-starts in its own fresh directory outside the checkout and any git repository,
-so the repository's instruction files never load. A skill missing from the run
-vendor's deployed tree exits with a named unavailability and writes no score.
+the run vendor's native root: `~/.config/opencode/skills/<name>/` on DeepSeek,
+`~/.claude/skills/<name>/` on Claude and `~/.cursor/skills/<name>/` on Cursor.
+DeepSeek records a load as a `skill` tool call whose `id` names the skill or a
+`read` whose path ends in `/<name>/SKILL.md`; Claude records a `Skill` call or
+a `Read` of a `/<name>/SKILL.md`; Cursor records it as a `tool_call` whose
+`readToolCall.args.path` ends in `/<name>/SKILL.md`, under its native root or a
+compatibility root. Each worker starts in its own fresh directory outside the
+checkout and any git repository, so the repository's instruction files never
+load; a DeepSeek worker also runs under a fresh scratch home holding its
+isolated config and deployed skill copy. A skill missing from the run vendor's
+deployed tree exits with a named unavailability and writes no score.
 `--force-uuid` is the only entry to skill-creator's UUID-proxy path, which is
 Claude-only because that runner drives `claude -p`.
 
@@ -22,13 +25,14 @@ Usage:
     python3 tests/trigger_evals/run.py \\
       --eval-set tests/trigger_evals/wiki.json \\
       --skill wiki \\
-      [--vendor {claude,cursor}] \\
+      [--vendor {deepseek,cursor,claude}] \\
       [--family wiki,wiki_import,wiki_fix,wiki_wrapup] \\
-      [--model opus|auto|''] [--effort high|<level>|''] \\
-      [--runs-per-query 3] [--timeout 45] [--workers 4]
+      [--model <model>|''] [--effort high|<level>|''] \\
+      [--runs-per-query 3] [--timeout 45] [--workers 8]
 
-`--vendor` defaults to `cursor`. `--workers` defaults to
-`vendor.DEFAULT_PARALLEL_WORKERS`. A deployed-mode Claude worker runs on the
+`--vendor` defaults to `deepseek`. `--workers` defaults to
+`vendor.default_parallel_workers(vendor.default_vendor('trigger_evals'))`
+(8 for DeepSeek). A deployed-mode Claude worker runs on the
 vendor's worker model and effort (`opus` at `high`); `--force-uuid` hands its
 run to skill-creator's own runner, which applies no effort, so that run records
 the empty effort.
@@ -247,6 +251,7 @@ def _read_worker(
     pending_tool: str | None = None
     accumulated = ""
     saw_eof = False
+    clean_step_finish = False
 
     try:
         while not decision_made and time.time() - start < timeout:
@@ -281,6 +286,42 @@ def _read_worker(
                     triggered_skill = WORKER_FAILED
                     decision_made = True
                     break
+
+                if vendor_name == "deepseek":
+                    if event.get("type") == "error":
+                        triggered_skill = WORKER_FAILED
+                        decision_made = True
+                        break
+                    if event.get("type") == "step_finish":
+                        part = event.get("part")
+                        if isinstance(part, dict) and part.get("reason") == "stop":
+                            clean_step_finish = True
+                        continue
+                    if event.get("type") != "tool_use":
+                        continue
+                    part = event.get("part")
+                    if not isinstance(part, dict):
+                        continue
+                    state = part.get("state")
+                    if not isinstance(state, dict):
+                        state = {}
+                    args = state.get("input")
+                    if not isinstance(args, dict):
+                        args = {}
+                    tool = str(part.get("tool") or "")
+                    if tool == "skill":
+                        skill_id = args.get("id")
+                        triggered_skill = (
+                            skill_id if isinstance(skill_id, str) else None
+                        )
+                    elif tool == "read":
+                        path = str(args.get("path") or "")
+                        match = READ_PATH_SKILL_RE.search(path)
+                        triggered_skill = match.group(1) if match else None
+                    else:
+                        triggered_skill = None
+                    decision_made = True
+                    continue
 
                 if vendor_name == "cursor":
                     if event.get("type") != "tool_call":
@@ -364,6 +405,11 @@ def _read_worker(
         # We observed the worker's first-tool choice — a valid measurement
         # (a trigger, or a deliberate non-family / no-skill choice).
         return triggered_skill
+    if vendor_name == "deepseek" and not clean_step_finish:
+        # A stream that ends without a clean `step_finish` is a failed or
+        # truncated turn, not a deliberate no-trigger (matching
+        # `micro_deploy.parse_stream_json`'s failed-turn rule).
+        return WORKER_FAILED
     if self_exit_rc == 0:
         # The worker exited cleanly before invoking any tool: a legitimate
         # "no trigger" (the model answered without loading a skill).
@@ -373,14 +419,54 @@ def _read_worker(
     return WORKER_FAILED
 
 
+def _deepseek_worker_env(scratch_home: Path, worker_dir: Path) -> dict[str, str]:
+    """Return an isolated DeepSeek worker environment under a scratch home."""
+
+    env = vendor.worker_env("deepseek")
+    env.pop("OLDPWD", None)
+    env["PWD"] = str(worker_dir)
+    env["HOME"] = str(scratch_home)
+    env["XDG_CONFIG_HOME"] = str(scratch_home / ".config")
+    env["XDG_DATA_HOME"] = str(scratch_home / ".local" / "share")
+    env["XDG_CACHE_HOME"] = str(scratch_home / ".cache")
+    env["XDG_STATE_HOME"] = str(scratch_home / ".local" / "state")
+    env["XDG_RUNTIME_DIR"] = str(scratch_home / "run")
+    return env
+
+
+def _stage_deepseek_scratch(
+    scratch_home: Path,
+    resolved: vendor.Resolved,
+    skill_name: str | None,
+    family: list[str] | None = None,
+) -> None:
+    """Write the provider config and the isolated deployed skill copies."""
+
+    config_path = scratch_home / ".config" / "opencode" / "opencode.json"
+    vendor.write_deepseek_config(config_path, model=resolved.worker_model)
+    names: list[str] = []
+    for name in ([skill_name] if skill_name else []) + list(family or []):
+        if name and name not in names:
+            names.append(name)
+    for name in names:
+        source = deployed_skill_root(name, "deepseek")
+        if source is not None:
+            dest = scratch_home / ".config" / "opencode" / "skills" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(source, dest)
+
+
 def run_one_deployed(
     query: str,
     timeout: int,
     resolved: vendor.Resolved,
+    skill_name: str | None = None,
+    family: list[str] | None = None,
 ) -> str | None:
     """Run one worker in a fresh directory and return its first-tool decision."""
 
     worker_dir = _fresh_worker_dir()
+    scratch_home: Path | None = None
     try:
         cmd = vendor.build_stream_cmd(
             vendor=resolved.vendor,
@@ -390,7 +476,12 @@ def run_one_deployed(
             query=query,
             workspace=str(worker_dir) if resolved.vendor == "cursor" else None,
         )
-        env = vendor.worker_env(resolved.vendor)
+        if resolved.vendor == "deepseek":
+            scratch_home = _fresh_worker_dir()
+            _stage_deepseek_scratch(scratch_home, resolved, skill_name, family)
+            env = _deepseek_worker_env(scratch_home, worker_dir)
+        else:
+            env = vendor.worker_env(resolved.vendor)
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
@@ -401,11 +492,13 @@ def run_one_deployed(
         return _read_worker(proc, timeout, resolved.vendor)
     finally:
         shutil.rmtree(worker_dir, ignore_errors=True)
+        if scratch_home is not None:
+            shutil.rmtree(scratch_home, ignore_errors=True)
 
 
 def _worker(task: tuple) -> tuple:
-    qi, ri, query, timeout, resolved = task
-    return qi, ri, run_one_deployed(query, timeout, resolved)
+    qi, ri, query, timeout, resolved, skill_name, family = task
+    return qi, ri, run_one_deployed(query, timeout, resolved, skill_name, family)
 
 
 def grade_query(triggered_runs: list[str | None], expected_skill: str | None,
@@ -491,7 +584,7 @@ def run_deployed_mode(entries: list[dict], target_skill: str, family: list[str],
     print(f"Family: {family}", file=log, flush=True)
     runs_by_query: list[list[str | None]] = [[None] * runs_per_query for _ in entries]
     tasks = [
-        (qi, ri, e["query"], timeout, resolved)
+        (qi, ri, e["query"], timeout, resolved, target_skill, family)
         for qi, e in enumerate(entries)
         for ri in range(runs_per_query)
     ]
@@ -579,26 +672,50 @@ def run_uuid_fallback(eval_set_path: Path, source_skill_path: Path,
 
 
 def baseline_worker_mismatch(base: dict, current: dict) -> str | None:
-    """Name a worker model or effort difference between baseline and run.
+    """Name a worker vendor, model, effort, or provider identity difference.
 
-    A baseline that omits `worker_effort` reads as the empty effort, and one
-    that omits `worker_model` reads as `unknown`, which differs from every
-    resolved model. Both sides normalize the same way, so a Cursor baseline
-    that carries `worker_model` `auto` and no effort still compares against a
-    Cursor run. Returns None when both normalized values match.
+    A baseline that omits `vendor` reads as `claude` (the pre-vendor
+    default), one that omits `worker_model` reads as `unknown`, and one that
+    omits `worker_effort` reads as the empty effort. A baseline that predates
+    provider identity and omits `provider_identity` keeps comparing; one that
+    records a different provider identity (for example a different
+    `EVAL_DEEPSEEK_BASE_URL`) is refused naming both identities. Returns None
+    when every compared field matches.
     """
+    base_vendor = base.get("vendor", "claude")
+    base_vendor = "unknown" if base_vendor is None else str(base_vendor)
+    cur_vendor = str(current.get("vendor") or "")
     base_model = base.get("worker_model")
     base_model = "unknown" if base_model is None else str(base_model)
     base_effort = str(base.get("worker_effort") or "")
     cur_model = str(current.get("worker_model") or "")
     cur_effort = str(current.get("worker_effort") or "")
-    if base_model == cur_model and base_effort == cur_effort:
+    base_provider = base.get("provider_identity")
+    cur_provider = str(current.get("provider_identity") or "")
+    parts: list[str] = []
+    if base_vendor != cur_vendor:
+        parts.append(
+            f"recorded with vendor {base_vendor!r}, this run uses vendor "
+            f"{cur_vendor!r}"
+        )
+    if base_model != cur_model:
+        parts.append(
+            f"recorded with worker_model {base_model!r}, this run uses "
+            f"worker_model {cur_model!r}"
+        )
+    if base_effort != cur_effort:
+        parts.append(
+            f"recorded with worker_effort {base_effort!r}, this run uses "
+            f"worker_effort {cur_effort!r}"
+        )
+    if base_provider is not None and str(base_provider) != cur_provider:
+        parts.append(
+            f"recorded with provider_identity {str(base_provider)!r}, this run "
+            f"uses provider_identity {cur_provider!r}"
+        )
+    if not parts:
         return None
-    return (
-        f"recorded with worker_model {base_model!r} and worker_effort "
-        f"{base_effort!r}, this run uses worker_model {cur_model!r} and "
-        f"worker_effort {cur_effort!r}"
-    )
+    return "; ".join(parts)
 
 
 def _load_results(path: Path) -> dict:
@@ -666,7 +783,13 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=45,
                         help="Per-query timeout in seconds.")
     parser.add_argument(
-        "--workers", type=int, default=vendor.DEFAULT_PARALLEL_WORKERS
+        "--workers",
+        type=int,
+        default=None,
+        help=(
+            "Concurrent queries "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor('trigger_evals'))})."
+        ),
     )
     parser.add_argument("--results-dir", default=None)
     parser.add_argument("--baseline", default=None,
@@ -681,15 +804,18 @@ def main() -> int:
     vendor.require_vendor_allowed(args.vendor, "trigger_evals")
     resolved = vendor.resolve(args)
 
-    if args.vendor == "cursor" and args.force_uuid:
+    if args.vendor != "claude" and args.force_uuid:
         print(
             "ERROR: --force-uuid is the UUID-proxy path and is Claude-only: "
             "skill-creator's runner behind it drives `claude -p`. Run it with "
             "`--vendor claude`, or omit --force-uuid and deploy the skill to "
-            "measure on Cursor.",
+            f"measure on {args.vendor}.",
             file=sys.stderr,
         )
         return 2
+
+    if resolved.vendor == "deepseek":
+        vendor.validate_deepseek_provider_env()
 
     eval_set_path = Path(args.eval_set).resolve()
     if not eval_set_path.is_file():
@@ -717,11 +843,16 @@ def main() -> int:
         None if args.force_uuid else deployed_skill_root(args.skill, args.vendor)
     )
     if deployed_root is None and not args.force_uuid:
+        opencode_root = (
+            " (OpenCode root: ~/.config/opencode/skills/)"
+            if resolved.vendor == "deepseek"
+            else ""
+        )
         print(
             f"ERROR: skill '{args.skill}' is unavailable: not found under "
-            f"{native_root}/. Deploy the skill (make deploy) or pass "
-            f"--vendor claude --force-uuid to use the UUID-proxy path "
-            f"deliberately.",
+            f"{native_root}/{opencode_root}. Deploy the skill "
+            f"(make deploy) or pass --vendor claude --force-uuid to use the "
+            f"Claude-only UUID-proxy path deliberately.",
             file=sys.stderr,
         )
         return 2
@@ -776,6 +907,7 @@ def main() -> int:
         log.write(f"command:        {resolved.config.label}\n")
         log.write(f"model:          {resolved.worker_model or '<inherit>'}\n")
         log.write(f"effort:         {applied_effort or '<inherit>'}\n")
+        log.write(f"provider_identity: {resolved.provider_identity}\n")
         log.write(f"runs_per_query: {args.runs_per_query}\n")
         log.write(f"timeout:        {args.timeout}\n")
         log.write(f"workers:        {args.workers}\n")
@@ -803,21 +935,15 @@ def main() -> int:
         output["vendor"] = resolved.vendor
         output["worker_model"] = resolved.worker_model
         output["worker_effort"] = applied_effort
+        output["provider_identity"] = resolved.provider_identity
 
         baseline_cmp = None
         if args.baseline and output["mode"] == "deployed":
             try:
                 base_path = Path(args.baseline).resolve()
                 base = _load_results(base_path)
-                base_vendor = base.get("vendor", "claude")
                 worker_mismatch = baseline_worker_mismatch(base, output)
-                if base_vendor != output["vendor"]:
-                    baseline_mismatch = (
-                        f"baseline vendor mismatch: baseline {base_path} was "
-                        f"recorded on {base_vendor}, this run is on "
-                        f"{output['vendor']}. Comparison skipped."
-                    )
-                elif worker_mismatch is not None:
+                if worker_mismatch is not None:
                     baseline_mismatch = (
                         f"baseline worker mismatch: baseline {base_path} was "
                         f"{worker_mismatch}. Comparison skipped."

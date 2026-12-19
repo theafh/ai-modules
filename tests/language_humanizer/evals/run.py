@@ -21,7 +21,8 @@ that deployed copy, never from the repository, and copied into the pass's
 sandbox record afterwards.
 
 Passes run **concurrently** through the shared `tests/lib/eval_runner` pool
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`). Every pass owns its own isolated sandbox
+(`--workers`, default `vendor.default_parallel_workers(vendor.default_vendor())`,
+8 for DeepSeek). Every pass owns its own isolated sandbox
 and writes only inside it, so the passes share nothing but the model endpoint,
 which caps useful concurrency without touching correctness. The deep
 sequential-only rule in `tests/CLAUDE.md` covers multi-turn repair loops that
@@ -45,8 +46,9 @@ Per scenario and pass the runner:
 3. Grades the staged project deterministically with `grade.py` (word counts,
    ledger items, bullet shape, harness integrity).
 4. Grades the qualitative assertions with `judge.py` using the vendor-resolved
-   judge policy: on Claude the judge runs `opus` at `xhigh` effort, while on
-   Cursor it runs `auto`, which takes no effort.
+   judge policy: on Claude the judge runs `opus` at `xhigh` effort, on Cursor it
+   runs `auto`, which takes no effort, and on DeepSeek it runs the resolved
+   worker model with no effort unless `--judge-model` overrides it.
 5. Writes `response.txt` / `stderr.txt` / `timing.json` / `verdict.json` under
    `workspace/run-<ts>/<scenario>/pass-<n>/`, copies the finished sandbox to
    `pass-<n>/sandbox/` so `regrade.py` can re-grade it later, and removes the
@@ -54,19 +56,20 @@ Per scenario and pass the runner:
 
 Every `verdict.json`, `summary.json`, and `results/run-<ts>.json` carries the
 run's settings block (`vendor`, `worker_model`, `worker_effort`,
-`judge_model`, `judge_effort`), and the report names the same values, so each
-verdict names the settings that produced it and `regrade.py` can tell which
-judge produced the original verdicts.
+`provider_identity`, `judge_model`, `judge_effort`, `judge_provider_identity`),
+and the report names the same values, so each verdict names the settings that
+produced it and `regrade.py` can tell which judge produced the original
+verdicts.
 
-The recorded measurement runs on `--vendor cursor`, per `TESTING.md`; the
-Claude worker stays available for a Claude-pinned sample under the same
+The runner defaults to `--vendor deepseek` (OpenCode), per `TESTING.md`;
+`--vendor cursor` and `--vendor claude` stay available under the same
 isolation contract.
 
 Usage:
     python3 tests/language_humanizer/evals/run.py [scenario ...]
-      [--passes 5] [--workers 4] [--vendor claude|cursor]
-      [--model opus|auto|''] [--effort high|<level>|''] [--timeout 600]
-      [--judge-model opus|auto|''] [--judge-effort xhigh|<level>|'']
+      [--passes 5] [--workers 8] [--vendor deepseek|cursor|claude]
+      [--model <model>|''] [--effort high|<level>|''] [--timeout 600]
+      [--judge-model <model>|''] [--judge-effort xhigh|<level>|'']
       [--judge-timeout 300]
       [--worker-bin <bin>] [--skip-judge]
 """
@@ -128,12 +131,22 @@ def run_settings(resolved: vendor.Resolved, skip_judge: bool) -> dict:
     because no judge ran.
     """
 
+    judge_model = None if skip_judge else resolved.judge_model
+    judge_effort = None if skip_judge else resolved.judge_effort
     return {
         "vendor": resolved.vendor,
         "worker_model": resolved.worker_model,
         "worker_effort": resolved.worker_effort,
-        "judge_model": None if skip_judge else resolved.judge_model,
-        "judge_effort": None if skip_judge else resolved.judge_effort,
+        "provider_identity": resolved.provider_identity,
+        "judge_model": judge_model,
+        "judge_effort": judge_effort,
+        "judge_provider_identity": (
+            None
+            if skip_judge
+            else vendor.provider_identity(
+                resolved.vendor, judge_model or "", judge_effort or ""
+            )
+        ),
     }
 
 
@@ -266,7 +279,8 @@ def run_isolated_pass(scenario: str, n: int, pass_dir: pathlib.Path,
     # the micro-deployment's sandbox, so the root keeps holding only the graded
     # project, the pristine fixture, and the skill record copied below.
     with micro_deploy.micro_deploy(
-        resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+        resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+        model=resolved.worker_model, preflight=False,
     ) as md:
         deployed_skill = md.path_map["language_humanizer"]
         prompt = WORKER_PROMPT.format(skill_path=deployed_skill,
@@ -454,10 +468,10 @@ def main() -> int:
     ap.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
         help=(
             "Passes run concurrently, up to this many "
-            f"(default: {vendor.DEFAULT_PARALLEL_WORKERS}). "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
             "Each pass owns its own sandbox; the shared model "
             "endpoint is what caps useful concurrency."
         ),

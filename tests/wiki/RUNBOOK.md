@@ -9,7 +9,7 @@ the operator's quick-ref.
 # Layer 1 only (deterministic, no LLM calls)
 ./tests/wiki/run_all.sh
 
-# Layer 1 + Layer 2 (full regression; one vendor worker per pass, Cursor by default)
+# Layer 1 + Layer 2 (full regression; one vendor worker per pass, DeepSeek/OpenCode by default)
 ./tests/wiki/run_all.sh --layer2
 
 # Single Layer 2 scenario while debugging
