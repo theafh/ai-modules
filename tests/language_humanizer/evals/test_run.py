@@ -201,16 +201,26 @@ def regrade_run(original: dict | None, argv: list[str]) -> dict:
     return outcome
 
 
-DEEPSEEK_ENV_KEYS = ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY")
+DEEPSEEK_ENV_KEYS = (
+    "EVAL_DEEPSEEK_BASE_URL",
+    "EVAL_DEEPSEEK_API_KEY",
+    "EVAL_DEEPSEEK_MODEL",
+    "EVAL_DEEPSEEK_CONTEXT_LIMIT",
+    "EVAL_DEEPSEEK_OUTPUT_LIMIT",
+    "EVAL_DEEPSEEK_REASONING",
+)
 
 
 @contextlib.contextmanager
 def deepseek_env(base_url: str = "https://provider-a.example/v1"):
-    """Set the deepseek provider environment for one case, restoring after."""
+    """Set fixed deepseek provider values, clearing and restoring inherited ones."""
 
     saved = {key: os.environ.get(key) for key in DEEPSEEK_ENV_KEYS}
+    for key in DEEPSEEK_ENV_KEYS:
+        os.environ.pop(key, None)
     os.environ["EVAL_DEEPSEEK_BASE_URL"] = base_url
     os.environ["EVAL_DEEPSEEK_API_KEY"] = "placeholder-key"
+    os.environ["EVAL_DEEPSEEK_MODEL"] = "deepseek-v41-flash-high"
     try:
         yield
     finally:
@@ -232,11 +242,21 @@ def check_deepseek_defaults() -> None:
               resolved.judge_model == resolved.worker_model
               and resolved.judge_effort == "", resolved)
         settings = run_mod.run_settings(resolved, skip_judge=False)
+        check("run_settings records deepseek vendor, model, and empty efforts",
+              settings["vendor"] == "deepseek"
+              and settings["worker_model"]
+              == "deepseek/deepseek-v41-flash-high"
+              and settings["worker_effort"] == ""
+              and settings["judge_model"] == resolved.worker_model
+              and settings["judge_effort"] == "", settings)
         check("run_settings records deepseek provider identity beside the model",
               settings["provider_identity"] == resolved.provider_identity
               and "provider-a.example" in settings["provider_identity"]
               and settings["judge_provider_identity"]
               == resolved.provider_identity, settings)
+        check("explicit cursor and claude still resolve",
+              resolve(["--vendor", "cursor"]).vendor == "cursor"
+              and resolve(["--vendor", "claude"]).vendor == "claude")
         overridden = resolve(["--judge-model", "custom"])
         check("--judge-model overrides the deepseek judge model",
               overridden.judge_model == "deepseek/custom", overridden)

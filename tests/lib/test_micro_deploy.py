@@ -3114,11 +3114,12 @@ DEEPSEEK_FIXTURE = (
 DEEPSEEK_TEST_ENV = {
     "EVAL_DEEPSEEK_BASE_URL": "http://127.0.0.1:9/v1",
     "EVAL_DEEPSEEK_API_KEY": "sk-test-secret-value",
+    "EVAL_DEEPSEEK_MODEL": "deepseek-v41-flash-high",
 }
 
 
 class deepseek_env:
-    """Context manager setting the deepseek provider variables for a test."""
+    """Set fixed deepseek provider values, clearing inherited ones, for a test."""
 
     def __init__(self, **overrides: str) -> None:
         self.values = dict(DEEPSEEK_TEST_ENV)
@@ -3126,16 +3127,18 @@ class deepseek_env:
         self.saved: dict[str, str | None] = {}
 
     def __enter__(self):
+        for name in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]:
+            self.saved[name] = os.environ.pop(name)
         for name, value in self.values.items():
-            self.saved[name] = os.environ.get(name)
+            if name not in self.saved:
+                self.saved[name] = os.environ.get(name)
             os.environ[name] = value
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
         for name, value in self.saved.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
+            os.environ.pop(name, None)
+            if value is not None:
                 os.environ[name] = value
 
 

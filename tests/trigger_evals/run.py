@@ -808,6 +808,9 @@ def main() -> int:
         )
         return 2
 
+    if resolved.vendor == "deepseek":
+        vendor.validate_deepseek_provider_env()
+
     eval_set_path = Path(args.eval_set).resolve()
     if not eval_set_path.is_file():
         print(f"ERROR: eval set not found: {eval_set_path}", file=sys.stderr)

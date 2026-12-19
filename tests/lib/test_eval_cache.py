@@ -273,12 +273,13 @@ def main() -> int:
         # A different provider base URL changes the provider identity and so
         # the key, even on the same vendor and model.
         saved_ds = {
-            key: os.environ.get(key)
-            for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY")
+            key: os.environ.pop(key)
+            for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]
         }
         try:
             os.environ["EVAL_DEEPSEEK_API_KEY"] = "placeholder-key"
             os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://provider-a.example/v1"
+            os.environ["EVAL_DEEPSEEK_MODEL"] = "deepseek-v41-flash-high"
             provider_a = vendor.provider_identity(
                 "deepseek", "deepseek/deepseek-v41-flash-high"
             )
@@ -307,11 +308,10 @@ def main() -> int:
                 ),
             )
         finally:
-            for key, value in saved_ds.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
+            for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY",
+                        "EVAL_DEEPSEEK_MODEL"):
+                os.environ.pop(key, None)
+            os.environ.update(saved_ds)
         check("eval_id change misses", b != key_for(skill, harness, eval_id="e2"))
         check("prompt change misses", b != key_for(skill, harness, prompt="something else"))
 

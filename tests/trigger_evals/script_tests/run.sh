@@ -184,11 +184,19 @@ def run_main(argv, home: Path):
     return rc, err.getvalue()
 
 def run_live(argv, home: Path, extra_env=None):
-    """Invoke main() under a staged HOME with the real deployed worker path."""
+    """Invoke main() under a staged HOME with the real deployed worker path.
+
+    Every inherited EVAL_DEEPSEEK_* variable is cleared before the case's own
+    values are applied and restored afterwards, so a deterministic deepseek
+    case never depends on the host gateway or an inherited provider setting.
+    """
     old_argv, old_home = sys.argv, os.environ.get("HOME")
     saved = {}
+    for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]:
+        saved[key] = os.environ.pop(key)
     for key, value in (extra_env or {}).items():
-        saved[key] = os.environ.get(key)
+        if key not in saved:
+            saved[key] = os.environ.get(key)
         os.environ[key] = value
     sys.argv = ["run.py", *argv]
     os.environ["HOME"] = str(home)
@@ -203,9 +211,8 @@ def run_live(argv, home: Path, extra_env=None):
         else:
             os.environ["HOME"] = old_home
         for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
+            os.environ.pop(key, None)
+            if value is not None:
                 os.environ[key] = value
     return rc, err.getvalue()
 
@@ -441,6 +448,7 @@ HERMETIC = [
     {"query": "exit_nonzero", "expected_skill": None},
 ]
 hermetic_set = stage_eval_set(HERMETIC)
+hermetic_single = stage_eval_set([{"query": "load", "expected_skill": "demo"}])
 hermetic_src = stage_skill(Path(tempfile.mkdtemp()))
 
 def run_hermetic(vendor_name, root: str, extra_env=None):
@@ -462,6 +470,7 @@ def run_hermetic(vendor_name, root: str, extra_env=None):
 DEEPSEEK_ENV = {
     "EVAL_DEEPSEEK_BASE_URL": "https://provider-a.example/v1",
     "EVAL_DEEPSEEK_API_KEY": "placeholder-key",
+    "EVAL_DEEPSEEK_MODEL": "deepseek-v41-flash-high",
 }
 
 for vendor_name, root, model, effort in (
@@ -475,6 +484,9 @@ for vendor_name, root, model, effort in (
         vendor_name, root,
         {**DEEPSEEK_ENV,
          "OPENCODE_HOST_SENTINEL": "host-state",
+         "OPENCODE_SESSION_ID": "host-session",
+         "OPENCODE_CLIENT": "host-client",
+         "OPENCODE_CONFIG": "/host/opencode.json",
          "OPENCODE_DISABLE_AUTOUPDATE": "0"} if is_deepseek else None,
     )
     data = json.loads((results / "results.json").read_text())
@@ -535,8 +547,10 @@ for vendor_name, root, model, effort in (
               "deepseek: every scratch home is gone after the run")
         check(all(entry["config_exists"] and entry["skill_exists"] for entry in lines),
               "deepseek: scratch home holds the provider config and deployed skill copy")
-        check(all("OPENCODE_HOST_SENTINEL" not in entry["opencode_env"] for entry in lines),
-              "deepseek: host OPENCODE state is stripped from the worker env")
+        host_only = {"OPENCODE_HOST_SENTINEL", "OPENCODE_SESSION_ID",
+                     "OPENCODE_CLIENT", "OPENCODE_CONFIG"}
+        check(all(not (host_only & set(entry["opencode_env"])) for entry in lines),
+              "deepseek: host OPENCODE session/client/config state is stripped from the worker env")
         check(all(
             {"OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_CLAUDE_CODE",
              "OPENCODE_DISABLE_MODELS_FETCH"} <= set(entry["opencode_env"])
@@ -633,6 +647,26 @@ check(uuid_rc != 0 and "Claude-only" in uuid_err and "UUID-proxy" in uuid_err,
 check(not uuid_log.exists() or uuid_log.read_text() == "",
       "cursor --force-uuid: starts no worker")
 
+# --- DeepSeek drift warning over its native deployed root ------------------
+deepseek_drift_home = stage_home(".config/opencode")
+deploy_skill(deepseek_drift_home, ".config/opencode", hermetic_src,
+             description="a different description")
+deepseek_drift_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_drift_log = Path(tempfile.mkdtemp()) / "stub.log"
+run_live(
+    ["--eval-set", str(hermetic_single), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--results-dir",
+     str(deepseek_drift_results), "--worker-bin", str(stub_path),
+     "--runs-per-query", "1"],
+    deepseek_drift_home,
+    {"STUB_LOG": str(deepseek_drift_log), **DEEPSEEK_ENV},
+)
+deepseek_drift_run_log = (deepseek_drift_results / "run.log").read_text()
+check("WARNING: deployed description differs from source" in deepseek_drift_run_log,
+      "deepseek drift: warns about a differing deployed copy")
+check(".config/opencode/skills/demo/SKILL.md" in deepseek_drift_run_log,
+      "deepseek drift: names the native OpenCode copy")
+
 # --- DeepSeek unavailability, --force-uuid refusal, and timeout ------------
 deepseek_missing_home = stage_home(".config/opencode")
 deepseek_missing_results = Path(tempfile.mkdtemp()) / "out"
@@ -693,6 +727,102 @@ deepseek_timeout_data = json.loads(
 deepseek_timeout_runs = deepseek_timeout_data["results"][0]["triggered_skill_per_run"]
 check(deepseek_timeout_runs == [m.WORKER_FAILED],
       "deepseek timeout: a worker that outlives the timeout records a failed worker")
+
+# --- DeepSeek provider-config refusal --------------------------------------
+#
+# The case leaves EVAL_DEEPSEEK_BASE_URL and EVAL_DEEPSEEK_API_KEY unset so the
+# missing-variable refusal is exercised; hostile inherited values are cleared
+# by run_live first, proving the refusal never depends on the host gateway.
+deepseek_noconfig_home = stage_home(".config/opencode")
+deploy_skill(deepseek_noconfig_home, ".config/opencode", hermetic_src)
+deepseek_noconfig_results = Path(tempfile.mkdtemp()) / "out"
+deepseek_noconfig_log = Path(tempfile.mkdtemp()) / "stub.log"
+_saved_host = {
+    key: os.environ.get(key)
+    for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY",
+                "EVAL_DEEPSEEK_MODEL")
+}
+os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://host-gateway.example/v1"
+os.environ["EVAL_DEEPSEEK_API_KEY"] = "host-key"
+os.environ["EVAL_DEEPSEEK_MODEL"] = "host-model"
+try:
+    deepseek_noconfig_rc, deepseek_noconfig_msg = 0, ""
+    try:
+        deepseek_noconfig_rc, deepseek_noconfig_msg = run_live(
+            ["--eval-set", str(hermetic_single), "--skill", "demo",
+             "--skill-path", str(hermetic_src), "--results-dir",
+             str(deepseek_noconfig_results), "--worker-bin", str(stub_path),
+             "--runs-per-query", "1"],
+            deepseek_noconfig_home,
+            {"STUB_LOG": str(deepseek_noconfig_log)},
+        )
+    except SystemExit as exc:
+        deepseek_noconfig_rc = 1
+        deepseek_noconfig_msg = str(exc)
+finally:
+    for key, value in _saved_host.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+check(deepseek_noconfig_rc != 0
+      and "EVAL_DEEPSEEK_BASE_URL" in deepseek_noconfig_msg
+      and "EVAL_DEEPSEEK_API_KEY" in deepseek_noconfig_msg,
+      "deepseek provider config: missing variables are refused by name")
+check(not (deepseek_noconfig_results / "results.json").is_file(),
+      "deepseek provider config: writes no scored results.json")
+check(not deepseek_noconfig_log.exists()
+      or deepseek_noconfig_log.read_text() == "",
+      "deepseek provider config: starts no worker")
+
+# --- DeepSeek cases are hermetic against host EVAL_DEEPSEEK_* settings ------
+def deepseek_case_outcome():
+    home = stage_home(".config/opencode")
+    deploy_skill(home, ".config/opencode", hermetic_src)
+    results = Path(tempfile.mkdtemp()) / "out"
+    log = Path(tempfile.mkdtemp()) / "stub.log"
+    rc, err = run_live(
+        ["--eval-set", str(hermetic_single), "--skill", "demo",
+         "--skill-path", str(hermetic_src), "--results-dir", str(results),
+         "--worker-bin", str(stub_path), "--runs-per-query", "1"],
+        home,
+        {"STUB_LOG": str(log), **DEEPSEEK_ENV},
+    )
+    data = json.loads((results / "results.json").read_text())
+    return (
+        rc,
+        data["vendor"],
+        data["worker_model"],
+        data["worker_effort"],
+        data["provider_identity"],
+        [r["triggered_skill_per_run"] for r in data["results"]],
+    )
+
+_saved_host = {
+    key: os.environ.get(key)
+    for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY",
+                "EVAL_DEEPSEEK_MODEL")
+}
+try:
+    for key in _saved_host:
+        os.environ.pop(key, None)
+    unset_outcome = deepseek_case_outcome()
+    os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://host-gateway.example/v1"
+    os.environ["EVAL_DEEPSEEK_API_KEY"] = "host-key"
+    os.environ["EVAL_DEEPSEEK_MODEL"] = "host-model"
+    host_outcome = deepseek_case_outcome()
+finally:
+    for key, value in _saved_host.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+check(unset_outcome == host_outcome,
+      "deepseek hermetic: the same case yields the same result with EVAL_DEEPSEEK_* unset and set to different values")
+check("provider-a.example" in unset_outcome[4]
+      and "host-gateway.example" not in unset_outcome[4]
+      and unset_outcome[2] == "deepseek/deepseek-v41-flash-high",
+      "deepseek hermetic: the fixed test provider and model win over host values")
 
 # --- baseline vendor, model, and effort rule ------------------------------
 #

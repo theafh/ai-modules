@@ -39,7 +39,7 @@ A recorded live validation on the deepseek default proves representative behavio
 **Out of scope:**
 
 - Implementing the vendor layer, micro-deployment, stream parsing, provenance, or runner integration: owned by the prerequisite tasks named in Context.
-- Expanded deterministic cross-harness test coverage: owned by [the runner test-coverage task](../tests_deepseek-runner-test-coverage.md).
+- Expanded deterministic cross-harness test coverage: owned by [the runner test-coverage task](tests_deepseek-runner-test-coverage.md).
 - Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
 - Adding new behavioral eval scenarios beyond the fixed validation subset; a discovered behavior gap is reported to the user with its failing check.
 
