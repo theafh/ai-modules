@@ -4,7 +4,8 @@
 This is the regression-test entrypoint for the wiki skill. Each invocation:
 
 1. Submits one worker per scenario to the shared `tests/lib/eval_runner`
-   pool (default `vendor.DEFAULT_PARALLEL_WORKERS`).
+   pool (default `vendor.default_parallel_workers(vendor.default_vendor())`,
+   8 for DeepSeek).
    Inside each worker, passes run sequentially:
      - Create an outside-checkout sandbox root via
        `worker_isolation.create_sandbox_root` and stage the scenario into it
@@ -44,7 +45,8 @@ Layout:
 Use `--passes N` to override the default from evals.json. Use `--scenario L2-1`
 to run a single scenario (useful when iterating on a specific failure).
 Use `--workers N` to tune parallelism (default
-`vendor.DEFAULT_PARALLEL_WORKERS`). The default worker policy comes from
+`vendor.default_parallel_workers(vendor.default_vendor())`, 8 for DeepSeek).
+The default worker policy comes from
 `tests/lib/vendor.py`: the worker runs on DeepSeek/OpenCode unless
 `--vendor cursor` or `--vendor claude` (`opus` at `high` effort) runs where
 that vendor is needed or asked for, and `--model ''` inherits the vendor CLI

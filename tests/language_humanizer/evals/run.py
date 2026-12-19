@@ -21,7 +21,8 @@ that deployed copy, never from the repository, and copied into the pass's
 sandbox record afterwards.
 
 Passes run **concurrently** through the shared `tests/lib/eval_runner` pool
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`). Every pass owns its own isolated sandbox
+(`--workers`, default `vendor.default_parallel_workers(vendor.default_vendor())`,
+8 for DeepSeek). Every pass owns its own isolated sandbox
 and writes only inside it, so the passes share nothing but the model endpoint,
 which caps useful concurrency without touching correctness. The deep
 sequential-only rule in `tests/CLAUDE.md` covers multi-turn repair loops that

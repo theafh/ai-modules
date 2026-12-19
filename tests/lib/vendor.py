@@ -1102,13 +1102,16 @@ def _preflight_auth_deepseek(bin: str, model: str, prompt: str) -> None:
         cwd = scratch / "cwd"
         cwd.mkdir(parents=True, exist_ok=True)
         env = worker_env("deepseek")
+        env.pop("OLDPWD", None)
         env.update(
             {
                 "HOME": str(scratch),
+                "PWD": str(cwd),
                 "XDG_CONFIG_HOME": str(scratch / ".config"),
                 "XDG_DATA_HOME": str(scratch / ".local" / "share"),
                 "XDG_CACHE_HOME": str(scratch / ".cache"),
                 "XDG_STATE_HOME": str(scratch / ".local" / "state"),
+                "XDG_RUNTIME_DIR": str(scratch / "run"),
             }
         )
         probe = build_print_cmd(
