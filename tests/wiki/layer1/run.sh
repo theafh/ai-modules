@@ -6644,14 +6644,22 @@ pass_dir.mkdir(parents=True)
 }))
 (pass_dir / "timing.json").write_text(json.dumps({"duration_ms": 1000}))
 (run / "run_settings.json").write_text(json.dumps(
-    {"vendor": "claude", "worker_model": "opus", "worker_effort": "high"}))
+    {"vendor": "claude", "worker_model": "opus", "worker_effort": "high",
+     "provider_identity": "claude-provider-a"}))
 baselines = {
     "other-effort": {"vendor": "claude", "worker_model": "opus",
-                     "worker_effort": "medium"},
+                     "worker_effort": "medium",
+                     "provider_identity": "claude-provider-a"},
     "other-model": {"vendor": "claude", "worker_model": "sonnet",
-                    "worker_effort": "high"},
+                    "worker_effort": "high",
+                    "provider_identity": "claude-provider-a"},
+    "other-provider": {"vendor": "claude", "worker_model": "opus",
+                       "worker_effort": "high",
+                       "provider_identity": "claude-provider-b"},
     "unrecorded": {},
-    "match": {"vendor": "claude", "worker_model": "opus", "worker_effort": "high"},
+    "match": {"vendor": "claude", "worker_model": "opus",
+              "worker_effort": "high",
+              "provider_identity": "claude-provider-a"},
 }
 for label, settings in baselines.items():
     path = home / label / "benchmark.json"
@@ -6669,7 +6677,7 @@ for label, settings in baselines.items():
     }))
 PY
 
-    for label in other-effort other-model unrecorded; do
+    for label in other-effort other-model other-provider unrecorded; do
         out=$(python3 "$SCRIPT_DIR/../layer2/aggregate.py" "$run" \
             --previous "$home/$label/benchmark.json" 2>&1) && rc=0 || rc=$?
         assert_eq "$label baseline exits 1" "$rc" "1" || { log "$out"; return 1; }
@@ -6689,6 +6697,8 @@ benchmark = json.loads((run / "benchmark.json").read_text())
 expected = {
     "other-effort": ["worker_effort 'medium'", "worker_effort 'high'"],
     "other-model": ["worker_model 'sonnet'", "worker_model 'opus'"],
+    "other-provider": ["provider_identity 'claude-provider-b'",
+                       "provider_identity 'claude-provider-a'"],
     "unrecorded": ["vendor 'unknown'", "worker_model 'unknown'",
                    "vendor 'claude'"],
 }[label]
@@ -6697,8 +6707,9 @@ assert all(needle in mismatch for needle in expected), mismatch
 assert benchmark["regressions"] == [], benchmark["regressions"]
 assert "baseline" not in benchmark, benchmark.get("baseline")
 assert {key: benchmark.get(key) for key in
-        ("vendor", "worker_model", "worker_effort")} == {
-    "vendor": "claude", "worker_model": "opus", "worker_effort": "high"}
+        ("vendor", "worker_model", "worker_effort", "provider_identity")} == {
+    "vendor": "claude", "worker_model": "opus", "worker_effort": "high",
+    "provider_identity": "claude-provider-a"}
 markdown = (run / "benchmark.md").read_text()
 assert "!! COMPARE REFUSED: baseline settings mismatch" in markdown, markdown
 assert ("Worker settings: vendor claude; worker model opus; "
@@ -6743,11 +6754,20 @@ run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
 
 workspace = home / "workspace"
-claude = {"vendor": "claude", "worker_model": "opus", "worker_effort": "high"}
-cursor = {"vendor": "cursor", "worker_model": "auto", "worker_effort": ""}
+claude = {"vendor": "claude", "worker_model": "opus", "worker_effort": "high",
+          "provider_identity": "claude-provider-a"}
+cursor = {"vendor": "cursor", "worker_model": "auto", "worker_effort": "",
+          "provider_identity": "cursor-provider-a"}
+deepseek_a = {"vendor": "deepseek",
+              "worker_model": "deepseek/deepseek-v41-flash-high",
+              "worker_effort": "",
+              "provider_identity": "deepseek-provider-a"}
+deepseek_b = {**deepseek_a, "provider_identity": "deepseek-provider-b"}
 for name, settings in (("run-20261101-000000", claude),
                        ("run-20261102-000000", cursor),
-                       ("run-20261103-000000", {})):
+                       ("run-20261103-000000", {}),
+                       ("run-20261104-000000", deepseek_a),
+                       ("run-20261105-000000", deepseek_b)):
     (workspace / name).mkdir(parents=True)
     (workspace / name / "benchmark.json").write_text(
         json.dumps({"run_id": name, **settings, "scenarios": []}))
@@ -6757,17 +6777,31 @@ chosen = run.latest_previous_benchmark(claude)
 assert chosen == workspace / "run-20261101-000000" / "benchmark.json", chosen
 chosen = run.latest_previous_benchmark(cursor)
 assert chosen == workspace / "run-20261102-000000" / "benchmark.json", chosen
+chosen = run.latest_previous_benchmark(deepseek_a)
+assert chosen == workspace / "run-20261104-000000" / "benchmark.json", chosen
+chosen = run.latest_previous_benchmark(deepseek_b)
+assert chosen == workspace / "run-20261105-000000" / "benchmark.json", chosen
+# A same-vendor, different-provider deepseek baseline is refused naming both.
+from aggregate import settings_mismatch
+mismatch = settings_mismatch(deepseek_a, deepseek_b)
+assert mismatch and "deepseek-provider-a" in mismatch \
+    and "deepseek-provider-b" in mismatch, mismatch
 chosen = run.latest_previous_benchmark({**claude, "worker_effort": "medium"})
+assert chosen is None, chosen
+chosen = run.latest_previous_benchmark(
+    {**deepseek_a, "provider_identity": "deepseek-provider-c"})
 assert chosen is None, chosen
 
 parser = argparse.ArgumentParser()
 run.vendor.add_vendor_arguments(parser)
 resolved = run.vendor.resolve(parser.parse_args(["--vendor", "claude"]))
+claude_recorded = {**claude,
+                   "provider_identity": resolved.provider_identity}
 fresh = home / "fresh-run"
 fresh.mkdir()
 recorded = run.write_run_settings(fresh, resolved)
 on_disk = json.loads((fresh / "run_settings.json").read_text())
-assert recorded == on_disk == claude, (recorded, on_disk)
+assert recorded == on_disk == claude_recorded, (recorded, on_disk)
 PY
     then
         log "    run.py's settings record or baseline choice did not hold"

@@ -21,10 +21,10 @@ run's settings block (`vendor`, `worker_model`, `worker_effort`,
 `judge_model`, `judge_effort`), and the console header and the report name the
 same values, so each verdict names the settings that produced it.
 
-The harness exercises Claude output-style selection, so `--vendor cursor` is
-refused with an error while the runner defaults to Claude: a scenario run is a
-Claude run, made where a change to the style needs it, and its command names
-`--vendor claude` so the Claude run is visible. Every worker and every judge
+The harness exercises Claude output-style selection, so `--vendor cursor` and
+`--vendor deepseek` are refused with an error while the runner defaults to
+Claude: a scenario run is a Claude run, made where a change to the style needs
+it, and its command names `--vendor claude` so the Claude run is visible. Every worker and every judge
 takes its sandbox root and its worker arguments from the isolation helper. The
 style under test is micro-deployed
 through the deploy script (`--only natural-language`) into the sandbox project

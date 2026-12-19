@@ -55,7 +55,7 @@ Every behavioral eval pass on the `deepseek` vendor runs OpenCode in its own scr
 **Out of scope:**
 
 - The vendor layer, provider config helpers, command builders, and default-vendor switch: owned by the vendor-layer task named in Context.
-- Runner integration, cache identity, and trigger-eval detection: owned by [the default-runner integration task](../tests_deepseek-default-runner-integration.md).
+- Runner integration, cache identity, and trigger-eval detection: owned by [the default-runner integration task](tests_deepseek-default-runner-integration.md).
 - Live validation and throughput measurement: owned by [the parallel validation task](../tests_deepseek-parallel-validation.md).
 - Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
 

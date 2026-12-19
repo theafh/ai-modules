@@ -17,6 +17,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import eval_cache  # noqa: E402
+import vendor  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -92,10 +93,11 @@ def independent_harness_digest(harness: pathlib.Path, grade_bytes: bytes) -> str
 
 
 def independent_no_decl_key(roots, harness, grade_bytes, helper_dir, *,
-                            model, effort, eval_id, prompt) -> str:
+                            model, effort, vendor, provider_identity,
+                            eval_id, prompt) -> str:
     """A no-declaration key built without `content_key`: each root's label and
     `_tree_hash`, the harness digest, each helper's `_tree_hash`, then the
-    model, effort, eval id, and prompt fields."""
+    model, effort, vendor, provider identity, eval id, and prompt fields."""
     digest = hashlib.sha256()
     for root in roots:
         digest.update(b"root:" + root.name.encode() + b"\0")
@@ -105,7 +107,8 @@ def independent_no_decl_key(roots, harness, grade_bytes, helper_dir, *,
     for name in eval_cache.VERDICT_HELPERS:
         digest.update(b"helper:" + name.encode() + b"\0")
         digest.update(eval_cache._tree_hash(helper_dir / name).encode() + b"\0")
-    for field in ("model=" + model, "effort=" + effort, "eval=" + eval_id,
+    for field in ("model=" + model, "effort=" + effort, "vendor=" + vendor,
+                  "provider=" + provider_identity, "eval=" + eval_id,
                   "prompt=" + prompt):
         digest.update(field.encode() + b"\0")
     return digest.hexdigest()
@@ -146,10 +149,11 @@ def content_key_forwarding_problems(src: str) -> tuple[int, list[str]]:
 
     Every `content_key(...)` call must pass `dependencies=` as one of the two
     forms the Pattern A runners use: `dependencies_for(<evals.json path>,
-    <the call's own eval_id= value>)` or `<spec>.get("dependencies")`. A
-    missing keyword, `dependencies=None`, a declaration computed but not
-    passed, one named only in a comment, or one read for another eval id is
-    a problem.
+    <the call's own eval_id= value>)` or `<spec>.get("dependencies")`, and
+    must pass `vendor=` and `provider_identity=` so no verdict replays across
+    providers or vendors. A missing keyword, `dependencies=None`, a
+    declaration computed but not passed, one named only in a comment, or one
+    read for another eval id is a problem.
     """
     tree = ast.parse(src)
     assigns = {
@@ -162,6 +166,14 @@ def content_key_forwarding_problems(src: str) -> tuple[int, list[str]]:
     problems = []
     for call in calls:
         keywords = {k.arg: k.value for k in call.keywords if k.arg}
+        for required in ("vendor", "provider_identity"):
+            value = keywords.get(required)
+            if value is None or (
+                isinstance(value, ast.Constant) and value.value is None
+            ):
+                problems.append(
+                    f"line {call.lineno}: content_key() has no {required}="
+                )
         dep, eval_id = keywords.get("dependencies"), keywords.get("eval_id")
         if dep is None:
             problems.append(f"line {call.lineno}: content_key() has no dependencies=")
@@ -184,10 +196,12 @@ def content_key_forwarding_problems(src: str) -> tuple[int, list[str]]:
 
 
 def key_for(skill, harness, *, model="claude-sonnet-4-6", effort="high",
+            vendor="claude", provider_identity="claude-sonnet-provider",
             eval_id="e1", prompt="do the thing", dependencies=None) -> str:
     return eval_cache.content_key(
         source_roots=[skill], harness_dir=harness,
-        model=model, effort=effort, eval_id=eval_id, prompt=prompt,
+        model=model, effort=effort, vendor=vendor,
+        provider_identity=provider_identity, eval_id=eval_id, prompt=prompt,
         dependencies=dependencies,
     )
 
@@ -239,6 +253,7 @@ def main() -> int:
         try:
             eval_cache.content_key(  # type: ignore[call-arg]
                 source_roots=[skill], harness_dir=harness, model="opus",
+                vendor="claude", provider_identity="claude-sonnet-provider",
                 eval_id="e1", prompt="do the thing",
             )
             missing_effort_raised = False
@@ -246,6 +261,57 @@ def main() -> int:
             missing_effort_raised = "effort" in str(err)
         check("a content_key call without effort raises TypeError",
               missing_effort_raised)
+        check("vendor change misses", b != key_for(skill, harness, vendor="cursor"))
+        check(
+            "provider identity change misses",
+            b != key_for(skill, harness, provider_identity="other-provider"),
+        )
+        check(
+            "identical inputs hit the same key",
+            key_for(skill, harness) == key_for(skill, harness),
+        )
+        # A different provider base URL changes the provider identity and so
+        # the key, even on the same vendor and model.
+        saved_ds = {
+            key: os.environ.get(key)
+            for key in ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY")
+        }
+        try:
+            os.environ["EVAL_DEEPSEEK_API_KEY"] = "placeholder-key"
+            os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://provider-a.example/v1"
+            provider_a = vendor.provider_identity(
+                "deepseek", "deepseek/deepseek-v41-flash-high"
+            )
+            os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://provider-b.example/v1"
+            provider_b = vendor.provider_identity(
+                "deepseek", "deepseek/deepseek-v41-flash-high"
+            )
+            check(
+                "a different provider base URL yields a different provider identity",
+                provider_a != provider_b,
+            )
+            ds_a = key_for(
+                skill, harness, model="deepseek/deepseek-v41-flash-high",
+                effort="", vendor="deepseek", provider_identity=provider_a,
+            )
+            ds_b = key_for(
+                skill, harness, model="deepseek/deepseek-v41-flash-high",
+                effort="", vendor="deepseek", provider_identity=provider_b,
+            )
+            check("a different provider base URL misses", ds_a != ds_b)
+            check(
+                "the same provider base URL hits",
+                ds_a == key_for(
+                    skill, harness, model="deepseek/deepseek-v41-flash-high",
+                    effort="", vendor="deepseek", provider_identity=provider_a,
+                ),
+            )
+        finally:
+            for key, value in saved_ds.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
         check("eval_id change misses", b != key_for(skill, harness, eval_id="e2"))
         check("prompt change misses", b != key_for(skill, harness, prompt="something else"))
 
@@ -255,8 +321,9 @@ def main() -> int:
         (extra / "SKILL.md").write_text("# base\n")
         with_extra = eval_cache.content_key(
             source_roots=[skill, extra], harness_dir=harness,
-            model="claude-sonnet-4-6", effort="high", eval_id="e1",
-            prompt="do the thing",
+            model="claude-sonnet-4-6", effort="high",
+            vendor="claude", provider_identity="claude-sonnet-provider",
+            eval_id="e1", prompt="do the thing",
         )
         check("extra source root moves key", with_extra != key_for(skill, harness))
 
@@ -303,7 +370,9 @@ def main() -> int:
         k = key_for(skill, harness)
         check("lookup before record is a miss", cache.lookup("e1", k) is None)
         cache.record("e1", k, passed=True, model="claude-sonnet-4-6",
-                     effort="high", duration_s=12.5, worker_rc=0,
+                     effort="high", vendor="claude",
+                     provider_identity="claude-sonnet-provider",
+                     duration_s=12.5, worker_rc=0,
                      grading_output="PASS all\n", response_excerpt="hello world")
         hit = cache.lookup("e1", k)
         check("lookup after record is a hit", hit is not None)
@@ -311,12 +380,24 @@ def main() -> int:
         check("hit carries the recorded effort beside the model",
               bool(hit) and hit["effort"] == "high"
               and hit["model"] == "claude-sonnet-4-6")
+        check("hit carries the vendor and provider identity",
+              bool(hit) and hit["vendor"] == "claude"
+              and hit["provider_identity"] == "claude-sonnet-provider")
+        replay_dir = root / "replay"
+        eval_cache.write_replay_artifacts(replay_dir, hit)
+        replay_timing = json.loads((replay_dir / "timing.json").read_text())
+        check("replay timing records the vendor and provider identity",
+              replay_timing["vendor"] == "claude"
+              and replay_timing["provider_identity"]
+              == "claude-sonnet-provider")
         check("wrong key misses", cache.lookup("e1", "deadbeef") is None)
         check("wrong eval_id misses", cache.lookup("e2", k) is None)
         try:
             cache.record(  # type: ignore[call-arg]
-                "no-effort", k, passed=True, model="m", duration_s=1.0,
-                worker_rc=0, grading_output="PASS\n", response_excerpt="x",
+                "no-effort", k, passed=True, model="m",
+                vendor="claude", provider_identity="claude-sonnet-provider",
+                duration_s=1.0, worker_rc=0, grading_output="PASS\n",
+                response_excerpt="x",
             )
             missing_effort_raised = False
         except TypeError as err:
@@ -328,6 +409,8 @@ def main() -> int:
 
         # 8. Recording a superseding key for the same eval keeps both entries.
         cache.record("e1", "otherkey", passed=False, model="m", effort="",
+                     vendor="claude",
+                     provider_identity="claude-sonnet-provider",
                      duration_s=1.0, worker_rc=1, grading_output="FAIL\n",
                      response_excerpt="x")
         check("original entry still present after second record",
@@ -336,6 +419,8 @@ def main() -> int:
         # 9. LRU trim caps entries per eval id.
         for i in range(40):
             cache.record("big", f"k{i:03d}", passed=True, model="m", effort="",
+                         vendor="claude",
+                         provider_identity="claude-sonnet-provider",
                          duration_s=0.1, worker_rc=0, grading_output="",
                          response_excerpt="")
         stored = json.loads((root / ".eval_cache" / "big.json").read_text())
@@ -394,8 +479,10 @@ def main() -> int:
                 check(f"no-decl key equals the independently built digest ({e})",
                       no_decl[e] == independent_no_decl_key(
                           [skill_a], harness_a, expected_grade[e], a_helper_dir,
-                          model="claude-sonnet-4-6", effort="high", eval_id=e,
-                          prompt="do the thing"))
+                          model="claude-sonnet-4-6", effort="high",
+                          vendor="claude",
+                          provider_identity="claude-sonnet-provider",
+                          eval_id=e, prompt="do the thing"))
             for name in eval_cache.VERDICT_HELPERS:
                 (a_helper_dir / name).write_text(f"# {name} CHANGED\n")
                 for e in ("e1", "e2"):
@@ -406,7 +493,9 @@ def main() -> int:
                           moved == independent_no_decl_key(
                               [skill_a], harness_a, expected_grade[e],
                               a_helper_dir, model="claude-sonnet-4-6",
-                              effort="high", eval_id=e, prompt="do the thing"))
+                              effort="high", vendor="claude",
+                              provider_identity="claude-sonnet-provider",
+                              eval_id=e, prompt="do the thing"))
                     no_decl[e] = moved
         finally:
             eval_cache._HELPER_DIR = real_helper_dir
@@ -470,7 +559,9 @@ def main() -> int:
         multi_deps = {"demo": ["alpha"], "sib": ["one"]}
         k_multi = eval_cache.content_key(
             source_roots=[skill_d, sib], harness_dir=harness_d,
-            model="m", effort="", eval_id="e1", prompt="p",
+            model="m", effort="", vendor="claude",
+            provider_identity="claude-sonnet-provider",
+            eval_id="e1", prompt="p",
             dependencies=multi_deps,
         )
         (sib / "SKILL.md").write_text(
@@ -480,7 +571,9 @@ def main() -> int:
             "multi-root: undeclared stage under declared sibling keeps key",
             k_multi == eval_cache.content_key(
                 source_roots=[skill_d, sib], harness_dir=harness_d,
-                model="m", effort="", eval_id="e1", prompt="p",
+                model="m", effort="", vendor="claude",
+                provider_identity="claude-sonnet-provider",
+                eval_id="e1", prompt="p",
                 dependencies=multi_deps,
             ),
         )
@@ -491,7 +584,9 @@ def main() -> int:
         deps_omit_sib = {"demo": ["alpha"]}
         k_omit = eval_cache.content_key(
             source_roots=[skill_d, sib], harness_dir=harness_d,
-            model="m", effort="", eval_id="e1", prompt="p",
+            model="m", effort="", vendor="claude",
+            provider_identity="claude-sonnet-provider",
+            eval_id="e1", prompt="p",
             dependencies=deps_omit_sib,
         )
         (sib / "SKILL.md").write_text(
@@ -501,7 +596,9 @@ def main() -> int:
             "multi-root: absent sibling basename keeps whole-tree contribution",
             k_omit != eval_cache.content_key(
                 source_roots=[skill_d, sib], harness_dir=harness_d,
-                model="m", effort="", eval_id="e1", prompt="p",
+                model="m", effort="", vendor="claude",
+                provider_identity="claude-sonnet-provider",
+                eval_id="e1", prompt="p",
                 dependencies=deps_omit_sib,
             ),
         )
@@ -1060,8 +1157,9 @@ def main() -> int:
         # so only a dependencies= keyword that forwards this eval's own
         # declaration passes. Staged runner sources prove each fail branch.
         call = ("key = eval_cache.content_key(source_roots=roots, "
-                "harness_dir=THIS, model=m, effort=e, eval_id=eval_id, "
-                "prompt=p{extra})\n")
+                "harness_dir=THIS, model=m, effort=e, vendor=resolved.vendor, "
+                "provider_identity=resolved.provider_identity, "
+                "eval_id=eval_id, prompt=p{extra})\n")
         prelude = ('THIS = pathlib.Path(__file__).parent\n'
                    'EVALS = THIS / "evals.json"\n')
         flagged = {
@@ -1075,6 +1173,21 @@ def main() -> int:
             + call.format(extra=""),
             "read for another eval id": prelude + call.format(
                 extra=', dependencies=eval_cache.dependencies_for(EVALS, "e1")'),
+            "missing vendor": prelude + call.format(
+                extra=", dependencies=eval_cache.dependencies_for(EVALS, eval_id)"
+            ).replace("vendor=resolved.vendor, ", ""),
+            "missing provider_identity": prelude + call.format(
+                extra=", dependencies=eval_cache.dependencies_for(EVALS, eval_id)"
+            ).replace("provider_identity=resolved.provider_identity, ", ""),
+            "vendor set to None": prelude + call.format(
+                extra=", dependencies=eval_cache.dependencies_for(EVALS, eval_id)"
+            ).replace("vendor=resolved.vendor", "vendor=None"),
+            "provider_identity set to None": prelude + call.format(
+                extra=", dependencies=eval_cache.dependencies_for(EVALS, eval_id)"
+            ).replace(
+                "provider_identity=resolved.provider_identity",
+                "provider_identity=None",
+            ),
         }
         for label, src in flagged.items():
             count, problems = content_key_forwarding_problems(src)
@@ -1112,6 +1225,32 @@ def main() -> int:
             not forwarding_problems,
         )
         for problem in forwarding_problems:
+            print(f"    {problem}")
+        identity_problems = []
+        for runner in callers:
+            for call in ast.walk(ast.parse(runner.read_text(encoding="utf-8"))):
+                if not (isinstance(call, ast.Call)
+                        and _call_name(call.func) == "content_key"):
+                    continue
+                passed = {
+                    k.arg: ast.unparse(k.value)
+                    for k in call.keywords if k.arg
+                }
+                if passed.get("vendor") != "resolved.vendor":
+                    identity_problems.append(
+                        f"{runner.relative_to(tests_root.parent)}: line "
+                        f"{call.lineno}: vendor="
+                    )
+                if passed.get("provider_identity") != "resolved.provider_identity":
+                    identity_problems.append(
+                        f"{runner.relative_to(tests_root.parent)}: line "
+                        f"{call.lineno}: provider_identity="
+                    )
+        check(
+            "every content_key caller passes vendor= and provider_identity=",
+            not identity_problems,
+        )
+        for problem in identity_problems:
             print(f"    {problem}")
         # Tree check: every content_key call keys on the resolved worker effort
         # beside the worker model, so no runner can replay across efforts.
@@ -1159,7 +1298,9 @@ def main() -> int:
                 deps = sample["dependencies"]
                 before = eval_cache.content_key(
                     source_roots=[skill_copy], harness_dir=th, model="m",
-                    effort="", eval_id=str(sample["id"]), prompt="p",
+                    effort="", vendor="claude",
+                    provider_identity="claude-sonnet-provider",
+                    eval_id=str(sample["id"]), prompt="p",
                     dependencies=deps,
                 )
                 original = (skill_copy / "SKILL.md").read_text(encoding="utf-8")
@@ -1172,7 +1313,9 @@ def main() -> int:
                     (skill_copy / "SKILL.md").write_text(mutated)
                     after = eval_cache.content_key(
                         source_roots=[skill_copy], harness_dir=th, model="m",
-                        effort="", eval_id=str(sample["id"]), prompt="p",
+                        effort="", vendor="claude",
+                        provider_identity="claude-sonnet-provider",
+                        eval_id=str(sample["id"]), prompt="p",
                         dependencies=deps,
                     )
                     check(

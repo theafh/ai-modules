@@ -2,7 +2,7 @@
 """Build a Layer 2 subagent prompt from evals.json + a scenario id.
 
 Used both by the in-session orchestration (Agent tool) and the standalone
-re-runner (`run.py`, via the vendor worker, `agent -p` on Cursor by default).
+re-runner (`run.py`, via the vendor worker, DeepSeek/OpenCode by default).
 Keeping prompt assembly centralized
 means a future skill update only needs to edit evals.json, not multiple
 prompt files.

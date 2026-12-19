@@ -9,7 +9,7 @@ hedged "mostly" reads as a fail.
 
 Usage:
     python3 judge.py <eval_id> <source_file> <delivered_file>
-        [--vendor claude|cursor] [--judge-model ...] [--judge-effort ...]
+        [--vendor deepseek|cursor|claude] [--judge-model ...] [--judge-effort ...]
         [--timeout 300] [--out verdict.json]
 """
 

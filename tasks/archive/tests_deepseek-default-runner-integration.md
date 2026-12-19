@@ -2,9 +2,11 @@
 description: "Integrate the deepseek/OpenCode default into every behavioral runner, cache identity, trigger evals, wiki layer2, judges, and withheld-tool handling while keeping cursor and claude options."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-19T01:19:49Z
-status: ready
+updated: 2026-12-19T02:50:57Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make DeepSeek/OpenCode the working default across every behavioral runner
@@ -15,7 +17,7 @@ Every behavioral eval runner works without `--vendor` on the deepseek default, i
 
 ## Context
 
-- **Prerequisites.** [The vendor-layer task](archive/tests_deepseek-vendor-layer.md) adds the `deepseek` vendor, provider identity, command builders, environment stripping, withheld permission plan, and default-vendor switch. [The OpenCode worker-isolation task](archive/tests_opencode-worker-isolation.md) adds micro-deployment, JSONL stream parsing, session-database provenance, subagent reports, read-check classification, and the generated provider config. This task wires those layers into every runner and the cache.
+- **Prerequisites.** [The vendor-layer task](tests_deepseek-vendor-layer.md) adds the `deepseek` vendor, provider identity, command builders, environment stripping, withheld permission plan, and default-vendor switch. [The OpenCode worker-isolation task](tests_opencode-worker-isolation.md) adds micro-deployment, JSONL stream parsing, session-database provenance, subagent reports, read-check classification, and the generated provider config. This task wires those layers into every runner and the cache.
 - **Cache key today.** `tests/lib/eval_cache.py` `content_key` hashes source roots, harness files, shared verdict helpers, model, effort, eval id, and prompt, but neither vendor nor provider identity. Cached runners call it from `evals/run.py` files; update every call site found by `rg 'content_key\(' tests`. Cache entries and replay artifacts record model and effort; add the vendor and provider identity there too, and keep old entries from replaying because their keys change.
 - **Trigger evals today.** `tests/trigger_evals/run.py` resolves the deployed skill under `vendor.skill_roots(...)[0]`, builds `vendor.build_stream_cmd`, runs with `vendor.worker_env`, and reads Claude `stream_event` records or Cursor `tool_call` records in `_read_worker`. `--force-uuid` currently rejects only `--vendor cursor`, and the unavailable-skill message names the Claude UUID path. For deepseek, deployed skills live under `~/.config/opencode/skills/<skill>`, and a worker must see only an isolated copy in a fresh scratch home with a generated provider config. Verified on OpenCode 2.2.5 on 2026-12-18: `opencode run --standalone --format json` emits `tool_use` events; a `skill` call's `state.input.id` names the loaded skill; a `read` call's `state.input.path` ending in `/<name>/SKILL.md` names the loaded skill; any other first tool is a deliberate non-skill decision; a clean exit before any tool is a no-trigger; a non-zero exit, timeout, or error event is `WORKER_FAILED`. The stream command without `--auto` loaded a skill in the probe.
 - **Other runners.** `tests/wiki/layer2/run.py` uses the shared vendor, micro-deploy, eval-runner pool, `write_run_settings`, and aggregate settings mismatch; it should need no vendor-specific branch once the shared layers handle deepseek, but check its settings and baseline paths. `tests/language_humanizer/evals/run.py`, `evals/judge.py`, and `evals/regrade.py` use the shared vendor command/settings paths; the deepseek judge defaults to the resolved worker model with empty effort and `--judge-model` overrides it, while effort flags are refused naming Claude. `tests/natural_language/evals/run.py` is Claude-only output-style selection and must reject deepseek as well as cursor through the shared gate. `tests/agent_spinner/evals/run.py` applies withheld plans: Claude uses `plan.extra_args`, Cursor uses `vendor.write_cursor_deny_entries`, and deepseek must pass the plan to `micro_deploy` so its permission rules land in the generated OpenCode config; fixture agents must stage through the deepseek layout. Every runner that calls `vendor.add_vendor_arguments` defaults to deepseek through the vendor layer; sweep for vendor-specific branches and usage/docstrings that still assume Cursor is the default.
@@ -39,9 +41,9 @@ Every behavioral eval runner works without `--vendor` on the deepseek default, i
 
 - Vendor-layer provider configuration and command builders: owned by the vendor-layer task named in Context.
 - Micro-deployment, stream parsing, provenance, and scratch-home internals inside the shared layers (`tests/lib/micro_deploy.py`): owned by the OpenCode worker-isolation task named in Context. The trigger-eval runner's own per-worker scratch home in `run_one_deployed` (Approach step 2) is this task's wiring: it builds that home and its XDG overlay in `tests/trigger_evals/run.py` and takes the provider config and stripped `OPENCODE*` environment from the vendor-layer helpers.
-- Live validation and throughput measurement: owned by [the parallel validation task](tests_deepseek-parallel-validation.md).
-- Expanded cross-harness deterministic tests beyond the deterministic cases named in ## Acceptance: owned by [the runner test-coverage task](tests_deepseek-runner-test-coverage.md).
-- Repo documentation and wiki updates: owned by [the docs task](tests_deepseek-docs.md).
+- Live validation and throughput measurement: owned by [the parallel validation task](../tests_deepseek-parallel-validation.md).
+- Expanded cross-harness deterministic tests beyond the deterministic cases named in ## Acceptance: owned by [the runner test-coverage task](../tests_deepseek-runner-test-coverage.md).
+- Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
 
 ## Acceptance
 

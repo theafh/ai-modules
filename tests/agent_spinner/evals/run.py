@@ -7,9 +7,10 @@ in `extra_reads`, and any plugin role the eval stages) through the deploy
 script into a scratch home, runs one or more vendor-resolved print-mode turns
 that load agent_spinner, records `artefacts_read_from_micro_deployment`, then
 grades the filesystem, the roster, the briefs, and the response markers with
-grade.sh. The worker runs on Cursor by default (`agent -p`, model `auto`);
-`--vendor claude` (model `opus` at `high` effort) runs where Claude is needed or asked for,
-and `--model ''` inherits the vendor CLI default.
+grade.sh. The worker runs on DeepSeek/OpenCode by default; `--vendor cursor`
+(`agent -p`, model `auto`) and `--vendor claude` (model `opus` at `high`
+effort) run where that vendor is needed or asked for, and `--model ''` inherits
+the vendor CLI default.
 
 Three runner modes sit beside the ordinary single-turn eval. An eval with
 `inline_body` gets the deployed skill body in its prompt, the way a host's
@@ -18,12 +19,14 @@ turn's session through the vendor CLI's own resume path, with an optional
 fixture step between the turns. An eval with `agents` stages named agent
 definitions where the worker's host discovers them.
 
-Withheld tools follow one rule on both vendors, held as a table in
-`tests/lib/vendor.py`. Shell and write are withheld by CLI flag on Claude and
-by CLI project config on Cursor; spawn is a declared absence on both, because
-no Cursor deny entry withholds it. `withheld_by` records which mechanism
-applied, and an eval marked `needs_real_absence` reports when its expected
-behaviour rests on that declaration. The runner records each turn's stream
+Withheld tools follow one rule across vendors, held as a table in
+`tests/lib/vendor.py`. Shell and write are withheld by CLI flag on Claude, by
+CLI project config on Cursor, and by OpenCode permission deny rules on DeepSeek;
+spawn is a declared absence on Claude and Cursor because neither CLI offers a
+flag or deny entry that removes it, and an OpenCode deny rule on DeepSeek.
+`withheld_by` records which mechanism applied, and an eval marked
+`needs_real_absence` reports when its expected behaviour rests on that
+declaration. The runner records each turn's stream
 tool calls to `tool_calls.jsonl` when the eval sets `tool_record`. When any
 turn fails a read check, `micro_deploy.write_failed_read_tool_calls` rewrites
 that file after the turn loop, before `grade.sh` runs, from every turn's
@@ -46,7 +49,8 @@ own work never does.
 Usage:
     python3 tests/agent_spinner/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
+      [--vendor deepseek|cursor|claude] [--model <model>|'']
+      [--effort high|<level>|'']
       [--workers 4] [--timeout 900] [--worker-bin <bin>]
       [--force] [--no-cache]
 """
@@ -702,6 +706,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=cache_prompt_value(
                     staged["prompt"], plan, worker_version, eval_id
@@ -1039,6 +1045,8 @@ def _execute(
                 passed=outcome.passed,
                 model=outcome.model,
                 effort=outcome.effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=outcome.duration_s,
                 worker_rc=outcome.worker_rc,
                 grading_output=outcome.grading_output,

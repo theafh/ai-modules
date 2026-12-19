@@ -45,8 +45,9 @@ Per scenario and pass the runner:
 3. Grades the staged project deterministically with `grade.py` (word counts,
    ledger items, bullet shape, harness integrity).
 4. Grades the qualitative assertions with `judge.py` using the vendor-resolved
-   judge policy: on Claude the judge runs `opus` at `xhigh` effort, while on
-   Cursor it runs `auto`, which takes no effort.
+   judge policy: on Claude the judge runs `opus` at `xhigh` effort, on Cursor it
+   runs `auto`, which takes no effort, and on DeepSeek it runs the resolved
+   worker model with no effort unless `--judge-model` overrides it.
 5. Writes `response.txt` / `stderr.txt` / `timing.json` / `verdict.json` under
    `workspace/run-<ts>/<scenario>/pass-<n>/`, copies the finished sandbox to
    `pass-<n>/sandbox/` so `regrade.py` can re-grade it later, and removes the
@@ -54,19 +55,20 @@ Per scenario and pass the runner:
 
 Every `verdict.json`, `summary.json`, and `results/run-<ts>.json` carries the
 run's settings block (`vendor`, `worker_model`, `worker_effort`,
-`judge_model`, `judge_effort`), and the report names the same values, so each
-verdict names the settings that produced it and `regrade.py` can tell which
-judge produced the original verdicts.
+`provider_identity`, `judge_model`, `judge_effort`, `judge_provider_identity`),
+and the report names the same values, so each verdict names the settings that
+produced it and `regrade.py` can tell which judge produced the original
+verdicts.
 
-The recorded measurement runs on `--vendor cursor`, per `TESTING.md`; the
-Claude worker stays available for a Claude-pinned sample under the same
+The runner defaults to `--vendor deepseek` (OpenCode), per `TESTING.md`;
+`--vendor cursor` and `--vendor claude` stay available under the same
 isolation contract.
 
 Usage:
     python3 tests/language_humanizer/evals/run.py [scenario ...]
-      [--passes 5] [--workers 4] [--vendor claude|cursor]
-      [--model opus|auto|''] [--effort high|<level>|''] [--timeout 600]
-      [--judge-model opus|auto|''] [--judge-effort xhigh|<level>|'']
+      [--passes 5] [--workers 4] [--vendor deepseek|cursor|claude]
+      [--model <model>|''] [--effort high|<level>|''] [--timeout 600]
+      [--judge-model <model>|''] [--judge-effort xhigh|<level>|'']
       [--judge-timeout 300]
       [--worker-bin <bin>] [--skip-judge]
 """
@@ -128,12 +130,22 @@ def run_settings(resolved: vendor.Resolved, skip_judge: bool) -> dict:
     because no judge ran.
     """
 
+    judge_model = None if skip_judge else resolved.judge_model
+    judge_effort = None if skip_judge else resolved.judge_effort
     return {
         "vendor": resolved.vendor,
         "worker_model": resolved.worker_model,
         "worker_effort": resolved.worker_effort,
-        "judge_model": None if skip_judge else resolved.judge_model,
-        "judge_effort": None if skip_judge else resolved.judge_effort,
+        "provider_identity": resolved.provider_identity,
+        "judge_model": judge_model,
+        "judge_effort": judge_effort,
+        "judge_provider_identity": (
+            None
+            if skip_judge
+            else vendor.provider_identity(
+                resolved.vendor, judge_model or "", judge_effort or ""
+            )
+        ),
     }
 
 

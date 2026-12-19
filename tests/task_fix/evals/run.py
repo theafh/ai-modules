@@ -3,8 +3,10 @@
 
 Same stage -> agent -> grade shape as the task_auto_check runner: one
 vendor-resolved print-mode worker per eval, so the skill under test uses one
-explicit worker policy each run. By default that means the Cursor worker
-(`agent -p`, model `auto`); `--vendor claude` (model `opus` at `high` effort) runs where Claude is needed or asked for, and `--model ''` inherits the vendor CLI default. Grading stays model-free.
+explicit worker policy each run. By default that means the DeepSeek/OpenCode
+worker; `--vendor cursor` (`agent -p`, model `auto`) and `--vendor claude`
+(model `opus` at `high` effort) run where that vendor is needed or asked for,
+and `--model ''` inherits the vendor CLI default. Grading stays model-free.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
 (default 4), each with its own `TMPDIR`. The host `tasks/` guard stays
@@ -24,7 +26,7 @@ disposition line exists only in the captured report.
 Usage:
     python3 tests/task_fix/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
       [--workers 4] [--timeout 1200] [--worker-bin <bin>]
 """
 
@@ -177,6 +179,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(THIS / "evals.json", eval_id),
@@ -295,6 +299,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

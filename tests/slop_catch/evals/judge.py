@@ -9,7 +9,7 @@ call starts from an isolated root and is refute-biased.
 
 Usage:
     python3 judge.py <eval_id> <fixture_file> <report_file> <response_file>
-        [--vendor claude|cursor] [--judge-model opus|auto|'']
+        [--vendor deepseek|cursor|claude] [--judge-model <model>|'']
         [--judge-effort xhigh|<level>|''] [--timeout 300] [--worker-bin <bin>]
         [--out verdict.json]
 """

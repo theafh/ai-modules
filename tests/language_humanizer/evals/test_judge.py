@@ -182,6 +182,15 @@ def main() -> int:
     check("the Cursor judge command carries no --effort",
           bool(cmd) and "--effort" not in cmd, cmd)
 
+    cmd, _ = judge_command([])
+    check("the default judge vendor is deepseek with the resolved worker model",
+          flag_value(cmd, "--model") == "deepseek/deepseek-v41-flash-high", cmd)
+    check("the deepseek judge command carries no --effort",
+          bool(cmd) and "--effort" not in cmd, cmd)
+    cmd, _ = judge_command(["--judge-model", "custom"])
+    check("--judge-model overrides the deepseek judge model",
+          flag_value(cmd, "--model") == "deepseek/custom", cmd)
+
     cmd, rc = main_command(["--vendor", "claude"])
     check("judge.main() on --vendor claude runs the stubbed judge call",
           bool(cmd) and rc == 0, cmd)

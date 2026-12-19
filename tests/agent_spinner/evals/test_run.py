@@ -1101,11 +1101,13 @@ def case_cache_key() -> None:
     none_before = vendor.withheld_tool_plan("claude", [])
     shell_key_before = eval_cache.content_key(
         source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+        vendor="claude", provider_identity="claude-provider",
         eval_id="smoke_shell",
         prompt=run.cache_prompt_value("prompt", shell_before, "v1", "smoke_shell"),
     )
     none_key_before = eval_cache.content_key(
         source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+        vendor="claude", provider_identity="claude-provider",
         eval_id="no_withhold",
         prompt=run.cache_prompt_value("prompt", none_before, "v1", "no_withhold"),
     )
@@ -1116,11 +1118,13 @@ def case_cache_key() -> None:
         none_after = vendor.withheld_tool_plan("claude", [])
         shell_key_after = eval_cache.content_key(
             source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+            vendor="claude", provider_identity="claude-provider",
             eval_id="smoke_shell",
             prompt=run.cache_prompt_value("prompt", shell_after, "v1", "smoke_shell"),
         )
         none_key_after = eval_cache.content_key(
             source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+            vendor="claude", provider_identity="claude-provider",
             eval_id="no_withhold",
             prompt=run.cache_prompt_value("prompt", none_after, "v1", "no_withhold"),
         )
@@ -1888,7 +1892,12 @@ def case_interrupt_keeps_finished_verdicts() -> None:
             try:
                 run._execute(
                     {eval_id: {} for eval_id in ids}, ids,
-                    run_dir=pathlib.Path(td), resolved=None, timeout=1,
+                    run_dir=pathlib.Path(td),
+                    resolved=type("R", (), {
+                        "vendor": "claude",
+                        "provider_identity": "claude-provider",
+                    })(),
+                    timeout=1,
                     cache=RecordingCache(), force=False, resume_preflight=None,
                     worker_version="v", workers=2,
                 )
@@ -1974,6 +1983,76 @@ def case_escape_guard() -> None:
         )
 
 
+
+
+def case_deepseek_withheld_and_fixtures() -> None:
+    print("deepseek withheld permissions and fixture agents")
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        worker, stub_dir = make_worker(root)
+        for index in (1, 2):
+            queue(stub_dir, index, json.dumps(
+                {"type": "text", "part": {"text": "stub reply"},
+                 "sessionID": "s1"}) + "\n" + json.dumps(
+                {"type": "step_finish", "part": {"reason": "stop"},
+                 "sessionID": "s1"})
+            )
+        specs = real_specs()
+        workspace = root / "workspace"
+        with patched(
+            {
+                "smoke_withheld_shell": specs["smoke_withheld_shell"],
+                "smoke_staged_agent": specs["smoke_staged_agent"],
+            },
+            workspace, stub_dir,
+            grade=passing_grade(root),
+            extra_env={
+                "EVAL_DEEPSEEK_BASE_URL": "https://provider.example/v1",
+                "EVAL_DEEPSEEK_API_KEY": "placeholder-key",
+            },
+        ):
+            rc, output = invoke([
+                "smoke_withheld_shell", "smoke_staged_agent",
+                "--worker-bin", str(worker), "--no-cache", "--workers", "1",
+            ])
+        check("deepseek withheld and fixture run exits 0", rc == 0, output)
+        run_dir = latest_run(workspace)
+        shell_proj = run_dir / "smoke_withheld_shell" / "sandbox" / "proj"
+        config = shell_proj / ".opencode" / "opencode.json"
+        config_data = json.loads(config.read_text()) if config.is_file() else {}
+        rules = config_data.get("permissions", [])
+        check(
+            "deepseek shell withholding lands as an OpenCode permission deny rule",
+            any(rule.get("action") == "shell"
+                and rule.get("resource") == "*"
+                and rule.get("effect") == "deny" for rule in rules),
+            rules,
+        )
+        shell_timing = json.loads(
+            (run_dir / "smoke_withheld_shell" / "timing.json").read_text())
+        check(
+            "deepseek timing records withheld_by with the cli-config mechanism",
+            shell_timing["withheld_by"] == {"shell": "cli-config"},
+            shell_timing.get("withheld_by"),
+        )
+        check(
+            "deepseek status line names shell:cli-config",
+            "shell:cli-config" in output,
+        )
+        agent_proj = run_dir / "smoke_staged_agent" / "sandbox" / "proj"
+        staged = agent_proj / ".opencode" / "agents" / "smoke_replier.md"
+        check("deepseek fixture agent stages under .opencode/agents",
+              staged.is_file())
+        if staged.is_file():
+            text = staged.read_text()
+            check(
+                "deepseek fixture agent carries OpenCode V2 permissions frontmatter",
+                "permissions:" in text and "CURSOR_" not in text
+                and "CLAUDE_" not in text,
+                text[:300],
+            )
+
+
 def main() -> int:
     print("test_run")
     case_inline_body()
@@ -2015,6 +2094,7 @@ def main() -> int:
     case_invalid_class()
     case_no_mode()
     case_eval_vendor_export()
+    case_deepseek_withheld_and_fixtures()
     case_default_ids()
     case_parallel_tmpdir()
     case_escape_guard()

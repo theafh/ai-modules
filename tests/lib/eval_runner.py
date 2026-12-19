@@ -157,6 +157,8 @@ def cache_record(
     passed: bool,
     model: str,
     effort: str,
+    vendor: str,
+    provider_identity: str,
     duration_s: float,
     worker_rc: int,
     grading_output: str,
@@ -164,8 +166,9 @@ def cache_record(
 ) -> dict | None:
     """Record a miss when a cache and key are present; otherwise return ``None``.
 
-    ``model`` and ``effort`` are the labels the run's ``timing.json`` carries,
-    so a replay of the stored entry names the same model and effort.
+    ``model``, ``effort``, ``vendor``, and ``provider_identity`` are the labels
+    the run's ``timing.json`` carries, so a replay of the stored entry names
+    the same worker identity.
     """
 
     if cache is None or key is None:
@@ -176,6 +179,8 @@ def cache_record(
         passed=passed,
         model=model,
         effort=effort,
+        vendor=vendor,
+        provider_identity=provider_identity,
         duration_s=duration_s,
         worker_rc=worker_rc,
         grading_output=grading_output,

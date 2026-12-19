@@ -23,7 +23,7 @@ deterministic grade passed, and the judge passed both assertions.
 
 Usage:
     python3 tests/executive_summary/evals/run.py [eval_id ...]
-      [--vendor claude|cursor] [--model ...] [--effort ...]
+      [--vendor deepseek|cursor|claude] [--model ...] [--effort ...]
       [--worker-bin <bin>] [--workers 4] [--timeout 600]
       [--judge-timeout 300] [--skip-judge] [--force] [--no-cache]
 """
@@ -124,6 +124,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(EVALS, eval_id),
@@ -223,6 +225,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 passed=passed,
                 model=resolved.worker_model or "",
                 effort=resolved.worker_effort or "",
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=ended - started,
                 worker_rc=rc,
                 grading_output=grading.stdout + grading.stderr,
