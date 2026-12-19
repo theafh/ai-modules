@@ -115,6 +115,15 @@ def test_ids_and_split(module) -> None:
         isolated == [item for item in loaded if item not in serial_members]
         and serial == [item for item in loaded if item in serial_members],
     )
+    check(
+        "nested-loop width is 4 on DeepSeek and 1 on Claude/Cursor",
+        module.serial_workers(type("R", (), {"vendor": "deepseek"})(), 8)
+        == 4
+        and module.serial_workers(type("R", (), {"vendor": "claude"})(), 4)
+        == 1
+        and module.serial_workers(type("R", (), {"vendor": "cursor"})(), 4)
+        == 1,
+    )
 
 
 def _ordered_serial_hits(text: str) -> int:

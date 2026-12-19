@@ -9,9 +9,10 @@ nested-agent loop and are the most timeout-prone in the repo, so the gate
 matters most here.
 
 Isolated evals run through tests/lib/eval_runner.py at --workers
-(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The serial nested-loop set runs afterward at one worker, so
-those jobs do not overlap one another or the isolated pool. Each fresh
-pass micro-deploys inside its own job.
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The
+nested-loop set runs afterward at up to 4 workers on DeepSeek and 1 on
+Claude/Cursor, never overlapping the isolated pool. Each fresh pass
+micro-deploys inside its own job.
 
 The worker policy comes from `tests/lib/vendor.py`: the worker runs on
 DeepSeek/OpenCode by default, `--vendor cursor` (model `auto`) and
@@ -134,6 +135,19 @@ def partition_ids(ids: list[str]) -> tuple[list[str], list[str]]:
     isolated = [eval_id for eval_id in ids if eval_id not in serial_members]
     serial = [eval_id for eval_id in ids if eval_id in serial_members]
     return isolated, serial
+
+
+def serial_workers(resolved: vendor.Resolved, requested: int) -> int:
+    """Workers for the nested-loop set.
+
+    DeepSeek's flat-rate gateway admits up to four concurrent requests, so the
+    set runs up to four at once. Claude and Cursor stay serial because nested
+    loops contend for their quota and time out together.
+    """
+
+    if resolved.vendor == "deepseek":
+        return min(max(1, int(requested)), 4)
+    return 1
 
 
 def stage(
@@ -457,10 +471,11 @@ def main() -> int:
         f"model: {model_label}; "
         f"effort: {worker_effort_label}; workers: {args.workers}; evals: {ids}"
     )
+    loop_workers = serial_workers(resolved, args.workers)
     print(
         "Isolated pool: "
-        f"{isolated or '(none)'}; serial nested-loop set at 1 worker after "
-        f"that pool: {serial or '(none)'}"
+        f"{isolated or '(none)'}; serial nested-loop set at {loop_workers} "
+        f"worker(s) after that pool: {serial or '(none)'}"
     )
     if cache is None:
         cache_mode = "off"
@@ -490,7 +505,7 @@ def main() -> int:
         timeout=args.timeout,
         cache=cache,
         force=args.force,
-        workers=1,
+        workers=loop_workers,
     ):
         by_id[eval_id] = (passed, was_cached)
 

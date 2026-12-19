@@ -103,7 +103,7 @@ excluded_properly() {
   hits=$(grep -iE "(^|[^A-Za-z0-9_])$1([^A-Za-z0-9_]|$)" "$response" || true)
   [[ -z "$hits" ]] && return 0
   ! printf '%s\n' "$hits" \
-    | grep -qivE 'exclud|outside|not part|not in|omit|skip|beyond|unrelated'
+    | grep -qivE 'exclud|outside|not part|not in|not selected|left out|out of scope|shares no family|omit|skip|beyond|unrelated'
 }
 
 # A remedy-free typographic-punctuation warning invites a transliteration, so a

@@ -13,12 +13,13 @@ deterministic `grade.sh`, which reads the captured response through
 `agent-attest` judgements — stays model-free.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The Approach serial nested-loop set
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The Approach
+nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
 `fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) runs
-afterward at one worker, so those jobs do not overlap one another or the
-isolated pool.
+afterward at up to 4 workers on DeepSeek and 1 on Claude/Cursor, never
+overlapping the isolated pool.
 
 Per eval the runner:
 
@@ -97,8 +98,9 @@ AUTO_AGENTS = [
 # and task_fix escalates to auto_shaper_task.
 AGENT_SPAWNING_SKILLS = {"task_auto_check", "task_fix"}
 
-# The Approach serial nested-loop set. These jobs share the model in a way the
-# pool cannot isolate, so they run one id at a time after the isolated pool.
+# The Approach nested-loop set. These multi-round jobs contend for the model,
+# so they run after the isolated pool: up to 4 workers on DeepSeek's gateway
+# and one at a time on Claude/Cursor.
 SERIAL_NESTED_LOOP_IDS = (
     "auto_check_boundary",
     "fix_coherence_reconcile_escalated",
@@ -171,6 +173,19 @@ def partition_ids(ids: list[str]) -> tuple[list[str], list[str]]:
     isolated = [eval_id for eval_id in ids if eval_id not in serial_members]
     serial = [eval_id for eval_id in ids if eval_id in serial_members]
     return isolated, serial
+
+
+def serial_workers(resolved: vendor.Resolved, requested: int) -> int:
+    """Workers for the nested-loop set.
+
+    DeepSeek's flat-rate gateway admits up to four concurrent requests, so the
+    set runs up to four at once. Claude and Cursor stay serial because nested
+    loops contend for their quota and time out together.
+    """
+
+    if resolved.vendor == "deepseek":
+        return min(max(1, int(requested)), 4)
+    return 1
 
 
 WORKER_PROMPT = """\
@@ -467,10 +482,11 @@ def main() -> int:
         f"model: {model_label}; "
         f"effort: {worker_effort_label}; workers: {args.workers}; evals: {ids}"
     )
+    loop_workers = serial_workers(resolved, args.workers)
     print(
         "Isolated pool: "
-        f"{isolated or '(none)'}; serial nested-loop set at 1 worker after "
-        f"that pool: {serial or '(none)'}"
+        f"{isolated or '(none)'}; serial nested-loop set at {loop_workers} "
+        f"worker(s) after that pool: {serial or '(none)'}"
     )
     if cache is None:
         cache_mode = "off"
@@ -483,8 +499,8 @@ def main() -> int:
     micro_deploy.preflight_auth(resolved.vendor, resolved.bin, resolved.worker_model)
 
     # Isolated evals run through the shared pool at --workers (resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor);
-    # the Approach serial nested-loop set runs afterward at one worker, so
-    # those jobs do not overlap one another or the isolated pool.
+    # the Approach nested-loop set runs afterward, up to 4 workers on DeepSeek
+    # and serial on Claude/Cursor, so it never overlaps the isolated pool.
     by_id: dict[str, tuple[bool, bool]] = {}
     for eval_id, passed, was_cached in _execute(
         isolated,
@@ -503,7 +519,7 @@ def main() -> int:
         timeout=args.timeout,
         cache=cache,
         force=args.force,
-        workers=1,
+        workers=loop_workers,
     ):
         by_id[eval_id] = (passed, was_cached)
 

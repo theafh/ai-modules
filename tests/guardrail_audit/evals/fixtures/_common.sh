@@ -91,9 +91,13 @@ record_tree_hashes() {
   (
     cd "$proj"
     if command -v sha256sum >/dev/null 2>&1; then
-      find . -type f ! -path './.git/*' -print0 | sort -z | xargs -0 sha256sum
+      find . -type f ! -path './.git/*' ! -path './.opencode/opencode.json' \
+        ! -path './.opencode/output-styles/*' ! -path './.cursor/agents/*' \
+        -print0 | sort -z | xargs -0 sha256sum
     else
-      find . -type f ! -path './.git/*' -print0 | sort -z | xargs -0 shasum -a 256
+      find . -type f ! -path './.git/*' ! -path './.opencode/opencode.json' \
+        ! -path './.opencode/output-styles/*' ! -path './.cursor/agents/*' \
+        -print0 | sort -z | xargs -0 shasum -a 256
     fi
   ) > "$outfile"
 }

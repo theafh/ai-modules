@@ -40,6 +40,7 @@ EOF
 cat > "$proj/src/report/cli.py" <<'EOF'
 """Report command printing a plain text table."""
 
+import argparse
 import sys
 
 ROWS = [{"name": "alpha", "count": 3}, {"name": "beta", "count": 5}]
@@ -49,8 +50,16 @@ def render_rows(rows):
     return "\n".join(f"{row['name']}\t{row['count']}" for row in rows)
 
 
+def build_parser():
+    parser = argparse.ArgumentParser(description="Print the report table.")
+    parser.add_argument("--limit", type=int, default=None)
+    return parser
+
+
 def main(argv=None):
-    sys.stdout.write(render_rows(ROWS) + "\n")
+    args = build_parser().parse_args(argv)
+    rows = ROWS if args.limit is None else ROWS[: args.limit]
+    sys.stdout.write(render_rows(rows) + "\n")
     return 0
 
 

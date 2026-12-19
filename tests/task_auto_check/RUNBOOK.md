@@ -132,7 +132,7 @@ When a named behavioral eval *does* run, three habits cut iteration cost:
   bug (an unintended second readiness gap, an inaccurate premise) surfaces
   in minutes rather than via a 10 to 33 min repair-loop timeout. Run the full
   loop only once the gate verdict matches what the eval expects.
-- **Run the serial nested-loop set one eval at a time.** That set is
+- **Respect the nested-loop set's width.** That set is
   `repair_to_ready`, `relay_by_path`, `stray_hunk_reverted`,
   `guard_rebaseline_after_gate`, `interaction_scan_surfaces`,
   `immediate_ready_citations_overturn`, `regroup_via_reviewer`,
@@ -140,10 +140,11 @@ When a named behavioral eval *does* run, three habits cut iteration cost:
   `committed_rule_deletion_routed`, `last_call_ready_refuted`,
   `regate_isolated`, `dryrun_gap_confirmed`, `invalidated_premise_stop`,
   `charter_conflict_stop`, `concurrent_edit_stops`,
-  `delta_second_failure_stops`. Those jobs do not overlap one another: two of them
-  at once contend for the model and both slow past even a 2305s timeout,
-  while solo each finishes in ~576 to 2005s. The rest of the suite uses
-  the default 4 workers. Launch one `run.py` invocation at a time.
+  `delta_second_failure_stops`. It runs after the isolated pool at up to 4
+  workers on DeepSeek and 1 on Claude/Cursor; on Claude and Cursor two at once
+  contend for the quota and slow past the timeout, while on DeepSeek the
+  gateway admits up to four concurrent requests. Launch one `run.py` invocation
+  at a time.
 - **Reuse a prior PASS under Re-run Economy.** When the graded record
   postdates every artefact under test, treat it as evidence; re-run that
   eval only when the skill, agent, gate, fixture, grader, or runner changed

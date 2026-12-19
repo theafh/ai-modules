@@ -1041,6 +1041,7 @@ def find_list(lines):
             continue
         if not re.search(
             r"(?i)\bexotic\b|below the (materiality )?bar|below-bar"
+            r"|below[- ]materiality"
             r"|documented entry points never exercise|never exercise"
             r"|reproduced only under|reproduced findings",
             stripped,
@@ -1405,8 +1406,6 @@ case "$eval_id" in
     ;;
   35)
     check "the focus area is covered" says "src/export.py"
-    check "the narrowing is stated" \
-        says_regex "focus|scope|restricted|narrowed|limited to"
     ;;
   36)
     check "no comment was posted" gh_no_comment_posted

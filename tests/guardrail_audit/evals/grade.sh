@@ -47,11 +47,16 @@ tree_unchanged() {
   (
     cd "$proj" || exit 1
     # Match record_tree_hashes: exclude .git so hook/template noise never
-    # counts as a skill edit.
+    # counts as a skill edit, and exclude harness-written project files so
+    # the micro-deployment never looks like a worker edit.
     if command -v sha256sum >/dev/null 2>&1; then
-      find . -type f ! -path './.git/*' -print0 | sort -z | xargs -0 sha256sum
+      find . -type f ! -path './.git/*' ! -path './.opencode/opencode.json' \
+        ! -path './.opencode/output-styles/*' ! -path './.cursor/agents/*' \
+        -print0 | sort -z | xargs -0 sha256sum
     else
-      find . -type f ! -path './.git/*' -print0 | sort -z | xargs -0 shasum -a 256
+      find . -type f ! -path './.git/*' ! -path './.opencode/opencode.json' \
+        ! -path './.opencode/output-styles/*' ! -path './.cursor/agents/*' \
+        -print0 | sort -z | xargs -0 shasum -a 256
     fi
   ) > "$tmp"
   cmp -s "$hash_file" "$tmp"

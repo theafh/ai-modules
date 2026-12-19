@@ -1311,6 +1311,61 @@ s34_eval_runner_stage_failure_raises() {
     assert_eq "tests/lib/check_stage_guard.py exit" "$rc" "0"
 }
 
+# The PATH filter must hide only `gh`: a directory such as Homebrew's bin also
+# holds the worker binary, so replacing the whole directory would make every
+# worker launch fail with ENOENT.
+s46_path_without_gh_keeps_sibling_binaries() {
+    local out rc
+    out=$(python3 - "$REPO_ROOT/tests/git_review/evals" "$SCRATCH/s46" <<'PY'
+import os
+import pathlib
+import sys
+import tempfile
+
+evals_dir = pathlib.Path(sys.argv[1])
+scratch = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(evals_dir))
+import run  # noqa: E402
+
+scratch.mkdir(parents=True, exist_ok=True)
+root = pathlib.Path(tempfile.mkdtemp(dir=scratch))
+bin_a = root / "bin_a"
+bin_a.mkdir()
+for name in ("gh", "opencode"):
+    tool = bin_a / name
+    tool.write_text("#!/bin/sh\nexit 0\n")
+    tool.chmod(0o755)
+bin_b = root / "bin_b"
+bin_b.mkdir()
+tool = bin_b / "helper"
+tool.write_text("#!/bin/sh\nexit 0\n")
+tool.chmod(0o755)
+shadow_base = root / "shadow"
+shadow_base.mkdir()
+new_path = run.path_without_gh(
+    os.pathsep.join([str(bin_a), str(bin_b)]), shadow_base
+)
+
+def resolves(name):
+    for entry in new_path.split(os.pathsep):
+        candidate = pathlib.Path(entry) / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+ok = (
+    resolves("opencode") is not None
+    and resolves("helper") is not None
+    and resolves("gh") is None
+)
+print("PASS" if ok else "FAIL")
+raise SystemExit(0 if ok else 1)
+PY
+    ) && rc=0 || rc=$?
+    assert_eq "path_without_gh keeps sibling binaries and hides gh" "$out" "PASS" || return 1
+    assert_eq "path_without_gh test exit" "$rc" "0"
+}
+
 # The inert-worker pin: stage every eval, grade it against an empty response,
 # and fail when any eval grades PASS. A grader that certifies an untouched
 # sandbox is the defect; this scenario turns red whenever one returns.
@@ -3359,6 +3414,8 @@ scenario s44 "the materiality rule names the bar, the labelled list, and the exo
     s44_materiality_rule
 scenario s45 "the materiality placement has one home in finding_shape" \
     s45_materiality_placement_one_home
+scenario s46 "path_without_gh keeps sibling binaries while hiding gh" \
+    s46_path_without_gh_keeps_sibling_binaries
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the

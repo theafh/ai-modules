@@ -186,10 +186,26 @@ def build_checks(eval_id: str, report: str, expected: dict[str, Any]) -> dict:
             re.search(pattern, report, re.IGNORECASE) is not None
             for pattern in structural.values()
         )
-        structural_judgement = all(
-            window_has(report, pattern, [r"judg(?:e)?ment"], 260)
-            for pattern in structural.values()
-        )
+
+        def structural_in_judgement_layer() -> bool:
+            if all(
+                window_has(report, pattern, [r"judg(?:e)?ment"], 260)
+                for pattern in structural.values()
+            ):
+                return True
+            # A section can declare the judgement layer once for every item
+            # beneath it ("Each item below is a judgement layer tell"), so
+            # accept a heading-delimited block that names judgement and every
+            # structural tell.
+            for block in re.split(r"(?m)^#{1,6}\s+", report):
+                if re.search(r"judg(?:e)?ment", block, re.IGNORECASE) and all(
+                    re.search(pattern, block, re.IGNORECASE) is not None
+                    for pattern in structural.values()
+                ):
+                    return True
+            return False
+
+        structural_judgement = structural_in_judgement_layer()
 
         add(
             "names_all_eight",
