@@ -285,7 +285,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
         started_at = time.time()
         with micro_deploy.micro_deploy(
             resolved.vendor, artefacts_for(staged["skill_name"]),
-            pathlib.Path(workdir), preflight=False,
+            pathlib.Path(workdir), model=resolved.worker_model,
+            preflight=False,
         ) as md:
             _apply_job_temp(md.env, env)
             prompt = WORKER_PROMPT.format(

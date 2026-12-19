@@ -261,6 +261,7 @@ def run_one(
             resolved.vendor,
             ARTEFACTS,
             pathlib.Path(workdir),
+            model=resolved.worker_model,
             preflight=False,
         ) as deploy:
             _apply_job_temp(deploy.env, env)

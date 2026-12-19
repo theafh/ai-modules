@@ -186,7 +186,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
         # The skill deploys into a scratch home beside, never inside, the repo
         # under test: git_commit would otherwise pick up a copied skill tree.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as md:
             # The worker writes its git_commit_context.* file into the job's
             # own TMPDIR, the directory grade.sh's straggler scan reads below.

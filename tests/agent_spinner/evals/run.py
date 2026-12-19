@@ -596,7 +596,8 @@ def preflight_resume(
     session_id = str(uuid.uuid4()) if resolved.vendor == "claude" else None
     try:
         with micro_deploy.micro_deploy(
-            resolved.vendor, [], project, preflight=False
+            resolved.vendor, [], project,
+            model=resolved.worker_model, preflight=False,
         ) as deploy:
             first = micro_deploy.run_worker(
                 vendor_name=resolved.vendor,
@@ -750,7 +751,8 @@ def run_one(
         try:
             with micro_deploy.micro_deploy(
                 resolved.vendor, artefacts_for(harness), pathlib.Path(workdir),
-                preflight=False,
+                model=resolved.worker_model, preflight=False,
+                withheld_plan=plan,
             ) as md:
                 _apply_job_temp(md.env, env)
                 if resolved.vendor == "cursor":

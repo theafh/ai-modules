@@ -266,7 +266,8 @@ def run_isolated_pass(scenario: str, n: int, pass_dir: pathlib.Path,
     # the micro-deployment's sandbox, so the root keeps holding only the graded
     # project, the pristine fixture, and the skill record copied below.
     with micro_deploy.micro_deploy(
-        resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+        resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+        model=resolved.worker_model, preflight=False,
     ) as md:
         deployed_skill = md.path_map["language_humanizer"]
         prompt = WORKER_PROMPT.format(skill_path=deployed_skill,

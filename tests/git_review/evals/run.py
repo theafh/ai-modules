@@ -311,7 +311,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
         # The skills deploy into a scratch home beside, never inside, the repo
         # under review, so a review never sees a copied skill tree in its worktree.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as md:
             shim_deployed_scripts(md, target_root)
             # The worker writes its scratch files into the job's own TMPDIR.

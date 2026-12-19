@@ -330,7 +330,8 @@ def marker_preflight(resolved: vendor.Resolved, timeout: int) -> dict:
         # The marker style is written after the micro-deployment and never
         # joins --only, so the deployed layout stays what a user would get.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, proj, preflight=False
+            resolved.vendor, ARTEFACTS, proj,
+            model=resolved.worker_model, preflight=False,
         ) as md:
             stage_marker(proj)
             code, stdout, stderr, duration, _integrity, _checkout, _harness_copy = (
@@ -426,7 +427,8 @@ def run_pass(
             f"  [{scenario} pass-{number}] running {resolved.config.label} ..."
         )
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, proj, preflight=False
+            resolved.vendor, ARTEFACTS, proj,
+            model=resolved.worker_model, preflight=False,
         ) as md:
             staged_style = stage_style(proj, style_path)
             extra = worker_isolation.isolation_args(resolved.vendor)

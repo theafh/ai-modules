@@ -208,7 +208,8 @@ def run_pass(scenario: dict, pass_num: int, run_dir: pathlib.Path,
         )
         start = time.time()
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, workdir, preflight=False
+            resolved.vendor, ARTEFACTS, workdir,
+            model=resolved.worker_model, preflight=False,
         ) as md:
             if env:
                 for key in ("TMPDIR", "TEMP", "TMP"):

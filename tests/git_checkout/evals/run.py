@@ -283,7 +283,8 @@ def run_one(
         # The scratch home sits beside the sandbox, never inside the clone, so
         # the deployment adds nothing to the worktree the grader compares.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as deploy:
             shim_deployed_scripts(deploy, pathlib.Path(workdir).parent)
             _apply_job_temp(deploy.env, env)

@@ -184,7 +184,8 @@ def run_isolated_pass(
     )
     start = time.time()
     with micro_deploy.micro_deploy(
-        resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+        resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+        model=resolved.worker_model, preflight=False,
     ) as md:
         deployed_skill = md.path_map["slop_catch"]
         prompt = WORKER_PROMPT.format(
