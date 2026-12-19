@@ -21,16 +21,20 @@ request.
   cap, because a compaction sends the transcript as a fresh prompt and is the
   largest burst a provider meters; it is charged to the provider's new-token
   budget.
-- The slot is released when its response body finishes, when a primary attempt
-  fails and is retried, when an auxiliary request's admission lease expires,
-  when the session goes idle, or when the session is deleted or interrupted.
-- A retry releases the newest attempt recorded for that session and provider. A
-  completed `2xx` auxiliary body prunes its own record, so the retry that follows
-  it releases the primary record instead. The shadowing case applies only to an
-  auxiliary request that keeps its record — while it is in flight, on
-  `response-error`, on a cancel before any chunk, and on a non-`2xx` body
-  completion — so that auxiliary retry releases nothing and a shadowed primary
-  is released by the session going idle, not by that auxiliary retry.
+- The slot is released when its response body finishes, when its attempt fails
+  and is retried, when an auxiliary request's admission lease expires, when the
+  session goes idle, or when the session is deleted or interrupted.
+- A retry releases the entry carried by the newest attempt recorded for that
+  session and provider, whether that attempt is primary or auxiliary. When a
+  newer auxiliary attempt shadows a primary attempt, the retry frees the
+  auxiliary slot and leaves the primary slot held; the shadowed primary record
+  stays recorded for the retry that later finds it newest, or for idle. When the
+  newest attempt is primary, the older auxiliary slot stays held until its
+  response or admission lease. A completed `2xx` auxiliary body prunes its own
+  record, so the retry that follows it releases the primary record instead. A
+  failed auxiliary response or an auxiliary admission lease frees its slot while
+  keeping its record, so the next retry consumes that auxiliary record and
+  leaves a concurrent primary held.
 - When no slot is free, the request waits in a queue. The scheduler considers
   waiting auxiliary requests before waiting primary requests, and each tier
   keeps its own fit order, so a smaller request can start ahead of an older one
@@ -569,12 +573,12 @@ bun run typecheck
 - The queue is in memory. A server restart clears it.
 - A primary request that never completes holds its slot until the user aborts
   the session or the session fails. This is intentional: the plugin has no
-  timeout for a primary request. A `title` or `generate` request that never
-  produces response headers is released by its admission lease
-  (`scheduler.auxiliaryLeaseMs`), which is always at least the client's header
-  timeout, so the plugin never frees a request the client still considers alive.
-  One whose headers have arrived but whose body never ends holds its slot like a
-  primary request.
+  timeout for a primary request. A `title` or `generate` request that fails
+  before producing response headers is released immediately by its retry, or by
+  its admission lease (`scheduler.auxiliaryLeaseMs`) when no retry arrives; the
+  lease is always at least the client's header timeout, so the plugin never
+  frees a request the client still considers alive. One whose headers have
+  arrived but whose body never ends holds its slot like a primary request.
 
 ## License
 

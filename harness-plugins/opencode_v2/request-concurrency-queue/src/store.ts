@@ -116,11 +116,12 @@ export interface Entry {
 export interface Attempt {
   readonly kind: RequestKind
   /**
-   * The primary entry, when this attempt held a slot. An auxiliary attempt holds
-   * a slot too, but records no entry here: the `retry` event names no request
-   * identity, so a retry must never release an auxiliary slot and over-admit
-   * past the configured maximum. An auxiliary slot is freed by `http.response`
-   * or its admission lease.
+   * The entry this attempt held a slot with, primary or auxiliary. The `retry`
+   * event names no request identity, so a retry releases the entry carried by
+   * the newest recorded attempt and leaves any older entry held. An auxiliary
+   * attempt keeps its record through a failed response or admission lease so
+   * that retry can still release its slot, while a completed `2xx` auxiliary
+   * response prunes its own record.
    */
   readonly entry?: Entry
   /** Monotonic record order, so a retry consumes the newest attempt. */

@@ -379,7 +379,9 @@ export default Plugin.define({
         if (entries.size === 0) bySession.delete(entry.sessionID)
       }
       // A completed primary request cannot be retried, so its record is spent.
-      dropEntryAttempt(entry)
+      // An auxiliary record survives release: a failed response or admission
+      // lease frees the slot and the retry that follows consumes its own record.
+      if (entry.kind === "primary") dropEntryAttempt(entry)
 
       const limit = limits.get(entry.providerID)
       log("released", {
@@ -636,8 +638,8 @@ export default Plugin.define({
         // exemption by lane.
         const slot = await limit.scheduler.acquire(event.sessionID, cost, event.request.signal, "auxiliary")
         estimate?.commit()
-        addEntry(event.sessionID, event.model.providerID, event.kind, slot, event.request)
-        recordAttempt(event.sessionID, event.model.providerID, { kind: event.kind }, event.request)
+        const entry = addEntry(event.sessionID, event.model.providerID, event.kind, slot, event.request)
+        recordAttempt(event.sessionID, event.model.providerID, { kind: event.kind, entry }, event.request)
         return
       }
 
@@ -913,15 +915,15 @@ export default Plugin.define({
     })
 
     await ctx.session.hook("retry", async (event) => {
-      // The retry event names only the session and provider. The newest
-      // recorded attempt says whether it was a primary request (whose slot
-      // must be released) or an auxiliary one (which holds a slot but is never
-      // released here), so a background compaction retry can never free a
-      // primary request that is still streaming, nor over-admit past the
-      // configured maximum. A primary shadowed by a newer auxiliary record stays
-      // recorded for the retry that later finds it newest, or for idle.
+      // The retry event names only the session and provider, so it releases the
+      // entry carried by the newest recorded attempt, primary or auxiliary, and
+      // clears its lease timer. A newer auxiliary attempt that shadows a primary
+      // frees the auxiliary slot and leaves the primary slot held; the primary
+      // record stays for the retry that later finds it newest, or for idle. When
+      // the newest attempt is primary, the older auxiliary slot stays held until
+      // its response or admission lease.
       const attempt = takeAttempt(event.sessionID, event.model.providerID)
-      const entry = attempt?.kind === "primary" ? attempt.entry : undefined
+      const entry = attempt?.entry
       if (entry && !entry.released) releaseEntry(entry, "retry")
       const dispatched = attempt !== undefined
 
