@@ -2815,3 +2815,16 @@ primary or ambiguous entry while leaving the admission lease armed on an
 unmatched lookup.
 
 - concepts/request-concurrency-queue.md: adds the auxiliary response lookup fallback rule to the release-behavior passage; `updated:` stays 2026-12-19
+
+## [2026-12-19 11:01] update | Auxiliary response lookup resolves by session, kind, and provider
+
+The request-concurrency-queue page now states that an auxiliary response whose
+`Request` object differs from the stored one resolves its own unreleased
+auxiliary entry by session, kind, and provider when exactly one unreleased
+auxiliary entry of that kind for that provider is held: a unique match releases
+its own slot and prunes its attempt record on a completed `2xx` body, while an
+ambiguous or unmatched lookup releases nothing, leaves the admission lease
+armed, and never releases a concurrent primary entry or another provider's
+entry.
+
+- concepts/request-concurrency-queue.md: scopes the auxiliary response lookup fallback rule to session, kind, and provider; `updated:` stays 2026-12-19

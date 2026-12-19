@@ -3936,6 +3936,28 @@ describe("auxiliary response lookup with a different Request object", () => {
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
     await cleanup()
   })
+
+  test("a foreign auxiliary response on an unconfigured provider leaves the configured provider's entry held", async () => {
+    adoptShortLease(5_000, 1)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 1, providers: ["acme"] })
+
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // A title response for another provider that is not configured misses
+    // byRequest, and the session fallback must not resolve acme's title entry.
+    const foreign = request("https://example.test/title-foreign")
+    const foreignResponse = await responseHook(hooks, "a", foreign, "foreign-body", "other", "title")
+    expect(await foreignResponse.text()).toBe("foreign-body")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // acme's own title response still releases its slot.
+    const ownResponse = await responseHook(hooks, "a", title, "own-body", "acme", "title")
+    await ownResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
 })
 
 describe("auxiliary retry and probe attribution", () => {

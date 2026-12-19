@@ -764,12 +764,13 @@ export default Plugin.define({
       if (event.kind !== "primary") {
         // The runtime can hand back a different `Request` object than the one
         // the request hook stored. Fall back to the session's sole unreleased
-        // auxiliary entry of this kind, never a primary entry, and only when
-        // exactly one matches so an ambiguous session releases nothing and
-        // leaves the admission lease as the fallback.
+        // auxiliary entry of this kind for this provider, never a primary or
+        // another provider's entry, and only when exactly one matches so an
+        // ambiguous session releases nothing and leaves the admission lease as
+        // the fallback.
         const entry =
           byRequest.get(event.request) ??
-          soleAuxiliaryEntry(bySession.get(event.sessionID), event.kind)
+          soleAuxiliaryEntry(bySession.get(event.sessionID), event.kind, event.model.providerID)
         // The response headers have arrived, so the admission lease has done its
         // job: from here the body's own terminal event is the release path. A
         // lookup that resolved no entry leaves the lease armed.
@@ -1758,22 +1759,23 @@ function soleEntry(entries: Set<Entry> | undefined): Entry | undefined {
 
 /**
  * The session's entry when exactly one unreleased auxiliary request of the
- * given kind is held.
+ * given kind and provider is held.
  *
  * The auxiliary response branch prefers the entry keyed by the request object;
  * this is only the fallback for a runtime that hands back a different object.
- * A primary entry never matches, and an ambiguous set of matching auxiliary
- * entries returns nothing so the caller leaves the admission lease in place
- * instead of releasing another request's slot.
+ * A primary entry and another provider's entry never match, and an ambiguous
+ * set of matching auxiliary entries returns nothing so the caller leaves the
+ * admission lease in place instead of releasing another request's slot.
  */
 function soleAuxiliaryEntry(
   entries: Set<Entry> | undefined,
   kind: RequestKind,
+  providerID: string,
 ): Entry | undefined {
   if (!entries) return undefined
   let found: Entry | undefined
   for (const entry of entries) {
-    if (entry.released || entry.kind !== kind) continue
+    if (entry.released || entry.kind !== kind || entry.providerID !== providerID) continue
     if (found) return undefined
     found = entry
   }
