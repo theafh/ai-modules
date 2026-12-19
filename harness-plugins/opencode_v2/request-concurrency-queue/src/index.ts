@@ -364,6 +364,12 @@ export default Plugin.define({
       if (attempt) dropAttempt(entry.sessionID, entry.providerID, attempt)
     }
 
+    /** The record that carries one resolved auxiliary entry, when still present. */
+    const attemptForEntry = (entry: Entry): Attempt | undefined => {
+      const records = attempts.get(entry.sessionID)?.get(entry.providerID)
+      return records?.find((record) => record.entry === entry)
+    }
+
     const releaseEntry = (entry: Entry, reason: string): void => {
       if (entry.released) return
       entry.released = true
@@ -756,14 +762,24 @@ export default Plugin.define({
       // before any chunk keep the record: the retry that follows the failed
       // auxiliary request must consume its own record, not the primary's.
       if (event.kind !== "primary") {
-        const entry = byRequest.get(event.request)
+        // The runtime can hand back a different `Request` object than the one
+        // the request hook stored. Fall back to the session's sole unreleased
+        // auxiliary entry of this kind, never a primary entry, and only when
+        // exactly one matches so an ambiguous session releases nothing and
+        // leaves the admission lease as the fallback.
+        const entry =
+          byRequest.get(event.request) ??
+          soleAuxiliaryEntry(bySession.get(event.sessionID), event.kind)
         // The response headers have arrived, so the admission lease has done its
-        // job: from here the body's own terminal event is the release path.
+        // job: from here the body's own terminal event is the release path. A
+        // lookup that resolved no entry leaves the lease armed.
         if (entry?.leaseTimer) {
           clearTimeout(entry.leaseTimer)
           entry.leaseTimer = undefined
         }
-        const recorded = auxAttemptByRequest.get(event.request)
+        const recorded =
+          auxAttemptByRequest.get(event.request) ??
+          (entry ? attemptForEntry(entry) : undefined)
         const served = response.status >= 200 && response.status < 300
         const body = response.body
         if (response.status === 429 && typeof entry?.slot.refund === "function") {
@@ -1734,6 +1750,30 @@ function soleEntry(entries: Set<Entry> | undefined): Entry | undefined {
   let found: Entry | undefined
   for (const entry of entries) {
     if (entry.released || entry.kind !== "primary") continue
+    if (found) return undefined
+    found = entry
+  }
+  return found
+}
+
+/**
+ * The session's entry when exactly one unreleased auxiliary request of the
+ * given kind is held.
+ *
+ * The auxiliary response branch prefers the entry keyed by the request object;
+ * this is only the fallback for a runtime that hands back a different object.
+ * A primary entry never matches, and an ambiguous set of matching auxiliary
+ * entries returns nothing so the caller leaves the admission lease in place
+ * instead of releasing another request's slot.
+ */
+function soleAuxiliaryEntry(
+  entries: Set<Entry> | undefined,
+  kind: RequestKind,
+): Entry | undefined {
+  if (!entries) return undefined
+  let found: Entry | undefined
+  for (const entry of entries) {
+    if (entry.released || entry.kind !== kind) continue
     if (found) return undefined
     found = entry
   }

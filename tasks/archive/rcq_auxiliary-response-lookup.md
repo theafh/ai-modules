@@ -2,9 +2,11 @@
 description: "Make the auxiliary response hook release its own slot when the response Request object differs from the stored one, instead of holding the slot until the admission lease expires."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-18T17:23:39Z
-updated: 2026-12-19T08:52:14Z
-status: ready
+updated: 2026-12-19T09:40:30Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Release the auxiliary slot when response lookup misses

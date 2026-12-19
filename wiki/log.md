@@ -2804,3 +2804,14 @@ retry. The pre-header release passage names the immediate retry release beside
 the admission lease fallback.
 
 - concepts/request-concurrency-queue.md: rewrites the retry-attribution and pre-header release passages to match the shipped release behavior; `updated:` becomes 2026-12-19
+
+## [2026-12-19 10:41] update | Auxiliary response lookup releases its own slot
+
+The request-concurrency-queue page now states that an auxiliary response whose
+`Request` object differs from the stored one resolves its own unreleased
+auxiliary entry by session and kind when exactly one matches, releases that slot
+and prunes its attempt record on a completed `2xx` body, and never releases a
+primary or ambiguous entry while leaving the admission lease armed on an
+unmatched lookup.
+
+- concepts/request-concurrency-queue.md: adds the auxiliary response lookup fallback rule to the release-behavior passage; `updated:` stays 2026-12-19

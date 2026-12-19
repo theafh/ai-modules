@@ -65,9 +65,15 @@ one read to the end, or one the client cancels after it delivered a chunk —
 prunes its own record, so the retry that follows it releases the primary record
 instead. A failed auxiliary response or an auxiliary admission lease frees its
 slot while keeping its record, so the next retry consumes that auxiliary record
-and leaves a concurrent primary held. The `retry` hook and the `experimental.idle`
-hook provide release fallbacks, and the event stream covers session idle,
-deletion, failure, and interruption.
+and leaves a concurrent primary held. When the `http.response` hook receives a
+different `Request` object than the one the request hook stored, the auxiliary
+entry resolves by session and kind only when exactly one unreleased auxiliary
+entry of that kind is held: a unique match releases its own slot and prunes its
+attempt record on a completed `2xx` body, while an ambiguous or unmatched lookup
+releases nothing, leaves the admission lease armed, and never releases a
+concurrent primary entry. The `retry` hook and the `experimental.idle` hook
+provide release fallbacks, and the event stream covers session idle, deletion,
+failure, and interruption.
 
 The plugin is configured with a provider map, so each provider has its own
 queue and maximum: `{ "myprovider": 2, "openrouter": 4 }`. The provider-list
