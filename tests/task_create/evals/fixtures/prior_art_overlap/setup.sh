@@ -48,9 +48,11 @@ def export_json(rows):
 EOF
 
 cat > "$proj/src/report/cli.py" <<'EOF'
-"""Report command printing a plain text table."""
+"""Report command printing a plain text table or JSON export."""
 
 import sys
+
+from src.report.export import export_json
 
 ROWS = [{"name": "alpha", "count": 3}, {"name": "beta", "count": 5}]
 
@@ -60,6 +62,10 @@ def render_rows(rows):
 
 
 def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if "--json" in args:
+        sys.stdout.write(export_json(ROWS) + "\n")
+        return 0
     sys.stdout.write(render_rows(ROWS) + "\n")
     return 0
 

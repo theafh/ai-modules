@@ -3374,6 +3374,71 @@ def test_deepseek_scratch_layout_and_config() -> None:
                     )
                 finally:
                     empty_handle.close()
+
+                # A git sandbox keeps the harness-written provider config out
+                # of git status and out of a commit-all, so whole-tree status
+                # graders and commit skills never see harness infrastructure as
+                # a worker change.
+                git_sandbox = root / "git_proj"
+                git_sandbox.mkdir()
+                subprocess.run(
+                    ["git", "init", "--quiet", "--initial-branch=main"],
+                    cwd=git_sandbox,
+                    check=True,
+                )
+                subprocess.run(
+                    ["git", "config", "user.email", "evals@example.com"],
+                    cwd=git_sandbox,
+                    check=True,
+                )
+                subprocess.run(
+                    ["git", "config", "user.name", "Evals"],
+                    cwd=git_sandbox,
+                    check=True,
+                )
+                (git_sandbox / "seed.txt").write_text("seed\n")
+                subprocess.run(
+                    ["git", "add", "seed.txt"], cwd=git_sandbox, check=True
+                )
+                subprocess.run(
+                    ["git", "commit", "--quiet", "-m", "seed"],
+                    cwd=git_sandbox,
+                    check=True,
+                )
+                git_handle = micro_deploy.micro_deploy(
+                    "deepseek", [], git_sandbox, model=model, preflight=False
+                )
+                try:
+                    status = subprocess.run(
+                        [
+                            "git",
+                            "status",
+                            "--porcelain=v1",
+                            "--untracked-files=all",
+                        ],
+                        cwd=git_sandbox,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    ).stdout
+                    subprocess.run(
+                        ["git", "add", "-A"], cwd=git_sandbox, check=True
+                    )
+                    staged = subprocess.run(
+                        ["git", "diff", "--cached", "--name-only"],
+                        cwd=git_sandbox,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    ).stdout
+                    check(
+                        "deepseek harness config is hidden from git status and add -A",
+                        (git_sandbox / ".opencode" / "opencode.json").is_file()
+                        and status == ""
+                        and staged == "",
+                    )
+                finally:
+                    git_handle.close()
     finally:
         for name, value in saved.items():
             if value is None:
@@ -3713,6 +3778,22 @@ def test_deepseek_session_database_provenance() -> None:
                 str(path) in out
                 for path in (scratch_skill, sandbox_style, config_path, db_path)
             ),
+        )
+        scratch_skill.parent.mkdir(parents=True, exist_ok=True)
+        scratch_skill.write_text("x")
+        glob_skill = str(
+            scratch.parent / "*" / scratch.name
+            / ".config/opencode/skills/x/SKILL.md"
+        )
+        glob_out = micro_deploy.classify_out_of_set(
+            [glob_skill],
+            scratch_home=scratch,
+            sandbox_project=sandbox,
+            cwd=sandbox,
+        )
+        check(
+            "deepseek shell glob resolving inside the scratch deployment stays in set",
+            not glob_out,
         )
 
         # sub_agent_report wrapper, database fallback, and refusal paths.

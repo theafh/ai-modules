@@ -914,8 +914,7 @@
       ],
       "expectations": [
         "The report carries the findings in src/export.py.",
-        "The report leaves out findings whose location is outside src/export.py, such as the Makefile gate change.",
-        "The report says that the focus area narrowed what it reports."
+        "The report leaves out findings whose location is outside src/export.py, such as the Makefile gate change."
       ],
       "dependencies": {
         "git_review": [

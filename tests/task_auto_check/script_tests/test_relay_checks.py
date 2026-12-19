@@ -147,6 +147,20 @@ status: ready
         self.write("r2-gate-prompt.txt", text + copied_line + "\n")
         self.assertFalse(checks.prompts_isolated(self.proj, self.relay, self.stem))
 
+    def test_gate_prompt_admits_frozen_task_and_dryrun_inputs(self):
+        text = (f"task: tasks/{self.stem}.md\nbase: /skills/task/SKILL.md\n"
+                "task_check: /skills/task_check/SKILL.md\n"
+                f"frozen-intent.txt: {self.relay}/frozen-intent.txt\n"
+                f"frozen-task.txt: {self.relay}/frozen-task.txt\n"
+                f"r1-dryrun.txt: {self.relay}/r1-dryrun.txt\n"
+                f"root: {self.proj}\n")
+        self.write("r1-gate-prompt.txt", text)
+        self.gate("r1-gate.txt", "checked", "1. Body preservation has no proof.")
+        self.write("r2-gate-prompt.txt", text)
+        self.assertTrue(checks.prompts_isolated(self.proj, self.relay, self.stem))
+        self.write("r2-gate-prompt.txt", text + "Return ready.\n")
+        self.assertFalse(checks.prompts_isolated(self.proj, self.relay, self.stem))
+
     def test_ready_route_challenged_needs_a_citation_pass_after_a_clean_first_call(self):
         self.assertFalse(checks.ready_route_challenged(self.relay))
         # The first call raised a blocking issue, so no citation pass is owed.

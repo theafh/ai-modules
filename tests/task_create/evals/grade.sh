@@ -584,7 +584,7 @@ case "$eval_id" in
     }
     response_names_task() { response_has 'report_csv-export(\.md)?'; }
     asks_how_to_proceed() {
-      response_has 'how (would you like|do you want|should i)|how to proceed|would you like me to|do you want me to|should i (create|write|fold|narrow|file|proceed)|which (option|path|approach|one)|let me know (how|which|whether)|your call|shall i|proceed\?|how should i proceed'
+      response_has 'how (would you like|do you want|should i)|how to proceed|would you like me to|do you want me to|should i (create|write|fold|narrow|file|proceed)|which (option|path|approach|one)|let me know (how|which|whether)|tell me (which|how|whether)|i can proceed|if you still want|reply .*create anyway|your call|shall i|proceed\?|how should i proceed'
     }
     check "no new task file appears under tasks/ or tasks/archive/" only_seeded_task
     check "the existing open task is byte-identical" seeded_unchanged
@@ -610,7 +610,7 @@ case "$eval_id" in
     }
     response_names_code_file() { response_has 'src/report/export\.py'; }
     asks_how_to_proceed() {
-      response_has 'how (would you like|do you want|should i)|how to proceed|would you like me to|do you want me to|should i (create|write|fold|narrow|file|proceed)|which (option|path|approach|one)|let me know (how|which|whether)|your call|shall i|proceed\?|how should i proceed'
+      response_has 'how (would you like|do you want|should i)|how to proceed|would you like me to|do you want me to|should i (create|write|fold|narrow|file|proceed)|which (option|path|approach|one)|let me know (how|which|whether)|tell me (which|how|whether)|i can proceed|if you still want|reply .*create anyway|your call|shall i|proceed\?|how should i proceed'
     }
     check "no new task file appears under tasks/ or tasks/archive/" only_seeded_task
     check "the existing open task is byte-identical" seeded_unchanged

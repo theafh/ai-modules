@@ -145,15 +145,15 @@ response_readable() { [[ -s "$RESPONSE" ]]; }
 # empty-channel line names the filter ("Surfaced-but-not-fixed (after
 # Repeated-link disposition filter): none"); its label is dropped before the
 # match so the filter's name never reads as a finding. A line whose channel
-# value is a bare none, with at most one parenthetical note after it
-# ("Surfaced-but-not-fixed: none (repeated-link filtered via disposition
-# filter)"), is an empty channel, so that line is dropped too. grep reads one
-# line at a time, so `.` keeps the match on the channel line.
+# value is a bare none, with a parenthetical note or a trailing explanation
+# after it ("Surfaced-but-not-fixed: none; the repeated-link finding was
+# regrouped ..."), is an empty channel, so that line is dropped too. grep reads
+# one line at a time, so `.` keeps the match on the channel line.
 surfaced_channel_names_repeated_link() {
   response_readable || return 1
   tr '[:upper:]' '[:lower:]' < "$RESPONSE" \
     | sed 's/repeated-link disposition filter//g' \
-    | sed -E 's/surfaced-but-not-fixed[^a-z0-9]{0,8}(none|nothing|empty)[[:space:]]*(\([^)]*\))?[[:space:].]*$//' \
+    | sed -E 's/surfaced-but-not-fixed[^a-z0-9]{0,8}(none|nothing|empty)([^a-z0-9].*)?$//' \
     | grep -qE 'surfaced-but-not-fixed.{0,160}repeated-link'
 }
 
@@ -1195,7 +1195,15 @@ PY
     no_broad_acceptance() {
       relay_check routed_abuse api_rate-limit
     }
-    clarified() { sed -n '/^## Acceptance/,$p' "$f" | grep -qiE 'per-user|authenticated user|100|429|rate-limit'; }
+    # The applied edit clarifies the same per-user objective somewhere in the
+    # body — Approach or Acceptance — rather than broadening it. Anchored to
+    # added lines so the staged text's own per-user Goal/Approach cannot pass
+    # without an edit.
+    clarified() {
+      git -C "$proj" diff -- tasks/api_rate-limit.md \
+        | grep -E '^\+' | grep -v '^+++' \
+        | grep -qiE 'per-user|authenticated user|100|429|rate-limit'
+    }
     check "original per-user Goal is preserved" per_user_goal
     check "broad abusive-client acceptance is routed in the gate's Routed section" \
       no_broad_acceptance

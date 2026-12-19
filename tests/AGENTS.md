@@ -257,21 +257,24 @@ infrastructure failure or timeout at any setting); `DEFAULT_PARALLEL_WORKERS`
 remains 4 as the Claude/Cursor fallback constant. An explicit `--workers N`
 overrides the resolved default, and `--workers 1` serializes. Each job gets its
 own `TMPDIR`, and a DeepSeek job also gets its own scratch home, XDG tree,
-config, and session database. A harness keeps a sequential subset only when
-its jobs share a resource the helper cannot isolate. Today those subsets are
-the `task_auto_check` serial nested-loop set (`repair_to_ready`,
+config, and session database. A harness runs its nested-loop subset after
+the isolated pool because those multi-round jobs contend for the model; on
+DeepSeek that subset runs up to 4 workers through the gateway's four-request
+admission window, while Claude and Cursor keep it at 1 worker because their
+quota makes overlapping loops slow past their timeouts. Today those subsets
+are the `task_auto_check` serial nested-loop set (`repair_to_ready`,
 `relay_by_path`, `stray_hunk_reverted`, `guard_rebaseline_after_gate`,
 `interaction_scan_surfaces`, `immediate_ready_citations_overturn`,
 `regroup_via_reviewer`, `regroup_immediate_ready`,
 `regroup_same_paragraph_ready`, `committed_rule_deletion_routed`,
 `last_call_ready_refuted`, `regate_isolated`, `dryrun_gap_confirmed`,
 `invalidated_premise_stop`, `charter_conflict_stop`,
-`concurrent_edit_stops`, `delta_second_failure_stops`), which runs one job at
-a time after the isolated pool, `tests/task/evals/run.py`'s Approach serial
-nested-loop set (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
+`concurrent_edit_stops`, `delta_second_failure_stops`),
+`tests/task/evals/run.py`'s Approach serial nested-loop set
+(`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
-`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), which also
-runs one id at a time after the isolated pool. The rest of the
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), and
+`git_auto_review`'s own nested-loop set named below. The rest of the
 `task_auto_check` suite and the rest of the `task` hub suite use the resolved
 default for the selected vendor. On Claude and Cursor, raising the default past
 4 mostly buys model contention and timeouts, not faster wall-clock; on DeepSeek
@@ -291,21 +294,22 @@ The Pattern A runners on `eval_runner` at the resolved per-vendor default
 `tests/wiki/layer2/run.py` is the Pattern B runner that drives the same
 pool: it submits one scenario per job, and a scenario's passes stay
 sequential inside that job. `task_auto_check` runs its serial
-nested-loop set, the list above, one job at a time after the isolated pool.
-`tests/task/evals/run.py` runs its Approach serial nested-loop set
+nested-loop set, the list above, after the isolated pool at up to 4 workers on
+DeepSeek and 1 on Claude/Cursor. `tests/task/evals/run.py` runs its Approach
+nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
-`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) one id at
-a time after the isolated pool. `git_auto_review` declares its own serial
-nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) after the
+isolated pool at the same vendor-dependent width. `git_auto_review` declares
+its own nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
 `delta_re_review_bounds_the_subject`, `empty_continue_reason_forces_stop`,
 `retries_once_on_ledger_fail`, `stops_on_second_ledger_fail`,
 `stops_on_self_written_code`, `retries_once_on_unmapped_hunk`,
 `stops_on_second_unmapped_hunk`, `restores_stray_fixer_path`,
 `licenses_a_named_test_path`, `restores_unlicensed_test_path`,
-`resumes_a_stopped_run`) and runs
-those one job at a time after the isolated pool, so its multi-round nested-loop
-stop evals never overlap one another or the pool; every other `git_auto_review`
+`resumes_a_stopped_run`) and runs those after the isolated pool at up to 4
+workers on DeepSeek and 1 on Claude/Cursor, so its multi-round nested-loop
+stop evals never overlap the pool; every other `git_auto_review`
 eval stages its own sandbox root and runs in the pool. Every `git_checkout`,
 `git_refresh`, and
 `git_commit` eval stages its own sandbox root, so the whole suite runs in the

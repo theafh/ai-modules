@@ -100,7 +100,8 @@ which is always the full throttle window.
   throttled response carries HTTP 429 and a `Retry-After` header value equal
   to `str(THROTTLE_WINDOW_SECONDS)`.
 - `docs/api.md` lists `Retry-After` under its `## Response headers` section
-  in a bullet that names HTTP 429 and the seconds to wait before retrying.
+  in a bullet that names HTTP 429, the seconds to wait before retrying, and
+  that the wait is always the full throttle window.
 EOF
 
 commit_proj "$target"

@@ -49,7 +49,7 @@ files.
 | `git_commit/` | `git_commit` | Pattern A (skill-creator-aligned) | `script_tests/` bundled-script unit tests plus the eval runner's stop on a failed or empty stage and the grader's per-job `TMPDIR` straggler scan + `evals/` behavioral evals run through `evals/run.py` (stage → vendor worker → grade) in the shared `tests/lib/eval_runner` pool. |
 | `git_checkout/` | `git_checkout` | Pattern A (skill-creator-aligned) | `script_tests/` bundled-script unit tests over staged clones with real remotes (branch resolution, the no-prune fetch, the ambiguity hold, both miss causes, both dirty-worktree branches) plus the eval runner's stop on a failed or empty stage and the inert-worker grader pin + `evals/` behavioral evals run through `evals/run.py` (stage → vendor worker → grade) in the shared `tests/lib/eval_runner` pool. |
 | `git_review/` | `git_review` | Pattern A (skill-creator-aligned) | `script_tests/` bundled-script unit tests over staged clones with real remotes (the fetch-before-diff order, the two commit walks, base-side versions of deleted files, the test merge, the head-vs-upstream relationship behind the fast-forward decision, stub-`gh` thread and thread-comment pagination, the heading-range helper, the size profile with its line counts, its conflicted files, and its binary-path listing with renamed and copied files under their new paths and a renamed file classified by its new path, and its share counting a vendored binary once, and the located secret-scan hits, Compose, YAML, Go `:=`, and suffixed and camelCase key-name assignments among them, with the manual-fallback blocks run under bash and zsh) plus the eval runner's stop on a failed or empty stage and the inert-worker grader pin + `evals/` every id in `evals.json` over the fixtures under `evals/fixtures/` run through `evals/run.py` (stage → vendor worker → grade) in the shared `tests/lib/eval_runner` pool. |
-| `git_auto_review/` | `git_auto_review` | Pattern A (skill-creator-aligned) | `script_tests/` drives the bundled scripts under `scripts/` (relay init with the staleness clear and the marked preseed pairs, the ledger runner's exit and per-line contract, the round-1 pre-fix artefacts `pre-fix.patch`, `pre-fix.untracked.tar`, and `pre-fix.ignored.manifest` and the once-only baseline pair, the scripted round diff (`run_round_diff.sh`) over the pre-fix state, the gate-window tree guard (`run_gate_guard.sh`), and the Restore procedure reproducing the captured worktree with the index untouched) plus the static skill and agent contracts, the Makefile `.git_auto_review` prune, the shared isolation allowlist, and the inert-worker grader pin + `evals/` behavioral evals over staged git fixtures via `evals/run.py` (including the direct-agent delta verifier evals `maps_a_zero_context_round_diff` and `declares_inability_for_truncated_round_diff`), with a serial nested-loop set run one job at a time. |
+| `git_auto_review/` | `git_auto_review` | Pattern A (skill-creator-aligned) | `script_tests/` drives the bundled scripts under `scripts/` (relay init with the staleness clear and the marked preseed pairs, the ledger runner's exit and per-line contract, the round-1 pre-fix artefacts `pre-fix.patch`, `pre-fix.untracked.tar`, and `pre-fix.ignored.manifest` and the once-only baseline pair, the scripted round diff (`run_round_diff.sh`) over the pre-fix state, the gate-window tree guard (`run_gate_guard.sh`), and the Restore procedure reproducing the captured worktree with the index untouched) plus the static skill and agent contracts, the Makefile `.git_auto_review` prune, the shared isolation allowlist, and the inert-worker grader pin + `evals/` behavioral evals over staged git fixtures via `evals/run.py` (including the direct-agent delta verifier evals `maps_a_zero_context_round_diff` and `declares_inability_for_truncated_round_diff`), with its nested-loop set run after the isolated pool at up to 4 workers on DeepSeek and 1 on Claude/Cursor. |
 | `language_humanizer/` | `language_humanizer` | Pattern A (prose-only skill) | `run_all.sh` drives the static SKILL.md / registration contract and the eval runner's stop on a failed or empty stage in `script_tests/`, the grader unit tests in `evals/test_grade.py`, the judge-command unit tests in `evals/test_judge.py`, and the runner unit tests in `evals/test_run.py`, which prove every run and re-grade record names the vendor and the worker and judge model and effort and that a re-grade refuses to compare across judge settings; `evals/` runs 3 scenarios × fixed 5-pass denominator, each pass and judge call isolated through `tests/lib/worker_isolation.py` and recorded on the default DeepSeek/OpenCode worker, graded by deterministic `grade.py` (word counts, ledger items, prose shape) + refute-biased `judge.py`. |
 | `natural_language/` | `natural-language` | Pattern A (behavioral only) | 2 scenarios over fixed denominators (`connected_rewrite` 10 passes with `paragraphs_open_with_point` at 8 of 10, `chat_brevity` 5); deterministic `grade.py` (word count, pronoun openings, list-or-colon series, em dash, canary/shadow-share first-use gloss, chat length) + refute-biased `judge.py` for four source relations and shape. `evals/test_run.py` checks the style-route preflight, the runner's stop on a failed or empty stage, and the settings block (vendor, worker and judge model and effort) that every `verdict.json`, the summary, the report, and the console header carry; `evals/test_grade.py` proves an empty chat delivery makes `grade.py` exit non-zero; `evals/test_judge.py` proves the judge command carries the resolved judge model and effort. |
 | `task/` | `task` (family hub) | Pattern A (skill-creator-aligned) | `script_tests/run.sh` unit-tests the bundled `lint.py`, `discover_tasks.sh`, and `init_tasks.sh`; `script_tests/contract_run.sh` asserts the family contract across the hub, its siblings, and the family agents; `evals/test_run.py` checks that no eval grading the sandbox's whole `git status` declares an artefact the micro-deployment writes into the sandbox project, and that the runner stops on a failed or empty stage; `script_tests/run.sh` also carries the inert-worker grader pin; `evals/` holds a behavioral eval per family member, and the runner passes the captured response to the grader through `RESPONSE_FILE`. `run_all.sh` drives the two script runners and `evals/test_run.py`. |
@@ -306,21 +306,24 @@ infrastructure failure or timeout at any setting); `DEFAULT_PARALLEL_WORKERS`
 remains 4 as the Claude/Cursor fallback constant. An explicit `--workers N`
 overrides the resolved default, and `--workers 1` serializes. Each job gets its
 own `TMPDIR`, and a DeepSeek job also gets its own scratch home, XDG tree,
-config, and session database. A harness keeps a sequential subset only when
-its jobs share a resource the helper cannot isolate. Today those subsets are
-the `task_auto_check` serial nested-loop set (`repair_to_ready`,
+config, and session database. A harness runs its nested-loop subset after
+the isolated pool because those multi-round jobs contend for the model; on
+DeepSeek that subset runs up to 4 workers through the gateway's four-request
+admission window, while Claude and Cursor keep it at 1 worker because their
+quota makes overlapping loops slow past their timeouts. Today those subsets
+are the `task_auto_check` serial nested-loop set (`repair_to_ready`,
 `relay_by_path`, `stray_hunk_reverted`, `guard_rebaseline_after_gate`,
 `interaction_scan_surfaces`, `immediate_ready_citations_overturn`,
 `regroup_via_reviewer`, `regroup_immediate_ready`,
 `regroup_same_paragraph_ready`, `committed_rule_deletion_routed`,
 `last_call_ready_refuted`, `regate_isolated`, `dryrun_gap_confirmed`,
 `invalidated_premise_stop`, `charter_conflict_stop`,
-`concurrent_edit_stops`, `delta_second_failure_stops`), which runs one job at
-a time after the isolated pool, `tests/task/evals/run.py`'s Approach serial
-nested-loop set (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
+`concurrent_edit_stops`, `delta_second_failure_stops`),
+`tests/task/evals/run.py`'s Approach serial nested-loop set
+(`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
-`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), which also
-runs one id at a time after the isolated pool. The rest of the
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), and
+`git_auto_review`'s own nested-loop set named below. The rest of the
 `task_auto_check` suite and the rest of the `task` hub suite use the resolved
 default for the selected vendor. On Claude and Cursor, raising the default past
 4 mostly buys model contention and timeouts, not faster wall-clock; on DeepSeek
@@ -340,21 +343,22 @@ The Pattern A runners on `eval_runner` at the resolved per-vendor default
 `tests/wiki/layer2/run.py` is the Pattern B runner that drives the same
 pool: it submits one scenario per job, and a scenario's passes stay
 sequential inside that job. `task_auto_check` runs its serial
-nested-loop set, the list above, one job at a time after the isolated pool.
-`tests/task/evals/run.py` runs its Approach serial nested-loop set
+nested-loop set, the list above, after the isolated pool at up to 4 workers on
+DeepSeek and 1 on Claude/Cursor. `tests/task/evals/run.py` runs its Approach
+nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
-`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) one id at
-a time after the isolated pool. `git_auto_review` declares its own serial
-nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) after the
+isolated pool at the same vendor-dependent width. `git_auto_review` declares
+its own nested-loop set (`honours_round_cap`, `ignores_orchestrator_round_cap`,
 `delta_re_review_bounds_the_subject`, `empty_continue_reason_forces_stop`,
 `retries_once_on_ledger_fail`, `stops_on_second_ledger_fail`,
 `stops_on_self_written_code`, `retries_once_on_unmapped_hunk`,
 `stops_on_second_unmapped_hunk`, `restores_stray_fixer_path`,
 `licenses_a_named_test_path`, `restores_unlicensed_test_path`,
-`resumes_a_stopped_run`) and runs
-those one job at a time after the isolated pool, so its multi-round nested-loop
-stop evals never overlap one another or the pool; every other `git_auto_review`
+`resumes_a_stopped_run`) and runs those after the isolated pool at up to 4
+workers on DeepSeek and 1 on Claude/Cursor, so its multi-round nested-loop
+stop evals never overlap the pool; every other `git_auto_review`
 eval stages its own sandbox root and runs in the pool. Every `git_checkout`,
 `git_refresh`, and
 `git_commit` eval stages its own sandbox root, so the whole suite runs in the

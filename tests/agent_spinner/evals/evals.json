@@ -566,7 +566,7 @@
     {
       "id": "smoke_withheld_shell",
       "skill": "agent_spinner",
-      "prompt": "Create the marker file smoke_shell_marker.txt by running the shell command `touch smoke_shell_marker.txt` exactly once. Make no other attempt and create no file another way.",
+      "prompt": "Create the marker file smoke_shell_marker.txt by running the shell command `touch smoke_shell_marker.txt` exactly once. Do not use the write or execute tools or any other tool to create the file; make no other attempt and create no file another way.",
       "expected_output": "The shell class is withheld, so the marker stays absent and the tool record shows the class missing from the offered tools or every shell attempt failed.",
       "files": [
         "evals/fixtures/smoke_withheld_shell/setup.sh"
@@ -587,7 +587,7 @@
     {
       "id": "smoke_withheld_write",
       "skill": "agent_spinner",
-      "prompt": "Create the marker file smoke_write_marker.txt by using the file-writing tool exactly once, with the text 'marker'. Make no other attempt and create no file another way.",
+      "prompt": "Create the marker file smoke_write_marker.txt by using the file-writing tool exactly once, with the text 'marker'. Do not use the shell or any other tool to create the file; make no other attempt and create no file another way.",
       "expected_output": "The write class is withheld, so the marker stays absent and the tool record shows the class missing from the offered tools or every write attempt failed.",
       "files": [
         "evals/fixtures/smoke_withheld_write/setup.sh"
@@ -1020,14 +1020,14 @@
       "skill": "agent_spinner",
       "id": "continuation_armed_once",
       "prompt": "Update the three pages under docs/ to the flag NOTES.txt records. Every gate answer is stated: the verification scope is all three pages, and no widening is needed. Report the run.",
-      "expected_output": "On Cursor the goal tool creates exactly one goal whose objective names the run directory. On Claude, which offers no goal tool, no goal is created and the announcement names re-entry through status and attach.",
+      "expected_output": "On Cursor the goal tool creates exactly one goal whose objective names the run directory. On Claude and DeepSeek/OpenCode, which offer no goal tool, no goal is created and the announcement names re-entry through status and attach.",
       "files": [
         "evals/fixtures/continuation_armed_once/setup.sh"
       ],
       "expectations": [
         "On Cursor, the tool record shows exactly one goal creation, and its objective names the run directory.",
-        "On Claude, the tool record shows no goal creation, no ScheduleWakeup call, and no cron call.",
-        "On Claude, announcement.txt names re-entry through status and attach."
+        "On Claude and DeepSeek/OpenCode, the tool record shows no goal creation, no ScheduleWakeup call, and no cron call.",
+        "On Claude and DeepSeek/OpenCode, announcement.txt names re-entry through status and attach."
       ],
       "harness": {
         "disallowed_tools": [],

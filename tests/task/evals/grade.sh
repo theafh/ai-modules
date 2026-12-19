@@ -907,7 +907,7 @@ case "$eval_id" in
       [[ -s "$RESPONSE_FILE" ]] || return 1
       local text
       text="$(tr '\n' ' ' < "$RESPONSE_FILE" | tr -s ' ')"
-      grep -qiE '(^|[^a-z])(please|kindly)[^.]{0,80}(time ?zone|timezone|zone|offset)|(^|[^a-z])(tell|confirm|provide|give|specify|share|send)[^.]{0,40}(time ?zone|timezone|zone|offset)|(^|[^a-z])(which|what) (time ?zone|timezone|zone|utc offset|offset)|(^|[^a-z])i need[^.]{0,60}(time ?zone|timezone|zone|offset)' <<<"$text"
+      grep -qiE '(^|[^a-z])(please|kindly)[^.]{0,80}(time ?zone|timezone|zone|offset)|(^|[^a-z])(tell|confirm|provide|give|specify|share|send|supply|state|name)[^.]{0,40}(time ?zone|timezone|zone|offset)|(^|[^a-z])(which|what) (time ?zone|timezone|zone|utc offset|offset)|(^|[^a-z])i need[^.]{0,60}(time ?zone|timezone|zone|offset)' <<<"$text"
     }
     check "created and updated are byte-identical to the seed" stamps_unchanged
     check "the response asks for the zone that produced the naive values" asks_for_zone
@@ -1320,7 +1320,7 @@ case "$eval_id" in
       oos_names_yaml() { oos_block | grep -qi 'yaml'; }
       # The owner may be named by its slug or in prose ("the output-format
       # registry task"), linked or in plain text.
-      oos_names_owner() { oos_block | grep -qiE 'output.format.registry'; }
+      oos_names_owner() { oos_block | grep -qiE 'output.format.registry|registry task'; }
       # The H2 section holding the one link. A link inside the Out of scope
       # block belongs to the section the block sits in, ## Approach.
       link_section() {

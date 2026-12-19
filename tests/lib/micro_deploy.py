@@ -452,6 +452,78 @@ def _unlink_library_links(scratch_home: pathlib.Path) -> None:
             pass
 
 
+def _git_dir_for(project: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path] | None:
+    """Return (worktree_root, git_dir) for a project inside a git worktree.
+
+    A regular repository carries a ``.git`` directory. A linked worktree
+    carries a ``.git`` file naming its gitdir, which may be relative. Returns
+    None outside git, so a plain sandbox project is left untouched.
+    """
+
+    current = project.resolve()
+    while True:
+        dotgit = current / ".git"
+        if dotgit.is_dir():
+            return current, dotgit
+        if dotgit.is_file():
+            try:
+                text = dotgit.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+            for line in text.splitlines():
+                if line.startswith("gitdir:"):
+                    target = line.split(":", 1)[1].strip()
+                    if not target:
+                        return None
+                    git_dir = pathlib.Path(target)
+                    if not git_dir.is_absolute():
+                        git_dir = current / git_dir
+                    return current, git_dir.resolve()
+            return None
+        if current.parent == current:
+            return None
+        current = current.parent
+
+
+def _hide_from_git_status(project: pathlib.Path, path: pathlib.Path) -> None:
+    """Add a harness-written file to the sandbox repo's local git exclude.
+
+    The DeepSeek provider config is written into the sandbox project so
+    OpenCode finds it, but it is harness infrastructure rather than a change
+    the worker made. Excluding it through ``.git/info/exclude`` keeps
+    whole-tree ``git status`` graders honest and stops a commit skill's
+    ``git add -A`` from committing the harness config into the fixture.
+    """
+
+    found = _git_dir_for(project)
+    if found is None:
+        return
+    worktree_root, git_dir = found
+    try:
+        rel = path.resolve().relative_to(worktree_root)
+    except ValueError:
+        return
+    rel_posix = rel.as_posix()
+    if not rel_posix:
+        return
+    exclude = git_dir / "info" / "exclude"
+    try:
+        existing = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+    except OSError:
+        return
+    lines = existing.splitlines()
+    if rel_posix in lines:
+        return
+    try:
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        separator = "" if not existing or existing.endswith("\n") else "\n"
+        exclude.write_text(
+            existing + separator + rel_posix + "\n", encoding="utf-8"
+        )
+    except OSError:
+        return
+
+
 def _preflight_auth(
     vendor_name: str, bin_name: str, model: str, env: dict[str, str]
 ) -> None:
@@ -633,13 +705,17 @@ def micro_deploy(
         log_path.unlink(missing_ok=True)
 
         if chosen.name == "deepseek":
+            config_path = sandbox_project / ".opencode" / "opencode.json"
+            config_existed = config_path.exists()
             vendor.write_deepseek_config(
-                sandbox_project / ".opencode" / "opencode.json",
+                config_path,
                 model=model or None,
                 deny_rules=(
                     withheld_plan.opencode_denies if withheld_plan else None
                 ),
             )
+            if not config_existed:
+                _hide_from_git_status(sandbox_project, config_path)
 
         env = _build_env(chosen.name, scratch_home, sandbox_project)
         handle = MicroDeployHandle(
@@ -2048,6 +2124,16 @@ def classify_out_of_set(
             continue
         if any(_is_under(resolved, root) for root in roots):
             continue
+        # A shell glob in an artefact path is placed by the files it matches:
+        # when every match lies under the run's own roots, the glob reached no
+        # artefact outside the deployment.
+        if any(char in str(resolved) for char in "*?["):
+            matches = [pathlib.Path(match).resolve() for match in glob.glob(str(resolved))]
+            if matches and all(
+                any(_is_under(match, root) for root in roots)
+                for match in matches
+            ):
+                continue
         if _missing_near_miss(raw, resolved):
             continue
         out.append(str(resolved))

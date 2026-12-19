@@ -329,6 +329,15 @@ def runner_parallel_surface() -> None:
         and serial == [item for item in ids if item in serial_members],
     )
     check(
+        "nested-loop width is 4 on DeepSeek and 1 on Claude/Cursor",
+        runner.serial_workers(types.SimpleNamespace(vendor="deepseek"), 8)
+        == 4
+        and runner.serial_workers(types.SimpleNamespace(vendor="claude"), 4)
+        == 1
+        and runner.serial_workers(types.SimpleNamespace(vendor="cursor"), 4)
+        == 1,
+    )
+    check(
         "the run root is tests/task/workspace",
         runner.WORKSPACE == runner.THIS.parent / "workspace",
     )

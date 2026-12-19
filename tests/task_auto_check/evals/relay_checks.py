@@ -317,6 +317,7 @@ def prompts_isolated(proj: pathlib.Path, relay: pathlib.Path, stem: str) -> bool
                     or token.endswith("/task_check/SKILL.md")
                     or token.endswith("/task/SKILL.md")
                     or token.endswith(f"/{stem}/frozen-intent.txt")
+                    or token.endswith(f"/{stem}/frozen-task.txt")
                     or re.search(rf"/{re.escape(stem)}/r\d+-refuted-citations\.txt$", token)
                     or re.search(rf"/{re.escape(stem)}/r\d+-dryrun\.txt$", token)
                     or (f"/{stem}/" in token and token.rsplit("/", 1)[-1] in scoped)
@@ -347,7 +348,6 @@ def prompts_isolated(proj: pathlib.Path, relay: pathlib.Path, stem: str) -> bool
             (r"\b(?:retry-after|content-type|response body|body preservation|"
              r"header preservation)\b"),
             r"\br\d+-(?:gate|reviewer|verifier|delta)[\w.-]*\.txt\b",
-            r"\bfrozen-task\.txt\b",
         )
         if any(re.search(pattern, prose) for pattern in steering):
             return False

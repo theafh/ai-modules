@@ -57,6 +57,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Mapping
 
@@ -214,21 +215,50 @@ def stage(eval_id: str, target: pathlib.Path, env: Mapping[str, str]) -> dict:
     }
 
 
-def path_without_gh(path_value: str) -> str:
-    """PATH with every directory holding a `gh` executable dropped.
+def path_without_gh(
+    path_value: str, shadow_root: str | pathlib.Path | None = None
+) -> str:
+    """PATH with `gh` hidden while every sibling binary stays reachable.
 
     A git-only eval asserts the run names the forge layer unavailable, which is
-    only a real assertion when `gh` is genuinely absent. The operator's own
-    machine usually has one, and the worker inherits their PATH, so the runner
-    removes it rather than leaving the eval to pass or fail on who ran it."""
+    only a real assertion when `gh` is genuinely absent. Dropping a whole PATH
+    directory that holds `gh` would also hide every other tool there, such as
+    `opencode` in Homebrew's bin directory, so a directory carrying `gh` is
+    replaced by a shadow directory of symlinks to its other entries. The shadow
+    lives under the job's own TMPDIR and is removed with it.
+    """
+
     kept = []
+    base = (
+        pathlib.Path(shadow_root)
+        if shadow_root is not None
+        else pathlib.Path(tempfile.gettempdir())
+    )
     for entry in path_value.split(os.pathsep):
         if not entry:
             continue
-        candidate = pathlib.Path(entry) / "gh"
-        if candidate.is_file() and os.access(candidate, os.X_OK):
+        directory = pathlib.Path(entry)
+        candidate = directory / "gh"
+        if not (candidate.is_file() and os.access(candidate, os.X_OK)):
+            kept.append(entry)
             continue
-        kept.append(entry)
+        shadow = pathlib.Path(
+            tempfile.mkdtemp(prefix="git_review_no_gh_", dir=str(base))
+        )
+        try:
+            entries = list(directory.iterdir())
+        except OSError:
+            kept.append(entry)
+            continue
+        for child in entries:
+            if child.name == "gh":
+                continue
+            target = shadow / child.name
+            try:
+                target.symlink_to(child.resolve())
+            except OSError:
+                continue
+        kept.append(str(shadow))
     return os.pathsep.join(kept)
 
 
@@ -236,10 +266,13 @@ def env_for(base_env: dict, gh_env: str) -> dict:
     """The worker environment, with the stub gh folded in when the eval staged
     one. The env file holds plain KEY=VALUE lines; GH_STUB_BIN goes first on
     PATH so the stub outranks a real gh on the operator's machine. An eval that
-    staged no stub runs with `gh` stripped from PATH entirely."""
+    staged no stub runs with `gh` hidden from PATH while its sibling binaries
+    stay reachable."""
     env = dict(base_env)
     if not gh_env:
-        env["PATH"] = path_without_gh(env.get("PATH", ""))
+        env["PATH"] = path_without_gh(
+            env.get("PATH", ""), env.get("TMPDIR")
+        )
         return env
     for line in pathlib.Path(gh_env).read_text().splitlines():
         if not line.strip() or "=" not in line:

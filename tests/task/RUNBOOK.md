@@ -11,12 +11,12 @@ per-eval isolation fail-safe: that eval's own fixture names stay clear of
 the host `tasks/` tree, measured against the temp copy `stage.sh` takes and
 the `.eval_started_at` marker it stamps, so a parallel edit of some other
 live task and an overlapping pool job both stay outside that eval's
-comparison. `evals/run.py` runs every isolated eval in the default 4-worker
-pool and then runs the Approach serial nested-loop set (`auto_check_boundary`,
+comparison. `evals/run.py` runs every isolated eval in the default worker
+pool and then runs the Approach nested-loop set (`auto_check_boundary`,
 `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
-`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) one id at
-a time after that pool.
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) after that
+pool at up to 4 workers on DeepSeek and 1 on Claude/Cursor.
 
 ## Common commands
 

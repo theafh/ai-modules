@@ -910,6 +910,7 @@ def run_one(
 
         grade_env = dict(env)
         grade_env["EVAL_VENDOR"] = resolved.vendor
+        grade_env["EVAL_TIMING_FILE"] = str(eval_dir / "timing.json")
         grade = subprocess.run(
             ["bash", str(GRADE), eval_id, workdir, str(eval_dir / "response.txt")],
             capture_output=True, text=True, env=grade_env,
