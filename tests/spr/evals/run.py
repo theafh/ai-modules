@@ -2,7 +2,7 @@
 """Vendor-aware runner for the spr behavioral evals.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)`, each job with its own
 TMPDIR). The default ids are every id in `evals.json`, in file order.
 
 Per eval the job:
@@ -26,7 +26,7 @@ reads).
 Usage:
     python3 tests/spr/evals/run.py [eval_id ...]
       [--vendor deepseek|cursor|claude] [--model ...] [--effort ...]
-      [--worker-bin <bin>] [--workers 4] [--timeout 600]
+      [--worker-bin <bin>] [--workers 8] [--timeout 600]
       [--judge-timeout 300] [--skip-judge] [--force] [--no-cache]
 """
 

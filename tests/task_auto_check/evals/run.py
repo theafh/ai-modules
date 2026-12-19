@@ -9,7 +9,7 @@ nested-agent loop and are the most timeout-prone in the repo, so the gate
 matters most here.
 
 Isolated evals run through tests/lib/eval_runner.py at --workers
-(default 4). The serial nested-loop set runs afterward at one worker, so
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The serial nested-loop set runs afterward at one worker, so
 those jobs do not overlap one another or the isolated pool. Each fresh
 pass micro-deploys inside its own job.
 

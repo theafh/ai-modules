@@ -2777,3 +2777,19 @@ server-write in plugin.toml`. Both desktop GUI manifests now declare the
 capability, and the loading page records the rule.
 
 - concepts/opencode-plugin-loading.md: records the `server-write` capability requirement for `Server.RpcAsync` and the host's rejection text; `updated:` stays 2026-12-17
+
+## [2026-12-19 04:10] update | DeepSeek/OpenCode eval worker and default vendor
+
+The verification-surfaces page now records DeepSeek via OpenCode as the default
+eval vendor, its environment-only provider configuration, per-pass scratch-home
+and XDG isolation, session-database provenance for helpers, and the recorded
+parallel validation with its measured default of 8 workers. The OpenCode entity
+gains a dated eval-worker section, the isolating-OpenCode procedure notes the
+eval worker's environment, and a new raw probe note records the verified
+2026-12-18 OpenCode 2.2.5 facts.
+
+- raw/notes/opencode-eval-worker-probe-2026-12-18.md: new sidecar recording CLI flags, JSONL event shape, tool names, provider schema and `{env:VAR}` interpolation, XDG paths, session database tables, subagent output wrapper, and permission rules
+- entities/sst-opencode.md: `### Eval worker (verified 2026-12-18 on 2.2.5)` records the verified facts with inline sidecar link; `sources:` adds the sidecar; `updated:` becomes 2026-12-19
+- concepts/verification-surfaces.md: the model-policy and default-vendor passages state DeepSeek/OpenCode default, provider configuration, isolation and provenance, and parallel validation; `tags:` adds opencode; `sources:` adds the sidecar; `updated:` becomes 2026-12-19
+- procedures/isolating-opencode-from-foreign-config.md: `## Eval-worker isolation` states the worker's broad disable variable and scratch home; `sources:` adds the sidecar; `updated:` becomes 2026-12-19
+- index.md: SST OpenCode and verification-surfaces summaries updated; last updated and page total refreshed

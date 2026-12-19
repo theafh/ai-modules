@@ -13,7 +13,7 @@ deterministic `grade.sh`, which reads the captured response through
 `agent-attest` judgements — stays model-free.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(default 4). The Approach serial nested-loop set
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
 `fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) runs
@@ -54,7 +54,7 @@ Usage:
       # default: every `id` in evals.json, derived at startup, so a newly
       #          authored eval joins the suite without editing this file
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 600] [--worker-bin <bin>]
+      [--workers 8] [--timeout 600] [--worker-bin <bin>]
 """
 
 from __future__ import annotations
@@ -482,7 +482,7 @@ def main() -> int:
 
     micro_deploy.preflight_auth(resolved.vendor, resolved.bin, resolved.worker_model)
 
-    # Isolated evals run through the shared pool at --workers (default 4);
+    # Isolated evals run through the shared pool at --workers (resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor);
     # the Approach serial nested-loop set runs afterward at one worker, so
     # those jobs do not overlap one another or the isolated pool.
     by_id: dict[str, tuple[bool, bool]] = {}

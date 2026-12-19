@@ -68,8 +68,9 @@ tests/git_commit/evals/
 ## One-shot run (the default)
 
 `run.py` drives all three phases for you, with one vendor-resolved worker
-per eval. By default that is the Cursor worker (`agent -p` on model
-`auto`), the project's measurement vendor. `--vendor claude` runs the
+per eval. By default that is the DeepSeek/OpenCode worker (`opencode run
+--standalone --auto`), the project's measurement vendor. `--vendor cursor`
+runs the Cursor worker (`agent -p` on model `auto`), and `--vendor claude` runs the
 Claude worker (`claude -p` on the latest `opus` alias at high effort) where an eval
 needs a Claude-specific feature or the operator asks for a Claude run, and
 `--model` overrides either default and `--effort` overrides the Claude effort
@@ -80,7 +81,7 @@ expectations stay for you to confirm by reading the captured
 `response.txt`.
 
 ```bash
-python3 tests/git_commit/evals/run.py                 # every id in evals.json, Cursor worker, 4 at a time
+python3 tests/git_commit/evals/run.py                 # every id in evals.json, DeepSeek worker, 8 at a time
 python3 tests/git_commit/evals/run.py --workers 1     # the same, one eval at a time
 python3 tests/git_commit/evals/run.py 2 5             # just evals 2 and 5
 python3 tests/git_commit/evals/run.py 6 7             # just the drift-guard evals
@@ -160,7 +161,7 @@ hand instead, point the worker at `$skill_path`, `$sandbox_repo`, and
 micro-deployment, so the skills deployed on your machine stay in the
 worker's view. That makes it a debugging aid rather than a measurement:
 
-- **Cursor `agent -p` (the `run.py` default).** Run `agent -p --force
+- **Cursor `agent -p` (`--vendor cursor`).** Run `agent -p --force
   --sandbox disabled --workspace "$sandbox_repo" --model auto` from
   `$sandbox_repo` with a prompt that says to read and follow
   `$skill_path`.

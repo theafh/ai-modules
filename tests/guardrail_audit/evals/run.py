@@ -11,7 +11,7 @@ and `--vendor claude` (model `opus` at `high` effort) run where that vendor is
 needed or asked for, and `--model ''` inherits the vendor CLI default.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(default 4), each with its own `TMPDIR`. Every eval stages its own sandbox
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor), each with its own `TMPDIR`. Every eval stages its own sandbox
 root, and `grade.sh` compares only that sandbox's staged tree, so an
 overlapping job's work stays outside another eval's comparison.
 
@@ -19,7 +19,7 @@ Usage:
     python3 tests/guardrail_audit/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 300] [--worker-bin <bin>]
+      [--workers 8] [--timeout 300] [--worker-bin <bin>]
       [--force] [--no-cache]
 """
 

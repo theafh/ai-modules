@@ -12,7 +12,7 @@ and any prose-verdict confirmation the operator does by reading
 `response.txt` — stays model-free.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)`, each job with its own
 TMPDIR). The default ids are every id in `evals.json`, in file order. Per eval
 the job:
 
@@ -42,7 +42,7 @@ from the captured `response.txt`.
 Usage:
     python3 tests/git_commit/evals/run.py [eval_id ...]   # default: every id
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--worker-bin <bin>] [--workers 4] [--timeout 300] [--force] [--no-cache]
+      [--worker-bin <bin>] [--workers 8] [--timeout 300] [--force] [--no-cache]
 """
 
 from __future__ import annotations

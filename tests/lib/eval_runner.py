@@ -21,7 +21,7 @@ copying a ThreadPoolExecutor loop. The helper:
 - skips and records through ``eval_cache``.
 
 Job callables own sandbox staging (workdir creation and workdir agent
-placement under ``.{claude,cursor}/agents/``). Vendor differences stay
+placement under the vendor project root's ``agents/`` directory). Vendor differences stay
 in ``vendor.py``; this module only consumes the resolved per-vendor workers
 default and, when asked, ``vendor.worker_env``.
 """

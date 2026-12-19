@@ -13,28 +13,60 @@ step whenever either changes.
 
 ## Vendor switch
 
-Behavioral runners share `tests/lib/vendor.py` and accept `--vendor {claude,cursor}`
-(default `cursor`; the Claude-only harnesses default to `claude` and stop with an
-error on an explicit `--vendor cursor`), so run them without `--vendor` unless
-the run is on Claude. Claude
-workers use the latest `opus` alias at high effort, and a Claude judge runs
-`opus` at `xhigh` effort; Cursor workers use `auto` via `agent -p`, with no
-effort setting. Cursor is the project's measurement vendor because
-its runs are cheaper and faster, so develop and iterate on it; it is fine to
-rely on Cursor results without running the Claude suites. A test that needs a
-Claude-specific feature runs on Claude with `--vendor claude` in its command,
-also on a Claude-only harness, so the Claude run is visible; any other Claude
-run waits for the operator's explicit request, and none runs in the
-background. See `tests/CLAUDE.md` and `tests/AGENTS.md` for the
-full matrix, auth, Claude-only rejects (`natural_language/`),
-and the per-pass micro-deployment rule (`tests/lib/micro_deploy.py`: workers
-load artefacts only from that deployment, deployed user copies stay out of
-view, and `artefacts_read_from_micro_deployment`, `checkout_unread`, and
-`harness_copy_unread` enforce the read checks). Isolated-sandbox
-evals that use `tests/lib/eval_runner` default to 4 parallel workers
-(`DEFAULT_PARALLEL_WORKERS` in `tests/lib/vendor.py`); runners still on a
-private pool or kept sequential are named in `tests/CLAUDE.md` /
-`tests/AGENTS.md`.
+Behavioral runners share `tests/lib/vendor.py` and accept
+`--vendor {claude,cursor,deepseek}`. The default is `deepseek` (DeepSeek via
+OpenCode); the Claude-only harnesses default to `claude` and stop with an error
+on an explicit `--vendor cursor` or `--vendor deepseek`. Run runners without
+`--vendor` unless the run needs Cursor or Claude. Claude workers use the latest
+`opus` alias at high effort, and a Claude judge runs `opus` at `xhigh` effort;
+Cursor workers use `auto` via `agent -p`, with no effort setting; DeepSeek
+workers run `opencode run --standalone --auto` against the provider model
+reference `deepseek/<EVAL_DEEPSEEK_MODEL>` (default
+`deepseek-v41-flash-high`), with no effort setting and the resolved worker
+model as its judge default. A test that needs a Claude-specific feature runs on
+Claude with `--vendor claude` in its command, also on a Claude-only harness, so
+the Claude run is visible; any other Claude run waits for the operator's
+explicit request, and none runs in the background. `--vendor cursor` remains an
+explicit option. See `tests/CLAUDE.md` and `tests/AGENTS.md` for the full
+matrix, auth, Claude-only rejects (`natural_language/`), and the per-pass
+micro-deployment rule (`tests/lib/micro_deploy.py`: workers load artefacts only
+from that deployment, deployed user copies stay out of view, and
+`artefacts_read_from_micro_deployment`, `checkout_unread`, and
+`harness_copy_unread` enforce the read checks). On DeepSeek the worker also
+runs with its own scratch home and XDG tree, a generated provider config at
+`<sandbox>/.opencode/opencode.json`, every inherited `OPENCODE*` variable
+stripped, and tool provenance read from the scratch session database.
+
+## DeepSeek/OpenCode provider configuration
+
+The DeepSeek vendor is configured only through the environment, and no endpoint
+value or API key is committed to the repository:
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `EVAL_DEEPSEEK_BASE_URL` | yes | none | OpenAI-compatible base URL of the provider or local gateway |
+| `EVAL_DEEPSEEK_API_KEY` | yes | none | provider key or gateway placeholder; referenced as `{env:EVAL_DEEPSEEK_API_KEY}` in the generated config, never written literally |
+| `EVAL_DEEPSEEK_MODEL` | no | `deepseek-v41-flash-high` | model id exposed under the generated provider id `deepseek` |
+| `EVAL_DEEPSEEK_CONTEXT_LIMIT` | no | `1000000` | generated model context limit |
+| `EVAL_DEEPSEEK_OUTPUT_LIMIT` | no | `32000` | generated model output limit |
+| `EVAL_DEEPSEEK_REASONING` | no | `1` | `1` or `0` for the generated model's reasoning capability |
+
+A missing required variable stops the run naming the variable and never
+printing its value. Another user points the same vendor at a different
+DeepSeek provider or model by changing these variables alone; `--model` and
+`--worker-bin` override the model and binary for one run, and other providers
+change by environment only rather than by editing code. The recorded live
+validation of the default, including isolation, subagent reports, trigger
+detection, and the measured parallel-worker default, is
+`tests/deepseek-validation.md`.
+
+Isolated-sandbox evals that use `tests/lib/eval_runner` default to the selected
+vendor's measured safe worker count through
+`vendor.default_parallel_workers(vendor)`: 8 for DeepSeek and 4 for Claude and
+Cursor. The DeepSeek default is recorded in `tests/deepseek-validation.md`;
+`DEFAULT_PARALLEL_WORKERS` stays 4 as the Claude/Cursor fallback constant, and
+an explicit `--workers N` still wins. Runners still on a private pool or kept
+sequential are named in `tests/CLAUDE.md` / `tests/AGENTS.md`.
 
 ## Convention
 
@@ -115,7 +147,7 @@ files.
   grader's PASS direction and one FAIL direction for each deterministic
   check: the 8-17% length window, the no-list-markers rule, the 1-to-10
   self-rating, and the invented-term boundary. `evals/` holds two behavioral
-  evals over two fixtures, run through `evals/run.py` on the default Cursor
+  evals over two fixtures, run through `evals/run.py` on the default DeepSeek/OpenCode
   worker in the shared `tests/lib/eval_runner` pool with the deterministic
   `grade.sh` plus the refute-biased `judge.py` for fidelity and ordering.
 - **`spr/`**: Pattern A. `script_tests/run.sh` proves the grader's PASS
@@ -125,7 +157,7 @@ files.
   judge-record case over the committed `non_overlap/` pair. `evals/` holds two
   behavioral evals over the staged `priming_basics/` and `memory_systems/`
   fixtures beside the `non_overlap/` evidence fixture, run through
-  `evals/run.py` on the default Cursor worker in the shared
+  `evals/run.py` on the default DeepSeek/OpenCode worker in the shared
   `tests/lib/eval_runner` pool with the deterministic `grade.sh` plus the
   refute-biased `judge.py` for reconstructability and non-overlap.
 - **`wiki/`**: Pattern B. Full Layer 1 (deterministic, `layer1/run.sh`
@@ -142,14 +174,14 @@ files.
   runner's `stage()` stops on a failed or empty stage and one proving
   `grade.sh`'s straggler scan reads only its own job's `TMPDIR`). `evals/`
   holds nine behavioral evals with fixtures, run through `evals/run.py` on
-  the default Cursor worker in the shared `tests/lib/eval_runner` pool with
+  the default DeepSeek/OpenCode worker in the shared `tests/lib/eval_runner` pool with
   a deterministic `grade.sh`. See `evals/README.md`.
 - **`git_checkout/`**: Pattern A. `script_tests/` implemented (14
   bundled-script scenarios over staged clones with real remotes, plus one
   proving the eval runner's `stage()` stops on a failed or empty stage and
   one proving no eval grades PASS on an inert worker).
   `evals/` holds seven behavioral evals over five fixtures, run through
-  `evals/run.py` on the default Cursor worker in the shared
+  `evals/run.py` on the default DeepSeek/OpenCode worker in the shared
   `tests/lib/eval_runner` pool with a deterministic `grade.sh`. See
   `evals/README.md`.
 - **`git_review/`**: Pattern A. `script_tests/` implemented (34
@@ -192,7 +224,7 @@ files.
   under bash and, when it is on `PATH`, under `zsh -f`, and a copy that names
   a variable `status` or `path` must fail the zsh run. `evals/` holds every id
   in `evals.json` over the fixtures under `evals/fixtures/`, run through
-  `evals/run.py` on the default Cursor worker in the shared
+  `evals/run.py` on the default DeepSeek/OpenCode worker in the shared
   `tests/lib/eval_runner` pool with a
   deterministic `grade.sh`. Forge fixtures put a stub
   `gh` on `PATH` that serves fixture JSON and logs every call, so a run that
@@ -210,8 +242,8 @@ files.
   compare across judge settings; `run_all.sh` drives all four. `evals/` runs 3 scenarios × a fixed 5-pass denominator,
   graded by a deterministic `grade.py` plus a refute-biased `judge.py`.
   Every pass and every judge call runs from an isolated root through
-  `tests/lib/worker_isolation.py`, and the recorded measurement runs on
-  `--vendor cursor`. No verdict cache: the repeated draws are the
+  `tests/lib/worker_isolation.py`; the earlier recorded measurement ran on
+  `--vendor cursor` before the DeepSeek/OpenCode default. No verdict cache: the repeated draws are the
   measurement.
 - **`slop_catch/`**: Pattern A. `script_tests/run.sh` covers the static
   contract (shipped files, pseudo-XML lint, description triggers, skill and
@@ -224,8 +256,9 @@ files.
   proves the grader passes a faithful report and fails each lossy variant.
   `evals/` runs 3 scenarios × a fixed 5-pass denominator, graded by a
   deterministic `grade.py` plus a refute-biased `judge.py`; every pass and
-  judge call runs from an isolated root through `tests/lib/worker_isolation.py`
-  and the recorded measurement runs on `--vendor cursor`.
+  judge call runs from an isolated root through `tests/lib/worker_isolation.py`;
+  the earlier recorded measurement ran on `--vendor cursor` before the
+  DeepSeek/OpenCode default.
 - **`natural_language/`**: Pattern A, behavioral only (the subject is an
   output style, so there is no `script_tests/`). `run_all.sh` drives the
   deterministic surface: `evals/test_run.py` (the style-route preflight,
@@ -237,8 +270,8 @@ files.
   `grade.py` plus a refute-biased `judge.py`. No verdict cache: the repeated
   draws are the measurement. Workers load the style through Claude
   output-style selection, so the runner defaults to Claude, stops with an
-  error on `--vendor cursor`, and runs on Claude wherever a change needs it,
-  with `--vendor claude` in the command.
+  error on `--vendor cursor` or `--vendor deepseek`, and runs on Claude wherever
+  a change needs it, with `--vendor claude` in the command.
 - **`task/`**: Pattern A. The `task_*` family hub, holding three
   deterministic surfaces: `script_tests/run.sh` unit-tests the bundled
   `lint.py`, `discover_tasks.sh`, and `init_tasks.sh`,
@@ -247,7 +280,7 @@ files.
   that no eval grading the sandbox's whole `git status` declares an
   artefact the micro-deployment writes into the sandbox project, that
   the runner's `stage()` stops on a failed or empty stage, and that the
-  parallel surface holds: `--workers` defaults to 4, the Approach serial
+  parallel surface holds: `--workers` defaults to the resolved per-vendor default (8 on DeepSeek, 4 on Claude/Cursor), the Approach serial
   nested-loop set is the five ids the task names, and `timing.json`
   keeps the fields it reads. A hermetic host-guard case there runs two real
   jobs through `tests/lib/eval_runner.run_jobs` against a temporary host
@@ -265,7 +298,7 @@ files.
   fixture's git identity and the eval runner's stop on a failed or empty
   stage, and the inert-worker grader pin through
   `tests/lib/inert_worker_probe.py --harness task_create`. `evals/test_run.py`
-  pins the parallel surface: `--workers` defaults to 4, ids come from
+  pins the parallel surface: `--workers` defaults to the resolved per-vendor default (8 on DeepSeek, 4 on Claude/Cursor), ids come from
   `evals.json` in file order, the run root is `tests/task_create/workspace`,
   `timing.json` carries the fields the measurement reads, and `_execute`
   dispatches jobs through `tests/lib/eval_runner.run_jobs`; a hermetic
@@ -291,7 +324,7 @@ files.
   scripts, covered under `task/script_tests/`, so `script_tests/run.sh` here
   tests the grader instead, grading staged fixtures against chosen responses,
   plus the eval runner's stop on a failed or empty stage. `evals/test_run.py`
-  pins the parallel surface: `--workers` defaults to 4, ids come from
+  pins the parallel surface: `--workers` defaults to the resolved per-vendor default (8 on DeepSeek, 4 on Claude/Cursor), ids come from
   `evals.json` in file order, the run root is `tests/task_fix/workspace`,
   `timing.json` carries the fields the measurement reads, and `_execute`
   dispatches jobs through `tests/lib/eval_runner.run_jobs`; it also checks the
@@ -314,7 +347,7 @@ files.
   empty stage; `evals/` drives the autonomous readiness loop over staged
   fixtures (repair-to-ready, frozen commitments, isolated re-gates, last-call
   citation refutation, the gate / verifier / drift stop conditions, and
-  mechanical lint cleanup) through `run.py` on the default Cursor
+  mechanical lint cleanup) through `run.py` on the default DeepSeek/OpenCode
   worker with a deterministic `grade.sh`. The deepest loop here, so `RUNBOOK.md` records
   the cheap-first fixture probe that keeps a fixture bug off the full run.
 - **`git_auto_review/`**: Pattern A. `script_tests/` drives the bundled
@@ -327,7 +360,7 @@ files.
   skill and agent contracts, the Makefile `.git_auto_review` prune, the
   shared isolation allowlist, and the eval runner's stop on a failed or empty
   stage through `tests/lib/check_stage_guard.py`. `evals/` holds behavioral evals over staged git
-  fixtures, run through `evals/run.py` on the default Cursor worker with a
+  fixtures, run through `evals/run.py` on the default DeepSeek/OpenCode worker with a
   deterministic `grade.sh`, including direct-agent evals over the delta
   verifier's zero-context round-diff mapping (`maps_a_zero_context_round_diff`)
   and truncated round-diff inability (`declares_inability_for_truncated_round_diff`);
@@ -342,7 +375,7 @@ files.
   staged fixtures (presence-gating, doc-vs-doc, doc-vs-code retrofit,
   declared-direction target (`direction_target`), grounded TESTING.md
   proposal, multi-project nature mismatch) with byte-identity grading and a `run.py` on the default
-  Cursor worker.
+  DeepSeek/OpenCode worker.
 - **`skill_doctor/`**: Pattern A. `script_tests/` cover
   `resolve_scope.py` (hub-with-`<family>` and prefix-only) and
   `discovery_safety.py` (risky sibling-description outlier,
@@ -351,7 +384,7 @@ files.
   false-positive regression guards over real shipped description
   shapes), plus the static SKILL.md contract and the eval runner's stop on
   a failed or empty stage. `evals/` has six
-  staged fixtures driven by `run.py` on the default Cursor worker with a
+  staged fixtures driven by `run.py` on the default DeepSeek/OpenCode worker with a
   deterministic `grade.sh`; `run_all.sh` drives only the script tests.
 - **`agent_spinner/`**: Pattern A, bundled ledger. `script_tests/` covers the
   static contract (SKILL.md budgets and blocks, the six shape tags, the
@@ -374,8 +407,8 @@ files.
   `evals/test_run.py` proves the runner's
   wiring against a stub worker; `evals/` holds every id in `evals.json`. Each
   behavioural eval stages one behaviour and the `smoke_*` evals check the
-  runner's modes, driven by `evals/run.py` on the default Cursor worker in
-  the shared `tests/lib/eval_runner` pool at the default 4 workers, with a
+  runner's modes, driven by `evals/run.py` on the default DeepSeek/OpenCode worker in
+  the shared `tests/lib/eval_runner` pool at the resolved per-vendor default (8 on DeepSeek, 4 on Claude/Cursor), with a
   deterministic `grade.sh`. The runner withholds tools under its
   withheld-tool rule and brackets every eval with a per-eval owned-name
   host guard, so a sandbox escape fails the eval whose sandbox names it
@@ -386,7 +419,7 @@ files.
   scenarios: the runner's `stage()` stops on a failed or empty stage, and
   eval 3's grade reads the gated order from the helper log. `evals/` holds
   four behavioral evals with fixtures, run through `evals/run.py` on the
-  default Cursor worker in the shared `tests/lib/eval_runner` pool with a
+  default DeepSeek/OpenCode worker in the shared `tests/lib/eval_runner` pool with a
   logging shim around the deployed helper and a deterministic `grade.sh`. See `evals/README.md`.
 - **`ai_instruction_formatting/`**: Pattern A, bundled-script only. The skill
   ships `scripts/lint_pseudo_xml.py`, so `script_tests/run.sh` drives it over
@@ -439,8 +472,9 @@ files.
   filter narrowing, and the help, Makefile, and documentation claims.
 - **`trigger_evals/`**: a different axis from the rest, namely whether a
   skill's `description:` makes the agent load it on a realistic user message, on
-  Claude and on Cursor. Driven by the local `run.py` wrapper, with hermetic unit
-  tests under `script_tests/` for the baseline-regression detector, the
+  DeepSeek/OpenCode, Claude, and Cursor (DeepSeek by default). Driven by the
+  local `run.py` wrapper, with hermetic unit tests under `script_tests/` for the
+  baseline-regression detector, the
   deployed-versus-unavailable-versus-`--force-uuid` mode-selection guards, and
   the per-vendor deployed worker path.
 

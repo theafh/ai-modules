@@ -7,7 +7,7 @@ eval regardless of grade.sh, which would otherwise pass on the partial
 sandbox state an aborted loop left behind.
 
 Isolated evals run through tests/lib/eval_runner.py at --workers (default
-`vendor.DEFAULT_PARALLEL_WORKERS`). The serial nested-loop set runs
+`vendor.default_parallel_workers(selected vendor)`, 8 on DeepSeek and 4 on Claude/Cursor). The serial nested-loop set runs
 afterward at one worker, so those multi-round jobs do not overlap one
 another or the isolated pool.
 

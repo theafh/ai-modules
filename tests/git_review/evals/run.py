@@ -10,7 +10,7 @@ and the operator's reading of `response.txt` for the prose-verdict
 expectations.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)`, each job with its own
 TMPDIR). Every eval stages its own sandbox root, so no two jobs share a
 repository. Per eval the job:
 
@@ -44,7 +44,7 @@ partially-correct sandbox state an aborted run left.
 Usage:
     python3 tests/git_review/evals/run.py [eval_id ...]   # default: all
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 600] [--worker-bin <bin>] [--force] [--no-cache]
+      [--workers 8] [--timeout 600] [--worker-bin <bin>] [--force] [--no-cache]
 """
 
 from __future__ import annotations

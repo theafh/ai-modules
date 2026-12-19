@@ -10,7 +10,7 @@ inherits the vendor CLI default. The deterministic `grade.sh` on top uses no
 model at all.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)`, each job with its own
 TMPDIR). The default ids are every id in `evals.json`, in file order. Per eval
 the job:
 
@@ -36,7 +36,7 @@ Usage:
     python3 tests/skill_doctor/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 420] [--worker-bin <bin>]
+      [--workers 8] [--timeout 420] [--worker-bin <bin>]
       [--force] [--no-cache]
 """
 

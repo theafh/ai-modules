@@ -1,10 +1,10 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-12-16
+updated: 2026-12-19
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
-sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md]
+sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md, raw/notes/opencode-eval-worker-probe-2026-12-18.md]
 confidence: high
 ---
 
@@ -190,6 +190,58 @@ resumes the session only after the parent ends its turn
 observed 2026-12-06 to 2026-12-13). A prompt-level ban on polling did not stop
 sessions from busy-polling in that window, so a wait protocol also authorizes
 ending the turn while a background helper is in flight.
+
+### Eval worker (verified 2026-12-18 on 2.2.5)
+
+A headless eval worker runs `opencode run --standalone --auto --format json
+--model <provider>/<model> <prompt>`; `--standalone` starts a private server
+instead of connecting to the background service, and `--session <id>`
+continues an existing session. Stdout is JSONL whose event `type` values are
+`step_start`, `tool_use`, `text`, and `step_finish`, each line carrying a
+top-level `sessionID`. A `text` event carries `part.text`, a clean
+`step_finish` carries `part.reason == "stop"`, an error event has
+`type == "error"` with `error.data.message`, and a `tool_use` event's `part`
+carries `id`, `tool`, `state.status`, `state.input`, and `state.output`. The
+observed tool names are `read`, `write`, `shell`, `skill`, and `subagent`; a
+`skill` input is `{"id": "<skill-name>"}`, and a `subagent` input carries
+`agent`, `description`, and `prompt` whose output wraps the helper report as
+`<subagent sessionID="..." state="completed">...</subagent>`
+([eval-worker probe](../raw/notes/opencode-eval-worker-probe-2026-12-18.md)).
+
+Path discovery follows `HOME` plus `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+`XDG_CACHE_HOME`, and `XDG_STATE_HOME`; `opencode debug paths` reported config
+`~/.config/opencode` and data `~/.local/share/opencode`. The binary recognises
+`OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT`, `OPENCODE_CONFIG_DIR`,
+`OPENCODE_DB`, and `OPENCODE_SESSION_ID`, and a host OpenCode session exported
+`OPENCODE`, `OPENCODE_CLIENT`, `OPENCODE_SESSION_ID`, `OPENCODE_TERMINAL`, and
+`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`. Pinning `HOME` and the XDG variables to a
+per-pass scratch home keeps config, logs, and the session database inside the
+scratch tree; a skill at `$XDG_CONFIG_HOME/opencode/skills/<name>/SKILL.md`
+loads by name through the `skill` tool.
+
+The `opencode.json` provider schema is top-level `providers.<id>` with
+`package: "aisdk:@ai-sdk/openai-compatible"`, `settings.baseURL`,
+`settings.apiKey` accepting `{env:VAR}` interpolation, and `models.<id>` with
+`name`, `capabilities`, and `limit`; top-level `model: "<provider>/<model>"`;
+`experimental.disable_models_fetch`; and a top-level `permissions` list of
+`action`/`resource`/`effect` rules. A probe with provider id `deepseek`, the
+local gateway's base URL, and `apiKey: "{env:EVAL_DEEPSEEK_API_KEY}"` returned
+`PROBE_OK`, so a generated config can hold no literal key. A probe with
+`shell`, `edit`, and `subagent` deny rules was accepted by `opencode debug
+config`; the V2 permission vocabulary and last-match-wins ordering are recorded
+under [Permissions](#permissions).
+
+The session database has `session_v2` (`id`, `parent_id`, `directory`,
+`title`), `session_message` (`session_id`, `type`, `seq`, `data` JSON), and
+`session_part`. A `session_message` row counts as an assistant row when its
+`data` JSON carries `content` items, regardless of its `type` value, and rows
+order by `seq` ascending so "last" means the highest `seq`. Assistant content
+items are `{type: "tool", name, state: {status, input, output}}` and
+`{type: "text", text}`, with no tool-call id on a `tool` item. A spawned helper
+gets a `session_v2` row whose `parent_id` names the parent; its `read` call
+appears in the child session's `session_message` rows even when the parent's
+stream omits it, and its final assistant text is the child's last `text`
+content item.
 
 ### Prompt assembly
 

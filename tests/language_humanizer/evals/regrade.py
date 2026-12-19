@@ -29,7 +29,7 @@ their settings forward, so it keeps the comparison.
 Usage:
     python3 regrade.py <run_dir> [scenario ...]
       [--vendor deepseek|cursor|claude] [--judge-model <model>|'']
-      [--judge-effort xhigh|<level>|''] [--judge-timeout 300] [--workers 4]
+      [--judge-effort xhigh|<level>|''] [--judge-timeout 300] [--workers 8]
       [--worker-bin <bin>] [--skip-judge]
 """
 

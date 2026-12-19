@@ -2,7 +2,7 @@
 description: "Extend deterministic eval test coverage for the DeepSeek/OpenCode default: trigger evals, judge settings, baseline comparisons, cache identity, withheld tools, and Claude-only refusals."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-19T05:07:20Z
+updated: 2026-12-19T05:57:57Z
 status: finished
 implemented-by: Andreas Hoffmann
 design-extended: false
@@ -47,7 +47,7 @@ The deterministic test suite pins the new default vendor, provider configuration
 
 - Live LLM validation and throughput measurement: owned by the parallel validation task named in Context.
 - New behavioral eval scenarios or changes to skill prose to satisfy a test: report a discovered behavior gap to the user instead.
-- Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
+- Repo documentation and wiki updates: owned by [the docs task](tests_deepseek-docs.md).
 
 ## Acceptance
 
