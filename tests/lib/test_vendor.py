@@ -1428,6 +1428,8 @@ def main() -> int:
         EVAL_DEEPSEEK_BASE_URL="https://gateway.example.invalid/v1",
         EVAL_DEEPSEEK_API_KEY="sk-test-secret-value-123",
         EVAL_DEEPSEEK_MODEL="test-model",
+        PWD="/host/pwd",
+        OLDPWD="/host/old",
     ):
         captured: dict[str, object] = {}
 
@@ -1485,7 +1487,14 @@ def main() -> int:
             == str(preflight_home / ".cache")
             and preflight_env.get("XDG_STATE_HOME")
             == str(preflight_home / ".local" / "state")
+            and preflight_env.get("XDG_RUNTIME_DIR")
+            == str(preflight_home / "run")
             and "OPENCODE_SESSION_ID" not in preflight_env,
+        )
+        check(
+            "deepseek preflight pins PWD to the probe cwd and drops OLDPWD",
+            preflight_env.get("PWD") == str(preflight_cwd)
+            and "OLDPWD" not in preflight_env,
         )
         check(
             "deepseek preflight runs in a cwd under scratch outside checkout",

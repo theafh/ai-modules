@@ -196,17 +196,17 @@ def judge(
 ) -> dict:
     prompt = build_prompt(eval_id, fixture, report, response)
     root = worker_isolation.create_sandbox_root(ISOLATION_PREFIX)
-    env = vendor.judge_env(vendor_name, root, model=model)
-    cmd = vendor.build_print_cmd(
-        vendor=vendor_name,
-        bin=worker_bin,
-        model=model,
-        effort=effort,
-        prompt=prompt,
-        workspace=str(root),
-        extra_args=worker_isolation.isolation_args(vendor_name),
-    )
     try:
+        env = vendor.judge_env(vendor_name, root, model=model)
+        cmd = vendor.build_print_cmd(
+            vendor=vendor_name,
+            bin=worker_bin,
+            model=model,
+            effort=effort,
+            prompt=prompt,
+            workspace=str(root),
+            extra_args=worker_isolation.isolation_args(vendor_name),
+        )
         try:
             out = subprocess.run(
                 cmd,

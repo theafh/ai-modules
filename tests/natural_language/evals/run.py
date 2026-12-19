@@ -13,7 +13,9 @@ that does not. A scenario that misses the bar reports
 its measured rate and the diverging assertions. The run does not repeat a
 scenario for a better draw. There is no verdict cache.
 
-Passes run concurrently (`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`).
+Passes run concurrently (`--workers`, default
+`vendor.default_parallel_workers(vendor.default_vendor('natural_language'))`,
+4 for its default Claude vendor).
 Each pass owns an isolated sandbox from `tests/lib/worker_isolation.py`.
 
 Every `verdict.json`, `summary.json`, and `results/run-<ts>.json` carries the

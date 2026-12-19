@@ -31,7 +31,8 @@ Usage:
       [--runs-per-query 3] [--timeout 45] [--workers 4]
 
 `--vendor` defaults to `deepseek`. `--workers` defaults to
-`vendor.DEFAULT_PARALLEL_WORKERS`. A deployed-mode Claude worker runs on the
+`vendor.default_parallel_workers(vendor.default_vendor('trigger_evals'))`
+(8 for DeepSeek). A deployed-mode Claude worker runs on the
 vendor's worker model and effort (`opus` at `high`); `--force-uuid` hands its
 run to skill-creator's own runner, which applies no effort, so that run records
 the empty effort.
@@ -250,6 +251,7 @@ def _read_worker(
     pending_tool: str | None = None
     accumulated = ""
     saw_eof = False
+    clean_step_finish = False
 
     try:
         while not decision_made and time.time() - start < timeout:
@@ -290,6 +292,11 @@ def _read_worker(
                         triggered_skill = WORKER_FAILED
                         decision_made = True
                         break
+                    if event.get("type") == "step_finish":
+                        part = event.get("part")
+                        if isinstance(part, dict) and part.get("reason") == "stop":
+                            clean_step_finish = True
+                        continue
                     if event.get("type") != "tool_use":
                         continue
                     part = event.get("part")
@@ -398,6 +405,11 @@ def _read_worker(
         # We observed the worker's first-tool choice — a valid measurement
         # (a trigger, or a deliberate non-family / no-skill choice).
         return triggered_skill
+    if vendor_name == "deepseek" and not clean_step_finish:
+        # A stream that ends without a clean `step_finish` is a failed or
+        # truncated turn, not a deliberate no-trigger (matching
+        # `micro_deploy.parse_stream_json`'s failed-turn rule).
+        return WORKER_FAILED
     if self_exit_rc == 0:
         # The worker exited cleanly before invoking any tool: a legitimate
         # "no trigger" (the model answered without loading a skill).
