@@ -29,6 +29,9 @@ import { extractSessionID, type LivenessProbe, type SubagentGateOptions } from "
 /** How many clean completions restore one adaptive concurrency step. */
 const RECOVERY_STREAK = 4
 
+/** The client's request header timeout: the one budget both queue deadlines fit inside. */
+const CLIENT_HEADER_TIMEOUT_MS = 300_000
+
 /**
  * The size at or below which a request body is prefiltered in its raw bytes
  * instead of parsed.
@@ -1203,6 +1206,7 @@ export function configSnapshot(
         smallShare: liveScheduler.smallShare,
         agingMs: liveScheduler.agingMs,
         queueDeadlineMs: liveScheduler.queueDeadlineMs,
+        relayQueueDeadlineMs: liveScheduler.relayQueueDeadlineMs,
         auxiliaryLeaseMs: liveScheduler.auxiliaryLeaseMs,
         breaker: liveScheduler.breakerConfig,
       }
@@ -1213,6 +1217,7 @@ export function configSnapshot(
         smallShare: 0.1,
         agingMs: 30_000,
         queueDeadlineMs: 0,
+        relayQueueDeadlineMs: 0,
         auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 3, cooldownMs: 60_000, mode: "fail" as const },
       }
@@ -1305,10 +1310,23 @@ export function saveConfig(
       errors.push(`scheduler.${key} must be between 0 and 1`)
     }
   }
-  for (const key of ["agingMs", "queueDeadlineMs"] as const) {
+  for (const key of ["agingMs", "queueDeadlineMs", "relayQueueDeadlineMs"] as const) {
     if (!Number.isInteger(scheduler[key]) || scheduler[key] < 0) {
       errors.push(`scheduler.${key} must be a non-negative integer`)
     }
+  }
+  if (
+    Number.isInteger(scheduler.queueDeadlineMs) &&
+    scheduler.queueDeadlineMs >= 0 &&
+    Number.isInteger(scheduler.relayQueueDeadlineMs) &&
+    scheduler.relayQueueDeadlineMs >= 0 &&
+    scheduler.queueDeadlineMs > 0 &&
+    scheduler.relayQueueDeadlineMs > 0 &&
+    scheduler.queueDeadlineMs + scheduler.relayQueueDeadlineMs >= CLIENT_HEADER_TIMEOUT_MS
+  ) {
+    errors.push(
+      `scheduler.queueDeadlineMs and scheduler.relayQueueDeadlineMs must sum to less than ${CLIENT_HEADER_TIMEOUT_MS} (the client's header timeout), got ${String(scheduler.queueDeadlineMs + scheduler.relayQueueDeadlineMs)}`,
+    )
   }
   if (!Number.isInteger(scheduler.auxiliaryLeaseMs) || scheduler.auxiliaryLeaseMs < 300_000) {
     errors.push(
@@ -1376,6 +1394,7 @@ export function saveConfig(
       smallShare: scheduler.smallShare,
       agingMs: scheduler.agingMs,
       queueDeadlineMs: scheduler.queueDeadlineMs,
+      relayQueueDeadlineMs: scheduler.relayQueueDeadlineMs,
       auxiliaryLeaseMs: scheduler.auxiliaryLeaseMs,
       breaker: scheduler.breaker,
     },
@@ -1426,6 +1445,7 @@ export function saveConfig(
         smallShare: scheduler.smallShare,
         agingMs: scheduler.agingMs,
         queueDeadlineMs: scheduler.queueDeadlineMs,
+        relayQueueDeadlineMs: scheduler.relayQueueDeadlineMs,
         auxiliaryLeaseMs: scheduler.auxiliaryLeaseMs,
         breaker: scheduler.breaker,
       },
@@ -1603,6 +1623,17 @@ export function resolveScheduler(
       `scheduler.queueDeadlineMs must be a non-negative integer, got ${String(deadline)}`,
     )
   }
+  const relayDeadline = configured.relayQueueDeadlineMs
+  if (relayDeadline !== undefined && (!Number.isInteger(relayDeadline) || relayDeadline < 0)) {
+    throw new Error(
+      `scheduler.relayQueueDeadlineMs must be a non-negative integer, got ${String(relayDeadline)}`,
+    )
+  }
+  if ((deadline ?? 0) > 0 && (relayDeadline ?? 0) > 0 && (deadline ?? 0) + (relayDeadline ?? 0) >= CLIENT_HEADER_TIMEOUT_MS) {
+    throw new Error(
+      `scheduler.queueDeadlineMs and scheduler.relayQueueDeadlineMs must sum to less than ${CLIENT_HEADER_TIMEOUT_MS} (the client's header timeout), got ${String((deadline ?? 0) + (relayDeadline ?? 0))}`,
+    )
+  }
   const ceiling = configured.contextCeiling
   if (ceiling !== undefined && (!Number.isInteger(ceiling) || ceiling < 0)) {
     throw new Error(
@@ -1653,6 +1684,7 @@ export function resolveScheduler(
     smallShare: configured.smallShare,
     agingMs: configured.agingMs,
     queueDeadlineMs: deadline,
+    relayQueueDeadlineMs: relayDeadline,
     auxiliaryLeaseMs: auxiliaryLease,
     breaker,
   }

@@ -71,6 +71,7 @@ export interface SchedulerConfigSnapshot {
   smallShare: number
   agingMs: number
   queueDeadlineMs: number
+  relayQueueDeadlineMs: number
   auxiliaryLeaseMs: number
   breaker: { threshold: number; cooldownMs: number; mode: "fail" | "wait" }
 }
@@ -266,6 +267,7 @@ const schedulerConfigSchema = {
     smallShare: { type: "number", minimum: 0, maximum: 1 },
     agingMs: { type: "integer", minimum: 0 },
     queueDeadlineMs: { type: "integer", minimum: 0 },
+    relayQueueDeadlineMs: { type: "integer", minimum: 0 },
     auxiliaryLeaseMs: { type: "integer", minimum: 300000 },
     breaker: {
       type: "object",
@@ -285,6 +287,7 @@ const schedulerConfigSchema = {
     "smallShare",
     "agingMs",
     "queueDeadlineMs",
+    "relayQueueDeadlineMs",
     "auxiliaryLeaseMs",
     "breaker",
   ],

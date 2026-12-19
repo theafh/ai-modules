@@ -426,6 +426,7 @@ module.exports = plugin.defineWindow((ctx) => {
       "smallShare",
       "agingMs",
       "queueDeadlineMs",
+      "relayQueueDeadlineMs",
       "auxiliaryLeaseMs",
     ]) {
       setEditor(`scheduler:${key}`, scheduler[key])
@@ -505,6 +506,10 @@ module.exports = plugin.defineWindow((ctx) => {
         smallShare: editorNumber("scheduler:smallShare", scheduler.smallShare),
         agingMs: editorNumber("scheduler:agingMs", scheduler.agingMs),
         queueDeadlineMs: editorNumber("scheduler:queueDeadlineMs", scheduler.queueDeadlineMs),
+        relayQueueDeadlineMs: editorNumber(
+          "scheduler:relayQueueDeadlineMs",
+          scheduler.relayQueueDeadlineMs,
+        ),
         auxiliaryLeaseMs: editorNumber(
           "scheduler:auxiliaryLeaseMs",
           scheduler.auxiliaryLeaseMs,
@@ -1316,9 +1321,15 @@ module.exports = plugin.defineWindow((ctx) => {
       ),
       fieldRow(
         "Queue deadline (ms)",
-        "How long a request may wait before the plugin gives up and reports a queue timeout. 0 waits as long as needed. Note that the client already abandons a request after 300000 ms, so a larger deadline never fires.",
+        "How long a request may wait in the local queue before the plugin gives up and reports a queue timeout. 0 waits as long as needed. The local deadline and the relay queue deadline below share one budget: when both are positive their sum must be strictly less than the client's 300000 ms header timeout, so a request queued at both legs still gets a named refusal instead of being killed at the client.",
         "scheduler:queueDeadlineMs",
         current.scheduler.queueDeadlineMs,
+      ),
+      fieldRow(
+        "Relay queue deadline (ms)",
+        "The relay's configured queue deadline, budgeted together with the local queue deadline above: when both are positive their sum must be strictly less than the client's 300000 ms header timeout, so the two waits still fit inside it. 0 means no relay queue or an unknown relay deadline.",
+        "scheduler:relayQueueDeadlineMs",
+        current.scheduler.relayQueueDeadlineMs,
       ),
       fieldRow(
         "Auxiliary lease (ms)",
