@@ -166,9 +166,11 @@ def cache_record(
 ) -> dict | None:
     """Record a miss when a cache and key are present; otherwise return ``None``.
 
-    ``model``, ``effort``, ``vendor``, and ``provider_identity`` are the labels
-    the run's ``timing.json`` carries, so a replay of the stored entry names
-    the same worker identity.
+    ``model``, ``effort``, ``vendor``, and ``provider_identity`` are stored on
+    the cache entry, so ``eval_cache.write_replay_artifacts`` writes a replay's
+    ``timing.json`` carrying those labels. A fresh run's ``write_run_artifacts``
+    timing carries ``model`` and ``effort``, plus any labels its caller passes
+    through ``**extra_timing``.
     """
 
     if cache is None or key is None:

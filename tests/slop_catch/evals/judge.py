@@ -196,6 +196,7 @@ def judge(
 ) -> dict:
     prompt = build_prompt(eval_id, fixture, report, response)
     root = worker_isolation.create_sandbox_root(ISOLATION_PREFIX)
+    env = vendor.judge_env(vendor_name, root, model=model)
     cmd = vendor.build_print_cmd(
         vendor=vendor_name,
         bin=worker_bin,
@@ -213,7 +214,7 @@ def judge(
                 capture_output=True,
                 text=True,
                 timeout=timeout,
-                env=vendor.worker_env(vendor_name),
+                env=env,
             )
         except subprocess.TimeoutExpired:
             return {
