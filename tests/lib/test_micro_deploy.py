@@ -3551,50 +3551,6 @@ def test_deepseek_session_database_provenance() -> None:
                 "deepseek", [], sandbox, preflight=False
             )
             try:
-                seed_opencode_db(
-                    handle.scratch_home,
-                    [(1, "ses_turn", None), (2, "ses_kid", "ses_turn")],
-                    [
-                        (
-                            "ses_turn",
-                            1,
-                            {
-                                "content": [
-                                    {
-                                        "type": "tool",
-                                        "name": "shell",
-                                        "state": {
-                                            "status": "completed",
-                                            "input": {
-                                                "command": "cat /work/project/README.md"
-                                            },
-                                            "output": "ok",
-                                        },
-                                    }
-                                ]
-                            },
-                        ),
-                        (
-                            "ses_kid",
-                            1,
-                            {
-                                "content": [
-                                    {
-                                        "type": "tool",
-                                        "name": "read",
-                                        "state": {
-                                            "status": "completed",
-                                            "input": {
-                                                "path": "/work/project/child.md"
-                                            },
-                                            "output": "child",
-                                        },
-                                    }
-                                ]
-                            },
-                        ),
-                    ],
-                )
                 stream = "\n".join(
                     [
                         json.dumps(
@@ -3633,6 +3589,52 @@ def test_deepseek_session_database_provenance() -> None:
                 real_run = subprocess.run
 
                 def fake_run(cmd, **kwargs):
+                    # The worker writes its rows during the turn, after the
+                    # watermark run_worker took at launch.
+                    seed_opencode_db(
+                        handle.scratch_home,
+                        [(1, "ses_turn", None), (2, "ses_kid", "ses_turn")],
+                        [
+                            (
+                                "ses_turn",
+                                1,
+                                {
+                                    "content": [
+                                        {
+                                            "type": "tool",
+                                            "name": "shell",
+                                            "state": {
+                                                "status": "completed",
+                                                "input": {
+                                                    "command": "cat /work/project/README.md"
+                                                },
+                                                "output": "ok",
+                                            },
+                                        }
+                                    ]
+                                },
+                            ),
+                            (
+                                "ses_kid",
+                                1,
+                                {
+                                    "content": [
+                                        {
+                                            "type": "tool",
+                                            "name": "read",
+                                            "state": {
+                                                "status": "completed",
+                                                "input": {
+                                                    "path": "/work/project/child.md"
+                                                },
+                                                "output": "child",
+                                            },
+                                        }
+                                    ]
+                                },
+                            ),
+                        ],
+                    )
                     return fake_result(0, stream)
 
                 subprocess.run = fake_run  # type: ignore[assignment]
@@ -3932,31 +3934,6 @@ def test_deepseek_run_worker_and_preflight() -> None:
                 preflight=False,
             )
             try:
-                seed_opencode_db(
-                    handle.scratch_home,
-                    [(1, "ses_turn", None), (2, "ses_kid", "ses_turn")],
-                    [
-                        (
-                            "ses_kid",
-                            1,
-                            {
-                                "content": [
-                                    {
-                                        "type": "tool",
-                                        "name": "read",
-                                        "state": {
-                                            "status": "completed",
-                                            "input": {
-                                                "path": "/work/project/child.md"
-                                            },
-                                            "output": "child",
-                                        },
-                                    }
-                                ]
-                            },
-                        )
-                    ],
-                )
                 stream = "\n".join(
                     [
                         json.dumps(
@@ -4025,6 +4002,33 @@ def test_deepseek_run_worker_and_preflight() -> None:
                     recorded["cmd"] = list(cmd)
                     recorded["cwd"] = kwargs.get("cwd")
                     recorded["env"] = dict(kwargs.get("env") or {})
+                    # The worker writes its rows during the turn, after the
+                    # watermark run_worker took at launch.
+                    seed_opencode_db(
+                        handle.scratch_home,
+                        [(1, "ses_turn", None), (2, "ses_kid", "ses_turn")],
+                        [
+                            (
+                                "ses_kid",
+                                1,
+                                {
+                                    "content": [
+                                        {
+                                            "type": "tool",
+                                            "name": "read",
+                                            "state": {
+                                                "status": "completed",
+                                                "input": {
+                                                    "path": "/work/project/child.md"
+                                                },
+                                                "output": "child",
+                                            },
+                                        }
+                                    ]
+                                },
+                            )
+                        ],
+                    )
                     return fake_result(0, stream)
 
                 subprocess.run = fake_run  # type: ignore[assignment]
@@ -4241,6 +4245,147 @@ def test_deepseek_run_worker_and_preflight() -> None:
             )
 
 
+def test_deepseek_resumed_turn_excludes_earlier_rows() -> None:
+    with deepseek_env():
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sandbox = root / "proj"
+            sandbox.mkdir()
+            model = "deepseek/deepseek-v41-flash-high"
+            handle = micro_deploy.micro_deploy(
+                "deepseek", [], sandbox, model=model, preflight=False
+            )
+            try:
+                # Turn 1 already wrote a tool call into the resumed session.
+                seed_opencode_db(
+                    handle.scratch_home,
+                    [(1, "ses_turn", None)],
+                    [
+                        (
+                            "ses_turn",
+                            1,
+                            {
+                                "content": [
+                                    {
+                                        "type": "tool",
+                                        "name": "read",
+                                        "state": {
+                                            "status": "completed",
+                                            "input": {
+                                                "path": "/work/project/earlier.md"
+                                            },
+                                            "output": "earlier",
+                                        },
+                                    }
+                                ]
+                            },
+                        )
+                    ],
+                )
+                stream = "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "type": "tool_use",
+                                "sessionID": "ses_turn",
+                                "part": {
+                                    "id": "call_shell",
+                                    "tool": "shell",
+                                    "state": {
+                                        "status": "completed",
+                                        "input": {
+                                            "command": "cat /work/project/README.md"
+                                        },
+                                        "output": "ok",
+                                    },
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "text",
+                                "sessionID": "ses_turn",
+                                "part": {"text": "done"},
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "step_finish",
+                                "sessionID": "ses_turn",
+                                "part": {"reason": "stop"},
+                            }
+                        ),
+                    ]
+                )
+                real_run = subprocess.run
+
+                def fake_run(cmd, **kwargs):
+                    # Turn 2's own database row, written after the watermark.
+                    connection = sqlite3.connect(
+                        str(micro_deploy._opencode_db_path(handle.scratch_home))
+                    )
+                    try:
+                        connection.execute(
+                            "INSERT INTO session_message "
+                            "(session_id, type, seq, data) VALUES (?, ?, ?, ?)",
+                            (
+                                "ses_turn",
+                                "assistant",
+                                2,
+                                json.dumps(
+                                    {
+                                        "content": [
+                                            {
+                                                "type": "tool",
+                                                "name": "read",
+                                                "state": {
+                                                    "status": "completed",
+                                                    "input": {
+                                                        "path": "/work/project/current.md"
+                                                    },
+                                                    "output": "current",
+                                                },
+                                            }
+                                        ]
+                                    }
+                                ),
+                            ),
+                        )
+                        connection.commit()
+                    finally:
+                        connection.close()
+                    return fake_result(0, stream)
+
+                subprocess.run = fake_run  # type: ignore[assignment]
+                try:
+                    result = micro_deploy.run_worker(
+                        vendor_name="deepseek",
+                        bin_name="opencode",
+                        model=model,
+                        effort="",
+                        prompt="resume",
+                        deploy=handle,
+                        timeout=5,
+                        resume="ses_turn",
+                    )
+                finally:
+                    subprocess.run = real_run  # type: ignore[assignment]
+                check(
+                    "deepseek resumed turn excludes earlier turns' database calls",
+                    [record.name for record in result.tools] == ["shell", "read"]
+                    and any(
+                        record.input.get("path") == "/work/project/current.md"
+                        for record in result.tools
+                    )
+                    and not any(
+                        record.input.get("path") == "/work/project/earlier.md"
+                        for record in result.tools
+                    ),
+                )
+            finally:
+                handle.close()
+
+
 def test_deepseek_parallel_handles() -> None:
     saved = {
         name: os.environ.get(name)
@@ -4391,6 +4536,7 @@ def main() -> int:
     test_deepseek_stream_parser_and_paths()
     test_deepseek_session_database_provenance()
     test_deepseek_run_worker_and_preflight()
+    test_deepseek_resumed_turn_excludes_earlier_rows()
     test_deepseek_parallel_handles()
     print(f"\n{PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1

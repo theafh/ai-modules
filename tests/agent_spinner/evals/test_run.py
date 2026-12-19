@@ -379,7 +379,8 @@ def case_inline_body() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke(
-                ["smoke_inline_body", "--worker-bin", str(worker), "--no-cache"]
+                ["smoke_inline_body", "--vendor", "cursor",
+                 "--worker-bin", str(worker), "--no-cache"]
             )
         check("inline-body run exits 0", rc == 0, output)
         log = stub_log(stub_dir)
@@ -647,7 +648,7 @@ def case_failed_preflight() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke([
-                "smoke_second_turn", "smoke_inline_body",
+                "smoke_second_turn", "smoke_inline_body", "--vendor", "cursor",
                 "--worker-bin", str(worker), "--no-cache",
             ])
         check("a failed pre-flight fails the run", rc != 0)
@@ -1198,7 +1199,7 @@ def case_incomplete_recorded() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke([
-                "probe_definitions_no_spawn",
+                "probe_definitions_no_spawn", "--vendor", "cursor",
                 "--worker-bin", str(worker), "--no-cache",
             ])
         run_dir = latest_run(workspace)
@@ -1244,7 +1245,7 @@ def case_cache_hit() -> None:
             grade=passing_grade(root), cache=cache,
         ):
             rc, output = invoke([
-                "probe_definitions_no_spawn",
+                "probe_definitions_no_spawn", "--vendor", "cursor",
                 "--worker-bin", str(worker),
             ])
         check("a cache hit exits 0", rc == 0, output)
@@ -1325,7 +1326,7 @@ def case_cached_escape() -> None:
                 },
             ):
                 rc, output = invoke([
-                    cached_id, sibling_id,
+                    cached_id, sibling_id, "--vendor", "cursor",
                     "--worker-bin", str(worker), "--workers", "2",
                 ])
         finally:
@@ -1498,7 +1499,8 @@ def case_tool_record_stream_only() -> None:
             extra_env={"STUB_HELPER_TRANSCRIPT": "1"},
         ):
             rc, output = invoke([
-                "smoke_staged_agent", "--worker-bin", str(worker), "--no-cache",
+                "smoke_staged_agent", "--vendor", "cursor",
+                "--worker-bin", str(worker), "--no-cache",
             ])
         check("stream-only tool record run exits 0", rc == 0, output)
         eval_dir = latest_run(workspace) / "smoke_staged_agent"
@@ -1648,7 +1650,8 @@ def case_invalid_class() -> None:
         workspace = root / "workspace"
         with patched({"diagnostic_inline": spec}, workspace, stub_dir):
             rc, output = invoke([
-                "diagnostic_inline", "--worker-bin", str(worker), "--no-cache",
+                "diagnostic_inline", "--vendor", "cursor",
+                "--worker-bin", str(worker), "--no-cache",
             ])
         check("an unknown withheld class stops the run", rc == 2)
         check(
@@ -1674,7 +1677,8 @@ def case_no_mode() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke([
-                "diagnostic_inline", "--worker-bin", str(worker), "--no-cache",
+                "diagnostic_inline", "--vendor", "cursor",
+                "--worker-bin", str(worker), "--no-cache",
             ])
         check("a no-mode eval exits 0", rc == 0, output)
         log = stub_log(stub_dir)
@@ -1803,8 +1807,8 @@ def case_parallel_tmpdir() -> None:
             extra_env={"GRADE_LOG": str(grade_log), "STUB_SLEEP": "1"},
         ):
             rc, output = invoke([
-                *ids, "--worker-bin", str(worker), "--no-cache",
-                "--workers", "2",
+                *ids, "--vendor", "cursor", "--worker-bin", str(worker),
+                "--no-cache", "--workers", "2",
             ])
         check("the two-job parallel run exits 0", rc == 0, output)
         log = stub_log(stub_dir)
@@ -1931,8 +1935,8 @@ def case_escape_guard() -> None:
                 },
             ):
                 rc, output = invoke([
-                    *ids, "--worker-bin", str(worker), "--no-cache",
-                    "--workers", "2",
+                    *ids, "--vendor", "cursor", "--worker-bin", str(worker),
+                    "--no-cache", "--workers", "2",
                 ])
         finally:
             run.REPO_ROOT = saved_repo
