@@ -2,7 +2,7 @@
 description: "Integrate the deepseek/OpenCode default into every behavioral runner, cache identity, trigger evals, wiki layer2, judges, and withheld-tool handling while keeping cursor and claude options."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-19T03:48:00Z
+updated: 2026-12-19T05:57:57Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -43,7 +43,7 @@ Every behavioral eval runner works without `--vendor` on the deepseek default, i
 - Micro-deployment, stream parsing, provenance, and scratch-home internals inside the shared layers (`tests/lib/micro_deploy.py`): owned by the OpenCode worker-isolation task named in Context. The trigger-eval runner's own per-worker scratch home in `run_one_deployed` (Approach step 2) is this task's wiring: it builds that home and its XDG overlay in `tests/trigger_evals/run.py` and takes the provider config and stripped `OPENCODE*` environment from the vendor-layer helpers.
 - Live validation and throughput measurement: owned by [the parallel validation task](tests_deepseek-parallel-validation.md).
 - Expanded cross-harness deterministic tests beyond the deterministic cases named in ## Acceptance: owned by [the runner test-coverage task](tests_deepseek-runner-test-coverage.md).
-- Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
+- Repo documentation and wiki updates: owned by [the docs task](tests_deepseek-docs.md).
 
 ## Acceptance
 

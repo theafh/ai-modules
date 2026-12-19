@@ -33,7 +33,7 @@ that file after the turn loop, before `grade.sh` runs, from every turn's
 `tools`, so a Cursor helper's transcript calls are kept as well.
 
 Every eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)`, each job with its own
 TMPDIR). The default ids are every id in `evals.json`, in file order. An eval
 carrying its own `timeout` in `evals.json` overrides `--timeout` for that eval,
 so a spawned-helper run that stages several real passes gets the wall clock it
@@ -51,7 +51,7 @@ Usage:
       # default: every `id` in evals.json, derived at startup
       [--vendor deepseek|cursor|claude] [--model <model>|'']
       [--effort high|<level>|'']
-      [--workers 4] [--timeout 900] [--worker-bin <bin>]
+      [--workers 8] [--timeout 900] [--worker-bin <bin>]
       [--force] [--no-cache]
 """
 

@@ -9,7 +9,7 @@ report with grade.py plus judge.py.
 
 Usage:
     python3 tests/slop_catch/evals/run.py [scenario ...]
-      [--passes 5] [--workers 4] [--vendor deepseek|cursor|claude]
+      [--passes 5] [--workers 8] [--vendor deepseek|cursor|claude]
       [--model <model>|''] [--effort high|<level>|''] [--timeout 600]
       [--judge-model <model>|''] [--judge-effort xhigh|<level>|'']
       [--judge-timeout 300]

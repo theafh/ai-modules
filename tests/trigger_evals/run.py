@@ -28,7 +28,7 @@ Usage:
       [--vendor {deepseek,cursor,claude}] \\
       [--family wiki,wiki_import,wiki_fix,wiki_wrapup] \\
       [--model <model>|''] [--effort high|<level>|''] \\
-      [--runs-per-query 3] [--timeout 45] [--workers 4]
+      [--runs-per-query 3] [--timeout 45] [--workers 8]
 
 `--vendor` defaults to `deepseek`. `--workers` defaults to
 `vendor.default_parallel_workers(vendor.default_vendor('trigger_evals'))`

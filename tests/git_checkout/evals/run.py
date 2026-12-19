@@ -10,7 +10,7 @@ deterministic `grade.sh`, plus the operator's reading of `response.txt` for the
 expectations grade.sh prints as `response` lines.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default 4, each job with its own TMPDIR). Every job stages into
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)` (8 on DeepSeek, 4 on Claude/Cursor), each job with its own TMPDIR). Every job stages into
 its own sandbox root, so no two jobs share a repository. Per eval the job:
 
 1. Replays the stored verdict when the cache holds one for unchanged inputs.
@@ -39,7 +39,7 @@ pass on the untouched sandbox an aborted run leaves behind.
 Usage:
     python3 tests/git_checkout/evals/run.py [eval_id ...]   # default: all
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--worker-bin <bin>] [--workers 4] [--timeout 300] [--force] [--no-cache]
+      [--worker-bin <bin>] [--workers 8] [--timeout 300] [--force] [--no-cache]
 """
 
 from __future__ import annotations

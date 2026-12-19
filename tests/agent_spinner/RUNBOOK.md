@@ -11,7 +11,7 @@ bash tests/agent_spinner/script_tests/run.sh
 `script_tests/grade_cases.sh`, `script_tests/fixture_stage.py`, and
 `evals/test_run.py`. The behavioural evals spawn workers and stay out of band.
 
-## Behavioral evals (Cursor worker by default)
+## Behavioral evals (DeepSeek/OpenCode worker by default)
 
 TESTING.md's parity rule under `## Running Tests` governs this suite: an eval
 runs and grades the same way on Claude and Cursor, and the suite is
@@ -22,7 +22,7 @@ operator asks for, or one an eval needs for a Claude-specific feature, which
 the eval names.
 
 ```bash
-python3 tests/agent_spinner/evals/run.py                     # all evals, default Cursor worker
+python3 tests/agent_spinner/evals/run.py                     # all evals, default DeepSeek/OpenCode worker
 python3 tests/agent_spinner/evals/run.py inline_floor         # one
 python3 tests/agent_spinner/evals/run.py --force              # bypass the cache
 python3 tests/agent_spinner/evals/run.py --vendor claude      # the Claude run the operator asks for
@@ -74,7 +74,7 @@ Fixture helpers in `evals/fixtures/_common.sh`:
 
 ## Trigger evals
 
-Trigger evals run on both vendors, on Cursor by default, so run them without
+Trigger evals run on DeepSeek/OpenCode, Claude, and Cursor, on DeepSeek by default, so run them without
 `--vendor` where a change needs the measurement, such as a description edit.
 Pass a baseline recorded on the same vendor.
 
@@ -184,7 +184,7 @@ without just counting how many of them agreed" loaded `agent_spinner` 3/3, and
 "which tool names do I need for a read-only subagent on each harness we target?"
 loaded `harness_portability` 3/3 and never `agent_spinner`. The 2026-11-14
 regression does not reproduce on the current router, so the set holds its 18/18
-baseline on the default vendor again. An earlier attempt that same day,
+baseline on the then-default vendor again. An earlier attempt that same day,
 `2026-11-27_123221`, aborted before it produced a scored run: a worker wrote
 into the tracked checkout, editing `plugins/ai_dev/skills/agent_spinner/SKILL.md`
 and the marketplace and plugin manifests, which the runner's escape detector

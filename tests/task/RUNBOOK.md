@@ -51,7 +51,7 @@ RESPONSE_FILE=<captured response.txt> bash tests/task/evals/grade.sh finish "$sa
 bash tests/task/evals/grade.sh finish "$sandbox_proj"
 
 # Trigger evals (LLM cost): family routing, where a change needs the
-# measurement; the default vendor is Cursor
+# measurement; the default vendor is DeepSeek
 python3 tests/trigger_evals/run.py \
   --eval-set tests/trigger_evals/task.json \
   --skill task --skill-path plugins/ai_dev/skills/task \

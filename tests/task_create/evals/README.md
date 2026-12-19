@@ -2,7 +2,7 @@
 
 Canonical skill-creator schema in `evals.json`, fixtures under
 `fixtures/<id>/setup.sh`, deterministic grading in `grade.sh`, and a
-vendor worker runner in `run.py` that runs on Cursor by default.
+vendor worker runner in `run.py` that runs on DeepSeek/OpenCode by default.
 `../script_tests/run.sh` pins the grader's checks on chosen task bodies.
 
 ## stage → agent → grade
@@ -68,7 +68,7 @@ inputs.
 
 ### 2026-12-15: prior-art stop evals on Cursor `auto`
 
-Both new evals ran once on the default vendor with no `--vendor` flag in
+Both new evals ran once on the then-default vendor with no `--vendor` flag in
 `../workspace/run-20261215-015853`: `create_already_open` passed 5 of 5 and
 `create_already_implemented` passed 5 of 5.
 

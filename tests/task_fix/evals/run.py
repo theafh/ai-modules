@@ -9,7 +9,7 @@ worker; `--vendor cursor` (`agent -p`, model `auto`) and `--vendor claude`
 and `--model ''` inherits the vendor CLI default. Grading stays model-free.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(default 4), each with its own `TMPDIR`. The host `tasks/` guard stays
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor), each with its own `TMPDIR`. The host `tasks/` guard stays
 per-eval: `stage.sh` snapshots the live tree and records the sandbox's own
 task names, and `grade.sh` compares only those names against the marker, so
 an overlapping job's sandbox work stays outside another eval's comparison.
@@ -27,7 +27,7 @@ Usage:
     python3 tests/task_fix/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
       [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 1200] [--worker-bin <bin>]
+      [--workers 8] [--timeout 1200] [--worker-bin <bin>]
 """
 
 from __future__ import annotations
@@ -387,7 +387,7 @@ def main() -> int:
 
     micro_deploy.preflight_auth(resolved.vendor, resolved.bin, resolved.worker_model)
 
-    # Isolated evals run through the shared pool at --workers (default 4),
+    # Isolated evals run through the shared pool at --workers (resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor),
     # each with its own TMPDIR. The per-eval host `tasks/` guard compares only
     # the sandbox's own fixture names, so overlapping jobs stay outside one
     # another's isolation check.

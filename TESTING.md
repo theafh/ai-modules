@@ -80,16 +80,25 @@ Make plus POSIX shell plus Markdown, with `jq`, `git`, and Python 3 as the
 standing tools the test runners use. Remaining standing tools belong to the
 declared toolchain floor the charter names through `make install`.
 Bundled-script tests are plain shell. Behavioural evals spawn one worker per
-scenario through the runner's vendor switch. The Cursor worker is the default
-for those runs because Cursor tests are cheaper and faster: development and
-iteration happen on it (`agent -p` on model `auto`), and its results stand on
-their own without a matching Claude run. The Claude worker (`claude -p` on
-`opus` at high effort) runs where a test exercises a Claude-specific feature,
-which the test names, under the parity rule in `## Running Tests`, and otherwise
-only when the human operator explicitly asks for a Claude run, which happens
-from time to time; an agent never runs Claude tests in the background. Pin the
-worker for a run so results stay comparable, and keep grading on the model-free
-grader.
+scenario through the runner's vendor switch (`--vendor {claude,cursor,deepseek}`), and the default vendor is
+DeepSeek via OpenCode (`opencode run --standalone --auto`), the project's
+measurement vendor. Its provider is configured only through the environment:
+`EVAL_DEEPSEEK_BASE_URL` and `EVAL_DEEPSEEK_API_KEY` are required, and
+`EVAL_DEEPSEEK_MODEL` (default `deepseek-v41-flash-high`),
+`EVAL_DEEPSEEK_CONTEXT_LIMIT` (default `1000000`),
+`EVAL_DEEPSEEK_OUTPUT_LIMIT` (default `32000`), and `EVAL_DEEPSEEK_REASONING`
+(`1` or `0`, default `1`) are optional. No endpoint or key is committed;
+another user points the same vendor at a different provider or model by
+changing these variables alone, and the generated config references
+`{env:EVAL_DEEPSEEK_API_KEY}` rather than a literal key. `--vendor cursor`
+(`agent -p` on model `auto`) and `--vendor claude` (`claude -p` on `opus` at
+high effort) remain explicit options. A test that exercises a Claude-specific
+feature names it, under the parity rule in `## Running Tests`, and otherwise a
+Claude run happens only when the human operator explicitly asks for one; an
+agent never runs Claude tests in the background. Pin the worker for a run so
+results stay comparable, and keep grading on the model-free grader. The
+recorded live validation of the DeepSeek/OpenCode default is
+`tests/deepseek-validation.md`.
 
 ### Harness plugin packages
 
@@ -236,31 +245,35 @@ unsandboxed run fails too. A pristine-HEAD baseline taken inside the same
 sandbox fails the same way, so it shows the sandbox's effect and says nothing
 about whether HEAD is broken.
 
-Run behavioural evals without `--vendor`. The default is the Cursor worker
-(`agent -p` with model `auto`), because Cursor tests are cheaper and faster than
-the Claude worker; the Claude-only harnesses default to Claude and stop with an
-error on an explicit `--vendor cursor`. An eval runs and grades the same way on
-Claude and Cursor, and a harness is vendor-specific only when it tests a
-vendor-specific feature, which it names. Pass `--vendor claude` (`claude -p` on
-`opus` at high effort) for an eval that needs such a feature and otherwise only
-when the operator has explicitly asked for a Claude run. Pass it on a
-Claude-only harness too, where it repeats the default, so every Claude run shows
-in its command. The verdict cache keys on the worker model and effort, so a
-Cursor result, a Claude result, and Claude results at different efforts stay
-separate evidence. Grading stays model-free on either worker.
+Run behavioural evals without `--vendor`. The default is the DeepSeek worker
+(`opencode run --standalone --auto`), and the Claude-only harnesses default to
+Claude and stop with an error on an explicit `--vendor cursor` or `--vendor
+deepseek`. An eval runs and grades the same way on every vendor, and a harness
+is vendor-specific only when it tests a vendor-specific feature, which it
+names. `--vendor cursor` (`agent -p` on model `auto`) runs on Cursor where that
+vendor is needed or asked for. Pass `--vendor claude` (`claude -p` on `opus` at
+high effort) for an eval that needs a Claude-specific feature and otherwise
+only when the operator has explicitly asked for a Claude run. Pass it on a
+Claude-only harness too, where it repeats the default, so every Claude run
+shows in its command. The verdict cache keys on the worker model, effort,
+vendor, and provider identity, so results from different vendors, providers, or
+models stay separate evidence; a DeepSeek provider identity is the canonical
+JSON of its provider id, base URL, model, context and output limits, and
+reasoning switch. Grading stays model-free on every worker.
 
 Trigger evals answer a different question, whether a skill's `description:`
-loads it on a realistic message. They run on both vendors, on Cursor by
-default, through
+loads it on a realistic message. They run on DeepSeek/OpenCode, Claude, and
+Cursor, on DeepSeek by default, through
 `python3 tests/trigger_evals/run.py --eval-set <set> --skill <name> --baseline <prior-run>`.
-Pass a baseline recorded on the same vendor, worker model, and worker effort.
-Every comparison against a prior run compares only runs recorded on the same
-vendor, model, and effort: one that differs in any of them writes the new
-records without the comparison and exits non-zero naming both values. The
-trigger-eval baseline applies the rule to the worker settings, the wiki layer 2
-benchmark applies it to the worker settings and picks its automatic baseline
-among matching runs, and the `language_humanizer` re-grade applies it to the
-judge settings behind the verdicts it compares.
+Pass a baseline recorded on the same vendor, worker model, worker effort, and
+provider identity. Every comparison against a prior run compares only runs
+recorded on the same vendor, model, effort, and provider identity: one that
+differs in any of them writes the new records without the comparison and exits
+non-zero naming both values. The trigger-eval baseline applies the rule to the
+worker settings, the wiki layer 2 benchmark applies it to the worker settings
+and picks its automatic baseline among matching runs, and the
+`language_humanizer` re-grade applies it to the judge settings behind the
+verdicts it compares.
 
 ## Re-run Economy
 
@@ -272,9 +285,9 @@ standing moment, such as `make lint` before a commit.
 Beyond those, **re-running a check whose inputs did not change is waste, not
 rigour.** It returns what the recorded run already returned, and on a sampling
 surface it also resamples noise. Spend a run on what is genuinely unknown.
-When that run is a behavioural eval, spend it on the Cursor worker (the
-default vendor): Cursor tests are cheaper and faster, and the cache
-records them under their own model key.
+When that run is a behavioural eval, spend it on the default DeepSeek/OpenCode
+worker (or an explicitly chosen vendor), and the cache records the verdict under
+its own vendor, model, effort, and provider-identity key.
 
 Judge "changed" by whether the change can reach the behaviour under test, not
 by whether some byte moved in a watched directory. A recorded verdict stays

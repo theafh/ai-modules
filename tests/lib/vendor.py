@@ -949,9 +949,10 @@ def build_print_cmd(
     """Build the non-interactive worker command for one vendor.
 
     ``output_format`` defaults to plain text on Cursor and to the CLI default
-    on Claude. Pass ``stream-json`` to replace Cursor's ``--output-format text``
-    and to add ``--output-format stream-json --verbose`` on Claude. On DeepSeek
-    both ``json`` and ``stream-json`` emit ``--format json``.
+    on Claude and DeepSeek. Pass ``stream-json`` to replace Cursor's
+    ``--output-format text`` and to add ``--output-format stream-json --verbose``
+    on Claude. On DeepSeek both ``json`` and ``stream-json`` emit
+    ``--format json``.
 
     A non-empty ``effort`` adds ``--effort <level>`` after ``--model`` on
     Claude; the empty default omits it, which the preflight probes rely on.

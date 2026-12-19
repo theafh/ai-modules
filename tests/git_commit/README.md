@@ -6,7 +6,7 @@ Two surfaces, each in its own directory under
 | Surface | Where | What it tests | Runner |
 | --- | --- | --- | --- |
 | `script_tests/` | Bundled shell scripts (`prepare_commit_context.sh`, `commit_with_message.sh`) and the straggler-scan isolation scenario for `evals/grade.sh` | Deterministic stdout / exit-code / git-state assertions on real working trees, and that one eval job's TMPDIR scan never sees another job's `git_commit_context.*` file | `./tests/git_commit/run_all.sh` |
-| `evals/` | Skill agent behavior given `SKILL.md` | Whether the agent runs the primary workflow correctly, composes a policy-conformant commit message, and obeys fallback discipline | `python3 tests/git_commit/evals/run.py` (stage, Cursor worker by default, grade; see `evals/README.md`) |
+| `evals/` | Skill agent behavior given `SKILL.md` | Whether the agent runs the primary workflow correctly, composes a policy-conformant commit message, and obeys fallback discipline | `python3 tests/git_commit/evals/run.py` (stage, DeepSeek/OpenCode worker by default, grade; see `evals/README.md`) |
 
 The authored harness is committed; `tests/.gitignore` keeps run output out.
 The Makefile's lint targets prune the same run-output subtrees, so lint
@@ -130,8 +130,8 @@ files, expectations[]}`. Grading is split between a programmatic
 # Bundled-script unit tests (fast, deterministic, no LLM cost)
 ./tests/git_commit/run_all.sh
 
-# Behavioral evals: run.py stages each fixture, runs a Cursor worker by
-# default, and grades the result. See evals/README.md for its options.
+# Behavioral evals: run.py stages each fixture, runs a DeepSeek/OpenCode worker
+# by default, and grades the result. See evals/README.md for its options.
 python3 tests/git_commit/evals/run.py
 
 # The same three phases by hand: stage, an agent runs the skill, grade.

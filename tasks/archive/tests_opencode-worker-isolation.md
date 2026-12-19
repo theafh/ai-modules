@@ -2,7 +2,7 @@
 description: "Micro-deploy and run DeepSeek/OpenCode eval workers in isolated per-pass scratch homes with JSONL parsing, provenance, helper reports, withheld permissions, and parallel safety."
 scope: tests/lib
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-19T03:48:00Z
+updated: 2026-12-19T05:57:57Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: "Andreas Hoffmann"
@@ -57,7 +57,7 @@ Every behavioral eval pass on the `deepseek` vendor runs OpenCode in its own scr
 - The vendor layer, provider config helpers, command builders, and default-vendor switch: owned by the vendor-layer task named in Context.
 - Runner integration, cache identity, and trigger-eval detection: owned by [the default-runner integration task](tests_deepseek-default-runner-integration.md).
 - Live validation and throughput measurement: owned by [the parallel validation task](tests_deepseek-parallel-validation.md).
-- Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
+- Repo documentation and wiki updates: owned by [the docs task](tests_deepseek-docs.md).
 
 ## Acceptance
 

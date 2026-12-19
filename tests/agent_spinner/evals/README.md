@@ -427,7 +427,7 @@ same words on both vendors.
 
 **2026-11-02–03, Cursor CLI 2026.10.22-27dcf5f, model `auto`.** Resume pre-flight
 passed. Every smoke eval and every existing eval that withholds a tool passed on
-the default vendor.
+the then-default vendor.
 
 | Eval | Result | Run |
 | --- | --- | --- |
@@ -553,7 +553,7 @@ run.
 ### 2026-11-11, Cursor CLI 2026.10.22-27dcf5f, model `auto` — judgement containment
 
 The twelve new evals ran fresh against the rewritten blocks. Each passed on
-the default vendor in the run named, and the Claude-only eval ran in its own
+the then-default vendor in the run named, and the Claude-only eval ran in its own
 `--vendor claude` run. Where a later grader or fixture fix landed, the eval
 was re-run and the table names the run that carries its final verdict.
 
@@ -1059,7 +1059,7 @@ list), so no repaired check passes on a run that left nothing behind.
 Six evals cover run paths no earlier eval exercised: the residual sweep, a
 pause request with no planted STOP, an item failed twice, unprompted
 verification, the family job past approval, and the beyond-brief find. All six
-ran fresh (`--force`) on the default vendor in `../workspace/run-20261119-203239`,
+ran fresh (`--force`) on the then-default vendor in `../workspace/run-20261119-203239`,
 after the last edit to `grade.sh`, `evals.json`, and every fixture `setup.sh`,
 so each verdict postdates every artifact under test. Three pass and three fail;
 the failures are behaviour findings and no grader, fixture, or expectation was
@@ -1132,7 +1132,7 @@ plus every eval branch calling `opening_has`
 (`verdict_waits_for_open_checker`, `skipped_close_reported`) and every branch
 calling `report_carries_decision_packet`
 (`unanswered_gate_stops_with_packet`). All ten ran fresh (`--force`,
-`--timeout 1800`) on the default vendor in `run-20261119-224618`, after the last
+`--timeout 1800`) on the then-default vendor in `run-20261119-224618`, after the last
 edit to `SKILL.md` and `references/report-shapes.md` (the `<reporting>`
 no-clean-close wording repair) and after the last edit to
 `script_tests/run.sh`. `run.sh` is a static contract test outside the eval path,
@@ -1199,7 +1199,7 @@ remaining sixty pages and touches no page without a hit.
 The follow-up lets a packet-id answer also answer the user gate
 `dispose --open-fork` opened under the fork's id, gives each `--option` its
 `--cost`, and omits the helper's preferred end state for a fork the
-orchestrator raised. Both evals ran fresh (`--force`) on the default vendor in
+orchestrator raised. Both evals ran fresh (`--force`) on the then-default vendor in
 `run-20261121-170542`, after the last edit to `scripts/run_ledger.py`,
 `references/run-protocol.md`, and `script_tests/ledger_run.sh`.
 
@@ -1219,7 +1219,7 @@ The change makes routing a write to a stamped artifact hand the write to its
 owning family: `brief` and `dispatch` refuse a writer on an owned target until
 an answered fork names the path, and `close` condition 10 refuses a routed
 disposition that postdates the path's first writer dispatch. Both stamped evals
-ran on the default vendor in `run-20261122-011955`, after the last edit to
+ran on the then-default vendor in `run-20261122-011955`, after the last edit to
 `SKILL.md`, `references/checks.md`, `references/run-protocol.md`,
 `scripts/run_ledger.py`, and `script_tests/ledger_run.sh`.
 
@@ -1297,7 +1297,7 @@ recipe-definition subject, so the grader was left unchanged.
 
 The change removes the rule each selected eval is named for from its prompt, so
 the run must reach the graded behaviour from the skill. Every selected eval was
-measured twice on the default vendor, model `auto`, at 4 workers and a
+measured twice on the then-default vendor, model `auto`, at 4 workers and a
 1800-second bound: before the rewrite, to establish which verdicts were already
 red, and after it, so a post-rewrite fail is attributable to the prompt rather
 than to a pre-existing gap. The pre-rewrite runs are

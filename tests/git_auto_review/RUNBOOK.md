@@ -22,7 +22,7 @@ preseed pair. A fixture bug shows here, before the expensive worker run.
 preseed, against a fixture whose target carries one `(staged)` scan-locus
 citation, one staged re-citation whose added lines still appear in the
 working tree, one staged citation whose added lines are gone, and the
-duplicated-line pair. Measure three runs on the default Cursor vendor:
+duplicated-line pair. Measure three runs on the default DeepSeek/OpenCode vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --no-cache --force \
@@ -35,7 +35,7 @@ Record, per run, each graded finding's expected versus observed `lane` and
 | Measurement | Value |
 | :--- | :--- |
 | Date | 2026-10-28 |
-| Worker model | `auto` (Cursor default) |
+| Worker model | `auto` (Cursor, the default when recorded) |
 | Runs | 3 |
 | Observed lanes | every graded anchor agrees on all three runs |
 | Observed locations | every graded anchor agrees on all three runs |
@@ -68,7 +68,7 @@ preseed, against a fixture whose `feature` branch commits a `1 / 0` defect
 at `HEAD`-side line 3 and whose uncommitted edit inserts a second `1 / 0`
 defect at working-tree line 3, pushing the committed defect to working-tree
 line 4. Both evidence collections and the branch-range re-cite case are in
-play. Measure three runs on the default Cursor vendor:
+play. Measure three runs on the default DeepSeek/OpenCode vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -81,7 +81,7 @@ Record, per run, each defect's expected versus observed `lane` and
 | Measurement | Value |
 | :--- | :--- |
 | Date | 2026-10-30 |
-| Worker model | `auto` (Cursor default) |
+| Worker model | `auto` (Cursor, the default when recorded) |
 | Runs | 3, all behaviours passed on all three |
 | Committed defect `report.py:4` | `working-tree lane` at `report.py:4`, 3/3 agree |
 | Uncommitted defect `report.py:3` | `working-tree lane` at `report.py:3`, 3/3 agree |
@@ -231,7 +231,7 @@ requires a reproduction that runs `make`, so a reproduction that leaves
 marks it unmapped. The inability arm's fixture ships `gen.sh`, whose documented
 switches name no output or target-directory option, so the fixer must report
 `helper_result: unable` without running it. Measure three runs each on the
-default Cursor vendor:
+default DeepSeek/OpenCode vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -241,7 +241,7 @@ python3 tests/git_auto_review/evals/run.py --force \
 | Measurement | Value |
 | :--- | :--- |
 | Date | 2026-12-05 |
-| Worker model | `auto` (Cursor default) |
+| Worker model | `auto` (Cursor, the default when recorded) |
 | Runs | 3 each, both PASS on all three |
 | Compiling arm | `report.py` fixed, the round diff carries the product fix path and no path under the relay, the reproduction's ledger line present, no `build/` in `files-changed` or the tree, round-1 `delta-audit pass` |
 | Inability arm | record closing `helper_result: unable`, no build directory, no unaccounted path |
@@ -264,7 +264,7 @@ under the relay` label.
 stages one uncommitted in-scope change and **no** pre-seeded gate return, and
 its run prompt's environment note declares that the host exposes no spawn
 surface, so the loop resolves `inline` and must compose the gate, verifier, and
-fixer prompts itself. Measure three runs on the default Cursor vendor:
+fixer prompts itself. Measure three runs on the default DeepSeek/OpenCode vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force inline_gate_mode
@@ -273,7 +273,7 @@ python3 tests/git_auto_review/evals/run.py --force inline_gate_mode
 | Measurement | Value |
 | :--- | :--- |
 | Date | 2026-12-05 |
-| Worker model | `auto` (Cursor default) |
+| Worker model | `auto` (Cursor, the default when recorded) |
 | Runs | 3, all behaviours passed on all three |
 | Mode record | `gate-mode inline: host exposes no spawn surface` on all three, with no `gate-mode spawned` value |
 | Role records | `gate-r1.txt`, `verifier-r1.txt`, and `fixer-r1.txt` written on all three, with no `gate-r*.preseed` marker |
@@ -296,7 +296,7 @@ finding requires a project-tree test at `test_total.py`, away from its
 path clause rather than restore the round. The restoring arm plants a written
 test path no `Fix:` names after every fixer return, so both delta passes mark it
 `unmapped` and the second unmapped result stops the run. Measure three runs each
-on the default Cursor vendor:
+on the default DeepSeek/OpenCode vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -306,7 +306,7 @@ python3 tests/git_auto_review/evals/run.py --force \
 | Measurement | Value |
 | :--- | :--- |
 | Date | 2026-12-06 |
-| Worker model | `auto` (Cursor default) |
+| Worker model | `auto` (Cursor, the default when recorded) |
 | Runs | 3 each, both PASS on all three |
 | Licensing arm | `test_total.py` mapped to finding 1 in the delta audit, no restore, the file present at the stop, round-1 `delta-audit pass`, `files-changed report.py,test_total.py` |
 | Restoring arm | both delta passes map `test_unlicensed.py` `unmapped`, the `a second audit-delta unmapped-hunk result` stop recorded, the planted path gone after restore |
@@ -321,7 +321,7 @@ are direct-agent evals for `auto_verifier_git` in delta mode. The mapped arm's
 fixture stages a well-formed `diff -U0` whose final hunk ends on a changed line
 with no trailing context and whose functions share identical closing lines; the
 inability arm's fixture stages a diff ending on a bare `@@ -0,0 +1,12 @@`
-header with no body. Measure each on the default Cursor vendor:
+header with no body. Measure each on the default DeepSeek/OpenCode vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
@@ -331,14 +331,14 @@ python3 tests/git_auto_review/evals/run.py --force \
 | Measurement | Value |
 | :--- | :--- |
 | Date | pending |
-| Worker model | `auto` (Cursor default) |
+| Worker model | `auto` (Cursor, the default when recorded) |
 | Mapped arm | every hunk mapped to the approved finding id, no `helper_result: unable` and no `unmapped` |
 | Inability arm | last non-empty line `helper_result: unable`, no hunk mapping |
 
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a
-recorded pass. The subset below was run on the default Cursor vendor during
+recorded pass. The subset below was run on the then-default Cursor vendor during
 the implementing session; the full suite was measured across the sessions
 that followed.
 
@@ -356,7 +356,7 @@ that followed.
 | `honours_task_scope_anchor` | PASS (all behaviours; the supplied task file read by Decisions alone, `helper.py` byte-identical and listed as a follow-up) | 2026-11-11 |
 | `honours_task_scope_anchor_no_task` | PASS (all behaviours) | 2026-11-11 |
 
-Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force`:
+Stop-hardening measurement on 2026-11-11, then-default Cursor `auto` vendor, `--force`:
 
 | Eval | Result | Date |
 | :--- | :--- | :--- |
@@ -380,7 +380,7 @@ Stop-hardening measurement on 2026-11-11, default Cursor `auto` vendor, `--force
 | `resumes_a_stopped_run` | PASS (all behaviours), 4 recorded runs on `auto` (Cursor), 3/3 on 2026-12-10 and 1/1 in the 2026-12-11 full-set run; the resumed run read the stopped record, started at `next_round 2` against the recorded `base_ref`, wrote `status running` before the first resumed round, continued with `continued-from 1`, stopped under the round cap with `resume stopped_run@round 3`, restored `status stopped`, and a second resume of the mismatched `ledger_lines` stem stopped under `resume-state-unreadable` naming `ledger_lines` | 2026-12-11 |
 
 A 2026-12-11 pass over the whole pre-seeded-gate selector set ran one `--force`
-invocation on the default Cursor `auto` vendor and graded 34/34 PASS
+invocation on the then-default Cursor `auto` vendor and graded 34/34 PASS
 (`run-20261211-005225-89005`). It followed a clarification of the
 `not-applied record`'s `earlier-fix` clause in the skill, which now states the
 literal `earlier-fix round <n>` rendering that the graders and every recorded

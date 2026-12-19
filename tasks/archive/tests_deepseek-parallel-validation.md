@@ -2,7 +2,7 @@
 description: "Validate DeepSeek/OpenCode evals live across harness families in parallel, measure throughput, choose the deepseek default worker count, and record the validation note."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-19T03:48:00Z
+updated: 2026-12-19T05:57:57Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: Andreas Hoffmann
@@ -40,7 +40,7 @@ A recorded live validation on the deepseek default proves representative behavio
 
 - Implementing the vendor layer, micro-deployment, stream parsing, provenance, or runner integration: owned by the prerequisite tasks named in Context.
 - Expanded deterministic cross-harness test coverage: owned by [the runner test-coverage task](tests_deepseek-runner-test-coverage.md).
-- Repo documentation and wiki updates: owned by [the docs task](../tests_deepseek-docs.md).
+- Repo documentation and wiki updates: owned by [the docs task](tests_deepseek-docs.md).
 - Adding new behavioral eval scenarios beyond the fixed validation subset; a discovered behavior gap is reported to the user with its failing check.
 
 ## Acceptance
