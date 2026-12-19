@@ -43,7 +43,17 @@ existing fit order, so a smaller request can start ahead of an older one in the
 same tier that does not yet fit; the context-in-flight gate holds the primary
 lane only. The queue has no timeout by default: a request waits until it is
 admitted or the request is aborted, and `scheduler.queueDeadlineMs` optionally
-rejects a waiter with a `QueueTimeoutError` that names the queue.
+rejects a waiter with a `QueueTimeoutError` that names the queue. The relay's
+configured queue deadline, `scheduler.relayQueueDeadlineMs`, defaults to `0`
+for no relay queue or an unknown deadline and shares one budget with the local
+deadline: when both are positive their sum must be strictly less than the
+client's 300000 ms header timeout, so a request queued locally and then at the
+relay still receives a named refusal instead of dying at the client. The save
+path and the config file and plugin-options load path reject a pair whose sum
+reaches the 300000 ms header timeout and require each value to be a
+non-negative integer; a fitting pair such as `queueDeadlineMs: 50000` with
+`relayQueueDeadlineMs: 240000` is accepted, and a deployed config must use a
+fitting pair.
 
 The queue counts in-flight requests, not sessions. A session that is running a
 tool or waiting for a subagent is not consuming a provider slot. This matters

@@ -2838,3 +2838,17 @@ settlement. A rejected cancel releases the slot as a failure without success
 recording.
 
 - concepts/request-concurrency-queue.md: rewrites the completed-`2xx` auxiliary-body prune sentence and the `2xx` body success-on-cancel sentence; `updated:` stays 2026-12-19
+
+## [2026-12-19 12:17] update | The queue deadline shares one two-leg budget with the relay deadline
+
+The request-concurrency-queue page now records `scheduler.relayQueueDeadlineMs`,
+the relay's configured queue deadline defaulting to `0` for no relay queue or an
+unknown deadline, and its shared budget with `scheduler.queueDeadlineMs`: when
+both are positive their sum must be strictly less than the client's 300000 ms
+header timeout so a request queued locally and then at the relay still receives
+a named refusal instead of dying at the client. The save path and the config
+file and plugin-options load path reject a pair whose sum reaches that timeout
+and require each value to be a non-negative integer, and a fitting pair such as
+`queueDeadlineMs: 50000` with `relayQueueDeadlineMs: 240000` is accepted.
+
+- concepts/request-concurrency-queue.md: the queue-timeout passage under `## Definition and explanation` adds the `relayQueueDeadlineMs` field and the two-leg budget validation; `updated:` stays 2026-12-19
