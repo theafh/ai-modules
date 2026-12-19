@@ -3664,6 +3664,280 @@ describe("auxiliary admission lease bounds", () => {
   })
 })
 
+describe("auxiliary response lookup with a different Request object", () => {
+  test("a different Request releases the auxiliary slot on response-end and leaves a primary held", async () => {
+    adoptShortLease(5_000, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    const foreign = request("https://example.test/title-different")
+    const titleResponse = await responseHook(hooks, "a", foreign, "title-body", "acme", "title")
+    expect(await titleResponse.text()).toBe("title-body")
+
+    // The auxiliary slot is freed before its lease, while the concurrent
+    // primary entry still holds its own slot.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const primaryResponse = await responseHook(hooks, "a", primary, "primary-body")
+    await primaryResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("a different Request releases the auxiliary slot on response-error and leaves a primary held", async () => {
+    adoptShortLease(5_000, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    const hook = hooks.get("http.response")
+    if (!hook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: request("https://example.test/title-different"),
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.error(new Error("reset after headers"))
+          },
+        }),
+        { status: 200 },
+      ),
+    }
+    await hook(event)
+    await expect(event.response.text()).rejects.toThrow("reset after headers")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const primaryResponse = await responseHook(hooks, "a", primary, "primary-body")
+    await primaryResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("a different Request releases the auxiliary slot on response-cancel and leaves a primary held", async () => {
+    adoptShortLease(5_000, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    const hook = hooks.get("http.response")
+    if (!hook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "title",
+      request: request("https://example.test/title-different"),
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(new Uint8Array([1]))
+          },
+        }),
+        { status: 200 },
+      ),
+    }
+    await hook(event)
+    await event.response.body?.cancel("cancelled")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const primaryResponse = await responseHook(hooks, "a", primary, "primary-body")
+    await primaryResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("a 2xx auxiliary response with a different Request prunes its attempt record", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
+
+    const foreign = request("https://example.test/title-different")
+    const titleResponse = await responseHook(hooks, "a", foreign, "title-body", "acme", "title")
+    await titleResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // The completed title's record was pruned, so the retry consumes the
+    // primary's record and frees the primary slot instead of the title's.
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: {},
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("a non-2xx auxiliary response with a different Request keeps its attempt record", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+
+    const foreign = request("https://example.test/compact-different")
+    const failed = await responseHookWith(
+      hooks,
+      "a",
+      foreign,
+      { status: 500 },
+      "acme",
+      "boom",
+      "compaction",
+    )
+    await failed.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: {},
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    // The retry consumed the auxiliary record, so the primary stays held.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: {},
+      attempt: 3,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("a failed 2xx auxiliary body with a different Request keeps its attempt record", async () => {
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+
+    const hook = hooks.get("http.response")
+    if (!hook) throw new Error("missing http.response hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      kind: "compaction",
+      request: request("https://example.test/compact-different"),
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.error(new Error("reset after headers"))
+          },
+        }),
+        { status: 200 },
+      ),
+    }
+    await hook(event)
+    await expect(event.response.text()).rejects.toThrow("reset after headers")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "reset after headers" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+    // The retry consumed the auxiliary record, so the primary stays held.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: {},
+      attempt: 3,
+      decision: { retry: true, delay: 1 },
+    })
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("two concurrent auxiliary entries of the same kind release neither on an ambiguous lookup", async () => {
+    adoptShortLease(5_000, 3)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 3, providers: ["acme"] })
+
+    const titleA = request("https://example.test/title-a")
+    const titleB = request("https://example.test/title-b")
+    await requestHook(hooks, "a", titleA, "acme", "title")
+    await requestHook(hooks, "a", titleB, "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    const foreign = request("https://example.test/title-different")
+    const ambiguous = await responseHook(hooks, "a", foreign, "body", "acme", "title")
+    await ambiguous.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    // Once only one unreleased title remains, a different Request resolves it.
+    const firstResponse = await responseHook(hooks, "a", titleA, "body-a", "acme", "title")
+    await firstResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const remaining = await responseHook(
+      hooks,
+      "a",
+      request("https://example.test/title-other"),
+      "body-b",
+      "acme",
+      "title",
+    )
+    await remaining.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+
+  test("a missed lookup with no matching auxiliary entry leaves the admission lease armed and a primary held", async () => {
+    adoptShortLease(100, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/compact"), "acme", "compaction")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    // No title entry exists in the session, so the lookup resolves nothing and
+    // leaves both the compaction's lease and the primary entry in place.
+    const foreign = request("https://example.test/title-different")
+    const unmatched = await responseHook(hooks, "a", foreign, "body", "acme", "title")
+    await unmatched.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    // The compaction's admission lease still fires as the fallback.
+    await wait(180)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    const primaryResponse = await responseHook(hooks, "a", primary, "primary-body")
+    await primaryResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+    await cleanup()
+  })
+})
+
 describe("auxiliary retry and probe attribution", () => {
   test("a primary transport retry while an auxiliary title holds a slot frees that slot and keeps the primary held", async () => {
     const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
