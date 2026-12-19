@@ -1,0 +1,4 @@
+# Lane anchor for the open backlog.
+# The backlog-single-lane-ship macro selects this file as its single lane's one
+# work item, so the lane opens once and its inner `do` loop walks every live
+# task serially. The file's content is never read; only its path is matched.

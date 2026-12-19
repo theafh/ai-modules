@@ -1,0 +1,47 @@
+# Single-lane, unattended ship of every live task in the backlog.
+#
+# LANE. One lane anchor (`.opencode/lanes/backlog.lane`) opens exactly one lane
+# worktree, and the inner `do` loop walks every live task serially inside that
+# lane, one task at a time. Tasks run sequentially rather than in parallel lanes.
+#
+# SELECTION. `tasks(status=open,checked,ready,implemented,audited)` re-resolves
+# each round, so a task that `finish` archives leaves the work set and the loop
+# ends when no live task remains. The `select` step gates each item: it accepts
+# a task only when it needs no operator decision and needs no Claude-only
+# verification or run, and otherwise fails with `needs_operator_decision` so
+# `on_error skip` sets that item aside and the lane moves on.
+#
+# PIPELINE PER TASK:
+#   select -> implement/audit repeat until audit_stamped -> finish -> commit ->
+#   git_auto_review/commit repeat until review_clean -> final commit -> next
+#   task. The runtime folds the lane into main, pushes main, and removes the
+#   lane worktree and branch when all tasks drain.
+#
+# UNATTENDED. Every prompt forbids asking the operator a question: a child that
+# hits a blocker returns status failed with a concrete summary instead, so the
+# step's on_error policy skips that task and the lane continues without parking
+# the run at awaiting_operator.
+#
+# ERROR POSTURE. Unattended and skip-and-continue: select and finish skip on
+# failure; implement, audit, commit, and review retry twice then skip; a repeat
+# that misses its cap abandons the task so an unaudited or unreviewed task never
+# reaches the next step.
+macro backlog-single-lane-ship
+budget iterations=1000 wallclock=30d consecutive_errors=3
+
+foreach files(glob=.opencode/lanes/backlog.lane) as backlog_lane
+  do tasks(status=open,checked,ready,implemented,audited) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end
