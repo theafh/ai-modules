@@ -2,7 +2,7 @@
 description: "Validate DeepSeek/OpenCode evals live across harness families in parallel, measure throughput, choose the deepseek default worker count, and record the validation note."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T23:48:28Z
+updated: 2026-12-19T01:19:49Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -15,7 +15,7 @@ A recorded live validation on the deepseek default proves representative behavio
 
 ## Context
 
-- **Prerequisites.** [The vendor-layer task](archive/tests_deepseek-vendor-layer.md) adds the deepseek vendor and provider contract; [the OpenCode worker-isolation task](tests_opencode-worker-isolation.md) adds per-pass scratch homes, standalone servers, stream parsing, provenance, and helper reports; [the default-runner integration task](tests_deepseek-default-runner-integration.md) wires the shared layers into every runner and the cache. This task exercises that stack live and records the evidence.
+- **Prerequisites.** [The vendor-layer task](archive/tests_deepseek-vendor-layer.md) adds the deepseek vendor and provider contract; [the OpenCode worker-isolation task](archive/tests_opencode-worker-isolation.md) adds per-pass scratch homes, standalone servers, stream parsing, provenance, and helper reports; [the default-runner integration task](tests_deepseek-default-runner-integration.md) wires the shared layers into every runner and the cache. This task exercises that stack live and records the evidence.
 - **Parallel mechanism today.** `tests/lib/eval_runner.py` provides `run_jobs` and `add_workers_argument`; `vendor.DEFAULT_PARALLEL_WORKERS` is currently `4`; each job receives a fresh `TMPDIR`/`TEMP`/`TMP`. `tests/CLAUDE.md` and `tests/AGENTS.md` document the shared default and the serial subsets that share resources. `tests/trigger_evals/run.py` and `tests/natural_language/evals/run.py` have their own pools/defaults. Deepseek workers add a per-pass scratch home, XDG tree, OpenCode config, and session database, and run with `--standalone`, so independent passes can overlap without sharing server state.
 - **Observed environment.** OpenCode 2.2.5 is installed (`opencode --version` reported `2.2.5`). A simple probe against the operator's local gateway returned `PROBE_OK`; the gateway is OpenAI-compatible and configured through the `EVAL_DEEPSEEK_*` environment variables. The model reference default is `deepseek/deepseek-v41-flash-high`, overridable through `EVAL_DEEPSEEK_MODEL` or `--model`. The validation note must record the OpenCode version and environment variable names only, never an endpoint value, key, or absolute machine path.
 - **Validation artifact.** This task creates `tests/deepseek-validation.md` as the committed record of the validation subset, commands, results, throughput protocol, measurements, and chosen default. The docs task later links it from the tests documentation.

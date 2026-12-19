@@ -17,6 +17,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -48,7 +49,8 @@ _DEPLOY_TARGETS = {
 # its own. A fixture tree inside the sandbox project is in set by location, and
 # the checkout's own artefact sources are matched by _is_checkout_artefact.
 _ARTEFACT_PATH_RE = re.compile(
-    r"(?:^|/)(?:\.cursor|\.claude|\.agents|\.codex|\.grok)/"
+    r"(?:^|/)(?:\.cursor|\.claude|\.agents|\.codex|\.grok|"
+    r"\.config/opencode|\.opencode)/"
     r"(?:skills(?:/[^/\s\"']+)+|agents/[^/\s\"']+\.md|"
     r"output-styles/[^/\s\"']+\.md|rules/[^/\s\"']+\.mdc)"
 )
@@ -60,7 +62,8 @@ _ARTEFACT_PATH_RE = re.compile(
 # unresolved-fragment branch, where a bare directory behind an undefined
 # variable is too weak a signal to fail closed.
 _ARTEFACT_DIR_RE = re.compile(
-    r"(?:^|/)(?:\.cursor|\.claude|\.agents|\.codex|\.grok)/(?:agents|skills)"
+    r"(?:^|/)(?:\.cursor|\.claude|\.agents|\.codex|\.grok|"
+    r"\.config/opencode|\.opencode)/(?:agents|skills|output-styles)"
     r"(?:/\*?)?/?$"
 )
 
@@ -203,6 +206,7 @@ class WorkerRunResult:
     tools: list[ToolRecord] = field(default_factory=list)
     stream_tools: list[ToolRecord] = field(default_factory=list)
     offered_classes: list[str] | None = None
+    provenance_failure: str | None = None
 
 
 @dataclass
@@ -452,6 +456,47 @@ def _preflight_auth(
     vendor_name: str, bin_name: str, model: str, env: dict[str, str]
 ) -> None:
     prompt = "Reply with exactly: PROBE_OK"
+    chosen = vendor.config(vendor_name)
+    if chosen.name == "deepseek":
+        probe = vendor.build_print_cmd(
+            vendor=vendor_name,
+            bin=bin_name,
+            model=model,
+            prompt=prompt,
+            output_format="json",
+        )
+        # The probe reads the pass's canonical <sandbox>/.opencode/opencode.json,
+        # so it runs in the sandbox project rather than /tmp.
+        cwd = env.get("PWD") or "/tmp"
+        try:
+            result = subprocess.run(
+                probe,
+                cwd=cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+        except (OSError, subprocess.SubprocessError) as err:
+            sys.exit(f"auth pre-flight could not launch `opencode run`: {err}")
+
+        parsed = parse_stream_json("deepseek", result.stdout)
+        if result.returncode == 0 and "PROBE_OK" in parsed.final_message:
+            return
+
+        blob = (result.stdout + result.stderr).strip()
+        secret = os.environ.get("EVAL_DEEPSEEK_API_KEY", "")
+        if secret:
+            blob = blob.replace(secret, "***")
+        remedy = (
+            "Set EVAL_DEEPSEEK_BASE_URL and EVAL_DEEPSEEK_API_KEY for the "
+            "deepseek provider, then re-run."
+        )
+        sys.exit(
+            "auth pre-flight failed against the micro-deployment environment "
+            f"(probe rc={result.returncode}). The CLI said:\n{blob}\n{remedy}"
+        )
+
     probe = vendor.build_print_cmd(
         vendor=vendor_name,
         bin=bin_name,
@@ -475,7 +520,7 @@ def _preflight_auth(
         return
 
     blob = (result.stdout + result.stderr).strip()
-    if vendor.config(vendor_name).name == "cursor":
+    if chosen.name == "cursor":
         remedy = (
             "The scratch home borrows the Cursor login through its "
             "`Library/Keychains` link, so run `agent login` in an interactive "
@@ -577,15 +622,15 @@ def micro_deploy(
                 home=scratch_home,
                 log_path=log_path,
             )
-            # Each log line carries the artefact's absolute source path inside
-            # the checkout, and the worker can list its scratch home, so the
-            # log goes before any worker starts.
-            log_path.unlink(missing_ok=True)
-
             for name, art_type, _source in typed:
                 path_map[name] = _deployed_path(
                     chosen.name, name, art_type, scratch_home, sandbox_project
                 )
+
+        # Each log line carries the artefact's absolute source path inside the
+        # checkout, and the worker can list its scratch home, so the log goes
+        # before any worker starts.
+        log_path.unlink(missing_ok=True)
 
         if chosen.name == "deepseek":
             vendor.write_deepseek_config(
@@ -1250,6 +1295,220 @@ def _cursor_transcript_last_assistant(
     return None
 
 
+_OPENCODE_DB_PARTS = (".local", "share", "opencode", "opencode.db")
+_OPENCODE_SUBAGENT_RE = re.compile(
+    r"<subagent\b([^>]*)>(.*?)</subagent>", re.DOTALL
+)
+_OPENCODE_SUBAGENT_STATE_RE = re.compile(
+    r"""\bstate\s*=\s*(?:"([^"]*)"|'([^']*)')"""
+)
+
+
+def _opencode_db_path(scratch_home: pathlib.Path) -> pathlib.Path:
+    return pathlib.Path(scratch_home).joinpath(*_OPENCODE_DB_PARTS)
+
+
+def _connect_opencode_db(scratch_home: pathlib.Path) -> sqlite3.Connection | None:
+    path = _opencode_db_path(scratch_home)
+    if not path.is_file():
+        return None
+    try:
+        return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+
+
+def _opencode_row_data(raw: Any) -> dict[str, Any] | None:
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="replace")
+    if not isinstance(raw, str):
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _opencode_content_tool_record(item: dict[str, Any]) -> ToolRecord:
+    name = str(item.get("name") or "other")
+    state = item.get("state")
+    if not isinstance(state, dict):
+        state = {}
+    raw_input = state.get("input") or {}
+    if not isinstance(raw_input, dict):
+        raw_input = {"value": raw_input}
+    tool_class = vendor.classify_tool("deepseek", name)
+    failed = state.get("status") != "completed" or bool(state.get("error"))
+    return ToolRecord(
+        name=name,
+        input=dict(raw_input),
+        failed=failed,
+        tool_class=tool_class,
+        helper=_helper_name(tool_class, raw_input),
+        result_text=_render_value(state.get("output")),
+        tool_use_id=None,
+    )
+
+
+def _opencode_tree_session_ids(
+    sessions: list[tuple[int, str, str | None]],
+    root: str | None,
+) -> list[str]:
+    ids = [session_id for _rowid, session_id, _parent in sessions]
+    children: dict[str | None, list[tuple[int, str]]] = {}
+    for rowid, session_id, parent_id in sessions:
+        children.setdefault(parent_id, []).append((rowid, session_id))
+    for entries in children.values():
+        entries.sort()
+    if root and root in ids:
+        queue = [root]
+        include_orphans = False
+    else:
+        queue = [
+            session_id
+            for _rowid, session_id, parent_id in sessions
+            if parent_id is None or parent_id not in ids
+        ]
+        if not queue:
+            queue = ids[:1]
+        include_orphans = True
+    ordered: list[str] = []
+    seen: set[str] = set()
+    while queue:
+        session_id = queue.pop(0)
+        if session_id in seen:
+            continue
+        seen.add(session_id)
+        ordered.append(session_id)
+        queue.extend(child for _rowid, child in children.get(session_id, []))
+    if include_orphans:
+        for session_id in ids:
+            if session_id not in seen:
+                ordered.append(session_id)
+                seen.add(session_id)
+    return ordered
+
+
+def _opencode_session_tool_records(
+    scratch_home: pathlib.Path,
+    session_id: str | None = None,
+) -> list[ToolRecord] | None:
+    """Tool calls from the OpenCode session tree's ``session_message`` rows.
+
+    Returns ``None`` when the scratch database is missing or unreadable, so a
+    caller can fail closed when a helper was spawned. Assistant rows are the
+    ``session_message`` rows whose ``data`` carries ``content`` items, ordered
+    by ``seq`` within each session; the tree is walked from ``session_id``
+    through ``session_v2.parent_id``.
+    """
+
+    connection = _connect_opencode_db(scratch_home)
+    if connection is None:
+        return None
+    try:
+        try:
+            session_rows = connection.execute(
+                "SELECT rowid, id, parent_id FROM session_v2 ORDER BY rowid"
+            ).fetchall()
+        except sqlite3.Error:
+            return None
+        sessions = [
+            (int(rowid), str(sid), parent if isinstance(parent, str) else None)
+            for rowid, sid, parent in session_rows
+        ]
+        ordered = _opencode_tree_session_ids(sessions, session_id)
+        if not ordered:
+            return []
+        placeholders = ",".join("?" for _ in ordered)
+        try:
+            message_rows = connection.execute(
+                "SELECT session_id, seq, data FROM session_message "
+                f"WHERE session_id IN ({placeholders}) "
+                "ORDER BY seq ASC, rowid ASC",
+                ordered,
+            ).fetchall()
+        except sqlite3.Error:
+            return None
+    finally:
+        connection.close()
+
+    by_session: dict[str, list[Any]] = {sid: [] for sid in ordered}
+    for sid, _seq, data in message_rows:
+        key = str(sid)
+        if key in by_session:
+            by_session[key].append(data)
+
+    records: list[ToolRecord] = []
+    for sid in ordered:
+        for raw_data in by_session[sid]:
+            data = _opencode_row_data(raw_data)
+            if not isinstance(data, dict):
+                continue
+            content = data.get("content")
+            if not isinstance(content, list):
+                continue
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "tool":
+                    records.append(_opencode_content_tool_record(item))
+    return records
+
+
+def _opencode_latest_child_text(
+    scratch_home: pathlib.Path, parent_session_id: str | None
+) -> str | None:
+    """The latest child session's last assistant ``text`` content item."""
+
+    if not parent_session_id:
+        return None
+    connection = _connect_opencode_db(scratch_home)
+    if connection is None:
+        return None
+    try:
+        try:
+            child = connection.execute(
+                "SELECT id FROM session_v2 WHERE parent_id = ? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (parent_session_id,),
+            ).fetchone()
+            if child is None:
+                return None
+            rows = connection.execute(
+                "SELECT data FROM session_message WHERE session_id = ? "
+                "ORDER BY seq ASC, rowid ASC",
+                (child[0],),
+            ).fetchall()
+        except sqlite3.Error:
+            return None
+    finally:
+        connection.close()
+    last_text: str | None = None
+    for (raw_data,) in rows:
+        data = _opencode_row_data(raw_data)
+        if not isinstance(data, dict):
+            continue
+        content = data.get("content")
+        if not isinstance(content, list):
+            continue
+        for item in content:
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "text"
+                and isinstance(item.get("text"), str)
+            ):
+                last_text = item["text"]
+    return _usable_report(last_text)
+
+
+def _has_subagent_call(tools: list[ToolRecord]) -> bool:
+    return any(
+        record.tool_class == "spawn"
+        or record.helper is not None
+        or record.name in {"subagent", "task"}
+        for record in tools
+    )
+
+
 def sub_agent_report(
     worker: WorkerRunResult,
     helper_name: str,
@@ -1268,8 +1527,40 @@ def sub_agent_report(
     bare success marker, or a failed call — the helper's own chat transcript
     supplies the last assistant message's text blocks, located by the
     ``agentId`` in the spawn result. Claude keeps no such transcript, so it has
-    no fallback. The most recent spawn of the helper wins.
+    no fallback. DeepSeek reads the report from an OpenCode ``<subagent>``
+    wrapper, and falls back to the latest child session's last assistant text
+    in the scratch session database. The most recent spawn of the helper wins.
     """
+
+    if vendor_name == "deepseek":
+        records = worker.tools or worker.stream_tools
+        matches = [record for record in records if record.helper == helper_name]
+        for record in reversed(matches):
+            if record.failed:
+                return None
+            wrapper = _OPENCODE_SUBAGENT_RE.search(record.result_text or "")
+            if wrapper is not None:
+                state_match = _OPENCODE_SUBAGENT_STATE_RE.search(wrapper.group(1))
+                state = (
+                    (state_match.group(1) or state_match.group(2) or "")
+                    if state_match
+                    else None
+                )
+                if state != "completed":
+                    return None
+                body = wrapper.group(2).strip()
+                if body:
+                    return _usable_report(body)
+                report = _opencode_latest_child_text(
+                    scratch_home, worker.session_id
+                )
+                if report:
+                    return report
+                return None
+            report = _opencode_latest_child_text(scratch_home, worker.session_id)
+            if report:
+                return report
+        return None
 
     records = worker.stream_tools or worker.tools
     matches = [record for record in records if record.helper == helper_name]
@@ -1531,6 +1822,7 @@ def paths_from_tools(
     *,
     env: dict[str, str] | None = None,
     cwd: pathlib.Path | str | None = None,
+    path_map: dict[str, pathlib.Path] | None = None,
 ) -> list[str]:
     """Derive every path a worker read, globbed, or named in a shell command.
 
@@ -1540,7 +1832,8 @@ def paths_from_tools(
     directory changes apply (see ``shell_command_paths``), and a leftover
     ``$NAME`` or ``~`` stays visible on its own fragment. A glob or grep rooted
     in a directory also contributes its pattern joined onto that directory,
-    which is what it actually walked.
+    which is what it actually walked. A ``skill`` tool call names a skill id
+    rather than a path, so its deployed path comes from ``path_map``.
     """
 
     paths: list[str] = []
@@ -1560,8 +1853,8 @@ def paths_from_tools(
         name = tool.name.lower()
         data = tool.input
         is_grep = name in {"grep", "greptoolcall"}
-        keys = ["path", "file_path", "filePath", "target_directory",
-                "targetDirectory", "glob"]
+        keys = ["path", "file_path", "filePath", "filepath",
+                "target_directory", "targetDirectory", "glob"]
         # A grep pattern is a content regex, so only other tools' patterns
         # (glob patterns above all) are treated as paths.
         if not is_grep:
@@ -1574,6 +1867,10 @@ def paths_from_tools(
             for value in data.values():
                 if isinstance(value, str) and ("/" in value or value.endswith(".md")):
                     add(expand(value))
+        if name == "skill" and path_map:
+            skill_id = data.get("id")
+            if isinstance(skill_id, str) and skill_id in path_map:
+                add(str(path_map[skill_id]))
         if name in {"glob", "globtoolcall"} or is_grep:
             root = next(
                 (data[key] for key in _TOOL_DIR_KEYS
@@ -1766,15 +2063,21 @@ def _missing_near_miss(raw: str, resolved: pathlib.Path) -> bool:
 
 
 def integrity_record(
-    read_paths: list[str], out_of_set_paths: list[str]
+    read_paths: list[str],
+    out_of_set_paths: list[str],
+    provenance_failure: str | None = None,
 ) -> dict[str, Any]:
     """Verdict fragment for ``artefacts_read_from_micro_deployment``."""
 
-    return {
-        "passed": not out_of_set_paths,
+    record: dict[str, Any] = {
+        "passed": not out_of_set_paths and not provenance_failure,
         "paths": list(read_paths),
         "out_of_set": list(out_of_set_paths),
     }
+    if provenance_failure:
+        record["passed"] = False
+        record["provenance_failure"] = provenance_failure
+    return record
 
 
 def classify_inside_checkout(
@@ -1902,7 +2205,11 @@ def provenance_records(
     """All three read-check records for a worker result, for ``timing.json``."""
 
     return (
-        integrity_record(worker.read_paths, worker.out_of_set_paths),
+        integrity_record(
+            worker.read_paths,
+            worker.out_of_set_paths,
+            worker.provenance_failure,
+        ),
         checkout_unread_record(worker.inside_checkout_paths),
         harness_copy_unread_record(worker.harness_copy_paths),
     )
@@ -2009,6 +2316,12 @@ def read_checks_fail_message(
 ) -> str | None:
     """One-line fail reason for a read-check failure, or None when all pass."""
 
+    provenance_failure = integrity.get("provenance_failure")
+    if provenance_failure:
+        return (
+            "worker provenance could not be verified from the session "
+            f"database: {provenance_failure}"
+        )
     if not integrity.get("passed"):
         return (
             "worker read artefacts outside the micro-deployment: "
@@ -2094,9 +2407,43 @@ def run_worker(
     final = parsed.final_message or stdout
     stream_tools = list(parsed.tools)
     tools = list(parsed.tools)
+    provenance_failure: str | None = None
     if chosen.name == "cursor":
         tools.extend(cursor_transcript_tools(deploy.scratch_home))
-    read_paths = paths_from_tools(tools, env=deploy.env, cwd=workdir)
+    if chosen.name == "deepseek":
+        database_records = _opencode_session_tool_records(
+            deploy.scratch_home, parsed.session_id
+        )
+        if database_records is None:
+            if _has_subagent_call(tools):
+                provenance_failure = (
+                    "OpenCode session database could not be read at "
+                    f"{_opencode_db_path(deploy.scratch_home)}"
+                )
+        else:
+            unconsumed = list(tools)
+            fresh: list[ToolRecord] = []
+            for database_record in database_records:
+                match_index = next(
+                    (
+                        index
+                        for index, record in enumerate(unconsumed)
+                        if record.name == database_record.name
+                        and record.input == database_record.input
+                    ),
+                    None,
+                )
+                if match_index is not None:
+                    unconsumed.pop(match_index)
+                else:
+                    fresh.append(database_record)
+            tools.extend(fresh)
+    read_paths = paths_from_tools(
+        tools,
+        env=deploy.env,
+        cwd=workdir,
+        path_map=deploy.path_map,
+    )
     out_of_set = classify_out_of_set(
         read_paths,
         scratch_home=deploy.scratch_home,
@@ -2122,4 +2469,5 @@ def run_worker(
         tools=tools,
         stream_tools=stream_tools,
         offered_classes=parsed.offered_classes,
+        provenance_failure=provenance_failure,
     )
