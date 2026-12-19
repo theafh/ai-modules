@@ -243,6 +243,15 @@ def main() -> int:
     check("cursor has no judge effort", cursor.judge_effort == "")
     check("cursor label", cursor.label == "agent -p")
     check("default parallel workers", vendor.DEFAULT_PARALLEL_WORKERS == 4)
+    check(
+        "deepseek default parallel workers is the measured 8",
+        vendor.default_parallel_workers("deepseek") == 8,
+    )
+    check(
+        "claude and cursor default parallel workers stay 4",
+        vendor.default_parallel_workers("claude") == 4
+        and vendor.default_parallel_workers("cursor") == 4,
+    )
 
     parser = argparse.ArgumentParser(add_help=False)
     vendor.add_vendor_arguments(parser, with_judge=True)
@@ -258,6 +267,10 @@ def main() -> int:
     )
     check("resolve default worker effort is empty", resolved.worker_effort == "")
     check("resolve default judge effort is empty", resolved.judge_effort == "")
+    check(
+        "resolve default parallel workers is deepseek's measured default",
+        resolved.parallel_workers == vendor.default_parallel_workers("deepseek"),
+    )
     check("resolve default worker bin", resolved.bin == "opencode")
     check(
         "resolve default provider identity is canonical JSON",
@@ -1363,7 +1376,10 @@ def main() -> int:
         )
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
-            judge_env = vendor.judge_env("deepseek", root, model="custom-model")
+            with env_vars(PWD="/host/pwd", OLDPWD="/host/old"):
+                judge_env = vendor.judge_env(
+                    "deepseek", root, model="custom-model"
+                )
             config_path = root / ".opencode" / "opencode.json"
             judge_config = (
                 json.loads(config_path.read_text()) if config_path.is_file() else {}
@@ -1391,6 +1407,11 @@ def main() -> int:
                 and judge_env.get("XDG_CACHE_HOME") == str(root / ".cache")
                 and judge_env.get("XDG_STATE_HOME")
                 == str(root / ".local" / "state"),
+            )
+            check(
+                "deepseek judge env points PWD at the sandbox root and drops OLDPWD",
+                judge_env.get("PWD") == str(root)
+                and "OLDPWD" not in judge_env,
             )
             with tempfile.TemporaryDirectory() as td2:
                 other_root = pathlib.Path(td2)

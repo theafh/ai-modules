@@ -233,7 +233,12 @@ def main() -> int:
     ap.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
+        help=(
+            "Concurrent jobs, each with its own TMPDIR "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
+            "Pass 1 to serialize."
+        ),
     )
     ap.add_argument("--skip-judge", action="store_true",
                     help="Re-run only the deterministic grader and carry the "

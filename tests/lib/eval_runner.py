@@ -3,7 +3,8 @@
 Harnesses that give each job its own sandbox import this module instead of
 copying a ThreadPoolExecutor loop. The helper:
 
-- registers ``--workers`` defaulting to ``vendor.DEFAULT_PARALLEL_WORKERS`` (4),
+- registers ``--workers`` whose default resolves per selected vendor through
+  ``vendor.default_parallel_workers`` (8 for deepseek, 4 for claude/cursor),
 - runs caller-supplied job callables in a pool (or serially at ``--workers 1``),
   turns a job that raises into the fault result the caller's required
   ``on_error`` builds, in that job's own slot, and keeps queued jobs from
@@ -20,9 +21,9 @@ copying a ThreadPoolExecutor loop. The helper:
 - skips and records through ``eval_cache``.
 
 Job callables own sandbox staging (workdir creation and workdir agent
-placement under ``.{claude,cursor}/agents/``). Cursor/Claude differences stay
-in ``vendor.py``; this module only consumes ``vendor.DEFAULT_PARALLEL_WORKERS``
-and, when asked, ``vendor.worker_env``.
+placement under ``.{claude,cursor}/agents/``). Vendor differences stay
+in ``vendor.py``; this module only consumes the resolved per-vendor workers
+default and, when asked, ``vendor.worker_env``.
 """
 
 from __future__ import annotations
@@ -49,16 +50,23 @@ ErrorFn = Callable[[int, Exception], Any]
 
 
 def add_workers_argument(parser, *, help_text: str | None = None) -> None:
-    """Register ``--workers`` defaulting to ``vendor.DEFAULT_PARALLEL_WORKERS``."""
+    """Register ``--workers`` with a per-vendor resolved default.
 
+    The parser stores ``None`` so ``vendor.resolve(args)`` fills the selected
+    vendor's ``default_parallel_workers`` count after ``--vendor`` is known;
+    an explicit ``--workers N`` still wins. The help text names the default
+    for the parser's default vendor.
+    """
+
+    default_count = vendor.default_parallel_workers(vendor.default_vendor())
     parser.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
         help=help_text
         or (
             "Concurrent jobs, each with its own TMPDIR "
-            f"(default: {vendor.DEFAULT_PARALLEL_WORKERS}). "
+            f"(default: {default_count}). "
             "Pass 1 to serialize."
         ),
     )

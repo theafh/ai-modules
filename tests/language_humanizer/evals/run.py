@@ -467,10 +467,10 @@ def main() -> int:
     ap.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
         help=(
             "Passes run concurrently, up to this many "
-            f"(default: {vendor.DEFAULT_PARALLEL_WORKERS}). "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
             "Each pass owns its own sandbox; the shared model "
             "endpoint is what caps useful concurrency."
         ),

@@ -434,7 +434,12 @@ def main() -> int:
     parser.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
+        help=(
+            "Concurrent jobs, each with its own TMPDIR "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
+            "Pass 1 to serialize."
+        ),
     )
     vendor.add_vendor_arguments(parser, with_judge=True)
     parser.add_argument("--timeout", type=int, default=600)

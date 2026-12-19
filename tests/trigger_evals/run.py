@@ -765,7 +765,13 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=45,
                         help="Per-query timeout in seconds.")
     parser.add_argument(
-        "--workers", type=int, default=vendor.DEFAULT_PARALLEL_WORKERS
+        "--workers",
+        type=int,
+        default=None,
+        help=(
+            "Concurrent queries "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor('trigger_evals'))})."
+        ),
     )
     parser.add_argument("--results-dir", default=None)
     parser.add_argument("--baseline", default=None,

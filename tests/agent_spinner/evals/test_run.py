@@ -1773,8 +1773,9 @@ def case_default_ids() -> None:
             str(captured.get("ids")),
         )
         check(
-            "a bare run uses the default 4 workers",
-            captured.get("workers") == vendor.DEFAULT_PARALLEL_WORKERS,
+            "a bare run uses the resolved deepseek default workers",
+            captured.get("workers")
+            == vendor.default_parallel_workers("deepseek"),
             str(captured.get("workers")),
         )
         check(

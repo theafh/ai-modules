@@ -10,7 +10,7 @@ check each one's declaration, and stage one of them for a real
 micro-deployment per vendor, all without a model call. One more check proves
 the runner's stage() raises on a failed or empty stage.
 
-The parallel-runner checks prove `--workers` defaults to 4, the run root is
+The parallel-runner checks prove `--workers` resolves the per-vendor default, the run root is
 `tests/task/workspace`, the Approach serial nested-loop set is the one the
 task names, and the runner writes the timing fields the measurement reads.
 A hermetic host-guard case then runs two real jobs through
@@ -43,6 +43,7 @@ import types
 import run as runner  # puts tests/lib on sys.path for the imports below
 import eval_runner
 import micro_deploy
+import vendor
 
 THIS = pathlib.Path(__file__).resolve().parent
 REPO = THIS.parents[2]
@@ -303,9 +304,13 @@ def runner_parallel_surface() -> None:
     help_text = help_run.stdout + help_run.stderr
     check("run.py --help exits 0", help_run.returncode == 0)
     check("run.py --help shows --workers", "--workers" in help_text)
+    expected_default = vendor.default_parallel_workers(vendor.default_vendor())
     check(
-        "run.py --help defaults workers to 4",
-        re.search(r"--workers\b.*\(default:\s*4\)", help_text, re.S) is not None,
+        "run.py --help defaults workers to the resolved per-vendor default",
+        re.search(
+            rf"--workers\b.*\(default:\s*{expected_default}\)", help_text, re.S
+        )
+        is not None,
     )
     check("DEFAULT_IDS is evals.json file order", runner.DEFAULT_IDS == ids)
     check(
