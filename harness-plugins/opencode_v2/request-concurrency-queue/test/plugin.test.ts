@@ -908,7 +908,7 @@ describe("request-concurrency-queue plugin", () => {
     await cleanup()
   })
 
-  test("an auxiliary retry does not release a primary request's slot", async () => {
+  test("an auxiliary retry releases its own slot and leaves a primary request's slot held", async () => {
     const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     // Both requests hold a slot while a background compaction attempt is
@@ -928,24 +928,23 @@ describe("request-concurrency-queue plugin", () => {
       decision: { retry: true, delay: 1 },
     })
 
-    // The retry consumed the auxiliary record and released no slot, so both
-    // requests still hold theirs and no third request can be admitted.
-    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+    // The retry consumed the auxiliary record and released the compaction's own
+    // slot, while the primary request still holds its slot.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
     let extraAcquired = false
     const extra = requestHook(hooks, "b", request("https://example.test/extra")).then(() => {
       extraAcquired = true
     })
-    await tick()
-    expect(extraAcquired).toBe(false)
+    await extra
+    expect(extraAcquired).toBe(true)
 
     const response = await responseHook(hooks, "a", primary, "body")
     await response.text()
-    await extra
-    expect(extraAcquired).toBe(true)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
     await cleanup()
   })
 
-  test("an auxiliary retry leaves the primary record for a later retry to release", async () => {
+  test("an auxiliary retry releases its own slot and leaves the primary record for a later retry", async () => {
     const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
@@ -963,14 +962,85 @@ describe("request-concurrency-queue plugin", () => {
       decision: { retry: true, delay: 1 },
     }
 
-    // The first retry consumes the auxiliary record and releases nothing.
+    // The first retry consumes the auxiliary record and releases its own slot.
     await retry(event)
-    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
 
     // The primary record survived the auxiliary attempt, so the next retry
     // finds it newest and releases it.
     await retry(event)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
+
+    await cleanup()
+  })
+
+  test("an auxiliary retry frees its slot immediately while a concurrent primary stays held", async () => {
+    adoptShortLease(5_000, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    // The auxiliary attempt is newest, so the retry releases its own slot
+    // immediately rather than waiting for the 5 s admission lease.
+    const primary = request("https://example.test/primary")
+    await requestHook(hooks, "a", primary)
+    await requestHook(hooks, "a", request("https://example.test/title"), "acme", "title")
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    const event = {
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "Timed out waiting for response headers" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    }
+    await retry(event)
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // The freed auxiliary slot admits a third request at once, proving the
+    // release did not wait for the lease.
+    let extraAcquired = false
+    const extra = requestHook(hooks, "b", request("https://example.test/extra")).then(() => {
+      extraAcquired = true
+    })
+    await extra
+    expect(extraAcquired).toBe(true)
+
+    // The primary record survived, so its own retry still releases its slot.
+    await retry(event)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    await cleanup()
+  })
+
+  test("a retry after a later primary attempt releases the primary slot and keeps the older auxiliary held", async () => {
+    adoptShortLease(5_000, 2)
+    const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
+
+    // The auxiliary attempt is recorded first, the primary attempt after it.
+    const title = request("https://example.test/title")
+    await requestHook(hooks, "a", title, "acme", "title")
+    await requestHook(hooks, "a", request("https://example.test/primary"))
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+
+    const retry = hooks.get("retry")
+    if (!retry) throw new Error("missing retry hook")
+    await retry({
+      sessionID: "a",
+      model: { providerID: "acme", id: "test" },
+      error: { type: "provider.transport", message: "stalled" },
+      attempt: 2,
+      decision: { retry: true, delay: 1 },
+    })
+
+    // The newest attempt is the primary's, so its slot is freed while the older
+    // auxiliary slot stays held.
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
+
+    // The older auxiliary slot is freed by its own response, not by the retry.
+    const titleResponse = await responseHook(hooks, "a", title, "ok", "acme", "title")
+    await titleResponse.text()
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(0)
 
     await cleanup()
   })
@@ -3595,7 +3665,7 @@ describe("auxiliary admission lease bounds", () => {
 })
 
 describe("auxiliary retry and probe attribution", () => {
-  test("a primary transport retry while an auxiliary title holds a slot leaves that slot held", async () => {
+  test("a primary transport retry while an auxiliary title holds a slot frees that slot and keeps the primary held", async () => {
     const { hooks, rpc, cleanup } = await setup({ maxConcurrency: 2, providers: ["acme"] })
 
     const primary = request("https://example.test/primary")
@@ -3605,7 +3675,7 @@ describe("auxiliary retry and probe attribution", () => {
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
 
     // The retry consumes the newest record, which is the title's; it releases
-    // no slot, so both requests still hold theirs.
+    // the title's own slot and leaves the streaming primary's slot held.
     const retry = hooks.get("retry")
     if (!retry) throw new Error("missing retry hook")
     await retry({
@@ -3615,9 +3685,9 @@ describe("auxiliary retry and probe attribution", () => {
       attempt: 2,
       decision: { retry: true, delay: 1 },
     })
-    expect((await statusSnapshot(rpc)).providers[0].active).toBe(2)
+    expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
 
-    // The title's own response frees its slot.
+    // The title's response arrives after its retry and changes nothing.
     const titleResponse = await responseHook(hooks, "a", title, "ok", "acme", "title")
     await titleResponse.text()
     expect((await statusSnapshot(rpc)).providers[0].active).toBe(1)
@@ -4066,27 +4136,29 @@ describe("reload and dispose lifecycle", () => {
 
     // The adopting instance records an auxiliary attempt for the same session
     // and provider. It is admitted into the second slot.
-    await requestHook(second.hooks, "shared", request("https://example.test/aux"), "acme", "title")
+    const title = request("https://example.test/aux")
+    await requestHook(second.hooks, "shared", title, "acme", "title")
 
-    // A retry handled by the adopting instance must consume its own auxiliary
-    // record, not the earlier frame's primary one. The primary entry and the
-    // auxiliary entry each keep their slot, so a further request waits.
+    // A retry handled by the adopting instance must consume its own newer
+    // auxiliary record, not the earlier frame's primary one. It releases the
+    // auxiliary's own slot and leaves the earlier primary entry held.
     await retryHook(second.hooks, "shared")
-    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(2)
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(1)
 
-    let furtherAdmitted = false
-    const further = requestHook(second.hooks, "further", request("https://example.test/further"))
-      .then(() => {
-        furtherAdmitted = true
-      })
-      .catch(() => {})
-    await tick()
-    expect(furtherAdmitted).toBe(false)
+    // The auxiliary's response arrives after its retry and frees nothing more:
+    // the held slot is the earlier primary's, proving the retry consumed the
+    // newer auxiliary record rather than the earlier frame's.
+    const titleResponse = await responseHook(second.hooks, "shared", title, "ok", "acme", "title")
+    await titleResponse.text()
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(1)
+
+    // A further retry consumes the earlier frame's primary record and releases
+    // its slot.
+    await retryHook(second.hooks, "shared")
+    expect((await statusSnapshot(second.rpc)).providers[0].active).toBe(0)
 
     await queued
     await second.cleanup()
-    // The further request is still waiting; dropping the registry cancels the
-    // dispose timer it would otherwise hold open.
     clearGlobalStore()
   })
 })

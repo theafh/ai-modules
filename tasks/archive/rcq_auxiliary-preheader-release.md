@@ -2,9 +2,11 @@
 description: "Release an auxiliary request's own local slot when its retry or pre-header failure occurs instead of holding it until the 330 s admission lease."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-18T17:23:39Z
-updated: 2026-12-19T08:54:30Z
-status: ready
+updated: 2026-12-19T09:22:04Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Release an auxiliary slot on its pre-header retry
