@@ -873,7 +873,8 @@ def build_print_cmd(
 
     ``output_format`` defaults to plain text on Cursor and to the CLI default
     on Claude. Pass ``stream-json`` to replace Cursor's ``--output-format text``
-    and to add ``--output-format stream-json --verbose`` on Claude.
+    and to add ``--output-format stream-json --verbose`` on Claude. On DeepSeek
+    both ``json`` and ``stream-json`` emit ``--format json``.
 
     A non-empty ``effort`` adds ``--effort <level>`` after ``--model`` on
     Claude; the empty default omits it, which the preflight probes rely on.
@@ -893,7 +894,7 @@ def build_print_cmd(
     fmt = (output_format or "").strip() or None
     if chosen.name == "deepseek":
         cmd = [bin, "run", "--standalone", "--auto"]
-        if fmt == "json":
+        if fmt in ("json", "stream-json"):
             cmd += ["--format", "json"]
         model_ref = _normalize_deepseek_model(model)
         if model_ref:

@@ -169,13 +169,15 @@ class StreamParse:
 
     ``offered_classes`` is ``None`` when the vendor's stream lists no tools,
     as Cursor's init record does, and a class list when Claude's init record
-    carries its tool list.
+    carries its tool list. ``failed_turn`` marks an OpenCode stream that
+    carried an error event or never emitted a clean ``step_finish``.
     """
 
     final_message: str = ""
     session_id: str | None = None
     tools: list[ToolRecord] = field(default_factory=list)
     offered_classes: list[str] | None = None
+    failed_turn: bool = False
 
 
 @dataclass
@@ -500,12 +502,16 @@ def micro_deploy(
     bin_name: str | None = None,
     model: str = "",
     preflight: bool = True,
+    withheld_plan: vendor.WithheldPlan | None = None,
 ) -> MicroDeployHandle:
     """Deploy declared artefacts into a scratch home + sandbox project.
 
     Skills (and Claude agents) land under the scratch home via ``--global``.
     Cursor agents and style rules, and Claude output styles with project
     ``outputStyle``, land under ``sandbox_project`` via ``--project-dir``.
+    DeepSeek writes its generated provider config to
+    ``<sandbox>/.opencode/opencode.json``, merging deploy-written
+    ``instructions`` and any withheld permission rules from ``withheld_plan``.
     """
 
     chosen = vendor.config(vendor_name)
@@ -580,6 +586,15 @@ def micro_deploy(
                 path_map[name] = _deployed_path(
                     chosen.name, name, art_type, scratch_home, sandbox_project
                 )
+
+        if chosen.name == "deepseek":
+            vendor.write_deepseek_config(
+                sandbox_project / ".opencode" / "opencode.json",
+                model=model or None,
+                deny_rules=(
+                    withheld_plan.opencode_denies if withheld_plan else None
+                ),
+            )
 
         env = _build_env(chosen.name, scratch_home, sandbox_project)
         handle = MicroDeployHandle(
@@ -757,6 +772,7 @@ def parse_stream_json(vendor_name: str, text: str) -> StreamParse:
     chosen = vendor.config(vendor_name)
     parsed = StreamParse()
     claude_index: dict[str, ToolRecord] = {}
+    clean_step_finish = False
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or not line.startswith("{"):
@@ -792,9 +808,12 @@ def parse_stream_json(vendor_name: str, text: str) -> StreamParse:
         if chosen.name == "claude":
             _parse_claude_event(event, parsed, claude_index)
         elif chosen.name == "deepseek":
-            _parse_opencode_event(event, parsed)
+            if _parse_opencode_event(event, parsed):
+                clean_step_finish = True
         else:
             _parse_cursor_event(event, parsed)
+    if chosen.name == "deepseek" and not clean_step_finish:
+        parsed.failed_turn = True
     return parsed
 
 
@@ -875,14 +894,15 @@ def _parse_claude_event(
         record.failed = bool(block.get("is_error"))
 
 
-def _parse_opencode_event(event: dict[str, Any], parsed: StreamParse) -> None:
+def _parse_opencode_event(event: dict[str, Any], parsed: StreamParse) -> bool:
     """Parse one OpenCode JSONL event into message, session, and tools.
 
     Every event carries a top-level ``sessionID``. A ``step_start`` resets the
     step-local text, and each ``text`` event appends its ``part.text`` to it,
     so ``final_message`` holds the last step's joined text. A ``tool_use``
     event's ``part`` carries ``tool``, ``state.status``, ``state.input``, and
-    ``state.output``.
+    ``state.output``. An ``error`` event marks the turn failed. Returns True
+    when the event is a clean ``step_finish`` (``part.reason == "stop"``).
     """
 
     sid = event.get("sessionID")
@@ -890,9 +910,15 @@ def _parse_opencode_event(event: dict[str, Any], parsed: StreamParse) -> None:
         parsed.session_id = sid
 
     event_type = event.get("type")
+    if event_type == "error":
+        parsed.failed_turn = True
+        return False
     if event_type == "step_start":
         parsed.final_message = ""
-        return
+        return False
+    if event_type == "step_finish":
+        part = event.get("part")
+        return isinstance(part, dict) and part.get("reason") == "stop"
     if event_type == "text":
         part = event.get("part")
         if isinstance(part, dict) and isinstance(part.get("text"), str):
@@ -900,12 +926,12 @@ def _parse_opencode_event(event: dict[str, Any], parsed: StreamParse) -> None:
                 parsed.final_message += "\n" + part["text"]
             else:
                 parsed.final_message = part["text"]
-        return
+        return False
     if event_type != "tool_use":
-        return
+        return False
     part = event.get("part")
     if not isinstance(part, dict):
-        return
+        return False
     state = part.get("state")
     if not isinstance(state, dict):
         state = {}
@@ -929,6 +955,7 @@ def _parse_opencode_event(event: dict[str, Any], parsed: StreamParse) -> None:
             ),
         )
     )
+    return False
 
 
 def _parse_cursor_event(event: dict[str, Any], parsed: StreamParse) -> None:
@@ -2062,6 +2089,8 @@ def run_worker(
         stderr = as_text(exc.stderr) + f"\n[TIMEOUT after {timeout}s]"
 
     parsed = parse_stream_json(chosen.name, stdout)
+    if chosen.name == "deepseek" and parsed.failed_turn and rc == 0:
+        rc = 1
     final = parsed.final_message or stdout
     stream_tools = list(parsed.tools)
     tools = list(parsed.tools)

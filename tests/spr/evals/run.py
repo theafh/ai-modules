@@ -138,7 +138,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
         print(f"  [eval-{eval_id}] running {resolved.config.label} ...", flush=True)
         started = time.time()
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as md:
             _apply_job_temp(md.env, env)
             prompt = WORKER_PROMPT.format(
