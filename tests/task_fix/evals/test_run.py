@@ -2,7 +2,7 @@
 """Unit tests for the task_fix runner's parallel surface and host guard.
 
 The runner moved onto `tests/lib/eval_runner`, so these checks pin the
-parallel contract: `--workers` defaults to 4, ids come from `evals.json` in
+parallel contract: `--workers` resolves the per-vendor default, ids come from `evals.json` in
 file order, the run root is `tests/task_fix/workspace`, `timing.json` carries
 the fields the measurement reads, and `_execute` dispatches jobs concurrently
 through `eval_runner.run_jobs`. One check proves the runner's `stage()` raises
@@ -39,6 +39,7 @@ import types
 
 import run as runner  # puts tests/lib on sys.path for the imports below
 import eval_runner
+import vendor
 
 THIS = pathlib.Path(__file__).resolve().parent
 REPO = THIS.parents[2]
@@ -211,9 +212,13 @@ def runner_parallel_surface() -> None:
     help_text = help_run.stdout + help_run.stderr
     check("run.py --help exits 0", help_run.returncode == 0)
     check("run.py --help shows --workers", "--workers" in help_text)
+    expected_default = vendor.default_parallel_workers(vendor.default_vendor())
     check(
-        "run.py --help defaults workers to 4",
-        re.search(r"--workers\b.*\(default:\s*4\)", help_text, re.S) is not None,
+        "run.py --help defaults workers to the resolved per-vendor default",
+        re.search(
+            rf"--workers\b.*\(default:\s*{expected_default}\)", help_text, re.S
+        )
+        is not None,
     )
     check("DEFAULT_IDS is evals.json file order", runner.DEFAULT_IDS == ids)
     check(

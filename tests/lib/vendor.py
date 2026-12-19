@@ -29,8 +29,25 @@ _VENDOR_AGENT_PREFIXES = {
 # Isolated-sandbox evals that use tests/lib/eval_runner.py default to this many
 # concurrent jobs (each with its own TMPDIR). Pass --workers 1 to serialize.
 # Harnesses that share a resource the helper cannot isolate stay sequential;
-# see tests/CLAUDE.md and tests/AGENTS.md.
+# see tests/CLAUDE.md and tests/AGENTS.md. This is the claude/cursor fallback;
+# deepseek resolves its measured safe default through default_parallel_workers.
 DEFAULT_PARALLEL_WORKERS = 4
+# Measured on 2026-12-19: a 9-job git_commit set took 167s at 1 worker, 84s at
+# 4, and 62s at 8 with every worker exit 0 and every infrastructure check
+# passing. The full protocol and table live in tests/deepseek-validation.md.
+DEEPSEEK_DEFAULT_PARALLEL_WORKERS = 8
+_VENDOR_PARALLEL_WORKERS = {
+    "claude": DEFAULT_PARALLEL_WORKERS,
+    "cursor": DEFAULT_PARALLEL_WORKERS,
+    "deepseek": DEEPSEEK_DEFAULT_PARALLEL_WORKERS,
+}
+
+
+def default_parallel_workers(vendor_name: str) -> int:
+    """Return the measured safe concurrent-worker default for one vendor."""
+
+    chosen = config(vendor_name)
+    return _VENDOR_PARALLEL_WORKERS[chosen.name]
 
 CLAUDE_ONLY = {
     "deployment_styles": (
@@ -117,6 +134,7 @@ class Resolved:
     judge_effort: str | None
     config: VendorConfig
     provider_identity: str
+    parallel_workers: int = DEFAULT_PARALLEL_WORKERS
 
 
 # Claude runs the latest Opus alias at high effort for the worker, the level the
@@ -830,6 +848,15 @@ def resolve(args, *, with_judge: bool = False) -> Resolved:
 
     resolved_identity = provider_identity(chosen.name, worker_model, worker_effort)
 
+    explicit_workers = getattr(args, "workers", None)
+    parallel_workers = (
+        explicit_workers
+        if explicit_workers is not None
+        else default_parallel_workers(chosen.name)
+    )
+    if hasattr(args, "workers"):
+        args.workers = parallel_workers
+
     return Resolved(
         vendor=chosen.name,
         bin=worker_bin or legacy_claude_bin or chosen.bin,
@@ -839,6 +866,7 @@ def resolve(args, *, with_judge: bool = False) -> Resolved:
         judge_effort=judge_effort,
         config=chosen,
         provider_identity=resolved_identity,
+        parallel_workers=parallel_workers,
     )
 
 
@@ -890,6 +918,11 @@ def judge_env(
         return env
     root = pathlib.Path(sandbox_root)
     write_deepseek_config(root / ".opencode" / "opencode.json", model=model or None)
+    # OpenCode locates the project config from PWD, so a judge that inherited
+    # the runner's PWD would miss the generated config and fail with
+    # "Model unavailable". Point PWD at the sandbox root and drop OLDPWD.
+    env.pop("OLDPWD", None)
+    env["PWD"] = str(root)
     env["HOME"] = str(root)
     env["XDG_CONFIG_HOME"] = str(root / ".config")
     env["XDG_DATA_HOME"] = str(root / ".local" / "share")

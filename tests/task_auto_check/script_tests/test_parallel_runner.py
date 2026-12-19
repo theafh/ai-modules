@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static checks for the task_auto_check parallel runner.
 
-Proves --workers defaults to 4, default ids come from load_eval_ids, the
+Proves --workers resolves the per-vendor default, default ids come from load_eval_ids, the
 serial nested-loop set is the Approach set and the one list in each guide,
 micro-deploy stays inside the job, grade.sh fails when a staged fixture name
 in a temporary host copy is newer than the eval marker, and stage() raises on
@@ -80,11 +80,18 @@ def test_help() -> None:
         check=False,
     )
     text = result.stdout + result.stderr
+    sys.path.insert(0, str(LIB))
+    import vendor
+
+    expected_default = vendor.default_parallel_workers(vendor.default_vendor())
     check("run.py --help exits 0", result.returncode == 0)
     check("run.py --help shows --workers", "--workers" in text)
     check(
-        "run.py --help defaults workers to 4",
-        re.search(r"--workers\b.*\(default:\s*4\)", text, re.S) is not None,
+        "run.py --help defaults workers to the resolved per-vendor default",
+        re.search(
+            rf"--workers\b.*\(default:\s*{expected_default}\)", text, re.S
+        )
+        is not None,
     )
 
 

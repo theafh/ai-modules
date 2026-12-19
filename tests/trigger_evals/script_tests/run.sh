@@ -495,8 +495,8 @@ for vendor_name, root, model, effort in (
           f"{display}: run.log records the same provider identity")
     check(f"{root}/skills/demo" in run_log,
           f"{display}: the deployed-mode line names {root}/skills/demo")
-    check(f"workers:        {m.vendor.DEFAULT_PARALLEL_WORKERS}" in run_log,
-          f"{display}: --workers defaults to vendor.DEFAULT_PARALLEL_WORKERS")
+    check(f"workers:        {m.vendor.default_parallel_workers(display)}" in run_log,
+          f"{display}: --workers defaults to the resolved per-vendor default")
 
     check(by_query["load"] == "demo",
           f"{display}: a skill load records demo")

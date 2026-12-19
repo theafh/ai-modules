@@ -57,18 +57,47 @@ def keep_exception(_index: int, exc: Exception) -> Exception:
 
 
 def test_argparse_default_workers() -> None:
-    parser = argparse.ArgumentParser(add_help=False)
-    eval_runner.add_workers_argument(parser)
-    args = parser.parse_args([])
+    def resolved_workers(argv: list[str]):
+        parser = argparse.ArgumentParser(add_help=False)
+        vendor.add_vendor_arguments(parser)
+        eval_runner.add_workers_argument(parser)
+        args = parser.parse_args(argv)
+        resolved = vendor.resolve(args)
+        return args.workers, resolved.parallel_workers
+
+    default_workers, default_parallel = resolved_workers([])
     check(
-        "argparse --workers defaults to DEFAULT_PARALLEL_WORKERS",
-        args.workers == vendor.DEFAULT_PARALLEL_WORKERS == 4,
+        "argparse --workers resolves the deepseek default after vendor.resolve",
+        default_workers == default_parallel
+        == vendor.default_parallel_workers("deepseek")
+        == 8,
+    )
+    claude_workers, claude_parallel = resolved_workers(["--vendor", "claude"])
+    check(
+        "argparse --workers resolves the claude default after vendor.resolve",
+        claude_workers == claude_parallel
+        == vendor.default_parallel_workers("claude")
+        == 4,
+    )
+    explicit_workers, explicit_parallel = resolved_workers(
+        ["--vendor", "deepseek", "--workers", "2"]
+    )
+    check(
+        "an explicit --workers wins over the resolved default",
+        explicit_workers == explicit_parallel == 2,
     )
     custom = argparse.ArgumentParser(add_help=False)
     eval_runner.add_workers_argument(custom, help_text="custom workers help")
     check(
         "add_workers_argument takes help_text",
         "custom workers help" in custom.format_help(),
+    )
+    default_help = argparse.ArgumentParser(add_help=False)
+    eval_runner.add_workers_argument(default_help)
+    check(
+        "add_workers_argument help names the resolved default",
+        f"(default: {vendor.default_parallel_workers('deepseek')})"
+        in default_help.format_help(),
     )
 
 

@@ -2,7 +2,7 @@
 description: "Update repo docs, tests guides, root instructions, and wiki for the DeepSeek/OpenCode eval default, provider configuration, isolation, parallel workers, and validation."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-19T01:19:49Z
+updated: 2026-12-19T03:48:00Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -15,7 +15,7 @@ Every repo document and wiki page that describes the behavioral eval vendor, wor
 
 ## Context
 
-- **Implementation inputs.** The provider environment contract and command shapes come from [the vendor-layer task](archive/tests_deepseek-vendor-layer.md); isolation, stream/provenance facts, and scratch-home behavior come from [the OpenCode worker-isolation task](archive/tests_opencode-worker-isolation.md); runner defaults, cache identity, trigger-eval behavior, and withheld-tool mechanisms come from [the default-runner integration task](archive/tests_deepseek-default-runner-integration.md); the live validation subset, measured worker default, and recorded note path `tests/deepseek-validation.md` come from [the parallel validation task](tests_deepseek-parallel-validation.md). Read those task bodies and the implemented code before rewriting docs, and cite the code where a doc makes a behavioral claim.
+- **Implementation inputs.** The provider environment contract and command shapes come from [the vendor-layer task](archive/tests_deepseek-vendor-layer.md); isolation, stream/provenance facts, and scratch-home behavior come from [the OpenCode worker-isolation task](archive/tests_opencode-worker-isolation.md); runner defaults, cache identity, trigger-eval behavior, and withheld-tool mechanisms come from [the default-runner integration task](archive/tests_deepseek-default-runner-integration.md); the live validation subset, measured worker default, and recorded note path `tests/deepseek-validation.md` come from [the parallel validation task](archive/tests_deepseek-parallel-validation.md). Read those task bodies and the implemented code before rewriting docs, and cite the code where a doc makes a behavioral claim.
 - **Documents that carry the vendor policy today.**
   - `TESTING.md`: `## Stack and Runner` (Cursor default paragraph), `## Coverage Expectations` and `## Running Tests` (vendor flags/default, trigger evals default, baseline same-vendor rule), `## Re-Run Economy` (default worker wording). Keep parallel-worker tuning knobs out of `TESTING.md` per the existing operator-guide split.
   - `tests/README.md`: `## Vendor switch`, the per-harness bullets that say default Cursor worker, and any vendor-specific sentence. Add a concise DeepSeek/OpenCode provider configuration section (environment variable names, defaults, no committed endpoint/key, other providers changed by environment only) and reference the validation note.
