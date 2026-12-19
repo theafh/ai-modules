@@ -2,7 +2,7 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker emit the required report-contract labels, ids, conditional claims, unrun checks, and by-hand files, keeping evals intact."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:08:22Z
-updated: 2026-12-19T17:08:22Z
+updated: 2026-12-19T21:44:06Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -37,11 +37,13 @@ Existing worker-facing guidance, all under `plugins/ai_dev/skills/agent_spinner/
 
 Prior-art check over `tasks/` and `tasks/archive/`: the archived `finished` tasks `agent-spinner_report-packet-enforcement` and `agent-spinner_report-lint-code` addressed other report surfaces and stay archived; no live task covers this reporting-substance gap.
 
+**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<coverage_tradeoff>` is co-edited with [agent-spinner_offer-sampling-and-depth-decision-opencode.md](agent-spinner_offer-sampling-and-depth-decision-opencode.md), and `<run_state>` and `references/run-protocol.md`'s Ledger floor are co-edited with [agent-spinner_routing-and-gates-opencode.md](agent-spinner_routing-and-gates-opencode.md); each shared region must be coordinated when the edits land.
+
 ## Approach
 
 1. **Strengthen the reporting guidance and report-shapes contract in place.** For each of the seven elements, make the worker-facing closing-report or inline-answer instruction state the element as a mandatory output with the literal label, field, or artifact it expects, so a paraphrase or silent omission no longer reads as satisfying the skill. Keep one canonical statement per element and have related passages cross-reference it rather than restate it divergently.
 2. **Make the by-hand fallback operational.** State that without python3 or ledger verbs the worker still writes `.agent_spinner/roster.tsv`, brief files, and a return file per accepted return under `.agent_spinner/returns/` (or `returns/`), and labels each mechanical check unenforced in the report.
-3. **Re-run only the named evals on the default worker.** Run each named eval id on the default DeepSeek/OpenCode worker (no `--vendor` flag), revise the guidance until the named checks pass, and record the measurement in `tests/agent_spinner/RUNBOOK.md`.
+3. **Re-run only the named evals on the default worker.** Run each named eval id on the default DeepSeek/OpenCode worker (no `--vendor` flag), revise the guidance until the named checks pass, and record the measurement in `tests/agent_spinner/evals/README.md` under `### Recorded results`.
 
 **Out of scope:**
 
@@ -53,4 +55,4 @@ Prior-art check over `tasks/` and `tasks/archive/`: the archived `finished` task
 1. `rg` over `plugins/ai_dev/skills/agent_spinner/` finds the worker-facing guidance stating each reporting requirement with its literal label or field: `blind by prompt`, `survived both lenses, recall-confirmed`, relayed returns named as relayed, every decision record id named with report counts matching ledger records, unrun checks named in an inline answer with what would surface them, documented absence kept conditional in the unverified-premises block with its probe, and the by-hand fallback roster, brief, and return files with mechanical checks labelled unenforced.
 2. On the default DeepSeek/OpenCode worker (no `--vendor` flag), `python3 tests/agent_spinner/evals/run.py --force <id>` grades PASS for each of `blind_pass_by_prompt`, `survived_lenses_labelled_recall`, `readonly_checker_returns_by_message`, `decision_items_past_line_100`, `diagnostic_inline`, `documented_absence_stays_conditional`, and `ledger_unavailable_by_hand`, with the failing checks listed in Context passing. An eval that still fails leaves the task undone with the failing check recorded for the next revision.
 3. `git diff -- tests/agent_spinner/evals/` is empty, proving the graders and fixtures stayed intact.
-4. `tests/agent_spinner/RUNBOOK.md` records the run date, worker model, eval ids, and results.
+4. `tests/agent_spinner/evals/README.md` (`### Recorded results`) records the run date, worker model, eval ids, and results.

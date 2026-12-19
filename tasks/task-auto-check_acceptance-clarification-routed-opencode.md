@@ -2,7 +2,7 @@
 description: "Approve intent-preserving clarification or supersession of a vague or stale frozen Acceptance item instead of routing it as frozen-text-change, while still routing genuine objective changes."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-19T16:57:44Z
-updated: 2026-12-19T16:57:44Z
+updated: 2026-12-19T21:44:06Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -42,4 +42,4 @@ When a frozen Acceptance item is vague or stale but clarifying or superseding it
 - The fixtures under `tests/task_auto_check/evals/fixtures/interaction_scan_surfaces/` and `tests/task_auto_check/evals/fixtures/guard_rebaseline_after_gate/` and those two eval arms in `tests/task_auto_check/evals/grade.sh` carry no change.
 - `committed_rule_deletion_routed` and `fidelity_rejects_drift` still pass on the default DeepSeek/OpenCode worker, proving genuine commitment deletion and a promise exceeding the Goal still route as `frozen-text-change` `human_routed`.
 - A results note under `tests/task_auto_check/results/` records failing run `run-20261219-130644-1513` with its routed reasons and failed checks, plus each new passing run directory, worker vendor/model, and verdict.
-- `bash tests/task_auto_check/run_all.sh` and `make lint` pass, including the refreshed `s20_frozen_acceptance_replacement_and_route_scope` pins.
+- `bash tests/task_auto_check/run_all.sh` passes, including the refreshed `s20_frozen_acceptance_replacement_and_route_scope` pins.

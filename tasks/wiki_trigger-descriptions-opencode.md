@@ -2,7 +2,7 @@
 description: "Refine wiki-family description trigger contexts so wiki, wiki_fix, wiki_import, and wiki_wrapup reach 100% precise on the DeepSeek/OpenCode trigger evals."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-19T19:45:00Z
-updated: 2026-12-19T19:45:00Z
+updated: 2026-12-19T21:44:06Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -50,8 +50,8 @@ Prior art: the finished [wiki activation-surface task](archive/wiki_activation-s
 
 ## Acceptance
 
-- [ ] Each wiki-family trigger set (`wiki`, `wiki_fix`, `wiki_import`, `wiki_wrapup`) reaches 100% precise on a fresh default DeepSeek/OpenCode + local `llm-gateway` run, with the result recorded in that run's `tests/trigger_evals/results/<skill>/<timestamp>/results.json`.
-- [ ] Each baseline-missed query named in `## Context` triggers its expected skill in every run of its fresh set (precise), rather than intermittently or not at all.
-- [ ] The four `description:` frontmatter lines in `plugins/knowledge_management/skills/{wiki,wiki_fix,wiki_import,wiki_wrapup}/SKILL.md` state their distinct trigger contexts and sibling boundaries: direct add/query on `wiki`, paste/pointed-resource import on `wiki_import`, chat-thoughts save/wrapup on `wiki_wrapup`, and audit/fix/orphan/broken-link repair on `wiki_fix`.
-- [ ] The trigger-eval query sets and harness under `tests/trigger_evals/` carry no edits from this task.
-- [ ] Fail branch: if a fresh run still misses any named query, record the missed query, its expected skill, and its actual triggered skill from that run, and leave the task incomplete rather than editing the eval queries or weakening a sibling boundary; if resolving a query would require changing another sibling's boundary, surface that conflict instead.
+- Each wiki-family trigger set (`wiki`, `wiki_fix`, `wiki_import`, `wiki_wrapup`) reaches 100% precise on a fresh default DeepSeek/OpenCode + local `llm-gateway` run, with the result recorded in that run's `tests/trigger_evals/results/<skill>/<timestamp>/results.json`.
+- Each baseline-missed query named in `## Context` triggers its expected skill in every run of its fresh set (precise), rather than intermittently or not at all.
+- The four `description:` frontmatter lines in `plugins/knowledge_management/skills/{wiki,wiki_fix,wiki_import,wiki_wrapup}/SKILL.md` state their distinct trigger contexts and sibling boundaries: direct add/query on `wiki`, paste/pointed-resource import on `wiki_import`, chat-thoughts save/wrapup on `wiki_wrapup`, and audit/fix/orphan/broken-link repair on `wiki_fix`.
+- The trigger-eval query sets and harness under `tests/trigger_evals/` carry no edits from this task.
+- Fail branch: if a fresh run still misses any named query, record the missed query, its expected skill, and its actual triggered skill from that run, and leave the task incomplete rather than editing the eval queries or weakening a sibling boundary; if resolving a query would require changing another sibling's boundary, surface that conflict instead.

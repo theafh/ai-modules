@@ -2,7 +2,7 @@
 description: "Add a generic command step to the macro language: run a shell command directly with selectable shell and cwd, preserving budget, bound, policy, resumability, lane, logging, and return contracts."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-19T10:49:31Z
-updated: 2026-12-19T10:49:31Z
+updated: 2026-12-19T21:44:06Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -20,6 +20,8 @@ Let a macro run an arbitrary command directly, such as a test command, a git wor
 - `src/state.ts` defines `StepInstance` (`verb: Verb | "ask" | "checkpoint" | "do"`) and `StepRecord` (status, attempts, retries, `dispatchedAt`, bound fields, summary, return status, and so on). `src/language/ast.ts`'s `StepNode` carries `on_error` and `bound`; `src/language/render.ts` renders `step` canonically so `parse(render(ast))` stays equal.
 - `src/help.ts`'s `renderHelp` renders the language reference from the exported constants through `HelpLanguage`; `README.md` documents the language, failure policies, run directory, and log contract. `test/parser.test.ts`, `test/help-reference.test.ts`, `test/help-text.test.ts`, `test/docs.test.ts`, and the tick/state suites in `test/` pin the existing surfaces.
 - The README's run-directory and registry passages state that `state.json` and `log.jsonl` carry the run, the registry stores identifiers, paths, statuses, counts, and timings only, and `.macro-loop/<run-id>/` holds run artifacts. The wiki pages under `wiki/concepts/macro-loop-*.md` record the language and runtime design and are updated in the same change when a rule changes.
+
+**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_prompt-step.md](macro-loop_prompt-step.md) and [macro-loop_worktree-scope.md](macro-loop_worktree-scope.md); the shared regions must be coordinated when the edits land.
 
 ## Approach
 

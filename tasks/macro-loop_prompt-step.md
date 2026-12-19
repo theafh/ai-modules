@@ -2,7 +2,7 @@
 description: "Add a generic `prompt` step verb to the macro language that dispatches a fresh child session with one free-form instruction and no skill binding."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-19T10:52:11Z
-updated: 2026-12-19T10:52:11Z
+updated: 2026-12-19T22:01:54Z
 status: open
 reported-by: Andreas Hoffmann
 ---
@@ -27,6 +27,8 @@ The relevant surfaces:
 - [`help.ts`](../harness-plugins/opencode_v2/macro-loop/src/help.ts) `renderVerb` and `renderHelp` render the verbs from `VERBS`/`VERB_SKILL` within `HELP_LINE_BUDGET`.
 - [`README.md`](../harness-plugins/opencode_v2/macro-loop/README.md) documents the language sections; tests live in [`parser.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/parser.test.ts), [`help-reference.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/help-reference.test.ts), [`state-machine.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/state-machine.test.ts), [`params.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/params.test.ts), and [`docs.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/docs.test.ts).
 
+**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](macro-loop_command-step.md) and [macro-loop_worktree-scope.md](macro-loop_worktree-scope.md); the shared regions must be coordinated when the edits land.
+
 **Decision.** The new verb is `prompt`, written `step prompt "<instruction>"`. It is a new verb rather than an extension of `custom`: `custom` stays skill-only, and a free-form instruction has no skill name. `agent` is not chosen because the runtime already uses "agent" for the run's child agent name. The instruction is stored in the existing `args` field with `skill: null`, so expansion, hot-swap freezing, `resolveArgs`, and `promptHash` reuse the existing fields. Existing skill verbs and `custom` remain the canonical way to run their work; `prompt` is for work no skill verb covers, and help and README direct the author to the dedicated verb when one exists. Generic command or shell execution and worktree-scoping changes are separate tasks and are not part of this work.
 
 ## Approach
@@ -38,7 +40,7 @@ The relevant surfaces:
 5. **Help.** In `renderVerb`, add the `prompt` case so its line starts `- prompt ->` and says it carries a free-form instruction with no skill; keep `renderHelp` within `HELP_LINE_BUDGET` and keep every `VERBS` member rendered for `help-reference.test.ts`.
 6. **README.** Add a `## Prompt steps` section before `## Parameters` documenting `step prompt "<instruction>"`, the single quoted instruction rule, `$name` substitution, `on_error`/`bound=`, the unchanged return contract and lane/bound behavior, and the preference for a dedicated skill verb when one fits.
 
-**Out of scope:** generic command or shell execution as a step verb, which is separate work; changes to worktree or lane scoping, which are separate work; changing `custom` or any existing skill verb; a per-step agent or model override; and any new interactive question prompt, since `prompt` inherits the existing return-question and parking behavior.
+**Out of scope:** generic command or shell execution as a step verb, owned by `macro-loop_command-step.md`; changes to worktree or lane scoping, owned by `macro-loop_worktree-scope.md`; changing `custom` or any existing skill verb; a per-step agent or model override; and any new interactive question prompt, since `prompt` inherits the existing return-question and parking behavior.
 
 ## Acceptance
 
