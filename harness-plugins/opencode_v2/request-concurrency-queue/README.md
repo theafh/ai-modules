@@ -25,11 +25,11 @@ request.
   and is retried, when an auxiliary request's admission lease expires, when the
   session goes idle, or when the session is deleted or interrupted. An
   auxiliary response whose `Request` object differs from the one stored by the
-  request hook still resolves its own unreleased auxiliary entry by session and
-  kind when exactly one matches, releasing that entry and pruning its attempt
-  record on a completed `2xx` body; it never releases a concurrent primary entry
-  or an ambiguous auxiliary entry, and an unmatched lookup leaves the admission
-  lease armed as the fallback.
+  request hook still resolves its own unreleased auxiliary entry by session,
+  kind, and provider when exactly one matches, releasing that entry and pruning
+  its attempt record on a completed `2xx` body; it never releases a concurrent
+  primary entry, another provider's entry, or an ambiguous auxiliary entry, and
+  an unmatched lookup leaves the admission lease armed as the fallback.
 - A retry releases the entry carried by the newest attempt recorded for that
   session and provider, whether that attempt is primary or auxiliary. When a
   newer auxiliary attempt shadows a primary attempt, the retry frees the
