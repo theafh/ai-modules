@@ -85,11 +85,20 @@ export interface RequestSchedulerOptions {
    */
   agingMs?: number
   /**
-   * Longest a request may wait for admission before it is rejected. Kept below
-   * the client's own header timeout, so a request is never killed silently
-   * while it is still queued. 0 disables the deadline.
+   * Longest a request may wait for admission before it is rejected. The local
+   * deadline and the relay's configured queue deadline share one budget: when
+   * both are positive their sum must be strictly less than the client's
+   * 300000 ms header timeout, so a request queued at both legs still receives a
+   * named refusal instead of being killed at the client. 0 disables the local
+   * deadline.
    */
   queueDeadlineMs?: number
+  /**
+   * The relay's configured queue deadline, budgeted together with
+   * `queueDeadlineMs` against the client's 300000 ms header timeout. 0 means no
+   * relay queue or an unknown relay deadline.
+   */
+  relayQueueDeadlineMs?: number
   /**
    * Longest an auxiliary request may hold its slot with no response before its
    * admission lease frees it. Kept above the client's own header timeout, so
@@ -164,6 +173,7 @@ export class RequestScheduler {
   private small: number
   private aging: number
   private deadline: number
+  private relayDeadline: number
   private auxiliaryLease: number
   private breakerThreshold: number
   private breakerCooldownMs: number
@@ -201,6 +211,7 @@ export class RequestScheduler {
     this.small = options.smallShare ?? 0.1
     this.aging = options.agingMs ?? 30_000
     this.deadline = Math.max(0, options.queueDeadlineMs ?? 0)
+    this.relayDeadline = Math.max(0, options.relayQueueDeadlineMs ?? 0)
     this.auxiliaryLease = Math.max(0, options.auxiliaryLeaseMs ?? AUXILIARY_LEASE_MS)
     this.breakerThreshold = Math.max(1, options.breaker?.threshold ?? 3)
     this.breakerCooldownMs = Math.max(0, options.breaker?.cooldownMs ?? 60_000)
@@ -320,6 +331,11 @@ export class RequestScheduler {
     return this.deadline
   }
 
+  /** The relay's queue deadline budgeted with the local deadline; 0 means no relay queue. */
+  get relayQueueDeadlineMs(): number {
+    return this.relayDeadline
+  }
+
   /** Longest an auxiliary request may hold a slot with no response; the config file and the plugin options reject a value below the client's header timeout. */
   get auxiliaryLeaseMs(): number {
     return this.auxiliaryLease
@@ -348,6 +364,7 @@ export class RequestScheduler {
     smallShare?: number
     agingMs?: number
     queueDeadlineMs?: number
+    relayQueueDeadlineMs?: number
     auxiliaryLeaseMs?: number
     breaker?: BreakerOptions
   }): void {
@@ -365,6 +382,9 @@ export class RequestScheduler {
     if (options.smallShare !== undefined) this.small = options.smallShare
     if (options.agingMs !== undefined) this.aging = Math.max(0, options.agingMs)
     if (options.queueDeadlineMs !== undefined) this.deadline = Math.max(0, options.queueDeadlineMs)
+    if (options.relayQueueDeadlineMs !== undefined) {
+      this.relayDeadline = Math.max(0, options.relayQueueDeadlineMs)
+    }
     if (options.auxiliaryLeaseMs !== undefined) {
       this.auxiliaryLease = Math.max(0, options.auxiliaryLeaseMs)
     }

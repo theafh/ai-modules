@@ -55,6 +55,8 @@ export interface SchedulerConfig {
   agingMs?: number
   /** Longest a request may wait for admission before it is rejected. */
   queueDeadlineMs?: number
+  /** The relay's queue deadline budgeted with the local deadline. */
+  relayQueueDeadlineMs?: number
   /** Longest an auxiliary request may hold a slot with no response. */
   auxiliaryLeaseMs?: number
   /** Stalled-attempt circuit breaker. */
@@ -230,6 +232,7 @@ export function createStore(
         smallShare: schedulerConfig?.smallShare,
         agingMs: schedulerConfig?.agingMs,
         queueDeadlineMs: schedulerConfig?.queueDeadlineMs,
+        relayQueueDeadlineMs: schedulerConfig?.relayQueueDeadlineMs,
         auxiliaryLeaseMs: schedulerConfig?.auxiliaryLeaseMs,
         breaker: schedulerConfig?.breaker,
       },
@@ -321,6 +324,7 @@ export function applyConfig(store: Store, config: LiveConfig): { restartRequired
       smallShare: config.scheduler?.smallShare,
       agingMs: config.scheduler?.agingMs,
       queueDeadlineMs: config.scheduler?.queueDeadlineMs,
+      relayQueueDeadlineMs: config.scheduler?.relayQueueDeadlineMs,
       auxiliaryLeaseMs: config.scheduler?.auxiliaryLeaseMs,
       breaker: config.scheduler?.breaker,
     })
@@ -524,6 +528,7 @@ export function adoptStore(
           smallShare: schedulerConfig?.smallShare,
           agingMs: schedulerConfig?.agingMs,
           queueDeadlineMs: schedulerConfig?.queueDeadlineMs,
+          relayQueueDeadlineMs: schedulerConfig?.relayQueueDeadlineMs,
           auxiliaryLeaseMs: schedulerConfig?.auxiliaryLeaseMs,
           breaker: schedulerConfig?.breaker,
         })

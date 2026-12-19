@@ -57,8 +57,14 @@ request.
   deadline only replaces that opaque error with a `QueueTimeoutError` that
   names the queue. It never prevents a failure the client would not have
   caused, and it can reject a request that a deep-but-healthy queue would have
-  served. Set it below the client's header timeout (240000 against a 300000 ms
-  default) to turn a queue death into a named error.
+  served. `scheduler.relayQueueDeadlineMs` is the relay's configured queue
+  deadline, defaulting to `0` for no relay queue or an unknown deadline. The
+  local deadline and the relay deadline share one budget: when both are
+  positive their sum must be strictly less than the client's 300000 ms header
+  timeout, so a request queued locally and then at the relay still receives a
+  named refusal instead of dying at the client. A fitting pair such as
+  `queueDeadlineMs: 50000` with `relayQueueDeadlineMs: 240000` is accepted, and
+  a deployed config must use a fitting pair.
 - A provider that stops serving is detected by a circuit breaker. Three
   consecutive stalled attempts open the circuit for `scheduler.breaker.cooldownMs`
   (default 60000): a transport stall or a header timeout that produced no
@@ -266,7 +272,8 @@ the same dedicated config file.
      "scheduler": {
        "contextCapacity": 0,
        "contextCeiling": 0,
-       "queueDeadlineMs": 240000,
+       "queueDeadlineMs": 50000,
+       "relayQueueDeadlineMs": 240000,
        "auxiliaryLeaseMs": 330000,
        "breaker": { "threshold": 3, "cooldownMs": 60000, "mode": "wait" }
      },
@@ -294,8 +301,15 @@ the same dedicated config file.
    be at least `contextCapacity`, and the pair is rejected on both the load path
    and a save, so a ceiling that would silently cap a larger capacity never
    reaches the scheduler.
-   `queueDeadlineMs` bounds how long a request may wait for admission, and
-   `breaker` decides how a provider that stops answering is handled.
+   `queueDeadlineMs` bounds how long a request may wait in the local queue, and
+   `relayQueueDeadlineMs` is the relay's configured queue deadline (`0` means no
+   relay queue or an unknown deadline). When both are positive their sum must be
+   strictly less than the client's `300000` ms header timeout; the pair is
+   rejected at load and save otherwise, so a request queued locally and then at
+   the relay still receives a named refusal instead of dying at the client. The
+   shipped example uses `50000` and `240000`, and a deployed config must use a
+   fitting pair. `breaker` decides how a provider that stops answering is
+   handled.
    `auxiliaryLeaseMs` is how long a title, compaction, or generate request may
    hold its slot with no response before the plugin frees it; the default
    `330000` sits above the client's `300000` header timeout, so the shipped
@@ -353,7 +367,7 @@ which win over defaults:
 | `providers` | string array or provider map | none | Providers to gate. Each provider gets its own queue and maximum. An empty list or object disables the plugin. |
 | `maxConcurrency` | positive integer | `1` | Shared maximum for the provider-list form. |
 | `tokens` | map of provider ID to `{ capacity, refillPerMinute, safetyFactor? }` | none | Per-provider new-context token budget; a provider without an entry has no budget gate. |
-| `scheduler` | object: `contextCapacity`, `contextCeiling`, `reserveShare`, `smallShare`, `agingMs`, `queueDeadlineMs`, `auxiliaryLeaseMs`, `breaker` | none | Admission tuning for the context cap, the budget reserve, the queue deadline, and the circuit breaker; each field keeps its own default. |
+| `scheduler` | object: `contextCapacity`, `contextCeiling`, `reserveShare`, `smallShare`, `agingMs`, `queueDeadlineMs`, `relayQueueDeadlineMs`, `auxiliaryLeaseMs`, `breaker` | none | Admission tuning for the context cap, the budget reserve, the two-leg queue deadline budget, and the circuit breaker; each field keeps its own default. |
 | `subagents` | object: `max`, `hostAware?` | none | Fan-out gate on live child-session permits, with `hostAware` defaulting to `false`; `max: 0` disables the gate. |
 | `adaptive` | boolean | `false` | Whether a capacity signal narrows a provider's effective maximum and clean completions restore it. |
 | `reloadGraceMs` | non-negative integer (milliseconds) | `5000` | How long a disposing store stays adoptable by a reload so its waiters are served. |

@@ -2,9 +2,11 @@
 description: "Budget the plugin's local queue deadline together with the relay's queue deadline so both waits fit inside the client's 300 s header timeout."
 scope: harness-plugins/opencode_v2/request-concurrency-queue
 created: 2026-12-18T17:23:39Z
-updated: 2026-12-19T08:52:14Z
-status: ready
+updated: 2026-12-19T10:53:44Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Budget the local queue deadline against the relay queue deadline

@@ -44,6 +44,7 @@ function validSnapshot(overrides: Partial<ConfigSnapshot> = {}): ConfigSnapshot 
       smallShare: 0.1,
       agingMs: 30_000,
       queueDeadlineMs: 0,
+      relayQueueDeadlineMs: 0,
       auxiliaryLeaseMs: 330_000,
       breaker: { threshold: 2, cooldownMs: 60_000, mode: "fail" },
     },
@@ -80,6 +81,7 @@ describe("configSnapshot", () => {
         smallShare: 0.15,
         agingMs: 45_000,
         queueDeadlineMs: 240_000,
+        relayQueueDeadlineMs: 0,
         auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
       },
@@ -100,6 +102,7 @@ describe("configSnapshot", () => {
       smallShare: 0.15,
       agingMs: 45_000,
       queueDeadlineMs: 240_000,
+      relayQueueDeadlineMs: 0,
       auxiliaryLeaseMs: 330_000,
       breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
     })
@@ -141,6 +144,7 @@ describe("configSnapshot", () => {
       smallShare: 0.1,
       agingMs: 30_000,
       queueDeadlineMs: 0,
+      relayQueueDeadlineMs: 0,
       auxiliaryLeaseMs: 330_000,
       breaker: { threshold: 3, cooldownMs: 60_000, mode: "fail" },
     })
@@ -385,6 +389,7 @@ describe("saving the reported live settings", () => {
         smallShare: 0.15,
         agingMs: 45_000,
         queueDeadlineMs: 240_000,
+        relayQueueDeadlineMs: 0,
         auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
       },
@@ -413,6 +418,7 @@ describe("saving the reported live settings", () => {
         smallShare: 0.15,
         agingMs: 45_000,
         queueDeadlineMs: 240_000,
+        relayQueueDeadlineMs: 0,
         auxiliaryLeaseMs: 330_000,
         breaker: { threshold: 4, cooldownMs: 90_000, mode: "wait" },
       })
@@ -825,6 +831,159 @@ describe("resolveScheduler", () => {
     expect(resolveScheduler({ scheduler: { contextCapacity: 500_000, contextCeiling: 0 } })).toEqual({
       contextCapacity: 500_000,
       contextCeiling: 0,
+    })
+  })
+})
+
+describe("the two-leg queue deadline budget", () => {
+  test("accepts a fitting pair and the zero combinations at load", () => {
+    expect(
+      resolveScheduler({ scheduler: { queueDeadlineMs: 50_000, relayQueueDeadlineMs: 240_000 } }),
+    ).toEqual({
+      contextCapacity: 0,
+      queueDeadlineMs: 50_000,
+      relayQueueDeadlineMs: 240_000,
+    })
+    expect(resolveScheduler({ scheduler: { queueDeadlineMs: 299_999 } })).toMatchObject({
+      queueDeadlineMs: 299_999,
+    })
+    expect(
+      resolveScheduler({ scheduler: { queueDeadlineMs: 240_000, relayQueueDeadlineMs: 0 } }),
+    ).toMatchObject({ queueDeadlineMs: 240_000, relayQueueDeadlineMs: 0 })
+    expect(
+      resolveScheduler({ scheduler: { queueDeadlineMs: 0, relayQueueDeadlineMs: 240_000 } }),
+    ).toMatchObject({ queueDeadlineMs: 0, relayQueueDeadlineMs: 240_000 })
+    expect(
+      resolveScheduler({ scheduler: { queueDeadlineMs: 0, relayQueueDeadlineMs: 0 } }),
+    ).toMatchObject({ queueDeadlineMs: 0, relayQueueDeadlineMs: 0 })
+  })
+
+  test("rejects a positive pair whose sum reaches or exceeds the client header timeout at load", () => {
+    for (const pair of [
+      { queueDeadlineMs: 60_000, relayQueueDeadlineMs: 240_000 },
+      { queueDeadlineMs: 240_000, relayQueueDeadlineMs: 240_000 },
+    ]) {
+      let error: unknown
+      try {
+        resolveScheduler({}, { scheduler: pair })
+      } catch (caught) {
+        error = caught
+      }
+      expect(error).toBeInstanceOf(Error)
+      const message = (error as Error).message
+      expect(message).toContain("queueDeadlineMs")
+      expect(message).toContain("relayQueueDeadlineMs")
+    }
+  })
+
+  test("rejects a negative or fractional relay deadline at load before the sum check", () => {
+    for (const value of [-1, 1.5]) {
+      let error: unknown
+      try {
+        resolveScheduler({ scheduler: { queueDeadlineMs: 240_000, relayQueueDeadlineMs: value } })
+      } catch (caught) {
+        error = caught
+      }
+      expect(error).toBeInstanceOf(Error)
+      const message = (error as Error).message
+      expect(message).toMatch(/relayQueueDeadlineMs must be a non-negative integer/)
+      expect(message).not.toContain("must sum to less than")
+    }
+  })
+
+  test("round-trips a fitting pair and zero combinations through save and status", () => {
+    const file = tempFile()
+    const store = createStore(
+      new Map([["acme", 2]]),
+      new Map(),
+      { queueDeadlineMs: 50_000, relayQueueDeadlineMs: 240_000 },
+    )
+    try {
+      const before = configSnapshot(store, undefined)
+      expect(before.scheduler.queueDeadlineMs).toBe(50_000)
+      expect(before.scheduler.relayQueueDeadlineMs).toBe(240_000)
+
+      expect(saveConfig(store, before, file.path).ok).toBe(true)
+      expect(JSON.parse(readFileSync(file.path, "utf8")).scheduler).toMatchObject({
+        queueDeadlineMs: 50_000,
+        relayQueueDeadlineMs: 240_000,
+      })
+
+      const reloaded = createStore(
+        new Map([["acme", 2]]),
+        new Map(),
+        resolveScheduler({}, loadConfigFile(file.path)),
+      )
+      const after = configSnapshot(reloaded, undefined)
+      expect(after.scheduler.queueDeadlineMs).toBe(50_000)
+      expect(after.scheduler.relayQueueDeadlineMs).toBe(240_000)
+
+      for (const pair of [
+        { queueDeadlineMs: 240_000, relayQueueDeadlineMs: 0 },
+        { queueDeadlineMs: 0, relayQueueDeadlineMs: 240_000 },
+        { queueDeadlineMs: 0, relayQueueDeadlineMs: 0 },
+      ]) {
+        const snapshot = configSnapshot(store, undefined)
+        snapshot.scheduler = { ...snapshot.scheduler, ...pair }
+        expect(saveConfig(store, snapshot, file.path).ok).toBe(true)
+        const written = JSON.parse(readFileSync(file.path, "utf8"))
+        expect(written.scheduler).toMatchObject(pair)
+        expect(configSnapshot(store, undefined).scheduler).toMatchObject(pair)
+      }
+    } finally {
+      file.cleanup()
+    }
+  })
+
+  test("rejects a bad sum and an invalid relay deadline at save without writing", () => {
+    const file = tempFile()
+    const store = storeWith()
+    try {
+      for (const pair of [
+        { queueDeadlineMs: 60_000, relayQueueDeadlineMs: 240_000 },
+        { queueDeadlineMs: 240_000, relayQueueDeadlineMs: 240_000 },
+      ]) {
+        const snapshot = validSnapshot()
+        snapshot.scheduler = { ...snapshot.scheduler, ...pair }
+        const result = saveConfig(store, snapshot, file.path)
+        expect(result.ok).toBe(false)
+        expect(result.errors.join(" ")).toContain("queueDeadlineMs")
+        expect(result.errors.join(" ")).toContain("relayQueueDeadlineMs")
+        expect(existsSync(file.path)).toBe(false)
+      }
+
+      for (const value of [-1, 1.5]) {
+        const snapshot = validSnapshot()
+        snapshot.scheduler = {
+          ...snapshot.scheduler,
+          queueDeadlineMs: 240_000,
+          relayQueueDeadlineMs: value,
+        }
+        const result = saveConfig(store, snapshot, file.path)
+        expect(result.ok).toBe(false)
+        expect(result.errors.join(" ")).toContain(
+          "scheduler.relayQueueDeadlineMs must be a non-negative integer",
+        )
+        expect(result.errors.join(" ")).not.toContain("must sum to less than")
+        expect(existsSync(file.path)).toBe(false)
+      }
+    } finally {
+      file.cleanup()
+    }
+  })
+
+  test("config.example.json carries a fitting pair that loads", () => {
+    const example = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "config.example.json"), "utf8"),
+    ) as { scheduler: { queueDeadlineMs: number; relayQueueDeadlineMs: number } }
+    expect(example.scheduler.queueDeadlineMs).toBeGreaterThan(0)
+    expect(example.scheduler.relayQueueDeadlineMs).toBeGreaterThan(0)
+    expect(example.scheduler.queueDeadlineMs + example.scheduler.relayQueueDeadlineMs).toBeLessThan(
+      300_000,
+    )
+    expect(resolveScheduler({}, example)).toMatchObject({
+      queueDeadlineMs: example.scheduler.queueDeadlineMs,
+      relayQueueDeadlineMs: example.scheduler.relayQueueDeadlineMs,
     })
   })
 })

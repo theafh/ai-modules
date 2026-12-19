@@ -134,6 +134,7 @@ function configSnapshot(over: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
       smallShare: 0.1,
       agingMs: 30000,
       queueDeadlineMs: 0,
+      relayQueueDeadlineMs: 0,
       auxiliaryLeaseMs: 330000,
       breaker: { threshold: 3, cooldownMs: 60000, mode: "fail" },
     },
@@ -453,6 +454,41 @@ describe("the Concurrency dialog", () => {
     dialog = gui.renderDialog()
     expect(textOf(dialog)).toContain("needs a restart")
     expect(findNodes(dialog, (node) => node.props.text === "Save")[0].props.disabled).toBe(true)
+  })
+
+  test("round-trips relayQueueDeadlineMs through a dialog save", async () => {
+    let saved: ConfigSnapshot | null = null
+    const loaded = configSnapshot()
+    loaded.scheduler.queueDeadlineMs = 50000
+    loaded.scheduler.relayQueueDeadlineMs = 240000
+    const gui = loadGui(async (method, input) => {
+      if (method === "summary") return { providers: [provider({ providerID: "acme", active: 1, max: 8 })] }
+      if (method === "status") return snapshot()
+      if (method === "config") return loaded
+      if (method === "save") {
+        saved = input
+        return { ok: true, errors: [], restartRequired: false } satisfies SaveResult
+      }
+      throw new Error(`unexpected ${method}`)
+    })
+    await settle()
+    findNodes(gui.renderBar(), (node) => node.props.onPress !== undefined)[0].props.onPress()
+    await settle()
+    findNodes(gui.renderDialog(), (node) => node.props.label === "Config")[0].props.onPress()
+    await settle()
+
+    const dialog = gui.renderDialog()
+    const relayEditor = findNodes(
+      dialog,
+      (node) => node.props.key === "scheduler:relayQueueDeadlineMs",
+    )[0]
+    expect(relayEditor.props.editor.Text()).toBe("240000")
+    relayEditor.props.editor.SetText("200000")
+    findNodes(gui.renderDialog(), (node) => node.props.text === "Save")[0].props.onPress()
+    await settle()
+    expect(saved).not.toBeNull()
+    expect(saved!.scheduler.queueDeadlineMs).toBe(50000)
+    expect(saved!.scheduler.relayQueueDeadlineMs).toBe(200000)
   })
 
   test("toggles host-aware subagents and removes a provider", async () => {
