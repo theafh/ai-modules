@@ -1,8 +1,8 @@
 # git_review behavioral evals
 
 The evals in `evals.json` over the fixtures under `evals/fixtures/`, driven by
-`run.py`, which spawns one vendor worker per eval, the Cursor `agent -p` worker
-by default, and grades the result with `grade.sh`. Each eval is one job in the shared pool from
+`run.py`, which spawns one vendor worker per eval, the DeepSeek/OpenCode `opencode run`
+worker by default, and grades the result with `grade.sh`. Each eval is one job in the shared pool from
 `tests/lib/eval_runner.py` (`--workers`, default 4,
 `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own `TMPDIR`), and every
 eval stages its own sandbox root.

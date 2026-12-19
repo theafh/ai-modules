@@ -3,7 +3,7 @@
 Pattern A harness for the `natural-language` output style. The style ships no
 bundled scripts, so there is no `script_tests/` layer. The harness is
 behavioral, and it exercises Claude output-style selection, so its runner
-defaults to Claude, stops with an error on `--vendor cursor`, and runs on
+defaults to Claude, stops with an error on `--vendor cursor` or `--vendor deepseek`, and runs on
 Claude wherever a change to the style needs it, in the foreground, with
 `--vendor claude` in the command so the Claude run is visible.
 

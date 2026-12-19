@@ -4,7 +4,8 @@
 This is the regression-test entrypoint for the wiki skill. Each invocation:
 
 1. Submits one worker per scenario to the shared `tests/lib/eval_runner`
-   pool (default `vendor.DEFAULT_PARALLEL_WORKERS`).
+   pool (default `vendor.default_parallel_workers(vendor.default_vendor())`,
+   8 for DeepSeek).
    Inside each worker, passes run sequentially:
      - Create an outside-checkout sandbox root via
        `worker_isolation.create_sandbox_root` and stage the scenario into it
@@ -20,7 +21,8 @@ This is the regression-test entrypoint for the wiki skill. Each invocation:
 2. Runs grade.py and aggregate.py, then returns non-zero when either the
    grade or the aggregate code is non-zero.
 3. Compares to the most recent prior benchmark.json recorded on the same
-   vendor, worker model, and worker effort (if any) and reports regressions.
+   vendor, worker model, worker effort, and provider identity (if any) and
+   reports regressions.
    The run records those settings in `run_settings.json` before its first
    pass, `aggregate.py` copies them into benchmark.json, and a prior
    benchmark on other settings, or one that predates the record, is skipped
@@ -43,10 +45,12 @@ Layout:
 Use `--passes N` to override the default from evals.json. Use `--scenario L2-1`
 to run a single scenario (useful when iterating on a specific failure).
 Use `--workers N` to tune parallelism (default
-`vendor.DEFAULT_PARALLEL_WORKERS`). The default worker policy comes from
-`tests/lib/vendor.py`: the worker runs on Cursor (`auto`) unless
-`--vendor claude` (`opus` at `high` effort) runs where Claude is needed or asked
-for, and `--model ''` inherits the vendor CLI default.
+`vendor.default_parallel_workers(vendor.default_vendor())`, 8 for DeepSeek).
+The default worker policy comes from
+`tests/lib/vendor.py`: the worker runs on DeepSeek/OpenCode unless
+`--vendor cursor` or `--vendor claude` (`opus` at `high` effort) runs where
+that vendor is needed or asked for, and `--model ''` inherits the vendor CLI
+default.
 """
 
 from __future__ import annotations
@@ -107,6 +111,7 @@ def write_run_settings(run_dir: pathlib.Path, resolved: vendor.Resolved) -> dict
         "vendor": resolved.vendor,
         "worker_model": resolved.worker_model,
         "worker_effort": resolved.worker_effort,
+        "provider_identity": resolved.provider_identity,
     }
     (run_dir / RUN_SETTINGS).write_text(json.dumps(settings, indent=2))
     return settings
@@ -115,9 +120,10 @@ def write_run_settings(run_dir: pathlib.Path, resolved: vendor.Resolved) -> dict
 def latest_previous_benchmark(settings: dict) -> pathlib.Path | None:
     """Return the newest prior benchmark recorded on the same settings.
 
-    A benchmark on another vendor, worker model, or worker effort, or one
-    that records none, is skipped, so the regression compare never crosses
-    settings; aggregate.py refuses such a baseline when it is named directly.
+    A benchmark on another vendor, worker model, worker effort, or provider
+    identity, or one that records none, is skipped, so the regression compare
+    never crosses settings; aggregate.py refuses such a baseline when it is
+    named directly.
     """
 
     if not WORKSPACE.is_dir():
@@ -208,7 +214,8 @@ def run_pass(scenario: dict, pass_num: int, run_dir: pathlib.Path,
         )
         start = time.time()
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, workdir, preflight=False
+            resolved.vendor, ARTEFACTS, workdir,
+            model=resolved.worker_model, preflight=False,
         ) as md:
             if env:
                 for key in ("TMPDIR", "TEMP", "TMP"):
@@ -315,10 +322,10 @@ def main() -> int:
     parser.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
         help=(
             "Number of scenarios to run in parallel "
-            f"(default: {vendor.DEFAULT_PARALLEL_WORKERS}). "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
             "Passes within one scenario stay sequential."
         ),
     )
@@ -400,8 +407,9 @@ def main() -> int:
         print(
             "No prior benchmark recorded on vendor "
             f"{settings['vendor']}, worker model "
-            f"{settings['worker_model'] or '<inherit>'}, and worker effort "
-            f"{settings['worker_effort'] or '<inherit>'}; no regression compare."
+            f"{settings['worker_model'] or '<inherit>'}, worker effort "
+            f"{settings['worker_effort'] or '<inherit>'}, and provider identity "
+            f"{settings['provider_identity']}; no regression compare."
         )
     aggregate_rc = subprocess.run(cmd).returncode
 

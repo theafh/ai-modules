@@ -3,11 +3,13 @@
 
 Same stage -> agent -> grade shape as the task_auto_check runner: one
 vendor-resolved print-mode worker per eval, so the skill under test uses one
-explicit worker policy each run. By default that means the Cursor worker
-(`agent -p`, model `auto`); `--vendor claude` (model `opus` at `high` effort) runs where Claude is needed or asked for, and `--model ''` inherits the vendor CLI default. Grading stays model-free.
+explicit worker policy each run. By default that means the DeepSeek/OpenCode
+worker; `--vendor cursor` (`agent -p`, model `auto`) and `--vendor claude`
+(model `opus` at `high` effort) run where that vendor is needed or asked for,
+and `--model ''` inherits the vendor CLI default. Grading stays model-free.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(default 4), each with its own `TMPDIR`. The host `tasks/` guard stays
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor), each with its own `TMPDIR`. The host `tasks/` guard stays
 per-eval: `stage.sh` snapshots the live tree and records the sandbox's own
 task names, and `grade.sh` compares only those names against the marker, so
 an overlapping job's sandbox work stays outside another eval's comparison.
@@ -24,8 +26,8 @@ disposition line exists only in the captured report.
 Usage:
     python3 tests/task_fix/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 1200] [--worker-bin <bin>]
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
+      [--workers 8] [--timeout 1200] [--worker-bin <bin>]
 """
 
 from __future__ import annotations
@@ -177,6 +179,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(THIS / "evals.json", eval_id),
@@ -200,7 +204,8 @@ def run_one(
         )
         started_at = time.time()
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as md:
             _apply_job_temp(md.env, env)
             prompt = WORKER_PROMPT.format(
@@ -294,6 +299,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,
@@ -380,7 +387,7 @@ def main() -> int:
 
     micro_deploy.preflight_auth(resolved.vendor, resolved.bin, resolved.worker_model)
 
-    # Isolated evals run through the shared pool at --workers (default 4),
+    # Isolated evals run through the shared pool at --workers (resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor),
     # each with its own TMPDIR. The per-eval host `tasks/` guard compares only
     # the sandbox's own fixture names, so overlapping jobs stay outside one
     # another's isolation check.

@@ -12,7 +12,7 @@ Pattern A harness for `plugins/knowledge_management/skills/spr`.
   from fail to pass.
 - **Behavioural (`evals/`)**: two evals over the staged `priming_basics/` and
   `memory_systems/` fixtures beside the `non_overlap/` evidence fixture, run
-  through `evals/run.py` on the default Cursor worker in the shared
+  through `evals/run.py` on the default DeepSeek/OpenCode worker in the shared
   `tests/lib/eval_runner` pool. `grade.sh` runs the deterministic checks and
   `judge.py` adds a refute-biased verdict on reconstructability and
   non-overlap.
@@ -37,5 +37,5 @@ run_all.sh
 
 ```bash
 bash tests/spr/run_all.sh            # deterministic
-python3 tests/spr/evals/run.py       # behavioural, default vendor
+python3 tests/spr/evals/run.py       # behavioural, DeepSeek/OpenCode default
 ```

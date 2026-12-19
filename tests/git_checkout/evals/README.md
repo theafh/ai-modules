@@ -28,7 +28,7 @@ and gives each its own `TMPDIR`; `--workers 1` serializes them. A job stages
 its fixture with `stage.sh` into a fresh sandbox root outside the checkout,
 micro-deploys the skill into a scratch home, wraps each deployed bundled script
 in a logging shim that appends to the sandbox root's `script_calls.log`, runs
-one print-mode worker on the default Cursor vendor (`agent -p`, model `auto`),
+one print-mode worker on the default DeepSeek/OpenCode vendor (`opencode run --standalone --auto`),
 and grades the clone with `grade.sh`. Each eval leaves `response.txt`, `stderr.txt`, `timing.json`,
 `grading.txt`, and a copy of its sandbox under
 `tests/git_checkout/workspace/run-<ts>-<pid>/<id>/`, and the run closes with a

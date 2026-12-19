@@ -629,6 +629,10 @@ def main() -> int:
         worker_isolation.isolation_args("Claude") == ["--setting-sources", "project,local"],
     )
     check("cursor isolation args", worker_isolation.isolation_args("cursor") == [])
+    check(
+        "deepseek isolation args",
+        worker_isolation.isolation_args("deepseek") == [],
+    )
 
     check(
         "allowlist includes task_create_",
@@ -904,7 +908,10 @@ def main() -> int:
     check("doc states the isolation contract", "standing-instruction files" in doc)
     check("doc names User Rules", "User Rules" in doc)
     check("doc names deployed user-level skills", "deployed user-level skills" in doc)
-    check("doc states the Cursor-first posture", "preferred measurement vendor" in doc)
+    check(
+        "doc states the DeepSeek-first posture",
+        "DeepSeek via OpenCode is the default measurement vendor" in doc,
+    )
     check("doc states the Claude branch purpose", "output-style loading" in doc)
     check(
         "doc names the Claude inheritance pages",

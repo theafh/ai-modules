@@ -90,8 +90,9 @@ The bundled-script surface is covered separately by
 ## One-shot run (the default)
 
 `run.py` drives all three phases with one vendor worker per eval: the
-Cursor worker (`agent -p`, model `auto`) by default, the project's
-measurement vendor, or Claude's `opus` at high effort under `--vendor claude` (see
+DeepSeek/OpenCode worker (`opencode run --standalone --auto`) by default, the
+project's measurement vendor, Cursor's `agent -p` under `--vendor cursor`, or
+Claude's `opus` at high effort under `--vendor claude` (see
 `tests/CLAUDE.md`). It spawns the worker with `$sandbox_proj` as
 the working directory, so `discover_tasks.sh` resolves the sandbox and
 never the real repo. The deterministic `grade.sh` it calls uses no model
@@ -148,7 +149,7 @@ eval "$(bash tests/task/evals/stage.sh <eval_id>)"
 #    -> sandbox_proj, skill_name, skill_path, prompt
 
 # 2. Run the skill against the sandbox. run.py does this with the policy's
-#    vendor worker (Cursor by default). By hand on Claude: spawn `claude -p
+#    vendor worker (DeepSeek/OpenCode by default). By hand on Claude: spawn `claude -p
 #    --model opus --effort high --permission-mode bypassPermissions` with
 #    $sandbox_proj as the working directory and a prompt that loads
 #    $skill_path. An in-session run is fine for a quick look but uses the
@@ -221,7 +222,7 @@ judgements no check can decide.
 
 ### 2026-12-15: task_fix boundary, shaper, zone-ask, and misplaced-finished evals
 
-The five new evals ran on the default vendor (`cursor`, no `--vendor` flag),
+The five new evals ran on the then-default vendor (`cursor`, no `--vendor` flag),
 with the two serial nested-loop members run one at a time:
 
 - `fix_coherence_plain_prompt` — PASS (4/4) in
@@ -266,7 +267,7 @@ on the named check:
 
 ### 2026-12-15: lifecycle and admission stop evals
 
-All 16 new evals ran once on the default vendor (`cursor`, no `--vendor`
+All 16 new evals ran once on the then-default vendor (`cursor`, no `--vendor`
 flag) in `../workspace/run-20261215-015941` and each passed every check:
 `implement_not_ready` (5/5), `implement_audited` (4/4), `check_past_gate`
 (5/5), `audit_plan` (5/5), `update_backward` (5/5),

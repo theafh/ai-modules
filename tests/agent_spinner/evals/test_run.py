@@ -203,6 +203,10 @@ def patched(
     env_keys = {"STUB_DIR": str(stub_dir)}
     if extra_env:
         env_keys.update(extra_env)
+    inherited_deepseek = {
+        key: os.environ.pop(key)
+        for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]
+    }
     old_env = {key: os.environ.get(key) for key in env_keys}
     run.load_evals = lambda: specs
     run.WORKSPACE = workspace
@@ -230,6 +234,7 @@ def patched(
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+        os.environ.update(inherited_deepseek)
 
 
 def invoke(argv: list[str]) -> tuple[int, str]:
@@ -379,7 +384,8 @@ def case_inline_body() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke(
-                ["smoke_inline_body", "--worker-bin", str(worker), "--no-cache"]
+                ["smoke_inline_body", "--vendor", "cursor",
+                 "--worker-bin", str(worker), "--no-cache"]
             )
         check("inline-body run exits 0", rc == 0, output)
         log = stub_log(stub_dir)
@@ -647,7 +653,7 @@ def case_failed_preflight() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke([
-                "smoke_second_turn", "smoke_inline_body",
+                "smoke_second_turn", "smoke_inline_body", "--vendor", "cursor",
                 "--worker-bin", str(worker), "--no-cache",
             ])
         check("a failed pre-flight fails the run", rc != 0)
@@ -1100,11 +1106,13 @@ def case_cache_key() -> None:
     none_before = vendor.withheld_tool_plan("claude", [])
     shell_key_before = eval_cache.content_key(
         source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+        vendor="claude", provider_identity="claude-provider",
         eval_id="smoke_shell",
         prompt=run.cache_prompt_value("prompt", shell_before, "v1", "smoke_shell"),
     )
     none_key_before = eval_cache.content_key(
         source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+        vendor="claude", provider_identity="claude-provider",
         eval_id="no_withhold",
         prompt=run.cache_prompt_value("prompt", none_before, "v1", "no_withhold"),
     )
@@ -1115,11 +1123,13 @@ def case_cache_key() -> None:
         none_after = vendor.withheld_tool_plan("claude", [])
         shell_key_after = eval_cache.content_key(
             source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+            vendor="claude", provider_identity="claude-provider",
             eval_id="smoke_shell",
             prompt=run.cache_prompt_value("prompt", shell_after, "v1", "smoke_shell"),
         )
         none_key_after = eval_cache.content_key(
             source_roots=[], harness_dir=run.THIS, model="auto", effort="",
+            vendor="claude", provider_identity="claude-provider",
             eval_id="no_withhold",
             prompt=run.cache_prompt_value("prompt", none_after, "v1", "no_withhold"),
         )
@@ -1198,7 +1208,7 @@ def case_incomplete_recorded() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke([
-                "probe_definitions_no_spawn",
+                "probe_definitions_no_spawn", "--vendor", "cursor",
                 "--worker-bin", str(worker), "--no-cache",
             ])
         run_dir = latest_run(workspace)
@@ -1244,7 +1254,7 @@ def case_cache_hit() -> None:
             grade=passing_grade(root), cache=cache,
         ):
             rc, output = invoke([
-                "probe_definitions_no_spawn",
+                "probe_definitions_no_spawn", "--vendor", "cursor",
                 "--worker-bin", str(worker),
             ])
         check("a cache hit exits 0", rc == 0, output)
@@ -1325,7 +1335,7 @@ def case_cached_escape() -> None:
                 },
             ):
                 rc, output = invoke([
-                    cached_id, sibling_id,
+                    cached_id, sibling_id, "--vendor", "cursor",
                     "--worker-bin", str(worker), "--workers", "2",
                 ])
         finally:
@@ -1498,7 +1508,8 @@ def case_tool_record_stream_only() -> None:
             extra_env={"STUB_HELPER_TRANSCRIPT": "1"},
         ):
             rc, output = invoke([
-                "smoke_staged_agent", "--worker-bin", str(worker), "--no-cache",
+                "smoke_staged_agent", "--vendor", "cursor",
+                "--worker-bin", str(worker), "--no-cache",
             ])
         check("stream-only tool record run exits 0", rc == 0, output)
         eval_dir = latest_run(workspace) / "smoke_staged_agent"
@@ -1648,7 +1659,8 @@ def case_invalid_class() -> None:
         workspace = root / "workspace"
         with patched({"diagnostic_inline": spec}, workspace, stub_dir):
             rc, output = invoke([
-                "diagnostic_inline", "--worker-bin", str(worker), "--no-cache",
+                "diagnostic_inline", "--vendor", "cursor",
+                "--worker-bin", str(worker), "--no-cache",
             ])
         check("an unknown withheld class stops the run", rc == 2)
         check(
@@ -1674,7 +1686,8 @@ def case_no_mode() -> None:
             grade=passing_grade(root),
         ):
             rc, output = invoke([
-                "diagnostic_inline", "--worker-bin", str(worker), "--no-cache",
+                "diagnostic_inline", "--vendor", "cursor",
+                "--worker-bin", str(worker), "--no-cache",
             ])
         check("a no-mode eval exits 0", rc == 0, output)
         log = stub_log(stub_dir)
@@ -1765,8 +1778,9 @@ def case_default_ids() -> None:
             str(captured.get("ids")),
         )
         check(
-            "a bare run uses the default 4 workers",
-            captured.get("workers") == vendor.DEFAULT_PARALLEL_WORKERS,
+            "a bare run uses the resolved deepseek default workers",
+            captured.get("workers")
+            == vendor.default_parallel_workers("deepseek"),
             str(captured.get("workers")),
         )
         check(
@@ -1803,8 +1817,8 @@ def case_parallel_tmpdir() -> None:
             extra_env={"GRADE_LOG": str(grade_log), "STUB_SLEEP": "1"},
         ):
             rc, output = invoke([
-                *ids, "--worker-bin", str(worker), "--no-cache",
-                "--workers", "2",
+                *ids, "--vendor", "cursor", "--worker-bin", str(worker),
+                "--no-cache", "--workers", "2",
             ])
         check("the two-job parallel run exits 0", rc == 0, output)
         log = stub_log(stub_dir)
@@ -1884,7 +1898,12 @@ def case_interrupt_keeps_finished_verdicts() -> None:
             try:
                 run._execute(
                     {eval_id: {} for eval_id in ids}, ids,
-                    run_dir=pathlib.Path(td), resolved=None, timeout=1,
+                    run_dir=pathlib.Path(td),
+                    resolved=type("R", (), {
+                        "vendor": "claude",
+                        "provider_identity": "claude-provider",
+                    })(),
+                    timeout=1,
                     cache=RecordingCache(), force=False, resume_preflight=None,
                     worker_version="v", workers=2,
                 )
@@ -1931,8 +1950,8 @@ def case_escape_guard() -> None:
                 },
             ):
                 rc, output = invoke([
-                    *ids, "--worker-bin", str(worker), "--no-cache",
-                    "--workers", "2",
+                    *ids, "--vendor", "cursor", "--worker-bin", str(worker),
+                    "--no-cache", "--workers", "2",
                 ])
         finally:
             run.REPO_ROOT = saved_repo
@@ -1968,6 +1987,97 @@ def case_escape_guard() -> None:
             and summary["results"][ids[1]]["passed"] is True,
             json.dumps(summary["results"]),
         )
+
+
+
+
+def case_deepseek_withheld_and_fixtures() -> None:
+    print("deepseek withheld permissions and fixture agents")
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        worker, stub_dir = make_worker(root)
+        for index in (1, 2, 3, 4):
+            queue(stub_dir, index, json.dumps(
+                {"type": "text", "part": {"text": "stub reply"},
+                 "sessionID": "s1"}) + "\n" + json.dumps(
+                {"type": "step_finish", "part": {"reason": "stop"},
+                 "sessionID": "s1"})
+            )
+        specs = real_specs()
+        workspace = root / "workspace"
+        with patched(
+            {
+                "smoke_withheld_shell": specs["smoke_withheld_shell"],
+                "smoke_withheld_write": specs["smoke_withheld_write"],
+                "probe_definitions_no_spawn": specs["probe_definitions_no_spawn"],
+                "smoke_staged_agent": specs["smoke_staged_agent"],
+            },
+            workspace, stub_dir,
+            grade=passing_grade(root),
+            extra_env={
+                "EVAL_DEEPSEEK_BASE_URL": "https://provider.example/v1",
+                "EVAL_DEEPSEEK_API_KEY": "placeholder-key",
+                "EVAL_DEEPSEEK_MODEL": "deepseek-v41-flash-high",
+            },
+        ):
+            rc, output = invoke([
+                "smoke_withheld_shell", "smoke_withheld_write",
+                "probe_definitions_no_spawn", "smoke_staged_agent",
+                "--worker-bin", str(worker), "--no-cache", "--workers", "1",
+            ])
+        check("deepseek withheld and fixture run exits 0", rc == 0, output)
+        run_dir = latest_run(workspace)
+        log = stub_log(stub_dir)
+        check(
+            "a bare run defaults to the deepseek vendor and resolved model",
+            vendor.default_vendor("agent_spinner") == "deepseek"
+            and len(log) == 4
+            and all(
+                "--model" in entry["argv"]
+                and entry["argv"][entry["argv"].index("--model") + 1]
+                == "deepseek/deepseek-v41-flash-high"
+                for entry in log
+            ),
+            [entry["argv"] for entry in log],
+        )
+        for eval_id, tool_class, action in (
+            ("smoke_withheld_shell", "shell", "shell"),
+            ("smoke_withheld_write", "write", "edit"),
+            ("probe_definitions_no_spawn", "spawn", "subagent"),
+        ):
+            proj = run_dir / eval_id / "sandbox" / "proj"
+            config = proj / ".opencode" / "opencode.json"
+            config_data = json.loads(config.read_text()) if config.is_file() else {}
+            rules = config_data.get("permissions", [])
+            check(
+                f"deepseek {tool_class} withholding lands as an OpenCode {action} deny rule",
+                any(rule.get("action") == action
+                    and rule.get("resource") == "*"
+                    and rule.get("effect") == "deny" for rule in rules),
+                rules,
+            )
+            timing = json.loads((run_dir / eval_id / "timing.json").read_text())
+            check(
+                f"deepseek {tool_class} timing records withheld_by with the cli-config mechanism",
+                timing["withheld_by"] == {tool_class: "cli-config"},
+                timing.get("withheld_by"),
+            )
+            check(
+                f"deepseek status line names {tool_class}:cli-config",
+                f"{tool_class}:cli-config" in output,
+            )
+        agent_proj = run_dir / "smoke_staged_agent" / "sandbox" / "proj"
+        staged = agent_proj / ".opencode" / "agents" / "smoke_replier.md"
+        check("deepseek fixture agent stages under .opencode/agents",
+              staged.is_file())
+        if staged.is_file():
+            text = staged.read_text()
+            check(
+                "deepseek fixture agent carries OpenCode V2 permissions frontmatter",
+                "permissions:" in text and "CURSOR_" not in text
+                and "CLAUDE_" not in text,
+                text[:300],
+            )
 
 
 def main() -> int:
@@ -2011,6 +2121,7 @@ def main() -> int:
     case_invalid_class()
     case_no_mode()
     case_eval_vendor_export()
+    case_deepseek_withheld_and_fixtures()
     case_default_ids()
     case_parallel_tmpdir()
     case_escape_guard()

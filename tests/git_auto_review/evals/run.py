@@ -7,7 +7,7 @@ eval regardless of grade.sh, which would otherwise pass on the partial
 sandbox state an aborted loop left behind.
 
 Isolated evals run through tests/lib/eval_runner.py at --workers (default
-`vendor.DEFAULT_PARALLEL_WORKERS`). The serial nested-loop set runs
+`vendor.default_parallel_workers(selected vendor)`, 8 on DeepSeek and 4 on Claude/Cursor). The serial nested-loop set runs
 afterward at one worker, so those multi-round jobs do not overlap one
 another or the isolated pool.
 
@@ -21,7 +21,8 @@ target agent; the runner then micro-deploys that agent file and runs it
 directly through ``micro_deploy.run_worker`` instead of the skill.
 
 The worker policy comes from `tests/lib/vendor.py`: the worker runs on
-Cursor by default (model `auto`), and `--vendor claude` runs where Claude is
+DeepSeek/OpenCode by default, and `--vendor cursor` (model `auto`) and
+`--vendor claude` (model `opus` at `high` effort) run where that vendor is
 needed or asked for. The harness micro-deploys the skill, `git_review`, its
 bundled scripts, and the three `auto_*_git` agents through the deploy script
 so named-agent runs stay hermetic, and records
@@ -248,6 +249,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(EVALS, eval_id),
@@ -277,6 +280,7 @@ def run_one(
             resolved.vendor,
             ARTEFACTS,
             pathlib.Path(workdir),
+            model=resolved.worker_model,
             preflight=False,
         ) as deploy:
             _apply_job_temp(deploy.env, env)
@@ -386,6 +390,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

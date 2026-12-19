@@ -57,18 +57,47 @@ def keep_exception(_index: int, exc: Exception) -> Exception:
 
 
 def test_argparse_default_workers() -> None:
-    parser = argparse.ArgumentParser(add_help=False)
-    eval_runner.add_workers_argument(parser)
-    args = parser.parse_args([])
+    def resolved_workers(argv: list[str]):
+        parser = argparse.ArgumentParser(add_help=False)
+        vendor.add_vendor_arguments(parser)
+        eval_runner.add_workers_argument(parser)
+        args = parser.parse_args(argv)
+        resolved = vendor.resolve(args)
+        return args.workers, resolved.parallel_workers
+
+    default_workers, default_parallel = resolved_workers([])
     check(
-        "argparse --workers defaults to DEFAULT_PARALLEL_WORKERS",
-        args.workers == vendor.DEFAULT_PARALLEL_WORKERS == 4,
+        "argparse --workers resolves the deepseek default after vendor.resolve",
+        default_workers == default_parallel
+        == vendor.default_parallel_workers("deepseek")
+        == 8,
+    )
+    claude_workers, claude_parallel = resolved_workers(["--vendor", "claude"])
+    check(
+        "argparse --workers resolves the claude default after vendor.resolve",
+        claude_workers == claude_parallel
+        == vendor.default_parallel_workers("claude")
+        == 4,
+    )
+    explicit_workers, explicit_parallel = resolved_workers(
+        ["--vendor", "deepseek", "--workers", "2"]
+    )
+    check(
+        "an explicit --workers wins over the resolved default",
+        explicit_workers == explicit_parallel == 2,
     )
     custom = argparse.ArgumentParser(add_help=False)
     eval_runner.add_workers_argument(custom, help_text="custom workers help")
     check(
         "add_workers_argument takes help_text",
         "custom workers help" in custom.format_help(),
+    )
+    default_help = argparse.ArgumentParser(add_help=False)
+    eval_runner.add_workers_argument(default_help)
+    check(
+        "add_workers_argument help names the resolved default",
+        f"(default: {vendor.default_parallel_workers('deepseek')})"
+        in default_help.format_help(),
     )
 
 
@@ -588,6 +617,8 @@ def test_cache_skip_and_record() -> None:
             harness_dir=harness,
             model="auto",
             effort="",
+            vendor="cursor",
+            provider_identity="cursor-provider",
             eval_id="e1",
             prompt="do it",
         )
@@ -603,6 +634,8 @@ def test_cache_skip_and_record() -> None:
             passed=True,
             model="auto",
             effort="<inherit>",
+            vendor="cursor",
+            provider_identity="cursor-provider",
             duration_s=2.0,
             worker_rc=0,
             grading_output="PASS\n",
@@ -611,6 +644,9 @@ def test_cache_skip_and_record() -> None:
         check("cache record stores passed", recorded["passed"] is True)
         check("cache record carries the effort it was given beside the model",
               recorded["effort"] == "<inherit>" and recorded["model"] == "auto")
+        check("cache record carries the vendor and provider identity",
+              recorded["vendor"] == "cursor"
+              and recorded["provider_identity"] == "cursor-provider")
         hit_dir = root / "run" / "e1-hit"
         hit = eval_runner.cache_lookup(
             cache, "e1", key, hit_dir, force=False
@@ -618,6 +654,10 @@ def test_cache_skip_and_record() -> None:
         check("cache hit returns entry", hit is not None and hit["passed"] is True)
         check("cache hit writes replay artifacts",
               (hit_dir / "cached.json").is_file())
+        replay_timing = json.loads((hit_dir / "timing.json").read_text())
+        check("replay timing carries the vendor and provider identity",
+              replay_timing["vendor"] == "cursor"
+              and replay_timing["provider_identity"] == "cursor-provider")
         forced = eval_runner.cache_lookup(
             cache, "e1", key, root / "run" / "e1-force", force=True
         )
@@ -661,6 +701,8 @@ def test_run_record_helpers_require_effort() -> None:
                 "key-e1",
                 passed=True,
                 model="opus",
+                vendor="claude",
+                provider_identity="claude-provider",
                 duration_s=1.0,
                 worker_rc=0,
                 grading_output="PASS\n",
@@ -706,6 +748,8 @@ def test_fresh_and_replayed_timing_name_one_effort() -> None:
                 passed=True,
                 model="opus",
                 effort=resolved_effort or "<inherit>",
+                vendor="claude",
+                provider_identity="claude-provider",
                 duration_s=1.0,
                 worker_rc=0,
                 grading_output="PASS\n",
@@ -797,6 +841,10 @@ def test_vendor_constant_unchanged() -> None:
 
 
 def main() -> int:
+    saved_deepseek_env = {
+        key: os.environ.pop(key)
+        for key in [k for k in os.environ if k.startswith("EVAL_DEEPSEEK_")]
+    }
     test_argparse_default_workers()
     test_load_eval_ids_file_order()
     test_resolve_workspace()
@@ -816,6 +864,7 @@ def main() -> int:
     test_timeout_bytes_path()
     test_submission_order_summary()
     test_vendor_constant_unchanged()
+    os.environ.update(saved_deepseek_env)
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0

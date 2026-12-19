@@ -12,7 +12,7 @@ The command writes the latest script-test transcript to
 ## Run the behavioral evals
 
 ```bash
-python3 tests/git_checkout/evals/run.py            # every eval, default Cursor worker
+python3 tests/git_checkout/evals/run.py            # every eval, default DeepSeek/OpenCode worker
 python3 tests/git_checkout/evals/run.py 3 4        # a subset by id
 python3 tests/git_checkout/evals/run.py --force    # re-run despite cached verdicts
 ```

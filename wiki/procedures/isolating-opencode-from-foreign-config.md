@@ -1,10 +1,10 @@
 ---
 title: Isolating OpenCode from foreign harness config
 created: 2026-08-09
-updated: 2026-11-21
+updated: 2026-12-19
 type: procedure
 tags: [opencode, claude, antigravity, discovery, portability, skill]
-sources: []
+sources: [raw/notes/opencode-eval-worker-probe-2026-12-18.md]
 confidence: high
 ---
 
@@ -68,6 +68,18 @@ matches how long the change should last.
 Prove step 3 rather than assuming it: clear the variable, fire the agent the way
 login does, and watch it come back. Remove the agent later with
 `launchctl bootout gui/$(id -u)/<label>` followed by deleting the plist.
+
+## Eval-worker isolation
+
+The repository's behavioral eval worker applies the broad variable together
+with a fresh per-pass `HOME` and XDG tree: `vendor.worker_env("deepseek")` strips
+every inherited `OPENCODE` and `OPENCODE_*` key and sets
+`OPENCODE_DISABLE_CLAUDE_CODE=1` beside `OPENCODE_DISABLE_AUTOUPDATE=1` and
+`OPENCODE_DISABLE_MODELS_FETCH=1`, so the worker reads only the skills staged
+under its scratch home's `~/.config/opencode/skills/`
+([OpenCode eval-worker probe](../raw/notes/opencode-eval-worker-probe-2026-12-18.md),
+[SST OpenCode](../entities/sst-opencode.md)). That is the code-level
+counterpart of the GUI placements below, not a substitute for them.
 
 ## Pitfalls
 

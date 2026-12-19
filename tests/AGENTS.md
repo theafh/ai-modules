@@ -1,15 +1,16 @@
 # AGENTS.md: running the local test harnesses
 
-Operational guide for everything under `tests/` when the host is Cursor
-Agent (or any agent that reads `AGENTS.md`). The authored harness is
-committed, including this file; `tests/.gitignore` keeps every regenerated
-subtree local. `tests/README.md` has the layout split. `tests/CLAUDE.md`
-is the Claude Code twin of this file — keep the two in lockstep when the
-operator policy changes, including the parallel-workers rule.
+Operational guide for everything under `tests/` when the host agent reads
+`AGENTS.md`. The authored harness is committed, including this file;
+`tests/.gitignore` keeps every regenerated subtree local. `tests/README.md`
+has the layout split. `tests/CLAUDE.md` is the Claude Code twin of this file —
+keep the two in lockstep when the operator policy changes, including the
+parallel-workers rule.
 
 Per-harness design docs live in each subdirectory's `README.md` and
-`RUNBOOK.md`. Use those for *what* the tests cover; use this file for
-*how* to run them from a Cursor session and *how* to read the results.
+`RUNBOOK.md`. Use those for *what* the tests cover; use this file for *how* to
+run them from this session and *how* to read the results. Per-harness detail
+lives in `tests/CLAUDE.md`.
 
 ## Which surface to run
 
@@ -38,7 +39,7 @@ Every behavioral runner that spawns a worker shares `tests/lib/vendor.py`
 and accepts:
 
 ```text
---vendor {claude,cursor}   # default: cursor; claude in the Claude-only harnesses
+--vendor {claude,cursor,deepseek}   # default: deepseek; claude in the Claude-only harnesses
 --model MODEL              # override worker model; '' inherits the CLI default
 --effort LEVEL             # override Claude worker effort (low|medium|high|xhigh|max); '' omits --effort
 --worker-bin PATH          # override binary; --claude-bin is a deprecated alias
@@ -47,18 +48,19 @@ and accepts:
 ```
 
 Only Claude has an effort control, so an explicit `--effort` or
-`--judge-effort` on Cursor stops the run with an error naming Claude.
+`--judge-effort` on Cursor or DeepSeek stops the run with an error naming
+Claude.
 
-| Role | `--vendor claude` | `--vendor cursor` |
-| --- | --- | --- |
-| Worker binary | `claude -p` | `agent -p` |
-| Worker model | `opus` (latest alias, not a dated pin) at high effort (`--effort high`) | `auto`, no effort setting |
-| Judge / meta LLM | `opus` at `xhigh` effort (`--effort xhigh`) | `auto`, no effort setting |
-| Permissions | `--permission-mode bypassPermissions` | `--force --sandbox disabled` |
-| Workspace | subprocess `cwd` | `--workspace <sandbox>` plus `cwd` |
-| Second turn | `--session-id` on the first turn, `--resume` with the same id on later turns | no session flag on the first turn, `--resume` with the first stream's `session_id` on later turns |
-| Staged agents | plugin roles in the scratch config directory's `agents/`, fixture agents in the sandbox project's `.claude/agents/` | both in the sandbox project's `.cursor/agents/` |
-| Withheld tools | shell and write by `--disallowedTools`; spawn declared absent in the prompt | shell and write by deny entries in `proj/.cursor/cli.json`; spawn declared absent in the prompt |
+| Role | `--vendor claude` | `--vendor cursor` | `--vendor deepseek` |
+| --- | --- | --- | --- |
+| Worker binary | `claude -p` | `agent -p` | `opencode run` |
+| Worker model | `opus` (latest alias, not a dated pin) at high effort (`--effort high`) | `auto`, no effort setting | provider model reference `deepseek/<EVAL_DEEPSEEK_MODEL>` (default `deepseek-v41-flash-high`), no effort setting |
+| Judge / meta LLM | `opus` at `xhigh` effort (`--effort xhigh`) | `auto`, no effort setting | resolved worker model by default, `--judge-model` overrides, no effort setting |
+| Permissions | `--permission-mode bypassPermissions` | `--force --sandbox disabled` | `--standalone --auto`; withheld tools by permission deny rules in the generated config |
+| Workspace | subprocess `cwd` | `--workspace <sandbox>` plus `cwd` | subprocess `cwd`; generated project config at `<sandbox>/.opencode/opencode.json` |
+| Second turn | `--session-id` on the first turn, `--resume` with the same id on later turns | no session flag on the first turn, `--resume` with the first stream's `session_id` on later turns | `--session <id>` on the continuation turn |
+| Staged artefacts | skills and plugin roles in the scratch config directory's `.claude/`, fixture agents in the sandbox project's `.claude/agents/`, styles in the sandbox project's `.claude/output-styles/` | skills in the scratch home's `.cursor/skills/`, agents and style rules in the sandbox project's `.cursor/` | skills and agents in the scratch home's `.config/opencode/`, styles in the sandbox project's `.opencode/output-styles/` |
+| Withheld tools | shell and write by `--disallowedTools`; spawn declared absent in the prompt | shell and write by deny entries in `proj/.cursor/cli.json`; spawn declared absent in the prompt | shell by action `shell`, write by action `edit` (`edit`/`write`/`patch`), and spawn by action `subagent`, each on resource `*` in the generated config's permission deny rules |
 
 At high effort a Claude eval runs for minutes: the 2026-11-13 measurements
 recorded in `tests/agent_spinner/evals/README.md` ran from 182 to over 500
@@ -70,29 +72,30 @@ operator's quota threshold resumes after the reset by re-running the same
 command, which replays the verdicts already cached.
 
 Deterministic graders (`grade.sh`, `grade.py`, pure Python scoring) stay
-model-free on both vendors.
+model-free on every vendor.
 
 Run every eval that needs no Claude-specific feature without `--vendor`: the
-default is Cursor, the project's measurement vendor, because Cursor runs are
-cheaper and faster, so develop and iterate on it and rely on its results
-without a matching Claude run. A test that exercises a Claude-specific feature
-names it and runs on Claude with `--vendor claude` in its command, which keeps
-the Claude run visible and is also how a task's acceptance asks for such a
-run. The flag goes on the Claude-only harnesses too, although they default to
-Claude and stop with an error on an explicit `--vendor cursor`. Any other
-Claude run, such as a whole suite on Claude as a compatibility sample, happens
-only after the operator explicitly asks for one in the current session. An
-agent never runs Claude tests in the background. The parity rule in TESTING.md's
+default is DeepSeek via OpenCode, the project's measurement vendor. A test
+that exercises a Claude-specific feature names it and runs on Claude with
+`--vendor claude` in its command, which keeps the Claude run visible and is
+also how a task's acceptance asks for such a run. The flag goes on the
+Claude-only harnesses too, although they default to Claude and stop with an
+error on an explicit `--vendor cursor` or `--vendor deepseek`. `--vendor
+cursor` remains available for Cursor runs. Any other Claude run, such as a
+whole suite on Claude as a compatibility sample, happens only after the
+operator explicitly asks for one in the current session. An agent never runs
+Claude tests in the background. The parity rule in TESTING.md's
 `## Running Tests` governs every harness: an eval runs and grades the same way
-on Claude and Cursor, and a harness is vendor-specific only when it tests a
-vendor-specific feature, which it names.
+on every vendor, and a harness is vendor-specific only when it tests a
+vendor-specific feature, which it names. The recorded live validation of the
+DeepSeek/OpenCode default is `tests/deepseek-validation.md`.
 
 ### Claude-only harnesses
 
 These default to Claude and stop with a clear error on an explicit
-`--vendor cursor` until a Cursor equivalent exists, so they run on Claude
-wherever a change needs them, in the foreground, with `--vendor claude` in the
-command:
+`--vendor cursor` or `--vendor deepseek` until an equivalent exists, so they
+run on Claude wherever a change needs them, in the foreground, with
+`--vendor claude` in the command:
 
 - `natural_language/` exercises Claude output-style selection through
   `outputStyle` in a sandbox `.claude/settings.json`.
@@ -106,6 +109,19 @@ command:
   with `agent -p --model auto --force 'Reply with exactly: AUTO_OK'`.
   Backgrounded login scripts do not complete OAuth. `CURSOR_API_KEY` is the
   CI/headless alternative, not the preferred local path.
+- **DeepSeek:** set the provider environment before any run:
+  `EVAL_DEEPSEEK_BASE_URL` (required, the OpenAI-compatible base URL of the
+  provider or local gateway) and `EVAL_DEEPSEEK_API_KEY` (required; a
+  placeholder is allowed for a gateway that ignores auth). Optional variables
+  are `EVAL_DEEPSEEK_MODEL` (default `deepseek-v41-flash-high`),
+  `EVAL_DEEPSEEK_CONTEXT_LIMIT` (default `1000000`),
+  `EVAL_DEEPSEEK_OUTPUT_LIMIT` (default `32000`), and
+  `EVAL_DEEPSEEK_REASONING` (`1` or `0`, default `1`). No endpoint or key is
+  committed; another user points the same vendor at a different provider or
+  model by changing these variables alone. The generated config references
+  `{env:EVAL_DEEPSEEK_API_KEY}`, never the literal key. A missing required
+  variable stops the run naming the variable and never printing a value, and
+  each run's preflight probes `opencode run` once inside a scratch home.
 
 ### Skill and agent loading
 
@@ -121,7 +137,22 @@ stored login. The scratch home also holds login profiles that put back the PATH
 the worker was launched with. Cursor runs shell commands from a login-shell
 snapshot taken under that home, which would otherwise skip the operator's own
 profile, and on macOS `bash` would then resolve to the stock 3.2. Prompts that name a skill, agent, or style path take it from that
-pass's path map. Each pass records
+pass's path map. On DeepSeek, the scratch home is the whole XDG tree: `HOME`
+plus `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME`,
+and `XDG_RUNTIME_DIR` all sit under the scratch home, the worker runs
+`opencode run --standalone --auto` against the single generated project config
+at `<sandbox>/.opencode/opencode.json`, and `vendor.worker_env("deepseek")`
+strips every inherited `OPENCODE` and `OPENCODE_*` variable (including host
+session and config variables) and sets `OPENCODE_DISABLE_AUTOUPDATE=1`,
+`OPENCODE_DISABLE_CLAUDE_CODE=1`, and `OPENCODE_DISABLE_MODELS_FETCH=1`. Its
+session database lives at `$XDG_DATA_HOME/opencode/opencode.db` inside the
+scratch home; after the worker exits, tool provenance is read from the
+`session_message` rows joined to `session_v2` there, including a spawned
+helper's reads from its child session, and the helper's report comes from the
+`subagent` tool's `<subagent sessionID=... state="completed">` output with a
+fallback to the child session's last assistant text. A helper's tool calls are
+therefore recovered from the scratch database on DeepSeek, from chat
+transcripts on Cursor, and from the parent stream on Claude. Each pass records
 `artefacts_read_from_micro_deployment` with the paths the worker read, a
 spawned helper's reads included, and a read of any skill, agent, or style file
 outside the scratch home and sandbox project fails the pass, whether it is a
@@ -187,7 +218,7 @@ The runner then passes that copy to `micro_deploy.overlay_fixture_edits()`,
 which copies every file the copy adds or changes onto the deployed skill, so
 the worker still loads the path from the path map.
 
-## Running under Cursor
+## Running evals
 
 ```bash
 # Script surfaces (no LLM)
@@ -195,12 +226,15 @@ bash tests/git_commit/run_all.sh
 bash tests/task/run_all.sh
 # …
 
-# Behavioral evals on the default vendor, Cursor auto (no --vendor)
+# Behavioral evals on the default vendor, DeepSeek/OpenCode (no --vendor)
 python3 tests/git_commit/evals/run.py
 python3 tests/guardrail_audit/evals/run.py --force
 python3 tests/language_humanizer/evals/run.py   # the recorded measurement
 python3 tests/trigger_evals/run.py --eval-set tests/trigger_evals/wiki.json \
-  --skill wiki --baseline tests/trigger_evals/results/wiki/<prior-cursor-run>
+  --skill wiki --baseline tests/trigger_evals/results/wiki/<prior-deepseek-run>
+
+# Cursor (agent -p, model auto): an explicit option where that vendor is needed
+python3 tests/git_commit/evals/run.py --vendor cursor
 
 # Claude (latest opus worker, opus at xhigh judge): an eval that needs a
 # Claude-specific feature, or a suite the operator explicitly asks for
@@ -213,30 +247,39 @@ write it.
 
 ### Parallel workers
 
-Isolated-sandbox evals that use `tests/lib/eval_runner` default to **4**
-concurrent jobs (`tests/lib/vendor.py` `DEFAULT_PARALLEL_WORKERS`). Each job
-gets its own `TMPDIR`. Pass `--workers 1` to serialize. A harness keeps a
-sequential subset only when its jobs share a resource the helper cannot
-isolate. Today those subsets are the `task_auto_check` serial nested-loop set
-(`repair_to_ready`, `relay_by_path`, `stray_hunk_reverted`,
-`guard_rebaseline_after_gate`, `interaction_scan_surfaces`,
-`immediate_ready_citations_overturn`, `regroup_via_reviewer`,
-`regroup_immediate_ready`, `regroup_same_paragraph_ready`,
-`committed_rule_deletion_routed`, `last_call_ready_refuted`,
-`regate_isolated`, `dryrun_gap_confirmed`, `invalidated_premise_stop`,
-`charter_conflict_stop`, `concurrent_edit_stops`,
-`delta_second_failure_stops`), which runs one job at a time after the isolated pool,
-`tests/task/evals/run.py`'s Approach serial nested-loop set
-(`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
+Isolated-sandbox evals that use `tests/lib/eval_runner` default to the
+selected vendor's measured safe worker count through
+`vendor.default_parallel_workers(vendor)` in `tests/lib/vendor.py`: **8** for
+DeepSeek and **4** for Claude and Cursor. The DeepSeek default of 8 is the
+measured choice recorded in `tests/deepseek-validation.md` (a 9-job
+`git_commit` set took 167s at 1 worker, 84s at 4, and 62s at 8, with no
+infrastructure failure or timeout at any setting); `DEFAULT_PARALLEL_WORKERS`
+remains 4 as the Claude/Cursor fallback constant. An explicit `--workers N`
+overrides the resolved default, and `--workers 1` serializes. Each job gets its
+own `TMPDIR`, and a DeepSeek job also gets its own scratch home, XDG tree,
+config, and session database. A harness keeps a sequential subset only when
+its jobs share a resource the helper cannot isolate. Today those subsets are
+the `task_auto_check` serial nested-loop set (`repair_to_ready`,
+`relay_by_path`, `stray_hunk_reverted`, `guard_rebaseline_after_gate`,
+`interaction_scan_surfaces`, `immediate_ready_citations_overturn`,
+`regroup_via_reviewer`, `regroup_immediate_ready`,
+`regroup_same_paragraph_ready`, `committed_rule_deletion_routed`,
+`last_call_ready_refuted`, `regate_isolated`, `dryrun_gap_confirmed`,
+`invalidated_premise_stop`, `charter_conflict_stop`,
+`concurrent_edit_stops`, `delta_second_failure_stops`), which runs one job at
+a time after the isolated pool, `tests/task/evals/run.py`'s Approach serial
+nested-loop set (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
-`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), which
-also runs one id at a time after the isolated pool. The rest of the
-`task_auto_check` suite and the rest of the `task` hub suite use the default
-4 workers. Raising the default past 4 mostly buys model contention and
-timeouts, not faster wall-clock.
+`fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`), which also
+runs one id at a time after the isolated pool. The rest of the
+`task_auto_check` suite and the rest of the `task` hub suite use the resolved
+default for the selected vendor. On Claude and Cursor, raising the default past
+4 mostly buys model contention and timeouts, not faster wall-clock; on DeepSeek
+the recorded measurement in `tests/deepseek-validation.md` supports 8.
 
-The Pattern A runners on `eval_runner` at `vendor.DEFAULT_PARALLEL_WORKERS`
-are `tests/task_auto_check/evals/run.py`, `tests/task/evals/run.py`,
+The Pattern A runners on `eval_runner` at the resolved per-vendor default
+(`vendor.default_parallel_workers`) are
+`tests/task_auto_check/evals/run.py`, `tests/task/evals/run.py`,
 `tests/task_create/evals/run.py`, `tests/task_fix/evals/run.py`,
 `tests/git_checkout/evals/run.py`,
 `tests/git_refresh/evals/run.py`, `tests/git_commit/evals/run.py`,
@@ -290,12 +333,14 @@ and the run still reaches its graded summary. A Ctrl-C keeps queued jobs from
 starting and lets the running ones finish. Unit tests live in
 `tests/lib/test_eval_runner.py` (run `python3 tests/lib/test_eval_runner.py`).
 
-Runners that already default to `DEFAULT_PARALLEL_WORKERS` outside this
-helper (private pools, not yet on `eval_runner`):
+Runners outside this helper (private pools, not yet on `eval_runner`) resolve
+their default from the selected vendor's `vendor.default_parallel_workers`
+count:
 
-- `tests/natural_language/evals/run.py` — one sandbox per pass.
+- `tests/natural_language/evals/run.py` — one sandbox per pass; its Claude-only
+  default resolves to 4.
 - `tests/trigger_evals/run.py` — one fresh worker directory per query run,
-  outside the checkout and any git repository.
+  outside the checkout and any git repository; default 8 on DeepSeek.
 
 Do not put this default in `TESTING.md`. That file is methodology.
 Operator knobs live in this file and its twin guide, plus the runner
@@ -313,16 +358,73 @@ See the inventory table in `tests/CLAUDE.md` (kept identical). Pattern A is
 preferred for new harnesses; Pattern B stays only in `wiki/` until its next
 significant iteration.
 
+## tests/trigger_evals/: skill triggering (description-matching)
+
+Trigger evals measure whether a skill's `description:` loads it on a realistic
+message, a different axis from skill behavior. Full detail and eval-set schema
+live in `tests/CLAUDE.md`.
+
+Trigger evals run on DeepSeek/OpenCode, Claude, and Cursor, and the default
+vendor is DeepSeek, so run them without `--vendor` where a change needs the
+measurement, such as a description edit. A run that needs a Claude-specific
+feature, or that the operator asks for, names `--vendor claude`; a Cursor run
+names `--vendor cursor`.
+
+Deployed mode reads the skill under the run vendor's native root:
+`~/.config/opencode/skills/<name>/` on DeepSeek, `~/.claude/skills/<name>/` on
+Claude, and `~/.cursor/skills/<name>/` on Cursor. Each worker starts in its own
+fresh directory outside the checkout and any git repository, so the
+repository's instruction files never load; a DeepSeek worker also runs under a
+fresh scratch home holding its isolated provider config and a copy of the
+deployed skill, with host `OPENCODE*` variables stripped. DeepSeek records a
+load as a `skill` tool call whose input `id` names the skill or a `read` whose
+path ends in `/<name>/SKILL.md`; Claude records a `Skill` call or a `Read`; and
+Cursor records a `tool_call` whose `readToolCall.args.path` ends in
+`/<name>/SKILL.md`. Any other first tool is a deliberate non-skill decision, a
+clean exit before any tool is no trigger, and a non-zero exit, timeout, or
+error event is `__worker_failed__`. `--force-uuid` is the Claude-only
+UUID-proxy opt-in and is refused for Cursor and DeepSeek naming Claude.
+
+Pass a baseline recorded on the same vendor, worker model, worker effort, and
+provider identity. A baseline recorded on a different vendor, worker model,
+worker effort, or provider identity writes the new run's results without the
+comparison and exits non-zero naming both compared values. `results.json`
+carries `vendor`, `worker_model`, `worker_effort`, and `provider_identity` at
+the top level.
+
 ## Universal operator lessons
 
 ### Model policy
 
-Pin the skill-under-test through `--vendor` defaults: the worker runs `opus`
-at high effort on Claude and `auto` on Cursor. Keep graders model-free when
-possible; when a judge LLM exists (every harness that ships `evals/judge.py`,
-including `natural_language`), it runs `opus` at `xhigh` effort on Claude and
-`auto` on Cursor. Do not pin a dated model id: Claude uses the latest `opus`
-alias.
+Every harness that runs a skill as a subprocess goes through
+`tests/lib/vendor.py`. The parity rule in TESTING.md's `## Running Tests`
+governs every harness: an eval runs and grades the same way on every vendor,
+and a harness is vendor-specific only when it tests a vendor-specific feature,
+which it names. Run every eval that needs no Claude-specific feature without
+`--vendor`: the default is DeepSeek via OpenCode, the project's measurement
+vendor. A test that exercises a Claude-specific feature names it and runs on
+Claude with `--vendor claude` in its command, which keeps the Claude run
+visible and is also how a task's acceptance asks for such a run. The flag goes
+on the Claude-only harnesses too, although they default to Claude and stop with
+an error on an explicit `--vendor cursor` or `--vendor deepseek`. Any other
+Claude run, such as a whole suite on Claude as a compatibility sample, happens
+only after the operator explicitly asks for one in the current session. An
+agent never runs Claude tests in the background. Do not pin a dated model id:
+Claude uses the latest `opus` alias, Cursor uses `auto`, and DeepSeek uses the
+provider model reference resolved from `EVAL_DEEPSEEK_MODEL` (default
+`deepseek/deepseek-v41-flash-high`).
+
+Keep graders model-free when possible; when a judge LLM exists (every harness
+that ships `evals/judge.py`, including `natural_language`), it runs `opus` at
+`xhigh` effort on Claude, `auto` on Cursor, and the resolved worker model with
+no effort on DeepSeek unless `--judge-model` overrides it.
+
+`--model` / `--judge-model` and `--effort` / `--judge-effort` override the
+vendor defaults; `--model ''` inherits the CLI default model, and
+`--effort ''` / `--judge-effort ''` omit the flag so the CLI applies its own
+effort. Only Claude has an effort control, so an explicit effort on Cursor or
+DeepSeek stops the run with an error naming Claude. `--worker-bin` overrides
+the binary; `--claude-bin` remains a deprecated alias.
 
 ### Ambient git configuration: pin the output shape at suite entry
 

@@ -9,7 +9,7 @@ call starts from an isolated root and is refute-biased.
 
 Usage:
     python3 judge.py <eval_id> <fixture_file> <report_file> <response_file>
-        [--vendor claude|cursor] [--judge-model opus|auto|'']
+        [--vendor deepseek|cursor|claude] [--judge-model <model>|'']
         [--judge-effort xhigh|<level>|''] [--timeout 300] [--worker-bin <bin>]
         [--out verdict.json]
 """
@@ -196,16 +196,17 @@ def judge(
 ) -> dict:
     prompt = build_prompt(eval_id, fixture, report, response)
     root = worker_isolation.create_sandbox_root(ISOLATION_PREFIX)
-    cmd = vendor.build_print_cmd(
-        vendor=vendor_name,
-        bin=worker_bin,
-        model=model,
-        effort=effort,
-        prompt=prompt,
-        workspace=str(root),
-        extra_args=worker_isolation.isolation_args(vendor_name),
-    )
     try:
+        env = vendor.judge_env(vendor_name, root, model=model)
+        cmd = vendor.build_print_cmd(
+            vendor=vendor_name,
+            bin=worker_bin,
+            model=model,
+            effort=effort,
+            prompt=prompt,
+            workspace=str(root),
+            extra_args=worker_isolation.isolation_args(vendor_name),
+        )
         try:
             out = subprocess.run(
                 cmd,
@@ -213,7 +214,7 @@ def judge(
                 capture_output=True,
                 text=True,
                 timeout=timeout,
-                env=vendor.worker_env(vendor_name),
+                env=env,
             )
         except subprocess.TimeoutExpired:
             return {

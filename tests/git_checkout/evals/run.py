@@ -2,14 +2,15 @@
 """Vendor-aware worker runner for the git_checkout behavioral evals.
 
 One vendor-resolved print-mode worker runs per eval. By default that is the
-Cursor worker (`agent -p`, model `auto`); `--vendor claude` (model `opus` at
-`high` effort) runs where Claude is needed or the operator asks for it, and
-`--model ''` inherits the vendor CLI default. Grading stays model-free: the
+DeepSeek/OpenCode worker; `--vendor cursor` (`agent -p`, model `auto`) and
+`--vendor claude` (model `opus` at `high` effort) run where that vendor is
+needed or the operator asks for it, and `--model ''` inherits the vendor CLI
+default. Grading stays model-free: the
 deterministic `grade.sh`, plus the operator's reading of `response.txt` for the
 expectations grade.sh prints as `response` lines.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
-(`--workers`, default 4, each job with its own TMPDIR). Every job stages into
+(`--workers`, default `vendor.default_parallel_workers(selected vendor)` (8 on DeepSeek, 4 on Claude/Cursor), each job with its own TMPDIR). Every job stages into
 its own sandbox root, so no two jobs share a repository. Per eval the job:
 
 1. Replays the stored verdict when the cache holds one for unchanged inputs.
@@ -37,8 +38,8 @@ pass on the untouched sandbox an aborted run leaves behind.
 
 Usage:
     python3 tests/git_checkout/evals/run.py [eval_id ...]   # default: all
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
-      [--worker-bin <bin>] [--workers 4] [--timeout 300] [--force] [--no-cache]
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
+      [--worker-bin <bin>] [--workers 8] [--timeout 300] [--force] [--no-cache]
 """
 
 from __future__ import annotations
@@ -120,6 +121,8 @@ def cache_key(eval_id: str, prompt: str, resolved: vendor.Resolved) -> str:
         harness_dir=THIS,
         model=resolved.worker_model,
         effort=resolved.worker_effort,
+        vendor=resolved.vendor,
+        provider_identity=resolved.provider_identity,
         eval_id=eval_id,
         prompt=prompt,
         dependencies=eval_cache.dependencies_for(EVALS, eval_id),
@@ -283,7 +286,8 @@ def run_one(
         # The scratch home sits beside the sandbox, never inside the clone, so
         # the deployment adds nothing to the worktree the grader compares.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as deploy:
             shim_deployed_scripts(deploy, pathlib.Path(workdir).parent)
             _apply_job_temp(deploy.env, env)
@@ -380,6 +384,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grading_output,

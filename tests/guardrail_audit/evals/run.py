@@ -6,20 +6,20 @@ through the deploy script into a scratch home, runs one vendor-resolved
 print-mode worker that loads guardrail_audit (which reads the guardrail
 hub via <authority>), records `artefacts_read_from_micro_deployment`, then
 grades byte-identity and response markers with grade.sh. The worker runs
-on Cursor by default (`agent -p`, model `auto`); `--vendor claude` (model
-`opus` at `high` effort) runs where Claude is needed or asked for, and `--model ''`
-inherits the vendor CLI default.
+on DeepSeek/OpenCode by default; `--vendor cursor` (`agent -p`, model `auto`)
+and `--vendor claude` (model `opus` at `high` effort) run where that vendor is
+needed or asked for, and `--model ''` inherits the vendor CLI default.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(default 4), each with its own `TMPDIR`. Every eval stages its own sandbox
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor), each with its own `TMPDIR`. Every eval stages its own sandbox
 root, and `grade.sh` compares only that sandbox's staged tree, so an
 overlapping job's work stays outside another eval's comparison.
 
 Usage:
     python3 tests/guardrail_audit/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 300] [--worker-bin <bin>]
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
+      [--workers 8] [--timeout 300] [--worker-bin <bin>]
       [--force] [--no-cache]
 """
 
@@ -154,6 +154,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(THIS / "evals.json", eval_id),
@@ -172,7 +174,8 @@ def run_one(
               f"(model={model_label}, effort={worker_effort_label}) ...", flush=True)
         started_at = time.time()
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, pathlib.Path(workdir), preflight=False
+            resolved.vendor, ARTEFACTS, pathlib.Path(workdir),
+            model=resolved.worker_model, preflight=False,
         ) as md:
             _apply_job_temp(md.env, env)
             prompt = WORKER_PROMPT.format(
@@ -257,6 +260,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

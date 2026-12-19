@@ -2,8 +2,10 @@
 description: "Update repo docs, tests guides, root instructions, and wiki for the DeepSeek/OpenCode eval default, provider configuration, isolation, parallel workers, and validation."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T18:02:11Z
-status: ready
+updated: 2026-12-19T05:57:57Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 

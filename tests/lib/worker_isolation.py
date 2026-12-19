@@ -4,11 +4,14 @@ Each worker and each judge stays free of the host's standing-instruction
 files that its working directory and ancestor walk would reach, because it
 runs under a fresh root outside the home directory and any git repository.
 
-Cursor is the preferred measurement vendor. The Claude branch serves
+DeepSeek via OpenCode is the default measurement vendor. Its ``opencode run``
+worker is isolated by the fresh root, the per-pass scratch home, and the
+stripped environment, so its argument list is empty. The Claude branch serves
 compatibility runs and Claude-only product surfaces such as output-style loading.
-Two Cursor sources stay outside this helper. User Rules stay outside it,
-because Cursor keeps them in its settings rather than in project files.
-The other source outside it is deployed user-level skills.
+The Cursor branch remains an explicit option. Two Cursor sources stay outside
+this helper. User Rules stay outside it, because Cursor keeps them in its
+settings rather than in project files. The other source outside it is
+deployed user-level skills.
 
 The Claude inheritance evidence is `### Configuration roots` and
 `### Standing instruction files` on `wiki/entities/anthropic-claude-code.md`,
@@ -37,16 +40,19 @@ def isolation_args(vendor_name: str) -> list[str]:
     """Return the worker arguments that keep host instruction sources out.
 
     Claude gets ``--setting-sources project,local``. Cursor's ``agent -p``
-    worker is isolated by the fresh root alone, so its argument list is empty.
+    worker and DeepSeek's ``opencode run`` worker are isolated by the fresh
+    root alone (DeepSeek also by its scratch home and stripped environment), so
+    their argument list is empty.
     """
 
     name = vendor_name.strip().lower()
     if name == "claude":
         return ["--setting-sources", "project,local"]
-    if name == "cursor":
+    if name in ("cursor", "deepseek"):
         return []
     message = (
-        f"unsupported vendor {vendor_name!r}; choose one of: claude, cursor"
+        f"unsupported vendor {vendor_name!r}; choose one of: claude, cursor, "
+        "deepseek"
     )
     raise ValueError(message)
 

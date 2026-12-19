@@ -11,11 +11,12 @@ Roll-ups per scenario:
 Compares to a previous benchmark.json (regression detection) when given.
 
 benchmark.json carries the worker settings `run.py` recorded in the run's
-`run_settings.json` (`vendor`, `worker_model`, `worker_effort`). A previous
-benchmark recorded on another vendor, worker model, or worker effort is
-refused rather than compared: the benchmark is written without regressions,
-records the reason as `baseline_mismatch`, and the run exits 1, the way the
-trigger-eval baseline check refuses a cross-setting baseline.
+`run_settings.json` (`vendor`, `worker_model`, `worker_effort`,
+`provider_identity`). A previous benchmark recorded on another vendor, worker
+model, worker effort, or provider identity is refused rather than compared: the
+benchmark is written without regressions, records the reason as
+`baseline_mismatch`, and the run exits 1, the way the trigger-eval baseline
+check refuses a cross-setting baseline.
 
 Run:
     python3 aggregate.py <run_dir> [--previous <previous_benchmark.json>]
@@ -31,7 +32,7 @@ import statistics
 import sys
 
 RUN_SETTINGS = "run_settings.json"
-SETTINGS_KEYS = ("vendor", "worker_model", "worker_effort")
+SETTINGS_KEYS = ("vendor", "worker_model", "worker_effort", "provider_identity")
 
 
 def load_run_settings(run_dir: pathlib.Path) -> dict:
@@ -47,32 +48,36 @@ def load_run_settings(run_dir: pathlib.Path) -> dict:
 
 
 def settings_mismatch(previous: dict, current: dict) -> str | None:
-    """Name a worker vendor, model, or effort difference, or return None.
+    """Name a worker vendor, model, effort, or provider identity difference.
 
     Both sides normalize the way the trigger-eval baseline check does: a
-    missing effort reads as the empty effort, and a missing vendor or worker
-    model reads as `unknown`, which matches no run, so a benchmark recorded
-    before the settings were recorded never compares.
+    missing effort reads as the empty effort, and a missing vendor, worker
+    model, or provider identity reads as `unknown`, which matches no run, so a
+    benchmark recorded before the settings were recorded never compares.
     """
 
-    def normalized(record: dict) -> tuple[str, str, str]:
+    def normalized(record: dict) -> tuple[str, str, str, str]:
         vendor = record.get("vendor")
         model = record.get("worker_model")
+        provider = record.get("provider_identity")
         return (
             "unknown" if vendor is None else str(vendor),
             "unknown" if model is None else str(model),
             str(record.get("worker_effort") or ""),
+            "unknown" if provider is None else str(provider),
         )
 
     base = normalized(previous)
     cur = normalized(current)
-    if "unknown" not in base[:2] + cur[:2] and base == cur:
+    if "unknown" not in base + cur and base == cur:
         return None
-    return (
-        f"recorded on vendor {base[0]!r} with worker_model {base[1]!r} and "
-        f"worker_effort {base[2]!r}, this run is on vendor {cur[0]!r} with "
-        f"worker_model {cur[1]!r} and worker_effort {cur[2]!r}"
+    message = (
+        f"recorded on vendor {base[0]!r} with worker_model {base[1]!r}, "
+        f"worker_effort {base[2]!r}, and provider_identity {base[3]!r}; this "
+        f"run is on vendor {cur[0]!r} with worker_model {cur[1]!r}, "
+        f"worker_effort {cur[2]!r}, and provider_identity {cur[3]!r}"
     )
+    return message
 
 
 def describe_settings(record: dict) -> str:
@@ -85,7 +90,8 @@ def describe_settings(record: dict) -> str:
 
     return (
         f"vendor {label('vendor')}; worker model {label('worker_model')}; "
-        f"worker effort {label('worker_effort')}"
+        f"worker effort {label('worker_effort')}; "
+        f"provider identity {label('provider_identity')}"
     )
 
 

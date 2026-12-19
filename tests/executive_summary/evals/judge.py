@@ -11,7 +11,7 @@ reads as a fail.
 
 Usage:
     python3 judge.py <eval_id> <source_file> <delivered_file>
-        [--vendor claude|cursor] [--judge-model ...] [--judge-effort ...]
+        [--vendor deepseek|cursor|claude] [--judge-model ...] [--judge-effort ...]
         [--timeout 300] [--out verdict.json]
 
 Writes a verdict JSON to --out (or stdout) and exits 0 when the judge ran; a
@@ -78,6 +78,9 @@ def main() -> int:
 
     root = worker_isolation.create_sandbox_root(ISOLATION_PREFIX)
     try:
+        env = vendor.judge_env(
+            resolved.vendor, root, model=resolved.judge_model or ""
+        )
         cmd = vendor.build_print_cmd(
             vendor=resolved.vendor,
             bin=resolved.bin,
@@ -89,7 +92,7 @@ def main() -> int:
         )
         proc = subprocess.run(
             cmd, cwd=root, capture_output=True, text=True,
-            timeout=args.timeout, env=vendor.worker_env(resolved.vendor),
+            timeout=args.timeout, env=env,
         )
     finally:
         import shutil

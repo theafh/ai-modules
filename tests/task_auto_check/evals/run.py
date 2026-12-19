@@ -9,14 +9,14 @@ nested-agent loop and are the most timeout-prone in the repo, so the gate
 matters most here.
 
 Isolated evals run through tests/lib/eval_runner.py at --workers
-(default 4). The serial nested-loop set runs afterward at one worker, so
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The serial nested-loop set runs afterward at one worker, so
 those jobs do not overlap one another or the isolated pool. Each fresh
 pass micro-deploys inside its own job.
 
 The worker policy comes from `tests/lib/vendor.py`: the worker runs on
-Cursor by default (model `auto`), `--vendor claude` (model `opus` at `high` effort) runs
-where Claude is needed or asked for, and `--model ''` inherits the
-vendor CLI default. The harness micro-deploys the skill, the base `task`
+DeepSeek/OpenCode by default, `--vendor cursor` (model `auto`) and
+`--vendor claude` (model `opus` at `high` effort) run where that vendor is
+needed or asked for, and `--model ''` inherits the vendor CLI default. The harness micro-deploys the skill, the base `task`
 and `task_check` skills, and the six `auto_*_task` agents through the
 deploy script so named-agent runs stay hermetic, and records
 `artefacts_read_from_micro_deployment` in each `timing.json`.
@@ -228,6 +228,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(
@@ -261,6 +263,7 @@ def run_one(
             resolved.vendor,
             ARTEFACTS,
             pathlib.Path(workdir),
+            model=resolved.worker_model,
             preflight=False,
         ) as deploy:
             _apply_job_temp(deploy.env, env)
@@ -357,6 +360,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

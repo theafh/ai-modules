@@ -15,7 +15,7 @@ tests/guardrail_audit/
 │   ├── evals.json
 │   ├── stage.sh
 │   ├── grade.sh
-│   ├── run.py                   # vendor worker runner (Cursor by default)
+│   ├── run.py                   # vendor worker runner (DeepSeek/OpenCode by default)
 │   └── fixtures/<id>/setup.sh
 └── workspace/                   # run output (gitignored)
 ```

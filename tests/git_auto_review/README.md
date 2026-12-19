@@ -25,7 +25,7 @@ python3 tests/git_auto_review/evals/run.py fixes_in_scope_bug
 
 `run_all.sh` drives only the deterministic script tests. Behavioral evals live
 in `evals/evals.json`; run them out-of-band through `evals/run.py`, which
-stages a fresh sandbox per case, spawns a worker on the default Cursor vendor,
+stages a fresh sandbox per case, spawns a worker on the default DeepSeek/OpenCode vendor,
 captures the response under `workspace/run-*/`, and grades the filesystem
 expectations with `evals/grade.sh`.
 

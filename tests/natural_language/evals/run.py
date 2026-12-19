@@ -13,7 +13,9 @@ that does not. A scenario that misses the bar reports
 its measured rate and the diverging assertions. The run does not repeat a
 scenario for a better draw. There is no verdict cache.
 
-Passes run concurrently (`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`).
+Passes run concurrently (`--workers`, default
+`vendor.default_parallel_workers(vendor.default_vendor('natural_language'))`,
+4 for its default Claude vendor).
 Each pass owns an isolated sandbox from `tests/lib/worker_isolation.py`.
 
 Every `verdict.json`, `summary.json`, and `results/run-<ts>.json` carries the
@@ -21,10 +23,10 @@ run's settings block (`vendor`, `worker_model`, `worker_effort`,
 `judge_model`, `judge_effort`), and the console header and the report name the
 same values, so each verdict names the settings that produced it.
 
-The harness exercises Claude output-style selection, so `--vendor cursor` is
-refused with an error while the runner defaults to Claude: a scenario run is a
-Claude run, made where a change to the style needs it, and its command names
-`--vendor claude` so the Claude run is visible. Every worker and every judge
+The harness exercises Claude output-style selection, so `--vendor cursor` and
+`--vendor deepseek` are refused with an error while the runner defaults to
+Claude: a scenario run is a Claude run, made where a change to the style needs
+it, and its command names `--vendor claude` so the Claude run is visible. Every worker and every judge
 takes its sandbox root and its worker arguments from the isolation helper. The
 style under test is micro-deployed
 through the deploy script (`--only natural-language`) into the sandbox project
@@ -330,7 +332,8 @@ def marker_preflight(resolved: vendor.Resolved, timeout: int) -> dict:
         # The marker style is written after the micro-deployment and never
         # joins --only, so the deployed layout stays what a user would get.
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, proj, preflight=False
+            resolved.vendor, ARTEFACTS, proj,
+            model=resolved.worker_model, preflight=False,
         ) as md:
             stage_marker(proj)
             code, stdout, stderr, duration, _integrity, _checkout, _harness_copy = (
@@ -426,7 +429,8 @@ def run_pass(
             f"  [{scenario} pass-{number}] running {resolved.config.label} ..."
         )
         with micro_deploy.micro_deploy(
-            resolved.vendor, ARTEFACTS, proj, preflight=False
+            resolved.vendor, ARTEFACTS, proj,
+            model=resolved.worker_model, preflight=False,
         ) as md:
             staged_style = stage_style(proj, style_path)
             extra = worker_isolation.isolation_args(resolved.vendor)
@@ -717,10 +721,10 @@ def main() -> int:
     parser.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
         help=(
             "Passes run concurrently, up to this many "
-            f"(default: {vendor.DEFAULT_PARALLEL_WORKERS}). "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor('natural_language'))}). "
             "Each pass owns its own isolated sandbox."
         ),
     )

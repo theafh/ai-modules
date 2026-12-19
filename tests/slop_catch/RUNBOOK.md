@@ -16,8 +16,9 @@ skill, its ruleset, the detector, or the registration.
 python3 tests/slop_catch/evals/run.py
 ```
 
-Three scenarios over five passes each on the default Cursor worker, with the
-judge on its vendor-resolved settings. The fifteen passes run four at a time
+Three scenarios over five passes each on the default DeepSeek/OpenCode worker,
+with the judge on its vendor-resolved settings. The fifteen passes run 8 at a
+time on DeepSeek (4 on Claude/Cursor)
 and each pass owns an isolated sandbox root under the system temporary
 directory. Record the result in `results/SUMMARY.md`.
 

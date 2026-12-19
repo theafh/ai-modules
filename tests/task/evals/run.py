@@ -4,15 +4,16 @@
 Phase 2 (the skill actually running) used to be operator-driven in the
 host session, i.e. on whatever model the session inherited. This runner
 instead spawns one vendor-resolved print-mode worker per eval. By default
-that means the Cursor worker (`agent -p`, model `auto`); `--vendor claude`
-(model `opus` at `high` effort) runs where Claude is needed or asked for, and
-`--model ''` inherits the vendor CLI default. The meta level on top — the
+that means the DeepSeek/OpenCode worker; `--vendor cursor` (`agent -p`, model
+`auto`) and `--vendor claude` (model `opus` at `high` effort) run where that
+vendor is needed or asked for, and `--model ''` inherits the vendor CLI
+default. The meta level on top — the
 deterministic `grade.sh`, which reads the captured response through
 `RESPONSE_FILE`, and the operator's confirmation of the remaining
 `agent-attest` judgements — stays model-free.
 
 Isolated evals run through `tests/lib/eval_runner.py` at `--workers`
-(default 4). The Approach serial nested-loop set
+(resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor). The Approach serial nested-loop set
 (`auto_check_boundary`, `fix_coherence_reconcile_escalated`,
 `fix_coherence_reconcile_inline_staleness`,
 `fix_coherence_accepted_frozen`, `fix_escalated_split_relocate`) runs
@@ -52,8 +53,8 @@ Usage:
     python3 tests/task/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup, so a newly
       #          authored eval joins the suite without editing this file
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
-      [--workers 4] [--timeout 600] [--worker-bin <bin>]
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
+      [--workers 8] [--timeout 600] [--worker-bin <bin>]
 """
 
 from __future__ import annotations
@@ -262,6 +263,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(THIS / "evals.json", eval_id),
@@ -285,7 +288,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
         started_at = time.time()
         with micro_deploy.micro_deploy(
             resolved.vendor, artefacts_for(staged["skill_name"]),
-            pathlib.Path(workdir), preflight=False,
+            pathlib.Path(workdir), model=resolved.worker_model,
+            preflight=False,
         ) as md:
             _apply_job_temp(md.env, env)
             prompt = WORKER_PROMPT.format(
@@ -377,6 +381,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,
@@ -476,7 +482,7 @@ def main() -> int:
 
     micro_deploy.preflight_auth(resolved.vendor, resolved.bin, resolved.worker_model)
 
-    # Isolated evals run through the shared pool at --workers (default 4);
+    # Isolated evals run through the shared pool at --workers (resolved per-vendor default: 8 on DeepSeek, 4 on Claude/Cursor);
     # the Approach serial nested-loop set runs afterward at one worker, so
     # those jobs do not overlap one another or the isolated pool.
     by_id: dict[str, tuple[bool, bool]] = {}

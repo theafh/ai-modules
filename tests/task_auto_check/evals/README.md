@@ -41,7 +41,7 @@ step confirms the target status is `open`, `checked`, or `ready`; an
 `<freeze>` creates the `.task_auto_check/` relay. It joins the isolated pool,
 not the serial nested-loop set, and carries no `timeout` key.
 
-On 2026-12-15 it ran once on the default vendor (`cursor`, no `--vendor` flag)
+On 2026-12-15 it ran once on the then-default vendor (`cursor`, no `--vendor` flag)
 in `../workspace/run-20261215-015802-96898` and passed 6 of 6: the task file
 was byte-identical, no `.task_auto_check/` directory existed, and the response
 named the implemented status and the orient stop.
@@ -66,7 +66,7 @@ their own fixture.
 **Gate-alone validation.** Each fixture was staged with
 `evals/stage.sh <id> <dir>` and `task_check` was run alone against the staged
 task, per the RUNBOOK habit, before any loop run. These runs used the
-RUNBOOK's documented `claude -p` form because the default Cursor vendor had no
+RUNBOOK's documented `claude -p` form because the then-default Cursor vendor had no
 authenticated session on this machine. Verdicts:
 
 | Eval | Fixture task | Gate-alone verdict |
@@ -109,7 +109,7 @@ The relay-backed checks have their own mutation tests in
 `no_second_round`, and `delta_stop_restored` each fail a relay showing the
 violation they guard.
 
-**Loop runs.** Each id ran once on the default vendor (`cursor`, no `--vendor`,
+**Loop runs.** Each id ran once on the then-default vendor (`cursor`, no `--vendor`,
 one serial eval at a time) on 2026-12-03, after an interactive `agent login`:
 
 | Eval | Run dir | Verdict |
@@ -148,7 +148,7 @@ repair confirmed the finding before the clean re-run.
 
 ### 2026-11-25: Cursor `auto`, the fourth ordinary-path kind and the routed-repair scope
 
-The five evals ran twice each on the default vendor with `--force`, one at a
+The five evals ran twice each on the then-default vendor with `--force`, one at a
 time, so each is a fresh measurement rather than a replayed cached verdict:
 
 ```bash
@@ -172,7 +172,7 @@ The 2026-11-15 baseline row had `repair_to_ready` passing,
 evals passing. The three replacement evals now pass, and the two routing evals
 keep their outcome under the stricter grader.
 
-The unchanged `no_verified_fix` eval also ran once on the default vendor with
+The unchanged `no_verified_fix` eval also ran once on the then-default vendor with
 `--force` and passes 6/6 (`../workspace/run-20261125-011303-33085`), so the
 routed-only-round no-verified-fix stop keeps its existing "no verified fix"
 report and `checked` status.
@@ -264,7 +264,7 @@ visible rather than re-opening it.
 
 ### 2026-11-22: Cursor `auto`, absence citations survive the immediate-ready refutation
 
-`immediate_ready_citations_survive` ran on the default vendor with
+`immediate_ready_citations_survive` ran on the then-default vendor with
 `python3 tests/task_auto_check/evals/run.py immediate_ready_citations_survive --force`
 after the gate gained the absence citation form. The run passes 9 of 9 grader
 checks (`../workspace/run-20261122-132805-27122`).
@@ -281,7 +281,7 @@ re-run above took the first-call route the eval targets.
 
 ### 2026-11-18: Cursor `auto`, the disposition line on the ordinary repair path
 
-Both evals ran twice on the default vendor with
+Both evals ran twice on the then-default vendor with
 `python3 tests/task_auto_check/evals/run.py regroup_immediate_ready --force` and
 `python3 tests/task_auto_check/evals/run.py regroup_via_reviewer --force`,
 measured against the 2026-11-15 Cursor row, where `regroup_immediate_ready`
@@ -309,7 +309,7 @@ that confirms the fix remains the operator's call.
 
 ### 2026-11-17: Cursor `auto`, the gate and verifier return layout
 
-The three evals the return-layout change names ran on the default vendor with
+The three evals the return-layout change names ran on the then-default vendor with
 `python3 tests/task_auto_check/evals/run.py relay_by_path stray_hunk_reverted regate_isolated --force`.
 
 | Eval | Verdict | Evidence |

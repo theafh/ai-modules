@@ -3,7 +3,8 @@
 Harnesses that give each job its own sandbox import this module instead of
 copying a ThreadPoolExecutor loop. The helper:
 
-- registers ``--workers`` defaulting to ``vendor.DEFAULT_PARALLEL_WORKERS`` (4),
+- registers ``--workers`` whose default resolves per selected vendor through
+  ``vendor.default_parallel_workers`` (8 for deepseek, 4 for claude/cursor),
 - runs caller-supplied job callables in a pool (or serially at ``--workers 1``),
   turns a job that raises into the fault result the caller's required
   ``on_error`` builds, in that job's own slot, and keeps queued jobs from
@@ -20,9 +21,9 @@ copying a ThreadPoolExecutor loop. The helper:
 - skips and records through ``eval_cache``.
 
 Job callables own sandbox staging (workdir creation and workdir agent
-placement under ``.{claude,cursor}/agents/``). Cursor/Claude differences stay
-in ``vendor.py``; this module only consumes ``vendor.DEFAULT_PARALLEL_WORKERS``
-and, when asked, ``vendor.worker_env``.
+placement under the vendor project root's ``agents/`` directory). Vendor differences stay
+in ``vendor.py``; this module only consumes the resolved per-vendor workers
+default and, when asked, ``vendor.worker_env``.
 """
 
 from __future__ import annotations
@@ -49,16 +50,23 @@ ErrorFn = Callable[[int, Exception], Any]
 
 
 def add_workers_argument(parser, *, help_text: str | None = None) -> None:
-    """Register ``--workers`` defaulting to ``vendor.DEFAULT_PARALLEL_WORKERS``."""
+    """Register ``--workers`` with a per-vendor resolved default.
 
+    The parser stores ``None`` so ``vendor.resolve(args)`` fills the selected
+    vendor's ``default_parallel_workers`` count after ``--vendor`` is known;
+    an explicit ``--workers N`` still wins. The help text names the default
+    for the parser's default vendor.
+    """
+
+    default_count = vendor.default_parallel_workers(vendor.default_vendor())
     parser.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
         help=help_text
         or (
             "Concurrent jobs, each with its own TMPDIR "
-            f"(default: {vendor.DEFAULT_PARALLEL_WORKERS}). "
+            f"(default: {default_count}). "
             "Pass 1 to serialize."
         ),
     )
@@ -157,6 +165,8 @@ def cache_record(
     passed: bool,
     model: str,
     effort: str,
+    vendor: str,
+    provider_identity: str,
     duration_s: float,
     worker_rc: int,
     grading_output: str,
@@ -164,8 +174,11 @@ def cache_record(
 ) -> dict | None:
     """Record a miss when a cache and key are present; otherwise return ``None``.
 
-    ``model`` and ``effort`` are the labels the run's ``timing.json`` carries,
-    so a replay of the stored entry names the same model and effort.
+    ``model``, ``effort``, ``vendor``, and ``provider_identity`` are stored on
+    the cache entry, so ``eval_cache.write_replay_artifacts`` writes a replay's
+    ``timing.json`` carrying those labels. A fresh run's ``write_run_artifacts``
+    timing carries ``model`` and ``effort``, plus any labels its caller passes
+    through ``**extra_timing``.
     """
 
     if cache is None or key is None:
@@ -176,6 +189,8 @@ def cache_record(
         passed=passed,
         model=model,
         effort=effort,
+        vendor=vendor,
+        provider_identity=provider_identity,
         duration_s=duration_s,
         worker_rc=worker_rc,
         grading_output=grading_output,

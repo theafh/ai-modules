@@ -2,9 +2,11 @@
 description: "Validate DeepSeek/OpenCode evals live across harness families in parallel, measure throughput, choose the deepseek default worker count, and record the validation note."
 scope: tests
 created: 2026-12-18T14:00:40Z
-updated: 2026-12-18T17:54:59Z
-status: ready
+updated: 2026-12-19T05:57:57Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Validate DeepSeek/OpenCode evals in parallel and set the measured throughput default

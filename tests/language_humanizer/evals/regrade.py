@@ -14,12 +14,13 @@ original `verdict.json`, and the run gains `summary.regrade.{json,md}`. The
 original measurement stays readable so the two can be compared and the
 correction is auditable rather than a quiet edit of history.
 
-Each re-grade record carries the original run's `vendor`, `worker_model`, and
-`worker_effort`, because the captured responses are that worker's, and the
-`judge_vendor`, `judge_model`, and `judge_effort` that produced its judge
-verdicts. The comparison with the as-run rates isolates a grader fix only when
-the judge is the one that produced the original verdicts, so a re-judged
-re-grade on another judge vendor, model, or effort, or of a run whose judge is
+Each re-grade record carries the original run's `vendor`, `worker_model`,
+`worker_effort`, and `provider_identity`, because the captured responses are
+that worker's, and the `judge_vendor`, `judge_model`, `judge_effort`, and
+`judge_provider_identity` that produced its judge verdicts. The comparison with
+the as-run rates isolates a grader fix only when the judge is the one that
+produced the original verdicts, so a re-judged re-grade on another judge
+vendor, model, effort, or provider identity, or of a run whose judge is
 unrecorded, writes its records without the comparison and exits 1 naming both
 settings, the way the trigger-eval baseline check refuses a cross-setting
 baseline. A `--skip-judge` re-grade carries the original judge verdicts and
@@ -27,8 +28,8 @@ their settings forward, so it keeps the comparison.
 
 Usage:
     python3 regrade.py <run_dir> [scenario ...]
-      [--vendor claude|cursor] [--judge-model opus|auto|'']
-      [--judge-effort xhigh|<level>|''] [--judge-timeout 300] [--workers 4]
+      [--vendor deepseek|cursor|claude] [--judge-model <model>|'']
+      [--judge-effort xhigh|<level>|''] [--judge-timeout 300] [--workers 8]
       [--worker-bin <bin>] [--skip-judge]
 """
 
@@ -76,18 +77,25 @@ def regrade_settings(original: dict, resolved: vendor.Resolved,
         "vendor": original.get("vendor"),
         "worker_model": original.get("worker_model"),
         "worker_effort": original.get("worker_effort"),
+        "provider_identity": original.get("provider_identity"),
     }
     if skip_judge:
         record.update({
             "judge_vendor": original.get("vendor"),
             "judge_model": original.get("judge_model"),
             "judge_effort": original.get("judge_effort"),
+            "judge_provider_identity": original.get("judge_provider_identity"),
         })
     else:
         record.update({
             "judge_vendor": resolved.vendor,
             "judge_model": resolved.judge_model,
             "judge_effort": resolved.judge_effort,
+            "judge_provider_identity": vendor.provider_identity(
+                resolved.vendor,
+                resolved.judge_model or "",
+                resolved.judge_effort or "",
+            ),
         })
     return record
 
@@ -109,13 +117,24 @@ def judge_mismatch(original: dict, current: dict) -> str | None:
             str(original.get("judge_effort") or ""))
     cur = (named(current.get("judge_vendor")), named(current.get("judge_model")),
            str(current.get("judge_effort") or ""))
-    if "unknown" not in base[:2] and base == cur:
+    base_provider = original.get("judge_provider_identity")
+    cur_provider = current.get("judge_provider_identity")
+    provider_mismatch = (
+        base_provider is not None and str(base_provider) != str(cur_provider)
+    )
+    if "unknown" not in base[:2] and base == cur and not provider_mismatch:
         return None
-    return (
+    detail = (
         f"recorded with judge vendor {base[0]!r}, judge_model {base[1]!r}, and "
         f"judge_effort {base[2]!r}; this re-grade uses judge vendor {cur[0]!r}, "
         f"judge_model {cur[1]!r}, and judge_effort {cur[2]!r}"
     )
+    if provider_mismatch:
+        detail += (
+            f"; recorded with judge_provider_identity {str(base_provider)!r}, "
+            f"this re-grade uses judge_provider_identity {str(cur_provider)!r}"
+        )
+    return detail
 
 
 def regrade_pass(pass_dir: pathlib.Path, scenario: str, args) -> dict:
@@ -214,7 +233,12 @@ def main() -> int:
     ap.add_argument(
         "--workers",
         type=int,
-        default=vendor.DEFAULT_PARALLEL_WORKERS,
+        default=None,
+        help=(
+            "Concurrent jobs, each with its own TMPDIR "
+            f"(default: {vendor.default_parallel_workers(vendor.default_vendor())}). "
+            "Pass 1 to serialize."
+        ),
     )
     ap.add_argument("--skip-judge", action="store_true",
                     help="Re-run only the deterministic grader and carry the "

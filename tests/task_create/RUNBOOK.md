@@ -17,8 +17,8 @@ only when every case passed.
 python3 tests/task_create/evals/run.py
 ```
 
-Runs every id in `evals/evals.json` on the default Cursor worker, four at a
-time (the default; `--workers 1` serializes), and prints a per-eval PASS/FAIL
+Runs every id in `evals/evals.json` on the default DeepSeek/OpenCode worker
+(8 at a time on DeepSeek, 4 on Claude/Cursor; `--workers 1` serializes), and prints a per-eval PASS/FAIL
 plus a tally. Exit code is 0 only when every worker completed cleanly *and* its
 deterministic grade passed.
 
