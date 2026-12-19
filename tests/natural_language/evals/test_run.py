@@ -228,6 +228,24 @@ def check_habit_bar() -> None:
 def main() -> int:
     check_settings()
     check_habit_bar()
+    parser = argparse.ArgumentParser(add_help=False)
+    vendor.add_vendor_arguments(
+        parser, with_judge=True, harness_id="natural_language"
+    )
+    check("natural_language still defaults to Claude",
+          parser.parse_args([]).vendor == "claude")
+    for rejected in ("deepseek", "cursor"):
+        try:
+            vendor.require_vendor_allowed(rejected, "natural_language")
+            refused = False
+            message = ""
+        except SystemExit as err:
+            refused = True
+            message = str(err.code)
+        check(f"natural_language rejects --vendor {rejected} as Claude-only",
+              refused and "Claude-only" in message
+              and f"--vendor {rejected}" in message
+              and "output-style" in message)
     check(
         "present marker keeps outputStyle selection",
         runner.select_style_route(

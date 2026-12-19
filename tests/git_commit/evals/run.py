@@ -4,9 +4,10 @@
 Phase 2 (the skill actually running) used to be operator-driven in the
 host session, i.e. on whatever model the session inherited. This runner
 instead spawns one vendor-resolved print-mode worker per eval. By default
-that means the Cursor worker (`agent -p`, model `auto`); `--vendor claude`
-(model `opus` at `high` effort) runs where Claude is needed or asked for, and
-`--model ''` inherits the vendor CLI default. The meta level on top — the deterministic `grade.sh`,
+that means the DeepSeek/OpenCode worker; `--vendor cursor` (`agent -p`, model
+`auto`) and `--vendor claude` (model `opus` at `high` effort) run where that
+vendor is needed or asked for, and `--model ''` inherits the vendor CLI
+default. The meta level on top — the deterministic `grade.sh`,
 and any prose-verdict confirmation the operator does by reading
 `response.txt` — stays model-free.
 
@@ -40,7 +41,7 @@ from the captured `response.txt`.
 
 Usage:
     python3 tests/git_commit/evals/run.py [eval_id ...]   # default: every id
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
       [--worker-bin <bin>] [--workers 4] [--timeout 300] [--force] [--no-cache]
 """
 
@@ -165,6 +166,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(EVALS, eval_id),
@@ -288,6 +291,8 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

@@ -146,6 +146,7 @@ def run_one_record() -> dict:
                         worker_model="probe",
                         worker_effort="",
                         vendor="cursor",
+                        provider_identity="cursor-provider",
                         bin="agent",
                         config=types.SimpleNamespace(label="probe"),
                     ),
@@ -183,6 +184,7 @@ def pool_dispatch() -> tuple[list[tuple[str, bool, bool]], int]:
                 run_dir=pathlib.Path(tmp),
                 resolved=types.SimpleNamespace(
                     worker_model="probe", worker_effort="", vendor="cursor",
+                    provider_identity="cursor-provider",
                     bin="agent"
                 ),
                 timeout=1,

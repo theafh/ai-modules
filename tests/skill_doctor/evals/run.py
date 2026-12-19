@@ -3,9 +3,11 @@
 
 Modeled on tests/git_commit/evals/run.py: one vendor-resolved print-mode
 worker runs per eval, so the skill under test uses one explicit worker policy
-each run. By default that means the Cursor worker (`agent -p`, model
-`auto`); `--vendor claude` (model `opus` at `high` effort) runs where Claude is needed or asked for, and `--model ''` inherits the vendor CLI default. The deterministic `grade.sh` on top uses
-no model at all.
+each run. By default that means the DeepSeek/OpenCode worker; `--vendor
+cursor` (`agent -p`, model `auto`) and `--vendor claude` (model `opus` at
+`high` effort) run where that vendor is needed or asked for, and `--model ''`
+inherits the vendor CLI default. The deterministic `grade.sh` on top uses no
+model at all.
 
 Each eval is one job in the shared pool from `tests/lib/eval_runner.py`
 (`--workers`, default `vendor.DEFAULT_PARALLEL_WORKERS`, each job with its own
@@ -33,7 +35,7 @@ a real response) AND its deterministic grade passed.
 Usage:
     python3 tests/skill_doctor/evals/run.py [eval_id ...]
       # default: every `id` in evals.json, derived at startup
-      [--vendor claude|cursor] [--model opus|auto|''] [--effort high|<level>|'']
+      [--vendor deepseek|cursor|claude] [--model <model>|''] [--effort high|<level>|'']
       [--workers 4] [--timeout 420] [--worker-bin <bin>]
       [--force] [--no-cache]
 """
@@ -169,6 +171,8 @@ def run_one(
                 harness_dir=THIS,
                 model=resolved.worker_model,
                 effort=resolved.worker_effort,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 eval_id=eval_id,
                 prompt=staged["prompt"],
                 dependencies=eval_cache.dependencies_for(EVALS_JSON, eval_id),
@@ -275,6 +279,8 @@ def run_one(
                 passed=passed,
                 model=model_label,
                 effort=worker_effort_label,
+                vendor=resolved.vendor,
+                provider_identity=resolved.provider_identity,
                 duration_s=duration_s,
                 worker_rc=rc,
                 grading_output=grade.stdout + grade.stderr,

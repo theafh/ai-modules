@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -200,6 +201,58 @@ def regrade_run(original: dict | None, argv: list[str]) -> dict:
     return outcome
 
 
+DEEPSEEK_ENV_KEYS = ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY")
+
+
+@contextlib.contextmanager
+def deepseek_env(base_url: str = "https://provider-a.example/v1"):
+    """Set the deepseek provider environment for one case, restoring after."""
+
+    saved = {key: os.environ.get(key) for key in DEEPSEEK_ENV_KEYS}
+    os.environ["EVAL_DEEPSEEK_BASE_URL"] = base_url
+    os.environ["EVAL_DEEPSEEK_API_KEY"] = "placeholder-key"
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def check_deepseek_defaults() -> None:
+    with deepseek_env():
+        resolved = resolve([])
+        check("default vendor is deepseek",
+              resolved.vendor == "deepseek"
+              and resolved.worker_model == "deepseek/deepseek-v41-flash-high",
+              resolved)
+        check("deepseek judge defaults to the resolved worker model with no effort",
+              resolved.judge_model == resolved.worker_model
+              and resolved.judge_effort == "", resolved)
+        settings = run_mod.run_settings(resolved, skip_judge=False)
+        check("run_settings records deepseek provider identity beside the model",
+              settings["provider_identity"] == resolved.provider_identity
+              and "provider-a.example" in settings["provider_identity"]
+              and settings["judge_provider_identity"]
+              == resolved.provider_identity, settings)
+        overridden = resolve(["--judge-model", "custom"])
+        check("--judge-model overrides the deepseek judge model",
+              overridden.judge_model == "deepseek/custom", overridden)
+        for flag in ("--effort", "--judge-effort"):
+            message = ""
+            try:
+                resolve([flag, "low"])
+                refused = False
+            except SystemExit as err:
+                refused = True
+                message = str(err.code)
+            check(f"deepseek {flag} is refused naming Claude",
+                  refused and "only Claude has an effort control" in message,
+                  message)
+
+
 def check_run_records() -> None:
     resolved = resolve(["--vendor", "claude"])
     settings = run_mod.run_settings(resolved, skip_judge=False)
@@ -311,9 +364,41 @@ def check_regrade() -> None:
           pick(out["summary"], regrade_keys) == same_judge and out["rc"] == 0,
           out["summary"])
 
+    with deepseek_env("https://provider-a.example/v1"):
+        ds_resolved = resolve([])
+        ds_run = {
+            "vendor": "deepseek",
+            "worker_model": "deepseek/deepseek-v41-flash-high",
+            "worker_effort": "",
+            "provider_identity": ds_resolved.provider_identity,
+            "judge_model": "deepseek/deepseek-v41-flash-high",
+            "judge_effort": "",
+            "judge_provider_identity": ds_resolved.provider_identity,
+            "denominator": 1,
+            "scenarios": {},
+        }
+        out = regrade_run(ds_run, [])
+        check("a same-provider deepseek re-grade compares cleanly",
+              out["rc"] == 0
+              and out["summary"].get("original_rates") == {SCENARIO: "1/1"},
+              out["summary"])
+        check("the deepseek re-grade records the provider identity",
+              out["summary"].get("provider_identity")
+              == ds_resolved.provider_identity
+              and out["summary"].get("judge_provider_identity")
+              == ds_resolved.provider_identity, out["summary"])
+    with deepseek_env("https://provider-b.example/v1"):
+        out = regrade_run(ds_run, [])
+    mismatch = out["summary"].get("original_mismatch", "")
+    check("a same-vendor different-provider deepseek re-grade is refused",
+          out["rc"] == 1 and "original_rates" not in out["summary"]
+          and "provider-a.example" in mismatch
+          and "provider-b.example" in mismatch, mismatch)
+
 
 def main() -> int:
     print("test_run (language_humanizer)")
+    check_deepseek_defaults()
     check_run_records()
     check_regrade()
     print(f"\n{PASS} passed, {FAIL} failed")

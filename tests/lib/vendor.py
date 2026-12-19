@@ -738,6 +738,38 @@ def _require_effort_control(chosen: VendorConfig, flag: str, effort: str) -> Non
         )
 
 
+def provider_identity(
+    vendor_name: str, model: str, effort: str = ""
+) -> str:
+    """Return the canonical provider identity for one worker or judge setting.
+
+    DeepSeek's identity carries the provider endpoint, model metadata, and
+    reasoning switch read from ``EVAL_DEEPSEEK_*``; Claude and Cursor's
+    carries vendor, model, and effort. Two runs compare only when this string
+    matches.
+    """
+
+    chosen = config(vendor_name)
+    if chosen.name == "deepseek":
+        provider_env = deepseek_provider_env()
+        payload: dict[str, object] = {
+            "vendor": "deepseek",
+            "provider": DEEPSEEK_PROVIDER_ID,
+            "base_url": provider_env["base_url"],
+            "model": model,
+            "context_limit": provider_env["context_limit"],
+            "output_limit": provider_env["output_limit"],
+            "reasoning": provider_env["reasoning"],
+        }
+    else:
+        payload = {
+            "vendor": chosen.name,
+            "model": model,
+            "effort": effort,
+        }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
 def resolve(args, *, with_judge: bool = False) -> Resolved:
     """Resolve vendor defaults plus CLI overrides into one object.
 
@@ -796,24 +828,7 @@ def resolve(args, *, with_judge: bool = False) -> Resolved:
         if judge_effort_override is not None:
             _require_effort_control(chosen, "--judge-effort", judge_effort_override)
 
-    if chosen.name == "deepseek":
-        provider_env = deepseek_provider_env()
-        payload: dict[str, object] = {
-            "vendor": "deepseek",
-            "provider": DEEPSEEK_PROVIDER_ID,
-            "base_url": provider_env["base_url"],
-            "model": worker_model,
-            "context_limit": provider_env["context_limit"],
-            "output_limit": provider_env["output_limit"],
-            "reasoning": provider_env["reasoning"],
-        }
-    else:
-        payload = {
-            "vendor": chosen.name,
-            "model": worker_model,
-            "effort": worker_effort,
-        }
-    provider_identity = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    resolved_identity = provider_identity(chosen.name, worker_model, worker_effort)
 
     return Resolved(
         vendor=chosen.name,
@@ -823,7 +838,7 @@ def resolve(args, *, with_judge: bool = False) -> Resolved:
         judge_model=judge_model,
         judge_effort=judge_effort,
         config=chosen,
-        provider_identity=provider_identity,
+        provider_identity=resolved_identity,
     )
 
 

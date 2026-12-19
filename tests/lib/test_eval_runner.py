@@ -588,6 +588,8 @@ def test_cache_skip_and_record() -> None:
             harness_dir=harness,
             model="auto",
             effort="",
+            vendor="cursor",
+            provider_identity="cursor-provider",
             eval_id="e1",
             prompt="do it",
         )
@@ -603,6 +605,8 @@ def test_cache_skip_and_record() -> None:
             passed=True,
             model="auto",
             effort="<inherit>",
+            vendor="cursor",
+            provider_identity="cursor-provider",
             duration_s=2.0,
             worker_rc=0,
             grading_output="PASS\n",
@@ -611,6 +615,9 @@ def test_cache_skip_and_record() -> None:
         check("cache record stores passed", recorded["passed"] is True)
         check("cache record carries the effort it was given beside the model",
               recorded["effort"] == "<inherit>" and recorded["model"] == "auto")
+        check("cache record carries the vendor and provider identity",
+              recorded["vendor"] == "cursor"
+              and recorded["provider_identity"] == "cursor-provider")
         hit_dir = root / "run" / "e1-hit"
         hit = eval_runner.cache_lookup(
             cache, "e1", key, hit_dir, force=False
@@ -618,6 +625,10 @@ def test_cache_skip_and_record() -> None:
         check("cache hit returns entry", hit is not None and hit["passed"] is True)
         check("cache hit writes replay artifacts",
               (hit_dir / "cached.json").is_file())
+        replay_timing = json.loads((hit_dir / "timing.json").read_text())
+        check("replay timing carries the vendor and provider identity",
+              replay_timing["vendor"] == "cursor"
+              and replay_timing["provider_identity"] == "cursor-provider")
         forced = eval_runner.cache_lookup(
             cache, "e1", key, root / "run" / "e1-force", force=True
         )
@@ -661,6 +672,8 @@ def test_run_record_helpers_require_effort() -> None:
                 "key-e1",
                 passed=True,
                 model="opus",
+                vendor="claude",
+                provider_identity="claude-provider",
                 duration_s=1.0,
                 worker_rc=0,
                 grading_output="PASS\n",
@@ -706,6 +719,8 @@ def test_fresh_and_replayed_timing_name_one_effort() -> None:
                 passed=True,
                 model="opus",
                 effort=resolved_effort or "<inherit>",
+                vendor="claude",
+                provider_identity="claude-provider",
                 duration_s=1.0,
                 worker_rc=0,
                 grading_output="PASS\n",

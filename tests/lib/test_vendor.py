@@ -9,12 +9,14 @@ Run:
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import io
 import json
 import os
 import pathlib
 import sys
+import subprocess
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -107,6 +109,118 @@ def parse_staged_agent(text: str) -> tuple[dict[str, str], dict[str, str]]:
             key, value = line.split(":", 1)
             keys[key.strip()] = value.strip()
     return keys, effects
+
+
+# --- every vendor-argument call site keeps DeepSeek as the default ----------
+
+_VENDOR_NAMES = {"claude", "cursor", "deepseek"}
+_STALE_VENDOR_TEXT = (
+    "cursor by default",
+    "defaults to `cursor`",
+    "defaults to cursor",
+    "default: cursor",
+    "--vendor claude|cursor",
+    "--vendor {claude,cursor}",
+)
+
+
+def _literal_vendor_collection(node) -> set[str] | None:
+    """Return the vendor-name strings in a literal collection, else None."""
+
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        values = {
+            elt.value for elt in node.elts
+            if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+        }
+        if values and values <= _VENDOR_NAMES:
+            return values
+    return None
+
+
+def vendor_callsite_problems(src: str) -> list[str]:
+    """AST-check one caller of ``vendor.add_vendor_arguments``.
+
+    Flags a missing helper call, a hand-rolled ``--vendor`` argument, a
+    ``harness_id`` default that disagrees with ``vendor.default_vendor``, a
+    vendor membership test that leaves deepseek out, a Cursor-only
+    ``args.vendor`` gate, and stale default/usage text that names Cursor or
+    omits deepseek.
+    """
+
+    tree = ast.parse(src)
+    problems: list[str] = []
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_vendor_arguments"
+    ]
+    if not calls:
+        problems.append("no vendor.add_vendor_arguments call")
+    for call in calls:
+        if len(call.args) != 1:
+            problems.append("add_vendor_arguments called without one parser arg")
+        harness = None
+        for keyword in call.keywords:
+            if keyword.arg == "harness_id":
+                if isinstance(keyword.value, ast.Constant) and isinstance(
+                    keyword.value.value, str
+                ):
+                    harness = keyword.value.value
+                else:
+                    problems.append("harness_id is not a string literal")
+            elif keyword.arg not in ("with_judge", "harness_id"):
+                problems.append(f"unexpected keyword {keyword.arg}=")
+        parser = argparse.ArgumentParser(add_help=False)
+        try:
+            vendor.add_vendor_arguments(parser, harness_id=harness)
+        except TypeError as err:
+            problems.append(f"add_vendor_arguments rejected harness_id: {err}")
+            continue
+        action = next(
+            (a for a in parser._actions if "--vendor" in a.option_strings), None
+        )
+        if action is None or not _VENDOR_NAMES <= set(action.choices or ()):
+            problems.append("parser --vendor choices omit deepseek/cursor/claude")
+        expected = vendor.default_vendor(harness)
+        if action is not None and action.default != expected:
+            problems.append(
+                f"parser --vendor default {action.default!r} != {expected!r}"
+            )
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_argument"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value == "--vendor"
+        ):
+            problems.append(f"line {node.lineno}: hand-rolled --vendor argument")
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            lowered = node.value.lower()
+            for stale in _STALE_VENDOR_TEXT:
+                if stale in lowered:
+                    problems.append(
+                        f"line {getattr(node, 'lineno', '?')}: stale vendor text "
+                        f"{stale!r}"
+                    )
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Attribute):
+            left = ast.unparse(node.left)
+            if left.startswith("args.") and left.endswith(".vendor"):
+                for op, comparator in zip(node.ops, node.comparators):
+                    if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(
+                        comparator, ast.Constant
+                    ) and comparator.value == "cursor":
+                        problems.append(
+                            f"line {node.lineno}: Cursor-only {left} gate"
+                        )
+                    collection = _literal_vendor_collection(comparator)
+                    if collection is not None and "deepseek" not in collection:
+                        problems.append(
+                            f"line {node.lineno}: vendor test omits deepseek"
+                        )
+    return problems
 
 
 def main() -> int:
@@ -1644,6 +1758,77 @@ def main() -> int:
             and "CODEX_tools" not in rendered_prefix
             and "Edit" not in rendered_prefix,
         )
+
+    # --- every non-test add_vendor_arguments call site keeps deepseek -------
+    tests_root = pathlib.Path(__file__).resolve().parents[1]
+    repo_root = tests_root.parent
+    tracked = subprocess.run(
+        ["git", "-C", str(repo_root), "ls-files", "tests"],
+        capture_output=True, text=True, check=True,
+    ).stdout.splitlines()
+    callers = []
+    call_site_problems = []
+    for rel in tracked:
+        if not rel.endswith(".py"):
+            continue
+        path = repo_root / rel
+        if path.name.startswith("test_") or path == pathlib.Path(__file__):
+            continue
+        if path.resolve() == (pathlib.Path(__file__).resolve().parent / "vendor.py"):
+            continue
+        if "vendor.add_vendor_arguments" not in path.read_text(encoding="utf-8"):
+            continue
+        callers.append(path)
+        call_site_problems += [
+            f"{rel}: {problem}"
+            for problem in vendor_callsite_problems(
+                path.read_text(encoding="utf-8")
+            )
+        ]
+    check("add_vendor_arguments call-site enumeration is non-empty",
+          bool(callers))
+    check("every vendor-argument call site keeps deepseek as its default",
+          not call_site_problems)
+    for problem in call_site_problems:
+        print(f"    {problem}")
+
+    # Fail-branch fixtures prove the call-site check catches each regression.
+    accepted_fixture = (
+        "import argparse\nimport vendor\n"
+        "parser = argparse.ArgumentParser()\n"
+        "vendor.add_vendor_arguments(parser)\n"
+    )
+    check("call-site check accepts a helper call with the deepseek default",
+          not vendor_callsite_problems(accepted_fixture))
+    flagged_fixtures = {
+        "omits deepseek choices": (
+            "import argparse\n"
+            "parser = argparse.ArgumentParser()\n"
+            "parser.add_argument('--vendor', choices=('claude', 'cursor'), "
+            "default='cursor')\n"
+        ),
+        "keeps a Cursor-only default branch": (
+            "import argparse\nimport vendor\n"
+            "parser = argparse.ArgumentParser()\n"
+            "vendor.add_vendor_arguments(parser)\n"
+            "if args.vendor == 'cursor':\n    default = 'cursor'\n"
+        ),
+        "vendor membership omits deepseek": (
+            "import argparse\nimport vendor\n"
+            "parser = argparse.ArgumentParser()\n"
+            "vendor.add_vendor_arguments(parser)\n"
+            "if args.vendor in ('claude', 'cursor'):\n    pass\n"
+        ),
+        "stale Cursor default usage": (
+            '"""Usage: run.py [--vendor claude|cursor] (Cursor by default)"""\n'
+            "import argparse\nimport vendor\n"
+            "parser = argparse.ArgumentParser()\n"
+            "vendor.add_vendor_arguments(parser)\n"
+        ),
+    }
+    for label, source in flagged_fixtures.items():
+        check(f"call-site check flags a caller that {label}",
+              bool(vendor_callsite_problems(source)))
 
     vendor_source = (
         pathlib.Path(__file__).resolve().parent / "vendor.py"
