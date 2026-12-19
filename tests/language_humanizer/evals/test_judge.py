@@ -58,25 +58,55 @@ def flag_value(cmd: list[str], flag: str) -> str | None:
     return cmd[index + 1] if index + 1 < len(cmd) else None
 
 
-def judge_command(argv: list[str]) -> tuple[list[str], dict]:
+@contextlib.contextmanager
+def deepseek_env():
+    """Provide the DeepSeek provider variables a DeepSeek judge needs."""
+
+    keys = ("EVAL_DEEPSEEK_BASE_URL", "EVAL_DEEPSEEK_API_KEY")
+    saved = {key: os.environ.get(key) for key in keys}
+    os.environ["EVAL_DEEPSEEK_BASE_URL"] = "https://gateway.example.invalid/v1"
+    os.environ["EVAL_DEEPSEEK_API_KEY"] = "sk-test-placeholder"
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def judge_command(
+    argv: list[str], *, seen_out: dict | None = None
+) -> tuple[list[str], dict]:
     """Resolve `argv` the way the runner does and return the judge command.
 
     The stub answers the judge call with a passing verdict for every rubric
     line, and answers any other call (the keychain lookup inside
     `vendor.worker_env`) with nothing, so only the judge command is recorded.
+    When `seen_out` is given it also receives the judge call's env, cwd, and
+    the generated OpenCode config the call saw (or None).
     """
 
     parser = argparse.ArgumentParser(add_help=False)
     vendor.add_vendor_arguments(parser, with_judge=True)
     resolved = vendor.resolve(parser.parse_args(argv), with_judge=True)
-    seen: dict[str, list[str]] = {}
+    seen: dict[str, object] = {}
     reply = json.dumps(
         {key: {"passed": True, "why": "stub"} for key in judge_mod.RUBRICS[EVAL_ID]}
     )
 
-    def fake_run(cmd, **_kwargs):
+    def fake_run(cmd, **kwargs):
         if cmd and cmd[0] == resolved.bin:
             seen["cmd"] = list(cmd)
+            seen["env"] = dict(kwargs.get("env") or {})
+            cwd = kwargs.get("cwd")
+            if cwd is not None:
+                seen["cwd"] = str(cwd)
+                config = pathlib.Path(cwd) / ".opencode" / "opencode.json"
+                seen["config"] = (
+                    json.loads(config.read_text()) if config.is_file() else None
+                )
             return subprocess.CompletedProcess(cmd, 0, stdout=reply, stderr="")
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
 
@@ -90,6 +120,8 @@ def judge_command(argv: list[str]) -> tuple[list[str], dict]:
         )
     finally:
         judge_mod.subprocess.run = real_run
+    if seen_out is not None:
+        seen_out.update(seen)
     return seen.get("cmd", []), verdicts
 
 
@@ -182,12 +214,26 @@ def main() -> int:
     check("the Cursor judge command carries no --effort",
           bool(cmd) and "--effort" not in cmd, cmd)
 
-    cmd, _ = judge_command([])
+    seen: dict = {}
+    with deepseek_env():
+        cmd, _ = judge_command([], seen_out=seen)
     check("the default judge vendor is deepseek with the resolved worker model",
           flag_value(cmd, "--model") == "deepseek/deepseek-v41-flash-high", cmd)
     check("the deepseek judge command carries no --effort",
           bool(cmd) and "--effort" not in cmd, cmd)
-    cmd, _ = judge_command(["--judge-model", "custom"])
+    check("the deepseek judge call writes the generated provider config",
+          isinstance(seen.get("config"), dict)
+          and "deepseek" in seen["config"].get("providers", {}),
+          seen.get("config"))
+    check("the deepseek judge call runs under an isolated scratch home",
+          bool(seen.get("cwd"))
+          and seen.get("env", {}).get("HOME") == seen["cwd"]
+          and str(seen.get("env", {}).get("XDG_CONFIG_HOME", "")).startswith(
+              str(seen["cwd"])
+          ),
+          {k: seen.get(k) for k in ("cwd", "env")})
+    with deepseek_env():
+        cmd, _ = judge_command(["--judge-model", "custom"])
     check("--judge-model overrides the deepseek judge model",
           flag_value(cmd, "--model") == "deepseek/custom", cmd)
 

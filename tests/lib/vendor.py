@@ -870,6 +870,35 @@ def worker_env(vendor: str) -> dict[str, str]:
     return _claude_worker_env()
 
 
+def judge_env(
+    vendor_name: str,
+    sandbox_root: pathlib.Path | str,
+    model: str = "",
+) -> dict[str, str]:
+    """Return the environment for one judge subprocess in its isolated root.
+
+    On DeepSeek, write the generated provider config into the sandbox root's
+    project config (``<root>/.opencode/opencode.json``) and pin HOME and the
+    XDG directories under the root, so ``opencode run`` reads the generated
+    provider and keeps its state inside the isolated root. Claude and Cursor
+    keep ``worker_env`` unchanged.
+    """
+
+    chosen = config(vendor_name)
+    env = worker_env(chosen.name)
+    if chosen.name != "deepseek":
+        return env
+    root = pathlib.Path(sandbox_root)
+    write_deepseek_config(root / ".opencode" / "opencode.json", model=model or None)
+    env["HOME"] = str(root)
+    env["XDG_CONFIG_HOME"] = str(root / ".config")
+    env["XDG_DATA_HOME"] = str(root / ".local" / "share")
+    env["XDG_CACHE_HOME"] = str(root / ".cache")
+    env["XDG_STATE_HOME"] = str(root / ".local" / "state")
+    env["XDG_RUNTIME_DIR"] = str(root / "run")
+    return env
+
+
 def build_print_cmd(
     *,
     vendor: str,

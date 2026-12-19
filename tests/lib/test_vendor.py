@@ -1361,6 +1361,45 @@ def main() -> int:
             and ds_env.get("EVAL_DEEPSEEK_MODEL") == "test-model"
             and ds_env.get("PATH") == os.environ.get("PATH"),
         )
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            judge_env = vendor.judge_env("deepseek", root, model="custom-model")
+            config_path = root / ".opencode" / "opencode.json"
+            judge_config = (
+                json.loads(config_path.read_text()) if config_path.is_file() else {}
+            )
+            providers = judge_config.get("providers", {})
+            check(
+                "deepseek judge env writes the generated provider config",
+                isinstance(providers, dict)
+                and providers.get("deepseek", {})
+                .get("settings", {})
+                .get("baseURL")
+                == "https://gateway.example.invalid/v1"
+                and providers.get("deepseek", {})
+                .get("settings", {})
+                .get("apiKey")
+                == "{env:EVAL_DEEPSEEK_API_KEY}"
+                and judge_config.get("model") == "deepseek/custom-model",
+            )
+            check(
+                "deepseek judge env pins HOME and XDG under the sandbox root",
+                judge_env.get("HOME") == str(root)
+                and judge_env.get("XDG_CONFIG_HOME") == str(root / ".config")
+                and judge_env.get("XDG_DATA_HOME")
+                == str(root / ".local" / "share")
+                and judge_env.get("XDG_CACHE_HOME") == str(root / ".cache")
+                and judge_env.get("XDG_STATE_HOME")
+                == str(root / ".local" / "state"),
+            )
+            with tempfile.TemporaryDirectory() as td2:
+                other_root = pathlib.Path(td2)
+                cursor_judge_env = vendor.judge_env("cursor", other_root)
+                check(
+                    "non-deepseek judge env keeps the host HOME and writes no config",
+                    cursor_judge_env.get("HOME") == os.environ.get("HOME")
+                    and not (other_root / ".opencode").exists(),
+                )
 
     # --- deepseek preflight with a stubbed subprocess -----------------------
     original_run = vendor.subprocess.run
