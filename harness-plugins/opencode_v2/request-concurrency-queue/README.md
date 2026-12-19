@@ -76,10 +76,15 @@ request.
   shortage: it narrows the width only when `adaptive` is enabled, and otherwise
   leaves the width unchanged; it never pauses the bucket, and it never waits a
   minute.
-- Each request sent to a configured provider carries `x-relay-session`,
+- With a `relay` block in the config file (gateway mode), a request whose URL is
+  under the relay base URL is relay-bound: it carries `x-relay-session`,
   `x-relay-kind`, and, when the hook reports a non-empty agent, `x-relay-agent`,
-  copied from the hook's `sessionID`, `kind`, and `agent`. The headers are set
-  whether or not the request needed a cost estimate.
+  copied from the hook's `sessionID`, `kind`, and `agent`. When `compression` is
+  `gzip`, the capability probe advertises gzip, and the body exceeds `minBytes`,
+  the body is gzip-compressed and sent with `content-encoding: gzip` and no
+  stale `content-length`. A request outside the relay base URL is forwarded
+  untouched. A failed probe, an unadvertised encoding, or an immutable request
+  falls back to a raw send.
 - After a response completes, the plugin reconciles the token bucket to the
   actual new tokens the provider reports (`prompt_tokens` minus
   `prompt_tokens_details.cached_tokens`), and it returns the request's charge
@@ -367,7 +372,42 @@ provider entries that happen to share an endpoint.
 The endpoint string is not needed for the normal case. Endpoint matching would
 only matter if several provider entries were indistinguishable by ID, which
 the OpenCode configuration does not require. The current version does not match
-on the URL.
+on the URL for admission; gateway mode's relay-bound test is the one place the
+request URL is consulted, and it decides only whether the identity and
+compression work applies.
+
+## Gateway mode
+
+A `relay` block in `request-concurrency-queue.json` enables gateway mode for the
+relay's client leg. Its presence is the enable condition; the block is read from
+the file, survives a Concurrency dialog save, and is not editable in the dialog.
+
+```json
+{
+  "relay": {
+    "baseURL": "https://api.theafh.net/gateway/v1",
+    "capabilities": "https://api.theafh.net/gateway/v1/relay/capabilities",
+    "compression": "gzip",
+    "delta": "off",
+    "minBytes": 1024,
+    "maxBodyBytes": 16777216
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `baseURL` | Requests whose URL is under this base URL are relay-bound and receive the gateway work. |
+| `capabilities` | The relay's `GET /v1/relay/capabilities` URL. The probe runs lazily on the first relay-bound request with that request's own `authorization` (or `x-api-key`) credential. A successful answer is cached for the server process; a failed probe is retried on the next relay-bound request. |
+| `compression` | `off` (or omitted) sends raw; `gzip` compresses when the probe advertises gzip and the body exceeds `minBytes`. |
+| `delta` | `off` (default) or `on`; stored through the config, but read by nothing here yet, so every request stays on the full-body path. |
+| `minBytes` | Body size floor for gzip; a body must exceed it. Defaults to 1024 when omitted. |
+| `maxBodyBytes` | Stored decompressed-size cap; not enforced by the plugin. The relay's own `413` is the enforcement. |
+
+Gateway mode changes no request outside the relay base URL. An empty `relay: {}`
+block is accepted as gateway mode enabled and compresses nothing. Keep the relay
+provider in the `providers` map so the local scheduler still gates and queues
+relay-bound traffic; the relay remains the global admission authority.
 
 ## State and observability
 

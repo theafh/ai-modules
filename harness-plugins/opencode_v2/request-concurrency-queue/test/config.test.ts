@@ -344,6 +344,33 @@ describe("saveConfig", () => {
       file.cleanup()
     }
   })
+
+  test("loads a relay block and leaves it intact through a dialog snapshot save", () => {
+    const file = tempFile()
+    const store = storeWith()
+    const relay = {
+      baseURL: "https://api.theafh.net/gateway/v1",
+      capabilities: "https://api.theafh.net/gateway/v1/relay/capabilities",
+      compression: "gzip" as const,
+      delta: "on" as const,
+      minBytes: 1024,
+      maxBodyBytes: 16777216,
+    }
+    try {
+      writeFileSync(
+        file.path,
+        JSON.stringify({ providers: { acme: 4 }, relay }, null, 2),
+      )
+      const loaded = loadConfigFile(file.path)
+      expect(loaded?.relay).toEqual(relay)
+
+      const snapshot = configSnapshot(store, loaded)
+      expect(saveConfig(store, snapshot, file.path).ok).toBe(true)
+      expect(loadConfigFile(file.path)?.relay).toEqual(relay)
+    } finally {
+      file.cleanup()
+    }
+  })
 })
 
 describe("saving the reported live settings", () => {

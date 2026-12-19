@@ -103,6 +103,35 @@ export interface RequestConcurrencyQueueOptions {
   log?: boolean
 }
 
+/**
+ * The gateway-mode block: presence enables the relay-aware client leg. The
+ * relay base URL decides which requests are relay-bound; the capability URL is
+ * probed lazily with the request's own credential and a successful answer is
+ * cached for the process. Compression is floor-plus-capability only; the
+ * decompressed-size cap and the delta switch are carried through the config and
+ * change no request's bytes here.
+ */
+export interface RelayConfig {
+  /** Requests whose URL is under this base URL are relay-bound. */
+  baseURL?: string
+  /** The relay's `GET /v1/relay/capabilities` URL. */
+  capabilities?: string
+  /** `off` (or omitted) sends raw; `gzip` compresses above the floor when advertised. */
+  compression?: "off" | "gzip"
+  /** Stored for the future delta sender; read by nothing here. */
+  delta?: "off" | "on"
+  /** Body size floor: a body strictly larger than this is eligible for gzip. */
+  minBytes?: number
+  /** Stored decompressed-size cap; not enforced here. */
+  maxBodyBytes?: number
+}
+
+export interface RelayCapabilities {
+  version?: number
+  compression?: string[]
+  delta?: boolean
+}
+
 export interface RequestConcurrencyQueueFileConfig {
   maxConcurrency?: number
   providers?: string[] | Record<string, number>
@@ -110,6 +139,7 @@ export interface RequestConcurrencyQueueFileConfig {
   scheduler?: SchedulerConfig
   subagents?: SubagentConfig
   adaptive?: boolean
+  relay?: RelayConfig
   /** How long a disposed store stays adoptable by a reload, in milliseconds. */
   reloadGraceMs?: number
   log?: boolean
@@ -158,6 +188,7 @@ export default Plugin.define({
       },
     )
     const limits = store.providers
+    const relay = resolveRelayConfig(fileConfig)
 
     // The reconciler reads the runtime session tree through the instance's own
     // `ctx`, so a reload replaces the probe on the adopted store and gate.
@@ -473,7 +504,108 @@ export default Plugin.define({
       }
     }
 
+    let relayCapabilities: RelayCapabilities | undefined
+
+    /**
+     * Probes the relay's capability document lazily, with the request's own
+     * credential. Only a successful, parseable answer is cached; a failed probe
+     * returns undefined and is retried on the next relay-bound request.
+     */
+    const probeRelayCapabilities = async (
+      configured: RelayConfig,
+      request: Request,
+    ): Promise<RelayCapabilities | undefined> => {
+      if (relayCapabilities !== undefined) return relayCapabilities
+      const url = configured.capabilities
+      if (typeof url !== "string" || url.length === 0) return undefined
+      const headers: Record<string, string> = { accept: "application/json" }
+      const authorization = request.headers.get("authorization")
+      const apiKey = request.headers.get("x-api-key")
+      if (authorization) headers.authorization = authorization
+      else if (apiKey) headers["x-api-key"] = apiKey
+      try {
+        const response = await fetch(url, { method: "GET", headers })
+        if (!response.ok) return undefined
+        const parsed = (await response.json()) as unknown
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+        relayCapabilities = parsed as RelayCapabilities
+        return relayCapabilities
+      } catch {
+        return undefined
+      }
+    }
+
+    /**
+     * Gateway mode's pre-admission work: for a request under the relay base URL,
+     * set the identity headers from the hook and, when enabled and advertised,
+     * replace the body with a gzip-compressed Request. A request outside the
+     * base URL, a failed probe, or an immutable request is left on the raw send.
+     */
+    const applyGateway = async (event: any, configured: RelayConfig): Promise<void> => {
+      const baseURL = configured.baseURL
+      if (typeof baseURL !== "string" || baseURL.length === 0) return
+      if (!isRelayBound(event.request.url, baseURL)) return
+      try {
+        event.request.headers.set("x-relay-session", event.sessionID)
+        event.request.headers.set("x-relay-kind", event.kind)
+        if (typeof event.agent === "string" && event.agent.length > 0) {
+          event.request.headers.set("x-relay-agent", event.agent)
+        }
+      } catch {
+        // Immutable headers or request: fall back to a raw send untouched.
+        return
+      }
+      const capabilities = await probeRelayCapabilities(configured, event.request)
+      if (configured.compression !== "gzip") return
+      if (!capabilities || !Array.isArray(capabilities.compression)) return
+      if (!capabilities.compression.includes("gzip")) return
+      const minBytes =
+        typeof configured.minBytes === "number" &&
+        Number.isFinite(configured.minBytes) &&
+        configured.minBytes >= 0
+          ? configured.minBytes
+          : 1024
+      let raw: Uint8Array<ArrayBuffer>
+      try {
+        raw = new Uint8Array(await event.request.clone().arrayBuffer())
+      } catch {
+        return
+      }
+      if (raw.byteLength <= minBytes) return
+      let gzipped: Uint8Array<ArrayBuffer>
+      try {
+        gzipped = Bun.gzipSync(raw, { level: 6 }) as Uint8Array<ArrayBuffer>
+      } catch {
+        return
+      }
+      const headers = new Headers(event.request.headers)
+      headers.set("content-encoding", "gzip")
+      headers.delete("content-length")
+      let replacement: Request
+      try {
+        replacement = new Request(event.request.url, {
+          method: event.request.method,
+          headers,
+          body: gzipped,
+          signal: event.request.signal,
+        })
+      } catch {
+        return
+      }
+      try {
+        event.request = replacement
+      } catch {
+        // A read-only request property cannot be replaced; the original request
+        // still holds its raw bytes, so the send stays uncompressed.
+      }
+    }
+
     await ctx.session.hook("http.request", async (event) => {
+      // The raw request is what the token estimate measures, even after the
+      // gateway step replaces event.request with a gzipped body.
+      const rawRequest = event.request
+      if (relay) await applyGateway(event, relay)
+
       const limit = limits.get(event.model.providerID)
       if (!limit) return
 
@@ -487,27 +619,13 @@ export default Plugin.define({
           : true
       const estimate: CostEstimate | undefined = needsEstimate
         ? await estimateRequestCost(
-            event.request,
+            rawRequest,
             event.sessionID,
             limit.scheduler.budgetSafetyFactor,
             event.kind,
           )
         : undefined
       const cost = estimate?.cost ?? { newTokens: 0, contextTokens: 0 }
-
-      // Give the relay the exact session identity and request kind the plugin
-      // accounted under, independently of whether this request needed an
-      // estimate, so the relay can group sessions and attribute requests.
-      try {
-        event.request.headers.set("x-relay-session", event.sessionID)
-        event.request.headers.set("x-relay-kind", event.kind)
-        if (typeof event.agent === "string" && event.agent.length > 0) {
-          event.request.headers.set("x-relay-agent", event.agent)
-        }
-      } catch {
-        // A request whose headers cannot be mutated is still measured and
-        // forwarded; the relay falls back to its own session derivation.
-      }
 
       if (event.kind !== "primary") {
         // Auxiliary requests (title, compaction, generate) hold a concurrency
@@ -1366,6 +1484,22 @@ function withLookupTimeout<T>(work: Promise<T>): Promise<T> {
       },
     )
   })
+}
+
+/** Returns the gateway block only when the file carries an object for it. */
+function resolveRelayConfig(
+  fileConfig?: RequestConcurrencyQueueFileConfig,
+): RelayConfig | undefined {
+  const relay = fileConfig?.relay
+  if (!relay || typeof relay !== "object" || Array.isArray(relay)) return undefined
+  return relay
+}
+
+/** Whether a request URL sits under the configured relay base URL. */
+function isRelayBound(requestURL: string, baseURL: string): boolean {
+  const base = baseURL.replace(/\/+$/, "")
+  if (base.length === 0) return false
+  return requestURL === base || requestURL.startsWith(`${base}/`) || requestURL.startsWith(`${base}?`)
 }
 
 export function configFilePath(): string {
