@@ -438,15 +438,20 @@ def _stage_deepseek_scratch(
     scratch_home: Path,
     resolved: vendor.Resolved,
     skill_name: str | None,
+    family: list[str] | None = None,
 ) -> None:
-    """Write the provider config and the isolated deployed skill copy."""
+    """Write the provider config and the isolated deployed skill copies."""
 
     config_path = scratch_home / ".config" / "opencode" / "opencode.json"
     vendor.write_deepseek_config(config_path, model=resolved.worker_model)
-    if skill_name:
-        source = deployed_skill_root(skill_name, "deepseek")
+    names: list[str] = []
+    for name in ([skill_name] if skill_name else []) + list(family or []):
+        if name and name not in names:
+            names.append(name)
+    for name in names:
+        source = deployed_skill_root(name, "deepseek")
         if source is not None:
-            dest = scratch_home / ".config" / "opencode" / "skills" / skill_name
+            dest = scratch_home / ".config" / "opencode" / "skills" / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(source, dest)
 
@@ -456,6 +461,7 @@ def run_one_deployed(
     timeout: int,
     resolved: vendor.Resolved,
     skill_name: str | None = None,
+    family: list[str] | None = None,
 ) -> str | None:
     """Run one worker in a fresh directory and return its first-tool decision."""
 
@@ -472,7 +478,7 @@ def run_one_deployed(
         )
         if resolved.vendor == "deepseek":
             scratch_home = _fresh_worker_dir()
-            _stage_deepseek_scratch(scratch_home, resolved, skill_name)
+            _stage_deepseek_scratch(scratch_home, resolved, skill_name, family)
             env = _deepseek_worker_env(scratch_home, worker_dir)
         else:
             env = vendor.worker_env(resolved.vendor)
@@ -491,8 +497,8 @@ def run_one_deployed(
 
 
 def _worker(task: tuple) -> tuple:
-    qi, ri, query, timeout, resolved, skill_name = task
-    return qi, ri, run_one_deployed(query, timeout, resolved, skill_name)
+    qi, ri, query, timeout, resolved, skill_name, family = task
+    return qi, ri, run_one_deployed(query, timeout, resolved, skill_name, family)
 
 
 def grade_query(triggered_runs: list[str | None], expected_skill: str | None,
@@ -578,7 +584,7 @@ def run_deployed_mode(entries: list[dict], target_skill: str, family: list[str],
     print(f"Family: {family}", file=log, flush=True)
     runs_by_query: list[list[str | None]] = [[None] * runs_per_query for _ in entries]
     tasks = [
-        (qi, ri, e["query"], timeout, resolved, target_skill)
+        (qi, ri, e["query"], timeout, resolved, target_skill, family)
         for qi, e in enumerate(entries)
         for ri in range(runs_per_query)
     ]

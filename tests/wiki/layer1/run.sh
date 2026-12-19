@@ -6332,7 +6332,8 @@ def write_pass(scenario_id, passed):
 
 write_pass("L2-1", True)
 write_pass("L2-2", True)
-settings = {"vendor": "cursor", "worker_model": "auto", "worker_effort": ""}
+settings = {"vendor": "cursor", "worker_model": "auto", "worker_effort": "",
+            "provider_identity": "cursor-provider-a"}
 (run / "run_settings.json").write_text(json.dumps(settings))
 prev.write_text(json.dumps({
     "run_id": "run-prior-debug",
@@ -6429,6 +6430,7 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps({
     "vendor": "cursor",
     "worker_model": "auto",
     "worker_effort": "",
+    "provider_identity": "cursor-provider-a",
     "scenarios": [scenario("L2-1"), scenario("L2-2")],
 }))
 PY
@@ -6876,6 +6878,12 @@ from aggregate import settings_mismatch
 mismatch = settings_mismatch(deepseek_a, deepseek_b)
 assert mismatch and "deepseek-provider-a" in mismatch \
     and "deepseek-provider-b" in mismatch, mismatch
+# An unrecorded provider_identity on both sides must still refuse the compare.
+no_provider = {k: v for k, v in deepseek_a.items() if k != "provider_identity"}
+mismatch = settings_mismatch(no_provider, no_provider)
+assert mismatch and "provider_identity 'unknown'" in mismatch, mismatch
+mismatch = settings_mismatch(no_provider, deepseek_a)
+assert mismatch and "provider_identity 'unknown'" in mismatch, mismatch
 chosen = run.latest_previous_benchmark({**claude, "worker_effort": "medium"})
 assert chosen is None, chosen
 chosen = run.latest_previous_benchmark(

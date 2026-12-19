@@ -328,6 +328,10 @@ native = home + ("/.cursor/skills/demo/SKILL.md" if cursor else "/.claude/skills
 compat = home + "/.claude/skills/demo/SKILL.md"
 log = os.environ.get("STUB_LOG")
 if log:
+    skills_root = pathlib.Path(xdg_config, "opencode", "skills") if xdg_config else None
+    skills = sorted(
+        p.name for p in skills_root.iterdir() if p.is_dir()
+    ) if skills_root is not None and skills_root.is_dir() else []
     with open(log, "a") as fh:
         fh.write(json.dumps({
             "argv": argv,
@@ -342,6 +346,7 @@ if log:
                 xdg_config, "opencode", "opencode.json").is_file(),
             "skill_exists": bool(xdg_config) and pathlib.Path(
                 xdg_config, "opencode", "skills", "demo", "SKILL.md").is_file(),
+            "skills": skills,
         }) + "\n")
 
 def emit(obj):
@@ -666,6 +671,29 @@ check("WARNING: deployed description differs from source" in deepseek_drift_run_
       "deepseek drift: warns about a differing deployed copy")
 check(".config/opencode/skills/demo/SKILL.md" in deepseek_drift_run_log,
       "deepseek drift: names the native OpenCode copy")
+
+# --- DeepSeek scratch staging copies every deployed family skill -----------
+multi_home = stage_home(".config/opencode")
+deploy_skill(multi_home, ".config/opencode", hermetic_src)
+sibling_src = stage_skill(Path(tempfile.mkdtemp()), name="demo_sibling")
+deploy_skill(multi_home, ".config/opencode", sibling_src)
+multi_results = Path(tempfile.mkdtemp()) / "out"
+multi_log = Path(tempfile.mkdtemp()) / "stub.log"
+multi_rc, _multi_err = run_live(
+    ["--eval-set", str(hermetic_single), "--skill", "demo",
+     "--skill-path", str(hermetic_src), "--family", "demo,demo_sibling",
+     "--results-dir", str(multi_results), "--worker-bin", str(stub_path),
+     "--runs-per-query", "1"],
+    multi_home,
+    {"STUB_LOG": str(multi_log), **DEEPSEEK_ENV},
+)
+multi_entries = [
+    json.loads(line) for line in multi_log.read_text().splitlines() if line.strip()
+]
+check(bool(multi_entries) and all(
+    "demo" in entry["skills"] and "demo_sibling" in entry["skills"]
+    for entry in multi_entries
+), "deepseek multi-skill: scratch home stages every deployed family skill")
 
 # --- DeepSeek unavailability, --force-uuid refusal, and timeout ------------
 deepseek_missing_home = stage_home(".config/opencode")
