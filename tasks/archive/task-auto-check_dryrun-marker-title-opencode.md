@@ -2,9 +2,11 @@
 description: "Make auto_gate_task title each confirmed dry-run finding with (dry run dr<k>) on the default DeepSeek/OpenCode worker so dryrun_gap_confirmed passes."
 scope: plugins/ai_dev/agents/auto_gate_task.md
 created: 2026-12-19T16:53:35Z
-updated: 2026-12-20T01:21:02Z
-status: ready
+updated: 2026-12-20T20:31:06Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Mark confirmed dry-run findings in the gate issue title on OpenCode
@@ -21,7 +23,7 @@ The policy rule in `plugins/ai_dev/agents/auto_gate_task.md` that opens `Ground 
 
 The grader check lives in the `dryrun_gap_confirmed)` arm of `tests/task_auto_check/evals/grade.sh`, which reads the gate return between `# auto_gate_task verdict` and `## Evidence` and requires `(?i)\(dry run dr\s*\d+\)`. The eval's `expected_output` in `tests/task_auto_check/evals/evals.json` already states the confirmed finding is "titled with (dry run dr<k>)".
 
-Prior-art gate: no live or archived task covers this marker omission. Archived [implementer dry-run task](archive/task-family_implementer-dry-run.md) introduced the rule and the eval, and archived [gate-requires-dry-run task](archive/task-family_auto-check-gate-requires-dry-run.md) covers a missing dry-run file, not the issue-title marker.
+Prior-art gate: no live or archived task covers this marker omission. Archived [implementer dry-run task](task-family_implementer-dry-run.md) introduced the rule and the eval, and archived [gate-requires-dry-run task](task-family_auto-check-gate-requires-dry-run.md) covers a missing dry-run file, not the issue-title marker.
 
 ## Approach
 
