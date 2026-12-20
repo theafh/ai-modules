@@ -2,9 +2,11 @@
 description: "Strengthen the wiki query filing-decision wording so every skip names the three-page or cross-page trigger, passing L2-6 A14 on DeepSeek/OpenCode."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-19T19:35:27Z
-updated: 2026-12-20T01:49:35Z
-status: ready
+updated: 2026-12-20T18:39:53Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Query skip decision names the filing rule's own trigger
@@ -15,7 +17,7 @@ A wiki query answered directly from one or two pages reports its skip decision i
 
 ## Context
 
-The `<query>` workflow in `plugins/knowledge_management/skills/wiki/SKILL.md` already carries the deterministic filing rule from the finished task [wiki_query-page-filing-decision](archive/wiki_query-page-filing-decision.md). Its step **File the answer back on the three-page-or-novel-reasoning trigger** sets the trigger, and step **Report the filing decision in one line** asks a skipped query to "give the reason in the trigger's own terms, naming the page count or the absent cross-page reasoning."
+The `<query>` workflow in `plugins/knowledge_management/skills/wiki/SKILL.md` already carries the deterministic filing rule from the finished task [wiki_query-page-filing-decision](wiki_query-page-filing-decision.md). Its step **File the answer back on the three-page-or-novel-reasoning trigger** sets the trigger, and step **Report the filing decision in one line** asks a skipped query to "give the reason in the trigger's own terms, naming the page count or the absent cross-page reasoning."
 
 That wording leaves the skip report's surface form open enough that the default worker sometimes describes the answer only as a single-page lookup without naming the trigger at all. In the wiki layer-2 benchmark workspace run `run-20261219-200506` (scenario `L2-6`, `pass-1`), assertion `A14_filing_decision_skip_names_the_filing_trigger` failed on the reported `filing_decision` string:
 

@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.25.3
+version: 1.25.4
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -874,9 +874,13 @@ When the user asks a question about the wiki's domain:
    `<appending_to_log>`).
 7. **Report the filing decision in one line.** Close every query answer with
    one line covering whichever branch happened: filed → name the created
-   page's path; skipped → give the reason in the trigger's own terms,
-   naming the page count or the absent cross-page reasoning. This line
-   stands in place of asking permission before filing: decide on the
+   page's path (for example, `Filed: queries/widget-default-color.md.`);
+   skipped → state the trigger's own condition the answer failed to meet:
+   that it drew on fewer than three pages and carries no cross-page
+   reasoning or synthesis, not just that it was a single-page lookup. A
+   worked skip line reads `Not filed: the answer drew on fewer than three
+   pages and carries no cross-page reasoning, so it stays in chat.` This
+   line stands in place of asking permission before filing: decide on the
    trigger, report the call, and let the user correct it in the next turn,
    the same surface-the-auto-choice shape
    `<adopt_when_user_named_the_path>` uses.
