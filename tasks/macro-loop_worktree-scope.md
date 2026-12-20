@@ -2,7 +2,7 @@
 description: "Add a top-level worktree scope to macro-loop so a macro can create a dedicated worktree and branch and run following steps there, reusing the lane worktree and fold model."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-19T10:49:34Z
-updated: 2026-12-20T10:13:20Z
+updated: 2026-12-20T16:09:36Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -19,7 +19,7 @@ Today a worktree exists only for a lane. `src/lanes.ts`'s `laneKeysOf` derives l
 
 The existing lane model already owns the pieces a top-level worktree needs: `ensureLaneWorktree` creates a worktree and branch idempotently and branches a nested lane from its parent lane branch; `foldLane` cherry-picks a lane branch into a target with the conflict-resolver path; `removeLaneWorktree` removes a worktree and deletes its local and remote branch; `src/tick.ts`'s `foldSettled` and `finalizeLanes` run settle-time folds, completion folds, bounded fold-failure retries, push retries, and the retention policy (a dirty tree, an abandoned instance, a failed fold, or a skipped folding step with unintegrated commits keeps the worktree). The archived foundation is [lane isolation](archive/macro-loop_lane-isolation.md). The grammar lives in `src/language/ast.ts` (`MacroNode`, `ForeachNode`, `DoNode`), `src/language/parser.ts` (`parseForeachOptions`, `parseStep`, `parseSource`), `src/language/render.ts` (`renderNode`), and `src/expander.ts` (`collectDrafts`, `expandDoIteration`); `src/state.ts` defines `StepInstance`, `ForeachFrame`, `StepRecord`, and `RunState`; `src/prompt.ts`'s `renderPrompt` prints `Lane branch:`; `src/help.ts`'s `renderHelp` renders the language reference; and `README.md` documents lanes under `## Run directory` and `### Parallel blocks`. Tests live in `test/lane.test.ts`, `test/parser.test.ts`, `test/help-reference.test.ts`, and `test/params.test.ts`.
 
-**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](macro-loop_command-step.md) and [macro-loop_prompt-step.md](macro-loop_prompt-step.md); the shared regions must be coordinated when the edits land.
+**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](macro-loop_command-step.md) and [macro-loop_prompt-step.md](archive/macro-loop_prompt-step.md); the shared regions must be coordinated when the edits land.
 
 ## Approach
 

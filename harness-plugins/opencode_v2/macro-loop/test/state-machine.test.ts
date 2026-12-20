@@ -2477,3 +2477,160 @@ step implement tasks/beta.md
     expect(state.run.stopReason).toBe("on_error")
   })
 })
+
+describe("prompt step", () => {
+  function events(runDir: string, name: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === name)
+  }
+
+  test("dispatches in the step repository, logs verb prompt without the instruction, and completes on a mailbox return", async () => {
+    const instruction = "run these evals and fix test issues"
+    const { repo, runDir, deps, child } = await boot(`macro one
+step prompt "${instruction}"
+`)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+    const dispatch = child.dispatches[0]
+    expect(dispatch.directory).toBe(repo)
+    expect(dispatch.text).toContain(`Instruction: ${instruction}`)
+    const dispatchLine = events(runDir, "dispatch")[0]
+    expect(dispatchLine?.verb).toBe("prompt")
+    expect(JSON.stringify(dispatchLine)).not.toContain(instruction)
+
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s1.returnStatus).toBe("ok")
+  })
+
+  test("runs a prompt step in its lane worktree", async () => {
+    const repo = tempRepo({ "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+    const { runDir, deps, child } = await boot(`macro lane
+foreach tasks(status=open) as task
+  step prompt "work on $task"
+end
+`, repo)
+    await tick(runDir, deps)
+    const dispatch = child.dispatches[0]
+    expect(dispatch).toBeDefined()
+    expect(dispatch?.directory).not.toBe(repo)
+    expect(dispatch?.directory).toContain("lanes/")
+    expect(dispatch?.text).toContain("Lane branch: macro-lane/")
+  })
+
+  test("a failed prompt return applies on_error skip and the next step runs", async () => {
+    const { runDir, deps, child } = await boot(`macro skip
+step prompt "first instruction" on_error skip
+step implement tasks/alpha.md
+`)
+    child.reply = (context) =>
+      context.stepId === "s1"
+        ? { status: "failed", summary: "boom" }
+        : { status: "ok", summary: "ok" }
+    for (let i = 0; i < 4; i++) await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.steps.s2.status).toBe("done")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s1", "s2"])
+  })
+
+  test("on_error retry(n) re-dispatches a failed prompt return after its backoff", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro retry
+step prompt "do the work" on_error retry(1)
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(child.dispatches).toHaveLength(1)
+    const until = state.steps.s1.backoffUntil ?? 0
+    expect(until).toBeGreaterThan(clock.now())
+
+    clock.advance(until - clock.now() + 1)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(2)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.run.status).toBe("stopped")
+  })
+
+  test("a prompt step honours its bound and retries like any verb", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro bounded
+step prompt "do the work" bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.retries).toBe(1)
+    expect(child.dispatches).toHaveLength(2)
+
+    clock.advance(2_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.run.status).toBe("stopped")
+  })
+
+  test("accounts against the run budget: dispatch increments iterations and measured tokens add to consumed.tokens", async () => {
+    const { runDir, deps, child } = await boot(`macro tokens
+step prompt "count my tokens"
+`)
+    child.usageOf = () => 42
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.consumed.iterations).toBe(1)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.consumed.tokens).toBe(42)
+    expect(state.steps.s1.status).toBe("done")
+  })
+
+  test("a prompt step under budget iterations=1 pauses the run with stop reason budget", async () => {
+    const { runDir, deps, child } = await boot(`macro budgeted
+budget iterations=1
+step prompt "first instruction"
+step prompt "second instruction"
+`)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(state.consumed.iterations).toBe(1)
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a prompt step returning a question parks and answers through the existing path", async () => {
+    const { repo, runId, runDir, deps, child, clock } = await boot(`macro one
+step prompt "ask if needed"
+`)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+
+    const service = makeService(deps, repo)
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({ ok: true })
+    expect(await service.resume({ run: runId, repo })).toEqual({ ok: true })
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+})

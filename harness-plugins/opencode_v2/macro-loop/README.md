@@ -207,6 +207,27 @@ between two ticks is stepped over and sends none, though the kill still applies;
 where the window is observed, a wait that would otherwise run into the bound is
 visible to the operator first.
 
+## Prompt steps
+
+A `prompt` step dispatches one fresh child session with a free-form instruction
+and no skill binding:
+
+```text
+step prompt "run these evals and fix test issues; file tasks for product issues" on_error retry(2) skip bound=45m
+```
+
+Write the step as `step prompt "<instruction>"`. The instruction is one
+double-quoted string. A `prompt` with no instruction or with more than one
+positional token (an unquoted multi-word instruction) is a parse error, so wrap
+the whole instruction in quotes. A `$name` placeholder in
+the instruction resolves from the innermost enclosing `foreach` or `do` variable
+or a declared parameter, exactly as in a step argument, and `\$` writes a literal
+`$`. `on_error` and `bound=` behave like any other step, and the step keeps the
+same return contract, lane worktree, budget accounting, compaction, and
+operator-question handling. Use `prompt` only for work no dedicated skill verb
+covers; prefer a dedicated verb such as `implement`, `audit`, or `fix` (or
+`custom <skill-name>`) when one fits.
+
 ## Parameters
 
 A macro declares named parameters with a `param` line, placed after `macro` and

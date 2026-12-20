@@ -77,6 +77,26 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
   })
 })
 
+describe("the README documents prompt steps", () => {
+  test("the Prompt steps section states syntax, quoting, placeholders, behavior, and the dedicated-verb preference", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    const start = readme.indexOf("## Prompt steps")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = readme.indexOf("## Parameters", start)
+    expect(end).toBeGreaterThan(start)
+    const promptSection = readme.slice(start, end)
+    expect(promptSection).toContain('step prompt "<instruction>"')
+    expect(promptSection).toContain("one double-quoted string")
+    expect(promptSection).toContain("unquoted multi-word instruction")
+    expect(promptSection).toContain("$name")
+    expect(promptSection).toContain("on_error")
+    expect(promptSection).toContain("bound=")
+    expect(promptSection).toContain("return contract")
+    expect(promptSection).toContain("lane worktree")
+    expect(promptSection).toContain("dedicated verb")
+  })
+})
+
 describe("the shipped pause contract names the running-only acceptance and refusal", () => {
   const PLUGIN = join(import.meta.dir, "..")
   const toolSource = readFileSync(join(PLUGIN, "src", "tool.ts"), "utf8").replace(/\s+/g, " ")

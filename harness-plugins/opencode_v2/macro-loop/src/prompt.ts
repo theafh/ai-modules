@@ -192,7 +192,11 @@ export function renderPrompt(input: {
 
   lines.push(`You are one step of a macro run. Step id: ${instance.id}.`)
   lines.push(`Verb: ${instance.verb}${instance.skill ? ` (skill: ${instance.skill})` : ""}`)
-  if (args.length > 0) lines.push(`Arguments: ${args.join(" ")}`)
+  if (instance.verb === "prompt") {
+    lines.push(`Instruction: ${args.join(" ")}`)
+  } else if (args.length > 0) {
+    lines.push(`Arguments: ${args.join(" ")}`)
+  }
   if (instance.workItem) {
     const item = instance.workItem
     lines.push(

@@ -197,6 +197,80 @@ step implement $task_file
   })
 })
 
+describe("prompt step brief", () => {
+  test("resolves a placeholder in the instruction and emits Instruction with no Arguments line", async () => {
+    const repo = tempRepo({ "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n" })
+    const { runDir, deps, child } = await start(
+      repo,
+      `macro prompt-brief
+param goal default="checks"
+foreach tasks(status=open) as task
+  step prompt "work on $task for $goal"
+end
+`,
+    )
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    const brief = dispatch.text
+    expect(brief).toContain("Verb: prompt")
+    expect(brief).toContain("Instruction: work on a for checks")
+    expect(brief.match(/^Instruction:/gm)?.length).toBe(1)
+    expect(brief).not.toContain("Arguments:")
+    expect(brief).toContain(`Repository: ${dispatch.directory}`)
+    expect(brief).toContain("Lane branch: macro-lane/")
+    expect(brief).toContain("Bound rule:")
+    expect(brief).toContain("Return contract:")
+    expect(brief).toContain("macro_return")
+    expect(brief).toContain(dispatch.mailboxPath)
+
+    const state = readState(runDir) as RunState
+    const instance = state.instances.find((entry) => entry.verb === "prompt")
+    if (!instance) throw new Error("no prompt instance")
+    const compacted = renderPrompt({
+      instance,
+      state,
+      runDir,
+      repo: state.run.repo,
+      childSessionID: "child-compacted",
+      compacted: true,
+    })
+    expect(compacted).toContain("Instruction: work on a for checks")
+    expect(compacted).toContain("This is a compacted brief")
+    expect(compacted).toContain("Return contract:")
+    expect(compacted).toContain("macro_return")
+  })
+
+  test("other verbs keep the Arguments line", async () => {
+    const { runDir, deps, child } = await start(
+      tempRepo(),
+      `macro implement-brief
+param task_file default="tasks/alpha.md"
+step implement $task_file
+`,
+    )
+    await tick(runDir, deps)
+    const brief = child.last()?.text ?? ""
+    expect(brief).toContain("Arguments: tasks/alpha.md")
+    expect(brief).not.toContain("Instruction:")
+  })
+
+  test("promptHash differs for different instructions and matches for identical ones", () => {
+    const repo = tempRepo()
+    const first = expand(parse(`macro one
+step prompt "first instruction"
+`).ast, repo)
+    const second = expand(parse(`macro one
+step prompt "second instruction"
+`).ast, repo)
+    const same = expand(parse(`macro one
+step prompt "first instruction"
+`).ast, repo)
+    expect(promptHash(first.instances[0])).not.toBe(promptHash(second.instances[0]))
+    expect(promptHash(first.instances[0])).toBe(promptHash(same.instances[0]))
+  })
+})
+
 describe("prompt hash", () => {
   test("two runs with different step-argument values hash differently", async () => {
     const source = `macro one

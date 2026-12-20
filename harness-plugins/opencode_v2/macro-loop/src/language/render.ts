@@ -16,6 +16,12 @@ function renderNode(node: MacroNode, indent: string): string[] {
   const inner = `${indent}  `
   switch (node.kind) {
     case "step": {
+      if (node.verb === "prompt") {
+        const instruction = (node.args[0] ?? "").replace(/"/g, '\\"')
+        return [
+          `${indent}step prompt "${instruction}" on_error ${node.on_error} bound=${node.bound}`,
+        ]
+      }
       const head = node.verb === "custom" ? `step custom ${node.skill ?? ""}` : `step ${node.verb}`
       const args = node.args.length > 0 ? ` ${node.args.join(" ")}` : ""
       return [`${indent}${head}${args} on_error ${node.on_error} bound=${node.bound}`]

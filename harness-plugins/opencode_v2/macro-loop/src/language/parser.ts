@@ -322,9 +322,10 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
   let on_error = "stop"
   let bound = DEFAULT_BOUND
   let skill: string | null = null
-  if (verb === "custom") skill = null
-  else skill = VERB_SKILL[verb as Exclude<Verb, "custom">]
+  if (verb === "custom" || verb === "prompt") skill = null
+  else skill = VERB_SKILL[verb as Exclude<Verb, "custom" | "prompt">]
   let customNamed = verb !== "custom"
+  let promptInstructionSeen = false
 
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i]
@@ -360,6 +361,15 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
       }
       continue
     }
+    if (verb === "prompt") {
+      if (promptInstructionSeen) {
+        error(state, line, "prompt takes one instruction; quote a multi-word instruction in one string")
+      } else {
+        args.push(token)
+        promptInstructionSeen = true
+      }
+      continue
+    }
     if (!customNamed) {
       skill = token
       customNamed = true
@@ -370,6 +380,9 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
 
   if (verb === "custom" && skill === null) {
     error(state, line, "custom step names no skill")
+  }
+  if (verb === "prompt" && !promptInstructionSeen) {
+    error(state, line, 'prompt carries no instruction; write `step prompt "<instruction>"`')
   }
 
   for (const arg of args) {

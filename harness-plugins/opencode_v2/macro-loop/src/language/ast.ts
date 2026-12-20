@@ -28,7 +28,10 @@ export interface Selector {
   readonly args: Readonly<Record<string, string>>
 }
 
-/** The verbs a `step` may name, plus the `custom` escape. */
+/**
+ * The verbs a `step` may name, plus `prompt` (a free-form instruction with no
+ * skill) and the `custom` escape (which names its own skill).
+ */
 export const VERBS = [
   "select",
   "pick",
@@ -40,13 +43,17 @@ export const VERBS = [
   "commit",
   "push",
   "finish",
+  "prompt",
   "custom",
 ] as const
 
 export type Verb = (typeof VERBS)[number]
 
-/** The skill each verb runs; `push` runs git directly and `custom` names its own. */
-export const VERB_SKILL: Readonly<Record<Exclude<Verb, "custom">, string | null>> = {
+/**
+ * The skill each verb runs; `push` runs git directly, `prompt` carries a
+ * free-form instruction with no skill, and `custom` names its own skill.
+ */
+export const VERB_SKILL: Readonly<Record<Exclude<Verb, "custom" | "prompt">, string | null>> = {
   select: "task_select",
   pick: "task_select",
   check: "task_check",

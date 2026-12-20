@@ -78,6 +78,7 @@ export const DEFAULT_LANGUAGE: HelpLanguage = {
 
 /** One verb line: the skill it runs, `git direct`, or the `custom` escape. */
 function renderVerb(verb: string, skill: string | null | undefined): string {
+  if (verb === "prompt") return `${verb} -> free-form instruction, no skill`
   if (verb === "custom") return `${verb} -> names its own skill`
   if (skill === null || skill === undefined) return `${verb} -> git direct`
   return `${verb} -> ${skill}`

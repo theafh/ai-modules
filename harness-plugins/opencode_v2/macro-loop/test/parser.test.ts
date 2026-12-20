@@ -152,6 +152,51 @@ step custom task_auto_check tasks/foo.md
     if (custom.kind === "step") expect(custom.args).toEqual(["tasks/foo.md"])
   })
 
+  test("parses a prompt step with no skill, one instruction, policy, and bound", () => {
+    const { ast } = parse(`macro prompt-step
+step prompt "run these evals and fix test issues" on_error retry(2) skip bound=45m
+`)
+    const step = ast.body[0]
+    expect(step.kind).toBe("step")
+    if (step.kind !== "step") return
+    expect(step.verb).toBe("prompt")
+    expect(step.skill).toBeNull()
+    expect(step.args).toEqual(["run these evals and fix test issues"])
+    expect(step.on_error).toBe("retry(2) skip")
+    expect(step.bound).toBe("45m")
+  })
+
+  test("round-trips a prompt instruction with spaces, #, an escaped quote, and a placeholder", () => {
+    const source = `macro prompt-round-trip
+param target
+step prompt "fix # $target and say \\"hi\\"" on_error retry(1) bound=20m
+`
+    const { ast } = parse(source)
+    const rendered = render(ast)
+    expect(rendered).toContain('step prompt "fix # $target and say \\"hi\\""')
+    expect(parse(rendered).ast).toEqual(ast)
+  })
+
+  test("rejects prompt with no instruction, an unquoted multi-token instruction, and an undeclared placeholder", () => {
+    const noInstruction = expectParseError(`macro bad
+step prompt
+`)
+    expect(noInstruction[0].line).toBe(2)
+    expect(noInstruction[0].message).toContain("prompt")
+
+    const multi = expectParseError(`macro bad
+step prompt run these
+`)
+    expect(multi[0].line).toBe(2)
+    expect(multi[0].message).toContain("quote")
+
+    const placeholder = expectParseError(`macro bad
+step prompt "work on $missing"
+`)
+    expect(placeholder[0].line).toBe(2)
+    expect(placeholder[0].message).toContain("$missing")
+  })
+
   test("is deterministic for the same source", () => {
     const first = parse(STACKED)
     const second = parse(STACKED)

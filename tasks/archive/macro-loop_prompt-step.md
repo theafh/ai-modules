@@ -2,9 +2,11 @@
 description: "Add a generic `prompt` step verb to the macro language that dispatches a fresh child session with one free-form instruction and no skill binding."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-19T10:52:11Z
-updated: 2026-12-20T00:44:36Z
-status: ready
+updated: 2026-12-20T16:06:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Add a generic prompt step to the macro language
@@ -15,19 +17,19 @@ The macro language gains a `prompt` step verb that dispatches a fresh child sess
 
 ## Context
 
-The language's verb set lives in [`ast.ts`](../harness-plugins/opencode_v2/macro-loop/src/language/ast.ts) as `VERBS` and `VERB_SKILL`. Every verb except `custom` binds a fixed skill or git action; `custom <skill-name>` still requires a skill name. No verb carries free-form instruction text without a skill, so ad-hoc agent work has no expression.
+The language's verb set lives in [`ast.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/ast.ts) as `VERBS` and `VERB_SKILL`. Every verb except `custom` binds a fixed skill or git action; `custom <skill-name>` still requires a skill name. No verb carries free-form instruction text without a skill, so ad-hoc agent work has no expression.
 
 The relevant surfaces:
 
-- [`parser.ts`](../harness-plugins/opencode_v2/macro-loop/src/language/parser.ts) `parseStep` maps verbs to skills, consumes the `custom` skill token, parses `on_error` and `bound=`, and checks placeholders.
-- [`render.ts`](../harness-plugins/opencode_v2/macro-loop/src/language/render.ts) `renderNode` serializes a `step`, with a `custom`-specific head.
-- [`expander.ts`](../harness-plugins/opencode_v2/macro-loop/src/expander.ts) `collectDrafts` copies `verb`, `skill`, and `args` into each `StepInstance`, so a step's verb needs no expander change when it uses those fields.
-- [`prompt.ts`](../harness-plugins/opencode_v2/macro-loop/src/prompt.ts) `renderPrompt` renders the child brief, `resolveArgs` substitutes `$name`, `promptHash` hashes `verb`, `skill`, resolved `args`, and the work item, and `RETURN_CONTRACT` carries the mailbox and `macro_return` contract.
-- [`tick.ts`](../harness-plugins/opencode_v2/macro-loop/src/tick.ts) `dispatch` is verb-agnostic: it spawns in the instance's repository/lane worktree, logs the verb, applies the bound and retry policies, and reconciles returns and questions.
-- [`help.ts`](../harness-plugins/opencode_v2/macro-loop/src/help.ts) `renderVerb` and `renderHelp` render the verbs from `VERBS`/`VERB_SKILL` within `HELP_LINE_BUDGET`.
-- [`README.md`](../harness-plugins/opencode_v2/macro-loop/README.md) documents the language sections; tests live in [`parser.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/parser.test.ts), [`help-reference.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/help-reference.test.ts), [`state-machine.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/state-machine.test.ts), [`params.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/params.test.ts), and [`docs.test.ts`](../harness-plugins/opencode_v2/macro-loop/test/docs.test.ts).
+- [`parser.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/parser.ts) `parseStep` maps verbs to skills, consumes the `custom` skill token, parses `on_error` and `bound=`, and checks placeholders.
+- [`render.ts`](../../harness-plugins/opencode_v2/macro-loop/src/language/render.ts) `renderNode` serializes a `step`, with a `custom`-specific head.
+- [`expander.ts`](../../harness-plugins/opencode_v2/macro-loop/src/expander.ts) `collectDrafts` copies `verb`, `skill`, and `args` into each `StepInstance`, so a step's verb needs no expander change when it uses those fields.
+- [`prompt.ts`](../../harness-plugins/opencode_v2/macro-loop/src/prompt.ts) `renderPrompt` renders the child brief, `resolveArgs` substitutes `$name`, `promptHash` hashes `verb`, `skill`, resolved `args`, and the work item, and `RETURN_CONTRACT` carries the mailbox and `macro_return` contract.
+- [`tick.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tick.ts) `dispatch` is verb-agnostic: it spawns in the instance's repository/lane worktree, logs the verb, applies the bound and retry policies, and reconciles returns and questions.
+- [`help.ts`](../../harness-plugins/opencode_v2/macro-loop/src/help.ts) `renderVerb` and `renderHelp` render the verbs from `VERBS`/`VERB_SKILL` within `HELP_LINE_BUDGET`.
+- [`README.md`](../../harness-plugins/opencode_v2/macro-loop/README.md) documents the language sections; tests live in [`parser.test.ts`](../../harness-plugins/opencode_v2/macro-loop/test/parser.test.ts), [`help-reference.test.ts`](../../harness-plugins/opencode_v2/macro-loop/test/help-reference.test.ts), [`state-machine.test.ts`](../../harness-plugins/opencode_v2/macro-loop/test/state-machine.test.ts), [`params.test.ts`](../../harness-plugins/opencode_v2/macro-loop/test/params.test.ts), and [`docs.test.ts`](../../harness-plugins/opencode_v2/macro-loop/test/docs.test.ts).
 
-**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](macro-loop_command-step.md) and [macro-loop_worktree-scope.md](macro-loop_worktree-scope.md); the shared regions must be coordinated when the edits land.
+**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](../macro-loop_command-step.md) and [macro-loop_worktree-scope.md](../macro-loop_worktree-scope.md); the shared regions must be coordinated when the edits land.
 
 **Decision.** The new verb is `prompt`, written `step prompt "<instruction>"`. It is a new verb rather than an extension of `custom`: `custom` stays skill-only, and a free-form instruction has no skill name. `agent` is not chosen because the runtime already uses "agent" for the run's child agent name. The instruction is stored in the existing `args` field with `skill: null`, so expansion, hot-swap freezing, `resolveArgs`, and `promptHash` reuse the existing fields. Existing skill verbs and `custom` remain the canonical way to run their work; `prompt` is for work no skill verb covers, and help and README direct the author to the dedicated verb when one exists. Generic command or shell execution and worktree-scoping changes are separate tasks and are not part of this work.
 

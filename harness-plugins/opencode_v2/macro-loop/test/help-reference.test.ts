@@ -55,6 +55,13 @@ describe("macro_help names the verbs and the skills they bind", () => {
     }
     expect(verbs).toContain("custom -> names its own skill")
   })
+
+  test("the prompt verb line names the free-form instruction with no skill", () => {
+    const verbs = section(renderHelp(), "## Verbs")
+    const line = verbs.split("\n").find((entry) => entry.startsWith("- prompt ->")) ?? ""
+    expect(line).toContain("free-form instruction")
+    expect(line).toContain("no skill")
+  })
 })
 
 describe("renderHelp reads every language set as a parameter", () => {
