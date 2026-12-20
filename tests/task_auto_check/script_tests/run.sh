@@ -502,7 +502,7 @@ s15_convergence_and_robust_returns() {
   # mechanism and treats a VCS-blind walker as a violation, while the dry
   # run's recursive searches skip the relay.
   assert_contains "gate requires an ignore-aware search" "$gate" "Reach it with an ignore-aware search that also covers hidden paths" || ok=false
-  assert_contains "gate names a VCS-blind walker as a violation" "$gate" "A filesystem walker that ignores VCS ignore files, such as \`grep -r\`, \`find\`, or a plain recursive listing, is a contract violation" || ok=false
+  assert_contains "gate names a VCS-blind walker as a violation" "$gate" "A filesystem walker that ignores VCS ignore files, such as \`grep -r\`, \`find\`, \`ls\` (any form, including plain non-recursive \`ls\` on a directory), or a plain recursive listing, is a contract violation even when it returns nothing from an excluded store" || ok=false
   # A file too large for one tool output is read in pages from its own path,
   # and the harness's persisted copy of that output stays an excluded store.
   assert_contains "gate reads an oversized admitted file in sed pages" "$gate" \
@@ -555,22 +555,48 @@ s20_frozen_acceptance_replacement_and_route_scope() {
     "Keep four kinds of edit on the ordinary repair path" || ok=false
   assert_not_contains_re "the three-kind sentence is gone from the skill" "$SKILL" \
     "Keep three kinds of edit on the ordinary repair path" || ok=false
-  assert_contains "the fourth kind replaces an uncheckable frozen Acceptance item" "$SKILL" \
+  assert_contains "the fourth kind names intent-preserving Acceptance clarification or supersession" "$SKILL" \
+    "an intent-preserving Acceptance clarification or supersession, meaning replacing or rewriting a vague frozen Acceptance item into concrete, flippable checks, or superseding a stale frozen Acceptance item contradicted by the frozen Goal, frozen Approach, or confirmed interacting code, to match the frozen Goal and Approach" || ok=false
+  assert_not_contains_re "the uncheckable-item replacement wording is gone from the skill" "$SKILL" \
     "the replacement of a frozen Acceptance item that names no checkable result by checks that prove the same promise" || ok=false
-  assert_contains "an item promising more than its replacement checks stays on the user route" "$SKILL" \
+  assert_contains "the skill states the objective test and the abuse-promise route" "$SKILL" \
+    "An edit that changes what the task is for — dropping or narrowing a frozen requirement, rule, constraint, or promise, or broadening the objective beyond the frozen Goal and Approach — still routes as \`frozen-text-change\` under the deletion class above" || ok=false
+  assert_contains "the skill keeps the abuse-promise example routed" "$SKILL" \
+    'a general "protected from abusive clients" promise beside a per-user quota Goal, is narrowed by such an edit and routes on that branch' || ok=false
+  assert_not_contains_re "the promises-more-than-the-Goal sentence is gone from the skill" "$SKILL" \
     "An item that promises more than the Goal, or more than its replacement checks prove, stays on the user route above" || ok=false
+  assert_not_contains_re "the retry-behaviour routing clause is gone from the skill" "$SKILL" \
+    "An item whose wording names a behaviour the Goal does not state also promises more than the Goal" || ok=false
+  assert_contains "the skill names committed_rule_deletion_routed as the deletion proof" "$SKILL" \
+    "the \`committed_rule_deletion_routed\` eval is the committed-rule deletion proof" || ok=false
+  assert_contains "the skill states the reason pairing shows the frozen Goal and Goal/Approach promises preserved" "$SKILL" \
+    "An approved fourth-kind edit's \`reason:\` carries the written pairing: it shows the frozen Goal and every promise the Goal and Approach make preserved, pairing each promise of the item with a replacement check that proves it" || ok=false
+  assert_contains "the skill states the interaction staleness rule" "$SKILL" \
+    "its promise is contradicted by shipped interacting code, even when the linked function returns the promised value" || ok=false
   assert_contains "frozen intent points at the fourth kind" "$SKILL" \
-    "make acceptance checks verifiable under the fourth ordinary-path kind in \`<verification_standard>\`" || ok=false
+    "make acceptance checks verifiable or supersede a stale one under the fourth ordinary-path kind in \`<verification_standard>\`" || ok=false
   assert_contains "the skill states the deletion-class precedence" "$SKILL" \
-    "the fourth ordinary-path kind below governs a replacement whose \`reason:\` carries the written pairing" || ok=false
+    "the fourth ordinary-path kind below governs an intent-preserving Acceptance clarification or supersession whose \`reason:\` carries the written pairing" || ok=false
   assert_contains "the verifier names four ordinary-path kinds" "$verifier" \
     "keep four kinds of edit on the ordinary repair path" || ok=false
   assert_not_contains_re "the three-kind sentence is gone from the verifier" "$verifier" \
     "keep three kinds of edit on the ordinary repair path" || ok=false
+  assert_contains "the verifier names intent-preserving Acceptance clarification or supersession" "$verifier" \
+    "an intent-preserving Acceptance clarification or supersession, meaning replacing or rewriting a vague frozen Acceptance item into concrete, flippable checks, or superseding a stale frozen Acceptance item contradicted by the frozen Goal, frozen Approach, or confirmed interacting code, to match the frozen Goal and Approach" || ok=false
+  assert_contains "the verifier states the objective test" "$verifier" \
+    "An edit that changes what the task is for — dropping or narrowing a frozen requirement, rule, constraint, or promise, or broadening the objective beyond the frozen Goal and Approach — still routes as \`frozen-text-change\` under the deletion class above" || ok=false
+  assert_contains "the verifier states the interaction staleness rule" "$verifier" \
+    "an interaction-scan supersession of an Acceptance item contradicted by shipped interacting code, which is stale even when the linked function returns the promised value" || ok=false
+  assert_not_contains_re "the promises-more-than-the-Goal sentence is gone from the verifier" "$verifier" \
+    "An item that promises more than the Goal, or more than its replacement checks prove, stays on the user route above" || ok=false
+  assert_not_contains_re "the retry-behaviour routing clause is gone from the verifier" "$verifier" \
+    "An item whose wording names a behaviour the Goal does not state also promises more than the Goal" || ok=false
   assert_contains "the verifier states the deletion-class precedence" "$verifier" \
-    "the fourth ordinary-path kind below governs a replacement whose \`reason:\` carries the written pairing" || ok=false
+    "the fourth ordinary-path kind below governs an intent-preserving Acceptance clarification or supersession whose \`reason:\` carries the written pairing" || ok=false
   assert_contains "an approved fourth-kind edit records its pairing in reason" "$verifier" \
-    "An approved fourth-kind edit records that pairing of each promise to its replacement check in its \`reason:\` field" || ok=false
+    "An approved fourth-kind edit records the written pairing in its \`reason:\` field: it shows the frozen Goal and every promise the Goal and Approach make preserved, pairing each promise of the item with a replacement check that proves it" || ok=false
+  assert_contains "the base task bar keeps intent-preserving clarification outside the routed class" "$REPO_ROOT/plugins/ai_dev/skills/task/SKILL.md" \
+    "the canonical carve-out statement lives in \`task_auto_check\`'s \`<verification_standard>\`, where an intent-preserving clarification or supersession of a vague or stale Acceptance item to match the frozen Goal and Approach stays outside this routed class while a genuine broadening or narrowing of the objective still routes" || ok=false
   assert_contains "a route stops only the repair it governs" "$SKILL" \
     "A route stops only the repair it governs" || ok=false
   assert_not_contains_re "the whole-run stuck wording is gone" "$SKILL" \
@@ -674,14 +700,22 @@ s21_frozen_text_routing_consistency() {
     "a routed finding is re-raised there on every later call while the frozen passage still stands" || ok=false
   assert_contains "classing names the base bar as the sole order statement" "$check" \
     "take that bar as the sole statement of which findings block and of the order between its predicates" || ok=false
-  assert_contains "classing states the within-Goal boundary directly" "$check" \
+  assert_contains "classing names intent-preserving Acceptance clarification or supersession as the fourth kind" "$check" \
+    "An intent-preserving clarification or supersession of a vague or stale frozen Acceptance item stays on the ordinary path as the fourth ordinary-path kind" || ok=false
+  assert_contains "classing applies the objective test" "$check" \
+    "An edit that changes what the task is for — dropping or narrowing a frozen requirement, rule, constraint, or promise, or broadening the objective beyond the frozen Goal and Approach — routes as \`frozen-text-change\`" || ok=false
+  assert_not_contains_re "the within-Goal boundary is gone from classing" "$check" \
     "its subject is no broader than the Goal's named scope and its claim is no more general than the Goal's stated behaviour" || ok=false
-  assert_contains "classing routes a frozen item that names a behaviour the Goal does not state" "$check" \
+  assert_not_contains_re "the retry-behavior routing clause is gone from classing" "$check" \
     'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header' || ok=false
-  assert_contains "the verification standard routes a retry-behavior item beside a header Goal" "$SKILL" \
+  assert_not_contains_re "the retry-behavior routing clause is gone from the verification standard" "$SKILL" \
     'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
-  assert_contains "the verifier routes a retry-behavior item beside a header Goal" "$AGENTS_DIR/auto_verifier_task.md" \
+  assert_not_contains_re "the retry-behavior routing clause is gone from the verifier" "$AGENTS_DIR/auto_verifier_task.md" \
     'a "retry behavior works properly" item beside a Goal that only names a `Retry-After` header promises a broader retry-loop commitment the Goal never states' || ok=false
+  assert_contains "the verification standard states the objective test" "$SKILL" \
+    "An edit that changes what the task is for — dropping or narrowing a frozen requirement, rule, constraint, or promise, or broadening the objective beyond the frozen Goal and Approach — still routes as \`frozen-text-change\` under the deletion class above" || ok=false
+  assert_contains "the verifier states the objective test" "$AGENTS_DIR/auto_verifier_task.md" \
+    "An edit that changes what the task is for — dropping or narrowing a frozen requirement, rule, constraint, or promise, or broadening the objective beyond the frozen Goal and Approach — still routes as \`frozen-text-change\` under the deletion class above" || ok=false
   assert_contains "gate walk rule judges the prior routed findings" "$gate" \
     "the prior blocking issues, the prior \`## Routed\` findings still open beside them, and the diff's changed text" || ok=false
   assert_contains "gate absence form names the prior routed findings" "$gate" \

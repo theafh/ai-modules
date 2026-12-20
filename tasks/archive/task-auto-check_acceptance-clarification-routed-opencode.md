@@ -2,9 +2,11 @@
 description: "Approve intent-preserving clarification or supersession of a vague or stale frozen Acceptance item instead of routing it as frozen-text-change, while still routing genuine objective changes."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-19T16:57:44Z
-updated: 2026-12-20T01:10:37Z
-status: ready
+updated: 2026-12-20T17:59:55Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Approve intent-preserving Acceptance clarification instead of routing it as frozen-text-change
@@ -22,7 +24,7 @@ When a frozen Acceptance item is vague or stale but clarifying or superseding it
 
 **Current rule text causing the split.** The clause "Keep four kinds of edit on the ordinary repair path" in `<verification_standard>` of `plugins/ai_dev/skills/task_auto_check/SKILL.md` and the matching `<rule>` in `plugins/ai_dev/agents/auto_verifier_task.md` limit the fourth kind to replacing an item that "names no checkable result" with a written pairing, then add the clause "An item whose wording names a behaviour the Goal does not state also promises more than the Goal" with the example that a "retry behavior works properly" item beside a narrow Goal "routes rather than being replaced on the ordinary path". The interaction-scan carve-out requires the interaction to make the Acceptance item "false", which the verifier read narrowly at function level. The base `task` skill's `<readiness_checklist>` **Blocking bar** defines `frozen-text-change` as deleting or narrowing a frozen Acceptance item "with its four ordinary-path carve-outs unchanged", and the **Interaction-scan advocate** rule in `task_auto_check` already states that superseding a stale Acceptance item is a required part of the repair per **Edit items supersede the stale passage**. The frozen-intent contract forbids changing what the task is for, while the Acceptance contract and **Edit items supersede the stale passage** require vague or stale Acceptance items to become concrete and flippable within that same intent.
 
-**Prior art.** The archived finished task [task-family_auto-check-uncheckable-frozen-acceptance.md](archive/task-family_auto-check-uncheckable-frozen-acceptance.md) introduced the fourth ordinary-path kind for replacing an unverifiable Acceptance item and scoped the two grader checks to `## Acceptance`. This task extends that settlement to the cases the current wording still routes: a vague item whose wording is broader than a narrow Goal while still describing the same objective, and a stale item contradicted by shipped interacting code even though the linked function itself returns the promised value.
+**Prior art.** The archived finished task [task-family_auto-check-uncheckable-frozen-acceptance.md](task-family_auto-check-uncheckable-frozen-acceptance.md) introduced the fourth ordinary-path kind for replacing an unverifiable Acceptance item and scoped the two grader checks to `## Acceptance`. This task extends that settlement to the cases the current wording still routes: a vague item whose wording is broader than a narrow Goal while still describing the same objective, and a stale item contradicted by shipped interacting code even though the linked function itself returns the promised value.
 
 ## Approach
 
