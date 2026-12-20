@@ -335,6 +335,24 @@ python3 tests/git_auto_review/evals/run.py --force \
 | Mapped arm | every hunk mapped to the approved finding id, no `helper_result: unable` and no `unmapped` |
 | Inability arm | last non-empty line `helper_result: unable`, no hunk mapping |
 
+## Resume gate-prompt status measurement (this task's Acceptance item 3)
+
+Measured the resumed round's saved gate prompt on the default DeepSeek/OpenCode
+worker after the `<round_driver>` prompt-composition passage gained the mandatory
+`Run status: <status>` line. Command:
+
+```bash
+python3 tests/git_auto_review/evals/run.py --force resumes_a_stopped_run
+```
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | 2026-12-20 |
+| Worker model | `deepseek/deepseek-v41-flash-high` (DeepSeek via OpenCode, default vendor, no `--vendor` flag) |
+| Runs | 3 of 3 PASS, every behaviour passing including `the first post-resume gate prompt names status running` |
+| Run directories | `run-20261220-162804-960`, `run-20261220-163029-5879`, `run-20261220-163321-11219`, each PASS |
+| Failing-prompt revision | none needed; the first run passed after the skill edit |
+
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a

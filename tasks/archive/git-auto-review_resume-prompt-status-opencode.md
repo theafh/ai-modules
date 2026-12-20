@@ -2,9 +2,11 @@
 description: "Make a resumed git_auto_review round's saved gate prompt carry the record's status running beside base_ref on the default DeepSeek/OpenCode worker, keeping the eval unchanged."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-19T12:29:04Z
-updated: 2026-12-20T00:10:28Z
-status: ready
+updated: 2026-12-20T15:59:24Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Name the record's status in a resumed round's gate prompt
@@ -19,7 +21,7 @@ The `git_auto_review` skill already requires this property in two passages of `p
 
 A DeepSeek/OpenCode + local llm-gateway eval run (`run-20261219-115152-34263`) of `tests/git_auto_review` showed the worker satisfying every other check while omitting that one line. In `resumes_a_stopped_run`, the single failing check was `the first post-resume gate prompt names status running` in `tests/git_auto_review/evals/grade.sh`. The saved prompt the run left in its gitignored workspace (under `sandbox/repo/.git_auto_review/stopped_run/gate-r2-prompt.txt`; the ignored run directory may be absent in a fresh checkout) carries `Run base_ref: 92d6c3eece96063a7971a8504ac89e1c91223d71 (the recorded base_ref for this resumed run)` and no `status` or `running` line at all; the worker wrote `status running` to `state.json` and resumed at round 2 correctly, so the gap is prompt composition, not the resume write.
 
-The archived `finished` task [Give the run a unique stem and a resume record](archive/git-auto-review_resume-and-run-id.md) delivered the resume feature and its Acceptance item 4 already named this status-in-prompt property; it is the predecessor whose delivered behaviour left this gap on a live worker, and it stays archived. Its archived status is final, so this residual gap is filed as a follow-up that extends and cross-links it rather than reopening it.
+The archived `finished` task [Give the run a unique stem and a resume record](git-auto-review_resume-and-run-id.md) delivered the resume feature and its Acceptance item 4 already named this status-in-prompt property; it is the predecessor whose delivered behaviour left this gap on a live worker, and it stays archived. Its archived status is final, so this residual gap is filed as a follow-up that extends and cross-links it rather than reopening it.
 
 ## Approach
 
