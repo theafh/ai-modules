@@ -2869,6 +2869,7 @@ still routes as `frozen-text-change`, including an Acceptance item whose claim
 is broader than the frozen Goal and Approach.
 
 - concepts/agent-delegated-automation.md: `## Nothing is resolved silently` replaces the uncheckable-item and within-Goal boundary wording with the intent-preserving clarification or supersession rule, the written pairing, and the objective test; `updated:` becomes 2026-12-20
+
 ## [2026-12-20 17:00] update | Top-level worktree blocks in macro-loop
 
 The lane-isolation page now records the top-level `worktree` block
