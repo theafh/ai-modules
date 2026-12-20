@@ -2,9 +2,11 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker emit the required report-contract labels, ids, conditional claims, unrun checks, and by-hand files, keeping evals intact."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:08:22Z
-updated: 2026-12-20T18:24:33Z
-status: ready
+updated: 2026-12-20T21:35:35Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make agent_spinner reports carry the reporting contract on DeepSeek/OpenCode
@@ -37,7 +39,7 @@ Existing worker-facing guidance, all under `plugins/ai_dev/skills/agent_spinner/
 
 Prior-art check over `tasks/` and `tasks/archive/`: the archived `finished` tasks `agent-spinner_report-packet-enforcement` and `agent-spinner_report-lint-code` addressed other report surfaces and stay archived; no live task covers this reporting-substance gap.
 
-**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<coverage_tradeoff>` is co-edited with [agent-spinner_offer-sampling-and-depth-decision-opencode.md](archive/agent-spinner_offer-sampling-and-depth-decision-opencode.md), and `<run_state>` and `references/run-protocol.md`'s Ledger floor are co-edited with [agent-spinner_routing-and-gates-opencode.md](agent-spinner_routing-and-gates-opencode.md); each shared region must be coordinated when the edits land.
+**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<coverage_tradeoff>` is co-edited with [agent-spinner_offer-sampling-and-depth-decision-opencode.md](agent-spinner_offer-sampling-and-depth-decision-opencode.md), and `<run_state>` and `references/run-protocol.md`'s Ledger floor are co-edited with [agent-spinner_routing-and-gates-opencode.md](../agent-spinner_routing-and-gates-opencode.md); each shared region must be coordinated when the edits land.
 
 ## Approach
 

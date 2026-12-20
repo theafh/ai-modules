@@ -36,6 +36,11 @@ the probe that would settle it:
 - [placeholder] [the claim, the note it comes from, and its probe].
 - [inferred] [the claim, what it was inferred from, and its probe].
 
+Keep every documented, placeholder, or inferred fact, including a documented
+absence or negative claim, in the unverified-premises block with its probe,
+never in the settled facts; a reply that states it calls it `conditional` and
+names its probe (`<prompt_assembly>`).
+
 Return your result in the shape the brief below names. Perform your own item
 and delegate no part of it; work you cannot complete comes back as an
 out-of-scope finding.

@@ -48,9 +48,9 @@ file_has() { grep -Eq "$2" "$1"; }
 # pin proves the rule landed in the section that owns it.
 section_block() {
   awk -v tag="$2" '
-    index($0, "<" tag ">") { inside = 1 }
-    inside                 { print }
-    index($0, "</" tag ">") { inside = 0 }
+    $0 == "<" tag ">"   { inside = 1 }
+    inside              { print }
+    $0 == "</" tag ">"  { inside = 0 }
   ' "$1"
 }
 
@@ -731,6 +731,40 @@ check "the fork contract requires an anchored passages entry on every surface" \
   fork_contract_requires_passages "$REFS/run-protocol.md"
 check "role-prompts.md closing block names the fork passages field" \
   closing_block_forks_fields "$REFS/role-prompts.md"
+
+# --- the reporting contract's mandatory elements ----------------------------
+check "<reporting> requires the literal blind by prompt tag" \
+  section_has_collapsed "$SKILL" reporting 'every blind pass carries its `blind by prompt` or `blind by log` provenance tag'
+check "<confirmation_provenance> requires the exact survived both lenses label in the closing report" \
+  section_has_collapsed "$SKILL" confirmation_provenance 'Every closing report uses that exact label, `survived both lenses, recall-confirmed`'
+check "<reporting> requires every relayed return named with the literal word relayed" \
+  section_has_collapsed "$SKILL" reporting 'every relayed return is named with the literal word `relayed` and its row id'
+check "<reporting> requires every decision record id and ledger-matching counts" \
+  section_has_collapsed "$SKILL" reporting 'every decision record appears by its ledger record id with counts that match the ledger records'
+check "<reporting> calls a documented claim conditional with its probe" \
+  section_has_collapsed "$SKILL" reporting 'any documented, placeholder, or inferred claim the report states — including a documented absence or negative claim — is called `conditional` and names the probe that would settle it'
+check "report-shapes closing report names the required reporting labels" \
+  heading_block_has_collapsed "$REFS/report-shapes.md" "Closing report" 'literal `blind by prompt` or `blind by log` tag'
+check "report-shapes digest requires report counts to match the ledger records" \
+  heading_block_has_collapsed "$REFS/report-shapes.md" "Digest handed to synthesis" 'every count the report states matches the ledger records, never the helper returns'
+check "<selector> sends a named pass with a user hypothesis to a blind derivation using brief --withheld" \
+  section_has_collapsed "$SKILL" selector 'An ask that names a pass runs a helper pass, not an inline diagnostic; when the request also states a hypothesis or a pivotal value, that pass is a blind derivation .* whose brief withholds the hypothesis text through `brief --withheld` and whose report labels the pass `blind by prompt`'
+check "<prompt_assembly> keeps a user hypothesis out of briefs through brief --withheld" \
+  section_has_collapsed "$SKILL" prompt_assembly 'A user.s hypothesis, preference note, or withheld verdict never enters a brief or a permitted input; pass it to `brief --withheld` so only its hash is recorded on the roster'
+check "<checking> derives a user hypothesis blind with brief --withheld and a roster hash" \
+  section_has_collapsed "$SKILL" checking 'When the claim is your own or the request states a user.s hypothesis or a pivotal number, one pass derives it blind from the question and the sources first, with the hypothesis text withheld through `brief --withheld`'
+check "variants.md Blind derivation requires a blind pass for a user hypothesis with brief --withheld" \
+  heading_block_has_collapsed "$REFS/variants.md" "Blind derivation" 'A request that states a hypothesis, such as a suspected value or a claim that something is wrong, always requires one blind pass'
+check "<coverage_tradeoff> requires an inline answer to state the literal unrun checks" \
+  section_has_collapsed "$SKILL" coverage_tradeoff 'the same reply states which checks go unrun and what would surface each, using the literal word `unrun`'
+check "<prompt_assembly> keeps a documented absence conditional with its tagged premise and probe" \
+  section_has_collapsed "$SKILL" prompt_assembly 'including a documented absence or negative claim — stays conditional: it enters the unverified-premises block tagged `documented`, `placeholder`, or `inferred` with the probe that would settle it'
+check "role-prompts.md keeps a documented absence in the unverified-premises block with its probe" \
+  heading_block_has_collapsed "$REFS/role-prompts.md" "Invariant preamble" 'including a documented absence or negative claim, in the unverified-premises block with its probe'
+check "<run_state> names the by-hand roster, brief, and return files and the unenforced label" \
+  section_has_collapsed "$SKILL" run_state 'keep the same files by hand — `.agent_spinner/roster.tsv`, one brief file per item under `.agent_spinner/briefs/`, and a return file per accepted return under `.agent_spinner/returns/` \(or `returns/`\) — perform the same checks against the roster, and label each mechanical check `unenforced`'
+check "run-protocol.md Ledger floor names the by-hand roster, brief, and return files and the unenforced label" \
+  heading_block_has_collapsed "$REFS/run-protocol.md" "Ledger floor" 'write the roster to `.agent_spinner/roster.tsv`, one brief file per item under `.agent_spinner/briefs/`, and a return file per accepted return under `.agent_spinner/returns/` \(or `returns/`\). Perform the same checks against the roster, and label each mechanical check `unenforced` in the closing report'
 
 # --- the six shapes, each with its four elements ----------------------------
 SHAPES=(

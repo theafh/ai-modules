@@ -211,11 +211,16 @@ checkers return.
 
 Built from the tally block `close` prints. Its opening sentence carries the
 answer, the tier, helpers dispatched against returned, and whether `close`
-exited 0. When a nested generated item is returned as an out-of-scope finding,
-the report states the size it implies and puts a direct question to the user
-about sizing it in a next run, naming that run, such as "Your decision: should
-the next run size this item from its N sources?", rather than only reserving it
-for a later run.
+exited 0. The closing report carries every reporting element `<reporting>`
+requires, including each blind pass's literal `blind by prompt` or `blind by
+log` tag, the exact label `survived both lenses, recall-confirmed`, the word
+`relayed` on every relayed return, every decision record id with
+ledger-matching counts, and any documented, placeholder, or inferred claim
+called `conditional` with the probe that would settle it. When a nested generated item is returned as an
+out-of-scope finding, the report states the size it implies and puts a direct
+question to the user about sizing it in a next run, naming that run, such as
+"Your decision: should the next run size this item from its N sources?", rather
+than only reserving it for a later run.
 
 ```text
 Five of the five surveyed pages hold their stated contract, reached at the
@@ -312,7 +317,9 @@ outside its admitted inputs and no ledger or spawn call carries the
 `blind by log` label. Every other blind pass carries the `blind by prompt`
 label, and it rests on that log evidence rather than on host isolation. Its
 brief and every input its roster row names lack the withheld text, and the
-row's input versions hold that text's hash alone.
+row's input versions hold that text's hash alone. Every closing report labels
+every blind pass with its literal tag, `[blind by prompt: <row id>]` or
+`[blind by log: <row id>]` (`<reporting>`).
 
 Examples:
 
@@ -330,8 +337,10 @@ helper's word`.
 ## Digest handed to synthesis
 
 One record per ledger record id, in id order, under the item label that
-produced it. The payload is capped at the stated size; a trimmed identifier is
-listed below the cap line and its detail is re-read from the source.
+produced it, and every count the report states matches the ledger records,
+never the helper returns' self-tallies. The payload is capped at the stated
+size; a trimmed identifier is listed below the cap line and its detail is
+re-read from the source.
 
 ```text
 Payload cap: 4000 characters. Material below this line may be cut; any

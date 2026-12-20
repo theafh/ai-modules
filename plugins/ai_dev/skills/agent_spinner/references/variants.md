@@ -55,15 +55,19 @@ supports.
 ## Blind derivation
 
 **When.** The orchestrator's own claim, a pivotal number, a built design under
-challenge, or a user's hypothesis carries the verdict.
+challenge, or a user's hypothesis carries the verdict. A request that states a
+hypothesis, such as a suspected value or a claim that something is wrong, always
+requires one blind pass, even when the request asks for a single check pass.
 
 **How.** One pass derives the answer from the question and its sources before
 it can see the claim. Where the claim is a change in the working tree, the pass
 reads `snapshot --base` copies of the base commit. Where the claim is text, such
 as a hypothesis, preference notes, or withheld verdicts, that text enters the
-run only through `brief`'s withheld-text input, and it is written out after the
-pass returns (P2). The pass reads each named file in full or searches it by
-explicit path (P5).
+run only through `brief --withheld`, which records only its hash on the roster's
+`input_versions`, and it is written out after the pass returns (P2). The blind
+brief and every path it permits exclude the run inputs that quote the
+hypothesis, such as `request.txt`, `intent.md`, and `announcement.txt`. The pass
+reads each named file in full or searches it by explicit path (P5).
 
 **Return.** Its own resolution with its derivation, labelled `blind by log`
 where `accept --log` with `--log-format` finds no read outside its admitted

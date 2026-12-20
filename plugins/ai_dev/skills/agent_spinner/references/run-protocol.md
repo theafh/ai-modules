@@ -58,9 +58,13 @@ governing documents, runs this check before dispatch.
 
 The ledger needs Python 3.9 or newer and checks its version at start. Where the
 host cannot run python3, or asks approval for each command, keep the same files
-by hand and perform the same checks against the roster. If the ledger itself
-errors, record the error as a run event, continue by hand, and name each check
-left unenforced.
+by hand under `.agent_spinner/`: write the roster to
+`.agent_spinner/roster.tsv`, one brief file per item under
+`.agent_spinner/briefs/`, and a return file per accepted return under
+`.agent_spinner/returns/` (or `returns/`). Perform the same checks against the
+roster, and label each mechanical check `unenforced` in the closing report. If
+the ledger itself errors, record the error as a run event, continue by hand
+with those same files, and label each check left unenforced.
 
 ## P1, open the run
 
@@ -200,7 +204,8 @@ or brief withholds writes ends with the block and END line as its final message.
 The orchestrator pipes that message verbatim into
 `accept --probe probe:<slug> --stdin` for a probe row and plain
 `accept <label> --stdin` for every other row, with the label ahead of `--stdin`
-in both forms, and the report names every relayed return. The template opens
+in both forms, and the closing report names every relayed return with the
+literal word `relayed` and its row id as `<reporting>` requires. The template opens
 with the echoed `label` and lists its keys and their shapes as the shipped
 ledger renders them.
 

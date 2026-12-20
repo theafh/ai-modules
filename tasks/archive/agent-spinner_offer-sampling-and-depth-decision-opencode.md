@@ -2,7 +2,7 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker offer the sampled checker set with its drops and estimate share, and ask the user to decide on sizing a nested generated item."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T18:37:23Z
-updated: 2026-12-20T18:24:33Z
+updated: 2026-12-20T21:35:35Z
 status: finished
 reported-by: Andreas Hoffmann
 implemented-by: "Andreas Hoffmann"
@@ -27,7 +27,7 @@ The failure evidence comes from the DeepSeek/OpenCode + local llm-gateway eval r
 
 Prior-art gate over `tasks/` and `tasks/archive/`: no live task covers `sweep_sampling_needs_user` or `depth_one_level`. Live sibling tasks `agent-spinner_probe-delegation-opencode.md`, `agent-spinner_report-contract-opencode.md`, `agent-spinner_routing-and-gates-opencode.md`, and `agent-spinner_verify-rows-and-bounds-opencode.md` cover other failures from the earlier run `run-20261219-134915` and leave these two evals untouched; archived `agent-spinner_judgement-containment.md`, `agent-spinner_narrowing-check-gate.md`, and `agent-spinner_decision-research-recipes.md` built the delegation-depth and narrowing mechanisms this task closes the worker-compliance gap on.
 
-**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<coverage_tradeoff>` is co-edited with [agent-spinner_report-contract-opencode.md](../agent-spinner_report-contract-opencode.md); the shared region must be coordinated when the edits land.
+**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<coverage_tradeoff>` is co-edited with [agent-spinner_report-contract-opencode.md](agent-spinner_report-contract-opencode.md); the shared region must be coordinated when the edits land.
 
 ## Approach
 

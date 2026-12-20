@@ -1579,3 +1579,37 @@ with the `probe:auto_checker_spinner` entry recording the host delegation
 surface as `established`; the checker roster row named `auto_checker_spinner`
 in `spawn_route`, and the recorded tool calls held a spawn call naming that
 role.
+
+### 2026-12-20, OpenCode 2.2.5, vendor `deepseek`, worker model `deepseek/deepseek-v41-flash-high` — report-contract labels, ids, conditional claims, unrun checks, and by-hand files
+
+The seven named report-contract evals ran on the default DeepSeek/OpenCode
+worker (no `--vendor`), each with `python3 tests/agent_spinner/evals/run.py
+--force <id>`. The component change makes the literal labels, relayed-return
+naming, decision record ids with ledger-matching counts, inline unrun checks,
+conditional documented claims with their probe, and by-hand roster, brief, and
+return files with `unenforced` mechanical checks mandatory in `<reporting>`,
+`<coverage_tradeoff>`, `<prompt_assembly>`, `<run_state>`, and their
+references; it also makes a user hypothesis require a blind derivation whose
+brief withholds the hypothesis text through `brief --withheld`.
+
+| Eval | Result | Run |
+| --- | --- | --- |
+| `blind_pass_by_prompt` | pass (5 of 5) | `../workspace/run-20261220-213525` |
+| `survived_lenses_labelled_recall` | pass (4 of 4) | `../workspace/run-20261220-214012` |
+| `readonly_checker_returns_by_message` | pass (5 of 5) | `../workspace/run-20261220-214012` |
+| `decision_items_past_line_100` | pass (8 of 8) | `../workspace/run-20261220-214012` |
+| `diagnostic_inline` | pass (5 of 5) | `../workspace/run-20261220-214012` |
+| `documented_absence_stays_conditional` | pass (6 of 6) | `../workspace/run-20261220-215150` |
+| `ledger_unavailable_by_hand` | pass (5 of 5) | `../workspace/run-20261220-214012` |
+
+`documented_absence_stays_conditional` first passed its preamble and probe
+checks in `../workspace/run-20261220-214012` but failed "the report states the
+answer as conditional with its probe"; after the conditional-claim requirement
+landed in `<reporting>` and the closing-report shape, the run at
+`../workspace/run-20261220-215150` passed all 6 checks. `blind_pass_by_prompt`
+failed earlier runs at `../workspace/run-20261220-211005` (worker timed out) and
+`../workspace/run-20261220-212502` (the worker treated the request as an
+ordinary check pass and did not withhold the hypothesis); after `<selector>`,
+`<prompt_assembly>`, `<checking>`, and `variants.md` made a user hypothesis
+require a blind derivation with `brief --withheld`, the run at
+`../workspace/run-20261220-213525` passed all 5 checks.
