@@ -199,6 +199,18 @@ step prompt
     expect(noInstruction[0].line).toBe(2)
     expect(noInstruction[0].message).toContain("prompt")
 
+    const emptyInstruction = expectParseError(`macro bad
+step prompt ""
+`)
+    expect(emptyInstruction[0].line).toBe(2)
+    expect(emptyInstruction[0].message).toContain("prompt")
+
+    const whitespaceInstruction = expectParseError(`macro bad
+step prompt "   "
+`)
+    expect(whitespaceInstruction[0].line).toBe(2)
+    expect(whitespaceInstruction[0].message).toContain("prompt")
+
     const multi = expectParseError(`macro bad
 step prompt run these
 `)

@@ -413,7 +413,7 @@ function parseStep(state: ParseState, line: number, detailed: readonly Token[]):
   if (verb === "custom" && skill === null) {
     error(state, line, "custom step names no skill")
   }
-  if (verb === "prompt" && !promptInstructionSeen) {
+  if (verb === "prompt" && (!promptInstructionSeen || (args[0] ?? "").trim().length === 0)) {
     error(state, line, 'prompt carries no instruction; write `step prompt "<instruction>"`')
   }
 

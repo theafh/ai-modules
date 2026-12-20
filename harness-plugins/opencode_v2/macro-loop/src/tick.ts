@@ -3595,6 +3595,9 @@ async function finalizeLanes(
     const anyAbandoned = members.some(
       (instance) => state.steps[instance.id]?.status === "abandoned",
     )
+    // A worktree recorded as retained survives until the operator removes it;
+    // later ticks must not re-fold, push, re-evaluate the tree, or remove it.
+    if (isWorktree && state.retainedWorktrees?.[key] !== undefined) continue
     // A lane whose completion fold already reached the three-attempt cap is
     // skipped entirely, so a stopped run does not re-log every tick. A worktree
     // whose completion fold reached the cap still logs its retention once.

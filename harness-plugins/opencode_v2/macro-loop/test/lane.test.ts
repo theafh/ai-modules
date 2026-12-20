@@ -2796,6 +2796,60 @@ end
     )
   })
 
+  test("a worktree retained for a dirty tree is not removed after the tree is cleaned while the run ticks", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro wt-retained-clean
+worktree feature-a
+  step implement tasks/a.md
+end
+step audit tasks/a.md
+`,
+      repo,
+    )
+    const key = "s1/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    const branch = laneBranch(runId, key)
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        writeFileSync(join(context.directory, "left-behind.txt"), "dirty\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return null
+    }
+    // The first tick dispatches the implement step; the second settles it and
+    // retains the dirty worktree while the withheld audit keeps the run ticking.
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+    const retained = logEvents(runDir).filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("dirty")
+    // The operator cleans the retained tree and commits inspection work in it
+    // while the run is still running.
+    rmSync(join(wtPath, "left-behind.txt"))
+    commitFile(wtPath, "operator-inspection.txt", "inspection\n")
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", branch)).toContain(branch)
+    expect(
+      logEvents(runDir).some((entry) => entry.event === "lane_removed" && entry.lane === key),
+    ).toBe(false)
+    // The retained worktree's operator commit is not folded into the run repository.
+    expect(git(repo, "log", "--format=%s").split("\n")).not.toContain(
+      "add operator-inspection.txt",
+    )
+    expect(existsSync(join(repo, "operator-inspection.txt"))).toBe(false)
+    expect(
+      logEvents(runDir).some(
+        (entry) => entry.event === "fold" && entry.lane === key && Number(entry.commits) > 0,
+      ),
+    ).toBe(false)
+  })
+
   test("a dirty worktree tree retains with reason dirty", async () => {
     const repo = tempRepo(tree(["a"]))
     const { runDir, deps, child } = await boot(

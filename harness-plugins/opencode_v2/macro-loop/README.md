@@ -751,7 +751,7 @@ An edit may:
 Executed and in-flight work is frozen: every instance whose record is not
 `pending`, and a `do` placeholder whose current iteration still has live work,
 must survive the re-expansion with the same structure (verb, skill, args, lane,
-frames, work item, `do` body). A `bound=` edit is the one exception: a
+frames, worktree frame, work item, `do` body). A `bound=` edit is the one exception: a
 bounds-only change applies to frozen work — the in-flight child's next
 `reconcile` reads the new bound, a pending step keeps its retry counter and
 backoff, and a spliced `do` iteration and the placeholder's body both take the

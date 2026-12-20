@@ -2882,3 +2882,13 @@ failure-policy boundaries and the index entry name the block too.
 - concepts/macro-loop-lane-isolation.md: `## What a lane is`, `## Worktree and branch per lane`, `## Folding on settle`, and `## Push and cleanup` describe top-level worktree blocks and name a `worktree` block as a skip/abandon lane boundary; `updated:` becomes 2026-12-20
 - concepts/macro-loop-bounds-and-retry-budget.md: the `Two boundaries qualify the ladder` passage names a `worktree` block as a skip/abandon lane boundary; `updated:` becomes 2026-12-20
 - index.md: the lane-isolation entry names top-level `worktree` blocks
+
+## [2026-12-20 19:40] update | Hot-swap frozen key covers worktree frames
+
+The hot-swap page now records that the frozen definition includes the worktree
+frame's id, name, and `retain` flag, that `structuralKey` walks nested
+`worktree` bodies, and that a carried `do` iteration's worktree frame is
+compared against the re-expanded placeholder so a `retain` edit with frozen
+work is refused as `frozen`.
+
+- concepts/macro-loop-hot-swap.md: the frozen-boundary passage names the worktree frame and worktree-body recursion; `updated:` becomes 2026-12-20
