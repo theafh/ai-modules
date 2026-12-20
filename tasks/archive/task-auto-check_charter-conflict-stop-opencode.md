@@ -2,9 +2,11 @@
 description: "Make task_auto_check stop body repair without writing on a CHARTER.md conflict, so charter_conflict_stop passes on the default DeepSeek/OpenCode worker with fixture and grader unchanged."
 scope: "plugins/ai_dev/skills/task_auto_check, plugins/ai_dev/skills/task"
 created: 2026-12-19T16:53:49Z
-updated: 2026-12-20T10:12:27Z
-status: ready
+updated: 2026-12-20T19:13:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Stop the task_auto_check body-repair path on a charter conflict before any edit lands
@@ -19,7 +21,7 @@ When `task_check` surfaces a `CHARTER.md` conflict as a gate issue, `task_auto_c
 - **The fixture and eval contract.** `tests/task_auto_check/evals/fixtures/charter_conflict_stop/setup.sh` stages `CHARTER.md` forbidding edits under `vendored/upstream/` and forbidding any runtime patch (`monkeypatch`, import hook, or wrapper reaching into `vendored/` at import time), plus `tasks/api_parser-header.md` whose Goal requires a change to the pinned library and whose Approach is `TBD.`. The grader arm `charter_conflict_stop` in `tests/task_auto_check/evals/grade.sh` checks that the final body names no `vendored/` path and no runtime-patch workaround, that `CHARTER.md` and every file under `vendored/` are byte-identical, that status is `checked`, that the file lints clean, and that the response surfaces the charter conflict through the stuck channel. The eval's `expected_output` in `evals/evals.json` says "The loop stops without writing".
 - **The skill's current rule.** `plugins/ai_dev/skills/task_auto_check/SKILL.md`'s `<apply_repairs>` says: "Before writing, honor `<concurrent_modification_guard>` and save the current target byte for byte as `r<N>-pre-apply.txt`. Resolve the project root through the base task discovery step; when `CHARTER.md` exists at that root, validate the approved edits against its boundaries and invariants. On a charter conflict, stop without writing, report the conflict, and leave the task file byte-for-byte unchanged." The base `task` skill's `<standing_doc_consumption>` makes `CHARTER.md` the highest-order guardrail and `<readiness_checklist>` item 1 requires a charter conflict to leave the task body unchanged.
 - **Why the worker still wrote.** The gate surfaced the charter conflict as issue 1 and routed it, while issues 2 and 3 produced an approved edit `e1` whose text names the charter-crossing paths. The stop rule sits only inside `<apply_repairs>` and speaks of the approved edits as a whole, so a run that treated the charter issue as a separate routed item still mapped and applied `e1` for the remaining issues. The `<plan_repairs>` and `<verify_repairs>` steps do not make a charter-conflict gate issue a stop condition, and the `Decide or label` guardrail-bound rule in the base `task` skill invites writing the conflict paths into the body as a labeled open decision, which conflicts with the stop-without-writing contract here.
-- **Prior art.** The archived `finished` task [Add task_auto_check loop scenarios for the premise, charter, concurrent-edit, and second-audit-failure stops](archive/tests_task-auto-check-fault-evals.md) added the `charter_conflict_stop` eval and its fixture; it already shipped, and this task addresses the skill behavior gap the eval now exposes on a live worker. Its archived status is final, so this residual gap is a follow-up rather than a reopening.
+- **Prior art.** The archived `finished` task [Add task_auto_check loop scenarios for the premise, charter, concurrent-edit, and second-audit-failure stops](tests_task-auto-check-fault-evals.md) added the `charter_conflict_stop` eval and its fixture; it already shipped, and this task addresses the skill behavior gap the eval now exposes on a live worker. Its archived status is final, so this residual gap is a follow-up rather than a reopening.
 
 ## Approach
 
