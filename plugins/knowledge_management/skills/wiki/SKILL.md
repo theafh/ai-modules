@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.25.2
+version: 1.25.3
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -271,7 +271,7 @@ Take the first candidate that validates, in this order:
 2. **The active harness's own staged user-skill path**, under the active
    harness's config root, which is that harness's active deployment root for
    this candidate: `$HOME/.config/opencode` for OpenCode, `$HOME/.claude` for
-   Claude, `$HOME/.codex` for Codex, and `$HOME/.cursor` for Cursor. Accept
+   Claude, `${CODEX_HOME:-$HOME/.codex}` for Codex, and `$HOME/.cursor` for Cursor. Accept
    only that active harness's own path, for example
    `$HOME/.config/opencode/skills/wiki` on the DeepSeek/OpenCode worker, never
    a foreign harness's deployment under the same `$HOME`. Follow a symlink
