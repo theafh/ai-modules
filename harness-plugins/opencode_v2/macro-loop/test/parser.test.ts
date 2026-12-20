@@ -790,3 +790,124 @@ until audit_stamped
     expect(repeatErrors[0].message).toContain("retry")
   })
 })
+
+describe("worktree blocks", () => {
+  test("parses a top-level worktree with optional retain and round-trips it", () => {
+    const { ast } = parse(`macro wt
+param target default="tasks/a.md"
+worktree feature-a retain
+  step implement $target
+  foreach tasks(status=open) as task
+    step audit $task
+  end
+end
+`)
+    const worktree = ast.body[0]
+    expect(worktree.kind).toBe("worktree")
+    if (worktree.kind !== "worktree") return
+    expect(worktree.name).toBe("feature-a")
+    expect(worktree.retain).toBe(true)
+    expect(worktree.body.map((node) => node.kind)).toEqual(["step", "foreach"])
+    expect(render(ast)).toContain("worktree feature-a retain")
+    expect(parse(render(ast)).ast).toEqual(ast)
+
+    const plain = parse(`macro wt
+worktree plain
+  step implement tasks/a.md
+end
+`)
+    const plainNode = plain.ast.body[0]
+    if (plainNode.kind !== "worktree") throw new Error("expected worktree")
+    expect(plainNode.retain).toBeUndefined()
+    expect(render(plain.ast)).toContain("worktree plain\n")
+    expect(parse(render(plain.ast)).ast).toEqual(plain.ast)
+  })
+
+  test("a spec whose only step sits inside a worktree block parses", () => {
+    const { ast } = parse(`macro wt-only
+worktree feature-a
+  step implement tasks/a.md
+end
+`)
+    expect(ast.body[0].kind).toBe("worktree")
+  })
+
+  test("rejects a bad name, duplicate names, nested worktree, and unknown option with line numbers", () => {
+    const badName = expectParseError(`macro bad
+worktree Bad_Name
+  step implement tasks/a.md
+end
+`)
+    expect(badName[0].line).toBe(2)
+    expect(badName[0].message).toContain("worktree name")
+
+    const duplicate = expectParseError(`macro bad
+worktree dup
+  step implement tasks/a.md
+end
+worktree dup
+  step audit tasks/a.md
+end
+`)
+    expect(duplicate[0].line).toBe(5)
+    expect(duplicate[0].message).toContain("duplicate worktree")
+
+    const nestedInForeach = expectParseError(`macro bad
+foreach tasks(status=open) as task
+  worktree inner
+    step implement $task
+  end
+end
+`)
+    expect(nestedInForeach[0].line).toBe(3)
+    expect(nestedInForeach[0].message).toContain("top level")
+
+    const nestedInWorktree = expectParseError(`macro bad
+worktree outer
+  worktree inner
+    step implement tasks/a.md
+  end
+end
+`)
+    expect(nestedInWorktree[0].line).toBe(3)
+    expect(nestedInWorktree[0].message).toContain("top level")
+
+    const nestedInDo = expectParseError(`macro bad
+do tasks(status=open) as task
+  worktree inner
+    step implement $task
+  end
+until no_work_left
+`)
+    expect(nestedInDo[0].line).toBe(3)
+    expect(nestedInDo[0].message).toContain("top level")
+
+    const nestedInRepeat = expectParseError(`macro bad
+repeat max_rounds=2 on_unmet skip
+  worktree inner
+    step implement tasks/a.md
+  end
+until audit_stamped
+`)
+    expect(nestedInRepeat[0].line).toBe(3)
+    expect(nestedInRepeat[0].message).toContain("top level")
+
+    const unknownOption = expectParseError(`macro bad
+worktree feature-a base=main
+  step implement tasks/a.md
+end
+`)
+    expect(unknownOption[0].line).toBe(2)
+    expect(unknownOption[0].message).toContain("unknown worktree option")
+  })
+
+  test("rejects a worktree never closed by end", () => {
+    const errors = expectParseError(`macro bad
+worktree feature-a
+  step implement tasks/a.md
+`)
+    expect(errors.some((entry) => entry.message.includes("worktree is never closed by end"))).toBe(
+      true,
+    )
+  })
+})

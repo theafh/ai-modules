@@ -849,3 +849,90 @@ describe("hot swap: a stopped run emits nothing", () => {
     expect(eventNames(runDir)).not.toContain("hot_swap")
   })
 })
+
+describe("hot swap: worktree blocks", () => {
+  test("an edit to a repeat inside a worktree block applies the edited maxRounds", async () => {
+    const repo = tempRepo({ "a.md": task("a") })
+    const source = `macro wt-repeat-hot
+worktree feature-a
+  repeat max_rounds=2 on_unmet stop
+    step review tasks/a.md
+  until review_clean
+end
+`
+    const { runDir, deps, child } = await boot(source, repo)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+
+    writeSpec(repo, source.replace("max_rounds=2", "max_rounds=4"))
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(eventNames(runDir)).toContain("hot_swap")
+    const reviews = state.instances.filter((instance) => instance.verb === "review")
+    expect(reviews).toHaveLength(4)
+    expect(reviews.every((instance) => instance.repeat?.maxRounds === 4)).toBe(true)
+  })
+
+  test("changing retain while a completed do iteration is carried over the swap is rejected frozen", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const source = `macro wt-retain-edit
+budget iterations=1
+worktree feature-a
+  do tasks(status=open) as task
+    step implement $task
+  until no_work_left
+end
+`
+    const { repo: target, runDir, deps } = await boot(source, repo)
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    const carried = state.instances.find((instance) => instance.doIteration !== undefined)
+    expect(carried).toBeDefined()
+    expect(state.steps[carried!.id].status).toBe("done")
+
+    writeSpec(target, source.replace("worktree feature-a", "worktree feature-a retain"))
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(rejections(runDir)).toEqual([
+      expect.objectContaining({ reason: "frozen", step: carried!.id }),
+    ])
+    expect(eventNames(runDir)).not.toContain("hot_swap")
+    for (const instance of state.instances) {
+      const frame = instance.foreachs?.find((candidate) => candidate.kind === "worktree")
+      expect(frame?.retain).not.toBe(true)
+    }
+  })
+
+  test("a reload after a retention recorded its reason applies without rejection", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const source = `macro wt-retain-reload
+worktree feature-a retain
+  step implement tasks/a.md
+end
+step implement tasks/b.md
+`
+    const { repo: target, runDir, deps, child } = await boot(source, repo)
+    child.reply = (context) =>
+      context.stepId === "s3" ? null : { status: "ok", summary: "ok" }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    const key = "s1/wt-feature-a"
+    expect(state.run.status).toBe("running")
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("retain")
+
+    writeSpec(target, `${source}# reload after retention\n`)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(rejections(runDir)).toEqual([])
+    expect(eventNames(runDir)).toContain("hot_swap")
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("retain")
+    const member = state.instances.find((instance) => instance.id === "s2@wt-feature-a")
+    const frame = member?.foreachs?.find((candidate) => candidate.kind === "worktree")
+    expect(frame).toEqual(
+      expect.objectContaining({ name: "feature-a", retain: true, retainedReason: "retain" }),
+    )
+  })
+})

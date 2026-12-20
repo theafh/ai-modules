@@ -2,9 +2,11 @@
 description: "Add a top-level worktree scope to macro-loop so a macro can create a dedicated worktree and branch and run following steps there, reusing the lane worktree and fold model."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-19T10:49:34Z
-updated: 2026-12-20T16:09:36Z
-status: ready
+updated: 2026-12-20T18:16:52Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Run top-level macro steps in a dedicated worktree and branch
@@ -17,9 +19,9 @@ A macro can create a dedicated git worktree and branch at top level and run a bl
 
 Today a worktree exists only for a lane. `src/lanes.ts`'s `laneKeysOf` derives lane keys solely from `instance.foreachs` once a `foreach` frame appears, `src/do-loop.ts`'s `repoOf` returns the lane worktree path only for `ownLaneKey(instance) !== null`, and `src/tick.ts`'s `schedule` calls `ensureLaneChain` only for a non-null `ownLaneKey`. Every top-level `step`, top-level `repeat` body, and top-level `do` body therefore runs in `state.run.repo` with no worktree, branch, or fold. A macro cannot express "create a worktree and branch and run the following steps there" without wrapping the steps in a synthetic `foreach`, which ties the worktree to a work item and gives it a `macro-lane/<runId>/<key>` branch that is folded and removed like any other lane.
 
-The existing lane model already owns the pieces a top-level worktree needs: `ensureLaneWorktree` creates a worktree and branch idempotently and branches a nested lane from its parent lane branch; `foldLane` cherry-picks a lane branch into a target with the conflict-resolver path; `removeLaneWorktree` removes a worktree and deletes its local and remote branch; `src/tick.ts`'s `foldSettled` and `finalizeLanes` run settle-time folds, completion folds, bounded fold-failure retries, push retries, and the retention policy (a dirty tree, an abandoned instance, a failed fold, or a skipped folding step with unintegrated commits keeps the worktree). The archived foundation is [lane isolation](archive/macro-loop_lane-isolation.md). The grammar lives in `src/language/ast.ts` (`MacroNode`, `ForeachNode`, `DoNode`), `src/language/parser.ts` (`parseForeachOptions`, `parseStep`, `parseSource`), `src/language/render.ts` (`renderNode`), and `src/expander.ts` (`collectDrafts`, `expandDoIteration`); `src/state.ts` defines `StepInstance`, `ForeachFrame`, `StepRecord`, and `RunState`; `src/prompt.ts`'s `renderPrompt` prints `Lane branch:`; `src/help.ts`'s `renderHelp` renders the language reference; and `README.md` documents lanes under `## Run directory` and `### Parallel blocks`. Tests live in `test/lane.test.ts`, `test/parser.test.ts`, `test/help-reference.test.ts`, and `test/params.test.ts`.
+The existing lane model already owns the pieces a top-level worktree needs: `ensureLaneWorktree` creates a worktree and branch idempotently and branches a nested lane from its parent lane branch; `foldLane` cherry-picks a lane branch into a target with the conflict-resolver path; `removeLaneWorktree` removes a worktree and deletes its local and remote branch; `src/tick.ts`'s `foldSettled` and `finalizeLanes` run settle-time folds, completion folds, bounded fold-failure retries, push retries, and the retention policy (a dirty tree, an abandoned instance, a failed fold, or a skipped folding step with unintegrated commits keeps the worktree). The archived foundation is [lane isolation](macro-loop_lane-isolation.md). The grammar lives in `src/language/ast.ts` (`MacroNode`, `ForeachNode`, `DoNode`), `src/language/parser.ts` (`parseForeachOptions`, `parseStep`, `parseSource`), `src/language/render.ts` (`renderNode`), and `src/expander.ts` (`collectDrafts`, `expandDoIteration`); `src/state.ts` defines `StepInstance`, `ForeachFrame`, `StepRecord`, and `RunState`; `src/prompt.ts`'s `renderPrompt` prints `Lane branch:`; `src/help.ts`'s `renderHelp` renders the language reference; and `README.md` documents lanes under `## Run directory` and `### Parallel blocks`. Tests live in `test/lane.test.ts`, `test/parser.test.ts`, `test/help-reference.test.ts`, and `test/params.test.ts`.
 
-**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](macro-loop_command-step.md) and [macro-loop_prompt-step.md](archive/macro-loop_prompt-step.md); the shared regions must be coordinated when the edits land.
+**Coordination:** `src/language/ast.ts`, `src/language/parser.ts`, `src/language/render.ts`, `src/help.ts`, and `README.md` under `harness-plugins/opencode_v2/macro-loop/` are co-edited with [macro-loop_command-step.md](../macro-loop_command-step.md) and [macro-loop_prompt-step.md](macro-loop_prompt-step.md); the shared regions must be coordinated when the edits land.
 
 ## Approach
 

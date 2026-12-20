@@ -38,6 +38,13 @@ function renderNode(node: MacroNode, indent: string): string[] {
       lines.push(`${indent}end`)
       return lines
     }
+    case "worktree": {
+      const retain = node.retain === true ? " retain" : ""
+      const lines = [`${indent}worktree ${node.name}${retain}`]
+      for (const child of node.body) lines.push(...renderNode(child, inner))
+      lines.push(`${indent}end`)
+      return lines
+    }
     case "repeat": {
       const lines = [`${indent}repeat max_rounds=${node.max_rounds} on_unmet ${node.on_unmet}`]
       for (const child of node.body) lines.push(...renderNode(child, inner))

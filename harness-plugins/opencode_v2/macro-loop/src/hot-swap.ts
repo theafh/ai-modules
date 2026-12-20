@@ -129,6 +129,18 @@ function collectStepBounds(nodes: readonly MacroNode[], out: Map<string, number>
  * renumbered node means a step was inserted before executed work, which must be
  * refused even when the inserted step happens to look identical.
  */
+function worktreeFrameKey(instance: StepInstance): string {
+  return JSON.stringify(
+    (instance.foreachs ?? [])
+      .filter((frame) => frame.kind === "worktree")
+      .map((frame) => ({
+        id: frame.id,
+        name: frame.name ?? null,
+        retain: frame.retain === true,
+      })),
+  )
+}
+
 function structuralKey(instance: StepInstance): string {
   return JSON.stringify({
     nodeId: instance.nodeId,
@@ -144,6 +156,7 @@ function structuralKey(instance: StepInstance): string {
         : { id: instance.workItem.id, path: instance.workItem.path ?? null },
     foreachVar: instance.foreachVar,
     foreachNodeId: instance.foreachNodeId ?? null,
+    worktreeFrames: worktreeFrameKey(instance),
     askText: instance.askText ?? null,
     blocks: (instance.blocks ?? []).map((block) => ({
       nodeId: block.nodeId,
@@ -214,8 +227,40 @@ function collectRepeatNodes(nodes: readonly MacroNode[], out: Map<string, Repeat
       collectRepeatNodes(node.body, out)
       continue
     }
-    if (node.kind === "foreach" || node.kind === "do") collectRepeatNodes(node.body, out)
+    if (node.kind === "foreach" || node.kind === "do" || node.kind === "worktree") {
+      collectRepeatNodes(node.body, out)
+    }
   }
+}
+
+/**
+ * Copy a recorded worktree retention reason from the prior instance onto the
+ * re-expanded worktree frame, so a reload after a retention keeps the frame's
+ * reason while the structural key ignores it.
+ */
+function carryRetainedReasons(
+  instances: readonly StepInstance[],
+  oldById: ReadonlyMap<string, StepInstance>,
+): StepInstance[] {
+  return instances.map((instance) => {
+    const before = oldById.get(instance.id)
+    if (before === undefined) return instance
+    const reasons = new Map<string, string>()
+    for (const frame of before.foreachs ?? []) {
+      if (frame.kind === "worktree" && frame.retainedReason !== undefined) {
+        reasons.set(`${frame.id}/wt-${frame.name ?? ""}`, frame.retainedReason)
+      }
+    }
+    if (reasons.size === 0) return instance
+    return {
+      ...instance,
+      foreachs: (instance.foreachs ?? []).map((frame) => {
+        if (frame.kind !== "worktree" || frame.retainedReason !== undefined) return frame
+        const reason = reasons.get(`${frame.id}/wt-${frame.name ?? ""}`)
+        return reason === undefined ? frame : { ...frame, retainedReason: reason }
+      }),
+    }
+  })
 }
 
 /** The repeat metadata the stored instances carry, keyed by repeat key. */
@@ -427,7 +472,11 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
     if (before === undefined) continue
     if (before.doIteration !== undefined) {
       const placeholder = expandedById.get(before.doIteration.placeholderId)
-      if (placeholder === undefined || placeholder.nodeId !== before.doIteration.nodeId) {
+      if (
+        placeholder === undefined ||
+        placeholder.nodeId !== before.doIteration.nodeId ||
+        worktreeFrameKey(before) !== worktreeFrameKey(placeholder)
+      ) {
         rejectFrozen(runDir, now, id)
         return
       }
@@ -585,7 +634,10 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
     if (instance?.verb === "do" && instance.nodeId === loop.nodeId) doLoops[id] = loop
   }
 
-  const refreshed = instances.map((instance) => refreshRepeatMetadata(instance, metaFor))
+  const refreshed = carryRetainedReasons(
+    instances.map((instance) => refreshRepeatMetadata(instance, metaFor)),
+    oldById,
+  )
 
   state.run.appliedSpecHash = sourceHash
   state.run.paramValues = paramValues

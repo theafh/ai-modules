@@ -44,6 +44,14 @@ export interface LaneFoldView {
   readonly terminal?: boolean
 }
 
+/** One retained top-level worktree, with its path, branch, and reason. */
+export interface RetainedWorktreeView {
+  readonly key: string
+  readonly path: string
+  readonly branch: string
+  readonly reason: string
+}
+
 export interface RunSnapshot {
   readonly id: string
   readonly status: string
@@ -83,6 +91,8 @@ export interface RunSnapshot {
   readonly resolvers?: readonly FoldResolverView[]
   /** Failed or stuck lane folds, so an operator need not tail the log. */
   readonly folds?: readonly LaneFoldView[]
+  /** Retained top-level worktrees, so an operator sees their path and branch. */
+  readonly retainedWorktrees?: readonly RetainedWorktreeView[]
   /**
    * The run's registry liveness label, attached by `service.status` when a
    * registry entry names the run. `snapshotOf` never sets it, so a caller with
@@ -158,6 +168,14 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       failures: 0,
     })
   }
+  const retainedWorktrees: RetainedWorktreeView[] = Object.entries(
+    state.retainedWorktrees ?? {},
+  ).map(([key, worktree]) => ({
+    key: worktree.key ?? key,
+    path: worktree.path,
+    branch: worktree.branch,
+    reason: worktree.reason,
+  }))
   return {
     id: state.run.id,
     status: state.run.status,
@@ -189,6 +207,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     ...(loops.length > 0 ? { loops } : {}),
     ...(resolvers.length > 0 ? { resolvers } : {}),
     ...(folds.length > 0 ? { folds } : {}),
+    ...(retainedWorktrees.length > 0 ? { retainedWorktrees } : {}),
   }
 }
 
@@ -353,6 +372,9 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
         fold.failures
       }${fold.terminal === true ? " terminal" : ""}`,
     )
+  }
+  for (const worktree of snapshot.retainedWorktrees ?? []) {
+    lines.push(`worktree ${worktree.path} ${worktree.branch} ${worktree.reason}`)
   }
   for (const question of snapshot.openQuestions) lines.push(`question ${question}`)
   return lines.join("\n")

@@ -1,7 +1,7 @@
 ---
 title: Macro-loop step bounds and retry budget
 created: 2026-12-03
-updated: 2026-12-14
+updated: 2026-12-20
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -64,7 +64,7 @@ The base policy decides what happens after the retry budget is spent, and the sa
 
 A step-level `skip` is lane-scoped, not step-scoped. Inside a `foreach` it marks every later step in that item `skipped` and decides the item's later repeat rounds, so an item whose `implement` fails never reaches `commit`, `audit`, `finish`, or `push`; a `do` iteration is abandoned the same way. That is what makes an unaudited task safe to leave in a backlog loop: `stacked-task-loop.macro` pairs an `audit` carrying `on_error skip` with an implement/audit repeat carrying `on_unmet abandon`, so a task that cannot be audited leaves the work set before its `finish` step.
 
-Two boundaries qualify the ladder. A step outside any `foreach` or `do` has no lane to abandon, so its `skip` marks only itself and the next top-level step runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet stop` or `abandon` as its guard. And a step-level `skip` abandons the innermost item only, so inside nested `foreach` blocks the enclosing item's later steps still run.
+Two boundaries qualify the ladder. A step outside any `foreach`, `do`, or `worktree` block has no lane to abandon, so its `skip` marks only itself and the next top-level step runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet stop` or `abandon` as its guard. A top-level `worktree` block is a skip/abandon lane boundary: a step-level `skip` inside it marks every later pending instance in the block and its nested lanes `skipped` and decides the block's later repeat rounds. And a step-level `skip` abandons the innermost item only, so inside nested `foreach` blocks the enclosing item's later steps still run.
 
 `stop` halts the run at the failing step and leaves it resumable: `resume` accepts a paused run and a stopped one and continues it from its cursor, resumes a stopped run whose record is still parked into `awaiting_operator` for the answer, adopts an `awaiting_operator` run whose parked step carries a fresh answer, and adopts a `running` run left behind by a restart ([`service.ts`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts) refuses anything else), so the halt hands the run to the operator rather than discarding it. A failed `commit` or `push` takes `stop` because a half-landed change should not be papered over without a human look.
 

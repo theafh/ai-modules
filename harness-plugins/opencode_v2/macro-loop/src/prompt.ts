@@ -22,7 +22,11 @@ function resolveName(
 ): string | null {
   const frames = instance.foreachs ?? []
   for (let i = frames.length - 1; i >= 0; i--) {
-    if (frames[i].varName === name) return frames[i].item.id
+    const frame = frames[i]
+    // A worktree frame carries no binding; a legacy frame with no `kind` is a
+    // pre-`kind` foreach frame, so it still resolves its variable.
+    if (frame.kind === "worktree") continue
+    if (frame.varName === name && frame.item !== undefined) return frame.item.id
   }
   return paramValues[name] ?? null
 }

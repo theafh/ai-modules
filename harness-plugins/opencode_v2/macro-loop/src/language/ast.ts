@@ -138,6 +138,20 @@ export interface RepeatNode {
 }
 
 /**
+ * A top-level `worktree <name> [retain]` block closed by `end`. Its body runs
+ * in a dedicated git worktree and branch derived from the name; `retain` keeps
+ * the worktree after the block completes.
+ */
+export interface WorktreeNode {
+  readonly kind: "worktree"
+  readonly id: string
+  readonly name: string
+  /** Omitted means the worktree is removed after a clean completion fold. */
+  readonly retain?: boolean
+  readonly body: readonly MacroNode[]
+}
+
+/**
  * A `do` loop. Its body is not pre-expanded: the runtime resolves the selector
  * at the top of every iteration and splices one iteration's instances in.
  */
@@ -160,6 +174,7 @@ export type MacroNode =
   | ForeachNode
   | RepeatNode
   | DoNode
+  | WorktreeNode
 
 /**
  * One declared macro parameter. A parameter with no `default` is required: a

@@ -45,14 +45,37 @@ export interface EnclosingRepeat {
   readonly repeatEndIndex: number
 }
 
-/** One enclosing `foreach` or `do` frame: the variable name and the item it binds. */
+/**
+ * One enclosing `foreach`, `do`, or `worktree` frame. A `foreach` or `do` frame
+ * binds a variable name and work item; a `worktree` frame carries the block's
+ * name, its `retain` flag, and the retention reason once the worktree is kept,
+ * with no variable binding.
+ */
 export interface ForeachFrame {
   /** The AST node id of the declaring block, so a lane can name it. */
   readonly id: string
-  /** Whether the frame is a `foreach` item or a `do` iteration. */
-  readonly kind: "foreach" | "do"
-  readonly varName: string
-  readonly item: WorkItem
+  /** Whether the frame is a `foreach` item, a `do` iteration, or a worktree block. */
+  readonly kind: "foreach" | "do" | "worktree"
+  readonly varName?: string
+  readonly item?: WorkItem
+  /** The worktree block's name, present on a `worktree` frame. */
+  readonly name?: string
+  /** Whether the worktree block carried `retain`. */
+  readonly retain?: boolean
+  /** The retention reason recorded when the worktree was retained. */
+  readonly retainedReason?: string
+}
+
+/** One retained worktree's path, branch, and reason, keyed by worktree key. */
+export interface RetainedWorktree {
+  /** The worktree's lane key, e.g. `s2/wt-feature-a`. */
+  readonly key: string
+  /** The worktree directory under the run directory. */
+  readonly path: string
+  /** The worktree branch, `macro-worktree/<runId>/<sanitized name>`. */
+  readonly branch: string
+  /** Why the worktree survived: retain, dirty, abandoned, fold_failed, or skipped_fold. */
+  readonly reason: string
 }
 
 /**
@@ -434,6 +457,12 @@ export interface RunState {
   lanePushes?: Record<string, LanePush>
   /** Completion-fold failures, keyed by lane key. */
   laneFolds?: Record<string, LaneFold>
+  /**
+   * Retained top-level worktree blocks, keyed by worktree key, carrying the
+   * worktree's path, branch, and retention reason. Optional, so a state written
+   * before worktree blocks existed loads unchanged.
+   */
+  retainedWorktrees?: Record<string, RetainedWorktree>
   /** Answer ids already rejected, so a repeated tick logs each rejection once. */
   rejectedAnswers?: string[]
   /**
@@ -630,7 +659,7 @@ function migrateState(state: RunState, runDir: string): RunState {
       (frame) =>
         frame.id === undefined ||
         frame.id === "" ||
-        (frame.kind !== "foreach" && frame.kind !== "do"),
+        (frame.kind !== "foreach" && frame.kind !== "do" && frame.kind !== "worktree"),
     ),
   )
   const run = {

@@ -265,3 +265,63 @@ describe("the operator-stop adoption wording", () => {
     expect(entry?.[1]).toContain("concepts/macro-loop-run-ownership.md")
   })
 })
+
+suite("the docs describe top-level worktree blocks beside lanes", () => {
+  test("both concept pages name the top-level worktree block and the worktree block as a skip/abandon lane boundary", () => {
+    const lanes = page("macro-loop-lane-isolation.md")
+    expect(lanes).toContain("top-level `worktree` block")
+    expect(lanes).toContain("skip/abandon lane boundary")
+    expect(lanes).toContain("<runDir>/worktrees/<sanitized name>")
+    expect(lanes).toContain("macro-worktree/<runId>/<sanitized name>")
+    expect(lanes).toContain("worktree_retained")
+
+    const bounds = page("macro-loop-bounds-and-retry-budget.md")
+    const start = bounds.indexOf("Two boundaries qualify the ladder.")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = bounds.indexOf("`stop` halts the run", start)
+    expect(end).toBeGreaterThan(start)
+    const boundary = bounds.slice(start, end)
+    expect(boundary).toContain("top-level `worktree` block")
+    expect(boundary).toContain("skip/abandon lane boundary")
+  })
+
+  test("the index entry and the log entry name the top-level worktree block", () => {
+    const index = readFileSync(join(WIKI, "index.md"), "utf8").replace(/\s+/g, " ")
+    expect(index).toContain("top-level `worktree` block")
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("Top-level worktree blocks in macro-loop")
+    expect(log).toContain("concepts/macro-loop-lane-isolation.md")
+    expect(log).toContain("concepts/macro-loop-bounds-and-retry-budget.md")
+    expect(log).toContain("index.md")
+  })
+
+  test("the README Run directory, Parallel blocks, and Failure policies passages describe the block and its boundary", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    const failureStart = readme.indexOf("## Failure policies")
+    const runStart = readme.indexOf("## Run directory")
+    expect(failureStart).toBeGreaterThanOrEqual(0)
+    expect(runStart).toBeGreaterThan(failureStart)
+    const failure = readme.slice(failureStart, runStart)
+    expect(failure).toContain("top-level `worktree` block")
+    expect(failure).toContain("skip/abandon lane boundary")
+
+    const parallelStart = readme.indexOf("### Parallel blocks")
+    const pickedStart = readme.indexOf("### Picked loops")
+    expect(parallelStart).toBeGreaterThanOrEqual(0)
+    expect(pickedStart).toBeGreaterThan(parallelStart)
+    expect(readme.slice(parallelStart, pickedStart)).toContain("top-level `worktree <name> [retain]` block")
+
+    const run = readme.slice(runStart)
+    expect(run).toContain("top-level `worktree <name>` block")
+    expect(run).toContain("worktree_retained")
+    expect(run).toContain("retainedWorktrees")
+  })
+
+  test("both concept pages bump their updated field to the change date", () => {
+    for (const name of ["macro-loop-lane-isolation.md", "macro-loop-bounds-and-retry-budget.md"]) {
+      const updated = page(name).match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+      expect(updated).not.toBe("")
+      expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-20"))
+    }
+  })
+})

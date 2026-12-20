@@ -10,6 +10,7 @@ import {
   laneBranch,
   laneWorktreePath,
   ownLaneKey,
+  worktreeNameOf,
 } from "../src/lanes.js"
 import { startRun } from "../src/run.js"
 import {
@@ -2508,5 +2509,666 @@ describe("shipped single-task spec folds its commits", () => {
     expect(subjects).toContain("add impl.txt")
     // The repeat's commit and the finish's commit are both in the spec.
     expect(logEvents(runDir).filter((entry) => entry.event === "fold").length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe("top-level worktree scope", () => {
+  test("runs a worktree block in worktrees/<name> on the macro-worktree branch, and outside steps in the repo", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro wt
+param target default="tasks/a.md"
+step implement $target
+worktree feature-a retain
+  step implement $target
+end
+step review $target
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.run.lanesDisabled).toBeUndefined()
+
+    const key = "s2/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    const branch = `macro-worktree/${runId}/feature-a`
+    expect(worktreeNameOf(key)).toBe("feature-a")
+    expect(worktreeNameOf("s1/t1")).toBeNull()
+    expect(laneWorktreePath(runDir, key)).toBe(wtPath)
+    expect(laneBranch(runId, key)).toBe(branch)
+
+    const blockInstance = state.instances.find((instance) => instance.id === "s3@wt-feature-a")
+    expect(blockInstance).toBeDefined()
+    expect(blockInstance?.lane).toBe(key)
+    expect(blockInstance?.workItem).toBeNull()
+    expect(blockInstance?.foreachVar).toBeNull()
+    expect(blockInstance?.foreachNodeId).toBeNull()
+    const frame = blockInstance?.foreachs?.[0]
+    expect(frame?.kind).toBe("worktree")
+    expect(frame?.id).toBe("s2")
+    expect(frame?.name).toBe("feature-a")
+    expect(frame?.retain).toBe(true)
+    expect(frame?.varName).toBeUndefined()
+    expect(frame?.item).toBeUndefined()
+
+    const blockDispatch = dispatchOf(child, "s3@wt-feature-a")
+    expect(blockDispatch?.directory).toBe(wtPath)
+    expect(blockDispatch?.text).toContain(`Repository: ${wtPath}`)
+    expect(blockDispatch?.text).toContain(`Lane branch: ${branch}`)
+    expect(blockDispatch?.text).toContain("Arguments: tasks/a.md")
+    expect(dispatchOf(child, "s1")?.directory).toBe(repo)
+    expect(dispatchOf(child, "s4")?.directory).toBe(repo)
+    expect(dispatchOf(child, "s1")?.text).toContain("Arguments: tasks/a.md")
+    expect(git(wtPath, "rev-parse", "--abbrev-ref", "HEAD")).toBe(branch)
+    expect(git(repo, "branch", "--list", branch)).toContain(branch)
+  })
+
+  test("a spec whose only step sits inside a worktree block parses and runs", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-only
+worktree feature-a
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches).toHaveLength(1)
+    expect(child.dispatches[0].directory).toBe(join(runDir, "worktrees", "feature-a"))
+  })
+
+  test("a foreach inside a worktree opens a nested lane branching from and folding into the worktree branch", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-nested
+worktree feature-a
+  step implement tasks/a.md
+  foreach tasks(status=open) as task
+    step implement $task
+  end
+end
+`,
+      repo,
+    )
+    const sawBlock: boolean[] = []
+    child.reply = (context) => {
+      if (context.stepId === "s2@wt-feature-a") {
+        commitFile(context.directory, "block.txt", "block\n")
+        return { status: "ok", summary: "ok" }
+      }
+      sawBlock.push(existsSync(join(context.directory, "block.txt")))
+      const file = itemFile(context.text)
+      if (file) commitFile(context.directory, file.replace(/^tasks\//, ""), `nested ${file}\n`)
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(sawBlock).toEqual([true, true])
+    const nested = state.instances.filter((instance) => instance.id.startsWith("s4@"))
+    expect(nested.map((instance) => instance.lane)).toEqual([
+      "s1/wt-feature-a/s3/t1",
+      "s1/wt-feature-a/s3/t2",
+    ])
+    expect(nested.map((instance) => instance.workItem?.id)).toEqual(["a", "b"])
+    expect(nested.map((instance) => instance.foreachVar)).toEqual(["task", "task"])
+    for (const instance of nested) {
+      expect(dispatchOf(child, instance.id)?.directory).toContain(join(runDir, "lanes"))
+    }
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects).toContain("add block.txt")
+    expect(subjects).toContain("add a.md")
+    expect(subjects).toContain("add b.md")
+  })
+
+  test("a do inside a worktree opens a nested lane branching from and folding into the worktree branch", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-nested-do
+worktree feature-a
+  step implement tasks/a.md
+  do files(glob=tasks/*.md) as f
+    step implement $f
+  until no_work_left
+end
+`,
+      repo,
+    )
+    const sawBlock: boolean[] = []
+    child.reply = (context) => {
+      if (context.stepId === "s2@wt-feature-a") {
+        commitFile(context.directory, "block.txt", "block\n")
+        return { status: "ok", summary: "ok" }
+      }
+      sawBlock.push(existsSync(join(context.directory, "block.txt")))
+      const file = itemFile(context.text)
+      if (file) commitFile(context.directory, file.replace(/^tasks\//, ""), `nested ${file}\n`)
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(sawBlock).toEqual([true, true])
+    const placeholder = state.instances.find((instance) => instance.id === "s3@wt-feature-a")
+    expect(placeholder?.lane).toBe("s1/wt-feature-a")
+    const spliced = state.instances.filter((instance) => instance.doIteration !== undefined)
+    expect(spliced.map((instance) => instance.lane).sort()).toEqual([
+      "s1/wt-feature-a/s3/w1",
+      "s1/wt-feature-a/s3/w2",
+    ])
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects).toContain("add block.txt")
+    expect(subjects).toContain("add a.md")
+    expect(subjects).toContain("add b.md")
+  })
+
+  test("a repeat inside a worktree runs every round in the same worktree", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-repeat
+worktree feature-a
+  repeat max_rounds=2 on_unmet stop
+    step review tasks/a.md
+  until review_clean
+end
+`,
+      repo,
+    )
+    child.reply = (context) => ({
+      status: "ok",
+      summary: context.stepId.endsWith(".r1") ? "needs work" : "clean",
+    })
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    const rounds = state.instances.filter((instance) => instance.verb === "review")
+    expect(rounds).toHaveLength(2)
+    expect(rounds.every((instance) => instance.lane === "s1/wt-feature-a")).toBe(true)
+    for (const instance of rounds) {
+      expect(dispatchOf(child, instance.id)?.directory).toBe(wtPath)
+    }
+  })
+
+  test("a skip inside a worktree marks later pending block and nested-lane instances skipped and decides later repeat rounds", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-skip
+worktree feature-a
+  step implement tasks/a.md on_error skip
+  foreach tasks(status=open) as task
+    do files(glob=tasks/*.md) as f
+      step review $f
+    until no_work_left
+  end
+  repeat max_rounds=2 on_unmet stop
+    step audit tasks/a.md
+  until audit_stamped
+  step finish tasks/a.md
+end
+step review tasks/a.md
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") return { status: "failed", summary: "boom" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s2@wt-feature-a"].status).toBe("skipped")
+    const doPlaceholders = state.instances.filter((instance) => instance.verb === "do")
+    expect(doPlaceholders.length).toBe(2)
+    expect(doPlaceholders.every((instance) => state.steps[instance.id]?.status === "skipped")).toBe(true)
+    const repeatSteps = state.instances.filter((instance) => instance.verb === "audit")
+    expect(repeatSteps).toHaveLength(2)
+    expect(repeatSteps.every((instance) => state.steps[instance.id]?.status === "skipped")).toBe(true)
+    expect(state.steps["s8@wt-feature-a"].status).toBe("skipped")
+    expect(state.steps["s9"].status).toBe("done")
+    expect(state.decidedRounds).toContain("s6|wt-feature-a#1")
+    expect(state.decidedRounds).toContain("s6|wt-feature-a#2")
+    expect(child.dispatches.some((dispatch) => dispatch.stepId === "s9")).toBe(true)
+    expect(child.dispatches.some((dispatch) => dispatch.stepId.startsWith("s4@"))).toBe(false)
+    expect(child.dispatches.some((dispatch) => dispatch.stepId.startsWith("s7@"))).toBe(false)
+  })
+
+  test("a skip at top level outside any block marks only itself", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro top-skip
+step implement tasks/a.md on_error skip
+step review tasks/a.md
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") return { status: "failed", summary: "boom" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.steps.s2.status).toBe("done")
+    expect(child.dispatches.some((dispatch) => dispatch.stepId === "s2")).toBe(true)
+  })
+})
+
+describe("worktree retention and cleanup", () => {
+  test("a worktree retain block keeps its worktree and branch and macro status lists it", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro wt-retain
+worktree feature-a retain
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const key = "s1/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    const branch = `macro-worktree/${runId}/feature-a`
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", branch)).toContain(branch)
+    expect(state.retainedWorktrees?.[key]).toEqual(
+      expect.objectContaining({ key, path: wtPath, branch, reason: "retain" }),
+    )
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.retainedWorktrees).toEqual([
+      expect.objectContaining({ key, path: wtPath, branch, reason: "retain" }),
+    ])
+    expect(formatSnapshot(snapshot)).toContain(`worktree ${wtPath} ${branch} retain`)
+    const events = logEvents(runDir)
+    const retained = events.filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]).toEqual(
+      expect.objectContaining({ lane: key, path: wtPath, reason: "retain" }),
+    )
+    expect(
+      events.some((entry) => entry.event === "lane_cleanup_pending" && entry.lane === key),
+    ).toBe(false)
+    const instance = state.instances.find((candidate) => candidate.id === "s2@wt-feature-a")
+    expect(instance?.foreachs?.[0]).toEqual(
+      expect.objectContaining({ name: "feature-a", retain: true, retainedReason: "retain" }),
+    )
+  })
+
+  test("a dirty worktree tree retains with reason dirty", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-dirty
+worktree feature-a
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      writeFileSync(join(context.directory, "left-behind.txt"), "dirty\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const events = logEvents(runDir)
+    const retained = events.filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("dirty")
+    expect(retained[0]?.lane).toBe("s1/wt-feature-a")
+    expect(existsSync(join(runDir, "worktrees", "feature-a", ".git"))).toBe(true)
+    expect(
+      events.some(
+        (entry) => entry.event === "lane_cleanup_pending" && entry.lane === "s1/wt-feature-a",
+      ),
+    ).toBe(false)
+  })
+
+  test("an abandoned instance retains with reason abandoned", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child, clock } = await boot(
+      `macro wt-abandoned
+worktree feature-a
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s2@wt-feature-a"].status).toBe("abandoned")
+    const retained = logEvents(runDir).filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("abandoned")
+    expect(retained[0]?.lane).toBe("s1/wt-feature-a")
+    expect(existsSync(join(runDir, "worktrees", "feature-a", ".git"))).toBe(true)
+  })
+
+  test("a failed settle-time fold retains with reason fold_failed", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-fold-failed
+worktree feature-a
+  step implement tasks/a.md
+  step commit on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "out.txt", "lane\n")
+      if (verb === "commit") writeFileSync(join(repo, "out.txt"), "operator work\n")
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps["s3@wt-feature-a"].foldStatus).toBe("failed")
+    const events = logEvents(runDir)
+    const retained = events.filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("fold_failed")
+    expect(retained[0]?.lane).toBe("s1/wt-feature-a")
+    expect(existsSync(join(runDir, "worktrees", "feature-a", ".git"))).toBe(true)
+    expect(
+      events.some(
+        (entry) => entry.event === "lane_cleanup_pending" && entry.lane === "s1/wt-feature-a",
+      ),
+    ).toBe(false)
+  })
+
+  test("a skipped folding step with unintegrated commits retains with reason skipped_fold", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro wt-skipped-fold
+worktree feature-a
+  step implement tasks/a.md
+  step commit on_error skip
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "unfolded.txt", "x\n")
+      if (verb === "commit") return { status: "failed", summary: "commit failed" }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const key = "s1/wt-feature-a"
+    expect(state.steps["s3@wt-feature-a"].status).toBe("skipped")
+    expect(existsSync(join(runDir, "worktrees", "feature-a", ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", laneBranch(runId, key))).toContain(laneBranch(runId, key))
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).not.toContain("add unfolded.txt")
+    const retained = logEvents(runDir).filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("skipped_fold")
+    expect(retained[0]?.lane).toBe(key)
+  })
+
+  test("a worktree whose removal fails logs lane_remove_failed and cleanup pending with the worktrees path", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro wt-remove-fail
+worktree feature-a
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    const key = "s1/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+    git(repo, "worktree", "lock", wtPath)
+    settle(runDir, child, "s2@wt-feature-a")
+    await tick(runDir, deps)
+    const events = logEvents(runDir)
+    const failed = events.find((entry) => entry.event === "lane_remove_failed")
+    expect(failed?.lane).toBe(key)
+    expect(failed?.path).toBe(wtPath)
+    const pending = events.find((entry) => entry.event === "lane_cleanup_pending")
+    expect(pending?.lane).toBe(key)
+    expect(pending?.path).toBe(wtPath)
+    expect(pending?.reason).toBe("removal_failed")
+    expect(String(pending?.path)).not.toContain(join(runDir, "lanes"))
+    expect(laneBranch(runId, key)).toBe(`macro-worktree/${runId}/feature-a`)
+  })
+
+  test("a retained worktree block containing a do keeps name, retain, and reason on every member including spliced iterations", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps } = await boot(
+      `macro wt-do-retain
+worktree feature-a retain
+  do tasks(status=open) as task
+    step implement $task
+  until no_work_left
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.retainedWorktrees?.["s1/wt-feature-a"]?.reason).toBe("retain")
+    const spliced = state.instances.filter((instance) => instance.doIteration !== undefined)
+    expect(spliced).toHaveLength(2)
+    expect(spliced.map((instance) => instance.lane).sort()).toEqual([
+      "s1/wt-feature-a/s2/w1",
+      "s1/wt-feature-a/s2/w2",
+    ])
+    for (const instance of state.instances) {
+      const frame = instance.foreachs?.find((candidate) => candidate.kind === "worktree")
+      expect(frame).toEqual(
+        expect.objectContaining({ name: "feature-a", retain: true, retainedReason: "retain" }),
+      )
+    }
+    const retained = logEvents(runDir).filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("retain")
+  })
+
+  test("a clean completed worktree settles folds, pushes, and removes its local and remote branch", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const bare = bareRemote()
+    git(repo, "remote", "add", "origin", bare)
+    const { runDir, runId, deps, child } = await boot(
+      `macro wt-push
+worktree feature-a
+  step implement tasks/a.md
+  step commit
+  step review tasks/a.md
+end
+`,
+      repo,
+    )
+    const runBranch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    let reviewSawFoldedCommit = false
+    let reviewSawPush = false
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "one.txt", "1\n")
+      if (verb === "review") {
+        reviewSawFoldedCommit = git(repo, "log", "--format=%s", "HEAD").split("\n").includes("add one.txt")
+        reviewSawPush = logEvents(runDir).some(
+          (entry) => entry.event === "pushed" && entry.branch === runBranch,
+        )
+        commitFile(context.directory, "two.txt", "2\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(reviewSawFoldedCommit).toBe(true)
+    expect(reviewSawPush).toBe(true)
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects).toContain("add one.txt")
+    expect(subjects).toContain("add two.txt")
+    const pushed = logEvents(runDir).filter((entry) => entry.event === "pushed")
+    expect(pushed.length).toBeGreaterThanOrEqual(2)
+    const key = "s1/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    expect(existsSync(wtPath)).toBe(false)
+    expect(git(repo, "branch", "--list", laneBranch(runId, key))).toBe("")
+    const remoteRefs = git(bare, "for-each-ref", "--format=%(refname)")
+    expect(remoteRefs).not.toContain(laneBranch(runId, key))
+    expect(remoteRefs).toContain(`refs/heads/${runBranch}`)
+  })
+})
+
+describe("worktree failures", () => {
+  test("a git worktree creation failure fails the first instance with lane_failed and applies on_error", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-create-fail
+worktree feature-a
+  step implement tasks/a.md on_error skip
+  step audit tasks/a.md on_error skip
+end
+`,
+      repo,
+    )
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    mkdirSync(wtPath, { recursive: true })
+    writeFileSync(join(wtPath, "stale.txt"), "stale\n")
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches).toHaveLength(0)
+    expect(state.steps["s2@wt-feature-a"].status).toBe("skipped")
+    expect(state.steps["s3@wt-feature-a"].status).toBe("skipped")
+    const events = logEvents(runDir)
+    const failed = events.find((entry) => entry.event === "lane_failed")
+    expect(failed?.lane).toBe("s1/wt-feature-a")
+    expect(String(failed?.error)).toContain("git worktree add failed")
+  })
+
+  test("a non-git repository refuses worktree creation with a failed first instance", async () => {
+    const repo = plainRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-nongit
+worktree feature-a
+  step implement tasks/a.md on_error skip
+end
+`,
+      repo,
+    )
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches).toHaveLength(0)
+    expect(state.steps["s2@wt-feature-a"].status).toBe("skipped")
+    const failed = logEvents(runDir).find((entry) => entry.event === "lane_failed")
+    expect(failed?.lane).toBe("s1/wt-feature-a")
+    expect(existsSync(join(runDir, "worktrees"))).toBe(false)
+  })
+
+  test("a run with lanesDisabled refuses worktree creation instead of dispatching in the repo", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro wt-disabled
+worktree feature-a
+  step implement tasks/a.md on_error skip
+end
+`,
+      repo,
+    )
+    const raw = JSON.parse(readFileSync(statePath(runDir), "utf8")) as Record<string, unknown>
+    ;(raw.run as Record<string, unknown>).lanesDisabled = true
+    writeJsonAtomic(statePath(runDir), raw)
+    withhold(child)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(0)
+    expect(state.steps["s2@wt-feature-a"].status).toBe("skipped")
+    expect(logEvents(runDir).some((entry) => entry.event === "lane_failed")).toBe(true)
+  })
+
+  test("a worktree fold conflict dispatches the existing resolver", async () => {
+    const repo = tempRepo(tree(["a"]))
+    writeFileSync(join(repo, "conflict.txt"), "base\n")
+    git(repo, "add", "conflict.txt")
+    git(repo, "commit", "-qm", "base conflict")
+    const { runDir, runId, deps, child } = await boot(
+      `macro wt-conflict
+worktree feature-a
+  step implement tasks/a.md
+  step commit on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        writeFileSync(join(context.directory, "conflict.txt"), "resolved\n")
+        git(context.directory, "add", "conflict.txt")
+        execFileSync("git", ["-c", "core.editor=true", "cherry-pick", "--continue"], {
+          cwd: context.directory,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        })
+        return { status: "ok", summary: "resolved conflict" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "conflict.txt", "lane\n")
+      if (verb === "commit") {
+        writeFileSync(join(repo, "conflict.txt"), "target\n")
+        git(repo, "add", "conflict.txt")
+        git(repo, "commit", "-qm", "target conflict")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@wt-feature-a"].foldResolver?.status).toBe("resolved")
+    const resolver = child.dispatches.find((dispatch) => dispatch.stepId.endsWith(".fold-resolver"))
+    expect(resolver?.directory).toBe(repo)
+    expect(resolver?.text).toContain(laneBranch(runId, "s1/wt-feature-a"))
+    expect(
+      logEvents(runDir).some((entry) => entry.event === "fold_resolver_dispatched"),
+    ).toBe(true)
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+  })
+
+  test("a failed worktree completion fold follows the bounded retry and terminal escalation path", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, clock, deps, child } = await boot(
+      `macro wt-fold-retry
+worktree feature-a
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      commitFile(context.directory, "out.txt", "lane\n")
+      writeFileSync(join(repo, "out.txt"), "operator work\n")
+      return { status: "ok", summary: "ok" }
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    const key = "s1/wt-feature-a"
+    expect(state.run.status).toBe("running")
+    expect(state.laneFolds?.[key]?.failures).toBe(1)
+    clock.advance(31_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.laneFolds?.[key]?.failures).toBe(2)
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("lane_fold_failed")
+    const events = logEvents(runDir)
+    expect(events.filter((entry) => entry.event === "lane_fold_failed")).toHaveLength(3)
+    expect(events.some((entry) => entry.event === "lane_fold_escalated")).toBe(true)
+    const retained = events.filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(1)
+    expect(retained[0]?.reason).toBe("fold_failed")
+    expect(retained[0]?.lane).toBe(key)
   })
 })

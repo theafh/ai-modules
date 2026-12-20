@@ -338,6 +338,26 @@ stop adopts a dispatched child's already-written valid return, and abandons and
 interrupts every dispatched child without one. A pause lets in-flight returns
 land without dispatching new work.
 
+A top-level `worktree <name> [retain]` block opens a dedicated git worktree and
+branch for its body, closed by `end`:
+
+```text
+worktree feature-a retain
+  step implement $task
+  step commit
+end
+```
+
+The name matches `^[a-z0-9][a-z0-9-]*$` and must be unique in the spec; a
+`worktree` block is top-level only, and an unknown header option is a parse
+error. The block runs in `<runDir>/worktrees/<sanitized name>` on
+`macro-worktree/<runId>/<sanitized name>`, and its instances carry the lane key
+`<nodeId>/wt-<name>`. A `foreach` or `do` inside the block opens a nested lane
+that branches from and folds into the worktree branch, and a `repeat` inside it
+runs in the same worktree. Its commit and push rules match a lane, and its brief
+names the worktree path as `Repository:` and the worktree branch on the branch
+line.
+
 The position a status or registry line prints is display-only: while the flat
 index lands on a pending `do` placeholder with a live iteration, it steps into the
 innermost executing instance and reads `iteration K` instead of `step N/M`, while
@@ -396,12 +416,15 @@ keeps an unaudited task from being finished: `stacked-task-loop.macro` pairs an
 `on_unmet abandon`, so a task that cannot be audited leaves the work set before
 its `finish` step.
 
-Two boundaries qualify the ladder. A step outside any `foreach` or `do` has no
-lane to abandon, so its `skip` marks only itself and the next top-level step
-runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet
-stop` or `abandon` as its guard. And a step-level `skip` abandons the innermost
-item only, so inside nested `foreach` blocks the enclosing item's later steps
-still run.
+Two boundaries qualify the ladder. A step outside any `foreach`, `do`, or
+`worktree` block has no lane to abandon, so its `skip` marks only itself and the
+next top-level step runs; a top-level `audit`/`finish` pair therefore needs a
+repeat's `on_unmet stop` or `abandon` as its guard. A top-level `worktree` block
+is a skip/abandon lane boundary: a step-level `skip` inside it marks every later
+pending instance in the block and its nested lanes `skipped` and decides the
+block's later repeat rounds. And a step-level `skip` abandons the innermost item
+only, so inside nested `foreach` blocks the enclosing item's later steps still
+run.
 
 ## Run directory
 
@@ -409,9 +432,15 @@ One directory per run at `.macro-loop/<run-id>/` in the repository root. It hold
 `spec.json`, `state.json`, the child mailbox, checkpoints, the operator inbox, and
 an append-only `log.jsonl`. A parallel lane runs in its own git worktree under
 `.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
-`macro-lane/<run-id>/<sanitized-lane-key>`; a lane's commits are cherry-picked back
-into the run repository (or into its enclosing lane's worktree) as the lane folds,
-and the folded run branch is pushed to `origin`. A genuine cherry-pick conflict
+`macro-lane/<run-id>/<sanitized-lane-key>`; a top-level `worktree <name>` block
+runs in `.macro-loop/<run-id>/worktrees/<sanitized-name>/`, checked out on
+`macro-worktree/<run-id>/<sanitized-name>`. A lane's and a worktree block's
+commits are cherry-picked back into the run repository (or into its enclosing
+lane's or worktree's tree) as the lane folds, and the folded run branch is pushed
+to `origin`. A `worktree` block whose creation fails in a git repository fails
+its first instance with `lane_failed`, and a non-git repository or a run with
+lanes disabled refuses creation instead of dispatching in the run repository. A
+genuine cherry-pick conflict
 on a settle-time fold — unmerged paths in a clean fold target — dispatches one
 resolver child in that target worktree with the conflicting paths, the selected
 commit range, the target branch, and the lane branch. The folding step stays
@@ -458,7 +487,17 @@ skipped or abandoned folding steps were later superseded by a clean fold on a
 clean tree proceeds to removal and logs `lane_removed`. A lane the retention
 policy keeps logs `lane_dirty` for a dirty tree, and a completed run that still
 holds a worktree appends one `lane_cleanup_pending` line per survivor with its
-lane, path, and a `reason` of `removal_failed` or `retained`. Every log line
+lane, path, and a `reason` of `removal_failed` or `retained`. A top-level
+`worktree` block uses the same fold, push, and removal events with its worktree
+key in `lane`, and is retained instead when its header carries `retain`, its
+tree is dirty, an instance was abandoned, a fold failed, or a skipped folding
+step left unintegrated commits: it logs one `worktree_retained` event with the
+worktree key, path, and the first matching reason (`retain`, `dirty`,
+`abandoned`, `fold_failed`, or `skipped_fold`), records its path, branch, and
+reason under `retainedWorktrees`, suppresses the duplicate `lane_cleanup_pending`
+entry, and appears as a `worktree <path> <branch> <reason>` line in `macro
+status`; a failed removal still logs `lane_remove_failed` and a
+`lane_cleanup_pending` entry with reason `removal_failed`. Every log line
 carries an ISO 8601 UTC `at`
 stamped from the run's clock, and each duration-bearing event also carries `step`,
 `attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.

@@ -1,13 +1,14 @@
 /**
- * Lane isolation: each parallel lane runs in its own git worktree and branch, so
- * two work items never share an index or a working tree. A lane is the set of
- * instances under one `foreach` work item, keyed hierarchically by the enclosing
- * block node ids and their item/iteration frames (`s3/t1`, `s3/t1/s7/w1`).
+ * Lane isolation: each parallel lane and each top-level worktree block runs in
+ * its own git worktree and branch, so two work items never share an index or a
+ * working tree. A lane is the set of instances under one `foreach` work item or
+ * one `worktree` block, keyed hierarchically by the enclosing block node ids and
+ * their item/iteration/worktree frames (`s3/t1`, `s3/t1/s7/w1`, `s2/wt-feature-a`).
  *
- * A lane instance is one whose enclosing frames include at least one `foreach`;
- * a `do` frame is a lane boundary only once a `foreach` sits above it. The work
- * tree path and branch name are derived from the lane key, and the enclosing
- * lane is the longest lane-key prefix.
+ * A lane instance is one whose enclosing frames include at least one `foreach`
+ * or `worktree`; a `do` frame is a lane boundary only once a `foreach` or
+ * `worktree` sits above it. The worktree path and branch name are derived from
+ * the lane key, and the enclosing lane is the longest lane-key prefix.
  */
 
 import { execFileSync } from "node:child_process"
@@ -31,13 +32,28 @@ export function sanitizeLaneKey(key: string): string {
   return key.replace(/[^A-Za-z0-9._-]/g, "-")
 }
 
-/** The worktree path for a lane, under the run directory. */
+/**
+ * The worktree block's name when `key` is a worktree key, or null for an
+ * ordinary lane key. A key is a worktree key when its last segment starts with
+ * `wt-`; the name is the remainder.
+ */
+export function worktreeNameOf(key: string): string | null {
+  const segments = key.split("/")
+  const last = segments[segments.length - 1] ?? ""
+  return last.startsWith("wt-") ? last.slice("wt-".length) : null
+}
+
+/** The worktree path for a lane or worktree key, under the run directory. */
 export function laneWorktreePath(runDir: string, key: string): string {
+  const name = worktreeNameOf(key)
+  if (name !== null) return join(runDir, "worktrees", sanitizeLaneKey(name))
   return join(runDir, "lanes", sanitizeLaneKey(key))
 }
 
-/** The branch name for a lane. */
+/** The branch name for a lane or worktree key. */
 export function laneBranch(runId: string, key: string): string {
+  const name = worktreeNameOf(key)
+  if (name !== null) return `macro-worktree/${runId}/${sanitizeLaneKey(name)}`
   return `macro-lane/${runId}/${sanitizeLaneKey(key)}`
 }
 
@@ -55,7 +71,7 @@ export function laneKeysOf(instance: StepInstance): string[] {
   let position = 0
   let inLane = false
   for (const frame of frames) {
-    if (frame.kind === "foreach") inLane = true
+    if (frame.kind === "foreach" || frame.kind === "worktree") inLane = true
     position += 2
     if (inLane) keys.push(segments.slice(0, position).join("/"))
   }
@@ -150,7 +166,9 @@ export function ensureLaneWorktree(input: {
   const branch = laneBranch(input.runId, input.key)
   const ref: LaneRef = { key: input.key, path, branch, parent: input.parent }
   if (existsSync(join(path, ".git"))) return ref
-  mkdirSync(join(input.runDir, "lanes"), { recursive: true })
+  mkdirSync(join(input.runDir, worktreeNameOf(input.key) !== null ? "worktrees" : "lanes"), {
+    recursive: true,
+  })
   if (branchExists(input.repo, branch)) {
     if (git(input.repo, ["worktree", "add", path, branch]) === null) {
       throw new Error(`git worktree add failed for lane ${input.key} at ${path}`)

@@ -148,7 +148,19 @@ interface DoFrame {
   }
 }
 
-type Frame = ForeachFrame | RepeatFrame | DoFrame
+interface WorktreeFrame {
+  readonly kind: "worktree"
+  readonly line: number
+  readonly node: {
+    kind: "worktree"
+    id: string
+    name: string
+    retain?: boolean
+    body: MacroNode[]
+  }
+}
+
+type Frame = ForeachFrame | RepeatFrame | DoFrame | WorktreeFrame
 
 interface ParseState {
   readonly errors: MacroError[]
@@ -160,7 +172,12 @@ interface ParseState {
   body: MacroNode[]
   readonly stack: Frame[]
   readonly vars: string[]
+  /** Worktree names already declared in this spec, so duplicates are rejected. */
+  readonly worktreeNames: string[]
 }
+
+/** The legal worktree name shape: lowercase alphanumerics and interior hyphens. */
+const WORKTREE_NAME = /^[a-z0-9][a-z0-9-]*$/
 
 function error(state: ParseState, line: number, message: string): void {
   state.errors.push({ line, message })
@@ -463,7 +480,12 @@ function parseLoopOptions(
 function hasStep(nodes: readonly MacroNode[]): boolean {
   for (const node of nodes) {
     if (node.kind === "step") return true
-    if (node.kind === "foreach" || node.kind === "repeat" || node.kind === "do") {
+    if (
+      node.kind === "foreach" ||
+      node.kind === "repeat" ||
+      node.kind === "do" ||
+      node.kind === "worktree"
+    ) {
       if (hasStep(node.body)) return true
     }
   }
@@ -486,6 +508,7 @@ function parseSource(source: string): RawParse {
     body: [],
     stack: [],
     vars: [],
+    worktreeNames: [],
   }
 
   const lines = source.split(/\r?\n/)
@@ -596,6 +619,48 @@ function parseSource(source: string): RawParse {
         state.vars.push(varName)
         break
       }
+      case "worktree": {
+        if (state.stack.length > 0) {
+          error(state, lineNo, "worktree is only legal at top level")
+          break
+        }
+        const name = tokens[1]
+        if (name === undefined) {
+          error(state, lineNo, "worktree names no name")
+          break
+        }
+        if (!WORKTREE_NAME.test(name)) {
+          error(
+            state,
+            lineNo,
+            `worktree name '${name}' must match ^[a-z0-9][a-z0-9-]*$`,
+          )
+          break
+        }
+        if (state.worktreeNames.includes(name)) {
+          error(state, lineNo, `duplicate worktree '${name}'`)
+          break
+        }
+        let retain = false
+        for (const token of tokens.slice(2)) {
+          if (token === "retain") {
+            retain = true
+          } else {
+            error(state, lineNo, `unknown worktree option '${token}'`)
+          }
+        }
+        const node: WorktreeFrame["node"] = {
+          kind: "worktree",
+          id: nextId(state),
+          name,
+          ...(retain ? { retain: true } : {}),
+          body: [],
+        }
+        state.worktreeNames.push(name)
+        currentBody(state).push(node)
+        state.stack.push({ kind: "worktree", line: lineNo, node })
+        break
+      }
       case "until": {
         const frame = state.stack[state.stack.length - 1]
         if (!frame || (frame.kind !== "repeat" && frame.kind !== "do")) {
@@ -629,12 +694,12 @@ function parseSource(source: string): RawParse {
       }
       case "end": {
         const frame = state.stack[state.stack.length - 1]
-        if (!frame || frame.kind !== "foreach") {
-          error(state, lineNo, "end with no open foreach")
+        if (!frame || (frame.kind !== "foreach" && frame.kind !== "worktree")) {
+          error(state, lineNo, "end with no open foreach or worktree")
           break
         }
         state.stack.pop()
-        state.vars.pop()
+        if (frame.kind === "foreach") state.vars.pop()
         break
       }
       case "step":
@@ -666,7 +731,9 @@ function parseSource(source: string): RawParse {
         ? "repeat is never closed by until"
         : frame.kind === "do"
           ? "do is never closed by until"
-          : "foreach is never closed by end",
+          : frame.kind === "worktree"
+            ? "worktree is never closed by end"
+            : "foreach is never closed by end",
     )
   }
 

@@ -23,7 +23,14 @@ import {
 } from "./language/ast.js"
 import { substitute } from "./language/placeholders.js"
 import { resolveSelector, type WorkItem } from "./language/selector.js"
-import type { DoFrame, DoIteration, EnclosingRepeat, InstanceBlock, StepInstance } from "./state.js"
+import type {
+  DoFrame,
+  DoIteration,
+  EnclosingRepeat,
+  ForeachFrame,
+  InstanceBlock,
+  StepInstance,
+} from "./state.js"
 
 interface RepeatDraft {
   readonly id: string
@@ -32,13 +39,6 @@ interface RepeatDraft {
   readonly maxRounds: number
   readonly until: string
   readonly onUnmet: string
-}
-
-interface ForeachDraft {
-  readonly id: string
-  readonly kind: "foreach" | "do"
-  readonly varName: string
-  readonly item: WorkItem
 }
 
 interface Draft {
@@ -55,8 +55,8 @@ interface Draft {
   readonly workItem: WorkItem | null
   readonly foreachVar: string | null
   readonly foreachNodeId: string | null
-  /** Every enclosing foreach or do frame, outermost first. */
-  readonly foreachFrames: readonly ForeachDraft[]
+  /** Every enclosing foreach, do, or worktree frame, outermost first. */
+  readonly foreachFrames: readonly ForeachFrame[]
   readonly askText?: string
   readonly repeat: RepeatDraft | null
   /** Every enclosing repeat with its round, outermost first. */
@@ -82,7 +82,7 @@ interface WalkContext {
   readonly lane: readonly string[]
   readonly blocks: readonly InstanceBlock[]
   readonly repeats: RepeatDraft[]
-  readonly foreachs: ForeachDraft[]
+  readonly foreachs: readonly ForeachFrame[]
   readonly doIteration: DoIteration | null
 }
 
@@ -98,7 +98,9 @@ function laneKey(segments: readonly string[]): string {
  */
 function resolveName(ctx: WalkContext, name: string): string | null {
   for (let i = ctx.foreachs.length - 1; i >= 0; i--) {
-    if (ctx.foreachs[i].varName === name) return ctx.foreachs[i].item.id
+    const frame = ctx.foreachs[i]
+    if (frame.kind === "worktree") continue
+    if (frame.varName === name && frame.item !== undefined) return frame.item.id
   }
   return ctx.paramValues[name] ?? null
 }
@@ -214,6 +216,35 @@ function collectDrafts(
       })
       continue
     }
+    if (node.kind === "worktree") {
+      const segment = `${node.id}/wt-${node.name}`
+      collectDrafts(
+        node.body,
+        {
+          repo: ctx.repo,
+          paramValues: ctx.paramValues,
+          frames: [...ctx.frames, `wt-${node.name}`],
+          lane: [...ctx.lane, segment],
+          blocks: ctx.blocks,
+          repeats: ctx.repeats,
+          foreachs: [
+            ...ctx.foreachs,
+            {
+              id: node.id,
+              kind: "worktree",
+              name: node.name,
+              ...(node.retain === true ? { retain: true } : {}),
+            },
+          ],
+          doIteration: ctx.doIteration,
+        },
+        drafts,
+        workSets,
+        seen,
+        workSet,
+      )
+      continue
+    }
     if (node.kind === "repeat") {
       const key = `${node.id}|${ctx.frames.join(".")}`
       for (let round = 1; round <= node.max_rounds; round++) {
@@ -248,7 +279,10 @@ function collectDrafts(
       continue
     }
 
-    const innermostForeach = ctx.foreachs[ctx.foreachs.length - 1] ?? null
+    const innermostForeach =
+      [...ctx.foreachs]
+        .reverse()
+        .find((frame) => frame.kind === "foreach" || frame.kind === "do") ?? null
     const innermostRepeat = ctx.repeats[ctx.repeats.length - 1] ?? null
 
     if (node.kind === "do") {
@@ -296,8 +330,8 @@ function collectDrafts(
       frames: ctx.frames,
       lane: laneKey(ctx.lane),
       blocks: ctx.blocks,
-      workItem: innermostForeach ? innermostForeach.item : null,
-      foreachVar: innermostForeach ? innermostForeach.varName : null,
+      workItem: innermostForeach?.item ?? null,
+      foreachVar: innermostForeach?.varName ?? null,
       foreachNodeId: innermostForeach ? innermostForeach.id : null,
       foreachFrames: ctx.foreachs,
       ...(node.kind === "ask" ? { askText: substituteText(node.text, ctx) } : {}),
@@ -425,12 +459,7 @@ export function expandDoIteration(input: {
     blocks: [...(placeholder.blocks ?? []), doBlock],
     repeats: repeatDraftsOf(placeholder),
     foreachs: [
-      ...(placeholder.foreachs ?? []).map((frame) => ({
-        id: frame.id,
-        kind: frame.kind,
-        varName: frame.varName,
-        item: frame.item,
-      })),
+      ...(placeholder.foreachs ?? []).map((frame) => ({ ...frame })),
       { id: node.id, kind: "do" as const, varName: node.var, item },
     ],
     doIteration,

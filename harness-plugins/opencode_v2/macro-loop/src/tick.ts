@@ -47,6 +47,7 @@ import {
   ownLaneKey,
   pushBranch,
   removeLaneWorktree,
+  worktreeNameOf,
   type FoldConflict,
 } from "./lanes.js"
 import { taskItemAt } from "./language/selector.js"
@@ -85,6 +86,7 @@ import {
   type DoLoopRecord,
   type EnclosingRepeat,
   type FoldResolverRecord,
+  type ForeachFrame,
   type LaneFold,
   type LanePush,
   type RepeatFrameInfo,
@@ -184,6 +186,92 @@ function ensureLaneChain(
 /** The lane depth of an instance: one per lane boundary it sits under. */
 function laneDepth(instance: StepInstance): number {
   return laneKeysOf(instance).length
+}
+
+/** The worktree frame an instance runs under, or undefined outside a worktree block. */
+function worktreeFrameOf(instance: StepInstance): ForeachFrame | undefined {
+  return (instance.foreachs ?? []).find((frame) => frame.kind === "worktree")
+}
+
+/** The worktree key a worktree frame names, or null for any other frame. */
+function worktreeKeyOfFrame(frame: ForeachFrame): string | null {
+  if (frame.kind !== "worktree" || frame.id === "" || frame.name === undefined) return null
+  return `${frame.id}/wt-${frame.name}`
+}
+
+/** Whether a worktree block carries `retain`, read from any member's frame. */
+function worktreeRetainFlag(state: RunState, key: string): boolean {
+  for (const instance of state.instances) {
+    for (const frame of instance.foreachs ?? []) {
+      if (worktreeKeyOfFrame(frame) === key) return frame.retain === true
+    }
+  }
+  return false
+}
+
+/** Write the retention reason onto every member instance's matching worktree frame. */
+function writeRetainedReason(state: RunState, key: string, reason: string): void {
+  state.instances = state.instances.map((instance) => {
+    const frames = instance.foreachs
+    if (frames === undefined) return instance
+    let changed = false
+    const updated = frames.map((frame) => {
+      if (worktreeKeyOfFrame(frame) !== key) return frame
+      changed = true
+      return { ...frame, retainedReason: reason }
+    })
+    return changed ? { ...instance, foreachs: updated } : instance
+  })
+}
+
+/**
+ * Retain one top-level worktree: record it in `retainedWorktrees`, stamp the
+ * reason onto every member's worktree frame, and log one `worktree_retained`
+ * event. A worktree already recorded is left untouched, so repeated ticks log
+ * the retention exactly once.
+ */
+function retainWorktree(
+  state: RunState,
+  runDir: string,
+  key: string,
+  path: string,
+  reason: string,
+  now: number,
+): void {
+  state.retainedWorktrees ??= {}
+  if (state.retainedWorktrees[key] !== undefined) {
+    writeRetainedReason(state, key, reason)
+    return
+  }
+  state.retainedWorktrees[key] = {
+    key,
+    path,
+    branch: laneBranch(state.run.id, key),
+    reason,
+  }
+  writeRetainedReason(state, key, reason)
+  appendLog(runDir, { event: "worktree_retained", lane: key, path, reason }, now)
+}
+
+/**
+ * The first matching retention condition for a worktree, in the order the
+ * header's `retain`, a dirty tree, an abandoned instance, a failed fold, and a
+ * skipped folding step with unintegrated commits. Null when the worktree is
+ * clean and may be removed.
+ */
+function worktreeRetentionReason(
+  retain: boolean,
+  dirty: boolean,
+  abandoned: boolean,
+  foldFailed: boolean,
+  skippedUnintegrated: boolean,
+): string | null {
+  if (retain) return "retain"
+  if (dirty) return "dirty"
+  if (abandoned) return "abandoned"
+  if (foldFailed) return "fold_failed"
+  if (skippedUnintegrated) return "skipped_fold"
+  return null
 }
 
 /** A self-reported count, accepted only when it is a finite non-negative number. */
@@ -2869,6 +2957,15 @@ async function completeRun(state: RunState, runDir: string, now: number): Promis
   for (const key of laneKeysOfRun(state)) {
     const path = laneWorktreePath(runDir, key)
     if (!existsSync(join(path, ".git"))) continue
+    // A worktree that already logged `worktree_retained` emits no duplicate
+    // cleanup-pending entry; a failed removal still logs its removal_failed line.
+    if (
+      worktreeNameOf(key) !== null &&
+      state.retainedWorktrees?.[key] !== undefined &&
+      !failedRemovals.has(key)
+    ) {
+      continue
+    }
     appendLog(
       runDir,
       {
@@ -3166,7 +3263,20 @@ async function schedule(
     // Create the lane worktree when its first instance is handled, whatever its
     // verb, so a lane opening with a `do` placeholder or `checkpoint` still has
     // one. A failed creation fails this instance's step instead of dispatching
-    // the child into the run repository's tree and index.
+    // the child into the run repository's tree and index. A worktree block in a
+    // non-git repository or a run with lanes disabled refuses creation the same
+    // way instead of silently running in the run repository.
+    if (worktreeFrameOf(instance) !== undefined && !lanesActive(state)) {
+      const key = ownLaneKey(instance) ?? ""
+      const failure = "worktree block requires a git repository with lanes enabled"
+      record.status = "failed"
+      record.returnStatus = "failed"
+      record.owedAction = "failure"
+      record.settledActionApplied = false
+      record.summary = failure
+      appendLog(runDir, { event: "lane_failed", step: instance.id, lane: key, error: failure }, now)
+      continue
+    }
     const laneKey = lanesActive(state) ? ownLaneKey(instance) : null
     if (laneKey !== null) {
       const laneFailure = ensureLaneChain(state, runDir, instance, now)
@@ -3479,9 +3589,23 @@ async function finalizeLanes(
     if (!allTerminal) continue
     const path = laneWorktreePath(runDir, key)
     if (!existsSync(join(path, ".git"))) continue
+    const isWorktree = worktreeNameOf(key) !== null
+    const retain = isWorktree ? worktreeRetainFlag(state, key) : false
+    const dirtyNow = isWorktree ? laneDirty(path) : false
+    const anyAbandoned = members.some(
+      (instance) => state.steps[instance.id]?.status === "abandoned",
+    )
     // A lane whose completion fold already reached the three-attempt cap is
-    // skipped entirely, so a stopped run does not re-log every tick.
-    if (state.laneFolds?.[key]?.terminal === true) continue
+    // skipped entirely, so a stopped run does not re-log every tick. A worktree
+    // whose completion fold reached the cap still logs its retention once.
+    if (state.laneFolds?.[key]?.terminal === true) {
+      if (isWorktree && state.retainedWorktrees?.[key] === undefined) {
+        const reason =
+          worktreeRetentionReason(retain, dirtyNow, anyAbandoned, true, false) ?? "fold_failed"
+        retainWorktree(state, runDir, key, path, reason, now)
+      }
+      continue
+    }
 
     const folding = members.filter(
       (instance) =>
@@ -3513,9 +3637,6 @@ async function finalizeLanes(
       }
     }
 
-    const anyAbandoned = members.some(
-      (instance) => state.steps[instance.id]?.status === "abandoned",
-    )
     const skippedFold = folding.some((instance) => {
       const status = state.steps[instance.id]?.status
       return status === "skipped" || status === "abandoned"
@@ -3523,11 +3644,19 @@ async function finalizeLanes(
     const failedFold = folding.some(
       (instance) => state.steps[instance.id]?.foldStatus === "failed",
     )
-    if (anyAbandoned || failedFold) continue
     // A skipped or abandoned folding step retains the lane only while its branch
     // still carries commits not integrated into the fold target. Once a later
     // clean fold supersedes it, the lane proceeds to completion and removal.
-    if (skippedFold && !laneIntegrated(target, state.run.id, key)) continue
+    const skippedUnintegrated = skippedFold && !laneIntegrated(target, state.run.id, key)
+    if (anyAbandoned || failedFold || skippedUnintegrated) {
+      if (isWorktree) {
+        const reason =
+          worktreeRetentionReason(retain, dirtyNow, anyAbandoned, failedFold, skippedUnintegrated) ??
+          "fold_failed"
+        retainWorktree(state, runDir, key, path, reason, now)
+      }
+      continue
+    }
 
     // A completion-fold failure waits out its backoff before retrying, so a
     // failing lane is not re-attempted or re-logged on every tick.
@@ -3596,6 +3725,12 @@ async function finalizeLanes(
         state.run.status = "stopped"
         state.run.stopReason = "lane_fold_failed"
         await abandonDispatched(state, runDir, now, deps)
+        if (isWorktree) {
+          const reason =
+            worktreeRetentionReason(retain, laneDirty(path), anyAbandoned, true, false) ??
+            "fold_failed"
+          retainWorktree(state, runDir, key, path, reason, now)
+        }
       }
       continue
     }
@@ -3616,7 +3751,13 @@ async function finalizeLanes(
       }
     }
 
-    if (laneDirty(path)) {
+    if (isWorktree) {
+      const reason = worktreeRetentionReason(retain, laneDirty(path), false, false, false)
+      if (reason !== null) {
+        retainWorktree(state, runDir, key, path, reason, now)
+        continue
+      }
+    } else if (laneDirty(path)) {
       appendLog(runDir, { event: "lane_dirty", lane: key }, now)
       continue
     }

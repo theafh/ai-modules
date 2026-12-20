@@ -137,6 +137,12 @@ describe("the language section names every statement keyword and its minimal spe
     expect(text).toContain("retry(")
   })
 
+  test("the Statements section names the worktree construct", () => {
+    const statements = section(renderHelp(), "## Statements")
+    expect(statements).toContain("worktree <name>")
+    expect(statements).toContain("skip/abandon lane boundary")
+  })
+
   test("the rendered minimal spec uses a step, a do picked() loop, a foreach parallel, and a repeat", () => {
     const parsed = parse(minimalSpec(renderHelp()))
     expect(parsed.ast.name).toBe("demo")

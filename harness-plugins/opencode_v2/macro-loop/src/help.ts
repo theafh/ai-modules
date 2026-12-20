@@ -125,6 +125,7 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     '- `ask "text"` parks the run for an operator answer; `checkpoint` records a resumable point.',
     "- `foreach <selector> as <var> [parallel N]` runs its body per item and closes with `end`.",
     "- `repeat [max_rounds=N] [on_unmet P]` runs its body until a return-tested predicate.",
+    "- `worktree <name> [retain]` runs its body in a dedicated git worktree and branch, closed with `end`; it is a skip/abandon lane boundary.",
     "- `do <selector> as <var> [max_rounds=N] [on_unmet P]` re-resolves its selector each round until a top-tested predicate; a `picked()` do needs a `step pick` before it and one first in its body.",
     '- `param <name> [default="…"]` declares a parameter before `budget`; `$name` reads a parameter or loop variable and `\\$` writes one literal `$`.',
     `- \`budget\` fields and defaults: ${language.budget

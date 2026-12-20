@@ -2869,3 +2869,16 @@ still routes as `frozen-text-change`, including an Acceptance item whose claim
 is broader than the frozen Goal and Approach.
 
 - concepts/agent-delegated-automation.md: `## Nothing is resolved silently` replaces the uncheckable-item and within-Goal boundary wording with the intent-preserving clarification or supersession rule, the written pairing, and the objective test; `updated:` becomes 2026-12-20
+## [2026-12-20 17:00] update | Top-level worktree blocks in macro-loop
+
+The lane-isolation page now records the top-level `worktree` block
+(`worktree <name> [retain]`) beside the lane model: its `<nodeId>/wt-<name>` lane key,
+`<runDir>/worktrees/<sanitized name>` worktree and
+`macro-worktree/<runId>/<sanitized name>` branch, nested-lane folding, its role
+as a skip/abandon lane boundary, and its retention through one
+`worktree_retained` event and the `retainedWorktrees` view. The bounds page's
+failure-policy boundaries and the index entry name the block too.
+
+- concepts/macro-loop-lane-isolation.md: `## What a lane is`, `## Worktree and branch per lane`, `## Folding on settle`, and `## Push and cleanup` describe top-level worktree blocks and name a `worktree` block as a skip/abandon lane boundary; `updated:` becomes 2026-12-20
+- concepts/macro-loop-bounds-and-retry-budget.md: the `Two boundaries qualify the ladder` passage names a `worktree` block as a skip/abandon lane boundary; `updated:` becomes 2026-12-20
+- index.md: the lane-isolation entry names top-level `worktree` blocks
