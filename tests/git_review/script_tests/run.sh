@@ -3313,18 +3313,40 @@ s44_materiality_rule() {
 s45_materiality_placement_one_home() {
     local skill="$SKILL_DIR/SKILL.md"
     local agent="$REPO_ROOT/plugins/ai_dev/agents/auto_gate_git.md"
-    local finding_shape materiality non_findings same_count ok=true
+    local form finding_shape materiality non_findings same_count ok=true
 
+    form=$(awk '/<form>/{on=1} on{print} /<\/form>/{exit}' "$skill")
     finding_shape=$(awk '/<finding_shape>/{on=1} on{print} /<\/finding_shape>/{exit}' "$skill")
     materiality=$(awk '/<materiality>/{on=1} on{print} /<\/materiality>/{exit}' "$skill")
     non_findings=$(sed -n '/<non_findings>/,/<\/non_findings>/p' "$skill")
 
     assert_contains "finding_shape carries the reproduced-case routing" \
         "$finding_shape" "below the bar which the run did reproduce" || ok=false
+    assert_contains "finding_shape makes the reproduced finding a list item" \
+        "$finding_shape" "written as list items" || ok=false
     assert_contains "finding_shape places the fold before the labelled list" \
         "$finding_shape" "minor-item fold is its last paragraph before the labelled list" || ok=false
     assert_contains "finding_shape closes the section with the labelled list" \
         "$finding_shape" "the labelled list closes the section" || ok=false
+    assert_contains "finding_shape folds the unreproduced finding into plain prose" \
+        "$finding_shape" "plain-prose minor-item paragraph" || ok=false
+    assert_contains "finding_shape gives the fold no bold finding title" \
+        "$finding_shape" "no bold finding title of its own" || ok=false
+    assert_contains "finding_shape keeps the unreproduced fold out of Bugs" \
+        "$finding_shape" "never stands as its own finding block under Bugs it may introduce" || ok=false
+    assert_contains "finding_shape carries the fold labels inline in its prose" \
+        "$finding_shape" 'carrying its `verified` or `inferred` label and its `non-blocking` label inline in that prose' || ok=false
+    assert_contains "finding_shape gives the fold no Fix sentence" \
+        "$finding_shape" 'no `Fix:` sentence' || ok=false
+    assert_contains "finding_shape scopes its title-line label sentence around the fold" \
+        "$finding_shape" "the minor-item fold is the one exception" || ok=false
+    assert_contains "finding_shape scopes its End-the-finding sentence around the fold" \
+        "$finding_shape" 'End the finding at its `Fix:` sentence; the minor-item fold is the exception' || ok=false
+
+    assert_contains "form scopes its title shape around the fold" \
+        "$form" 'the minor-item fold `<finding_shape>` describes is the exception' || ok=false
+    assert_contains "form scopes its Fix sentence around the fold" \
+        "$form" 'ending without a `Fix:` sentence' || ok=false
 
     assert_absent "materiality carries no copy of the routing" \
         "$materiality" "introduced by one line" || ok=false
@@ -3332,9 +3354,17 @@ s45_materiality_placement_one_home() {
         "$materiality" "closes the section" || ok=false
     assert_absent "materiality carries no minor-fold placement" \
         "$materiality" "last paragraph" || ok=false
+    assert_absent "materiality carries no unreproduced-fold copy" \
+        "$materiality" "did not reproduce" || ok=false
+    assert_absent "materiality carries no fold title shape" \
+        "$materiality" "bold finding title" || ok=false
 
     assert_absent "non_findings carries no labelled list" \
         "$non_findings" "labelled list" || ok=false
+    assert_absent "non_findings carries no unreproduced-fold copy" \
+        "$non_findings" "did not reproduce" || ok=false
+    assert_absent "non_findings carries no fold title shape" \
+        "$non_findings" "bold finding title" || ok=false
     assert_contains "non_findings defers the fold to finding_shape" \
         "$non_findings" "finding_shape" || ok=false
 

@@ -2,9 +2,11 @@
 description: "Make git_review fold an unreproduced below-materiality finding into the minor-item paragraph before the labelled list and put the reproduced below-bar finding in that list on the default worker."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-19T11:31:23Z
-updated: 2026-12-20T00:02:59Z
-status: ready
+updated: 2026-12-20T20:39:59Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Fold the unreproduced below-materiality finding before the labelled list
