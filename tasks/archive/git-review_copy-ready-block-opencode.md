@@ -2,9 +2,11 @@
 description: "Make git_review emit the copy-ready fenced markdown block with plain paths when the user says they will post the review themselves or asks for the text to post by hand."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-19T11:31:37Z
-updated: 2026-12-20T09:39:06Z
-status: ready
+updated: 2026-12-20T19:13:52Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make git_review emit the copy-ready block for hand-posting requests

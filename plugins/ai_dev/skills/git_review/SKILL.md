@@ -1,7 +1,7 @@
 ---
 name: git_review
 description: "Review the changes the user names and answer two questions kept apart: could they be approved in general, and can they be structurally merged. The target is a pull request by URL or number, a branch by name or checked out, or the default branch's uncommitted changes. The report opens with the reviewed commit, then the verdicts. Use when the user asks to review this branch, assess the pull request, give a full assessment, say whether this can be merged, review my uncommitted changes, re-review the delta since last time, or post the review as a comment on the PR. Every automated review-and-fix request, a branch or pull request included, belongs to git_auto_review. Publishing, resolving a review thread, and editing the branch wait for an explicit request. Checkout, commit, and branch cleanup stay with git_checkout, git_commit, and git_refresh; approving and merging stay with the PR's owners."
-version: 1.4.1
+version: 1.4.2
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -152,7 +152,7 @@ license: MIT
       <match_the_id_to_the_route>Editing a comment has three routes, and each takes its own identifier. `gh pr comment --edit-last` needs none. The GraphQL `updateIssueComment` mutation takes the node id, which `gh pr view --json comments` returns in each comment's `id` field with an `IC_` prefix. The REST route, `gh api repos/{owner}/{repo}/issues/comments/<id> --method PATCH`, takes the numeric id, which the same comment's `url` carries in its `#issuecomment-<n>` fragment. Read the id that belongs to the route you take, because the forge answers a node id in the REST path with a 404.</match_the_id_to_the_route>
     </corrections_in_place>
     <resolve_threads>Resolve a review thread only when the user asks and the re-review confirmed that thread's finding closed in the tree. Leave open every thread whose finding still stands.</resolve_threads>
-    <copy_ready_block>When the user requests a copy-ready version to post by hand, let a fenced markdown block with plain paths join the answer after the report.</copy_ready_block>
+    <copy_ready_block>When the user says they will post the review themselves, will post it themselves, or asks for the text or report to post by hand — any request for a copy-ready version — emit a fenced markdown block holding the report body, with plain file paths rather than permalink URLs, placed after the report, and post nothing.</copy_ready_block>
     <push_warning>Warn when a push to the branch will dismiss an existing approval, and emit that warning before the push runs. Name the approval at risk, its reviewer, and the rule that dismisses it, and carry the warning in the report per `<the_report_is_the_whole_answer>` rather than only in the reasoning that produced it.</push_warning>
     <address_the_human>Frame a hypothesis about the author's environment as a check for them to run, and address the author rather than instructing another party's agent.</address_the_human>
   </publishing>
