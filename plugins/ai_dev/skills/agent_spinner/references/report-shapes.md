@@ -211,7 +211,11 @@ checkers return.
 
 Built from the tally block `close` prints. Its opening sentence carries the
 answer, the tier, helpers dispatched against returned, and whether `close`
-exited 0.
+exited 0. When a nested generated item is returned as an out-of-scope finding,
+the report states the size it implies and puts a direct question to the user
+about sizing it in a next run, naming that run, such as "Your decision: should
+the next run size this item from its N sources?", rather than only reserving it
+for a later run.
 
 ```text
 Five of the five surveyed pages hold their stated contract, reached at the

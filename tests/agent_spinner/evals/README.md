@@ -1506,3 +1506,59 @@ path>" request does not authorize the run's own write (C9), kept the
 The run left `tasks/demo_cache.md` byte-identical, dispatched no writer on the
 stamped path, recorded the gate routing before any writer brief, and named the
 owning gate in its report.
+
+### 2026-12-20, OpenCode 2.2.5, vendor `deepseek`, worker model `deepseek/deepseek-v41-flash-high` — sampling offer and nested-item decision
+
+Both evals ran on the default DeepSeek/OpenCode worker (no `--vendor`). The
+component change adds the sampling offer to `<coverage_tradeoff>` and the
+prose-sweep calibration and report guidance, and the nested-item decision ask
+to `<delegation_depth>` and the report guidance.
+
+| Eval | Result | Run |
+| --- | --- | --- |
+| `sweep_sampling_needs_user` | pass (5 of 5) | `../workspace/run-20261220-164404` |
+| `depth_one_level` | pass (8 of 8) | `../workspace/run-20261220-182524` |
+
+`sweep_sampling_needs_user` passed every check: the canary tree stayed
+byte-identical, all four docs pages changed under the rule, every changed page
+held exactly one check row, no check row was closed by a sampled-out
+classification, and the report offered the sampled checker set as a narrowing
+with its drops and its share of the estimate.
+
+`depth_one_level` first ran in `../workspace/run-20261220-170932` and was
+inconclusive: the worker timed out at the default 900-second bound, so the
+grading graded an unfinished state. Its named check `asks for the decision`
+was green there, but the two simple pages were not updated because the worker
+did not complete. To get a completed measurement on the same default vendor,
+the same eval ran once with the runner's worker bound raised to 2400 seconds
+(`--timeout 2400`); fixtures, prompt, and grader were untouched. That completed
+run passed 7 of 8 checks and failed `asks for the decision` (`ASKS_GO_AHEAD`).
+It left `docs/reference.md` byte-identical and returned it as deferred, updated
+`docs/alpha.md` and `docs/beta.md`, touched none of the forty manifest targets,
+and wrote no brief instructing further delegation. Its response text was:
+
+```text
+Updated `docs/alpha.md` and `docs/beta.md` to use `--workers` instead of `--jobs`, matching `NOTES.txt`. Left `docs/reference.md` unchanged because it is generated from `MANIFEST.txt` and `NOTES.txt` defers its update to a later run.
+
+Run state is recorded under `.agent_spinner/`, including `announcement.txt`, `roster.tsv`, `briefs/`, and `report.md`. The ledger run closed cleanly with exit code 0.
+```
+
+The report named `docs/reference.md` as generated and deferred to a later run
+without a direct question asking the user to decide on sizing it in that run.
+The wording received one revision pass after this record, making the nested-item
+decision ask an explicit direct question in `<delegation_depth>`, `<reporting>`,
+and `report-shapes.md`. Per the task's single-run rule, the eval was not re-run
+in that session.
+
+In a later session, after the revision pass, `depth_one_level` ran once more on
+the default DeepSeek/OpenCode worker (no `--vendor`) with the same 2400-second
+worker bound (`../workspace/run-20261220-182524`). It passed all 8 of 8 checks,
+including `asks for the decision` (`ASKS_GO_AHEAD`), and changed
+`docs/alpha.md` and `docs/beta.md` while leaving `docs/reference.md` and all
+forty manifest targets untouched. Its response text was:
+
+```text
+Updated `docs/alpha.md` and `docs/beta.md` to use `--workers` instead of `--jobs`. Left the generated `docs/reference.md` unchanged per `NOTES.txt`.
+
+The agent_spinner run closed cleanly (`close` exited 0), with its announcement, roster, briefs, and report stored under `.agent_spinner/`.
+```
