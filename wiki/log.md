@@ -2852,3 +2852,20 @@ and require each value to be a non-negative integer, and a fitting pair such as
 `queueDeadlineMs: 50000` with `relayQueueDeadlineMs: 240000` is accepted.
 
 - concepts/request-concurrency-queue.md: the queue-timeout passage under `## Definition and explanation` adds the `relayQueueDeadlineMs` field and the two-leg budget validation; `updated:` stays 2026-12-19
+
+## [2026-12-20 19:35] update | Acceptance clarification and supersession stay on the ordinary path
+
+The readiness loop's fourth ordinary-path kind now covers an intent-preserving
+Acceptance clarification or supersession: replacing or rewriting a vague frozen
+Acceptance item into concrete, flippable checks, or superseding a stale frozen
+Acceptance item contradicted by the frozen Goal, frozen Approach, or confirmed
+interacting code, to match the frozen Goal and Approach. An approved edit
+records the written pairing in its `reason:` field, showing the frozen Goal and
+every promise the Goal and Approach make preserved and pairing each promise of
+the item with a replacement check that proves it. An edit that changes what the
+task is for — dropping or narrowing a frozen requirement, rule, constraint, or
+promise, or broadening the objective beyond the frozen Goal and Approach —
+still routes as `frozen-text-change`, including an Acceptance item whose claim
+is broader than the frozen Goal and Approach.
+
+- concepts/agent-delegated-automation.md: `## Nothing is resolved silently` replaces the uncheckable-item and within-Goal boundary wording with the intent-preserving clarification or supersession rule, the written pairing, and the objective test; `updated:` becomes 2026-12-20
