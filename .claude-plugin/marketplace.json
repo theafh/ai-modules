@@ -26,7 +26,7 @@
       "name": "ai_editorial",
       "source": "./plugins/ai_editorial",
       "description": "Skills for editorial craft on prose written for people to read: reports, proposals, updates, and documentation. It ships language_humanizer and slop_catch; ghost_writer is the only skill still in development. language_humanizer delivers prose the intended reader understands on the first read; slop_catch diagnoses the AI writing tells a draft carries, scores their weighted density as a likelihood and reduction read, and proposes replacements while leaving the text untouched.",
-      "version": "1.1.2"
+      "version": "1.1.3"
     }
   ]
 }

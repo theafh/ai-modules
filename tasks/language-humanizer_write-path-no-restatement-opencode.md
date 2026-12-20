@@ -2,9 +2,11 @@
 description: "Strengthen language_humanizer write-path guidance so later sections do not restate the opening summary on DeepSeek/OpenCode, keeping judge, fixture, and five-pass protocol unchanged."
 scope: plugins/ai_editorial/skills/language_humanizer
 created: 2026-12-19T12:07:26Z
-updated: 2026-12-20T16:03:14Z
-status: ready
+updated: 2026-12-20T19:10:00Z
+status: implemented
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Keep the language_humanizer write path from restating its opening in later sections

@@ -170,6 +170,24 @@ check "every sentence carries a job the ledger assigns" \
 check "each ledger item has one home in the text" \
   section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
   'one home in the text'
+check "pass two's one-home rule splits opening from later sections" \
+  section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  'a later heading, section, table, or list carries only ledger items the opening has not already stated'
+check "pass two's one-home rule forbids re-listing the opening's items" \
+  section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  "never re-lists the opening's items as a preview followed by detail"
+check "pass three confirms each ledger item has one home" \
+  section_has "$SKILL" pass_three_verify_the_delivered_text_against_the_ledger \
+  "confirms each item has one home under pass two's one-home rule"
+check "pass three checks no restatement in a later section" \
+  section_has "$SKILL" pass_three_verify_the_delivered_text_against_the_ledger \
+  'an item stated in the opening is not restated in a later section or list'
+check "pass two carries one worked example of the one-home rule" \
+  section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  'Worked example:'
+check "the worked example names a lead-in preview sentence" \
+  section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  'lead-in sentence .* that the next sentences only unpack is a preview'
 
 check "plugin README lists language_humanizer" file_has "$PLUGIN_README" '\*\*language_humanizer\*\*'
 check "plugin README carries no em dash or en dash" file_lacks "$PLUGIN_README" '—|–'
