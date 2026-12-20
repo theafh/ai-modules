@@ -1,14 +1,14 @@
 # Six-lane parallel ship of the six operator-approved backlog slices.
 #
-# LANES. Six sibling lane anchors open six lane worktrees at once, one lane per
+# LANES. Six sibling `foreach tasks(...)` lane anchors open six lane worktrees at once, one lane per
 # slice. Each slice is assigned whole to one lane, so all tasks of a slice run
 # sequentially inside that lane and no task from another slice shares its files:
-#   Lane 1: agent_spinner slice (6 tasks)          .opencode/lanes/agent-spinner.lane
-#   Lane 2: task family slice (6 tasks)            .opencode/lanes/task-family.lane
-#   Lane 3: wiki family slice (5 tasks)            .opencode/lanes/wiki.lane
-#   Lane 4: git review slice (3 tasks)             .opencode/lanes/git.lane
-#   Lane 5: language_humanizer slice (2 tasks)     .opencode/lanes/language-humanizer.lane
-#   Lane 6: macro-loop slice (3 tasks)             .opencode/lanes/macro-loop.lane
+#   Lane 1: agent_spinner slice (6 tasks)          tasks(name=agent-spinner_offer-sampling-and-depth-decision-opencode)
+#   Lane 2: task family slice (6 tasks)            tasks(name=task-auto-check_acceptance-clarification-routed-opencode)
+#   Lane 3: wiki family slice (5 tasks)            tasks(name=wiki_auto-shaper-page-integrity-opencode)
+#   Lane 4: git review slice (3 tasks)             tasks(name=git-auto-review_resume-prompt-status-opencode)
+#   Lane 5: language_humanizer slice (2 tasks)     tasks(name=language-humanizer_lead-joint-opencode)
+#   Lane 6: macro-loop slice (3 tasks)             tasks(name=macro-loop_prompt-step)
 #
 # EXCLUDED. `ghost-writer_skill` (needs operator-supplied genre sources) is not
 # assigned to any lane.
@@ -34,7 +34,7 @@ macro six-lane-slice-ship
 budget iterations=2000 wallclock=60d consecutive_errors=3
 
 # ---- Lane 1: agent_spinner slice (6 tasks) ----
-foreach files(glob=.opencode/lanes/agent-spinner.lane) as lane_1 parallel 6
+foreach tasks(name=agent-spinner_offer-sampling-and-depth-decision-opencode) as lane_1 parallel 6
   do tasks(name=agent-spinner_offer-sampling-and-depth-decision-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
@@ -122,7 +122,7 @@ foreach files(glob=.opencode/lanes/agent-spinner.lane) as lane_1 parallel 6
 end
 
 # ---- Lane 2: task family slice (6 tasks) ----
-foreach files(glob=.opencode/lanes/task-family.lane) as lane_2 parallel 6
+foreach tasks(name=task-auto-check_acceptance-clarification-routed-opencode) as lane_2 parallel 6
   do tasks(name=task-auto-check_acceptance-clarification-routed-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
@@ -210,7 +210,7 @@ foreach files(glob=.opencode/lanes/task-family.lane) as lane_2 parallel 6
 end
 
 # ---- Lane 3: wiki family slice (5 tasks) ----
-foreach files(glob=.opencode/lanes/wiki.lane) as lane_3 parallel 6
+foreach tasks(name=wiki_auto-shaper-page-integrity-opencode) as lane_3 parallel 6
   do tasks(name=wiki_resolution-containment-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
@@ -284,7 +284,7 @@ foreach files(glob=.opencode/lanes/wiki.lane) as lane_3 parallel 6
 end
 
 # ---- Lane 4: git review slice (3 tasks) ----
-foreach files(glob=.opencode/lanes/git.lane) as lane_4 parallel 6
+foreach tasks(name=git-auto-review_resume-prompt-status-opencode) as lane_4 parallel 6
   do tasks(name=git-auto-review_resume-prompt-status-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
@@ -330,7 +330,7 @@ foreach files(glob=.opencode/lanes/git.lane) as lane_4 parallel 6
 end
 
 # ---- Lane 5: language_humanizer slice (2 tasks) ----
-foreach files(glob=.opencode/lanes/language-humanizer.lane) as lane_5 parallel 6
+foreach tasks(name=language-humanizer_lead-joint-opencode) as lane_5 parallel 6
   do tasks(name=language-humanizer_lead-joint-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
@@ -362,7 +362,7 @@ foreach files(glob=.opencode/lanes/language-humanizer.lane) as lane_5 parallel 6
 end
 
 # ---- Lane 6: macro-loop slice (3 tasks) ----
-foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_6 parallel 6
+foreach tasks(name=macro-loop_prompt-step) as lane_6 parallel 6
   do tasks(name=macro-loop_prompt-step) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
