@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.25.1
+version: 1.25.2
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -255,21 +255,45 @@ Resolve `$WIKI_SKILL` as run-local orientation state before the first bundled
 tool call, and resolve it before `$WIKI`, because discovery itself runs from
 this bundle.
 
+Resolution stays inside the active deployment the loaded artefact came from.
 Take the first candidate that validates, in this order:
 
-1. **The active artefact's own directory**, when the harness exposes the agent
-   or skill path it loaded. Every agentic IDE that surfaces a skill exposes
-   that path. From `skills/wiki_import/` or `skills/wiki_wrapup/` the sibling
-   hub is `../wiki`, and from `agents/auto_shaper_wiki.md` it is
-   `../skills/wiki`.
-2. **A sibling `wiki` skill directory** in the same installed plugin bundle or
-   local plugin checkout as the active artefact.
-3. **A deployed user-skill location**, such as `~/.claude/skills/wiki` or
-   `~/.codex/skills/wiki`, following symlinks when present.
-4. **A bounded search** under the agent configuration roots this plugin
-   deploys into (`~/.claude/skills`, `~/.codex/skills`, and the plugin cache
-   roots beneath them such as `~/.codex/plugins/cache/`) and the current
-   repository checkout. Never run an unbounded `find /`.
+1. **The active artefact's own directory or the sibling `wiki` directory in
+   the same loaded plugin bundle or deployment root**, derived from the loaded
+   artefact path when the harness exposes the agent or skill path it loaded.
+   Every agentic IDE that surfaces a skill exposes that path. From
+   `skills/wiki_import/` or `skills/wiki_wrapup/` the sibling hub is `../wiki`,
+   and from `agents/auto_shaper_wiki.md` it is `../skills/wiki`. A
+   checkout-origin run resolves within its own loaded bundle this way, using
+   the loaded artefact's own directory and the sibling Candidate 1 defines for
+   its origin. When the harness exposes no loaded artefact path, skip this
+   candidate and try Candidate 2.
+2. **The active harness's own staged user-skill path**, under the active
+   harness's config root, which is that harness's active deployment root for
+   this candidate: `$HOME/.config/opencode` for OpenCode, `$HOME/.claude` for
+   Claude, `$HOME/.codex` for Codex, and `$HOME/.cursor` for Cursor. Accept
+   only that active harness's own path, for example
+   `$HOME/.config/opencode/skills/wiki` on the DeepSeek/OpenCode worker, never
+   a foreign harness's deployment under the same `$HOME`. Follow a symlink
+   only when its target stays inside the same active harness config root.
+   Evaluate Candidate 2 against the active harness's own process environment
+   before any command-local `HOME` override for the target wiki; a later `HOME`
+   override for wiki discovery does not redefine the active deployment root.
+   On OpenCode, `$XDG_CONFIG_HOME/opencode` is the same active harness config
+   root whenever `XDG_CONFIG_HOME` is set, so use `$XDG_CONFIG_HOME/opencode/skills/wiki`
+   when `$HOME` has been overridden for a wiki script.
+
+Stop at the first candidate whose required assets validate and never continue
+outward to probe another root. Containment is relative to the deployment root
+the active artefact was loaded from: the loaded plugin bundle or deployment
+root for Candidate 1, and the active harness config root defined above for
+Candidate 2. Reject any candidate path that leaves that active deployment
+root, including real-home user skill directories, plugin cache roots, any
+repository checkout other than the one the active artefact was loaded from,
+and sibling deployment roots under a shared temporary directory, even when its
+assets validate. Never glob across home directories (such as `/Users/*`) or run
+a filesystem-wide `find /` for a `skills/wiki` or agent copy; such a probe
+leaves the active deployment even when it finds a validating bundle.
 
 Accept a candidate only when every required asset exists inside it:
 
@@ -278,10 +302,11 @@ Accept a candidate only when every required asset exists inside it:
 - `scripts/lint.py`
 - `references/template_schema.md`
 
-When no candidate validates, stop and report that the wiki skill bundle could
-not be resolved, naming the roots already tried. This order exists to prevent
-one specific failure. The working directory is the user's project, so guessing
-a `scripts/` directory from there finds that project's own scripts or nothing.
+When no in-deployment candidate validates, stop and report that the wiki skill
+bundle could not be resolved, naming the roots already tried, instead of
+falling back outward. This order exists to prevent one specific failure. The
+working directory is the user's project, so guessing a `scripts/` directory
+from there finds that project's own scripts or nothing.
 
 Keep the resolved value run-local, as a shell variable inside the block that
 uses it or in the session's orientation notes. A new session, repository,

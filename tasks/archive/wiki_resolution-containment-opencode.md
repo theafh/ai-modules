@@ -2,9 +2,11 @@
 description: "Tighten wiki skill bundle resolution so wiki_fix and auto_shaper_wiki read the wiki skill only from the active artefact or its own deployment, keeping eval provenance clean."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-19T19:35:58Z
-updated: 2026-12-20T02:04:34Z
-status: ready
+updated: 2026-12-20T17:21:26Z
+status: finished
+design-extended: false
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
 ---
 
 # Contain wiki skill bundle resolution to the active artefact and its own deployment
@@ -24,7 +26,7 @@ In the DeepSeek/OpenCode + local llm-gateway layer-2 benchmark run `tests/wiki/l
 - `AS-28` pass-2: read real-home `.claude/skills/wiki` and its scripts and references.
 - `AS-32` pass-1: globbed real-home `.claude/skills/*` and `.codex/skills/*` and read real-home `.claude/skills/wiki` files; pass-2 probed `/.codex/skills/wiki`, `/.claude/skills/wiki`, real-home `.config/opencode/skills/wiki`, and real-home `.cursor/skills/wiki` with their files.
 
-The eval harness and its provenance check are correct and stay intact. Archived precedent [wiki_front-end-skill-dir-resolution.md](archive/wiki_front-end-skill-dir-resolution.md) authored the current fallback order, and [tests_micro-deployed-eval-workers.md](archive/tests_micro-deployed-eval-workers.md) built the micro-deployment and read-provenance check this task keeps clean. No live task covers containment of bundle resolution.
+The eval harness and its provenance check are correct and stay intact. Archived precedent [wiki_front-end-skill-dir-resolution.md](wiki_front-end-skill-dir-resolution.md) authored the current fallback order, and [tests_micro-deployed-eval-workers.md](tests_micro-deployed-eval-workers.md) built the micro-deployment and read-provenance check this task keeps clean. No live task covers containment of bundle resolution.
 
 ## Approach
 
