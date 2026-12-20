@@ -7,7 +7,7 @@
 #   Lane 2: task family slice (6 tasks)            tasks(name=task-auto-check_acceptance-clarification-routed-opencode)
 #   Lane 3: wiki family slice (5 tasks)            tasks(name=wiki_auto-shaper-page-integrity-opencode)
 #   Lane 4: git review slice (3 tasks)             tasks(name=git-auto-review_resume-prompt-status-opencode)
-#   Lane 5: language_humanizer slice (2 tasks)     tasks(name=language-humanizer_lead-joint-opencode)
+#   Lane 5: language_humanizer slice (1 task)      tasks(name=language-humanizer_write-path-no-restatement-opencode)
 #   Lane 6: macro-loop slice (3 tasks)             tasks(name=macro-loop_prompt-step)
 #
 # EXCLUDED. `ghost-writer_skill` (needs operator-supplied genre sources) is not
@@ -330,21 +330,7 @@ foreach tasks(name=git-auto-review_resume-prompt-status-opencode) as lane_4 para
 end
 
 # ---- Lane 5: language_humanizer slice (2 tasks) ----
-foreach tasks(name=language-humanizer_lead-joint-opencode) as lane_5 parallel 6
-  do tasks(name=language-humanizer_lead-joint-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
+foreach tasks(name=language-humanizer_write-path-no-restatement-opencode) as lane_5 parallel 6
   do tasks(name=language-humanizer_write-path-no-restatement-opencode) as task
     step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
