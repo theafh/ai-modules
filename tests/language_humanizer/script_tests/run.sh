@@ -45,6 +45,15 @@ section_has() {
   ' "$1" | grep -Eq "$3"
 }
 
+# section_lacks <file> <tag> <pattern>: the named block carries no match.
+section_lacks() {
+  ! awk -v tag="$2" '
+    index($0, "<" tag ">") { inside = 1 }
+    inside                 { print }
+    index($0, "</" tag ">") { inside = 0 }
+  ' "$1" | grep -Eq "$3"
+}
+
 # description_at_most <file> <max-chars> and description_has <file> <pattern>:
 # read the frontmatter description (one double-quoted line here) and test it.
 description_at_most() {
@@ -140,6 +149,21 @@ check "pass three lets fidelity decide" \
 check "a relocated claim keeps every joint attached to it" \
   section_has "$SKILL" keep_the_reason_beside_the_claim \
   'every joint attached to that claim travels with it'
+check "pass two's lead move carries a relocated point's reason beside the point" \
+  section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  "reason or causal hinge travels beside the point, into the point's own sentence or the next one, rather than only into the later explanation"
+check "pass two's lead move points at keep_the_reason_beside_the_claim for the joint classes and joining words" \
+  section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  'joint classes and joining-word list kept as `<keep_the_reason_beside_the_claim>` states them'
+check "pass two's lead move does not restate the joining-word list" \
+  section_lacks "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
+  'because, since, so, therefore'
+check "pass three checks a relocated point's reason sits beside it with its connective" \
+  section_has "$SKILL" pass_three_verify_the_delivered_text_against_the_ledger \
+  "confirm the point's reason sits beside the point with its connective, in the point's own sentence or the next one, not only later in the text"
+check "pass three keeps the link check" \
+  section_has "$SKILL" pass_three_verify_the_delivered_text_against_the_ledger \
+  'find both claims it joins, then the connective that states the link'
 check "every sentence carries a job the ledger assigns" \
   section_has "$SKILL" pass_two_produce_the_text_for_first_read_comprehension \
   'job the ledger assigns'

@@ -2,9 +2,11 @@
 description: "Strengthen language_humanizer lead-with-main-point guidance so a relocated point keeps its reason joint explicit on DeepSeek/OpenCode, with judge, fixture, and five-pass protocol unchanged."
 scope: plugins/ai_editorial/skills/language_humanizer
 created: 2026-12-19T12:00:47Z
-updated: 2026-12-20T00:11:08Z
-status: ready
+updated: 2026-12-20T16:03:14Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Make language_humanizer carry a relocated main point's reason joint explicitly
@@ -23,7 +25,7 @@ On the default DeepSeek/OpenCode worker, a `language_humanizer` rewrite that mov
 - **Why the existing wording missed on this worker.** The relocated point is the opening sentence, and the reason that gave it priority sits in the argument that follows. The skill's rules cover a joint attached to a moved claim, but the pass-two lead move tells the worker to state the point first and then walk the argument, and "Carry the point's reason as the fidelity contract requires" reads as a pointer without saying what that requires at the point itself: the opening sentence or the sentence right after it must state the reason with its joining word. The worker carried the concession ("even though") beside the point and left the causal joint to the later compounding explanation. Contrast the archived `styles_natural-language-relation-markers` task, where the same class of failure on `connected_rewrite` was addressed by making the relocation rule state the marker that must travel with the moved claim.
 - **Constraints.** Keep the fidelity contract's preservation guarantees and their force intact. Keep the judge rubric, the `compression_trap` fixture, and the five-pass fixed-denominator measurement protocol unchanged; the fix belongs in the skill, not the grader. Keep the skill's single self-contained `SKILL.md` shape (no scripts, references, or external URLs), the pseudo-XML body, the no-em-dash rule, and the `rules carry the guidance without worked examples` convention the skill shipped with. The deterministic harness `tests/language_humanizer/script_tests/run.sh` pins the presence and wording of the named blocks and rules, so a wording change must keep those checks passing and add pins for any new invariant it relies on.
 
-**Coordination:** `plugins/ai_editorial/skills/language_humanizer/SKILL.md`'s pass-two and pass-three sections and `tests/language_humanizer/script_tests/run.sh` are co-edited with [language-humanizer_write-path-no-restatement-opencode.md](language-humanizer_write-path-no-restatement-opencode.md); the shared regions must be coordinated when the edits land.
+**Coordination:** `plugins/ai_editorial/skills/language_humanizer/SKILL.md`'s pass-two and pass-three sections and `tests/language_humanizer/script_tests/run.sh` are co-edited with [language-humanizer_write-path-no-restatement-opencode.md](../language-humanizer_write-path-no-restatement-opencode.md); the shared regions must be coordinated when the edits land.
 
 ## Approach
 

@@ -2,7 +2,7 @@
 description: "Strengthen language_humanizer write-path guidance so later sections do not restate the opening summary on DeepSeek/OpenCode, keeping judge, fixture, and five-pass protocol unchanged."
 scope: plugins/ai_editorial/skills/language_humanizer
 created: 2026-12-19T12:07:26Z
-updated: 2026-12-20T00:19:20Z
+updated: 2026-12-20T16:03:14Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -22,7 +22,7 @@ On the default DeepSeek/OpenCode worker, a `language_humanizer` document produce
 - **Why the existing wording missed on this worker.** The pass-two moves pull in two directions on the write path: lead with the main point including the assignments and open items, then use descriptive headings and lists for parallel points. Nothing in the skill tells the worker that a heading and list under an opening that already named those items must carry the remaining ledger items instead of re-presenting the opening's items, and pass three's ledger walk checks presence only, not that each item has one home. The worker therefore previewed the whole assignment and open-items set in the opening and then filled `## Assigned work` and `## Open items` by repeating it. Contrast the archived `styles_natural-language-connected-prose` task, where chat answers were given the explicit "no previews of the answer, no closing recaps" rule beside the answer-first lead.
 - **Constraints.** Keep the fidelity contract's preservation guarantees and their force intact. Keep the judge rubric, the `write_path` fixture, and the five-pass fixed-denominator measurement protocol unchanged; the fix belongs in the skill, not the grader. Keep the skill's single self-contained `SKILL.md` shape (no scripts, references, or external URLs), the pseudo-XML body, the no-em-dash rule, and the `rules carry the guidance without worked examples` convention the skill shipped with. The deterministic harness `tests/language_humanizer/script_tests/run.sh` pins the presence and wording of the named blocks and rules, so a wording change must keep those checks passing and add pins for any new invariant it relies on.
 
-**Coordination:** `plugins/ai_editorial/skills/language_humanizer/SKILL.md`'s pass-two and pass-three sections and `tests/language_humanizer/script_tests/run.sh` are co-edited with [language-humanizer_lead-joint-opencode.md](language-humanizer_lead-joint-opencode.md); the shared regions must be coordinated when the edits land.
+**Coordination:** `plugins/ai_editorial/skills/language_humanizer/SKILL.md`'s pass-two and pass-three sections and `tests/language_humanizer/script_tests/run.sh` are co-edited with [language-humanizer_lead-joint-opencode.md](archive/language-humanizer_lead-joint-opencode.md); the shared regions must be coordinated when the edits land.
 
 ## Approach
 
