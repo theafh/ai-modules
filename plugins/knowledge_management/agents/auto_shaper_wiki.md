@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.27
+version: 1.11.28
 model: inherit
 background: false
 effort: high
@@ -293,7 +293,10 @@ have audited before, because the schema, taxonomy, or domain may have changed.
        harness's config root, which is that harness's active deployment
        root for this candidate: `$HOME/.config/opencode` for OpenCode,
        `$HOME/.claude` for Claude, `${CODEX_HOME:-$HOME/.codex}` for
-       Codex, and `$HOME/.cursor` for Cursor. Accept only that active harness's own
+       Codex, `$HOME/.cursor` for Cursor, `$HOME/.copilot` for VS Code
+       Copilot, and the three Antigravity skill roots under `$HOME/.gemini`
+       (`$HOME/.gemini/config`, `$HOME/.gemini/antigravity`, and
+       `$HOME/.gemini/antigravity-cli`) for Antigravity. Accept only that active harness's own
        path, for example `$HOME/.config/opencode/skills/wiki` on the
        DeepSeek/OpenCode worker, never a foreign harness's deployment
        under the same `$HOME`. Follow a symlink only when its target
@@ -301,11 +304,11 @@ have audited before, because the schema, taxonomy, or domain may have changed.
        Candidate 2 against the active harness's own process environment
        before any command-local `HOME` override for the target wiki; a
        later `HOME` override for wiki discovery does not redefine the
-       active deployment root. On OpenCode,
-       `$XDG_CONFIG_HOME/opencode` is the same active harness config
-       root whenever `XDG_CONFIG_HOME` is set, so use
-       `$XDG_CONFIG_HOME/opencode/skills/wiki` when `$HOME` has been
-       overridden for a wiki script.
+       active deployment root. On OpenCode, accept both
+       `$HOME/.config/opencode/skills/wiki` and
+       `$XDG_CONFIG_HOME/opencode/skills/wiki`: the deployer always writes
+       to `$HOME/.config/opencode`, while `$XDG_CONFIG_HOME/opencode` is the
+       same active harness config root whenever `XDG_CONFIG_HOME` is set.
 
     Stop at the first candidate whose required assets validate and never
     continue outward to probe another root. Containment is relative to

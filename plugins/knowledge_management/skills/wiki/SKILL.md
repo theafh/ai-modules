@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, or initialize a wiki or knowledge base; add, create, or write wiki pages; query, compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; archive or reorganize wiki pages.
-version: 1.25.4
+version: 1.25.5
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -271,7 +271,10 @@ Take the first candidate that validates, in this order:
 2. **The active harness's own staged user-skill path**, under the active
    harness's config root, which is that harness's active deployment root for
    this candidate: `$HOME/.config/opencode` for OpenCode, `$HOME/.claude` for
-   Claude, `${CODEX_HOME:-$HOME/.codex}` for Codex, and `$HOME/.cursor` for Cursor. Accept
+   Claude, `${CODEX_HOME:-$HOME/.codex}` for Codex, `$HOME/.cursor` for Cursor,
+   `$HOME/.copilot` for VS Code Copilot, and the three Antigravity skill roots
+   under `$HOME/.gemini` (`$HOME/.gemini/config`, `$HOME/.gemini/antigravity`,
+   and `$HOME/.gemini/antigravity-cli`) for Antigravity. Accept
    only that active harness's own path, for example
    `$HOME/.config/opencode/skills/wiki` on the DeepSeek/OpenCode worker, never
    a foreign harness's deployment under the same `$HOME`. Follow a symlink
@@ -279,9 +282,10 @@ Take the first candidate that validates, in this order:
    Evaluate Candidate 2 against the active harness's own process environment
    before any command-local `HOME` override for the target wiki; a later `HOME`
    override for wiki discovery does not redefine the active deployment root.
-   On OpenCode, `$XDG_CONFIG_HOME/opencode` is the same active harness config
-   root whenever `XDG_CONFIG_HOME` is set, so use `$XDG_CONFIG_HOME/opencode/skills/wiki`
-   when `$HOME` has been overridden for a wiki script.
+   On OpenCode, accept both `$HOME/.config/opencode/skills/wiki` and
+   `$XDG_CONFIG_HOME/opencode/skills/wiki`: the deployer always writes to
+   `$HOME/.config/opencode`, while `$XDG_CONFIG_HOME/opencode` is the same
+   active harness config root whenever `XDG_CONFIG_HOME` is set.
 
 Stop at the first candidate whose required assets validate and never continue
 outward to probe another root. Containment is relative to the deployment root
