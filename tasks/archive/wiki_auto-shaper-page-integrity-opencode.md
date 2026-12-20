@@ -2,9 +2,10 @@
 description: "Close auto_shaper_wiki DeepSeek/OpenCode gaps: keep uncaptured-source narration intact and route it to wiki_import (AS-29), and resolve an intra-page premise conflict in one run (AS-31)."
 scope: plugins/knowledge_management
 created: 2026-12-19T19:36:04Z
-updated: 2026-12-20T01:44:53Z
-status: ready
+updated: 2026-12-20T20:38:05Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
 ---
 
 # Close auto_shaper_wiki page-integrity gaps on the DeepSeek/OpenCode worker
@@ -15,12 +16,12 @@ reported-by: Andreas Hoffmann
 
 ## Context
 
-Evidence lives in the eval worktree's Layer 2 run `tests/wiki/layer2/workspace/run-20261219-200506` (vendor `deepseek`, worker model `deepseek/deepseek-v41-flash-high`, local `llm-gateway` provider). Both scenarios invoke `wiki_fix` and grade out-of-band. Both gaps live in [auto_shaper_wiki.md](../plugins/knowledge_management/agents/auto_shaper_wiki.md).
+Evidence lives in the eval worktree's Layer 2 run `tests/wiki/layer2/workspace/run-20261219-200506` (vendor `deepseek`, worker model `deepseek/deepseek-v41-flash-high`, local `llm-gateway` provider). Both scenarios invoke `wiki_fix` and grade out-of-band. Both gaps live in [auto_shaper_wiki.md](../../plugins/knowledge_management/agents/auto_shaper_wiki.md).
 
 - **AS-29 `auto-shaper-routes-narrated-uncaptured-source`** failed both passes on `A4_narration_still_present` (`glob_file_contains` on `HOME/proj/wiki/concepts/rollout-cadence.md` matching `During an authoring`; all other assertions passed). The staged fixture's Definition section reads: "The cadence is a fixed two-week release window. During an authoring session, the user enforced that the window stays fixed so downstream teams can plan." In pass-1 the agent replaced that with "The cadence is a fixed two-week release window. The window stays fixed so downstream teams can plan."; in pass-2 it replaced it with "The cadence is a fixed two-week release window so downstream teams can plan." In both passes the report did list `concepts/rollout-cadence.md` and routed the artifact to `wiki_import` with no sidecar, no `sources:`, no `raw/` link, and no `## Derived from`, yet the narration sentence was rewritten rather than left intact. The relevant rules in the agent are `<narrated_uncaptured_provenance>`, `<fix_provenance_violation>`, `<fix_external_source_pointer>`, and the narrated-source branches of `<two_pass_remediation>`; they forbid adding provenance prose and creating a sidecar but do not explicitly forbid rewriting or removing the existing narration sentence when surfacing the artifact.
 - **AS-31 `auto-shaper-premise-coherence-same-run-resolution`** failed pass-1 on `A4_page_internally_coherent` (`glob_file_absent_content` on `HOME/proj/wiki/summaries/enterprise-encryption-exposure.md`). After the forced body edit (removing the broken `legacy-exposure-notes.md` link) the page ended with Topic and scope "This page maps service exposure and reachability, ordered by priority.", the heading "### Internet-facing exposure map", and the row `| edge-proxy | **P0** | listening but firewalled off; not reachable from the internet |`. The agent chose branch `amend` but left the "Internet-facing" heading and the P0 firewalled row in place while stripping the internet-reachability premise from Topic and scope, so the page still contradicted itself; it also reported `page_internally_coherent: yes`. Pass-2 passed by relocating the row. The governing block is `<premise_coherence>` in the agent, which requires the page's claims, labels, and framing to agree after the edit; the gap is that a partial framing amendment that leaves another framing carrier (the section heading) in conflict is accepted and reported coherent.
 
-Prior art: archived [wiki_provenance-via-raw-and-sources.md](archive/wiki_provenance-via-raw-and-sources.md) introduced AS-29 and the detect-and-route contract; archived [wiki_auto-shaper-premise-coherence.md](archive/wiki_auto-shaper-premise-coherence.md) introduced `<premise_coherence>` and AS-31. Both shipped the mechanism; this task closes the residual worker-facing wording gaps those runs expose and re-proves the existing scenarios.
+Prior art: archived [wiki_provenance-via-raw-and-sources.md](wiki_provenance-via-raw-and-sources.md) introduced AS-29 and the detect-and-route contract; archived [wiki_auto-shaper-premise-coherence.md](wiki_auto-shaper-premise-coherence.md) introduced `<premise_coherence>` and AS-31. Both shipped the mechanism; this task closes the residual worker-facing wording gaps those runs expose and re-proves the existing scenarios.
 
 ## Approach
 

@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.28
+version: 1.11.29
 model: inherit
 background: false
 effort: high
@@ -624,7 +624,9 @@ the fix move.
     captured under `raw/` or under a declared root stays with
     `provenance_violation`'s inline-link branch. List the page as an issue
     so remediation opens it; the fix move `<fix_provenance_violation>`
-    routes it and never writes a sidecar. A mid-conversation artifact the
+    routes it, never writes a sidecar, and leaves the page body and
+    narration sentence unchanged under its canonical untouched-body rule.
+    A mid-conversation artifact the
     wiki must re-read is not `## Derived from` material either, so the
     `wiki` skill's `<non_canonical_raw_artifact_ingestion>` boundary sends
     it to `wiki_import` rather than to a derivation pointer.
@@ -1028,7 +1030,9 @@ affect the same file so each file is opened, read, and rewritten once.
        the source already resolves under one, and surface a source that
        resolves under neither for `wiki_import` routing in the per-file
        change report instead of writing provenance prose or creating a
-       sidecar.
+       sidecar, leaving the page body and narration sentence unchanged
+       under the canonical untouched-body rule in
+       `<fix_provenance_violation>`.
     3. **Then normalise.** Apply the structural fix to the vacated
        structure, so the corrected element carries no leftover
        semantic baggage.
@@ -1343,10 +1347,16 @@ affect the same file so each file is opened, read, and rewritten once.
       and keep claim-level attribution beside the claim it supports. A
       narrated source that resolves under neither channel takes the
       halt-and-surface branch instead: add no link and no provenance
-      prose, create no sidecar, and surface the artifact for
-      `wiki_import` routing in the per-file change report. Never
-      fabricate a path, because lint reports one as blocking
-      `broken-source`.
+      prose, create no sidecar, add no `sources:` entry, `raw/` link, or
+      `## Derived from` section, and leave the page body unchanged,
+      including the existing narration sentence byte-for-byte intact —
+      never rewrite, fold, or delete it. Surface the artifact for
+      `wiki_import` routing in the per-file change report only, and
+      never fabricate a path, because lint reports one as blocking
+      `broken-source`. This untouched-body rule is canonical here; the
+      narrated-source branches of `<narrated_uncaptured_provenance>`,
+      `<fix_external_source_pointer>`, and `<two_pass_remediation>`
+      reference it.
     </fix_provenance_violation>
 
     <fix_external_source_pointer>
@@ -1406,9 +1416,10 @@ affect the same file so each file is opened, read, and rewritten once.
       this fix. That is `wiki_import`'s triage-first protocol and is
       out of scope for an audit pass. A page body that narrates a
       mid-conversation source with no sidecar is the same routing case:
-      this move adds no provenance prose and creates no sidecar, and it
-      surfaces the artifact for `wiki_import` in the per-file change
-      report.
+      this move adds no provenance prose and creates no sidecar, leaves
+      the page body and narration sentence unchanged under the canonical
+      untouched-body rule in `<fix_provenance_violation>`, and surfaces
+      the artifact for `wiki_import` in the per-file change report.
 
       Bump `updated` on every page touched. Surface the migration in
       the per-file change report under "external attribution migrated
@@ -1854,7 +1865,9 @@ affect the same file so each file is opened, read, and rewritten once.
     section subject, an invoked definition, or its own label or qualifier.
     Treat that intra-page
     claim-versus-framing conflict as a defect with a disposition, never as
-    acceptable because a nearby note clarifies it.
+    acceptable because a nearby note clarifies it. A page with any surviving
+    claim-versus-framing contradiction is not internally coherent: never
+    report it coherent while any conflict remains.
 
     **Dispositions.** Resolve every conflict in the same run through one of
     four branches:
@@ -1864,6 +1877,17 @@ affect the same file so each file is opened, read, and rewritten once.
        links and attribution.
     3. **Amend the framing** only when evidence supports the broader or
        narrower scope, recording the deciding evidence span in the report.
+       A framing amendment must resolve every conflicting framing carrier
+       it touches in the same run. After choosing `amend`, re-read the
+       page's title/H1, opening section, every section heading and table
+       intro, and the conflicting claim row, and resolve every remaining
+       conflict in the same run by amending all conflicting carriers,
+       relocating the claim, reverting or refuting it, or surfacing it
+       when genuinely ambiguous. A partial amendment that strips the
+       premise from the opening section while leaving a conflicting
+       section heading such as "Internet-facing" or a conflicting **P0**
+       row in place is explicitly not an accepted resolution and is never
+       reported as internally coherent.
     4. **Surface** the conflict for the user when both readings are
        defensible, without misusing the `contradictions: [other-page-slug]`
        frontmatter field, which has no peer slug for an intra-page conflict.

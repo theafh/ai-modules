@@ -227,6 +227,159 @@ def check_premise_coherence(text: str) -> None:
         raise AssertionError("self-test: premise-coherence check accepted text without the report lines")
 
 
+def check_narration_untouched_contract(text: str) -> None:
+    """Pin the untouched-body rule for a narrated uncaptured source (AS-29).
+
+    `<fix_provenance_violation>` is the canonical statement: surfacing a
+    narrated uncaptured source leaves the page body and narration sentence
+    unchanged and reports the `wiki_import` routing only. The narrated-source
+    branches of the other three blocks reference it.
+    """
+
+    canonical = flat(section(text, "fix_provenance_violation"))
+    require("leave the page body unchanged" in canonical,
+            "<fix_provenance_violation> does not state the narrated source leaves the page body unchanged")
+    require("narration sentence byte-for-byte intact" in canonical
+            and "never rewrite, fold, or delete it" in canonical,
+            "<fix_provenance_violation> does not protect the narration sentence from rewriting, folding, or deletion")
+    require("create no sidecar" in canonical
+            and "no provenance prose" in canonical,
+            "<fix_provenance_violation> does not keep the untouched-body rule beside the no-sidecar and no-provenance-prose rules")
+    require("per-file change report only" in canonical,
+            "<fix_provenance_violation> does not confine the wiki_import routing to the per-file change report")
+    for name in (
+        "narrated_uncaptured_provenance",
+        "fix_external_source_pointer",
+        "two_pass_remediation",
+    ):
+        branch = flat(section(text, name))
+        require("untouched-body rule" in branch and "<fix_provenance_violation>" in branch,
+                f"<{name}> narrated-source branch does not reference the canonical untouched-body rule")
+
+
+def narration_prior(text: str) -> str:
+    """Rebuild the prior wording that lacked the untouched-body rule."""
+
+    prior = text.replace(
+        "prose, create no sidecar, add no `sources:` entry, `raw/` link, or\n"
+        "      `## Derived from` section, and leave the page body unchanged,\n"
+        "      including the existing narration sentence byte-for-byte intact —\n"
+        "      never rewrite, fold, or delete it. Surface the artifact for\n"
+        "      `wiki_import` routing in the per-file change report only, and\n"
+        "      never fabricate a path, because lint reports one as blocking\n"
+        "      `broken-source`. This untouched-body rule is canonical here; the\n"
+        "      narrated-source branches of `<narrated_uncaptured_provenance>`,\n"
+        "      `<fix_external_source_pointer>`, and `<two_pass_remediation>`\n"
+        "      reference it.",
+        "prose, create no sidecar, and surface the artifact for\n"
+        "      `wiki_import` routing in the per-file change report. Never\n"
+        "      fabricate a path, because lint reports one as blocking\n"
+        "      `broken-source`.",
+    )
+    prior = prior.replace(
+        "routes it, never writes a sidecar, and leaves the page body and\n"
+        "    narration sentence unchanged under its canonical untouched-body rule.\n"
+        "    A mid-conversation artifact the",
+        "routes it and never writes a sidecar. A mid-conversation artifact the",
+    )
+    prior = prior.replace(
+        "change report instead of writing provenance prose or creating a\n"
+        "       sidecar, leaving the page body and narration sentence unchanged\n"
+        "       under the canonical untouched-body rule in\n"
+        "       `<fix_provenance_violation>`.",
+        "change report instead of writing provenance prose or creating a\n"
+        "       sidecar.",
+    )
+    prior = prior.replace(
+        "this move adds no provenance prose and creates no sidecar, leaves\n"
+        "      the page body and narration sentence unchanged under the canonical\n"
+        "      untouched-body rule in `<fix_provenance_violation>`, and surfaces\n"
+        "      the artifact for `wiki_import` in the per-file change report.",
+        "this move adds no provenance prose and creates no sidecar, and it\n"
+        "      surfaces the artifact for `wiki_import` in the per-file change\n"
+        "      report.",
+    )
+    return prior
+
+
+def check_narration_untouched(text: str) -> None:
+    """Run the narration-untouched contract and prove its fail branch."""
+
+    check_narration_untouched_contract(text)
+    prior = narration_prior(text)
+    require(prior != text, "self-test fixture did not reconstruct the prior narration text")
+    try:
+        check_narration_untouched_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: narration-untouched check accepted prior text without the rule"
+        )
+
+
+def check_premise_coherence_completeness_contract(text: str) -> None:
+    """Pin the all-carriers framing-amendment rule (AS-31)."""
+
+    block = flat(section(text, "premise_coherence"))
+    for phrase in [
+        "A framing amendment must resolve every conflicting framing carrier it touches in the same run",
+        "title/H1",
+        "opening section",
+        "every section heading and table intro",
+        "conflicting claim row",
+        "any surviving claim-versus-framing contradiction is not internally coherent",
+        "never report it coherent while any conflict remains",
+        "partial amendment",
+        "explicitly not an accepted resolution",
+    ]:
+        require(phrase in block,
+                f"premise_coherence completeness rule missing phrase: {phrase}")
+
+
+def premise_completeness_prior(text: str) -> str:
+    """Rebuild the prior premise-coherence wording that accepted partial amendments."""
+
+    prior = text.replace(
+        "acceptable because a nearby note clarifies it. A page with any surviving\n"
+        "    claim-versus-framing contradiction is not internally coherent: never\n"
+        "    report it coherent while any conflict remains.",
+        "acceptable because a nearby note clarifies it.",
+    )
+    prior = prior.replace(
+        "narrower scope, recording the deciding evidence span in the report.\n"
+        "       A framing amendment must resolve every conflicting framing carrier\n"
+        "       it touches in the same run. After choosing `amend`, re-read the\n"
+        "       page's title/H1, opening section, every section heading and table\n"
+        "       intro, and the conflicting claim row, and resolve every remaining\n"
+        "       conflict in the same run by amending all conflicting carriers,\n"
+        "       relocating the claim, reverting or refuting it, or surfacing it\n"
+        "       when genuinely ambiguous. A partial amendment that strips the\n"
+        "       premise from the opening section while leaving a conflicting\n"
+        "       section heading such as \"Internet-facing\" or a conflicting **P0**\n"
+        "       row in place is explicitly not an accepted resolution and is never\n"
+        "       reported as internally coherent.",
+        "narrower scope, recording the deciding evidence span in the report.",
+    )
+    return prior
+
+
+def check_premise_coherence_completeness(text: str) -> None:
+    """Run the all-carriers contract and prove its fail branch."""
+
+    check_premise_coherence_completeness_contract(text)
+    prior = premise_completeness_prior(text)
+    require(prior != text, "self-test fixture did not reconstruct the prior premise text")
+    try:
+        check_premise_coherence_completeness_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: premise-coherence completeness check accepted prior text without the rule"
+        )
+
+
 def check_wiki_tree_only_contract(text: str) -> None:
     """Pin the bounded write authority and its outside-wiki reporting route.
 
@@ -359,6 +512,10 @@ def main() -> int:
                 lambda: check_heading_label_h1_review_only(text),
             "premise_coherence":
                 lambda: check_premise_coherence(text),
+            "premise_coherence_completeness":
+                lambda: check_premise_coherence_completeness(text),
+            "narration_untouched":
+                lambda: check_narration_untouched(text),
             "wiki_tree_only":
                 lambda: check_wiki_tree_only(text),
         }
@@ -593,6 +750,8 @@ def main() -> int:
 
     check_heading_label_h1_review_only(text)
     check_premise_coherence(text)
+    check_premise_coherence_completeness(text)
+    check_narration_untouched(text)
     check_wiki_tree_only(text)
 
     print("auto_shaper_wiki contract trace:")
