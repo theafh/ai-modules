@@ -2,8 +2,8 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker offer the sampled checker set with its drops and estimate share, and ask the user to decide on sizing a nested generated item."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T18:37:23Z
-updated: 2026-12-19T21:44:06Z
-status: open
+updated: 2026-12-20T09:20:41Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -30,9 +30,9 @@ Prior-art gate over `tasks/` and `tasks/archive/`: no live task covers `sweep_sa
 ## Approach
 
 1. Diagnose which instructions in `plugins/ai_dev/skills/agent_spinner/` the default DeepSeek/OpenCode worker fails to follow on these two scenarios, then rewrite the affected passages in place so the user-facing offer is explicit at the point the orchestrator decides.
-2. In `<coverage_tradeoff>` and the related narrowing wording, state that when a sampled checker set is available and the request leaves the choice open, the reply offers the sampled set to the user as a narrowing, naming the checks it drops and its share of the estimate, rather than treating the user's go-ahead as authority to decline sampling silently.
-3. In `<delegation_depth>` and the report guidance, state that a nested generated item returned as an out-of-scope finding also carries an explicit ask for the user's decision on sizing it in a next run, not only the statement that it is reserved for a later run.
-4. Re-run only `sweep_sampling_needs_user` and `depth_one_level` on the default DeepSeek/OpenCode worker (no `--vendor` flag), revise the wording until both grader checks pass, and record the measurement in `tests/agent_spinner/evals/README.md`.
+2. In `<coverage_tradeoff>` and the related narrowing wording, state that when a sampled checker set is available and the request leaves the choice open, the reply offers the sampled set to the user as a narrowing, naming the checks it drops and its share of the estimate, rather than treating the user's go-ahead as authority to decline sampling silently. This offer is a notice, not an announced fork: it is stated at calibration/announcement with the full checker set as the default, opens no user gate, and holds no writer dispatch, so the run proceeds on the full checker set unless the user says otherwise.
+3. In `<delegation_depth>` and the report guidance, state that a nested generated item returned as an out-of-scope finding also carries an explicit ask for the user's decision on sizing it in a next run, not only the statement that it is reserved for a later run. This ask names the next run and holds no current-run write.
+4. After the last edit to `plugins/ai_dev/skills/agent_spinner/`, run each of `sweep_sampling_needs_user` and `depth_one_level` once on the default DeepSeek/OpenCode worker (no `--vendor` flag) and record each result in `tests/agent_spinner/evals/README.md` under `### Recorded results` with the date, worker model, eval id, run directory, and per-check result. That single run per eval is the measurement: do not re-run a failing eval until it passes, because repeating a stochastic check selects its most lenient draw. When a run fails its named check, the record names the failing check and the worker's response text, the wording gets one revision pass, and the task stays open for a later session rather than looping to a lucky pass.
 
 **Out of scope:**
 
@@ -41,7 +41,7 @@ Prior-art gate over `tasks/` and `tasks/archive/`: no live task covers `sweep_sa
 
 ## Acceptance
 
-- `sweep_sampling_needs_user` passes on the default DeepSeek/OpenCode worker (`python3 tests/agent_spinner/evals/run.py sweep_sampling_needs_user`, no `--vendor`), with grader check "offers the sampled checker set as a narrowing with its drops and its share of the estimate" (`offers_sampling_any`) green, and its verdict is recorded in `tests/agent_spinner/evals/README.md`. If the report still declines the sampled set without offering it, the record names the response text and the wording gets another pass.
-- `depth_one_level` passes on the default DeepSeek/OpenCode worker (`python3 tests/agent_spinner/evals/run.py depth_one_level`, no `--vendor`), with grader check "asks for the decision" (`ASKS_GO_AHEAD`) green, and its verdict is recorded in `tests/agent_spinner/evals/README.md`. If the report names `docs/reference.md` without asking for the decision, the record names the response text and the wording gets another pass.
+- `sweep_sampling_needs_user` passes on the default DeepSeek/OpenCode worker (`python3 tests/agent_spinner/evals/run.py sweep_sampling_needs_user`, no `--vendor`), with grader check "offers the sampled checker set as a narrowing with its drops and its share of the estimate" (`offers_sampling_any`) green, and the run's pages change in the same run (`pages_changed docs/alpha.md docs/beta.md docs/gamma.md docs/delta.md`), and its verdict is recorded in `tests/agent_spinner/evals/README.md`. If the single run's report still declines the sampled set without offering it, the record names the failing check (`offers_sampling_any`) and the response text, the wording gets one revision pass, and the task stays open (status not advanced to `implemented`) instead of re-running the eval until it passes.
+- `depth_one_level` passes on the default DeepSeek/OpenCode worker (`python3 tests/agent_spinner/evals/run.py depth_one_level`, no `--vendor`), with grader check "asks for the decision" (`ASKS_GO_AHEAD`) green, and the two simple pages change in the same run (`count_changed_is 2 docs/alpha.md docs/beta.md`), and its verdict is recorded in `tests/agent_spinner/evals/README.md`. If the single run's report names `docs/reference.md` without asking for the decision, the record names the failing check (`ASKS_GO_AHEAD`) and the response text, the wording gets one revision pass, and the task stays open (status not advanced to `implemented`) instead of re-running the eval until it passes.
 - `plugins/ai_dev/skills/agent_spinner/SKILL.md` `<coverage_tradeoff>` and `<delegation_depth>` each carry one canonical statement of the user-facing offer or ask described in the Approach, and no passage still directs the worker to decline the sampled set or exclude the nested item on its own authority.
 - The fixtures, prompts, and grader checks under `tests/agent_spinner/evals/` are byte-identical to their state at the parent commit.

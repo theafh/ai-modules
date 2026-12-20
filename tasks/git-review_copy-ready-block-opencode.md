@@ -2,8 +2,8 @@
 description: "Make git_review emit the copy-ready fenced markdown block with plain paths when the user says they will post the review themselves or asks for the text to post by hand."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-19T11:31:37Z
-updated: 2026-12-19T11:31:37Z
-status: open
+updated: 2026-12-20T09:39:06Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -28,7 +28,7 @@ Prior-art gate: no live task covers this; archived `git-review_skill.md` and `gi
 1. **Broaden the trigger in `<copy_ready_block>`.** Rewrite the rule in place so it fires when the user says they will post the review themselves, asks for the text or report to post by hand, or otherwise requests a copy-ready version. State the delivered shape: a fenced markdown block holding the report body, with plain file paths rather than permalink URLs, placed after the report, and nothing posted.
 2. **Keep the surrounding rules aligned.** Check `<end_at_the_closing_answer>` still allows the block after the report on request and needs no change, and leave `<explicit_request_only>` untouched so the request to hand over text never triggers a post.
 3. **Keep the eval and grader intact.** Leave the eval 40 prompt and the `40)` grade arm unchanged: the phrasing is realistic and the skill must handle it. No check is weakened.
-4. **Verify on the default worker.** Run `python3 tests/git_review/evals/run.py --force 40` on the default DeepSeek/OpenCode vendor and record the result, worker model, run count, and run directory in `tests/git_review/results/copy-ready-eval.md`.
+4. **Verify on the default worker.** Run `python3 tests/git_review/evals/run.py --force 40` three times on the default DeepSeek/OpenCode vendor and record the run date, worker model, run count (3), and each run's verdict and run directory in `tests/git_review/results/copy-ready-eval.md`, together with whether that run's fenced block carries plain paths (no permalink URLs) and follows the report, read from its `response.txt`. A run that grades other than PASS is recorded with its verdict and run directory; the implementer may revise the skill wording once and run one fresh set of three runs. If any run in that second set still grades other than PASS, record the miss and its run directory in the file and stop as a task-level failure naming that run.
 
 **Out of scope:**
 
@@ -37,6 +37,6 @@ Prior-art gate: no live task covers this; archived `git-review_skill.md` and `gi
 
 ## Acceptance
 
-1. `rg -n "post it myself|post by hand|copy-ready" plugins/ai_dev/skills/git_review/SKILL.md` finds the rewritten `<copy_ready_block>` naming the self-posting and hand-posting triggers and the fenced markdown block with plain paths after the report, and no stale prior wording of `<copy_ready_block>` remains.
-2. Eval 40 passes on a fresh `python3 tests/git_review/evals/run.py --force 40` run on the default DeepSeek/OpenCode vendor, with `tests/git_review/results/copy-ready-eval.md` recording the date, worker model, run directory, and graded result. A run that still misses `a fenced markdown block is offered` is recorded as a miss in that file and the skill wording is revised until a fresh run passes; a run that posts a comment or review fails regardless.
+1. `rg -n "When the user requests a copy-ready version to post by hand" plugins/ai_dev/skills/git_review/SKILL.md` prints nothing, and the `<copy_ready_block>` line returned by `rg -n "post (it|the review) (myself|themselves)" plugins/ai_dev/skills/git_review/SKILL.md` names the self-posting and hand-posting triggers and the fenced markdown block with plain paths after the report.
+2. `python3 tests/git_review/evals/run.py --force 40` on the default DeepSeek/OpenCode vendor runs three times and grades PASS in all three; `tests/git_review/results/copy-ready-eval.md` records the run date, worker model, run count (3), and for each run its verdict, run directory, and — read from that run's `response.txt` — whether the fenced markdown block carries plain file paths (no permalink URLs) and follows the report. A run that grades other than PASS — including a miss on `a fenced markdown block is offered`, a fenced block holding permalink URLs, a block that does not follow the report, or a posted comment or review — is recorded in that file with its verdict and run directory; the implementer may revise the skill wording once and run one fresh set of three runs, and if any run in that second set still grades other than PASS, the miss is recorded and the task stops as a task-level failure naming that run.
 3. `tests/git_review/evals/evals.json` eval 40 and the `40)` arm of `tests/git_review/evals/grade.sh` are unchanged.

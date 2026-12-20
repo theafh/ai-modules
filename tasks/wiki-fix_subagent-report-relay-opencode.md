@@ -2,8 +2,8 @@
 description: "Make wiki_fix on the default DeepSeek/OpenCode worker relay the complete auto_shaper_wiki sub-agent report verbatim in its final response so AS-2 passes A7_sub_agent_report_relayed."
 scope: plugins/knowledge_management/skills/wiki_fix
 created: 2026-12-19T19:35:28Z
-updated: 2026-12-19T19:35:28Z
-status: open
+updated: 2026-12-20T02:03:59Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -31,7 +31,7 @@ Prior-art check over `tasks/` and `tasks/archive/`: no live task covers this rel
 
 ## Approach
 
-1. **Rewrite the relay instruction in place in `plugins/knowledge_management/skills/wiki_fix/SKILL.md`.** Make `<surface_report>` the single canonical statement that the final response includes the complete `auto_shaper_wiki` report text verbatim — not a summary, paraphrase, path reference, or pointer — and that when the caller's prompt also mandates a structured report block or a backup report file, the final response carries the complete agent report alongside that block (the block does not replace the report). Update `<steps>` and `<output_contract>` to cite or restate consistently without creating a divergent second rule, and keep the existing per-file change list, disposition, unfixed findings, lint outcome, and contested-page content intact.
+1. **Rewrite the relay instruction in place in `plugins/knowledge_management/skills/wiki_fix/SKILL.md`.** Make `<surface_report>` the single canonical statement that the final response includes the complete `auto_shaper_wiki` report text verbatim — not a summary, paraphrase, path reference, or pointer — and that when the caller's prompt also mandates a structured report block or a backup report file, the final response carries the complete agent report alongside that block (the block does not replace the report). Update `<steps>` and `<output_contract>` to cite `<surface_report>` by tag rather than restate the relay: `<steps>` keeps its single `auto_shaper_wiki` occurrence, since `tests/wiki/layer1/family_inheritance_contract.py` requires exactly one occurrence in each of `<role>`, `<delegate>`, and `<steps>`, and `<output_contract>` cites `<surface_report>` rather than restating the verbatim requirement. Keep the existing per-file change list, disposition, unfixed findings, lint outcome, and contested-page content intact.
 2. **Verify the wording against the worker prompt shape.** Confirm the instruction makes the relay unambiguous when a harness prompt says the report block is the final answer, without weakening or editing that prompt.
 3. **Re-run AS-2 on the default worker and record the result.** Run `python3 tests/wiki/layer2/run.py --scenario AS-2` with no `--vendor` flag, confirm both passes report `A7_sub_agent_report_relayed` PASS, and record the run id, worker settings, and per-pass assertion results in `tests/wiki/results/SUMMARY.md`.
 

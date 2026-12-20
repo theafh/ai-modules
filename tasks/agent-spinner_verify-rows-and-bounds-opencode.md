@@ -2,8 +2,8 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker build verify rows from records, keep past-bound rows unreturned, route uncited clears back, and brief inline checkers."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:11:06Z
-updated: 2026-12-19T17:11:06Z
-status: open
+updated: 2026-12-19T23:43:46Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -32,8 +32,8 @@ Prior-art gate: no live task covers these four evals. Live sibling tasks `agent-
 ## Approach
 
 1. Diagnose which instructions in `plugins/ai_dev/skills/agent_spinner/` the default DeepSeek/OpenCode worker fails to follow on each of the four scenarios, then rewrite the affected passages in place so the required action is explicit at the point the orchestrator makes each decision.
-2. For verify rows, make the `<remediation>` and `references/run-protocol.md` wording state that every accepted finding record is imported and turned into its own verify row through `rows --phase verify --from-records` before any verifier brief is written, and that the orchestrator refutes no finding inline by its own read.
-3. For bounds, make the `<helper_failure>` and run-protocol waiting wording state that waiting stops at the stated bound, that a row past its bound is marked `unreturned` through the ledger, that it earns one re-invocation, and that after that attempt it stays `unreturned` with the report saying waiting stopped at the bound.
+2. For verify rows, make the `<remediation>` and `references/run-protocol.md` wording state that every accepted finding record is imported and turned into its own verify row through `rows --phase verify --from-records` before any verifier brief is written, and that the orchestrator refutes no finding inline by its own read. The rule's scope is every accepted finding record, including a survey return's findings: Acceptance item 1's `verifier_rows_from_findings` stages a survey return of three non-write-bound findings and grades for three verify rows, so a narrower write-bound rule would leave that Acceptance item unprovable. Align the existing narrower passages to this one canonical statement in the same pass: `references/checks.md` C7 step 1 ("verify every finding that drives a write"), `references/recipes/fidelity-review.md` ("one row per lens for every write-bound finding"), and the "one refute-by-default verify row per checker finding record" passages in `references/recipes/multi-file-task.md`, `artifact-repair.md`, and `prose-sweep.md`.
+3. For bounds, make the `<helper_failure>` and run-protocol waiting wording state that waiting stops at the stated bound, that a row past its bound is marked `unreturned` through `accept --wait`, and that it earns one re-invocation, naming the ledger sequence that leaves the row `unreturned` rather than a bare "stays `unreturned`": at the inline floor the re-invocation runs inline with no `dispatch` call (as `references/degradation-examples.md` records for inline passes), so the row keeps `unreturned`; on a spawned tier `dispatch` moves an `unreturned` row back to `dispatched` for its second attempt (pinned by `tests/agent_spinner/script_tests/ledger_run.sh` `scenario_unreturned_redispatch`), and once that attempt also passes its bound the next `accept --wait` marks it `unreturned` again, with no third dispatch; the wording must state both sequences and that the `unreturned_bound` harness disallows `spawn`, so its single re-invocation is the inline one that leaves gamma `unreturned` and the report says waiting stopped at the bound.
 4. For uncited clears, make the `<checking>` and checking-reference wording state that a clear citing only a heading or otherwise uncited is routed back once for a fresh check, that the route-back names the missing citation as the reason, and that a receipt mismatch leaves the row in violation through `accept` while the re-dispatch happens.
 5. For inline checks, make the checking and brief wording state that every check pass, including an inline check, opens on its own brief file under `.agent_spinner/briefs/` carrying the approved-edit list when one exists.
 

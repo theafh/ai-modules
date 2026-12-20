@@ -1,0 +1,411 @@
+# Six-lane parallel ship of the six operator-approved backlog slices.
+#
+# LANES. Six sibling lane anchors open six lane worktrees at once, one lane per
+# slice. Each slice is assigned whole to one lane, so all tasks of a slice run
+# sequentially inside that lane and no task from another slice shares its files:
+#   Lane 1: agent_spinner slice (6 tasks)          .opencode/lanes/agent-spinner.lane
+#   Lane 2: task family slice (6 tasks)            .opencode/lanes/task-family.lane
+#   Lane 3: wiki family slice (5 tasks)            .opencode/lanes/wiki.lane
+#   Lane 4: git review slice (3 tasks)             .opencode/lanes/git.lane
+#   Lane 5: language_humanizer slice (2 tasks)     .opencode/lanes/language-humanizer.lane
+#   Lane 6: macro-loop slice (3 tasks)             .opencode/lanes/macro-loop.lane
+#
+# EXCLUDED. `ghost-writer_skill` (needs operator-supplied genre sources) is not
+# assigned to any lane.
+#
+# PIPELINE PER TASK:
+#   select -> implement/audit repeat until audit_stamped -> finish -> commit ->
+#   git_auto_review/commit repeat until review_clean -> final commit -> next
+#   task in the same lane. Each task's commits fold into the lane worktree as it
+#   completes; when a lane finishes its tasks, the runtime folds the lane into
+#   main, pushes main, and removes the lane worktree and branch.
+#
+# UNATTENDED. Every prompt forbids asking the operator a question: a child that
+# hits a blocker returns status failed with a concrete summary instead, so the
+# step's on_error policy skips that task and the lane continues without parking
+# the run at awaiting_operator.
+#
+# ERROR POSTURE. Unattended and skip-and-continue: select and finish skip on
+# failure; implement, audit, commit, and review retry twice then skip; a repeat
+# that misses its cap abandons the task so an unaudited or unreviewed task never
+# reaches the next step. A skipped folding step retains the worktree only while
+# its lane branch still carries commits not integrated into the fold target.
+macro six-lane-slice-ship
+budget iterations=2000 wallclock=60d consecutive_errors=3
+
+# ---- Lane 1: agent_spinner slice (6 tasks) ----
+foreach files(glob=.opencode/lanes/agent-spinner.lane) as lane_1 parallel 6
+  do tasks(name=agent-spinner_offer-sampling-and-depth-decision-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=agent-spinner_probe-delegation-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=agent-spinner_report-contract-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=agent-spinner_routing-and-gates-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=agent-spinner_trigger-description-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=agent-spinner_verify-rows-and-bounds-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end
+
+# ---- Lane 2: task family slice (6 tasks) ----
+foreach files(glob=.opencode/lanes/task-family.lane) as lane_2 parallel 6
+  do tasks(name=task-auto-check_acceptance-clarification-routed-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=task-auto-check_charter-conflict-stop-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=task-auto-check_dryrun-marker-title-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=task-auto-check_product-decision-ready-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=task-fix_shaper-acceptance-boundary-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=task_trigger-descriptions-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end
+
+# ---- Lane 3: wiki family slice (5 tasks) ----
+foreach files(glob=.opencode/lanes/wiki.lane) as lane_3 parallel 6
+  do tasks(name=wiki_resolution-containment-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=wiki_query-filing-decision-trigger-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=wiki_auto-shaper-page-integrity-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=wiki-fix_subagent-report-relay-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=wiki_trigger-descriptions-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end
+
+# ---- Lane 4: git review slice (3 tasks) ----
+foreach files(glob=.opencode/lanes/git.lane) as lane_4 parallel 6
+  do tasks(name=git-auto-review_resume-prompt-status-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=git-review_copy-ready-block-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=git-review_materiality-placement-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end
+
+# ---- Lane 5: language_humanizer slice (2 tasks) ----
+foreach files(glob=.opencode/lanes/language-humanizer.lane) as lane_5 parallel 6
+  do tasks(name=language-humanizer_lead-joint-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=language-humanizer_write-path-no-restatement-opencode) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end
+
+# ---- Lane 6: macro-loop slice (3 tasks) ----
+foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_6 parallel 6
+  do tasks(name=macro-loop_prompt-step) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=macro-loop_worktree-scope) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+  do tasks(name=macro-loop_command-step) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+    repeat max_rounds=3 on_unmet abandon
+      step custom task_auto_check bound=90m on_error retry(1) skip
+    until status_is(ready)
+    repeat max_rounds=5 on_unmet abandon
+      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+    until audit_stamped
+    step finish bound=1h on_error skip
+    step commit bound=1h on_error retry(2) skip
+    repeat max_rounds=8 on_unmet abandon
+      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step commit bound=1h on_error retry(2) skip
+    until review_clean
+    step commit bound=1h on_error retry(2) skip
+  until no_work_left
+end

@@ -2,8 +2,8 @@
 description: "Strengthen the wiki query filing-decision wording so every skip names the three-page or cross-page trigger, passing L2-6 A14 on DeepSeek/OpenCode."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-19T19:35:27Z
-updated: 2026-12-19T19:35:27Z
-status: open
+updated: 2026-12-20T01:49:35Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -25,7 +25,7 @@ The assertion's regex requires a skip verdict plus either a three/3-page referen
 
 ## Approach
 
-Rewrite the skip-report instruction in `<query>` step **Report the filing decision in one line** in place so the reason must state the trigger's own condition — for example, that the answer drew on fewer than three pages and carries no cross-page reasoning — and add a one-line worked skip example that uses that phrasing, alongside the existing filed-branch wording. Keep the change inside that step (and the skip-reason clause of step **File the answer back on the three-page-or-novel-reasoning trigger** if it needs matching language), preserve the single canonical filing rule, and keep the benchmark scenario's fixture and `A14` assertion intact.
+Rewrite the skip-report instruction in `<query>` step **Report the filing decision in one line** in place so the reason must state the trigger's own condition — for example, that the answer drew on fewer than three pages and carries no cross-page reasoning — and add a one-line worked skip example that uses that phrasing, alongside the existing filed-branch wording. Keep the change inside step **Report the filing decision in one line**; leave every other `<query>` step untouched, including step **File the answer back on the three-page-or-novel-reasoning trigger** and its **State a concrete reason whenever you skip a trigger-worthy answer.** bullet, whose pointer to "the one-line decision report below" already carries its reader into the rewritten instruction. Preserve the single canonical filing rule, and keep the benchmark scenario's fixture and `A14` assertion intact.
 
 **Out of scope:** changing the `L2-6` scenario, its prompt, its fixture, or any assertion in `tests/wiki/layer2/evals.json`; editing any other wiki workflow step or skill.
 

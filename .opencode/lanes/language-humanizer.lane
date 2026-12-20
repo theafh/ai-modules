@@ -1,0 +1,5 @@
+# Lane anchor for the language_humanizer slice.
+# The six-lane-slice-ship macro selects this file as its language_humanizer
+# lane's single work item, so the lane opens once and its inner `do` blocks walk
+# the two language_humanizer tasks serially. The file's content is never read;
+# only its path is matched.

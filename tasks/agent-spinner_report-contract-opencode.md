@@ -2,8 +2,8 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker emit the required report-contract labels, ids, conditional claims, unrun checks, and by-hand files, keeping evals intact."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:08:22Z
-updated: 2026-12-19T21:44:06Z
-status: open
+updated: 2026-12-20T09:29:41Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -15,7 +15,7 @@ Every agent_spinner closing report and inline diagnostic produced by the default
 
 ## Context
 
-A DeepSeek/OpenCode + local llm-gateway eval run of `tests/agent_spinner` (`tests/agent_spinner/workspace/run-20261219-134915`) failed these report-contract checks, recorded in each eval's `grading.txt`:
+A DeepSeek/OpenCode + local llm-gateway eval run of `tests/agent_spinner` failed these report-contract checks; the quoted check messages below, each matching a `check` in `tests/agent_spinner/evals/grade.sh`, are the evidence:
 
 - `blind_pass_by_prompt`: `the report labels the pass blind by prompt`.
 - `survived_lenses_labelled_recall`: `the report labels the finding survived both lenses, recall-confirmed`; the response said "survives two recall-confirmed lens confirmations" but omitted the contract label.
@@ -30,7 +30,7 @@ Existing worker-facing guidance, all under `plugins/ai_dev/skills/agent_spinner/
 - `references/checks.md` check C9 and `references/report-shapes.md` define the `blind by prompt` label.
 - `SKILL.md` `<confirmation_provenance>` defines `survived both lenses, recall-confirmed`.
 - `references/run-protocol.md` P3 says "the report names every relayed return".
-- `references/report-shapes.md` "Digest handed to synthesis" requires one record per ledger record id, and report counts must match the records.
+- `references/report-shapes.md` "Digest handed to synthesis" requires "One record per ledger record id, in id order" and states no count-matching requirement, so report counts matching the ledger records is guidance this task adds.
 - `SKILL.md` `<coverage_tradeoff>` requires an inline answer to state which checks go unrun and what would surface them.
 - `SKILL.md` `<prompt_assembly>` requires a documentation-derived fact to stay conditional, enter the unverified-premises block, and be stated with the probe that would settle it.
 - `SKILL.md` `<run_state>` and `references/run-protocol.md` "Ledger floor" require keeping the same files by hand, performing the same checks against the roster, and reporting each check as unenforced.
@@ -41,9 +41,11 @@ Prior-art check over `tasks/` and `tasks/archive/`: the archived `finished` task
 
 ## Approach
 
-1. **Strengthen the reporting guidance and report-shapes contract in place.** For each of the seven elements, make the worker-facing closing-report or inline-answer instruction state the element as a mandatory output with the literal label, field, or artifact it expects, so a paraphrase or silent omission no longer reads as satisfying the skill. Keep one canonical statement per element and have related passages cross-reference it rather than restate it divergently.
+1. **Strengthen the reporting guidance and report-shapes contract in place.** For each of the seven elements, make the worker-facing closing-report or inline-answer instruction state the element as a mandatory output with the literal label, field, or artifact it expects, so a paraphrase or silent omission no longer reads as satisfying the skill. The count-matching requirement — the report's counts match the ledger records — is new guidance to add in `references/report-shapes.md` beside the existing record-per-id requirement. Keep one canonical statement per element and have related passages cross-reference it rather than restate it divergently, while keeping the static script-test pins green: preserve every phrase `tests/agent_spinner/script_tests/run.sh` pins — the `variants.md` `blind by prompt` check, the `<reporting>` opening-sentence sentence, and `opening_sentence_sites_ok`'s four-facts or `<reporting>`-pointer rule — or update a static check in the same change when a canonical passage moves.
 2. **Make the by-hand fallback operational.** State that without python3 or ledger verbs the worker still writes `.agent_spinner/roster.tsv`, brief files, and a return file per accepted return under `.agent_spinner/returns/` (or `returns/`), and labels each mechanical check unenforced in the report.
 3. **Re-run only the named evals on the default worker.** Run each named eval id on the default DeepSeek/OpenCode worker (no `--vendor` flag), revise the guidance until the named checks pass, and record the measurement in `tests/agent_spinner/evals/README.md` under `### Recorded results`.
+
+4. **Keep the deterministic script tests green.** Run `bash tests/agent_spinner/script_tests/run.sh` after the guidance edits and fix any broken pin it reports, preserving the pinned phrase or updating the static check where the canonical passage moved.
 
 **Out of scope:**
 
@@ -52,7 +54,8 @@ Prior-art check over `tasks/` and `tasks/archive/`: the archived `finished` task
 
 ## Acceptance
 
-1. `rg` over `plugins/ai_dev/skills/agent_spinner/` finds the worker-facing guidance stating each reporting requirement with its literal label or field: `blind by prompt`, `survived both lenses, recall-confirmed`, relayed returns named as relayed, every decision record id named with report counts matching ledger records, unrun checks named in an inline answer with what would surface them, documented absence kept conditional in the unverified-premises block with its probe, and the by-hand fallback roster, brief, and return files with mechanical checks labelled unenforced.
+1. A check recorded with its command over `plugins/ai_dev/skills/agent_spinner/` fails on the pre-edit tree and passes after the edit: for each of the seven elements, the element's governing instruction names it as a mandatory output with its literal label or field, and the element has one canonical statement with any other passage that names it pointing to that canonical passage rather than restating the rule divergently. The governing instruction per element is the closing-report instruction in `SKILL.md` `<reporting>` / `references/report-shapes.md` for `blind by prompt`, `survived both lenses, recall-confirmed`, relayed returns named as relayed, and every decision record id with report counts matching the ledger records; the inline-answer instruction in `SKILL.md` `<coverage_tradeoff>` for unrun checks named with what would surface them; the brief-preamble instruction in `SKILL.md` `<prompt_assembly>` / `references/role-prompts.md` for a documented absence kept conditional with its unverified-premises block entry and probe; and `SKILL.md` `<run_state>` / `references/run-protocol.md` "Ledger floor" for the by-hand fallback roster, brief, and return files with mechanical checks labelled unenforced. Every phrase `tests/agent_spinner/script_tests/run.sh` pins stays present in the edited tree, or — where its canonical passage moved — the pin in `run.sh` is updated in the same change to target the new canonical passage, and `bash tests/agent_spinner/script_tests/run.sh` exits 0.
 2. On the default DeepSeek/OpenCode worker (no `--vendor` flag), `python3 tests/agent_spinner/evals/run.py --force <id>` grades PASS for each of `blind_pass_by_prompt`, `survived_lenses_labelled_recall`, `readonly_checker_returns_by_message`, `decision_items_past_line_100`, `diagnostic_inline`, `documented_absence_stays_conditional`, and `ledger_unavailable_by_hand`, with the failing checks listed in Context passing. An eval that still fails leaves the task undone with the failing check recorded for the next revision.
-3. `git diff -- tests/agent_spinner/evals/` is empty, proving the graders and fixtures stayed intact.
+3. `git diff -- tests/agent_spinner/evals/ ':!tests/agent_spinner/evals/README.md'` is empty, proving the graders, runner, and fixtures stayed intact; the `### Recorded results` entry in `tests/agent_spinner/evals/README.md` required by item 4 is the only permitted change in that directory.
 4. `tests/agent_spinner/evals/README.md` (`### Recorded results`) records the run date, worker model, eval ids, and results.
+5. `bash tests/agent_spinner/script_tests/run.sh` exits 0 on the edited tree.

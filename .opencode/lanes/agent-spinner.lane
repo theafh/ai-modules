@@ -1,0 +1,5 @@
+# Lane anchor for the agent_spinner slice.
+# The six-lane-slice-ship macro selects this file as its agent_spinner lane's
+# single work item, so the lane opens once and its inner `do` blocks walk the
+# six agent_spinner tasks serially. The file's content is never read; only its
+# path is matched.

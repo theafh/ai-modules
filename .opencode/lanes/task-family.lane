@@ -1,0 +1,5 @@
+# Lane anchor for the task-family slice.
+# The six-lane-slice-ship macro selects this file as its task-family lane's
+# single work item, so the lane opens once and its inner `do` blocks walk the
+# six task-family tasks serially. The file's content is never read; only its
+# path is matched.

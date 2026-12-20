@@ -2,8 +2,8 @@
 description: "Refine wiki-family description trigger contexts so wiki, wiki_fix, wiki_import, and wiki_wrapup reach 100% precise on the DeepSeek/OpenCode trigger evals."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-19T19:45:00Z
-updated: 2026-12-19T21:44:06Z
-status: open
+updated: 2026-12-20T02:00:03Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -44,13 +44,13 @@ Prior art: the finished [wiki activation-surface task](archive/wiki_activation-s
    - `wiki_import`: pasted or pointed-at transcripts, meeting notes, URLs, files, papers, and artifacts ("process this transcript I just pasted", "add one based on the meeting transcript I'll paste in"), with the proposal-before-apply surface.
    - `wiki_wrapup`: saving or capturing thoughts and discussion from the current chat into the wiki ("i wrote some thoughts during our chat earlier, can we save them to my wiki", wrap up, close, end a session).
 2. **Keep the boundary statements consistent across the four descriptions** so a sibling never claims another's ground: direct add/query vs paste import vs wrapup-save vs fix-audit.
-3. **Re-run the wiki-family trigger sets on the default DeepSeek/OpenCode worker** with the existing `tests/trigger_evals/run.py` harness and unchanged queries. A description change invalidates the recorded verdicts for all four sets, so run each of `wiki`, `wiki_fix`, `wiki_import`, and `wiki_wrapup` fresh and record the new `results.json` paths.
+3. **Stage the edited descriptions and re-run the wiki-family trigger sets on the default DeepSeek/OpenCode worker.** `tests/trigger_evals/run.py` measures the deployed tree `~/.config/opencode/skills/<name>/SKILL.md` and only prints a `WARNING: deployed description differs from source` note when it differs from source, so stage a temporary home `$cfg` whose `$cfg/.config/opencode/skills/<name>/` holds copies of the four edited skill directories `plugins/knowledge_management/skills/{wiki,wiki_fix,wiki_import,wiki_wrapup}`, and run each set under `HOME="$cfg"` with the existing `tests/trigger_evals/run.py` harness and unchanged queries (no `make deploy`, per `tests/deepseek-validation.md`). The runner stages each worker's scratch home from `deployed_skill_root` for the target skill and its family members, so the staged copies are what the workers load. A description change invalidates the recorded verdicts for all four sets, so run each of `wiki`, `wiki_fix`, `wiki_import`, and `wiki_wrapup` fresh and record the new `results.json` paths.
 
 **Out of scope:** changes to skill body workflows beyond description frontmatter; edits to trigger-eval queries, eval sets, or harness code; layer-2 wiki benchmark scenarios owned by other tasks; Claude or Cursor vendor runs.
 
 ## Acceptance
 
-- Each wiki-family trigger set (`wiki`, `wiki_fix`, `wiki_import`, `wiki_wrapup`) reaches 100% precise on a fresh default DeepSeek/OpenCode + local `llm-gateway` run, with the result recorded in that run's `tests/trigger_evals/results/<skill>/<timestamp>/results.json`.
+- Each wiki-family trigger set (`wiki`, `wiki_fix`, `wiki_import`, `wiki_wrapup`) reaches 100% precise on a fresh default DeepSeek/OpenCode + local `llm-gateway` run, with the result recorded in that run's `tests/trigger_evals/results/<skill>/<timestamp>/results.json`. The run executed under `HOME="$cfg"` with `$cfg/.config/opencode/skills/<name>/` holding copies of the four edited skill directories (no `make deploy`), its `run.log` `deployed_root:` line names `$cfg/.config/opencode/skills/<skill>` rather than the user's `~/.config/opencode/skills/<skill>`, and `run.log` carries no `WARNING: deployed description differs from source` note, so the measured description is the edited one rather than the stale deployed copy.
 - Each baseline-missed query named in `## Context` triggers its expected skill in every run of its fresh set (precise), rather than intermittently or not at all.
 - The four `description:` frontmatter lines in `plugins/knowledge_management/skills/{wiki,wiki_fix,wiki_import,wiki_wrapup}/SKILL.md` state their distinct trigger contexts and sibling boundaries: direct add/query on `wiki`, paste/pointed-resource import on `wiki_import`, chat-thoughts save/wrapup on `wiki_wrapup`, and audit/fix/orphan/broken-link repair on `wiki_fix`.
 - The trigger-eval query sets and harness under `tests/trigger_evals/` carry no edits from this task.

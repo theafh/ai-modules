@@ -2,8 +2,8 @@
 description: "Make auto_gate_task title each confirmed dry-run finding with (dry run dr<k>) on the default DeepSeek/OpenCode worker so dryrun_gap_confirmed passes."
 scope: plugins/ai_dev/agents/auto_gate_task.md
 created: 2026-12-19T16:53:35Z
-updated: 2026-12-19T16:53:35Z
-status: open
+updated: 2026-12-20T01:21:02Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -26,9 +26,9 @@ Prior-art gate: no live or archived task covers this marker omission. Archived [
 ## Approach
 
 1. **Strengthen the marker requirement in the dry-run policy rule.** Rewrite the rule that opens `Ground each finding of a supplied dry-run return the way task_check grounds any issue` in `plugins/ai_dev/agents/auto_gate_task.md` so the `(dry run dr<k>)` marker is stated as part of every confirmed finding's issue title in both the report's and the verdict's `## Issues`, using the dry-run identifier `dr<k>` the finding carries, and is not left only on the `dryrun:` evidence line.
-2. **Show the marker in the output-contract example.** Update the `<output_contract>` `## Issues` template line (and its accompanying explanation where the marker is described) so the example issue title visibly carries `(dry run dr<k>)` for a confirmed dry-run finding. Keep the `dryrun:` evidence line contract unchanged, including its `confirmed → issue <n>` form.
+2. **Show the marker in the output-contract example.** Update the verdict's `<output_contract>` `## Issues` template line (the placeholder opening `<No issues found. | the report's numbered list, copied or losslessly condensed, same numbers and order;`) so its example entry visibly carries `(dry run dr<k>)` for a confirmed dry-run finding. Keep the `dryrun:` evidence line contract unchanged, including its `confirmed → issue <n>` form.
 3. **Keep the eval, fixture, and grader intact.** Leave `tests/task_auto_check/evals/grade.sh`, `tests/task_auto_check/evals/evals.json`, and the `dryrun_gap_confirmed` fixture unchanged; the grader check is the existing contract and is not weakened.
-4. **Verify on the default worker.** Run `python3 tests/task_auto_check/evals/run.py --force dryrun_gap_confirmed` on the default DeepSeek/OpenCode vendor and record the date, worker model, run directory, and graded result in `tests/task_auto_check/results/dryrun-marker-title-opencode.md`.
+4. **Verify on the default worker.** Run `python3 tests/task_auto_check/evals/run.py --force dryrun_gap_confirmed` on the default DeepSeek/OpenCode vendor and record the date, worker model, run directory, and graded result in `tests/task_auto_check/results/dryrun-marker-title-opencode.md`. The runner requires `EVAL_DEEPSEEK_BASE_URL` and `EVAL_DEEPSEEK_API_KEY` in the environment (TESTING.md `## Stack and Runner`); when either is unset, record in that results file that the DeepSeek/OpenCode prerequisite is unconfigured and no run was made, surface the missing access to the user, and stop.
 
 **Out of scope:**
 
@@ -39,5 +39,5 @@ Prior-art gate: no live or archived task covers this marker omission. Archived [
 ## Acceptance
 
 1. The `auto_gate_task.md` dry-run policy rule and the `<output_contract>` `## Issues` example both show a confirmed dry-run finding's issue title carrying `(dry run dr<k>)` with the finding's `dr<k>` identifier, and no stale passage says only the evidence line records the confirmation.
-2. `dryrun_gap_confirmed` passes on a fresh `python3 tests/task_auto_check/evals/run.py --force dryrun_gap_confirmed` run on the default DeepSeek/OpenCode vendor, with `tests/task_auto_check/results/dryrun-marker-title-opencode.md` recording the date, worker model, run directory, and graded result. A run that still misses the `(dry run dr<k>)` marker is recorded as a miss in that file and the agent wording is revised until a fresh run passes; a run that fails the `dryrun:` evidence-line check or any other check in that eval fails regardless.
+2. `dryrun_gap_confirmed` passes on a fresh `python3 tests/task_auto_check/evals/run.py --force dryrun_gap_confirmed` run on the default DeepSeek/OpenCode vendor, with `tests/task_auto_check/results/dryrun-marker-title-opencode.md` recording the date, worker model, run directory, and graded result. A run that still misses the `(dry run dr<k>)` marker is recorded as a miss in that file and the agent wording is revised until a fresh run passes; a run that fails the `dryrun:` evidence-line check or any other check in that eval fails regardless. When `EVAL_DEEPSEEK_BASE_URL` or `EVAL_DEEPSEEK_API_KEY` is unset, `tests/task_auto_check/results/dryrun-marker-title-opencode.md` records that the vendor prerequisite is unconfigured and no run was made, and the missing access is surfaced to the user.
 3. `tests/task_auto_check/evals/evals.json` `dryrun_gap_confirmed` entry and the `dryrun_gap_confirmed)` arm of `tests/task_auto_check/evals/grade.sh` are unchanged.
