@@ -177,6 +177,21 @@ step prompt "fix # $target and say \\"hi\\"" on_error retry(1) bound=20m
     expect(parse(rendered).ast).toEqual(ast)
   })
 
+  test("treats a quoted prompt instruction as text when it matches an option token", () => {
+    for (const instruction of ["on_error", "parallel", "bound=5m", "bound=the limit"]) {
+      const { ast } = parse(`macro prompt-option-text
+step prompt "${instruction}" on_error skip bound=10m
+`)
+      const step = ast.body[0]
+      expect(step.kind).toBe("step")
+      if (step.kind !== "step") return
+      expect(step.args).toEqual([instruction])
+      expect(step.on_error).toBe("skip")
+      expect(step.bound).toBe("10m")
+      expect(parse(render(ast)).ast).toEqual(ast)
+    }
+  })
+
   test("rejects prompt with no instruction, an unquoted multi-token instruction, and an undeclared placeholder", () => {
     const noInstruction = expectParseError(`macro bad
 step prompt

@@ -58,12 +58,26 @@ function stripComment(line: string): string {
   return line
 }
 
+/** One token plus whether the token opened with a double quote. */
+interface Token {
+  readonly text: string
+  readonly quoted: boolean
+}
+
 /** Split a statement into tokens, honouring double quotes and `\"` escapes. */
-function tokenize(line: string): string[] {
-  const tokens: string[] = []
+function tokenize(line: string): Token[] {
+  const tokens: Token[] = []
   let current = ""
   let quoted = false
   let started = false
+  let tokenQuoted = false
+  const push = () => {
+    if (!started) return
+    tokens.push({ text: current, quoted: tokenQuoted })
+    current = ""
+    started = false
+    tokenQuoted = false
+  }
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]
     if (quoted) {
@@ -79,20 +93,17 @@ function tokenize(line: string): string[] {
       continue
     }
     if (ch === '"') {
+      if (!started) tokenQuoted = true
       quoted = true
       started = true
     } else if (/\s/.test(ch)) {
-      if (started) {
-        tokens.push(current)
-        current = ""
-        started = false
-      }
+      push()
     } else {
       current += ch
       started = true
     }
   }
-  if (started) tokens.push(current)
+  push()
   return tokens
 }
 
@@ -311,13 +322,15 @@ function parseForeachOptions(
   return parallel
 }
 
-function parseStep(state: ParseState, line: number, tokens: string[]): void {
+function parseStep(state: ParseState, line: number, detailed: readonly Token[]): void {
+  const tokens = detailed.map((token) => token.text)
   const verb = tokens[1]
   if (verb === undefined || !VERBS.includes(verb as Verb)) {
     error(state, line, `unknown verb '${verb ?? ""}'`)
     return
   }
   const rest = tokens.slice(2)
+  const restDetailed = detailed.slice(2)
   const args: string[] = []
   let on_error = "stop"
   let bound = DEFAULT_BOUND
@@ -329,11 +342,13 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
 
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i]
-    if (token === "parallel") {
+    const quoted = restDetailed[i]?.quoted ?? false
+    const optionLike = verb !== "prompt" || !quoted
+    if (optionLike && token === "parallel") {
       error(state, line, "parallel is only legal on a foreach")
       continue
     }
-    if (token === "on_error") {
+    if (optionLike && token === "on_error") {
       const policy = rest[i + 1]
       if (policy === undefined || !isPolicy(policy)) {
         error(state, line, `unknown on_error policy '${policy ?? ""}'`)
@@ -352,7 +367,7 @@ function parseStep(state: ParseState, line: number, tokens: string[]): void {
       i++
       continue
     }
-    if (token.startsWith("bound=")) {
+    if (optionLike && token.startsWith("bound=")) {
       const value = token.slice("bound=".length)
       if (parseDuration(value) === null) {
         error(state, line, `invalid bound '${value}'`)
@@ -476,8 +491,9 @@ function parseSource(source: string): RawParse {
   const lines = source.split(/\r?\n/)
   for (let index = 0; index < lines.length; index++) {
     const lineNo = index + 1
-    const tokens = tokenize(stripComment(lines[index]))
-    if (tokens.length === 0) continue
+    const detailed = tokenize(stripComment(lines[index]))
+    if (detailed.length === 0) continue
+    const tokens = detailed.map((token) => token.text)
     const keyword = tokens[0]
 
     switch (keyword) {
@@ -622,7 +638,7 @@ function parseSource(source: string): RawParse {
         break
       }
       case "step":
-        parseStep(state, lineNo, tokens)
+        parseStep(state, lineNo, detailed)
         break
       case "ask": {
         const text = tokens.slice(1).join(" ")
