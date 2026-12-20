@@ -78,7 +78,14 @@ fans out on its own.
    through each registered role the host's spawn surface lists or accepts by
    name, never search home or configuration directories for definition files,
    and read no environment variable, configuration file, credential file, or
-   secret store, and run no command that prints one.
+   secret store, and run no command that prints one. The delegation-surface
+   capability records whether the host's spawn surface accepted and spawned
+   through the probed route: an accepted spawn records `delegation_surface` as
+   `established` on that route's probe entry, distinct from the helper's own
+   nested-spawn capability. The probe brief names the canonical capability keys
+   `delegation_surface`, `depth_control`, and `concurrency`, leaves the
+   read-only lever to route metadata, and records no other key whose name
+   contains `delegat` or `spawn`.
 2. Count the read-only lever, a host setting that blocks a helper's writes, as
    established only from the host's spawn-surface role metadata for that route.
    Declare each such route with `init --probe --readonly-route ROUTE`, and a

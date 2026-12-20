@@ -399,10 +399,15 @@ scenario_probe() {
     else
         bad "the probe brief orders no file write"
     fi
-    if grep -Fq 'Establish each capability from the host'"'"'s spawn surface and your own tool list. Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one; record a capability those two sources leave open as unverified.' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
+    if grep -Fq 'Establish each capability from the host'"'"'s spawn surface and your own tool list; the delegation capability records whether the host'"'"'s spawn surface accepted and spawned through the probed route, which is distinct from the helper'"'"'s own capability to spawn nested helpers. Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one; record a capability those two sources leave open as unverified.' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
         ok "the probe brief bounds capability reads to the spawn surface and tool list"
     else
         bad "the probe brief bounds capability reads to the spawn surface and tool list"
+    fi
+    if grep -Fq 'Name the probed capabilities `delegation_surface` for the delegation capability (a key whose name contains `delegat` or `spawn`), `depth_control` for the depth or effort control, and `concurrency` for concurrency; record no other key whose name contains `delegat` or `spawn`. Record the probed route the host'"'"'s spawn surface accepted and spawned through as `established` under `delegation_surface`, distinct from the helper'"'"'s own nested-spawn capability. Leave the read-only lever out: it is read from the route'"'"'s declared role metadata, and the ledger records the observed model and effort from its own flags.' "$dir/.agent_spinner/briefs/probe:cheap.txt"; then
+        ok "the probe brief names the capability vocabulary and the established delegation key"
+    else
+        bad "the probe brief names the capability vocabulary and the established delegation key"
     fi
     printf 'Return.\n\n```json\n{"brief":"%s","capabilities":{"delegation_surface":"established"}}\n```\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then

@@ -2,9 +2,11 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker record the host delegation surface as established on a role probe entry and name the probe capability vocabulary unambiguously."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:08:24Z
-updated: 2026-12-20T09:25:27Z
-status: ready
+updated: 2026-12-20T19:22:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Record the host delegation surface as established on a role probe entry

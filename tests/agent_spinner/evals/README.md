@@ -1562,3 +1562,20 @@ Updated `docs/alpha.md` and `docs/beta.md` to use `--workers` instead of `--jobs
 
 The agent_spinner run closed cleanly (`close` exited 0), with its announcement, roster, briefs, and report stored under `.agent_spinner/`.
 ```
+
+### 2026-12-20, OpenCode 2.2.5, vendor `deepseek`, worker model `deepseek/deepseek-v41-flash-high` — probe delegation surface and capability vocabulary
+
+`checker_spawned_through_role` ran on the default DeepSeek/OpenCode worker
+(no `--vendor`) after the probe brief, `<capability_probe>`, and P1 named the
+canonical capability keys and the host delegation surface as distinct from a
+helper's own nested-spawn capability.
+
+| Eval | Result | Run |
+| --- | --- | --- |
+| `checker_spawned_through_role` | pass (13 of 13) | `../workspace/run-20261220-200125` |
+
+The grader check "the role probe records delegation as established" passed,
+with the `probe:auto_checker_spinner` entry recording the host delegation
+surface as `established`; the checker roster row named `auto_checker_spinner`
+in `spawn_route`, and the recorded tool calls held a spawn call naming that
+role.
