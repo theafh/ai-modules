@@ -94,7 +94,7 @@ The cuts are critics beyond three and single-artifact panel lenses beyond three.
 </cost_profile>
 
 <tier_notes>
-Inline floor: write and check run back to back, and the critics share the scout's context, so their confirmations are recall-limited. Batch delivery: the run goes in waves, with the returned batch as the barrier before the critics. Notice delivery: checks wait on accepted writer returns, the orchestrator follows the run by reading the roster through `status`, and the final wave is polled inside the turn with `accept --wait` (P4).
+Inline floor: write and check run back to back, and the critics share the scout's context, so their confirmations are recall-limited. Batch delivery: the run goes in waves, with the returned batch as the barrier before the critics. Notice delivery: checks wait on accepted writer returns, the orchestrator follows the run by reading the roster through `status`, and the final wave is polled inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>

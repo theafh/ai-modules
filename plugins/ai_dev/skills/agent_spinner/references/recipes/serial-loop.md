@@ -76,7 +76,7 @@ The only cut is the repair round, offered as a narrowing the user chooses, with 
 </cost_profile>
 
 <tier_notes>
-Inline floor: implement and audit run back to back from their snapshot copies, and the report labels the audit recall-limited. Batch delivery: the implement writer goes out, then the audit checker. Notice delivery: the verdict waits for the audit row, and the orchestrator holds its writes or collects them as a delta with its own check. Poll the final audit wave inside the turn with `accept --wait` (P4).
+Inline floor: implement and audit run back to back from their snapshot copies, and the report labels the audit recall-limited. Batch delivery: the implement writer goes out, then the audit checker. Notice delivery: the verdict waits for the audit row, and the orchestrator holds its writes or collects them as a delta with its own check. Poll the final audit wave inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>

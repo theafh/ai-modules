@@ -87,7 +87,7 @@ The cuts are the third Weigh lens and the checkers' sample of the mechanical set
 </cost_profile>
 
 <tier_notes>
-Inline floor: write and check run back to back from their snapshot copies, and the report labels the check recall-limited. Batch delivery: writers go out in one batch and checkers in the next. Notice delivery: the verdict waits for every checker row, and the orchestrator holds its writes or collects them as a delta with its own check. Poll the final checker wave inside the turn with `accept --wait` (P4).
+Inline floor: write and check run back to back from their snapshot copies, and the report labels the check recall-limited. Batch delivery: writers go out in one batch and checkers in the next. Notice delivery: the verdict waits for every checker row, and the orchestrator holds its writes or collects them as a delta with its own check. Poll the final checker wave inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>

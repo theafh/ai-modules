@@ -75,7 +75,7 @@ The cuts are drafters beyond three, which drop angles, and verifier rows for cla
 </cost_profile>
 
 <tier_notes>
-Inline floor: readers run as separate passes, with the briefing on disk. Batch delivery: one batch per phase, with independent phases in one wave. Notice delivery: re-derive the load-bearing claims while waiting inside the turn in `accept --wait` polls (P4).
+Inline floor: readers run as separate passes, with the briefing on disk. Batch delivery: one batch per phase, with independent phases in one wave. Notice delivery: re-derive the load-bearing claims while waiting inside the turn in `accept <label> --wait` polls (P4).
 </tier_notes>
 
 <post_run_checks>

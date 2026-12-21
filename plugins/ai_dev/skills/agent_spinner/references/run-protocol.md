@@ -22,7 +22,7 @@ through the host's own sub-agent surface, the only route a helper runs on.
 | --- | --- | --- |
 | Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, `dispatch`, then `accept`; cross sessions at wave ends with `attach`. |
 | Batch delivery | Send one wave per batch. For each helper row, write the brief and dispatch it with a one-line pointer prompt, then accept its return. Follow with `diff --add-checks` and the checker wave. The batch is the barrier, so the next step waits for the whole batch, and the gates close the wave. | `brief`, `dispatch`, `accept` or `accept --stdin`, then `diff --add-checks`. |
-| Notice delivery | Dispatch in the background with `--helper-id`, and wait inside the turn in bounded `accept --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch --helper-id`, `accept --wait`, `accept` again on a late notice. |
+| Notice delivery | Dispatch in the background with `--helper-id`, and wait inside the turn in bounded `accept <label> --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch --helper-id`, `accept <label> --wait`, `accept` again on a late notice. |
 
 There is no headless-worker row. Helpers run only as sub-agents of the host the
 orchestrator runs in. `references/degradation-examples.md` works one job at the
@@ -275,14 +275,14 @@ names it. `show <label>` prints the accepted records in full.
 Completion is an accepted return, and anything else is a hint to run `status`.
 Before waiting on a predicate, such as a file appearing, confirm it can become
 true. Poll with `accept <label> --wait`, at most 90 seconds per call. Waiting
-stops at the stated bound: `accept --wait` marks every dispatched row past its
+stops at the stated bound: `accept <label> --wait` marks every dispatched row past its
 bound `unreturned` rather than leaving it `dispatched`, and the report states
 that the run stopped waiting at the bound and that the row passed its bound. A row past its bound earns the same single
 re-invocation: at the inline floor it runs inline with no `dispatch` call and
 records no new return or `accept` for the row, so the row keeps `unreturned`;
 on a spawned tier `dispatch` moves the `unreturned`
 row back to `dispatched` for its second attempt, and once that attempt also
-passes its bound the next `accept --wait` marks it `unreturned` again, with no
+passes its bound the next `accept <label> --wait` marks it `unreturned` again, with no
 third dispatch. Work in waves, the
 batches of helpers sent together: writers first, then checkers and gates, with
 pending checks ahead of queued writes. A phase sized by earlier returns gets its
@@ -494,7 +494,7 @@ Take in a helper's return.
   bound; an inline re-invocation of that row calls no `dispatch`, records no
   new return or `accept`, and leaves it `unreturned`, while on a spawned tier
   `dispatch` moves it back to `dispatched` for its second attempt and a further
-  `accept --wait` marks it `unreturned` again with no third dispatch.
+  `accept <label> --wait` marks it `unreturned` again with no third dispatch.
 - `--classify TEXT`: accept a free-text return as a classified row. The
   classification text closes the row, and the row covers no path until a
   narrowing's `--drops` list carries its label; `close` refuses a changed path

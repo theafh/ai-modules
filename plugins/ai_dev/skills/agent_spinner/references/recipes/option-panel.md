@@ -74,7 +74,7 @@ The cuts are designers beyond three, which drop angles, and criteria beyond two,
 </cost_profile>
 
 <tier_notes>
-Inline floor: designers run as separate passes over the base snapshot, and the report labels the blindness recall-limited, because one context holds every pass. Batch delivery: one batch per phase. Notice delivery: the judges wait on every designer row, polled inside the turn with `accept --wait` (P4).
+Inline floor: designers run as separate passes over the base snapshot, and the report labels the blindness recall-limited, because one context holds every pass. Batch delivery: one batch per phase. Notice delivery: the judges wait on every designer row, polled inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>

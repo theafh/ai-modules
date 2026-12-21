@@ -72,7 +72,7 @@ Two cuts are possible. Dropping comparison clusters drops the cross-member compa
 </cost_profile>
 
 <tier_notes>
-Inline floor: reviewers run as separate passes, and the report says verification is recall-limited. Batch delivery: the reviewers go out in one batch and the verifiers in the next. Notice delivery: each finding's verifier row comes from `rows` as its review is accepted, and its verifier goes out then. Poll the final wave inside the turn with `accept --wait` (P4).
+Inline floor: reviewers run as separate passes, and the report says verification is recall-limited. Batch delivery: the reviewers go out in one batch and the verifiers in the next. Notice delivery: each finding's verifier row comes from `rows` as its review is accepted, and its verifier goes out then. Poll the final wave inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>
