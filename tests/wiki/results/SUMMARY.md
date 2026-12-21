@@ -1,8 +1,8 @@
 # Wiki skill regression test results
 
 Repo: `ai-modules` · Skill: `plugins/knowledge_management/skills/wiki`
-Latest run: `run-20261107-095238` (front-end fidelity and pre-approval boundary proof, scoped to four evals) · 2026-11-07
-Prior run: `run-20261107-091338` (superseded scoped run, predates the final extraction edit)
+Latest run: `run-20261221-003813` (wiki_fix verbatim-relay wording on the default DeepSeek/OpenCode worker, AS-2) · 2026-12-21
+Prior run: `run-20261221-002241` (same scenario; pass-1 passed, pass-2 worker interrupted) · 2026-12-21
 
 ## Status: clean
 
@@ -308,3 +308,27 @@ additive sentence cannot flip any of those checks from pass to fail, so
 `TESTING.md`'s blast-radius rule is discharged by this property rather than by a
 full-suite run, and every eval outside the four-eval run keeps its recorded
 verdict.
+
+## wiki_fix verbatim-relay wording on DeepSeek/OpenCode (2026-12-21)
+
+Run `run-20261221-003813` (`python3 tests/wiki/layer2/run.py --scenario AS-2`,
+no `--vendor` flag, exit 0) proves the rewritten `<surface_report>` relay
+instruction in `plugins/knowledge_management/skills/wiki_fix/SKILL.md` on the
+default DeepSeek/OpenCode worker:
+
+- Vendor `deepseek`, worker model `deepseek/deepseek-v41-flash-high`, worker
+  effort `<inherit>`, provider identity base URL `http://127.0.0.1:65533/v1`
+  (local llm-gateway).
+- Pass-1: 100.0%, every assertion passed; `A7_sub_agent_report_relayed` passed
+  with `captured sub-agent report relayed verbatim (5132 chars)`.
+- Pass-2: 100.0%, every assertion passed; `A7_sub_agent_report_relayed` passed
+  with `captured sub-agent report relayed verbatim (5819 chars)`.
+- `A1_discovery_invoked`, `A2_contradiction_surfaced_reported`,
+  `A3_not_silently_preserved`, `A4_surfacing_mentioned_in_response`,
+  `A5_no_leak_outside_sandbox`, and `A6_real_home_wiki_absent` passed in both
+  passes.
+
+The earlier run `run-20261221-002241` on the same settings recorded pass-1 at
+100.0% with `A7_sub_agent_report_relayed` passing, while pass-2's worker was
+interrupted (`worker rc=-1 — did not complete`), so that run is inconclusive for
+pass-2 and is superseded by `run-20261221-003813`.

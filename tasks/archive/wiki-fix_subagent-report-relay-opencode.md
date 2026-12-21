@@ -2,9 +2,11 @@
 description: "Make wiki_fix on the default DeepSeek/OpenCode worker relay the complete auto_shaper_wiki sub-agent report verbatim in its final response so AS-2 passes A7_sub_agent_report_relayed."
 scope: plugins/knowledge_management/skills/wiki_fix
 created: 2026-12-19T19:35:28Z
-updated: 2026-12-20T02:03:59Z
-status: ready
+updated: 2026-12-21T10:42:15Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Relay the auto_shaper_wiki report verbatim from wiki_fix on DeepSeek/OpenCode
