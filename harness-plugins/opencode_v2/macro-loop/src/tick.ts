@@ -1263,7 +1263,13 @@ async function applyControl(
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
-    if (!loggedStop) appendLog(runDir, { event: "stop", reason: "operator" }, now)
+    if (!loggedStop) {
+      appendLog(
+        runDir,
+        { event: "stop", reason: "operator", tokens: 0, tokenSource: "unreadable" },
+        now,
+      )
+    }
     return
   }
   if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
@@ -3138,7 +3144,13 @@ async function abandonDispatched(
       record.command = interrupted.result
       appendLog(
         runDir,
-        { event: "stop", reason: state.run.stopReason ?? "policy", step: record.id },
+        {
+          event: "stop",
+          reason: state.run.stopReason ?? "policy",
+          step: record.id,
+          tokens: 0,
+          tokenSource: "unreadable",
+        },
         now,
       )
       appendLog(

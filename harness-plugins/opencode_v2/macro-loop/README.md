@@ -421,11 +421,12 @@ as `"$task"`. Shell variables are written `\$VAR` so the macro parser passes one
 literal `$`. Before spawning, the runtime resolves the selected shell against
 `PATH` and resolves a relative `cwd` under the execution root; a missing or
 non-directory `cwd` fails the step as `command cwd unavailable`, a `cwd`
-resolving outside the root fails as `command cwd outside root`, an absent shell
-fails as `command shell unavailable`, and a spawn error after those checks fails
-as `command spawn failed`. These pre-spawn failures consume no dispatch, create
-no child session, and run through the ordinary `on_error` policy and
-`consecutive_errors` counter.
+resolving outside the root fails as `command cwd outside root`, and an absent
+shell fails as `command shell unavailable`. These validation failures consume no
+dispatch, create no child session, and run through the ordinary `on_error`
+policy and `consecutive_errors` counter. A spawn error after those checks fails
+as `command spawn failed` and has already consumed the attempt and one budget
+dispatch, because the attempt is recorded before the spawn.
 
 The shell runs as `<shell> -c <command>` with stdin ignored, piped stdout and
 stderr, and its own process group; the runtime never concatenates the shell
@@ -660,10 +661,12 @@ is ignored. The runtime writes
 Token totals are measured, not guessed: the runtime reads each child session's
 cumulative usage and counts it, and falls back to the child's self-reported
 `tokens` only when the session's usage is unreadable. Every `return`,
-child-step `bound_overrun`, `stop`, and `dispatch_failed` log line names the
+child-step `bound_overrun`, operator `stop`, and `dispatch_failed` log line names the
 source (`measured`, `self_report`, or `unreadable`) beside the number, so a
 reader can tell a measurement from a report; a command's `bound_overrun` carries
-no token count or source because a command has no child session. A run keeps a monotonic `spentTokens` total
+no token count or source because a command has no child session, a command
+policy stop records `tokens: 0` with source `unreadable`, and a child-step
+policy stop or `on_error` stop line carries no token count or source. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop
 resume clears.
 

@@ -442,7 +442,11 @@ end
     const abandoned = records.find(([, record]) => record.status === "abandoned")
     expect(failed).toBeDefined()
     expect(abandoned).toBeDefined()
+    const abandonedId = abandoned?.[0]
     expect(events(runDir).some((entry) => entry.event === "command_interrupted")).toBe(true)
+    expect(
+      events(runDir).find((entry) => entry.event === "stop" && entry.step === abandonedId),
+    ).toEqual(expect.objectContaining({ tokens: 0, tokenSource: "unreadable" }))
   })
 })
 

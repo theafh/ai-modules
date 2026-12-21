@@ -108,6 +108,7 @@ describe("the README documents command steps", () => {
     expect(section).toContain("command cwd outside root")
     expect(section).toContain("command shell unavailable")
     expect(section).toContain("command spawn failed")
+    expect(section).toContain("has already consumed the attempt and one budget dispatch")
     expect(section).toContain("echo \\\"$task\\\"")
     expect(section).toContain("COMMAND_OUTPUT_LIMIT_BYTES")
     expect(section).toContain("command exited 0")
