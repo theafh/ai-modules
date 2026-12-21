@@ -70,7 +70,7 @@ The cut is the second edit refuter, taken as a `<coverage_tradeoff>` narrowing r
 </cost_profile>
 
 <tier_notes>
-Inline floor: run the blind derivation first, before the hypothesis text exists in the run directory, and state its residual recall, because one context holds both. Batch delivery: sweep, derivation, and refutation go out as separate batches, and the refuters' batch waits for the deriver's accepted return. Notice delivery: render the refuters' briefs once the deriver's return is accepted, and poll inside the turn with `accept --wait` (P4).
+Inline floor: run the blind derivation first, before the hypothesis text exists in the run directory, and state its residual recall, because one context holds both. Batch delivery: sweep, derivation, and refutation go out as separate batches, and the refuters' batch waits for the deriver's accepted return. Notice delivery: render the refuters' briefs once the deriver's return is accepted, and poll inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>

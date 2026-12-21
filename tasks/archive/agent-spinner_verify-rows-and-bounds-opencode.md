@@ -2,9 +2,11 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker build verify rows from records, keep past-bound rows unreturned, route uncited clears back, and brief inline checkers."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:11:06Z
-updated: 2026-12-19T23:43:46Z
-status: ready
+updated: 2026-12-21T16:23:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Make agent_spinner follow its verification and bound rules on the default DeepSeek/OpenCode worker

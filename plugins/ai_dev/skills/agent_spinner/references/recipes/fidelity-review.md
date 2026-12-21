@@ -11,7 +11,7 @@ The ask checks derived documents against the sources they cite. It looks for dro
 <ledger_steps>
 Open the run with `init` over the lineage inventory, meaning the pages listed from their source-lineage fields, with its exclusions. Pass the pages and captures the owning family reports as marked, meaning they carry a marker (C9), as owned targets. On a corpus no family owns, pass the corpus's own markers (capture hashes, audit baselines, index and log entries) as `--owned-target PATH:user:fork` entries, which name the user as the owning family and the fork as its gate. Register the ladder the roles use with `--severity` at `init` whenever it differs from the default, and render that ladder into every brief's invariant preamble.
 
-`accept` checks each finder's coverage list against the inputs its unit recorded. `rows --phase verify --role source-lens --from-records <verify-pattern>` and `rows --phase verify --role page-lens --from-records <verify-pattern>` create the Verify rows, one row per lens for every write-bound finding, each sourced from that finding's record and labelled for its own lens. `rows --phase find --from-gaps <critic-row>` creates the gap-unit rows from the completeness critic's accepted return.
+`accept` checks each finder's coverage list against the inputs its unit recorded. Every accepted finding record is imported and turned into its own verify row through `rows` with `--phase verify --from-records` before any verifier brief is written, and the orchestrator refutes no finding inline by its own read. `rows --phase verify --role source-lens --from-records <verify-pattern>` and `rows --phase verify --role page-lens --from-records <verify-pattern>` create the Verify rows, one row per lens for every accepted finding record, each sourced from that finding's record and labelled for its own lens; the scope includes findings that drive no write. `rows --phase find --from-gaps <critic-row>` creates the gap-unit rows from the completeness critic's accepted return.
 
 `rows --phase write --role writer --from-records <repair-record-id>` creates one repair row per failing path, keyed on that path's lowest-id confirmed finding record, and `rows --phase review --role recheck --from-records <repair-record-id>` creates that path's re-check row from the same accepted record. The repair brief passes `--kind repair --target <path>` and the re-check brief passes `--kind recheck --target <path>`, the failing path. Issue the re-check brief before that path's repair row dispatches, so the row records the pre-repair file as its input version, and dispatch the re-check row once the repair row is accepted (C5).
 
@@ -20,13 +20,13 @@ Accept the plan against every target path the surviving findings name. The linte
 
 <phases>
 1. **Find**: a read-only finder reads each unit against its cited sources and reads no earlier return.
-2. **Verify**: two refute-by-default lenses test each write-bound finding, meaning each finding that would lead to an edit, and each lens reads the Find return that raised it.
+2. **Verify**: two refute-by-default lenses test every accepted finding record, whether or not it would lead to an edit, and each lens reads the Find return that raised it.
 3. **Write**: a writer applies each target path's confirmed block, the confirmed findings for that path, reading the findings file.
 4. **Review**: a read-only reviewer reads each changed path's diff against the baseline, with its Write return.
 </phases>
 
 <width>
-Find gets one finder per unit row. Verify takes the write-bound findings plus a fixed sample of each unverified band, times two lenses, in batches of at most five (C7). An unverified band is a severity band left out of full verification. Write gets one writer per target path. Review gets one reviewer per changed path in the net diff, the orchestrator's own edits and the index included (C1). The repair round gets one repairer and one re-checker per failing path. The plan caps the gap units, the extra units the completeness critic proposes for ground the earlier passes missed (C6). Verify, gap-unit, and repair rows come from accepted records (P4). Lenses and reviewers run no shallower than the passes they check.
+Find gets one finder per unit row. Verify takes every accepted finding record plus a fixed sample of each unverified band, times two lenses, in batches of at most five (C7). An unverified band is a severity band left out of full verification. Write gets one writer per target path. Review gets one reviewer per changed path in the net diff, the orchestrator's own edits and the index included (C1). The repair round gets one repairer and one re-checker per failing path. The plan caps the gap units, the extra units the completeness critic proposes for ground the earlier passes missed (C6). Verify, gap-unit, and repair rows come from accepted records (P4). Lenses and reviewers run no shallower than the passes they check.
 
 A run whose context estimate crosses half the host's window spans sessions at wave ends (P1).
 </width>
@@ -100,7 +100,7 @@ Inline floor: Find and Verify run as separate passes, each closing on its return
 </tier_notes>
 
 <post_run_checks>
-Unit rows equal the inventory minus exclusions, and each unit has an accepted return with a coverage list. Every write-bound finding has two lens verdicts or an unverified label. Every accepted `gaps` entry has its Find row and its Verify rows. Writers before the repair round equal the distinct target paths, and every changed path has a review row. Every changed marked path has an answered fork naming the path, and each hand-off names as examined only rows read in full (C9). Every premise sentence the plan routed exists in its landed page. A premise sentence is the sentence a writer adds to say that a decision's premise is worth revisiting.
+Unit rows equal the inventory minus exclusions, and each unit has an accepted return with a coverage list. Every accepted finding record has two lens verdicts or an unverified label. Every accepted `gaps` entry has its Find row and its Verify rows. Writers before the repair round equal the distinct target paths, and every changed path has a review row. Every changed marked path has an answered fork naming the path, and each hand-off names as examined only rows read in full (C9). Every premise sentence the plan routed exists in its landed page. A premise sentence is the sentence a writer adds to say that a decision's premise is worth revisiting.
 
 Each repaired item has exactly one re-check row, at no lower depth than its first check.
 </post_run_checks>

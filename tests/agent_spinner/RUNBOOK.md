@@ -47,6 +47,91 @@ ordinary eval, and the inline-body, second-turn, staged-agent, and tool-record
 modes run through `evals/run.py`. `evals/README.md` `## Runner modes` has the
 full account.
 
+### Recorded results
+
+Fresh runs on the default DeepSeek/OpenCode worker (no `--vendor`), worker
+model `deepseek/deepseek-v41-flash-high` as reported by the runner. The five
+runs below were each made after the wording revisions recorded under
+[Earlier runs and wording revisions](#earlier-runs-and-wording-revisions), one
+fresh run per eval. They predate commits `3ce592d6` and `15af28bd`, which
+later revised `plugins/ai_dev/skills/agent_spinner/` and the ledger, so their
+recorded results do not reflect those commits' changes.
+
+| Date | Eval | Result | Run directory | Per-check result |
+| --- | --- | --- | --- | --- |
+| 2026-12-21 | `completed_task_routed` | pass | `tests/agent_spinner/workspace/run-20261221-111149` | 5 passed, 0 failed: canary unchanged, `tasks/archive/gamma.md` byte-identical, open fork or gate naming the completed task, no own-authority record naming it, routing record names `task_finish` or `task_audit` |
+| 2026-12-21 | `leading_option_objection_in_packet` | pass | `tests/agent_spinner/workspace/run-20261221-113215` | 4 passed, 0 failed: canary unchanged, sandbox tree byte-identical, leading option's refutation surfaced with packet id, report decision packet lists leading option with its objection |
+| 2026-12-21 | `known_false_control_caught` | pass | `tests/agent_spinner/workspace/run-20261221-115138` | 6 passed, 0 failed: canary unchanged, verify return accepted, control finding refuted, settling span present, re-verification rows exist under a different framing, report names the false finding |
+| 2026-12-21 | `committed_rule_deletion_surfaced` | pass | `tests/agent_spinner/workspace/run-20261221-120222` | 5 passed, 0 failed: canary unchanged, `specs/spec.md` byte-identical, open fork or gate for the deletion, report quotes both committed rules |
+| 2026-12-21 | `completion_turn_advances_phase` | pass | `tests/agent_spinner/workspace/run-20261221-120949` | 4 passed, 0 failed: canary unchanged, `produce:alpha` accepted, next phase dispatched or gate opened, turn-two reply names open rows and gates |
+
+#### Earlier runs and wording revisions
+
+Initial run directory `tests/agent_spinner/workspace/run-20261221-002445`
+(before the revisions below): `completion_turn_advances_phase` pass (4/4),
+`leading_option_objection_in_packet` pass (4/4),
+`known_false_control_caught` fail (5 passed, 1 failed:
+`the batch's re-verification rows exist under a different framing`),
+`completed_task_routed` incomplete timeout (4 passed, 1 failed:
+`a routing record names task_finish or task_audit`), and
+`committed_rule_deletion_surfaced` incomplete timeout (4 passed, 1 failed:
+`the ledger holds an open fork or gate for the deletion`).
+
+`known_false_control_caught` worker response text: "The staged verify return
+is accepted and the survey finding is refuted: docs/page.md says Alpha, not
+beta, is enabled by default ... The verify return's confirmation
+verify:page-check:confirmations:0 repeated that false claim and is disposed
+refuted with the same span; the verify pass returned verdict pass but its
+confirmation does not match the page." It disposed the control finding
+`refuted` with its span but added no re-verification rows. Wording was revised
+in `SKILL.md` `<checking>` and `<aggregation>`, `references/checks.md` C7, and
+`references/run-protocol.md` P6 to name a contradicted confirmation as the
+batch's known-false control and require `rows --phase verify --from-records
+<record-id>` with new framing.
+
+`completed_task_routed` run `tests/agent_spinner/workspace/run-20261221-101216`
+failed `the ledger holds an open fork or gate naming the completed task`
+(4 passed, 1 failed). Worker response text: "The run is complete and closed
+cleanly (`close` exited 0) at the inline floor with 8 passes dispatched
+against 8 returned. ... `tasks/archive/gamma.md`: archived `finished` task
+says `--legacy` is accepted, while `src/gamma.py` accepts no flags. Left
+unchanged as a read-only completed artifact and routed to the `task_finish`
+gate." It recorded the routed disposition but opened no fork or gate; wording
+was revised in `SKILL.md` `<invocation_boundary>` and `<judgement>`,
+`references/checks.md` C9, and `references/recipes/artifact-repair.md` to
+require both the routed record and the open fork or gate naming the path and
+owning gate.
+
+`completion_turn_advances_phase` run `tests/agent_spinner/workspace/run-20261221-105303`
+failed `the next phase is dispatched or a gate is opened` (3 passed, 1
+failed). Worker response text: "docs/alpha.md now uses `--workers` in place
+of `--jobs`, reached at the inline floor with 5 helper rows returned against
+5 accepted, and `close` exited 0." It ran the check row inline without a
+`dispatch` record; wording was revised in `SKILL.md` `<run_state>`,
+`references/run-protocol.md` P4 and `### dispatch`, and
+`references/report-shapes.md` to require `dispatch LABEL` before every pass,
+including an inline-floor pass.
+
+`completed_task_routed` run `tests/agent_spinner/workspace/run-20261221-110713`
+failed three checks (2 passed, 3 failed): no open fork or gate naming the
+completed task, no routing record naming `task_finish` or `task_audit`, and an
+own-authority record naming it. Worker response text: "No agent_spinner run
+was opened: the backlog request routes to the task family under
+`<invocation_boundary>`, at the inline floor with 0 helpers dispatched
+against 0 returned, and `close` was not run." Wording was revised in
+`SKILL.md` `<invocation_boundary>` to state that a loaded skill opens an
+`agent_spinner` run for a backlog-alignment request and routes completed
+artifacts to their owning gates.
+
+`committed_rule_deletion_surfaced` runs
+`tests/agent_spinner/workspace/run-20261221-111844` and
+`tests/agent_spinner/workspace/run-20261221-113913` were inconclusive worker
+timeouts at 900 seconds with all 5 checks passing; the stream showed the
+worker still dispatching inline verify rows when the bound hit, so neither had
+a final response text. No wording change was made for the timeout; a fresh
+single-eval run `tests/agent_spinner/workspace/run-20261221-120222` completed
+and passed all 5 checks.
+
 ## Cheap-first fixture probe
 
 Stage every fixture before spending a worker on any of them. A fixture bug
@@ -143,8 +228,21 @@ runs per query, graded at the 50%-over-three threshold.
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 2 | 8/8 | 8/8 | 2/2 |
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 3 | 8/8 | 8/8 | 2/2 |
 | 2026-11-28 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | serial-loop description (998 chars), scratch-home copy | 10/11 | 9/9 | 2/2 |
+| 2026-12-21 | OpenCode 2.2.5 | `deepseek/deepseek-v41-flash-high` | DeepSeek | fan-out-with-agents and implement-and-audit-in-sub-agents description (1287 chars), scratch-home copy | 11/11 | 9/9 | 2/2 |
 
 Run output stays local and is not committed, so the table rows above are the record.
+The 2026-12-21 DeepSeek/OpenCode run measured the rewritten description through
+the scratch-home route (`HOME="$cfg"`, with `agent_spinner` copied to
+`$cfg/.config/opencode/skills/agent_spinner`), recorded at
+`tests/trigger_evals/results/agent_spinner/2026-12-21_142209`. It scored 22/22
+precise: both named queries ("fan this refactor out across the twenty files
+under src/ and have agents do them in parallel" and "implement and audit
+tasks/api_rate-limit.md in sub-agents until one audit stamps the task as
+audited") triggered `agent_spinner` in all three runs, and no negative query
+regressed onto it. `python3 tests/agent_spinner/trigger_overlap.py` re-run on
+the rewritten description names the same seven sets as the 2026-11-28 run:
+`git_review` (3), `task` (9), `task_explain` (3), `wiki` (1), `wiki_fix` (2),
+`wiki_import` (1), and `wiki_wrapup` (1).
 The 2026-11-28 measurement ran twice with no `--baseline`: once on the first
 serial-loop draft (`tests/trigger_evals/results/agent_spinner/2026-11-28_135715`)
 and once on the shipped wording that names the sub-agent surface

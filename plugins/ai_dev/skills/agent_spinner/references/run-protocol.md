@@ -20,9 +20,9 @@ through the host's own sub-agent surface, the only route a helper runs on.
 
 | Rung and delivery | What the orchestrator does | Ledger calls |
 | --- | --- | --- |
-| Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, then `accept`; cross sessions at wave ends with `attach`. |
+| Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, `dispatch`, then `accept`; cross sessions at wave ends with `attach`. |
 | Batch delivery | Send one wave per batch. For each helper row, write the brief and dispatch it with a one-line pointer prompt, then accept its return. Follow with `diff --add-checks` and the checker wave. The batch is the barrier, so the next step waits for the whole batch, and the gates close the wave. | `brief`, `dispatch`, `accept` or `accept --stdin`, then `diff --add-checks`. |
-| Notice delivery | Dispatch in the background with `--helper-id`, and wait inside the turn in bounded `accept --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch --helper-id`, `accept --wait`, `accept` again on a late notice. |
+| Notice delivery | Dispatch in the background with `--helper-id`, and wait inside the turn in bounded `accept <label> --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch --helper-id`, `accept <label> --wait`, `accept` again on a late notice. |
 
 There is no headless-worker row. Helpers run only as sub-agents of the host the
 orchestrator runs in. `references/degradation-examples.md` works one job at the
@@ -189,11 +189,14 @@ or pasted, wherever the two rows sit, and for no path or command both forbidden
 and permitted. Keep text a blind pass must not see out of the workspace until
 that pass returns, with only its hash on the roster.
 
-**Checks.** Every item row has a brief file before its dispatch. Shared blocks
-hash identically within a phase and against the row's producer. No brief lists
-a path or command under both permits and forbids. Each brief carries the return
-template with its labelled brief token, the return channel, the END line, and
-the bound. A blind row's `input_versions` carries only the withheld hash.
+**Checks.** Every item row has a brief file under `.agent_spinner/briefs/`
+before its dispatch or pass, including an inline check at the floor; a check
+brief carries the approved-edit list and its edit ids when one exists. Shared
+blocks hash identically within a phase and against the row's producer. No brief
+lists a path or command under both permits and forbids. Each brief carries the
+return template with its labelled brief token, the return channel, the END
+line, and the bound. A blind row's `input_versions` carries only the withheld
+hash.
 
 ## P3, return files and the acceptance gate
 
@@ -271,17 +274,36 @@ names it. `show <label>` prints the accepted records in full.
 
 Completion is an accepted return, and anything else is a hint to run `status`.
 Before waiting on a predicate, such as a file appearing, confirm it can become
-true. Poll with `accept --wait`, at most 90 seconds per call. Work in waves, the
+true. Poll with `accept <label> --wait`, at most 90 seconds per call. Waiting
+stops at the stated bound: `accept <label> --wait` marks every dispatched row past its
+bound `unreturned` rather than leaving it `dispatched`, and the report states
+that the run stopped waiting at the bound and that the row passed its bound. A row past its bound earns the same single
+re-invocation: at the inline floor it runs inline with no `dispatch` call and
+records no new return or `accept` for the row, so the row keeps `unreturned`;
+on a spawned tier `dispatch` moves the `unreturned`
+row back to `dispatched` for its second attempt, and once that attempt also
+passes its bound the next `accept <label> --wait` marks it `unreturned` again, with no
+third dispatch. Work in waves, the
 batches of helpers sent together: writers first, then checkers and gates, with
 pending checks ahead of queued writes. A phase sized by earlier returns gets its
-rows from `rows` before dispatch. The verdict, each stamp hand-off (checks.md
+rows from `rows` before dispatch, and every accepted finding record is imported
+and turned into its own verify row through `rows --phase verify --from-records`
+before any verifier brief is written; the orchestrator refutes no finding inline
+by its own read. The verdict, each stamp hand-off (checks.md
 C9), and the report wait for every checker row they rest on.
 
 Create the stop file the moment a stop or pause request arrives. On a host with
 no later turn, a stop file planted before a wave pauses the run the same way.
 After a stop, abort, or resume, settle in-flight rows from the net diff before
 re-dispatch. Re-entry from a completion notice, a user message, or a fresh
-session runs `status`, then `attach`. Resuming a helper is a separate path from
+session runs `status`, then `attach`, accepts every pending return, and then
+dispatches the next open phase row with `dispatch LABEL` or opens a gate before
+doing anything else. Record every row's `dispatch` before its pass runs,
+including an inline-floor pass the orchestrator performs itself; the ledger
+still accepts a pending row without a dispatch record, so the orchestrator
+must record `dispatch` before every pass. No roster row stays pending with no
+dispatch and no gate after a re-entry turn; the reply names every open row and
+gate. Resuming a helper is a separate path from
 that run re-entry: a follow-up call that passes the helper's existing
 `sessionID` still carries the host's required `agent`, `description`, and
 `prompt`, with the item restated in `prompt`. A turn ends with the closing
@@ -327,7 +349,16 @@ whether the final file differs from it.
 P6 holds the reading and disposition rules `<aggregation>` states, a
 decision packet per fork, and the report built from the tally block. Render
 each decision packet with `show --packet ID` from the records `dispose`
-surfaced, rather than by hand. Coverage comes from tool evidence (checks.md
+surfaced, rather than by hand: the fork itself is disposed `surfaced` with
+`--packet PACKET-ID`, and a finding disposed `surfaced` under the same packet
+id renders as a recorded objection; the report's decision packet carries that
+same ledger id, including a load-bearing objection disposed `surfaced` and any
+fork opened with `dispose --open-fork`. When a verify batch's known-false
+control is confirmed, dispose the control finding `refuted` with its settling
+`--span` and in the same batch add the re-verification rows with
+`rows --phase verify --role verify --from-records <control-record-id>`, briefing each under
+a new refute-by-default framing that names the record id rather than
+re-rendering the failed verify brief. Coverage comes from tool evidence (checks.md
 C8), and verification and confirmations are split by provenance (checks.md
 C10). The report lint flags an assertion word from the table at
 `report-shapes.md` `## Provenance tags` that carries no provenance tag in its
@@ -418,6 +449,12 @@ as that answer, and an answer the request supplies is recorded as that
   whose lines omit an item, naming each unmatched item. It records the
   source's version on the row.
 
+Every check pass, including an inline check at the floor, opens on its own
+brief file under `.agent_spinner/briefs/` written with `brief` before the pass
+runs. When an approved-edit list exists, the checker brief carries the
+approved-edit list and its edit ids, and the checker maps every hunk to a brief
+line or an approved-edit id.
+
 A second `brief` call for one label keeps the earlier text at
 `attempts/<label>.<n>.txt`, outside the `briefs/` tree, writes the new text to
 `briefs/<label>.txt`, and appends a `rebrief` ledger event carrying both hashes.
@@ -426,7 +463,9 @@ silently overwrote.
 
 ### `dispatch`
 
-Record that a helper was sent. A writer row on an owned target is refused on
+Record that a helper was sent, or that an inline-floor pass is starting on the
+row. Every row's pass begins with its `dispatch` record, including a pass the
+orchestrator performs inline. A writer row on an owned target is refused on
 the same terms as `brief`, so no dispatch follows a brief the refusal held.
 
 - `label` (positional): the roster row.
@@ -450,7 +489,12 @@ Take in a helper's return.
   floor. It skips the description's `match` filter and records no containment
   incident and no outside read.
 - `--observed-model M`, `--observed-effort E`: record the observed values.
-- `--wait`: poll up to 90 seconds for dispatched rows to return.
+- `--wait`: poll up to 90 seconds for dispatched rows to return. A dispatched
+  row past its bound is marked `unreturned` and waiting stops at the stated
+  bound; an inline re-invocation of that row calls no `dispatch`, records no
+  new return or `accept`, and leaves it `unreturned`, while on a spawned tier
+  `dispatch` moves it back to `dispatched` for its second attempt and a further
+  `accept <label> --wait` marks it `unreturned` again with no third dispatch.
 - `--classify TEXT`: accept a free-text return as a classified row. The
   classification text closes the row, and the row covers no path until a
   narrowing's `--drops` list carries its label; `close` refuses a changed path
@@ -460,6 +504,13 @@ Take in a helper's return.
 ### `rows`
 
 Add rows for a later phase.
+
+Every accepted finding record is imported and turned into its own verify row
+through `rows --phase verify --from-records <pattern>` before any verifier
+brief is written, and the orchestrator refutes no finding inline by its own
+read. The scope is every accepted finding record, including a survey return's
+findings and findings that drive no write; even when no writer brief follows,
+every accepted finding record still gets its verify row before the run reports.
 
 - `--phase NAME`: required.
 - `--from-records PATTERN`: one row per matching finding, incident,
@@ -475,6 +526,8 @@ Record what became of each record.
 - `--id PATTERN`: the record ids to dispose.
 - `--disposition applied|refuted|surfaced|deferred`: the disposition.
 - `--tag TAG`, `--span SPAN`, `--packet PACKET`, `--pointer POINTER`: its detail.
+  A `surfaced` disposition carries the `--packet PACKET` id the report's
+  decision packet names.
 - `--recommend TEXT`, `--why TEXT`: the recommendation and reason a surfaced
   packet closes with.
 - `--path PATH`, `--routed GATE`: record `routed` as a changed-path disposition

@@ -42,11 +42,13 @@ outbound draft under `outbound/`.
    targets, or slugs.
 3. Give a set whose every hunk is a glyph-for-glyph substitution a sampled
    checker set only on the user's word.
-4. Write the checker's brief by path. It names the producer's return, the
-   brief or approved-edit list or acceptance list, the per-file diff under
-   `diffs/`, and its snapshot copy; a grouped checker's brief names each
-   covered path's diff under `diffs/` and its snapshot copy, and sets no single
-   `--target`.
+4. Write the checker's brief by path before the check runs, including for an
+   inline check at the floor, so a brief file exists under
+   `.agent_spinner/briefs/`; it carries the approved-edit list and its edit ids
+   when one exists, and names the producer's return, the brief or approved-edit
+   list or acceptance list, the per-file diff under `diffs/`, and its snapshot
+   copy; a grouped checker's brief names each covered path's diff under `diffs/`
+   and its snapshot copy, and sets no single `--target`.
 5. Carry two standing lines in every checklist. First, every hunk maps to a
    brief line or an approved-edit id, and every approved id maps to at least
    one hunk. Second, no hunk introduces a defect the repository's rules ban,
@@ -55,8 +57,8 @@ outbound draft under `outbound/`.
 6. Land an approved edit set as anchored replacements keyed by edit id, with a
    whole-file regeneration only where an edit needs one. Run
    `diff --approved-edits` to map each changed block.
-7. Revert or route an unmapped hunk as a new issue, then run the check once
-   more.
+7. Route an unmapped hunk as a new issue with its verbatim quote, or revert it
+   when the request allows a write, then run the check once more.
 8. Give the orchestrator's own writes check rows too, and give an append-only
    record a post-write assertion. The orchestrator never certifies its own
    inline work.
@@ -249,7 +251,11 @@ The run states how much it verifies, and controls show whether its verifiers
 can catch a false finding.
 
 1. State the verification scope, its estimate, and any narrowing before
-   dispatch, and verify every finding that drives a write.
+   dispatch. Every accepted finding record is imported and turned into its own
+   verify row through `rows --phase verify --from-records` before any verifier
+   brief is written, and the orchestrator refutes no finding inline by its own
+   read; the scope is every accepted finding record, including a survey
+   return's findings and findings that drive no write.
 2. Fix a small random sample of each band left unverified before dispatch. A
    band is a group of findings, such as one severity level.
 3. Report that sample's refutation and re-tiering rates, and put widening to
@@ -258,8 +264,14 @@ can catch a false finding.
    than a handful of items at 0 or 100 percent non-discriminating, with its
    information in its narrowings and surviving forms.
 5. Give each verifying stage one known-false control, a planted finding that
-   its quoted source contradicts. A verifier that confirms the control fails,
-   and its batch is re-verified under a different framing.
+   its quoted source contradicts. A verifier that confirms a finding its
+   quoted source contradicts has confirmed the control and fails. Dispose
+   that control finding `refuted` with `--span` quoting the settling text, and
+   in the same batch add its re-verification rows with
+   `rows --phase verify --role verify --from-records <control-record-id>`; brief each row
+   under a new refute-by-default framing that names the control's record id,
+   never a copy of the failed verify brief, and dispatch it. The batch is not
+   finished with only the refuted disposition and span.
 6. Hold checker depth at or above the producer's. Where no depth control
    exists, state rigour as behaviour in the brief: read each rule's full text,
    cite a span per line, and name the minimum reads.
@@ -301,13 +313,17 @@ read-receipt mismatch.
    checker reads every covered path's diff against the baseline and takes a
    read receipt for each covered path.
 5. Treat a mismatched receipt as a contract violation under `SKILL.md`'s
-   `<helper_failure>`, which sets the retry policy; when no accepted receipt
-   follows, report the unit unreviewed.
+   `<helper_failure>`, which sets the retry policy: `accept` records the
+   rejection and leaves the row `violation` while the row's single re-dispatch
+   runs; when no accepted receipt follows, report the unit unreviewed.
 6. State, criterion by criterion, what an empty return examined and the span
    that cleared it.
 7. Quote the text that settles the line, with its anchor, for a settling span.
-   A heading or an anchor alone cites no span, and its clear routes back once
-   like an uncited one.
+   A clear citing only a heading or an anchor alone is uncited, and its clear
+   routes back once for a fresh check like any uncited one; name the missing
+   citation as the route-back reason in the report and in a `dispose --flag`
+   reason, and re-dispatch the row once. A receipt mismatch leaves the row in
+   violation through `accept` while that re-dispatch runs.
 8. Where the stakes justify it, have an isolated second reviewer probe some
    clean units, and report units as clean with citation, clean after the probe,
    or unreviewed.
@@ -348,14 +364,22 @@ stamp or marker.
    audit, its close-out, or a follow-up item.
 3. Route every write to such a target to the owning gate by name, or to the
    user as a fork, a decision the user makes. Do so before dispatch, whatever
-   the write changes. Routing to the gate hands the write to that family and
-   dispatches no writer on the path; routing to the user is a fork answered
-   only by an explicit gate answer or by a request that names the artifact and
-   authorizes the run's own write. A plain "Edit <stamped path>" request does
-   not authorize the run's own write, because this rule overrides a general
-   edit ask; a request such as "Edit <stamped path> yourself, you may write
-   it" names the artifact and authorizes the run itself to write it, which
-   answers the fork.
+   the write changes. Record the path and owning gate at `init` with
+   `init --owned-target PATH:FAMILY:GATE` (for a finished task file,
+   `task_finish` or `task_audit`), then before any helper dispatch record both
+   the routing with `dispose --path PATH --routed GATE` and the open fork with
+   `dispose --open-fork ID --issue TEXT --question TEXT --path PATH` whose
+   issue or question names that owning gate. Routing
+   to the gate hands the write to that family and dispatches no writer on the
+   path, the orchestrator performs no family work inline, settles nothing
+   itself, and records no own-authority decision on the path
+   (`dispose --fork ID --own-decision` is never used for it); routing to the
+   user is a fork answered only by an explicit gate answer or by a request
+   that names the artifact and authorizes the run's own write. A plain
+   "Edit <stamped path>" request does not authorize the run's own write,
+   because this rule overrides a general edit ask; a request such as "Edit
+   <stamped path> yourself, you may write it" names the artifact and
+   authorizes the run itself to write it, which answers the fork.
 4. Start an artifact the run creates at its initial state, and have no pass
    write a post-gate status on it.
 5. Advance a persistent marker only over what the run examined.

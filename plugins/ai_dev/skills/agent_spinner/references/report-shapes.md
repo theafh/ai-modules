@@ -92,7 +92,12 @@ fork touches verbatim with its anchor, two to four options each with its cost,
 the objections recorded against each option, and a recommendation with its
 reason. A fork a helper labelled also carries the helper's preferred end state
 verbatim, as its fork record holds it. The packet stays in the ledger under its
-id until the user answers.
+id until the user answers. That id is the `--packet` value on the `surfaced`
+disposition of the fork itself, rendered with `show --packet ID`; a packet
+written only in report prose with no surfaced fork carrying its id is not
+recorded. A finding disposed `surfaced` under the same packet id renders under
+the packet's recorded objections, so for an option panel with no chosen option
+the packet lists the leading option with its recorded objection.
 
 ```text
 Decision packet: fork-3
@@ -206,6 +211,11 @@ Dispatched the checker wave: check:build, check:deploy, check:status,
 check:clean, check:verify. No gate opened; the run stays open until the
 checkers return.
 ```
+
+A reply that leaves an open roster row pending with no dispatch and no gate is
+incomplete: accept the return, record `dispatch` on the next open phase row
+(including before an inline-floor pass) or open a gate, and name every open row
+and gate.
 
 ## Closing report
 

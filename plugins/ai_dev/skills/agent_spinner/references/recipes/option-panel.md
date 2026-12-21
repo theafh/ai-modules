@@ -13,7 +13,7 @@ Open the run with `init` over one Design row per designer. Every designer brief 
 
 Create the blind base snapshot with `snapshot --base` over the tracked paths in the candidate's footprint, and name its file paths in every designer brief, so the designers see the files as they stood before the candidate change. Sighted judges and refuters, who may see the change, read a `snapshot` of the working tree.
 
-Hand your preference notes to `brief` as withheld text, so only their hash enters the designer rows. The refuters' numbered claims become ledger records, and you build the decision packet from those records, read through `show`.
+Hand your preference notes to `brief` as withheld text, so only their hash enters the designer rows. The refuters' numbered claims become ledger records, and you build the decision packet from those records, read through `show`. When the user has not chosen an option, open the choice as a fork with `dispose --open-fork ID --issue TEXT --question TEXT`, dispose the fork `surfaced` with `dispose --id FORK-ID --disposition surfaced --packet PACKET-ID` and each load-bearing objection finding `surfaced` under the same packet with `dispose --id RECORD-ID --disposition surfaced --packet PACKET-ID`, and render the packet with `show --packet PACKET-ID`; the packet in the report carries that ledger id and lists the leading option with its recorded objection.
 </ledger_steps>
 
 <phases>
@@ -74,7 +74,7 @@ The cuts are designers beyond three, which drop angles, and criteria beyond two,
 </cost_profile>
 
 <tier_notes>
-Inline floor: designers run as separate passes over the base snapshot, and the report labels the blindness recall-limited, because one context holds every pass. Batch delivery: one batch per phase. Notice delivery: the judges wait on every designer row, polled inside the turn with `accept --wait` (P4).
+Inline floor: designers run as separate passes over the base snapshot, and the report labels the blindness recall-limited, because one context holds every pass. Batch delivery: one batch per phase. Notice delivery: the judges wait on every designer row, polled inside the turn with `accept <label> --wait` (P4).
 </tier_notes>
 
 <post_run_checks>

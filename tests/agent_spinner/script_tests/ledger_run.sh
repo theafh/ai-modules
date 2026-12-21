@@ -2886,6 +2886,61 @@ PY
     fi
 }
 
+stage_finding_packet_run() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"findings":[{"claim":"the page link is stale","severity":"major","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"Keep the page or retire it?","options":[{"id":"keep","text":"Keep it","cost":"one edit"},{"id":"retire","text":"Retire it","cost":"a dead link"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"keep"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+}
+
+scenario_surfaced_finding_packet() {
+    base="$1"
+
+    dir="$base/with-fork"
+    stage_finding_packet_run "$dir"
+    ledger "$dir" dispose --id 'produce:a:forks:0' --disposition surfaced --packet pkt-f >/dev/null 2>&1
+    ledger "$dir" dispose --id 'produce:a:findings:0' --disposition surfaced --packet pkt-f >/dev/null 2>&1
+    ledger "$dir" show --packet pkt-f > "$dir/packet.txt" 2>&1
+    if "$PY" - "$dir/packet.txt" <<'PY'
+import sys
+
+lines = open(sys.argv[1]).read().splitlines()
+try:
+    start = lines.index("Objections recorded:") + 1
+except ValueError:
+    sys.exit(1)
+end = len(lines)
+for index in range(start, len(lines)):
+    if lines[index].startswith("Recommendation:"):
+        end = index
+        break
+section = lines[start:end]
+sys.exit(0 if "- the page link is stale" in section else 1)
+PY
+    then
+        ok "a surfaced finding's claim renders under Objections recorded:"
+    else
+        bad "a surfaced finding's claim renders under Objections recorded:"
+    fi
+
+    dir="$base/finding-only"
+    stage_finding_packet_run "$dir"
+    ledger "$dir" dispose --id 'produce:a:findings:0' --disposition surfaced --packet pkt-only >/dev/null 2>&1
+    if ledger "$dir" show --packet pkt-only > "$dir/packet-only.txt" 2>&1; then
+        bad "show --packet refuses a packet with only a surfaced finding"
+    else
+        if grep -Fq 'no fork is surfaced under packet pkt-only' "$dir/packet-only.txt"; then
+            ok "show --packet refuses a packet with only a surfaced finding and names it"
+        else
+            bad "show --packet refuses a packet with only a surfaced finding and names it"
+        fi
+    fi
+}
+
 write_format_a() {
     cat > "$1" <<'JSON'
 {
@@ -6630,6 +6685,7 @@ run_all_scenarios() {
     scenario_markers "$root/markers"
     scenario_checklist_lint "$root/checklist"
     scenario_packets "$root/packets"
+    scenario_surfaced_finding_packet "$root/surfaced-finding-packet"
     scenario_fork_passages "$root/fork-passages"
     scenario_objection_close "$root/objection-close"
     scenario_surfaced_fork_close "$root/surfaced-fork-close"

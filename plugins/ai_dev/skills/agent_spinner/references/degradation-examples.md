@@ -19,11 +19,14 @@ document. The ask: find the drift and report it, changing nothing.
    `docs/index.md` documents no command).
 3. **Roster.** Nine rows, written before the first pass, each with its
    identifier, its one path, and its state.
-4. **Survey.** Nine separately prompted passes in this context. Each pass
-   opens on its own brief file and closes on its own return file before the
-   next brief is read: `brief` writes the brief, the pass runs against that
-   file, and `accept` takes its return. Nothing carries over between passes
-   except what the roster records.
+4. **Survey.** Nine separately prompted passes in this context. Each pass,
+   a check included, opens on its own brief file under `.agent_spinner/briefs/`
+   and closes on its own return file before the next brief is read: `brief`
+   writes the brief, the pass runs against that file, and `accept` takes its
+   return. A row past its bound is marked `unreturned` by `accept <label> --wait`, and
+   its single re-invocation runs inline here with no `dispatch` call and records
+   no new return or `accept` for that row, so the row keeps `unreturned`. Nothing carries over between passes except what the
+   roster records.
 5. **Check.** One refute-by-default pass per finding that raised one, prompted
    separately from its own brief and returning through `accept` the same way.
    It receives the producing pass's return as text read from its file rather
@@ -64,7 +67,7 @@ document. The ask: find the drift and report it, changing nothing.
 4. **Survey.** For each row, `brief` writes the brief and `dispatch
    --helper-id` sends the helper and records the host's id for it. Each
    file-writing helper creates its `returns/<label>.start` marker first and its
-   return file last, which is the file handshake. Bounded `accept --wait` polls
+   return file last, which is the file handshake. Bounded `accept <label> --wait` polls
    run inside the turn, and a late notice re-runs `accept`, which changes
    nothing on an accepted row.
 5. **Check.** The same per-finding checkers, dispatched the same way. A notice
