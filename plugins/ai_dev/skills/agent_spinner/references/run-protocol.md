@@ -20,7 +20,7 @@ through the host's own sub-agent surface, the only route a helper runs on.
 
 | Rung and delivery | What the orchestrator does | Ledger calls |
 | --- | --- | --- |
-| Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, then `accept`; cross sessions at wave ends with `attach`. |
+| Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, `dispatch`, then `accept`; cross sessions at wave ends with `attach`. |
 | Batch delivery | Send one wave per batch. For each helper row, write the brief and dispatch it with a one-line pointer prompt, then accept its return. Follow with `diff --add-checks` and the checker wave. The batch is the barrier, so the next step waits for the whole batch, and the gates close the wave. | `brief`, `dispatch`, `accept` or `accept --stdin`, then `diff --add-checks`. |
 | Notice delivery | Dispatch in the background with `--helper-id`, and wait inside the turn in bounded `accept --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch --helper-id`, `accept --wait`, `accept` again on a late notice. |
 
@@ -284,10 +284,11 @@ re-dispatch. Re-entry from a completion notice, a user message, or a fresh
 session runs `status`, then `attach`, accepts every pending return, and then
 dispatches the next open phase row with `dispatch LABEL` or opens a gate before
 doing anything else. Record every row's `dispatch` before its pass runs,
-including an inline-floor pass the orchestrator performs itself, so a pass run
-without a dispatch record does not count as advancing the phase. No roster row
-stays pending with no dispatch and no gate after a re-entry turn; the reply
-names every open row and gate. Resuming a helper is a separate path from
+including an inline-floor pass the orchestrator performs itself; the ledger
+still accepts a pending row without a dispatch record, so the orchestrator
+must record `dispatch` before every pass. No roster row stays pending with no
+dispatch and no gate after a re-entry turn; the reply names every open row and
+gate. Resuming a helper is a separate path from
 that run re-entry: a follow-up call that passes the helper's existing
 `sessionID` still carries the host's required `agent`, `description`, and
 `prompt`, with the item restated in `prompt`. A turn ends with the closing
@@ -333,9 +334,10 @@ whether the final file differs from it.
 P6 holds the reading and disposition rules `<aggregation>` states, a
 decision packet per fork, and the report built from the tally block. Render
 each decision packet with `show --packet ID` from the records `dispose`
-surfaced, rather than by hand: every record disposed `surfaced` carries
-`--packet PACKET-ID`, and the report's decision packet carries that same
-ledger id, including a load-bearing objection disposed `surfaced` and any
+surfaced, rather than by hand: the fork itself is disposed `surfaced` with
+`--packet PACKET-ID`, and a finding disposed `surfaced` under the same packet
+id renders as a recorded objection; the report's decision packet carries that
+same ledger id, including a load-bearing objection disposed `surfaced` and any
 fork opened with `dispose --open-fork`. When a verify batch's known-false
 control is confirmed, dispose the control finding `refuted` with its settling
 `--span` and in the same batch add the re-verification rows with

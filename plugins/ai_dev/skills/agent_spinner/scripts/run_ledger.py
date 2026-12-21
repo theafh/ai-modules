@@ -3602,27 +3602,28 @@ def cmd_status(args):
 
 
 def render_packet(led, packet_id):
+    records = led.records()
     dispositions = [
         rec
-        for rec in led.records()
+        for rec in records
         if rec.get("type") == "disposition"
         and rec.get("disposition") == "surfaced"
         and rec.get("packet") == packet_id
     ]
     if not dispositions:
         die("no fork is surfaced under packet %s" % packet_id)
-    disposition = dispositions[-1]
+    forks = {}
+    for rec in records:
+        if rec.get("type") == "fork":
+            forks[rec.get("id")] = rec
+    fork_dispositions = [
+        rec for rec in dispositions if rec.get("target") in forks
+    ]
+    if not fork_dispositions:
+        die("no fork is surfaced under packet %s" % packet_id)
+    disposition = fork_dispositions[-1]
     fork_id = disposition.get("target", "")
-    fork = None
-    for rec in led.records():
-        if rec.get("type") == "fork" and rec.get("id") == fork_id:
-            fork = rec
-            break
-    if fork is None:
-        die(
-            "packet %s names fork %s, which the ledger does not hold"
-            % (packet_id, fork_id)
-        )
+    fork = forks[fork_id]
     passages = fork.get("passages")
     if not isinstance(passages, list) or not passages:
         die(
@@ -3632,8 +3633,14 @@ def render_packet(led, packet_id):
         )
     objections = [
         rec
-        for rec in led.records()
+        for rec in records
         if rec.get("type") == "objection" and rec.get("fork") == fork_id
+    ]
+    surfaced_targets = set(rec.get("target") for rec in dispositions)
+    surfaced_findings = [
+        rec
+        for rec in records
+        if rec.get("type") == "finding" and rec.get("id") in surfaced_targets
     ]
     options = fork.get("options") or []
 
@@ -3677,6 +3684,11 @@ def render_packet(led, packet_id):
                     % (option.get("id", ""), collapse_ws(rec.get("text", "")))
                 )
                 any_objection = True
+    for rec in surfaced_findings:
+        claim = collapse_ws(rec.get("claim", ""))
+        if claim:
+            lines.append("- %s" % claim)
+            any_objection = True
     if not any_objection:
         lines.append("  none")
     lines.append("")
