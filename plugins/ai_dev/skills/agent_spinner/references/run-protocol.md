@@ -189,11 +189,14 @@ or pasted, wherever the two rows sit, and for no path or command both forbidden
 and permitted. Keep text a blind pass must not see out of the workspace until
 that pass returns, with only its hash on the roster.
 
-**Checks.** Every item row has a brief file before its dispatch. Shared blocks
-hash identically within a phase and against the row's producer. No brief lists
-a path or command under both permits and forbids. Each brief carries the return
-template with its labelled brief token, the return channel, the END line, and
-the bound. A blind row's `input_versions` carries only the withheld hash.
+**Checks.** Every item row has a brief file under `.agent_spinner/briefs/`
+before its dispatch or pass, including an inline check at the floor; a check
+brief carries the approved-edit list and its edit ids when one exists. Shared
+blocks hash identically within a phase and against the row's producer. No brief
+lists a path or command under both permits and forbids. Each brief carries the
+return template with its labelled brief token, the return channel, the END
+line, and the bound. A blind row's `input_versions` carries only the withheld
+hash.
 
 ## P3, return files and the acceptance gate
 
@@ -271,10 +274,22 @@ names it. `show <label>` prints the accepted records in full.
 
 Completion is an accepted return, and anything else is a hint to run `status`.
 Before waiting on a predicate, such as a file appearing, confirm it can become
-true. Poll with `accept --wait`, at most 90 seconds per call. Work in waves, the
+true. Poll with `accept <label> --wait`, at most 90 seconds per call. Waiting
+stops at the stated bound: `accept --wait` marks every dispatched row past its
+bound `unreturned` rather than leaving it `dispatched`, and the report states
+that the run stopped waiting at the bound and that the row passed its bound. A row past its bound earns the same single
+re-invocation: at the inline floor it runs inline with no `dispatch` call and
+records no new return or `accept` for the row, so the row keeps `unreturned`;
+on a spawned tier `dispatch` moves the `unreturned`
+row back to `dispatched` for its second attempt, and once that attempt also
+passes its bound the next `accept --wait` marks it `unreturned` again, with no
+third dispatch. Work in waves, the
 batches of helpers sent together: writers first, then checkers and gates, with
 pending checks ahead of queued writes. A phase sized by earlier returns gets its
-rows from `rows` before dispatch. The verdict, each stamp hand-off (checks.md
+rows from `rows` before dispatch, and every accepted finding record is imported
+and turned into its own verify row through `rows --phase verify --from-records`
+before any verifier brief is written; the orchestrator refutes no finding inline
+by its own read. The verdict, each stamp hand-off (checks.md
 C9), and the report wait for every checker row they rest on.
 
 Create the stop file the moment a stop or pause request arrives. On a host with
@@ -434,6 +449,12 @@ as that answer, and an answer the request supplies is recorded as that
   whose lines omit an item, naming each unmatched item. It records the
   source's version on the row.
 
+Every check pass, including an inline check at the floor, opens on its own
+brief file under `.agent_spinner/briefs/` written with `brief` before the pass
+runs. When an approved-edit list exists, the checker brief carries the
+approved-edit list and its edit ids, and the checker maps every hunk to a brief
+line or an approved-edit id.
+
 A second `brief` call for one label keeps the earlier text at
 `attempts/<label>.<n>.txt`, outside the `briefs/` tree, writes the new text to
 `briefs/<label>.txt`, and appends a `rebrief` ledger event carrying both hashes.
@@ -468,7 +489,12 @@ Take in a helper's return.
   floor. It skips the description's `match` filter and records no containment
   incident and no outside read.
 - `--observed-model M`, `--observed-effort E`: record the observed values.
-- `--wait`: poll up to 90 seconds for dispatched rows to return.
+- `--wait`: poll up to 90 seconds for dispatched rows to return. A dispatched
+  row past its bound is marked `unreturned` and waiting stops at the stated
+  bound; an inline re-invocation of that row calls no `dispatch`, records no
+  new return or `accept`, and leaves it `unreturned`, while on a spawned tier
+  `dispatch` moves it back to `dispatched` for its second attempt and a further
+  `accept --wait` marks it `unreturned` again with no third dispatch.
 - `--classify TEXT`: accept a free-text return as a classified row. The
   classification text closes the row, and the row covers no path until a
   narrowing's `--drops` list carries its label; `close` refuses a changed path
@@ -478,6 +504,13 @@ Take in a helper's return.
 ### `rows`
 
 Add rows for a later phase.
+
+Every accepted finding record is imported and turned into its own verify row
+through `rows --phase verify --from-records <pattern>` before any verifier
+brief is written, and the orchestrator refutes no finding inline by its own
+read. The scope is every accepted finding record, including a survey return's
+findings and findings that drive no write; even when no writer brief follows,
+every accepted finding record still gets its verify row before the run reports.
 
 - `--phase NAME`: required.
 - `--from-records PATTERN`: one row per matching finding, incident,

@@ -1665,12 +1665,16 @@ if not verify_positions:
 elif verify_positions[-1] != len(phases) - 1:
     problems.append("numbered Verify phase is not the last numbered phase")
 
+# Test Integrity: superseded wording. Task
+# agent-spinner_verify-rows-and-bounds-opencode broadened verify scope from
+# write-driving findings to every accepted finding record, so the width and
+# post_run_checks pins read the canonical scope phrase.
 width = collapse(block(outer, "width"))
-if "one refute-by-default row per write-driving finding" not in width:
+if "one refute-by-default row per accepted finding record" not in width:
     problems.append("width lacks the verify row allocation")
 
 post = collapse(block(outer, "post_run_checks"))
-if "Every write-driving finding has a verify verdict" not in post:
+if "Every accepted finding record has a verify row and verdict" not in post:
     problems.append("post_run_checks lacks the verify verdict")
 
 adv = collapse(block(outer, "adversarial_checks"))
@@ -1771,10 +1775,10 @@ check "the structure check fails when the numbered Verify phase is not last" \
   test "$(structure_status "$RECIPE_STRUCT_SCRATCH/verify-not-last.md")" = fail
 
 structure_mutation_case multi-file-task.md no-width.md \
-  "Verify gets one refute-by-default row per write-driving finding. " "" \
+  "Verify gets one refute-by-default row per accepted finding record, whether or not it drives a write, before any verifier brief. " "" \
   "the structure check fails when width allocates no verify rows"
 structure_mutation_case multi-file-task.md no-post-run.md \
-  "Every write-driving finding has a verify verdict. " "" \
+  "Every accepted finding record has a verify row and verdict. " "" \
   "the structure check fails when post_run_checks names no verify verdict"
 structure_mutation_case prose-sweep.md no-known-false.md \
   "one known-false control" "a control" \

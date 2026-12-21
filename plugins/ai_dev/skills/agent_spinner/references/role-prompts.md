@@ -209,10 +209,11 @@ hunk. Second, no hunk introduces a defect the repository's rules ban, such as a
 lost claim, hedge, contrast, number, link, or attribution, or a format
 violation.
 
-A clean verdict that cites no span routes back for re-checking, which costs the
-run another pass, so weigh the citation you give rather than reaching for the
-clean line. Narrow an overstated claim to what the artifact supports instead of
-killing it, and carry the narrowed wording into your return.
+A clean verdict that cites only a heading, an anchor alone, or no span is
+uncited and routes back for re-checking, which costs the run another pass, so
+weigh the citation you give rather than reaching for the clean line. Narrow an
+overstated claim to what the artifact supports instead of killing it, and carry
+the narrowed wording into your return.
 
 Work read-only, using [the named read-only operations]. Where running a
 command needs approval rather than being refused outright, stay clear of shell
