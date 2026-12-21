@@ -225,8 +225,21 @@ runs per query, graded at the 50%-over-three threshold.
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 2 | 8/8 | 8/8 | 2/2 |
 | 2026-11-27 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | same trimmed description, scratch-home copy, run 3 | 8/8 | 8/8 | 2/2 |
 | 2026-11-28 | Cursor 2026.11.22-e9042b2 | `auto` | Cursor | serial-loop description (998 chars), scratch-home copy | 10/11 | 9/9 | 2/2 |
+| 2026-12-21 | OpenCode 2.2.5 | `deepseek/deepseek-v41-flash-high` | DeepSeek | fan-out-with-agents and implement-and-audit-in-sub-agents description (1287 chars), scratch-home copy | 11/11 | 9/9 | 2/2 |
 
 Run output stays local and is not committed, so the table rows above are the record.
+The 2026-12-21 DeepSeek/OpenCode run measured the rewritten description through
+the scratch-home route (`HOME="$cfg"`, with `agent_spinner` copied to
+`$cfg/.config/opencode/skills/agent_spinner`), recorded at
+`tests/trigger_evals/results/agent_spinner/2026-12-21_142209`. It scored 22/22
+precise: both named queries ("fan this refactor out across the twenty files
+under src/ and have agents do them in parallel" and "implement and audit
+tasks/api_rate-limit.md in sub-agents until one audit stamps the task as
+audited") triggered `agent_spinner` in all three runs, and no negative query
+regressed onto it. `python3 tests/agent_spinner/trigger_overlap.py` re-run on
+the rewritten description names the same seven sets as the 2026-11-28 run:
+`git_review` (3), `task` (9), `task_explain` (3), `wiki` (1), `wiki_fix` (2),
+`wiki_import` (1), and `wiki_wrapup` (1).
 The 2026-11-28 measurement ran twice with no `--baseline`: once on the first
 serial-loop draft (`tests/trigger_evals/results/agent_spinner/2026-11-28_135715`)
 and once on the shipped wording that names the sub-agent surface

@@ -2,9 +2,11 @@
 description: "Refine agent_spinner's description triggers so fan-out-with-agents and implement-audit-in-sub-agents phrasing fires on the default DeepSeek/OpenCode worker without neighbor overlap."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T19:45:13Z
-updated: 2026-12-19T23:36:51Z
-status: ready
+updated: 2026-12-21T13:38:40Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Make agent_spinner's trigger description catch fan-out and implement-audit phrasing
@@ -22,7 +24,7 @@ The evidence is the DeepSeek/OpenCode + local llm-gateway trigger-eval run recor
 
 The current description already names "sizing a fan-out over files, spawning parallel helpers, ... running a serial implement-then-audit loop until the task is stamped audited, in sub-agents", yet the router still misses these phrasings on this worker.
 
-The archived task [agent-spinner_description-recall](archive/agent-spinner_description-recall.md) is the prior-art precedent for editing this description. It was measured on a Claude sonnet worker against an earlier 16-query set and concluded that adding keyword surface alone was not the fix on that baseline. This task targets a different worker and eval set, where the failure is intermittent (1 of 3 runs) on two specific phrasings rather than zero recall.
+The archived task [agent-spinner_description-recall](agent-spinner_description-recall.md) is the prior-art precedent for editing this description. It was measured on a Claude sonnet worker against an earlier 16-query set and concluded that adding keyword surface alone was not the fix on that baseline. This task targets a different worker and eval set, where the failure is intermittent (1 of 3 runs) on two specific phrasings rather than zero recall.
 
 ## Approach
 
