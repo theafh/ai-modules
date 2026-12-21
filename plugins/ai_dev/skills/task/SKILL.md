@@ -1,7 +1,7 @@
 ---
 name: task
 description: Manage the project task backlog as plain markdown files in tasks/. Use when the user asks to list or query existing tasks, to update or expand one, to triage or split backlog items, or to work across several tasks at once, and as the fallback for any tasks, todos, or backlog request naming no single lifecycle step. Not for one named step on one task, which a sibling owns for creation, readiness checking, explanation, next-work selection, implementation, audit, and finish.
-version: 1.3.58
+version: 1.3.59
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -220,7 +220,7 @@ The readiness lens for one task file, judged against the self-sufficiency bar `<
 
 - **contradiction** (blocks) — two passages assert incompatible things, for example a Goal element against an `**Out of scope:**` entry.
 - **broken-reference** (blocks) — the code a passage names does not behave as the passage claims, for example a builder that deletes the tree its own counter-check must read.
-- **unresolved-choice** (blocks) — an alternative branch carries no default, or a required value is unstated, for example an expected exit status.
+- **unresolved-choice** (blocks) — an alternative branch carries no default, a required value is unstated (for example an expected exit status), or an open decision still requires unavailable input such as a product-owned choice, even when the body carries a labeled "Open decision:" with a suggested default, because **Decide or label** makes that default a suggestion among evidence-equal options rather than a settled choice.
 - **unproven-deliverable** (blocks) — an Acceptance promise whose subject appears in `## Goal` has no proving check.
 - **frozen-text-change** (routes) — the fix deletes or narrows a requirement, rule, constraint, promise, or Acceptance item carried by the frozen task file; the canonical carve-out statement lives in `task_auto_check`'s `<verification_standard>`, where an intent-preserving clarification or supersession of a vague or stale Acceptance item to match the frozen Goal and Approach stays outside this routed class while a genuine broadening or narrowing of the objective still routes; this predicate sends the finding to the user as `human_routed` rather than blocking. A finding whose only available fixes delete or narrow a frozen passage records `frozen-text-change` and takes the routed path ahead of any other blocking predicate it also fires, because every repair the loop could apply is one the frozen task file forbids; the by-definition table keeps governing its own classes. A standalone `task_check` run carries no frozen task file, so it evaluates this predicate `no` and the finding stays on the ordinary bar.
 

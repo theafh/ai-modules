@@ -2,9 +2,11 @@
 description: "Stop task_auto_check from turning a product-owned open decision into ready by adding a suggested default; it must stay checked and route the decision to a human."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-19T16:53:48Z
-updated: 2026-12-20T01:37:46Z
-status: ready
+updated: 2026-12-21T10:38:48Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Keep product-owned open decisions checked in task_auto_check
