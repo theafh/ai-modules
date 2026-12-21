@@ -126,26 +126,40 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     iterations: loop.iterations,
     handled: loop.handled.length,
   }))
-  const resolvers: FoldResolverView[] = Object.values(state.steps).flatMap((step) => {
-    const resolver = step.foldResolver
-    if (!resolver) return []
-    return [
-      {
-        step: resolver.step,
-        lane: resolver.lane,
-        status: resolver.status,
-        ...(resolver.outcome !== undefined ? { outcome: resolver.outcome } : {}),
-        ...(resolver.sessionID !== undefined ? { sessionID: resolver.sessionID } : {}),
-        ...(resolver.tokens !== undefined ? { tokens: resolver.tokens } : {}),
-        commits: resolver.commits.length,
-        paths: resolver.paths,
-        ...(resolver.summary !== undefined ? { summary: resolver.summary } : {}),
-      },
-    ]
+  const resolverView = (resolver: {
+    step: string
+    lane: string
+    status: string
+    outcome?: string
+    sessionID?: string
+    tokens?: number
+    commits: readonly string[]
+    paths: readonly string[]
+    summary?: string
+  }): FoldResolverView => ({
+    step: resolver.step,
+    lane: resolver.lane,
+    status: resolver.status,
+    ...(resolver.outcome !== undefined ? { outcome: resolver.outcome } : {}),
+    ...(resolver.sessionID !== undefined ? { sessionID: resolver.sessionID } : {}),
+    ...(resolver.tokens !== undefined ? { tokens: resolver.tokens } : {}),
+    commits: resolver.commits.length,
+    paths: resolver.paths,
+    ...(resolver.summary !== undefined ? { summary: resolver.summary } : {}),
   })
+  const resolvers: FoldResolverView[] = [
+    ...Object.values(state.steps).flatMap((step) =>
+      step.foldResolver !== undefined ? [resolverView(step.foldResolver)] : [],
+    ),
+    ...Object.values(state.laneFolds ?? {}).flatMap((fold) =>
+      fold.resolver !== undefined ? [resolverView(fold.resolver)] : [],
+    ),
+  ]
   const folds: LaneFoldView[] = []
   const seenLanes = new Set<string>()
   for (const [key, fold] of Object.entries(state.laneFolds ?? {})) {
+    // An in-progress or resolved completion-fold carrier is not a fold failure.
+    if (fold.failures === 0 && fold.terminal !== true) continue
     seenLanes.add(key)
     folds.push({
       lane: fold.lane ?? key,

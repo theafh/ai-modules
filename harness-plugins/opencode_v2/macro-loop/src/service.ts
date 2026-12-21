@@ -255,8 +255,12 @@ export function createService(
         await tickOne(found.runDir)
         return { ok: true }
       }
-      if (state.run.status !== "paused" && state.run.status !== "stopped") {
-        return { ok: false, error: `run is ${state.run.status}, not paused or stopped` }
+      if (
+        state.run.status !== "paused" &&
+        state.run.status !== "stopped" &&
+        state.run.status !== "failed"
+      ) {
+        return { ok: false, error: `run is ${state.run.status}, not paused, stopped, or failed` }
       }
       writeControl(found.runDir, "resume", deps.clock.now())
       trackedRunDirs.add(found.runDir)

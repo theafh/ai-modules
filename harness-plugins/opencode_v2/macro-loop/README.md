@@ -55,7 +55,7 @@ committed with it.
 /macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
 /macro list [--repo DIR]
-/macro resume <run> [--repo DIR]   resume a paused or stopped run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
+/macro resume <run> [--repo DIR]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
@@ -75,7 +75,7 @@ The CLI keeps its terminal surface:
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro list [--repo DIR] [--json]
-macro resume <run> [--repo DIR] [--server URL]   resume a paused or stopped run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
+macro resume <run> [--repo DIR] [--server URL]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
@@ -84,9 +84,11 @@ macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
 
-`resume` accepts a paused run, a stopped one — a stopped run whose record is still
-`parked` resumes into `awaiting_operator` for the answer, while a stopped run with
-no parked record continues from its cursor — an `awaiting_operator` run whose
+`resume` accepts a paused run, a stopped one, or a failed one — a stopped run
+whose record is still `parked` resumes into `awaiting_operator` for the answer,
+while a stopped run with no parked record continues from its cursor, and a failed
+run clears its terminal lane fold entries and the retained worktrees those entries
+kept so the failed lanes retry — an `awaiting_operator` run whose
 parked step carries a recorded answer no older than that step's current question,
 and a `running` run left behind by a server that restarted. The answered-parked
 path is the recovery for a run whose owner died while a question was open:
@@ -130,7 +132,7 @@ child's return and answers with its own confirmation or error text.
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
-| `macro_resume` | `{ run, repo? }` | Resume a paused or stopped run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
+| `macro_resume` | `{ run, repo? }` | Resume a paused, stopped, or failed run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
@@ -545,24 +547,45 @@ local branch deletion logs `lane_branch_delete_failed` with the lane and branch,
 and a failed remote deletion logs `lane_remote_delete_failed`; a failed removal
 retries on the next tick while the run is still tickable. A completion fold — the
 fold of a lane with no `commit`/`finish` step, or of commits left after its last
-folding step — has a bounded failure lifecycle recorded per lane in
+folding step — dispatches the same conflict resolver a settle-time fold does,
+whether or not the lane has a folding step; a lane without one carries its
+resolver on `state.laneFolds[key].resolver` instead of on a step record, so the
+completion-fold dispatch and its resolution leave every step record untouched. A
+genuine conflict dispatches one resolver child per attempt, and every failed
+attempt — including a resolver that fails, stays unresolved, or overruns its bound
+— increments the lane's three-attempt budget recorded per lane in
 `state.laneFolds[key]` with the lane key, its folding step when it has one, a
 bounded error class (`conflict`, `dirty-target`, or `git-error`, never raw git
-stderr or commit text), and the consecutive failure count. Each failed attempt
-logs one `lane_fold_failed` and waits `nextBackoff(failures)` (30 seconds,
-doubling) before the next attempt; the third consecutive failure logs one
-terminal `lane_fold_escalated`, marks the lane's record `terminal`, and stops the
-run with `stopReason: "lane_fold_failed"` after abandoning other lanes' children,
-so no further `lane_fold_failed` is appended for that lane. A successful fold
-clears the lane's entry, and a `resume` deletes terminal entries so the next tick
-retries with a fresh three-attempt budget. `macro status` and the registry expose
-each failed or stuck lane with its lane key, folding step, bounded error class,
-and retry count. Before skipping a lane for a failed fold, a resumed or recovered
-tick probes the lane branch read-only with `git cherry HEAD <laneBranch>` in the
-fold target and, when the selection is empty and the worktree is clean, clears the
-stale `foldStatus: "failed"` where set and deletes the lane's `state.laneFolds`
-entry so the lane falls through to its normal fold and removal; a dirty tree or a
-non-empty selection keeps the state and retries. A lane is retained as evidence
+stderr or commit text), and the consecutive failure count. A resolved completion
+fold verifies the lane commits integrated, excludes the resolver's verified
+commits from later folds, records and pushes the run branch through
+`state.lanePushes[key]` when the target is the run repository, and clears its fold
+state and removes the lane worktree as a clean fold does. Each failed attempt logs
+one `lane_fold_failed` and waits `nextBackoff(failures)` (30 seconds, doubling)
+before the next attempt; the third consecutive failure logs one terminal
+`lane_fold_escalated`, marks only that lane's entry `terminal` with its
+`errorClass`, `summary`, `foldStatus: "failed"`, and `foldErrorClass` (and marks
+its folding step record `foldStatus: "failed"` with the same class and summary
+when the lane has one), retains its worktree and branch, and leaves the other
+lanes scheduling, settling, and folding — it never sets a `lane_fold_failed` stop
+reason, never applies the folding step's `on_error` policy, and never abandons
+other lanes' children. A run whose lanes all finish completes with
+`status: "failed"` and a `result` naming the retained failed lane keys, while a
+run with no failed lane completes `done` with result `done`. A successful fold
+clears the lane's entry, and a `resume` accepts a `failed` run as it accepts a
+paused or stopped one: it deletes terminal entries and each such lane's
+`state.retainedWorktrees[key]` entry, clears a folding step record's `foldStatus`,
+`foldErrorClass`, and `summary`, and leaves a `retain`, `dirty`, or `abandoned`
+retention not tied to a terminal lane fold untouched, so the next tick retries
+with a fresh three-attempt budget and re-retains a worktree that still qualifies.
+`macro status` and the registry expose each failed or stuck lane with its lane key,
+folding step, bounded error class, and retry count. Before skipping a lane for a
+failed fold, a resumed or recovered tick probes the lane branch read-only with
+`git cherry HEAD <laneBranch>` in the fold target and, when the selection is empty
+and the worktree is clean, clears the stale `foldStatus: "failed"` where set and
+deletes the lane's `state.laneFolds` entry so the lane falls through to its normal
+fold and removal; a dirty tree or a non-empty selection keeps the state and
+retries. A lane is retained as evidence
 when its tree is dirty, an instance was abandoned, a fold failed, or a skipped or
 abandoned folding step left commits not yet integrated into the fold target
 (`git cherry <target> <laneBranch>` still lists a `+` commit). A lane whose
@@ -580,7 +603,9 @@ worktree key, path, and the first matching reason (`retain`, `dirty`,
 reason under `retainedWorktrees`, suppresses the duplicate `lane_cleanup_pending`
 entry, and appears as a `worktree <path> <branch> <reason>` line in `macro
 status`; a failed removal still logs `lane_remove_failed` and a
-`lane_cleanup_pending` entry with reason `removal_failed`. Every log line
+`lane_cleanup_pending` entry with reason `removal_failed`. A `fold_failed`
+retention clears on resume of the failed lane, while a `retain`, `dirty`, or
+`abandoned` retention not tied to a terminal lane fold is untouched. Every log line
 carries an ISO 8601 UTC `at`
 stamped from the run's clock, and each duration-bearing event also carries `step`,
 `attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.

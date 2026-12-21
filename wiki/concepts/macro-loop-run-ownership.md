@@ -120,7 +120,7 @@ hourly boot) within one stale window, instead of waiting for its own location.
 ## Resume is the adoption verb
 
 [`service.resume`](../../harness-plugins/opencode_v2/macro-loop/src/service.ts)
-accepts a `running` run as well as a `paused` or `stopped` one. `setup` already
+accepts a `running` run as well as a `paused`, `stopped`, or `failed` one. `setup` already
 supervises a stranded run while `macro resume` clears that mode as the operator's
 explicit takeover: the run stays tracked, the supervise-only flag clears, and the
 tick runs normally, so the next tick may fail a lost child or dispatch fresh
@@ -131,9 +131,9 @@ one signal that separates "no live owner, resume it" from "owned but wedged,
 reload first": when a tracked run is not advancing, an unfinished host call has
 wedged the ticker, so reload the plugin and then resume. A reload is never the
 first step for a run with no live owner, because `resume` alone adopts it. The
-paused and stopped paths keep their control-file transition. A stopped run with
-no parked record keeps its cursor-preserving semantics and continues from its
-cursor, while a stopped run whose record is still parked resumes into
+paused, stopped, and failed paths keep their control-file transition. A stopped
+or failed run with no parked record keeps its cursor-preserving semantics and
+continues from its cursor, while a stopped run whose record is still parked resumes into
 `awaiting_operator` for the answer: the stop leaves that record `parked`, and
 the parked adoption clears `preParkStatus` and leaves the run waiting so the
 answer's later restore lands `running` instead of the `paused` the park

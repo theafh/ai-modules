@@ -29,8 +29,9 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
       "when no open question is readable, the hint drops the `macro answer` clause and keeps the `macro resume` step alone",
     )
     expect(text).not.toContain("prints its label with no recipe, because neither command advances it")
-    expect(text).toContain("A stopped run with no parked record keeps its cursor-preserving semantics")
+    expect(text).toContain("A stopped or failed run with no parked record keeps its cursor-preserving semantics")
     expect(text).toContain("a stopped run whose record is still parked resumes into `awaiting_operator` for the answer")
+    expect(text).toContain("`paused`, `stopped`, or `failed`")
     expect(text).not.toContain("The paused and stopped paths keep their control-file transition and their cursor-preserving semantics")
   })
 
@@ -74,6 +75,30 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
       expect(updated).not.toBe("")
       expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-11"))
     }
+  })
+})
+
+suite("the README and wiki state the completion-fold resolver and failed-run resume", () => {
+  test("the README completion-fold passage covers the completion-fold resolver and per-lane failure isolation", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).toContain("dispatches the same conflict resolver a settle-time fold does")
+    expect(readme).toContain("state.laneFolds[key].resolver")
+    expect(readme).toContain("never sets a `lane_fold_failed` stop reason")
+    expect(readme).toContain("retained failed lane keys")
+    expect(readme).toContain("deletes terminal entries and each such lane's `state.retainedWorktrees[key]` entry")
+    expect(readme).toContain("A `fold_failed` retention clears on resume")
+  })
+
+  test("the README and wiki resume passages list failed beside paused and stopped", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).toMatch(/resume` accepts a paused run, a stopped one, or a failed one/)
+    const bounds = page("macro-loop-bounds-and-retry-budget.md")
+    expect(bounds).toContain("`resume` accepts a paused run, a stopped one, and a failed one")
+    const ownership = page("macro-loop-run-ownership.md")
+    expect(ownership).toContain("`paused`, `stopped`, or `failed`")
+    const isolation = page("macro-loop-lane-isolation.md")
+    expect(isolation).toContain("`state.laneFolds[key].resolver`")
+    expect(isolation).toContain("resume` accepts a `failed` run")
   })
 })
 

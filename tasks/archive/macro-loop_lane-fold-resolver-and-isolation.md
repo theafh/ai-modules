@@ -2,9 +2,11 @@
 description: "Make macro-loop completion folds solve merge conflicts with the existing AI fold resolver and isolate a terminal lane fold failure so other lanes keep running instead of the whole run stopping."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-20T23:06:28Z
-updated: 2026-12-21T19:11:08Z
-status: ready
+updated: 2026-12-21T20:23:48Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Resolve lane completion-fold conflicts and isolate lane failures

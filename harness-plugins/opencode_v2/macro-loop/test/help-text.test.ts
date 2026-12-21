@@ -49,7 +49,7 @@ describe("resume help text in the README", () => {
 
   test("the commands prose names the stopped-parked shape and the answered-parked adoption beside the other accepted states", () => {
     const text = README.replace(/\s+/g, " ")
-    expect(text).toContain("`resume` accepts a paused run, a stopped one — a stopped run whose record is still `parked` resumes into `awaiting_operator` for the answer, while a stopped run with no parked record continues from its cursor — an `awaiting_operator` run whose parked step carries a recorded answer no older than that step's current question")
+    expect(text).toContain("`resume` accepts a paused run, a stopped one, or a failed one — a stopped run whose record is still `parked` resumes into `awaiting_operator` for the answer, while a stopped run with no parked record continues from its cursor, and a failed run clears its terminal lane fold entries and the retained worktrees those entries kept so the failed lanes retry — an `awaiting_operator` run whose parked step carries a recorded answer no older than that step's current question")
     expect(text).toContain("and a `running` run left behind by a server that restarted")
   })
 

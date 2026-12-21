@@ -405,6 +405,18 @@ export interface LaneFold {
   terminal?: boolean
   /** The bounded error class of the latest failure. */
   errorClass: FoldErrorClass
+  /**
+   * The conflict resolver dispatched for a completion-fold conflict. A lane
+   * with no `commit`/`finish` step has no folding `StepRecord` to carry one, so
+   * the lane's own fold entry carries it instead.
+   */
+  resolver?: FoldResolverRecord
+  /** Set on a terminal completion-fold failure so the lane's status is visible. */
+  foldStatus?: "failed"
+  /** The bounded error class of the terminal completion-fold failure. */
+  foldErrorClass?: FoldErrorClass
+  /** The summary of the terminal completion-fold failure. */
+  summary?: string
 }
 
 /** The whole `state.json` document. */

@@ -67,6 +67,7 @@ import {
   removeLaneWorktree,
   worktreeNameOf,
   type FoldConflict,
+  type FoldErrorClass,
 } from "./lanes.js"
 import { taskItemAt } from "./language/selector.js"
 import {
@@ -990,11 +991,23 @@ function openDispatchedWaits(state: RunState, now: number): void {
   openResolverWaits(state, now)
 }
 
+/** Every completion-fold resolver carried on a lane's own fold entry. */
+function laneFoldResolvers(
+  state: RunState,
+): Array<{ readonly key: string; readonly fold: LaneFold; readonly resolver: FoldResolverRecord }> {
+  return Object.entries(state.laneFolds ?? {}).flatMap(([key, fold]) =>
+    fold.resolver !== undefined ? [{ key, fold, resolver: fold.resolver }] : [],
+  )
+}
+
 /** Open the excluded interval on every pending fold-conflict resolver. */
 function openResolverWaits(state: RunState, now: number): void {
   for (const record of Object.values(state.steps)) {
     const resolver = record.foldResolver
     if (resolver?.status === "pending") openBoundPause(resolver, now)
+  }
+  for (const { resolver } of laneFoldResolvers(state)) {
+    if (resolver.status === "pending") openBoundPause(resolver, now)
   }
 }
 
@@ -1003,6 +1016,9 @@ function closeResolverWaits(state: RunState, now: number): void {
   for (const record of Object.values(state.steps)) {
     const resolver = record.foldResolver
     if (resolver?.status === "pending") closeBoundPause(resolver, now)
+  }
+  for (const { resolver } of laneFoldResolvers(state)) {
+    if (resolver.status === "pending") closeBoundPause(resolver, now)
   }
 }
 
@@ -1028,6 +1044,11 @@ function openStallGap(state: RunState, runDir: string, now: number): void {
   for (const record of Object.values(state.steps)) {
     const resolver = record.foldResolver
     if (resolver?.status !== "pending" || resolver.boundPausedAt !== undefined) continue
+    resolver.boundPausedAt = Math.max(resolver.dispatchedAt ?? lastTickAt, lastTickAt)
+    opened.push(resolver.resolverStep)
+  }
+  for (const { resolver } of laneFoldResolvers(state)) {
+    if (resolver.status !== "pending" || resolver.boundPausedAt !== undefined) continue
     resolver.boundPausedAt = Math.max(resolver.dispatchedAt ?? lastTickAt, lastTickAt)
     opened.push(resolver.resolverStep)
   }
@@ -1261,6 +1282,36 @@ async function applyControl(
         now,
       )
     }
+    for (const [key, fold] of Object.entries(state.laneFolds ?? {})) {
+      const resolver = fold.resolver
+      if (resolver?.status !== "pending") continue
+      const returned = readResolverReturn(runDir, resolver)
+      if (returned) {
+        await adoptCompletionResolverReturn(state, runDir, key, resolver, returned, now, deps)
+        continue
+      }
+      let measured: number | null = null
+      if (resolver.sessionID !== undefined) {
+        measured = await measuredUsage(deps, resolver.sessionID)
+        if (measured !== null) countAttempt(state, resolver.sessionID, measured)
+        try {
+          await deps.spawner.interrupt({ sessionID: resolver.sessionID })
+        } catch {
+          // The child is already gone; the abandoned status still stands.
+        }
+        await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
+      }
+      resolver.tokens = measured ?? 0
+      failCompletionFoldResolver(
+        state,
+        runDir,
+        key,
+        resolver,
+        "stopped",
+        "fold conflict resolver stopped by operator",
+        now,
+      )
+    }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
     if (!loggedStop) {
@@ -1272,8 +1323,13 @@ async function applyControl(
     }
     return
   }
-  if (verb === "resume" && (state.run.status === "paused" || state.run.status === "stopped")) {
-    const wasStopped = state.run.status === "stopped"
+  if (
+    verb === "resume" &&
+    (state.run.status === "paused" ||
+      state.run.status === "stopped" ||
+      state.run.status === "failed")
+  ) {
+    const wasStopped = state.run.status === "stopped" || state.run.status === "failed"
     // The reason a stop recorded decides how `resumeStopped` re-exits the
     // repeat that stopped the run, so it is read before the resume clears it.
     const stopReason = state.run.stopReason
@@ -1294,9 +1350,25 @@ async function applyControl(
     // lane's stale state.
     if (state.laneFolds !== undefined) {
       for (const [key, entry] of Object.entries(state.laneFolds)) {
-        if (entry.terminal === true) delete state.laneFolds[key]
+        if (entry.terminal !== true) continue
+        if (entry.step !== undefined) {
+          const foldingRecord = state.steps[entry.step]
+          if (foldingRecord !== undefined) {
+            delete foldingRecord.foldStatus
+            delete foldingRecord.foldErrorClass
+            delete foldingRecord.summary
+          }
+        }
+        if (state.retainedWorktrees !== undefined) delete state.retainedWorktrees[key]
+        delete state.laneFolds[key]
       }
       if (Object.keys(state.laneFolds).length === 0) delete state.laneFolds
+      if (
+        state.retainedWorktrees !== undefined &&
+        Object.keys(state.retainedWorktrees).length === 0
+      ) {
+        delete state.retainedWorktrees
+      }
     }
     appendLog(runDir, { event: "resume" }, now)
     // A stopped run is inert, so an edit made while it was stopped has not been
@@ -1979,24 +2051,39 @@ function foldResolverPrompt(input: {
   ].join("\n")
 }
 
+type ResolverStartResult =
+  | { readonly ok: true; readonly resolver: FoldResolverRecord }
+  | { readonly ok: false; readonly message: string; readonly resolver: FoldResolverRecord }
+
 /**
- * Dispatch one resolver child for a genuine fold conflict left paused in the
- * target. Returns true when the resolver was dispatched and the folding step is
- * held pending; on a dispatch error the target is restored and the resolver is
- * recorded failed so the caller applies the step's on_error policy.
+ * Spawn one fold-conflict resolver child, prompt it with the resolver brief, and
+ * return its pending or failed record. On a dispatch error the target is
+ * restored to its pre-fold state and the returned record is already failed, so
+ * the step and completion-fold callers record the outcome on their own carrier.
  */
-async function dispatchFoldResolver(
+async function startFoldResolver(
   state: RunState,
   runDir: string,
-  instance: StepInstance,
-  record: StepRecord,
   key: string,
+  stepId: string,
+  resolverStep: string,
+  boundMs: number,
   conflict: FoldConflict,
   now: number,
   deps: RuntimeDeps,
-): Promise<boolean> {
-  const resolverStep = resolverStepId(instance.id)
-  const boundMs = instance.boundMs ?? 30 * 60 * 1000
+): Promise<ResolverStartResult> {
+  const base = {
+    step: stepId,
+    lane: key,
+    resolverStep,
+    target: conflict.target,
+    branch: conflict.branch,
+    commits: [...conflict.commits],
+    paths: [...conflict.paths],
+    preHead: conflict.preHead,
+    error: conflict.error,
+    boundMs,
+  }
   let sessionID: string
   try {
     if (deps.agentExists && !(await deps.agentExists(state.run.childAgent))) {
@@ -2009,18 +2096,9 @@ async function dispatchFoldResolver(
   } catch (error) {
     abortFold({ target: conflict.target, preHead: conflict.preHead })
     const message = error instanceof Error ? error.message : String(error)
-    record.foldResolver = {
+    const resolver: FoldResolverRecord = {
       status: "failed",
-      step: instance.id,
-      lane: key,
-      resolverStep,
-      target: conflict.target,
-      branch: conflict.branch,
-      commits: [...conflict.commits],
-      paths: [...conflict.paths],
-      preHead: conflict.preHead,
-      error: conflict.error,
-      boundMs,
+      ...base,
       outcome: "dispatch_failed",
       summary: message,
       finishedAt: now,
@@ -2029,32 +2107,22 @@ async function dispatchFoldResolver(
       runDir,
       {
         event: "fold_resolver_failed",
-        step: instance.id,
+        step: stepId,
         lane: key,
         outcome: "dispatch_failed",
         error: message,
       },
       now,
     )
-    return false
+    return { ok: false, message, resolver }
   }
 
   const resolver: FoldResolverRecord = {
     status: "pending",
-    step: instance.id,
-    lane: key,
-    resolverStep,
-    target: conflict.target,
-    branch: conflict.branch,
-    commits: [...conflict.commits],
-    paths: [...conflict.paths],
-    preHead: conflict.preHead,
-    error: conflict.error,
+    ...base,
     sessionID,
     dispatchedAt: now,
-    boundMs,
   }
-  record.foldResolver = resolver
   state.consumed = countDispatch(state.consumed)
   const mailbox = mailboxPath(runDir, resolverStep)
   if (existsSync(mailbox)) {
@@ -2095,7 +2163,7 @@ async function dispatchFoldResolver(
       runDir,
       {
         event: "fold_resolver_failed",
-        step: instance.id,
+        step: stepId,
         lane: key,
         session: sessionID,
         outcome: "dispatch_failed",
@@ -2105,16 +2173,13 @@ async function dispatchFoldResolver(
       },
       now,
     )
-    return false
+    return { ok: false, message, resolver }
   }
-  record.status = "returned"
-  record.owedAction = undefined
-  record.settledActionApplied = false
   appendLog(
     runDir,
     {
       event: "fold_resolver_dispatched",
-      step: instance.id,
+      step: stepId,
       lane: key,
       session: sessionID,
       target: conflict.target,
@@ -2124,7 +2189,323 @@ async function dispatchFoldResolver(
     },
     now,
   )
+  return { ok: true, resolver }
+}
+
+/**
+ * Dispatch one resolver child for a genuine fold conflict left paused in the
+ * target. Returns true when the resolver was dispatched and the folding step is
+ * held pending; on a dispatch error the target is restored and the resolver is
+ * recorded failed so the caller applies the step's on_error policy.
+ */
+async function dispatchFoldResolver(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  key: string,
+  conflict: FoldConflict,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<boolean> {
+  const resolverStep = resolverStepId(instance.id)
+  const boundMs = instance.boundMs ?? 30 * 60 * 1000
+  const started = await startFoldResolver(
+    state,
+    runDir,
+    key,
+    instance.id,
+    resolverStep,
+    boundMs,
+    conflict,
+    now,
+    deps,
+  )
+  record.foldResolver = started.resolver
+  if (!started.ok) return false
+  record.status = "returned"
+  record.owedAction = undefined
+  record.settledActionApplied = false
   return true
+}
+
+/**
+ * Dispatch one resolver child for a genuine completion-fold conflict. The
+ * resolver lives on the lane's own fold entry, never on a step record, so a
+ * lane with no folding step still has a carrier and no step re-settles.
+ */
+async function dispatchCompletionFoldResolver(
+  state: RunState,
+  runDir: string,
+  key: string,
+  stepId: string,
+  foldingStepId: string | undefined,
+  boundMs: number,
+  conflict: FoldConflict,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<boolean> {
+  const resolverStep = resolverStepId(stepId)
+  const started = await startFoldResolver(
+    state,
+    runDir,
+    key,
+    stepId,
+    resolverStep,
+    boundMs,
+    conflict,
+    now,
+    deps,
+  )
+  if (!started.ok) {
+    recordCompletionFoldFailure(
+      state,
+      runDir,
+      key,
+      foldingStepId,
+      "conflict",
+      started.message,
+      now,
+      started.resolver,
+    )
+    return false
+  }
+  const folds = (state.laneFolds ??= {})
+  const existing = folds[key]
+  folds[key] = {
+    lane: key,
+    ...(foldingStepId !== undefined
+      ? { step: foldingStepId }
+      : existing?.step !== undefined
+        ? { step: existing.step }
+        : {}),
+    failures: existing?.failures ?? 0,
+    errorClass: existing?.errorClass ?? "conflict",
+    resolver: started.resolver,
+  }
+  return true
+}
+
+/** Whether a lane's completion fold has reached its terminal failure cap. */
+function isTerminalLaneFold(state: RunState, key: string): boolean {
+  return state.laneFolds?.[key]?.terminal === true
+}
+
+/**
+ * Record one failed completion-fold attempt against the lane's own entry and
+ * apply the shared three-attempt budget. Below the cap the folding step record
+ * stays untouched so `failedFold` does not retain the lane and skip its retry;
+ * at the cap only that lane turns terminal and, when it has a folding step, its
+ * record is marked failed without applying the step's `on_error` policy.
+ */
+function recordCompletionFoldFailure(
+  state: RunState,
+  runDir: string,
+  key: string,
+  foldingStepId: string | undefined,
+  errorClass: FoldErrorClass,
+  summary: string,
+  now: number,
+  resolver?: FoldResolverRecord,
+): void {
+  const previous = state.laneFolds?.[key]
+  const failures = (previous?.failures ?? 0) + 1
+  const stepId = foldingStepId ?? previous?.step
+  const terminal = failures >= 3
+  const keptResolver = resolver ?? previous?.resolver
+  const entry: LaneFold = {
+    lane: key,
+    ...(stepId !== undefined ? { step: stepId } : {}),
+    failures,
+    errorClass,
+    ...(keptResolver !== undefined ? { resolver: keptResolver } : {}),
+    ...(terminal
+      ? { terminal: true, foldStatus: "failed", foldErrorClass: errorClass, summary }
+      : { retryAt: now + nextBackoff(failures) }),
+  }
+  const folds = (state.laneFolds ??= {})
+  folds[key] = entry
+  appendLog(
+    runDir,
+    {
+      event: "lane_fold_failed",
+      lane: key,
+      ...(stepId !== undefined ? { step: stepId } : {}),
+      errorClass,
+      failures,
+    },
+    now,
+  )
+  if (!terminal) return
+  appendLog(
+    runDir,
+    {
+      event: "lane_fold_escalated",
+      lane: key,
+      ...(stepId !== undefined ? { step: stepId } : {}),
+      errorClass,
+      failures,
+    },
+    now,
+  )
+  if (foldingStepId !== undefined) {
+    const record = state.steps[foldingStepId]
+    if (record !== undefined) {
+      record.foldStatus = "failed"
+      record.foldErrorClass = errorClass
+      record.summary = summary
+    }
+  }
+}
+
+/** Record a completion-fold resolver failure and apply the per-lane budget. */
+function failCompletionFoldResolver(
+  state: RunState,
+  runDir: string,
+  key: string,
+  resolver: FoldResolverRecord,
+  outcome: string,
+  message: string,
+  now: number,
+): void {
+  const abortError = abortFold({ target: resolver.target, preHead: resolver.preHead })
+  resolver.status = "failed"
+  resolver.outcome = outcome
+  resolver.summary = message
+  resolver.finishedAt = now
+  appendLog(
+    runDir,
+    {
+      event: "fold_resolver_failed",
+      step: resolver.step,
+      lane: key,
+      session: resolver.sessionID,
+      outcome,
+      error: message,
+      tokens: resolver.tokens ?? 0,
+      ...(abortError ? { abortError } : {}),
+    },
+    now,
+  )
+  const summary = abortError ? `${message}; ${abortError}` : message
+  recordCompletionFoldFailure(
+    state,
+    runDir,
+    key,
+    state.laneFolds?.[key]?.step,
+    "conflict",
+    summary,
+    now,
+    resolver,
+  )
+}
+
+/** Complete a resolved completion fold, keep its carrier, and push a run-repo target. */
+function succeedCompletionFoldResolver(
+  state: RunState,
+  runDir: string,
+  key: string,
+  resolver: FoldResolverRecord,
+  returned: ResolverReturn,
+  now: number,
+): void {
+  resolver.status = "resolved"
+  resolver.outcome = "resolved"
+  resolver.summary = returned.summary
+  resolver.finishedAt = now
+  const folds = state.laneFolds
+  if (folds !== undefined && folds[key] !== undefined) {
+    const entry = folds[key]
+    entry.failures = 0
+    entry.resolver = resolver
+    delete entry.retryAt
+    delete entry.terminal
+    delete entry.foldStatus
+    delete entry.foldErrorClass
+    delete entry.summary
+  }
+  appendLog(
+    runDir,
+    {
+      event: "fold_resolver_resolved",
+      step: resolver.step,
+      lane: key,
+      session: resolver.sessionID,
+      tokens: resolver.tokens ?? 0,
+      summary: returned.summary,
+    },
+    now,
+  )
+  appendLog(
+    runDir,
+    {
+      event: "fold",
+      step: resolver.step,
+      lane: key,
+      commits: resolver.commits.length,
+      resolved: true,
+    },
+    now,
+  )
+  if (resolver.target === state.run.repo) {
+    const branch = currentBranch(state.run.repo)
+    if (branch !== null) {
+      const pushes = (state.lanePushes ??= {})
+      const existing = pushes[key]
+      const entry: LanePush =
+        existing !== undefined
+          ? { ...existing, runBranch: branch, pushed: false, pushFailures: 0 }
+          : { lane: key, runBranch: branch }
+      pushes[key] = entry
+      attemptLanePush(state, runDir, entry, now)
+    }
+  }
+}
+
+/** Adopt one completion-fold resolver return: count tokens, verify, and resolve or fail. */
+async function adoptCompletionResolverReturn(
+  state: RunState,
+  runDir: string,
+  key: string,
+  resolver: FoldResolverRecord,
+  returned: ResolverReturn,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const measured = await measuredUsage(deps, resolver.sessionID)
+  const tokens = measured ?? selfReported(returned.tokens)
+  resolver.tokens = tokens
+  countAttempt(state, resolver.sessionID, tokens)
+  if (returned.status === "ok") {
+    const completed = completeResolvedFold({
+      target: resolver.target,
+      commits: resolver.commits,
+      preHead: resolver.preHead,
+    })
+    if (completed.ok) {
+      succeedCompletionFoldResolver(state, runDir, key, resolver, returned, now)
+      return
+    }
+    failCompletionFoldResolver(
+      state,
+      runDir,
+      key,
+      resolver,
+      "unresolved",
+      completed.error ?? "resolver left unresolved conflicts",
+      now,
+    )
+    return
+  }
+  failCompletionFoldResolver(
+    state,
+    runDir,
+    key,
+    resolver,
+    "resolver_failed",
+    returned.summary.trim().length > 0 ? returned.summary : "fold conflict resolver failed",
+    now,
+  )
 }
 
 /** Record a resolver failure, restore the target, and fail the folding step. */
@@ -2322,6 +2703,50 @@ async function reconcileFoldResolvers(
       state,
       runDir,
       record,
+      resolver,
+      "bound_overrun",
+      "fold conflict resolver exceeded its bound",
+      now,
+    )
+  }
+  for (const [key, fold] of Object.entries(state.laneFolds ?? {})) {
+    const resolver = fold.resolver
+    if (resolver?.status !== "pending") continue
+    const returned = readResolverReturn(runDir, resolver)
+    if (returned) {
+      await adoptCompletionResolverReturn(state, runDir, key, resolver, returned, now, deps)
+      continue
+    }
+    const runWaiting = state.run.status === "paused" || state.run.status === "awaiting_operator"
+    const childWaiting = runWaiting ? false : await questionWaiting(deps, resolver)
+    if (runWaiting || childWaiting) {
+      if (resolver.boundPausedAt === undefined) {
+        const openedAt =
+          !runWaiting && childWaiting
+            ? Math.max(resolver.dispatchedAt ?? now, state.run.lastTickAt ?? resolver.dispatchedAt ?? now)
+            : now
+        resolver.boundPausedAt = openedAt
+      }
+    } else if (resolver.boundPausedAt !== undefined) {
+      closeBoundPause(resolver, now)
+    }
+    if (runWaiting) continue
+    if (boundElapsedMs(resolver, now) <= resolver.boundMs) continue
+    const measured = await measuredUsage(deps, resolver.sessionID)
+    if (measured !== null) countAttempt(state, resolver.sessionID, measured)
+    resolver.tokens = measured ?? 0
+    if (resolver.sessionID !== undefined) {
+      try {
+        await deps.spawner.interrupt({ sessionID: resolver.sessionID })
+      } catch {
+        // The overrun child is already gone.
+      }
+      await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
+    }
+    failCompletionFoldResolver(
+      state,
+      runDir,
+      key,
       resolver,
       "bound_overrun",
       "fold conflict resolver exceeded its bound",
@@ -3224,6 +3649,31 @@ async function abandonDispatched(
       now,
     )
   }
+  for (const [key, fold] of Object.entries(state.laneFolds ?? {})) {
+    const resolver = fold.resolver
+    if (resolver?.status !== "pending") continue
+    let measured: number | null = null
+    if (resolver.sessionID !== undefined) {
+      measured = await measuredUsage(deps, resolver.sessionID)
+      if (measured !== null) countAttempt(state, resolver.sessionID, measured)
+      try {
+        await deps.spawner.interrupt({ sessionID: resolver.sessionID })
+      } catch {
+        // The child is already gone; the abandoned status still stands.
+      }
+      await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
+    }
+    resolver.tokens = measured ?? 0
+    failCompletionFoldResolver(
+      state,
+      runDir,
+      key,
+      resolver,
+      "stopped",
+      "fold conflict resolver stopped by policy",
+      now,
+    )
+  }
 }
 
 /** Apply a failed step's policy, or a classified response, and report the outcome. */
@@ -3585,8 +4035,17 @@ async function completeRun(state: RunState, runDir: string, now: number): Promis
     for (const record of pending) attemptPush(state, runDir, record, now)
     for (const push of lanes) attemptLanePush(state, runDir, push, now)
   }
-  state.run.status = "done"
-  state.run.result = "done"
+  const failedLanes = Object.entries(state.laneFolds ?? {})
+    .filter(([, entry]) => entry.terminal === true)
+    .map(([key]) => key)
+    .sort()
+  if (failedLanes.length > 0) {
+    state.run.status = "failed"
+    state.run.result = `failed lanes: ${failedLanes.join(", ")}`
+  } else {
+    state.run.status = "done"
+    state.run.result = "done"
+  }
   // Name every worktree that survived the run, and why: a failed removal is a
   // cleanup fault the operator must know about, while a retained worktree is
   // the lane retention policy keeping evidence on purpose.
@@ -3623,7 +4082,7 @@ async function completeRun(state: RunState, runDir: string, now: number): Promis
   for (const [item, status] of outcomes) {
     appendLog(runDir, { event: "outcome", item, status }, now)
   }
-  appendLog(runDir, { event: "done", result: "done" }, now)
+  appendLog(runDir, { event: "done", result: state.run.result ?? "done" }, now)
   writeState(runDir, state)
 }
 
@@ -4076,8 +4535,12 @@ function retryPushes(state: RunState, runDir: string, now: number): void {
  * until that resolver settles, or its failed pick would abort the paused one.
  */
 function targetHasPendingResolver(state: RunState, target: string): boolean {
-  return Object.values(state.steps).some(
+  const onStep = Object.values(state.steps).some(
     (record) => record.foldResolver?.status === "pending" && record.foldResolver.target === target,
+  )
+  if (onStep) return true
+  return Object.values(state.laneFolds ?? {}).some(
+    (fold) => fold.resolver?.status === "pending" && fold.resolver.target === target,
   )
 }
 
@@ -4229,6 +4692,9 @@ async function finalizeLanes(
       isTerminalStatus(state.steps[instance.id]?.status ?? "pending"),
     )
     if (!allTerminal) continue
+    // A lane whose completion fold has a pending conflict resolver keeps its
+    // paused cherry-pick untouched; the resolver polls it on each tick.
+    if (state.laneFolds?.[key]?.resolver?.status === "pending") continue
     const path = laneWorktreePath(runDir, key)
     if (!existsSync(join(path, ".git"))) continue
     const isWorktree = worktreeNameOf(key) !== null
@@ -4308,16 +4774,21 @@ async function finalizeLanes(
     const foldState = state.laneFolds?.[key]
     if (foldState?.retryAt !== undefined && now < foldState.retryAt) continue
 
-    // A settle-time fold a resolver completed already verified its own lane
+    // A settle-time or completion-fold resolver already verified its lane
     // commits applied, and a conflict resolution can change a commit's patch id
     // so a later `git cherry` still lists those commits as pending. Exclude
     // only the commits the resolver verified so later commits still fold.
-    const resolvedCommits = folding.flatMap((instance) => {
-      const record = state.steps[instance.id]
-      return record?.foldResolver?.status === "resolved" && record.foldStatus === "folded"
-        ? record.foldResolver.commits
-        : []
-    })
+    const resolvedCommits = [
+      ...folding.flatMap((instance) => {
+        const record = state.steps[instance.id]
+        return record?.foldResolver?.status === "resolved" && record.foldStatus === "folded"
+          ? record.foldResolver.commits
+          : []
+      }),
+      ...(state.laneFolds?.[key]?.resolver?.status === "resolved"
+        ? state.laneFolds[key].resolver!.commits
+        : []),
+    ]
 
     // Fold at completion even when an earlier commit step already folded: a
     // nested lane that finished after that fold leaves commits the run still
@@ -4327,59 +4798,51 @@ async function finalizeLanes(
       target,
       runId: state.run.id,
       key,
+      keepConflict: true,
       ...(resolvedCommits.length > 0 ? { excludeCommits: resolvedCommits } : {}),
     })
+    if (result.status === "failed" && result.conflict !== undefined) {
+      const boundInstance = folding[0] ?? sample
+      const boundMs = boundInstance.boundMs ?? 30 * 60 * 1000
+      const dispatched = await dispatchCompletionFoldResolver(
+        state,
+        runDir,
+        key,
+        folding[0]?.id ?? sample.id,
+        folding[0]?.id,
+        boundMs,
+        result.conflict,
+        now,
+        deps,
+      )
+      if (dispatched) continue
+      if (isTerminalLaneFold(state, key) && isWorktree) {
+        const reason =
+          worktreeRetentionReason(retain, laneDirty(path), anyAbandoned, true, false) ??
+          "fold_failed"
+        retainWorktree(state, runDir, key, path, reason, now)
+      }
+      continue
+    }
     if (result.status === "failed") {
-      const failures = (foldState?.failures ?? 0) + 1
       const stepId =
         folding.find((instance) => state.steps[instance.id]?.foldStatus === "failed")?.id ??
         folding[0]?.id
       const errorClass = result.errorClass ?? "git-error"
-      const entry: LaneFold = {
-        lane: key,
-        ...(stepId !== undefined ? { step: stepId } : {}),
-        failures,
-        errorClass,
-        ...(failures >= 3 ? { terminal: true } : { retryAt: now + nextBackoff(failures) }),
-      }
-      const folds = (state.laneFolds ??= {})
-      folds[key] = entry
-      appendLog(
-        runDir,
-        {
-          event: "lane_fold_failed",
-          lane: key,
-          ...(stepId !== undefined ? { step: stepId } : {}),
-          errorClass,
-          failures,
-        },
-        now,
-      )
-      if (failures >= 3) {
-        appendLog(
-          runDir,
-          {
-            event: "lane_fold_escalated",
-            lane: key,
-            ...(stepId !== undefined ? { step: stepId } : {}),
-            errorClass,
-            failures,
-          },
-          now,
-        )
-        state.run.status = "stopped"
-        state.run.stopReason = "lane_fold_failed"
-        await abandonDispatched(state, runDir, now, deps)
-        if (isWorktree) {
-          const reason =
-            worktreeRetentionReason(retain, laneDirty(path), anyAbandoned, true, false) ??
-            "fold_failed"
-          retainWorktree(state, runDir, key, path, reason, now)
-        }
+      const summary = result.error ?? "fold failed"
+      recordCompletionFoldFailure(state, runDir, key, stepId, errorClass, summary, now)
+      if (isTerminalLaneFold(state, key) && isWorktree) {
+        const reason =
+          worktreeRetentionReason(retain, laneDirty(path), anyAbandoned, true, false) ??
+          "fold_failed"
+        retainWorktree(state, runDir, key, path, reason, now)
       }
       continue
     }
-    if (state.laneFolds !== undefined) delete state.laneFolds[key]
+    // A resolved completion-fold carrier stays until the lane is removed (or
+    // retained), so a later fold pass excludes the resolver's verified commits.
+    const resolvedCarrier = state.laneFolds?.[key]?.resolver?.status === "resolved"
+    if (!resolvedCarrier && state.laneFolds !== undefined) delete state.laneFolds[key]
     if (result.status === "folded" && isRepo) {
       const branch = currentBranch(state.run.repo)
       if (branch !== null) {
@@ -4400,6 +4863,11 @@ async function finalizeLanes(
       const reason = worktreeRetentionReason(retain, laneDirty(path), false, false, false)
       if (reason !== null) {
         retainWorktree(state, runDir, key, path, reason, now)
+        const retainedFolds = state.laneFolds
+        if (retainedFolds !== undefined && retainedFolds[key]?.resolver?.status === "resolved") {
+          delete retainedFolds[key]
+          if (Object.keys(retainedFolds).length === 0) delete state.laneFolds
+        }
         continue
       }
     } else if (laneDirty(path)) {
@@ -4413,6 +4881,11 @@ async function finalizeLanes(
       key,
     })
     if (removal.removed) {
+      const removedFolds = state.laneFolds
+      if (removedFolds !== undefined && removedFolds[key]?.resolver?.status === "resolved") {
+        delete removedFolds[key]
+        if (Object.keys(removedFolds).length === 0) delete state.laneFolds
+      }
       appendLog(runDir, { event: "lane_removed", lane: key }, now)
     } else {
       appendLog(
@@ -4503,7 +4976,7 @@ async function settleAll(
   // fold is waiting on a retry, so a pending retry keeps the run open even
   // though the position has reached the end.
   const pendingLaneFold = Object.values(state.laneFolds ?? {}).some(
-    (entry) => entry.terminal !== true,
+    (entry) => entry.terminal !== true && entry.resolver?.status !== "resolved",
   )
   if (
     state.run.status === "running" &&

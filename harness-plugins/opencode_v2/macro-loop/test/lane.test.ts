@@ -27,6 +27,7 @@ import {
   FakeChild,
   FakeClock,
   makeDeps,
+  makeService,
   tempRepo,
   writeSpec,
   type FakeReply,
@@ -1838,17 +1839,35 @@ end
     }
     let state = readState(runDir) as RunState
     for (let i = 0; i < 20; i++) {
-      if (state.run.status === "stopped" || state.run.status === "done") break
+      if (
+        state.run.status === "stopped" ||
+        state.run.status === "done" ||
+        state.run.status === "failed"
+      ) {
+        break
+      }
       await tick(runDir, deps)
       clock.advance(60_000)
       state = readState(runDir) as RunState
     }
-    expect(state.run.status).toBe("stopped")
-    expect(state.run.stopReason).toBe("lane_fold_failed")
-    expect(state.laneFolds?.["s1/t1/s3/t1"]?.terminal).toBe(true)
+    // The superseding decision is
+    // tasks/archive/macro-loop_lane-fold-resolver-and-isolation.md: a terminal
+    // completion-fold failure marks only that lane, retains its worktree, and
+    // never stops the run or abandons other lanes.
+    expect(state.run.status).toBe("failed")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.result).toContain("s1/t1/s3/t1")
+    const fold = state.laneFolds?.["s1/t1/s3/t1"]
+    expect(fold?.terminal).toBe(true)
+    expect(fold?.foldStatus).toBe("failed")
+    expect(fold?.foldErrorClass).toBe("dirty-target")
+    expect(fold?.summary).toBeTruthy()
     expect(logEvents(runDir).filter((entry) => entry.event === "lane_fold_failed")).toHaveLength(3)
     expect(logEvents(runDir).filter((entry) => entry.event === "lane_fold_escalated")).toHaveLength(1)
-    expect(logEvents(runDir).some((entry) => entry.event === "done" && entry.result === "done")).toBe(false)
+    const done = logEvents(runDir).find(
+      (entry) => entry.event === "done" && entry.step === undefined,
+    )
+    expect(done?.result).toBe(state.run.result)
     const outer = laneWorktreePath(runDir, "s1/t1")
     expect(git(outer, "log", "--format=%s", "HEAD").split("\n")).not.toContain("add inner.txt")
   })
@@ -1899,20 +1918,34 @@ end
     return state
   }
 
-  test("repeated completion-fold failure stops logging after the cap and records the terminal state", async () => {
+  test("repeated completion-fold failure marks only the lane terminal and the run failed", async () => {
     const { runDir, deps, clock } = await bootCompletionFailure()
     const state = await driveWithClock(runDir, deps, clock)
-    expect(state.run.status).toBe("stopped")
-    expect(state.run.stopReason).toBe("lane_fold_failed")
+    // The superseding decision is
+    // tasks/archive/macro-loop_lane-fold-resolver-and-isolation.md: a terminal
+    // completion-fold failure marks only that lane and retains its worktree.
+    expect(state.run.status).toBe("failed")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.result).toContain("s1/t1")
     const fold = state.laneFolds?.["s1/t1"]
     expect(fold?.lane).toBe("s1/t1")
     expect(fold?.step).toBe("s3@t1")
     expect(fold?.failures).toBe(3)
     expect(fold?.terminal).toBe(true)
     expect(fold?.errorClass).toBe("dirty-target")
+    expect(fold?.foldStatus).toBe("failed")
+    expect(fold?.foldErrorClass).toBe("dirty-target")
+    expect(fold?.summary).toBeTruthy()
+    const folding = state.steps["s3@t1"]
+    expect(folding.status).toBe("done")
+    expect(folding.foldStatus).toBe("failed")
+    expect(folding.foldErrorClass).toBe("dirty-target")
+    expect(folding.summary).toBeTruthy()
     const events = logEvents(runDir)
     expect(events.filter((entry) => entry.event === "lane_fold_failed" && entry.lane === "s1/t1")).toHaveLength(3)
     expect(events.filter((entry) => entry.event === "lane_fold_escalated" && entry.lane === "s1/t1")).toHaveLength(1)
+    const done = events.find((entry) => entry.event === "done" && entry.step === undefined)
+    expect(done?.result).toBe(state.run.result)
     expect(events.some((entry) => entry.event === "done" && entry.result === "done")).toBe(false)
     for (let i = 0; i < 3; i++) {
       clock.advance(60_000)
@@ -3187,7 +3220,7 @@ end
     expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
   })
 
-  test("a failed worktree completion fold follows the bounded retry and terminal escalation path", async () => {
+  test("a failed worktree completion fold retries and marks only that worktree lane terminal", async () => {
     const repo = tempRepo(tree(["a"]))
     const { runDir, clock, deps, child } = await boot(
       `macro wt-fold-retry
@@ -3208,15 +3241,28 @@ end
     const key = "s1/wt-feature-a"
     expect(state.run.status).toBe("running")
     expect(state.laneFolds?.[key]?.failures).toBe(1)
+    expect(state.laneFolds?.[key]?.foldStatus).toBeUndefined()
     clock.advance(31_000)
     await tick(runDir, deps)
     state = readState(runDir) as RunState
     expect(state.laneFolds?.[key]?.failures).toBe(2)
+    expect(state.laneFolds?.[key]?.foldStatus).toBeUndefined()
     clock.advance(61_000)
     await tick(runDir, deps)
     state = readState(runDir) as RunState
-    expect(state.run.status).toBe("stopped")
-    expect(state.run.stopReason).toBe("lane_fold_failed")
+    // The superseding decision is
+    // tasks/archive/macro-loop_lane-fold-resolver-and-isolation.md: a terminal
+    // worktree completion-fold failure is per-lane, not a run-wide stop.
+    expect(state.run.status).toBe("failed")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.result).toContain(key)
+    const fold = state.laneFolds?.[key]
+    expect(fold?.terminal).toBe(true)
+    expect(fold?.errorClass).toBe("dirty-target")
+    expect(fold?.foldStatus).toBe("failed")
+    expect(fold?.foldErrorClass).toBe("dirty-target")
+    expect(fold?.summary).toBeTruthy()
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("fold_failed")
     const events = logEvents(runDir)
     expect(events.filter((entry) => entry.event === "lane_fold_failed")).toHaveLength(3)
     expect(events.some((entry) => entry.event === "lane_fold_escalated")).toBe(true)
@@ -3224,5 +3270,640 @@ end
     expect(retained).toHaveLength(1)
     expect(retained[0]?.reason).toBe("fold_failed")
     expect(retained[0]?.lane).toBe(key)
+  })
+})
+
+describe("completion fold resolver and per-lane failure isolation", () => {
+  /** Resolve conflict.txt in a target worktree and finish the paused cherry-pick. */
+  function resolveConflict(directory: string, content = "resolved\n"): void {
+    writeFileSync(join(directory, "conflict.txt"), content)
+    git(directory, "add", "conflict.txt")
+    execFileSync("git", ["-c", "core.editor=true", "cherry-pick", "--continue"], {
+      cwd: directory,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+  }
+
+  function seedConflictBase(repo: string): void {
+    writeFileSync(join(repo, "conflict.txt"), "base\n")
+    git(repo, "add", "conflict.txt")
+    git(repo, "commit", "-qm", "base conflict")
+  }
+
+  function stepEventsFor(runDir: string, stepId: string, event: string): number {
+    return logEvents(runDir).filter((entry) => entry.event === event && entry.step === stepId).length
+  }
+
+  function stepFields(state: RunState, stepId: string) {
+    const record = state.steps[stepId]
+    return {
+      status: record?.status,
+      owedAction: record?.owedAction,
+      settledActionApplied: record?.settledActionApplied,
+      foldResolver: record?.foldResolver,
+    }
+  }
+
+  async function driveWithClock(
+    runDir: string,
+    deps: ReturnType<typeof makeDeps>,
+    clock: FakeClock,
+    limit = 60,
+  ): Promise<RunState> {
+    let state = readState(runDir) as RunState
+    for (let i = 0; i < limit; i++) {
+      if (
+        state.run.status === "done" ||
+        state.run.status === "stopped" ||
+        state.run.status === "failed"
+      ) {
+        return state
+      }
+      if (state.run.status === "awaiting_operator" || state.run.status === "paused") return state
+      await tick(runDir, deps)
+      clock.advance(60_000)
+      state = readState(runDir) as RunState
+    }
+    return state
+  }
+
+  async function tickUntil(
+    runDir: string,
+    deps: ReturnType<typeof makeDeps>,
+    clock: FakeClock | null,
+    predicate: (state: RunState) => boolean,
+    limit = 60,
+  ): Promise<RunState> {
+    let state = readState(runDir) as RunState
+    for (let i = 0; i < limit; i++) {
+      if (predicate(state)) return state
+      await tick(runDir, deps)
+      if (clock !== null) clock.advance(60_000)
+      state = readState(runDir) as RunState
+    }
+    return state
+  }
+
+  test("a resolved completion-fold conflict folds, pushes, clears the lane fold state, and does not re-pick", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const bare = bareRemote()
+    git(repo, "remote", "add", "origin", bare)
+    seedConflictBase(repo)
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        expect(context.directory).toBe(repo)
+        resolveConflict(context.directory, "resolved\n")
+        return { status: "ok", summary: "resolved completion conflict", tokens: 55 }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text) ?? ""
+        const id = file.replace(/^tasks\//, "").replace(/\.md$/, "")
+        commitFile(context.directory, "conflict.txt", id === "a" ? "lane1\n" : "lane2\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.run.result).toBe("done")
+    expect(state.laneFolds).toBeUndefined()
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects.filter((subject) => subject === "add conflict.txt")).toHaveLength(2)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t2"), ".git"))).toBe(false)
+    const resolverDispatches = child.dispatches.filter((dispatch) =>
+      dispatch.stepId.endsWith(".fold-resolver"),
+    )
+    expect(resolverDispatches).toHaveLength(1)
+    const resolverDispatch = resolverDispatches[0]!
+    expect(resolverDispatch.text).toContain("Conflicting files:")
+    expect(resolverDispatch.text).toContain("- conflict.txt")
+    expect(resolverDispatch.text).toContain("Target branch:")
+    expect(resolverDispatch.text).toContain(`Lane branch: ${laneBranch(runId, "s1/t2")}`)
+    expect(resolverDispatch.text).toContain("Step id: s2@t2.fold-resolver")
+    expect(resolverDispatch.text).toContain(
+      `write the file ${mailboxPath(runDir, "s2@t2.fold-resolver")}`,
+    )
+    const events = logEvents(runDir)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "fold_resolver_dispatched" &&
+          entry.lane === "s1/t2" &&
+          entry.step === "s2@t2",
+      ),
+    ).toBe(true)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "fold_resolver_resolved" &&
+          entry.lane === "s1/t2" &&
+          entry.tokens === 55,
+      ),
+    ).toBe(true)
+    expect(events.some((entry) => entry.event === "done" && entry.result === "done")).toBe(true)
+    expect(state.lanePushes?.["s1/t2"]?.pushed).toBe(true)
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(repo, "rev-parse", "HEAD"))
+    expect(git(bare, "log", "--format=%s", branch).split("\n")).toContain("add conflict.txt")
+  })
+
+  test("a no-folding-step completion fold holds its resolver on laneFolds, waits other folds, and leaves step records untouched", async () => {
+    const repo = tempRepo(tree(["a", "b", "c"]))
+    seedConflictBase(repo)
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 3
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text) ?? ""
+        const id = file.replace(/^tasks\//, "").replace(/\.md$/, "")
+        if (id === "c") commitFile(context.directory, "lane3.txt", "lane three\n")
+        else commitFile(context.directory, "conflict.txt", id === "a" ? "lane1\n" : "lane2\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await tickUntil(
+      runDir,
+      deps,
+      null,
+      (candidate) => candidate.laneFolds?.["s1/t2"]?.resolver?.status === "pending",
+    )
+    const resolver = state.laneFolds?.["s1/t2"]?.resolver
+    expect(resolver?.status).toBe("pending")
+    expect(resolver?.step).toBe("s2@t2")
+    expect(resolver?.resolverStep).toBe("s2@t2.fold-resolver")
+    expect(resolver?.target).toBe(repo)
+    // No folding step exists, so the lane's own fold entry carries the resolver.
+    expect(state.steps["s2@t2"].foldResolver).toBeUndefined()
+    expect(state.steps["s2@t2"].status).toBe("done")
+    // Another fold into the same target waits while the resolver is pending.
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t3"), ".git"))).toBe(true)
+    expect(existsSync(join(repo, "lane3.txt"))).toBe(false)
+    expect(state.laneFolds?.["s1/t3"]).toBeUndefined()
+    // The cherry-pick stays paused in the target.
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(true)
+    expect(git(repo, "diff", "--name-only", "--diff-filter=U")).toContain("conflict.txt")
+    const stepIds = state.instances.map((instance) => instance.id)
+    const beforeFields = Object.fromEntries(
+      stepIds.map((id) => [id, stepFields(state, id)]),
+    )
+    const beforeEvents = Object.fromEntries(
+      stepIds.map((id) => [
+        id,
+        {
+          verified: stepEventsFor(runDir, id, "verified"),
+          done: stepEventsFor(runDir, id, "done"),
+        },
+      ]),
+    )
+    // The next tick while pending neither re-calls foldLane nor aborts the pick.
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.laneFolds?.["s1/t2"]?.resolver?.status).toBe("pending")
+    expect(existsSync(join(repo, ".git", "CHERRY_PICK_HEAD"))).toBe(true)
+    expect(existsSync(join(repo, "lane3.txt"))).toBe(false)
+    expect(
+      logEvents(runDir).filter(
+        (entry) => entry.event === "fold_resolver_dispatched" && entry.lane === "s1/t2",
+      ),
+    ).toHaveLength(1)
+    expect(
+      logEvents(runDir).filter(
+        (entry) => entry.event === "fold_resolver_dispatched" && entry.lane === "s1/t3",
+      ),
+    ).toHaveLength(0)
+    for (const id of stepIds) {
+      expect(stepFields(state, id)).toEqual(beforeFields[id])
+      expect(stepEventsFor(runDir, id, "verified")).toBe(beforeEvents[id].verified)
+      expect(stepEventsFor(runDir, id, "done")).toBe(beforeEvents[id].done)
+    }
+
+    resolveConflict(repo, "resolved\n")
+    writeJsonAtomic(mailboxPath(runDir, resolver!.resolverStep), {
+      step: resolver!.resolverStep,
+      session: resolver!.sessionID,
+      status: "ok",
+      summary: "resolved after wait",
+      tokens: 77,
+      artifacts: [],
+    })
+    state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.run.result).toBe("done")
+    expect(state.laneFolds).toBeUndefined()
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+    expect(readFileSync(join(repo, "lane3.txt"), "utf8")).toBe("lane three\n")
+    const subjects = git(repo, "log", "--format=%s", "HEAD").split("\n")
+    expect(subjects.filter((subject) => subject === "add conflict.txt")).toHaveLength(2)
+    expect(subjects).toContain("add lane3.txt")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t2"), ".git"))).toBe(false)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t3"), ".git"))).toBe(false)
+    for (const id of stepIds) {
+      expect(stepFields(state, id)).toEqual(beforeFields[id])
+      expect(stepEventsFor(runDir, id, "verified")).toBe(beforeEvents[id].verified)
+      expect(stepEventsFor(runDir, id, "done")).toBe(beforeEvents[id].done)
+    }
+  })
+
+  test("a failed no-folding-step completion resolver marks only that lane terminal and leaves every step record untouched", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    seedConflictBase(repo)
+    const { runDir, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        return { status: "failed", summary: "cannot resolve" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text) ?? ""
+        const id = file.replace(/^tasks\//, "").replace(/\.md$/, "")
+        commitFile(context.directory, "conflict.txt", id === "a" ? "lane1\n" : "lane2\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await driveWithClock(runDir, deps, clock)
+    expect(state.run.status).toBe("failed")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.result).toContain("s1/t2")
+    const fold = state.laneFolds?.["s1/t2"]
+    expect(fold?.terminal).toBe(true)
+    expect(fold?.failures).toBe(3)
+    expect(fold?.step).toBeUndefined()
+    expect(fold?.errorClass).toBe("conflict")
+    expect(fold?.foldStatus).toBe("failed")
+    expect(fold?.foldErrorClass).toBe("conflict")
+    expect(fold?.summary).toContain("cannot resolve")
+    // No folding step exists, so every step record stays untouched.
+    for (const instance of state.instances) {
+      const record = state.steps[instance.id]
+      expect(record.foldResolver).toBeUndefined()
+      expect(record.foldStatus).toBeUndefined()
+    }
+    expect(state.steps["s2@t2"].status).toBe("done")
+    expect(state.steps["s2@t2"].owedAction).toBeUndefined()
+    expect(state.steps["s2@t2"].settledActionApplied).toBe(true)
+    const events = logEvents(runDir)
+    expect(stepEventsFor(runDir, "s2@t2", "verified")).toBe(1)
+    expect(stepEventsFor(runDir, "s2@t2", "done")).toBe(1)
+    expect(
+      events.filter((entry) => entry.event === "fold_resolver_dispatched" && entry.lane === "s1/t2"),
+    ).toHaveLength(3)
+    expect(events.filter((entry) => entry.event === "lane_fold_failed" && entry.lane === "s1/t2")).toHaveLength(3)
+    expect(events.filter((entry) => entry.event === "lane_fold_escalated" && entry.lane === "s1/t2")).toHaveLength(1)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t2"), ".git"))).toBe(true)
+  })
+
+  test("a completion-fold resolver failure on a folding lane spends the three-attempt budget and retains only that lane", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    seedConflictBase(repo)
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+  step commit $task on_error stop
+  step custom extra $task on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        return { status: "failed", summary: "cannot resolve" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      const file = itemFile(context.text) ?? ""
+      const id = file.replace(/^tasks\//, "").replace(/\.md$/, "")
+      if (verb === "implement") commitFile(context.directory, `${id}.txt`, `${id}\n`)
+      if (verb === "custom") {
+        commitFile(context.directory, "conflict.txt", id === "a" ? "laneA\n" : "laneB\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await driveWithClock(runDir, deps, clock)
+    expect(state.run.status).toBe("failed")
+    expect(state.run.status).not.toBe("stopped")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.result).toContain("s1/t2")
+    const fold = state.laneFolds?.["s1/t2"]
+    expect(fold?.terminal).toBe(true)
+    expect(fold?.step).toBe("s3@t2")
+    expect(fold?.failures).toBe(3)
+    expect(fold?.errorClass).toBe("conflict")
+    expect(fold?.foldStatus).toBe("failed")
+    expect(fold?.foldErrorClass).toBe("conflict")
+    expect(fold?.summary).toContain("cannot resolve")
+    const folding = state.steps["s3@t2"]
+    expect(folding.foldStatus).toBe("failed")
+    expect(folding.foldErrorClass).toBe("conflict")
+    expect(folding.summary).toContain("cannot resolve")
+    expect(folding.status).toBe("done")
+    const events = logEvents(runDir)
+    expect(
+      events.filter((entry) => entry.event === "fold_resolver_dispatched" && entry.lane === "s1/t2"),
+    ).toHaveLength(3)
+    expect(events.filter((entry) => entry.event === "lane_fold_failed" && entry.lane === "s1/t2")).toHaveLength(3)
+    expect(events.filter((entry) => entry.event === "lane_fold_escalated" && entry.lane === "s1/t2")).toHaveLength(1)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t2"), ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", laneBranch(runId, "s1/t2"))).not.toBe("")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+  })
+
+  test("a completion-fold failure never applies the folding step's on_error policy and leaves another lane's child dispatched", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    seedConflictBase(repo)
+    const { runDir, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+  step commit $task on_error stop
+  step custom extra $task on_error stop
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        return { status: "failed", summary: "cannot resolve" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      const file = itemFile(context.text) ?? ""
+      const id = file.replace(/^tasks\//, "").replace(/\.md$/, "")
+      if (verb === "implement") {
+        // The second lane's commit folds the conflicting target content into
+        // the run repository before the first lane's completion fold runs.
+        if (id === "b") commitFile(context.directory, "conflict.txt", "target\n")
+        else commitFile(context.directory, `${id}.txt`, `${id}\n`)
+      }
+      if (verb === "custom" && context.stepId === "s4@t1") {
+        commitFile(context.directory, "conflict.txt", "laneA\n")
+        return { status: "ok", summary: "ok" }
+      }
+      if (verb === "custom" && context.stepId === "s4@t2") return null
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await tickUntil(
+      runDir,
+      deps,
+      null,
+      (candidate) => candidate.laneFolds?.["s1/t1"]?.failures === 1,
+    )
+    const childOfOther = dispatchOf(child, "s4@t2")?.sessionID
+    expect(childOfOther).toBeDefined()
+    expect(state.laneFolds?.["s1/t1"]?.failures).toBe(1)
+    expect(state.laneFolds?.["s1/t1"]?.terminal).toBeUndefined()
+    expect(state.steps["s3@t1"].foldStatus).not.toBe("failed")
+    expect(state.steps["s4@t1"].status).toBe("done")
+    expect(state.steps["s4@t2"].status).toBe("dispatched")
+    expect(child.interrupted).not.toContain(childOfOther!)
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+
+    clock.advance(60_000)
+    state = await tickUntil(
+      runDir,
+      deps,
+      null,
+      (candidate) => candidate.laneFolds?.["s1/t1"]?.failures === 2,
+    )
+    expect(state.laneFolds?.["s1/t1"]?.failures).toBe(2)
+    expect(state.laneFolds?.["s1/t1"]?.terminal).toBeUndefined()
+    expect(state.steps["s3@t1"].foldStatus).not.toBe("failed")
+    expect(state.steps["s4@t2"].status).toBe("dispatched")
+
+    clock.advance(60_000)
+    state = await tickUntil(
+      runDir,
+      deps,
+      null,
+      (candidate) => candidate.laneFolds?.["s1/t1"]?.terminal === true,
+    )
+    const fold = state.laneFolds?.["s1/t1"]
+    expect(fold?.terminal).toBe(true)
+    expect(fold?.errorClass).toBe("conflict")
+    expect(fold?.summary).toContain("cannot resolve")
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].foldErrorClass).toBe("conflict")
+    expect(state.steps["s4@t1"].status).toBe("done")
+    expect(state.steps["s4@t1"].owedAction).toBeUndefined()
+    expect(state.steps["s4@t2"].status).toBe("dispatched")
+    expect(child.interrupted).not.toContain(childOfOther!)
+    expect(child.archived.some((entry) => entry.sessionID === childOfOther)).toBe(false)
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.stopReason).not.toBe("on_error")
+    expect(state.run.stopReason).not.toBe("lane_fold_failed")
+  })
+
+  test("one lane's terminal fold failure leaves another lane scheduling, settling, and folding to a failed run", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    seedConflictBase(repo)
+    const { runDir, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) {
+        return { status: "failed", summary: "cannot resolve" }
+      }
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement" && context.stepId === "s2@t1") return null
+      if (verb === "implement" && context.stepId === "s2@t2") {
+        commitFile(context.directory, "conflict.txt", "laneB\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    // Both lane worktrees exist after the first tick; then the target gains a
+    // conflicting change before the second lane's completion fold runs.
+    await tick(runDir, deps)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t2"), ".git"))).toBe(true)
+    commitFile(repo, "conflict.txt", "target\n")
+
+    let state = await tickUntil(runDir, deps, clock, (candidate) => {
+      return candidate.laneFolds?.["s1/t2"]?.terminal === true
+    })
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.laneFolds?.["s1/t2"]?.terminal).toBe(true)
+    const otherSession = dispatchOf(child, "s2@t1")?.sessionID
+    expect(otherSession).toBeDefined()
+    expect(state.steps["s2@t1"].status).toBe("dispatched")
+    expect(child.interrupted).not.toContain(otherSession!)
+    expect(child.archived.some((entry) => entry.sessionID === otherSession)).toBe(false)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(true)
+
+    // The other lane finishes its work and still folds into the target.
+    const otherDir = laneWorktreePath(runDir, "s1/t1")
+    commitFile(otherDir, "c.txt", "lane one\n")
+    const dispatch = dispatchOf(child, "s2@t1")!
+    writeJsonAtomic(mailboxPath(runDir, "s2@t1"), {
+      step: "s2@t1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    state = await driveWithClock(runDir, deps, clock)
+    expect(state.run.status).toBe("failed")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.result).toContain("s1/t2")
+    expect(state.run.result).not.toBe("done")
+    expect(existsSync(join(repo, "c.txt"))).toBe(true)
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add c.txt")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t2"), ".git"))).toBe(true)
+    const done = logEvents(runDir).find(
+      (entry) => entry.event === "done" && entry.step === undefined,
+    )
+    expect(done?.result).toBe(state.run.result)
+  })
+
+  test("resume of a failed run clears the terminal lane fold and its folding step, then retries and folds", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task
+  step custom extra $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "a.md", "work\n")
+      if (verb === "custom") {
+        writeFileSync(join(repo, "blocker.txt"), "staged\n")
+        git(repo, "add", "blocker.txt")
+        commitFile(context.directory, "b.txt", "b\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await driveWithClock(runDir, deps, clock)
+    expect(state.run.status).toBe("failed")
+    expect(state.laneFolds?.["s1/t1"]?.terminal).toBe(true)
+    expect(state.steps["s3@t1"].foldStatus).toBe("failed")
+    expect(state.steps["s3@t1"].foldErrorClass).toBe("dirty-target")
+    expect(state.steps["s3@t1"].summary).toBeTruthy()
+
+    // The operator clears the dirty fold target, then resumes the failed run.
+    git(repo, "reset", "-q")
+    rmSync(join(repo, "blocker.txt"))
+    expect(git(repo, "status", "--porcelain")).toBe("")
+    const service = makeService(deps, repo)
+    const resumed = await service.resume({ run: runId })
+    expect(resumed.ok).toBe(true)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(state.run.result).toBe("done")
+    expect(state.laneFolds).toBeUndefined()
+    expect(state.steps["s3@t1"].foldStatus).toBe("folded")
+    expect(state.steps["s3@t1"].foldErrorClass).toBeUndefined()
+    expect(state.steps["s3@t1"].summary).toBeUndefined()
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add b.txt")
+    expect(existsSync(join(laneWorktreePath(runDir, "s1/t1"), ".git"))).toBe(false)
+  })
+
+  test("resume of a failed worktree fold clears its fold_failed retention and re-retains on another terminal failure", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro wt-fold-retry
+worktree feature-a
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      commitFile(context.directory, "out.txt", "lane\n")
+      writeFileSync(join(repo, "out.txt"), "operator work\n")
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await driveWithClock(runDir, deps, clock)
+    const key = "s1/wt-feature-a"
+    expect(state.run.status).toBe("failed")
+    expect(state.laneFolds?.[key]?.terminal).toBe(true)
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("fold_failed")
+    expect(logEvents(runDir).filter((entry) => entry.event === "worktree_retained")).toHaveLength(1)
+
+    const service = makeService(deps, repo)
+    const resumed = await service.resume({ run: runId })
+    expect(resumed.ok).toBe(true)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.laneFolds?.[key]?.failures).toBe(1)
+    expect(state.laneFolds?.[key]?.terminal).toBeUndefined()
+    expect(state.retainedWorktrees?.[key]).toBeUndefined()
+    expect(existsSync(join(laneWorktreePath(runDir, key), ".git"))).toBe(true)
+    expect(logEvents(runDir).filter((entry) => entry.event === "worktree_retained")).toHaveLength(1)
+
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.laneFolds?.[key]?.failures).toBe(2)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("failed")
+    expect(state.laneFolds?.[key]?.terminal).toBe(true)
+    expect(state.laneFolds?.[key]?.foldStatus).toBe("failed")
+    expect(state.laneFolds?.[key]?.foldErrorClass).toBe("dirty-target")
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("fold_failed")
+    const retained = logEvents(runDir).filter((entry) => entry.event === "worktree_retained")
+    expect(retained).toHaveLength(2)
+    expect(retained[1]?.reason).toBe("fold_failed")
+    expect(retained[1]?.lane).toBe(key)
+
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.status).toBe("failed")
+    expect(snapshot.folds?.some((fold) => fold.lane === key && fold.terminal === true)).toBe(true)
+    expect(
+      snapshot.retainedWorktrees?.some((worktree) => worktree.key === key && worktree.reason === "fold_failed"),
+    ).toBe(true)
+    expect(formatSnapshot(snapshot)).toContain(`fold ${key}`)
+    expect(formatSnapshot(snapshot)).toContain("worktree ")
+    const entry = entryOf({
+      runDir,
+      state,
+      now: clock.now(),
+      source: "disk",
+      heartbeatAt: null,
+      pid: null,
+    })
+    expect(entry.status).toBe("failed")
   })
 })

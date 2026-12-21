@@ -2915,3 +2915,18 @@ token-source claims to child steps and records that a `command` bound kill
 writes no checkpoint, sets no `priorAttempt`, and logs no token count or source.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the bound-kill and `command` bound-kill passages qualify the checkpoint, `priorAttempt`, and token claims; `updated:` stays 2026-12-21
+
+## [2026-12-21 20:58] update | Completion-fold resolver and per-lane fold failure isolation
+
+The lane-isolation page now records the completion-fold conflict resolver, its
+`state.laneFolds[key]` carrier for a lane without a folding step, the verified
+resolved fold's push and cleanup, and the per-lane terminal failure that keeps
+other lanes running and completes the run `failed` naming the retained lane keys.
+The resume passages on the bounds and run-ownership pages list `failed` beside
+`paused` and `stopped`, with resume clearing terminal lane folds, their retained
+worktree entries, and the folding step's failed fold state.
+
+- concepts/macro-loop-lane-isolation.md: the fold-conflict, retention, and completion-fold passages cover the completion-fold resolver, per-lane terminal failure, and resume clearing; `updated:` becomes 2026-12-21
+- concepts/macro-loop-bounds-and-retry-budget.md: the stop and resume passage accepts `failed` and names what resume clears; `updated:` stays 2026-12-21
+- concepts/macro-loop-run-ownership.md: the resume passage accepts `failed` beside paused and stopped; `updated:` stays 2026-12-21
+- index.md: the lane-isolation, run-ownership, and bounds entries name the completion-fold resolver and `failed` resume
