@@ -2,9 +2,11 @@
 description: "Refine task-family description trigger contexts so the four missed task trigger queries route to their expected skill on DeepSeek/OpenCode without collapsing sibling boundaries."
 scope: plugins/ai_dev/skills/task
 created: 2026-12-19T19:45:00Z
-updated: 2026-12-20T00:55:07Z
-status: ready
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
+updated: 2026-12-21T13:45:03Z
 ---
 
 # Sharpen task-family trigger descriptions for the DeepSeek/OpenCode misses
@@ -24,7 +26,7 @@ The DeepSeek/OpenCode + local llm-gateway trigger-eval run `tests/trigger_evals/
 
 The related `task_explain` set scored 7/7 in the same pass; the `task_create` and other family sets were not run there. The current frontmatter descriptions are `plugins/ai_dev/skills/task/SKILL.md` (the hub's listing/update/triage trigger contexts), `plugins/ai_dev/skills/task_implement/SKILL.md` ("Use when the user asks to build, do, or implement the work described by a task"), and `plugins/ai_dev/skills/task_audit/SKILL.md` ("Use when verifying a believed-done task, checking claimed completion against the code, or running a drift check before close-out").
 
-Two archived tasks constrain how the descriptions may be edited. [The sibling trigger-routing task](archive/task-family_sibling-trigger-routing.md) measured an earlier task-family description-sharpening attempt that regressed precise 14/25 to 12/25 and family 20/25 to 14/25, then reverted it, concluding that hedged or ceding clauses cost passes and that an action verb alone routes to acting inline. [The audit/select description-repair task](archive/task-family_audit-select-description-repair.md) applied its lesson: add trigger coverage inside each skill's own territory without ceding verbs or hedging. This task owns the current DeepSeek/OpenCode misses and stays within that discipline; the `task_explain` and `task_create` sets are out of scope.
+Two archived tasks constrain how the descriptions may be edited. [The sibling trigger-routing task](task-family_sibling-trigger-routing.md) measured an earlier task-family description-sharpening attempt that regressed precise 14/25 to 12/25 and family 20/25 to 14/25, then reverted it, concluding that hedged or ceding clauses cost passes and that an action verb alone routes to acting inline. [The audit/select description-repair task](task-family_audit-select-description-repair.md) applied its lesson: add trigger coverage inside each skill's own territory without ceding verbs or hedging. This task owns the current DeepSeek/OpenCode misses and stays within that discipline; the `task_explain` and `task_create` sets are out of scope.
 
 ## Approach
 
@@ -44,4 +46,19 @@ Two archived tasks constrain how the descriptions may be edited. [The sibling tr
 
 ## Outcome
 
-<Filled at implementation: the pre-edit baseline and post-edit run directories, per-query results, and the disposition of any query that still misses in every run.>
+Edits were limited to the `description:` frontmatter in `plugins/ai_dev/skills/{task,task_implement,task_audit}/SKILL.md`; no skill body, `tests/trigger_evals/task.json`, or harness file changed.
+
+**Pre-edit baseline:** `tests/trigger_evals/results/task/2026-12-21_135009` (vendor `deepseek`, worker_model `deepseek/deepseek-v41-flash-high`, provider identity `{"base_url":"http://127.0.0.1:65533/v1","context_limit":1000000,"model":"deepseek/deepseek-v41-flash-high","output_limit":32000,"provider":"deepseek","reasoning":true,"vendor":"deepseek"}`). Precise 28/34, Family 28/34. Run under `HOME="$cfg"` with `$cfg=/private/var/folders/xz/gtfzzwqs2hxdb3s2zgqtqfzr0000gp/T/opencode/trigger-evals-cfg-s61`, whose `.config/opencode/skills/{task,task_implement,task_audit}` held copies of the source directories; `run.log` `deployed_root:` names `$cfg/.config/opencode/skills/task`.
+
+**Post-edit run:** `tests/trigger_evals/results/task/2026-12-21_143414` (same vendor, worker_model, and provider identity; run under the same `HOME="$cfg"` after refreshing the three skill copies from the edited source, with `--baseline` the pre-edit run and `--workers 4 --timeout 180` to avoid gateway-queue worker timeouts; `run.log` `deployed_root:` names `$cfg/.config/opencode/skills/task` and carries no source-vs-deployed drift note). Precise 34/34, Family 34/34, no regressions against the baseline.
+
+Named-query results in the post-edit run (every run matching `expected_skill`):
+
+- "build the thing described in this task now" → expected `task_implement`, triggered `task_implement/task_implement/task_implement` (baseline `-/-/-`).
+- "re-check this archived task; did the codebase drift away from what it describes?" → expected `task_audit`, triggered `task_audit/task_audit/task_audit` (baseline `-/-/task_audit`).
+- "break this design doc into several trackable tasks" → expected `task`, triggered `task/task/task` (baseline `-/-/-`).
+- "update the description on the rate-limit task" → expected `task`, triggered `task/task/task` (baseline `-/-/-`).
+
+Other moves: "what's left to do in this project?" improved 1/3 → 3/3, "health-check and clean up my whole task backlog" improved 1/3 → 3/3, and "audit the entire tasks tree and fix whatever is mechanical" improved 2/3 → 3/3. Every other query keeps its passing baseline verdict (the two `task_auto_check` queries and "go do task auth_session-rotation end to end" pass 2/3). No query misses in every run after the refinement.
+
+`discovery_safety.py` over the three skills reports blocking 0, info 0, warnings 0, with description lengths `task` 805, `task_implement` 364, `task_audit` 401, all below the 1000-character listing-budget risk threshold.

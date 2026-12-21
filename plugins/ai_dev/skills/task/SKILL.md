@@ -1,7 +1,7 @@
 ---
 name: task
-description: Manage the project task backlog as plain markdown files in tasks/. Use when the user asks to list or query existing tasks, to update or expand one, to triage or split backlog items, or to work across several tasks at once, and as the fallback for any tasks, todos, or backlog request naming no single lifecycle step. Not for one named step on one task, which a sibling owns for creation, readiness checking, explanation, next-work selection, implementation, audit, and finish.
-version: 1.3.59
+description: Manage the project task backlog as plain markdown files in tasks/. Use this skill first when the user asks to list or query existing tasks, to update the description on a task or otherwise update or expand one, to break a design doc or specification into several trackable tasks such as break this design doc into several trackable tasks, to ask what is left to do in the project, to triage or split backlog items, or to work across several tasks at once; load this skill before reading the design doc, exploring the repository, or editing task files, and as the fallback for any tasks, todos, or backlog request naming no single lifecycle step. Not for one named step on one task, which a sibling owns for creation, readiness checking, explanation, next-work selection, implementation, audit, and finish.
+version: 1.3.60
 author: Andreas F. Hoffmann
 license: MIT
 ---

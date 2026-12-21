@@ -1,7 +1,7 @@
 ---
 name: task_implement
-description: Implement one existing task file end to end. Use when the user asks to build, do, or implement the work described by a task. Edit code and tests, run verification, stamp implemented, and leave audit and finish to sibling skills.
-version: 1.0.20
+description: Implement one existing task file end to end. Use when the user asks to build the thing described in this task now, to build or do the work a task describes, or to implement a task file; activate this skill first, before exploring the codebase or editing files. Edit code and tests, run verification, stamp implemented, and leave audit and finish to sibling skills.
+version: 1.0.21
 author: Andreas F. Hoffmann
 license: MIT
 ---

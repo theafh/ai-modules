@@ -1,7 +1,7 @@
 ---
 name: task_audit
-description: Audit one implemented or finished task against the actual codebase. Use when verifying a believed-done task, checking claimed completion against the code, or running a drift check before close-out. Inspect code and tests, run verification, stamp audited only on clean implemented work, and report gaps otherwise.
-version: 1.0.17
+description: Audit one implemented or finished task against the actual codebase. Use when verifying a believed-done task, checking claimed completion against the code, re-checking an archived task to see whether the codebase drifted from what it describes, or running a drift check before close-out. Inspect code and tests, run verification, stamp audited only on clean implemented work, and report gaps otherwise.
+version: 1.0.18
 author: Andreas F. Hoffmann
 license: MIT
 ---
