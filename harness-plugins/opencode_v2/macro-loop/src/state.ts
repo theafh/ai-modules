@@ -143,7 +143,7 @@ export interface DoLoopRecord {
 export interface StepInstance {
   readonly id: string
   readonly nodeId: string
-  readonly verb: Verb | "ask" | "checkpoint" | "do"
+  readonly verb: Verb | "ask" | "checkpoint" | "do" | "command"
   readonly skill: string | null
   readonly args: readonly string[]
   readonly onError: string
@@ -161,6 +161,12 @@ export interface StepInstance {
   readonly foreachs?: readonly ForeachFrame[]
   /** The question text an `ask` node carries. */
   readonly askText?: string
+  /** The resolved shell a `command` instance selects. */
+  readonly commandShell?: string
+  /** The resolved relative working directory a `command` instance names, when set. */
+  readonly commandCwd?: string
+  /** The resolved command text a `command` instance runs. */
+  readonly commandText?: string
   readonly repeat: RepeatFrameInfo | null
   readonly roundStartIndex: number
   readonly roundEndIndex: number
@@ -281,6 +287,25 @@ export interface StepRecord {
    * re-dispatch never receives a stale checkpoint path.
    */
   priorAttempt?: PriorAttempt
+  /** The persisted result of the latest command attempt, when this is a command step. */
+  command?: CommandResult
+}
+
+/** The captured result of one command attempt, kept on its step record. */
+export interface CommandResult {
+  readonly shell: string
+  /** The relative working directory the command ran in, `.` for the execution root. */
+  readonly cwd: string
+  readonly attempt: number
+  readonly exitCode: number | null
+  readonly signal: string | null
+  readonly durationMs: number
+  readonly stdoutPath: string
+  readonly stderrPath: string
+  readonly stdoutBytes: number
+  readonly stderrBytes: number
+  readonly stdoutTruncated: boolean
+  readonly stderrTruncated: boolean
 }
 
 /** The outcome of a fold-conflict resolver child. */
@@ -535,6 +560,24 @@ export function checkpointPath(runDir: string, stepId: string): string {
   return join(runDir, "checkpoint", `${stepId}.json`)
 }
 
+/** The directory holding one command step's markers and captured output. */
+export function commandDirPath(runDir: string, stepId: string): string {
+  return join(runDir, "command", stepId)
+}
+
+export function commandMarkerPath(runDir: string, stepId: string, attempt: number): string {
+  return join(commandDirPath(runDir, stepId), `attempt-${attempt}.marker.json`)
+}
+
+export function commandOutputPath(
+  runDir: string,
+  stepId: string,
+  attempt: number,
+  stream: "stdout" | "stderr",
+): string {
+  return join(commandDirPath(runDir, stepId), `attempt-${attempt}.${stream}`)
+}
+
 /** The statuses that mean an instance will never run again. */
 const TERMINAL_STATUSES: ReadonlySet<StepStatus> = new Set([
   "done",
@@ -762,6 +805,7 @@ export function resetStoppedRecord(record: StepRecord): void {
   record.dispatchedAt = undefined
   record.summary = undefined
   record.returnStatus = undefined
+  record.command = undefined
   record.settledActionApplied = false
   record.settleAs = undefined
   record.owedAction = undefined

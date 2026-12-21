@@ -100,6 +100,16 @@ function withoutBounds(nodes: readonly MacroNode[]): unknown[] {
         on_error: node.on_error,
       }
     }
+    if (node.kind === "command") {
+      return {
+        kind: node.kind,
+        id: node.id,
+        shell: node.shell,
+        ...(node.cwd !== undefined ? { cwd: node.cwd } : {}),
+        command: node.command,
+        on_error: node.on_error,
+      }
+    }
     if ("body" in node) return { ...node, body: withoutBounds(node.body) }
     return node
   })
@@ -108,7 +118,7 @@ function withoutBounds(nodes: readonly MacroNode[]): unknown[] {
 /** Every step node's parsed bound in a body, recursing through nested blocks. */
 function collectStepBounds(nodes: readonly MacroNode[], out: Map<string, number>): void {
   for (const node of nodes) {
-    if (node.kind === "step") {
+    if (node.kind === "step" || node.kind === "command") {
       out.set(node.id, parseDuration(node.bound) ?? DEFAULT_BOUND_MS)
       continue
     }
@@ -158,6 +168,9 @@ function structuralKey(instance: StepInstance): string {
     foreachNodeId: instance.foreachNodeId ?? null,
     worktreeFrames: worktreeFrameKey(instance),
     askText: instance.askText ?? null,
+    commandShell: instance.commandShell ?? null,
+    commandCwd: instance.commandCwd ?? null,
+    commandText: instance.commandText ?? null,
     blocks: (instance.blocks ?? []).map((block) => ({
       nodeId: block.nodeId,
       instKey: block.instKey,

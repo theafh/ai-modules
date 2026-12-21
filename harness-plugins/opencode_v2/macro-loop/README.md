@@ -2,9 +2,10 @@
 
 A durable, session-independent macro runner for OpenCode 2. The operator writes a
 declarative `.macro` spec, starts it once, and the runtime keeps working through a
-work list by driving **one fresh agent session per step** with its whole state on
-disk, so a run survives a crash, a restart, a context-limit rejection, and a
-compaction without losing its place. A restart re-adopts a stranded run only under
+work list by driving **one fresh agent session per step** and, for a `command`
+statement, running the shell directly, with its whole state on disk, so a run
+survives a crash, a restart, a context-limit rejection, and a compaction without
+losing its place. A restart re-adopts a stranded run only under
 a supervision guard: `setup` re-adopts a stranded `running` run in supervise-only
 mode, which processes a recorded return and advances a settled step but never
 fails or re-dispatches a child the run carried when it was claimed, and
@@ -241,7 +242,8 @@ param tag default="all"
 
 A parameter with no `default` is required. A `$name` placeholder is substituted
 from the innermost enclosing `foreach` or `do` variable, or the declared parameter, in a
-selector value, a step argument, and an `ask` text. A `\$` writes one literal `$`,
+selector value, a step argument, an `ask` text, a `command` text, and a
+`command`'s `cwd`. A `\$` writes one literal `$`,
 and a bare `$` not followed by an identifier is already literal. An undeclared
 `$name` is a parse error, and a `foreach` or `do` variable that reuses a parameter name is
 rejected, so the two name sets stay disjoint.
@@ -389,6 +391,82 @@ runs, so a task step that skips still advances to the task the pick already
 chose. A pick that returns an unknown path fails the step; a pick that returns
 `null` ends the loop.
 
+## Command steps
+
+A `command` statement runs a shell command directly in the runtime, with no
+child agent session, no brief, and no mailbox return:
+
+```text
+command shell=bash cwd=sub on_error retry(2) skip bound=5m "npm test"
+```
+
+Write the statement as
+`command [shell=<sh|bash|zsh>] [cwd=<path>] [on_error <policy>] [bound=<duration>] "<command>"`.
+The shell defaults to `sh`, `cwd` defaults to the execution root (the lane or
+worktree block's worktree when active, otherwise the run repository; the record
+stores an omitted cwd as `.`), `on_error` defaults to `stop`, and `bound` defaults
+to `DEFAULT_BOUND`. The options are bare unquoted tokens before the single
+double-quoted command string, which must be the last token; a quoted
+option-shaped command text such as `command "bound=5m"` is the command itself,
+and a token after the command string is a trailing-token error. The parser
+rejects a shell outside `sh`/`bash`/`zsh`, a missing or empty command, an
+absolute, empty, or `..`-escaping `cwd`, a NUL byte, an invalid `bound`, an
+unknown `on_error` or option, and an undeclared placeholder, each with a line
+number.
+
+Placeholder substitution is textual and happens before shell evaluation, so a
+placeholder that must stay one shell word is quoted in the command text with an
+escaped inner quote, such as `command "echo \"$task\""`, which the shell receives
+as `"$task"`. Shell variables are written `\$VAR` so the macro parser passes one
+literal `$`. Before spawning, the runtime resolves the selected shell against
+`PATH` and resolves a relative `cwd` under the execution root; a missing or
+non-directory `cwd` fails the step as `command cwd unavailable`, a `cwd`
+resolving outside the root fails as `command cwd outside root`, an absent shell
+fails as `command shell unavailable`, and a spawn error after those checks fails
+as `command spawn failed`. These pre-spawn failures consume no dispatch, create
+no child session, and run through the ordinary `on_error` policy and
+`consecutive_errors` counter.
+
+The shell runs as `<shell> -c <command>` with stdin ignored, piped stdout and
+stderr, and its own process group; the runtime never concatenates the shell
+name, cwd, or arguments into a command string. Each attempt streams its output
+into bounded tail buffers capped at `COMMAND_OUTPUT_LIMIT_BYTES` (10 MiB) per
+stream, keeping the last bytes and discarding the oldest, and at exit writes
+them to `<runDir>/command/<step-id>/attempt-<n>.stdout` and `.stderr`. The
+record and log carry the full captured byte counts and a truncation flag, never
+the raw output, so `state.json`, `log.jsonl`, and the registry stay free of
+command output. A marker at
+`<runDir>/command/<step-id>/attempt-<n>.marker.json` records the owning runtime
+identity, the child `{pid, startedAt}`, the shell, relative cwd, and attempt.
+
+Exit status `0` settles `done` with `returnStatus: "ok"` and summary
+`command exited 0`; a non-zero exit settles `failed` with `command exited
+<status>`; a signal kill records `command killed by <signal>`; a bound overrun
+kills the process group and records `command timed out`. A command's `on_error`
+policy applies through the ordinary failure ladder, including `retry(n)` with
+backoff, and each attempt resets its per-attempt record fields so a retried
+failure counts `consecutive_errors` again. A command consumes one budget
+dispatch. Its bound uses the pause-excluded clock like a child step; the bound
+kill never re-pends the record automatically and never increments
+`record.retries`, so `retry(n)` keeps its full cap, and `on_error retry(n)` still
+retries after settlement as a fresh attempt. A pause lets an in-flight command
+finish and still settles it on the paused tick without starting new work; a stop
+(operator or policy) preempts settlement, kills the process group when live, and
+marks the record abandoned. On restart a stranded `dispatched` command record is
+owned only by the runtime whose `processIdentity()` matches its marker; an
+unowned record kills the recorded process group only when the live process at
+`child.pid` reports the marker's `child.startedAt`, then fails as `command
+interrupted` through `on_error`, including in supervise-only mode because a
+command is never a host-resumable child.
+
+The log records `command_start` with the step, verb `command`, shell, cwd,
+attempt, and pid; `command_result` with the step, verb, attempt, exit code or
+signal, duration, output paths, byte counts, and truncated flag;
+`command_interrupted` with the same result fields for a stop or restart; and the
+ordinary `bound_overrun` with verb `command` and its duration for a timeout,
+with no `command_result`. `macro stats` and the flyout summary show a `command`
+row from these events.
+
 ## Failure policies
 
 A step's `on_error` decides what happens once its retry budget is spent, and a
@@ -429,8 +507,9 @@ run.
 ## Run directory
 
 One directory per run at `.macro-loop/<run-id>/` in the repository root. It holds
-`spec.json`, `state.json`, the child mailbox, checkpoints, the operator inbox, and
-an append-only `log.jsonl`. A parallel lane runs in its own git worktree under
+`spec.json`, `state.json`, the child mailbox, checkpoints, the operator inbox,
+`command/` (per-step markers and captured stdout/stderr files), and an
+append-only `log.jsonl`. A parallel lane runs in its own git worktree under
 `.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
 `macro-lane/<run-id>/<sanitized-lane-key>`; a top-level `worktree <name>` block
 runs in `.macro-loop/<run-id>/worktrees/<sanitized-name>/`, checked out on
@@ -738,9 +817,10 @@ An edit may:
 - add files to iterate over (the reload re-resolves every selector, so a new
   file appears only when the spec text itself changes — add a comment line or
   any other edit to trigger the reload);
-- refine a pending step's args or `on_error`, or change a step's `bound=` — a
-  bounds-only edit applies even to frozen work, and a `do` body whose current
-  iteration is finished;
+- refine a pending step's args or `on_error` (including a pending command's
+  shell, cwd, or command text), or change a step's `bound=` — a bounds-only edit
+  applies even to frozen work, and a `do` body whose current iteration is
+  finished;
 - change a loop's `until`, `on_unmet`, or `max_rounds`, which re-decides the
   loop's rounds;
 - append steps after the executed region;
@@ -751,7 +831,8 @@ An edit may:
 Executed and in-flight work is frozen: every instance whose record is not
 `pending`, and a `do` placeholder whose current iteration still has live work,
 must survive the re-expansion with the same structure (verb, skill, args, lane,
-frames, worktree frame, work item, `do` body). A `bound=` edit is the one exception: a
+frames, worktree frame, work item, `do` body, and a command's shell, cwd, and
+command text). A `bound=` edit is the one exception: a
 bounds-only change applies to frozen work — the in-flight child's next
 `reconcile` reads the new bound, a pending step keeps its retry counter and
 backoff, and a spliced `do` iteration and the placeholder's body both take the

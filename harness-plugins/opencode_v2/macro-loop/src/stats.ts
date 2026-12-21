@@ -61,13 +61,6 @@ function parseLines(lines: readonly string[]): LogEntry[] {
 export function aggregateStats(lines: readonly string[]): VerbStats[] {
   const entries = parseLines(lines)
 
-  const dispatches = new Map<string, string>()
-  for (const entry of entries) {
-    if (entry.event !== "dispatch") continue
-    if (entry.step === undefined || entry.attempt === undefined) continue
-    dispatches.set(`${entry.step}:${entry.attempt}`, entry.verb ?? "unknown")
-  }
-
   const durations = new Map<string, number[]>()
   const lost = new Map<string, number[]>()
   const order: string[] = []
@@ -77,6 +70,20 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
       order.push(verb)
     }
     if (!lost.has(verb)) lost.set(verb, [])
+  }
+
+  const dispatches = new Map<string, string>()
+  for (const entry of entries) {
+    if (entry.event === "dispatch") {
+      if (entry.step === undefined || entry.attempt === undefined) continue
+      dispatches.set(`${entry.step}:${entry.attempt}`, entry.verb ?? "unknown")
+      continue
+    }
+    if (entry.event === "command_start") {
+      if (entry.step === undefined || entry.attempt === undefined) continue
+      dispatches.set(`${entry.step}:${entry.attempt}`, "command")
+      touch("command")
+    }
   }
 
   for (const entry of entries) {
@@ -89,6 +96,16 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
       if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
       continue
     }
+    if (entry.event === "command_result") {
+      if (entry.step === undefined || entry.attempt === undefined) continue
+      const key = `${entry.step}:${entry.attempt}`
+      const verb = dispatches.get(key) ?? entry.verb ?? "command"
+      touch(verb)
+      if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
+      continue
+    }
+    // `command_interrupted` contributes no completed duration; its started
+    // attempt already registered the verb row through `command_start`.
     // `bound_overrun` is the current name; a `lost_child` entry in a log written
     // before the rename still counts as the same censored overrun.
     if (entry.event === "bound_overrun" || entry.event === "lost_child") {

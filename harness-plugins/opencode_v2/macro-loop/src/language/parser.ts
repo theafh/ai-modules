@@ -9,6 +9,7 @@
 
 import { createHash } from "node:crypto"
 import {
+  COMMAND_SHELLS,
   DEFAULT_BOUND,
   DEFAULT_BUDGET,
   VERBS,
@@ -20,6 +21,7 @@ import {
   isTopPredicate,
   parseDuration,
   type Budget,
+  type CommandNode,
   type MacroAst,
   type MacroError,
   type MacroNode,
@@ -105,6 +107,75 @@ function tokenize(line: string): Token[] {
   }
   push()
   return tokens
+}
+
+/** One raw command-statement token, keeping whether it was a quoted span. */
+interface CommandToken {
+  readonly text: string
+  readonly quoted: boolean
+  readonly closed: boolean
+}
+
+/**
+ * Scan a `command` statement keeping each token's quoted span. Unlike
+ * `tokenize`, the command parser must know which token was the double-quoted
+ * command string, because a quoted option-shaped text such as `"bound=5m"` is
+ * the command and never an option.
+ */
+function scanCommandTokens(line: string): CommandToken[] {
+  const tokens: CommandToken[] = []
+  let i = 0
+  while (i < line.length) {
+    while (i < line.length && /\s/.test(line[i])) i++
+    if (i >= line.length) break
+    if (line[i] === '"') {
+      i++
+      let text = ""
+      let closed = false
+      while (i < line.length) {
+        const ch = line[i]
+        if (ch === "\\" && line[i + 1] === '"') {
+          text += '"'
+          i += 2
+          continue
+        }
+        if (ch === '"') {
+          closed = true
+          i++
+          break
+        }
+        text += ch
+        i++
+      }
+      tokens.push({ text, quoted: true, closed })
+      continue
+    }
+    let text = ""
+    while (i < line.length && !/\s/.test(line[i])) {
+      text += line[i]
+      i++
+    }
+    tokens.push({ text, quoted: false, closed: true })
+  }
+  return tokens
+}
+
+/** Validate a command's `cwd` option value; return an error message or null. */
+function validateCommandCwd(value: string): string | null {
+  if (value.length === 0) return "command cwd must not be empty"
+  if (value.includes("\0")) return "command cwd must not contain a NUL byte"
+  if (value.startsWith("/")) return `command cwd '${value}' must be relative`
+  let depth = 0
+  for (const segment of value.split("/")) {
+    if (segment === "" || segment === ".") continue
+    if (segment === "..") {
+      depth -= 1
+      if (depth < 0) return `command cwd '${value}' escapes the execution root`
+      continue
+    }
+    depth += 1
+  }
+  return null
 }
 
 interface ForeachFrame {
@@ -434,6 +505,111 @@ function parseStep(state: ParseState, line: number, detailed: readonly Token[]):
 }
 
 /**
+ * Parse one `command [shell=…] [cwd=…] [on_error P] [bound=D] "<command>"` line.
+ * The options are the tokens before the single double-quoted command string;
+ * the command string must be the last token.
+ */
+function parseCommand(state: ParseState, line: number, rawLine: string): void {
+  const tokens = scanCommandTokens(rawLine)
+  const rest = tokens.slice(1)
+  if (rest.length === 0) {
+    error(state, line, 'command carries no command string; write `command "<command>"`')
+    return
+  }
+  let commandIndex = -1
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i].quoted) {
+      commandIndex = i
+      break
+    }
+  }
+  if (commandIndex >= 0 && commandIndex !== rest.length - 1) {
+    error(state, line, "trailing token after command string")
+    return
+  }
+  if (commandIndex < 0) {
+    error(state, line, 'command carries no command string; write `command "<command>"`')
+    return
+  }
+  const commandToken = rest[commandIndex]
+  if (!commandToken.closed) {
+    error(state, line, "unterminated quoted command string")
+    return
+  }
+  const options = rest.slice(0, commandIndex).map((token) => token.text)
+  let shell = "sh"
+  let cwd: string | undefined
+  let on_error = "stop"
+  let bound = DEFAULT_BOUND
+  for (let i = 0; i < options.length; i++) {
+    const token = options[i]
+    if (token.startsWith("shell=")) {
+      const value = token.slice("shell=".length)
+      if (!COMMAND_SHELLS.includes(value as (typeof COMMAND_SHELLS)[number])) {
+        error(state, line, `invalid command shell '${value}'; use ${COMMAND_SHELLS.join(", ")}`)
+      } else {
+        shell = value
+      }
+      continue
+    }
+    if (token.startsWith("cwd=")) {
+      const value = token.slice("cwd=".length)
+      const message = validateCommandCwd(value)
+      if (message !== null) error(state, line, message)
+      else cwd = value
+      continue
+    }
+    if (token === "on_error") {
+      const policy = options[i + 1]
+      if (policy === undefined || !isPolicy(policy)) {
+        error(state, line, `unknown on_error policy '${policy ?? ""}'`)
+      } else if (/^retry\(\d+\)$/.test(policy)) {
+        const fallback = options[i + 2]
+        if (fallback !== undefined && isPolicy(fallback) && !fallback.startsWith("retry(")) {
+          on_error = `${policy} ${fallback}`
+          i++
+        } else {
+          on_error = policy
+        }
+      } else {
+        on_error = policy
+      }
+      i++
+      continue
+    }
+    if (token.startsWith("bound=")) {
+      const value = token.slice("bound=".length)
+      if (parseDuration(value) === null) {
+        error(state, line, `invalid bound '${value}'`)
+      } else {
+        bound = value
+      }
+      continue
+    }
+    error(state, line, `unknown command option '${token}'`)
+  }
+  const command = commandToken.text
+  if (command.includes("\0")) {
+    error(state, line, "command must not contain a NUL byte")
+  }
+  if (command.trim().length === 0) {
+    error(state, line, "command string must not be empty")
+  }
+  if (cwd !== undefined) checkPlaceholders(state, line, cwd)
+  checkPlaceholders(state, line, command)
+  const node: CommandNode = {
+    kind: "command",
+    id: nextId(state),
+    shell,
+    ...(cwd !== undefined ? { cwd } : {}),
+    command,
+    on_error,
+    bound,
+  }
+  currentBody(state).push(node)
+}
+
+/**
  * Parse the shared `max_rounds=N on_unmet <policy>` options of a loop header.
  * `start` is the first option token; `defaultMaxRounds` is `undefined` for a
  * `do`, whose omitted cap leaves `budget.iterations` as the only ceiling.
@@ -479,7 +655,7 @@ function parseLoopOptions(
 
 function hasStep(nodes: readonly MacroNode[]): boolean {
   for (const node of nodes) {
-    if (node.kind === "step") return true
+    if (node.kind === "step" || node.kind === "command") return true
     if (
       node.kind === "foreach" ||
       node.kind === "repeat" ||
@@ -514,7 +690,8 @@ function parseSource(source: string): RawParse {
   const lines = source.split(/\r?\n/)
   for (let index = 0; index < lines.length; index++) {
     const lineNo = index + 1
-    const detailed = tokenize(stripComment(lines[index]))
+    const stripped = stripComment(lines[index])
+    const detailed = tokenize(stripped)
     if (detailed.length === 0) continue
     const tokens = detailed.map((token) => token.text)
     const keyword = tokens[0]
@@ -704,6 +881,9 @@ function parseSource(source: string): RawParse {
       }
       case "step":
         parseStep(state, lineNo, detailed)
+        break
+      case "command":
+        parseCommand(state, lineNo, stripped)
         break
       case "ask": {
         const text = tokens.slice(1).join(" ")

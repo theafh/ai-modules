@@ -76,6 +76,7 @@ describe("renderHelp reads every language set as a parameter", () => {
       loopPolicies: ["suspend"],
       budget: [{ key: "flurbles", value: "42" }],
       defaultBound: "17m",
+      commandShells: ["fish"],
     }
     const text = renderHelp(synthetic)
     for (const token of [
@@ -90,6 +91,7 @@ describe("renderHelp reads every language set as a parameter", () => {
       "suspend",
       "flurbles=42",
       "17m",
+      "fish",
     ]) {
       expect(text).toContain(token)
     }
@@ -97,6 +99,8 @@ describe("renderHelp reads every language set as a parameter", () => {
     // the renderer takes the sets from its argument.
     expect(text).not.toContain("task_select")
     expect(text).not.toContain("git_auto_review")
+    expect(text).not.toContain("bash")
+    expect(text).not.toContain("zsh")
   })
 })
 
@@ -182,12 +186,27 @@ describe("the production defaults carry the real predicate and budget constants"
 })
 
 describe("the run model section states the agent-side contract", () => {
-  test("it names macro_return, the mailbox fallback, the store order, and the session rule", () => {
+  test("it names macro_return, the mailbox fallback, the store order, and both run-model clauses", () => {
     const text = renderHelp()
     expect(text).toContain("one fresh child agent session per step")
+    expect(text).toContain(
+      "while a `command` statement runs its shell directly with no child session",
+    )
     expect(text).toContain("macro_return")
     expect(text).toContain("mailbox file")
     expect(text).toContain("repo store, then the user store, then the shipped")
+  })
+})
+
+describe("the command statement renders its shells from the language parameter", () => {
+  test("the default help names the command statement, its options, the sh default, and no child session", () => {
+    const text = renderHelp()
+    expect(text).toContain("command [shell=<sh|bash|zsh>]")
+    expect(text).toContain("cwd=<path>")
+    expect(text).toContain("on_error")
+    expect(text).toContain("bound=D")
+    expect(text).toContain("no child session")
+    expect(text).toContain("the shell defaults to sh")
   })
 })
 

@@ -12,10 +12,19 @@
  * pool multiplies the damage of two concurrent ticks reading one state.
  */
 
-import { existsSync, readdirSync, renameSync, unlinkSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { readJson, readText, writeJsonAtomic } from "./atomic.js"
-import { clearBackgroundMarker } from "./background.js"
+import { clearBackgroundMarker, processIdentity } from "./background.js"
+import {
+  COMMAND_OUTPUT_LIMIT_BYTES,
+  TailBuffer,
+  commandShellPath,
+  processStartTime,
+  spawnShellCommand,
+  type CommandChild,
+  type CommandExit,
+} from "./command-capture.js"
 import {
   countDispatch,
   countFailure,
@@ -67,6 +76,8 @@ import {
   checkpointPath,
   clearAbandonedSession,
   closeBoundPause,
+  commandMarkerPath,
+  commandOutputPath,
   controlPath,
   isTerminalStatus,
   mailboxAsidePath,
@@ -89,6 +100,7 @@ import {
   type ForeachFrame,
   type LaneFold,
   type LanePush,
+  type CommandResult,
   type RepeatFrameInfo,
   type RunState,
   type RunStatus,
@@ -112,6 +124,506 @@ const RETURN_GRACE_MS = 60_000
  * the bound branch stays the only terminal action.
  */
 const BOUND_WARN_FRACTION = 0.75
+
+/** One live command attempt's handle, kept in memory for its owning runtime. */
+interface CommandHandle {
+  readonly stepId: string
+  readonly attempt: number
+  readonly child: CommandChild
+  readonly pid: number
+  readonly stdout: TailBuffer
+  readonly stderr: TailBuffer
+  readonly shell: string
+  readonly cwd: string
+  exit: CommandExit | null
+  exitPromise: Promise<void>
+}
+
+/** The per-runtime map of spawned command attempts, keyed by run, step, attempt. */
+const commandHandles = new Map<string, CommandHandle>()
+
+function commandKey(runDir: string, stepId: string, attempt: number): string {
+  return `${runDir}\u0000${stepId}\u0000${attempt}`
+}
+
+interface CommandMarker {
+  readonly runtime?: { readonly pid?: number; readonly startedAt?: number }
+  readonly child?: { readonly pid?: number; readonly startedAt?: number | null }
+  readonly shell?: string
+  readonly cwd?: string
+  readonly attempt?: number
+}
+
+/** One command attempt's persisted output file paths and captured counts. */
+interface CommandOutput {
+  readonly stdoutPath: string
+  readonly stderrPath: string
+  readonly stdoutBytes: number
+  readonly stderrBytes: number
+  readonly stdoutTruncated: boolean
+  readonly stderrTruncated: boolean
+}
+
+function pipeCommandStream(stream: NodeJS.ReadableStream | null, buffer: TailBuffer): void {
+  if (stream === null) return
+  stream.on("data", (chunk: Buffer | string) => buffer.append(chunk))
+  stream.on("error", () => {
+    // A stream error is handled by the exit observation; the tail stays usable.
+  })
+}
+
+function writeCommandOutput(
+  runDir: string,
+  stepId: string,
+  attempt: number,
+  stdout: TailBuffer,
+  stderr: TailBuffer,
+): CommandOutput {
+  const stdoutPath = commandOutputPath(runDir, stepId, attempt, "stdout")
+  const stderrPath = commandOutputPath(runDir, stepId, attempt, "stderr")
+  mkdirSync(dirname(stdoutPath), { recursive: true })
+  writeFileSync(stdoutPath, stdout.toBuffer())
+  writeFileSync(stderrPath, stderr.toBuffer())
+  return {
+    stdoutPath,
+    stderrPath,
+    stdoutBytes: stdout.totalBytes,
+    stderrBytes: stderr.totalBytes,
+    stdoutTruncated: stdout.truncated,
+    stderrTruncated: stderr.truncated,
+  }
+}
+
+function commandResultOf(
+  record: StepRecord,
+  shell: string,
+  cwd: string,
+  attempt: number,
+  exitCode: number | null,
+  signal: string | null,
+  durationMs: number,
+  output: CommandOutput,
+): CommandResult {
+  return {
+    shell,
+    cwd,
+    attempt,
+    exitCode,
+    signal,
+    durationMs,
+    stdoutPath: output.stdoutPath,
+    stderrPath: output.stderrPath,
+    stdoutBytes: output.stdoutBytes,
+    stderrBytes: output.stderrBytes,
+    stdoutTruncated: output.stdoutTruncated,
+    stderrTruncated: output.stderrTruncated,
+  }
+}
+
+function commandLogRecord(
+  event: "command_result" | "command_interrupted",
+  record: StepRecord,
+  exitCode: number | null,
+  signal: string | null,
+  durationMs: number,
+  output: CommandOutput,
+): Record<string, unknown> {
+  return {
+    event,
+    step: record.id,
+    verb: "command",
+    attempt: record.attempts,
+    exitCode,
+    signal,
+    durationMs,
+    stdoutPath: output.stdoutPath,
+    stderrPath: output.stderrPath,
+    stdoutBytes: output.stdoutBytes,
+    stderrBytes: output.stderrBytes,
+    stdoutTruncated: output.stdoutTruncated,
+    stderrTruncated: output.stderrTruncated,
+  }
+}
+
+/**
+ * Kill the recorded command process group for a record with no in-memory handle
+ * (for example after a restart). Only the runtime that spawned the child owns
+ * it; an unowned record kills the recorded group only when the live process at
+ * that pid still reports the marker's recorded start time, so a reused pid is
+ * never killed.
+ */
+async function killStrandedCommandGroup(
+  runDir: string,
+  record: StepRecord,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const marker = readJson<CommandMarker>(commandMarkerPath(runDir, record.id, record.attempts))
+  const current = processIdentity()
+  const owned =
+    marker !== null &&
+    marker.runtime?.pid === current.pid &&
+    marker.runtime?.startedAt === current.startedAt
+  if (
+    owned ||
+    marker === null ||
+    typeof marker.child?.pid !== "number" ||
+    typeof marker.child?.startedAt !== "number"
+  ) {
+    return
+  }
+  const live = await (deps.processStartTime ?? processStartTime)(marker.child.pid)
+  if (live !== null && live === marker.child.startedAt) {
+    try {
+      process.kill(-marker.child.pid, "SIGKILL")
+    } catch {
+      // The recorded process group is already gone.
+    }
+  }
+}
+
+/**
+ * Record an interrupted command attempt's result and output. The captured tail
+ * buffers are written when a live handle exists; otherwise empty output files
+ * are written so every advertised path exists on disk. Shell and relative cwd
+ * come from the handle, the marker, or the instance, in that order.
+ */
+function interruptedCommandResult(
+  runDir: string,
+  record: StepRecord,
+  instance: StepInstance | undefined,
+  handle: CommandHandle | undefined,
+  now: number,
+): { readonly output: CommandOutput; readonly result: CommandResult } {
+  const marker =
+    handle === undefined
+      ? readJson<CommandMarker>(commandMarkerPath(runDir, record.id, record.attempts))
+      : null
+  const output =
+    handle !== undefined
+      ? writeCommandOutput(runDir, record.id, record.attempts, handle.stdout, handle.stderr)
+      : writeCommandOutput(
+          runDir,
+          record.id,
+          record.attempts,
+          new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES),
+          new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES),
+        )
+  const shell = handle?.shell ?? marker?.shell ?? instance?.commandShell ?? "sh"
+  const cwd = handle?.cwd ?? marker?.cwd ?? instance?.commandCwd ?? "."
+  const durationMs = now - (record.dispatchedAt ?? now)
+  return {
+    output,
+    result: commandResultOf(record, shell, cwd, record.attempts, null, null, durationMs, output),
+  }
+}
+
+/** Settle a command attempt as failed before or at spawn, through `on_error`. */
+function failCommandAttempt(
+  runDir: string,
+  record: StepRecord,
+  summary: string,
+  now: number,
+): void {
+  record.status = "failed"
+  record.returnStatus = "failed"
+  record.summary = summary
+  record.owedAction = "failure"
+  record.settledActionApplied = false
+  appendLog(runDir, { event: "command_failed", step: record.id, reason: summary }, now)
+}
+
+interface CommandPreflight {
+  readonly root: string
+  readonly cwd: string
+  readonly relativeCwd: string
+  readonly shell: string
+  readonly shellPath: string
+}
+
+/**
+ * Validate a command's cwd and shell before spawning. Returns a bounded fixed
+ * summary on the first failure, consuming no dispatch and starting no process.
+ */
+function commandPreflight(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+): { readonly ok: true; readonly value: CommandPreflight } | { readonly ok: false; readonly summary: string } {
+  const root = repoOf(state, runDir, instance)
+  const rawCwd = instance.commandCwd ?? "."
+  if (rawCwd.trim() === "" || rawCwd.includes("\0") || isAbsolute(rawCwd)) {
+    return { ok: false, summary: "command cwd outside root" }
+  }
+  const resolvedCwd = resolve(root, rawCwd)
+  const rel = relative(root, resolvedCwd)
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return { ok: false, summary: "command cwd outside root" }
+  }
+  try {
+    if (!statSync(resolvedCwd).isDirectory()) return { ok: false, summary: "command cwd unavailable" }
+  } catch {
+    return { ok: false, summary: "command cwd unavailable" }
+  }
+  const shell = instance.commandShell ?? "sh"
+  const shellPath = commandShellPath(shell)
+  if (shellPath === null) return { ok: false, summary: "command shell unavailable" }
+  return {
+    ok: true,
+    value: {
+      root,
+      cwd: resolvedCwd,
+      relativeCwd: rel === "" ? "." : rel,
+      shell,
+      shellPath,
+    },
+  }
+}
+
+/** Start one pending command attempt directly in the runtime, with no child session. */
+async function runCommand(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<"dispatched" | "failed"> {
+  const preflight = commandPreflight(state, runDir, instance)
+  if (!preflight.ok) {
+    failCommandAttempt(runDir, record, preflight.summary, now)
+    return "failed"
+  }
+  const checked = preflight.value
+  const shell = checked.shell
+  const commandText = instance.commandText ?? ""
+  record.attempts += 1
+  const attempt = record.attempts
+  state.consumed = countDispatch(state.consumed)
+  record.dispatchedAt = now
+  record.boundPausedMs = 0
+  delete record.boundPausedAt
+  record.backoffUntil = undefined
+  record.status = "dispatched"
+  record.returnStatus = undefined
+  record.summary = undefined
+  record.findings = undefined
+  record.owedAction = undefined
+  record.settleAs = undefined
+  record.settledActionApplied = false
+  record.command = undefined
+  record.sessionID = undefined
+  record.promptHash = undefined
+  record.question = undefined
+  record.pendingAnswer = undefined
+  record.recoverFresh = false
+  delete record.background
+  delete record.lostReturn
+  delete record.nudgedAt
+  delete record.boundWarned
+
+  let child: CommandChild
+  try {
+    child = deps.spawnCommand
+      ? deps.spawnCommand({
+          shell,
+          shellPath: checked.shellPath,
+          command: commandText,
+          cwd: checked.cwd,
+        })
+      : spawnShellCommand({ shellPath: checked.shellPath, command: commandText, cwd: checked.cwd })
+  } catch {
+    failCommandAttempt(runDir, record, "command spawn failed", now)
+    return "failed"
+  }
+  if (child.pid === undefined) {
+    child.exited.then(
+      () => {},
+      () => {},
+    )
+    failCommandAttempt(runDir, record, "command spawn failed", now)
+    return "failed"
+  }
+  const pid = child.pid
+  const stdout = new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES)
+  const stderr = new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES)
+  pipeCommandStream(child.stdout, stdout)
+  pipeCommandStream(child.stderr, stderr)
+  const startedAt = await (deps.processStartTime ?? processStartTime)(pid)
+  try {
+    writeJsonAtomic(commandMarkerPath(runDir, instance.id, attempt), {
+      runtime: processIdentity(),
+      child: { pid, startedAt },
+      shell,
+      cwd: checked.relativeCwd,
+      attempt,
+    })
+  } catch {
+    try {
+      child.killGroup("SIGKILL")
+    } catch {
+      // The child is already gone.
+    }
+    failCommandAttempt(runDir, record, "command spawn failed", now)
+    return "failed"
+  }
+  const handle: CommandHandle = {
+    stepId: instance.id,
+    attempt,
+    child,
+    pid,
+    stdout,
+    stderr,
+    shell,
+    cwd: checked.relativeCwd,
+    exit: null,
+    exitPromise: Promise.resolve(),
+  }
+  handle.exitPromise = child.exited
+    .then((exit) => {
+      handle.exit = exit
+    })
+    .catch(() => {
+      handle.exit = { code: null, signal: null, error: new Error("command spawn failed") }
+    })
+  commandHandles.set(commandKey(runDir, instance.id, attempt), handle)
+  appendLog(
+    runDir,
+    {
+      event: "command_start",
+      step: instance.id,
+      verb: "command",
+      shell,
+      cwd: checked.relativeCwd,
+      attempt,
+      pid,
+    },
+    now,
+  )
+  writeState(runDir, state)
+  return "dispatched"
+}
+
+/** Observe a dispatched command: exit, bound, pause, or restart interruption. */
+async function reconcileCommand(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  instance: StepInstance,
+  now: number,
+  deps: RuntimeDeps,
+): Promise<void> {
+  const key = commandKey(runDir, record.id, record.attempts)
+  const handle = commandHandles.get(key)
+  if (handle === undefined) {
+    // No in-memory handle exists after a restart. Only the runtime that spawned
+    // the child owns it; an unowned record kills the recorded child group only
+    // when the live process at that pid still reports the marker's start time.
+    await killStrandedCommandGroup(runDir, record, deps)
+    record.status = "failed"
+    record.returnStatus = "failed"
+    record.summary = "command interrupted"
+    record.owedAction = "failure"
+    record.settledActionApplied = false
+    const interrupted = interruptedCommandResult(runDir, record, instance, undefined, now)
+    record.command = interrupted.result
+    appendLog(
+      runDir,
+      commandLogRecord(
+        "command_interrupted",
+        record,
+        null,
+        null,
+        interrupted.result.durationMs,
+        interrupted.output,
+      ),
+      now,
+    )
+    return
+  }
+
+  if (handle.exit !== null) {
+    const exit = handle.exit
+    commandHandles.delete(key)
+    const durationMs = now - (record.dispatchedAt ?? now)
+    if (exit.error !== undefined) {
+      failCommandAttempt(runDir, record, "command spawn failed", now)
+      return
+    }
+    const output = writeCommandOutput(runDir, record.id, record.attempts, handle.stdout, handle.stderr)
+    record.command = commandResultOf(
+      record,
+      handle.shell,
+      handle.cwd,
+      record.attempts,
+      exit.code,
+      exit.signal,
+      durationMs,
+      output,
+    )
+    if (exit.code === 0) {
+      record.returnStatus = "ok"
+      record.summary = "command exited 0"
+    } else if (exit.signal !== null && exit.code === null) {
+      record.returnStatus = "failed"
+      record.summary = `command killed by ${exit.signal}`
+    } else {
+      record.returnStatus = "failed"
+      record.summary = `command exited ${exit.code ?? 1}`
+    }
+    record.status = "returned"
+    record.owedAction = undefined
+    record.settledActionApplied = false
+    appendLog(
+      runDir,
+      commandLogRecord("command_result", record, exit.code, exit.signal, durationMs, output),
+      now,
+    )
+    return
+  }
+
+  const runWaiting = state.run.status === "paused" || state.run.status === "awaiting_operator"
+  if (runWaiting) {
+    if (record.boundPausedAt === undefined) openBoundPause(record, now)
+  } else if (record.boundPausedAt !== undefined) {
+    closeBoundPause(record, now)
+  }
+  if (boundElapsedMs(record, now) <= instance.boundMs) return
+
+  // The bound kill takes the whole process group down and hands the record to
+  // settlement; it never re-pends the command and never touches record.retries,
+  // so a policy retry keeps its full cap.
+  handle.child.killGroup("SIGKILL")
+  commandHandles.delete(key)
+  const durationMs = now - (record.dispatchedAt ?? now)
+  const output = writeCommandOutput(runDir, record.id, record.attempts, handle.stdout, handle.stderr)
+  record.command = commandResultOf(
+    record,
+    handle.shell,
+    handle.cwd,
+    record.attempts,
+    null,
+    null,
+    durationMs,
+    output,
+  )
+  record.status = "failed"
+  record.returnStatus = "failed"
+  record.summary = "command timed out"
+  record.owedAction = "failure"
+  record.settledActionApplied = false
+  appendLog(
+    runDir,
+    {
+      event: "bound_overrun",
+      step: record.id,
+      verb: "command",
+      attempt: record.attempts,
+      retries: record.retries,
+      durationMs,
+    },
+    now,
+  )
+}
 
 /** The mailbox return a child writes as its last act. */
 interface MailboxReturn {
@@ -586,6 +1098,49 @@ async function applyControl(
     let loggedStop = false
     for (const record of Object.values(state.steps)) {
       if (record.status !== "dispatched") continue
+      const stopInstance = instanceOf(state, record.id)
+      if (stopInstance?.verb === "command") {
+        // A stop preempts settlement even when the process already exited
+        // before reconcile ran: kill the group when live, mark abandoned, and
+        // record the interruption beside the ordinary stop event.
+        const key = commandKey(runDir, record.id, record.attempts)
+        const handle = commandHandles.get(key)
+        if (handle !== undefined) {
+          if (handle.exit === null) handle.child.killGroup("SIGKILL")
+        } else {
+          await killStrandedCommandGroup(runDir, record, deps)
+        }
+        commandHandles.delete(key)
+        record.status = "abandoned"
+        const interrupted = interruptedCommandResult(runDir, record, stopInstance, handle, now)
+        record.command = interrupted.result
+        appendLog(
+          runDir,
+          {
+            event: "stop",
+            reason: "operator",
+            step: record.id,
+            tokens: 0,
+            tokenSource: "unreadable",
+          },
+          now,
+        )
+        appendLog(
+          runDir,
+          commandLogRecord(
+            "command_interrupted",
+            record,
+            null,
+            null,
+            interrupted.result.durationMs,
+            interrupted.output,
+          ),
+          now,
+        )
+        loggedStop = true
+        writeCheckpoint(runDir, record.id, repoOf(state, runDir, stopInstance), now)
+        continue
+      }
       const returned =
         readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
       if (returned) {
@@ -1069,6 +1624,10 @@ async function reconcile(
     // the run.
     const supervise = deps.superviseOnly?.(runDir, record.dispatchedAt) === true
     const instance = instances.get(record.id)
+    if (instance?.verb === "command") {
+      await reconcileCommand(state, runDir, record, instance, now, deps)
+      continue
+    }
     const returned =
       readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
     if (returned) {
@@ -2531,6 +3090,39 @@ async function abandonDispatched(
 ): Promise<void> {
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched") continue
+    const commandInstance = instanceOf(state, record.id)
+    if (commandInstance?.verb === "command") {
+      const key = commandKey(runDir, record.id, record.attempts)
+      const handle = commandHandles.get(key)
+      if (handle !== undefined) {
+        if (handle.exit === null) handle.child.killGroup("SIGKILL")
+      } else {
+        await killStrandedCommandGroup(runDir, record, deps)
+      }
+      commandHandles.delete(key)
+      record.status = "abandoned"
+      const interrupted = interruptedCommandResult(runDir, record, commandInstance, handle, now)
+      record.command = interrupted.result
+      appendLog(
+        runDir,
+        { event: "stop", reason: state.run.stopReason ?? "policy", step: record.id },
+        now,
+      )
+      appendLog(
+        runDir,
+        commandLogRecord(
+          "command_interrupted",
+          record,
+          null,
+          null,
+          interrupted.result.durationMs,
+          interrupted.output,
+        ),
+        now,
+      )
+      writeCheckpoint(runDir, record.id, repoOf(state, runDir, commandInstance), now)
+      continue
+    }
     // Mark the status before the guard's early write so the persisted state is
     // one the prompt-hook guard accepts.
     record.status = "abandoned"
@@ -3334,6 +3926,11 @@ async function schedule(
       writeCheckpoint(runDir, instance.id, repoOf(state, runDir, instance), now)
       record.status = "done"
       appendLog(runDir, { event: "checkpoint", step: instance.id }, now)
+      continue
+    }
+    if (instance.verb === "command") {
+      const outcome = await runCommand(state, runDir, instance, record, now, deps)
+      if (outcome === "failed") return
       continue
     }
 

@@ -44,7 +44,7 @@ interface RepeatDraft {
 interface Draft {
   readonly id: string
   readonly nodeId: string
-  readonly verb: Verb | "ask" | "checkpoint" | "do"
+  readonly verb: Verb | "ask" | "checkpoint" | "do" | "command"
   readonly skill: string | null
   readonly args: readonly string[]
   readonly onError: string
@@ -58,6 +58,9 @@ interface Draft {
   /** Every enclosing foreach, do, or worktree frame, outermost first. */
   readonly foreachFrames: readonly ForeachFrame[]
   readonly askText?: string
+  readonly commandShell?: string
+  readonly commandCwd?: string
+  readonly commandText?: string
   readonly repeat: RepeatDraft | null
   /** Every enclosing repeat with its round, outermost first. */
   readonly repeatFrames: readonly { readonly repeat: RepeatDraft; readonly round: number }[]
@@ -318,6 +321,34 @@ function collectDrafts(
       continue
     }
 
+    if (node.kind === "command") {
+      drafts.push({
+        id: `${node.id}${frameSuffix(ctx.frames)}`,
+        nodeId: node.id,
+        verb: "command",
+        skill: null,
+        args: [],
+        onError: node.on_error,
+        boundMs: parseDuration(node.bound) ?? 30 * 60 * 1000,
+        frames: ctx.frames,
+        lane: laneKey(ctx.lane),
+        blocks: ctx.blocks,
+        workItem: innermostForeach?.item ?? null,
+        foreachVar: innermostForeach?.varName ?? null,
+        foreachNodeId: innermostForeach ? innermostForeach.id : null,
+        foreachFrames: ctx.foreachs,
+        commandShell: substituteText(node.shell, ctx),
+        ...(node.cwd !== undefined ? { commandCwd: substituteText(node.cwd, ctx) } : {}),
+        commandText: substituteText(node.command, ctx),
+        repeat: innermostRepeat,
+        repeatFrames: ctx.repeats.map((repeat) => ({ repeat, round: repeat.round })),
+        repeatKeys: ctx.repeats.map((repeat) => repeat.key),
+        doFrame: null,
+        doIteration: ctx.doIteration,
+      })
+      continue
+    }
+
     drafts.push({
       id: `${node.id}${frameSuffix(ctx.frames)}`,
       nodeId: node.id,
@@ -384,6 +415,9 @@ function buildInstances(drafts: readonly Draft[]): StepInstance[] {
       foreachNodeId: draft.foreachNodeId,
       foreachs: draft.foreachFrames,
       ...(draft.askText !== undefined ? { askText: draft.askText } : {}),
+      ...(draft.commandShell !== undefined ? { commandShell: draft.commandShell } : {}),
+      ...(draft.commandCwd !== undefined ? { commandCwd: draft.commandCwd } : {}),
+      ...(draft.commandText !== undefined ? { commandText: draft.commandText } : {}),
       repeat: draft.repeat,
       roundStartIndex: round ? round.start : -1,
       roundEndIndex: round ? round.end : -1,

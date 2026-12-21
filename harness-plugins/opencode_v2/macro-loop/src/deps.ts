@@ -5,6 +5,7 @@
  * real timer, or the real clock.
  */
 
+import type { CommandChild } from "./command-capture.js"
 import type { MacroRoots } from "./macros.js"
 import type { Registry } from "./registry.js"
 
@@ -140,4 +141,19 @@ export interface RuntimeDeps {
    * dispatched afterwards is this instance's own child and reads false.
    */
   superviseOnly?(runDir: string, dispatchedAt?: number): boolean
+  /**
+   * Test seam: read a process's start time. Absent uses the default `ps`
+   * lookup, so tests can supply start times without real processes.
+   */
+  processStartTime?(pid: number): Promise<number | null>
+  /**
+   * Test seam: spawn a command child. Absent uses the default shell spawner
+   * with the resolved executable path, cwd, and single `-c` argument.
+   */
+  spawnCommand?(input: {
+    readonly shell: string
+    readonly shellPath: string
+    readonly command: string
+    readonly cwd: string
+  }): CommandChild
 }

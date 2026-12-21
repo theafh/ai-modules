@@ -9,6 +9,7 @@
  */
 
 import {
+  COMMAND_SHELLS,
   DEFAULT_BOUND,
   DEFAULT_BUDGET,
   LOOP_POLICIES,
@@ -48,6 +49,7 @@ export interface HelpLanguage {
   readonly loopPolicies: readonly string[]
   readonly budget: readonly HelpBudgetField[]
   readonly defaultBound: string
+  readonly commandShells: readonly string[]
 }
 
 /** The most lines help may render, so the reference stays a compact lookup. */
@@ -74,6 +76,7 @@ export const DEFAULT_LANGUAGE: HelpLanguage = {
     value: renderBudgetDefault(key, value),
   })),
   defaultBound: DEFAULT_BOUND,
+  commandShells: COMMAND_SHELLS,
 }
 
 /** One verb line: the skill it runs, `git direct`, or the `custom` escape. */
@@ -90,7 +93,7 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     "# Macro help",
     "",
     "## Run model",
-    "A run executes a declarative `.macro` spec as one fresh child agent session per step.",
+    "A run executes a declarative `.macro` spec as one fresh child agent session per step, while a `command` statement runs its shell directly with no child session.",
     "The child records its result with the `macro_return` tool, or writes the mailbox file its brief names when that tool is unavailable.",
     "A run directory holds `state.json`, `mailbox/`, and `log.jsonl`; the registry spans every repository and worktree.",
     "A macro resolves from the repo store, then the user store, then the shipped `specs/`.",
@@ -122,6 +125,7 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     "",
     "## Statements",
     `- \`step <verb> [args] [on_error P] [bound=D]\` runs one verb; the bound defaults to ${language.defaultBound}.`,
+    `- \`command [shell=<${language.commandShells.join("|")}>] [cwd=<path>] [on_error P] [bound=D] "<command>"\` runs the shell directly with no child session; the shell defaults to ${language.commandShells[0] ?? "sh"}.`,
     '- `ask "text"` parks the run for an operator answer; `checkpoint` records a resumable point.',
     "- `foreach <selector> as <var> [parallel N]` runs its body per item and closes with `end`.",
     "- `repeat [max_rounds=N] [on_unmet P]` runs its body until a return-tested predicate.",

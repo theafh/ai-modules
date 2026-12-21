@@ -2893,3 +2893,17 @@ compared against the re-expanded placeholder so a `retain` edit with frozen
 work is refused as `frozen`.
 
 - concepts/macro-loop-hot-swap.md: the frozen-boundary passage names the worktree frame and worktree-body recursion; `updated:` becomes 2026-12-20
+
+## [2026-12-21 01:20] update | A generic command step in macro-loop
+
+The macro-loop pages now record the direct shell `command` step: its bound kill
+fails as `command timed out` and never re-pends or increments `record.retries`
+(child-step bound retry and shared retry counter qualified accordingly), a
+stranded `dispatched` command record fails as `command interrupted` even under
+supervise-only adoption, and the frozen hot-swap key includes a command's
+shell, cwd, and command text while a pending command edit applies.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the bound re-dispatch, `bound_warning`/`bound_overrun`, and shared-retry-counter passages qualify the child-step rules against a `command` record; `updated:` becomes 2026-12-21
+- concepts/macro-loop-run-ownership.md: the supervise-only passage records that a command record is exempt and fails as `command interrupted`; `updated:` becomes 2026-12-21
+- concepts/macro-loop-hot-swap.md: the frozen-key passage includes a command's shell, cwd, and command text; `updated:` becomes 2026-12-21
+- index.md: the run-ownership, hot-swap, and bounds entries name the command step's rules

@@ -77,6 +77,53 @@ suite("the wiki states the answered-parked resume path and the parked recipe", (
   })
 })
 
+describe("the published descriptions name the direct shell command step", () => {
+  test("the package description and the harness README row both name the command step", () => {
+    const pkg = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
+    ) as { description: string }
+    expect(pkg.description).toContain("a direct shell `command` step")
+    expect(pkg.description).not.toContain("one fresh agent session per step, state on disk")
+    const harnessReadme = readFileSync(join(import.meta.dir, "..", "..", "README.md"), "utf8")
+    const row = (
+      harnessReadme
+        .split("\n")
+        .find((line) => line.includes("| [`macro-loop`](macro-loop/README.md)")) ?? ""
+    ).replace(/\s+/g, " ")
+    expect(row).toContain("a direct shell `command` step")
+    expect(row).not.toContain("one fresh agent session per step, state on disk")
+  })
+})
+
+describe("the README documents command steps", () => {
+  test("the Command steps section states syntax, validation, quoting, output, exit mapping, bound/stop semantics, and log events", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    const start = readme.indexOf("## Command steps")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = readme.indexOf("## Failure policies", start)
+    expect(end).toBeGreaterThan(start)
+    const section = readme.slice(start, end)
+    expect(section).toContain('command [shell=<sh|bash|zsh>]')
+    expect(section).toContain("command cwd unavailable")
+    expect(section).toContain("command cwd outside root")
+    expect(section).toContain("command shell unavailable")
+    expect(section).toContain("command spawn failed")
+    expect(section).toContain("echo \\\"$task\\\"")
+    expect(section).toContain("COMMAND_OUTPUT_LIMIT_BYTES")
+    expect(section).toContain("command exited 0")
+    expect(section).toContain("command killed by <signal>")
+    expect(section).toContain("command timed out")
+    expect(section).toContain("command_start")
+    expect(section).toContain("command_result")
+    expect(section).toContain("command_interrupted")
+    expect(section).toContain("bound_overrun")
+    const text = readme
+    expect(text).toContain("`command` text, and a `command`'s `cwd`")
+    expect(text).toContain("`command/` (per-step markers and captured stdout/stderr files)")
+    expect(text).toContain("a command's shell, cwd, and command text")
+  })
+})
+
 describe("the README documents prompt steps", () => {
   test("the Prompt steps section states syntax, quoting, placeholders, behavior, and the dedicated-verb preference", () => {
     const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")

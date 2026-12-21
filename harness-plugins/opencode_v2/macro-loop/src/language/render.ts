@@ -26,6 +26,13 @@ function renderNode(node: MacroNode, indent: string): string[] {
       const args = node.args.length > 0 ? ` ${node.args.join(" ")}` : ""
       return [`${indent}${head}${args} on_error ${node.on_error} bound=${node.bound}`]
     }
+    case "command": {
+      const cwd = node.cwd !== undefined ? ` cwd=${node.cwd}` : ""
+      const command = node.command.replace(/"/g, '\\"')
+      return [
+        `${indent}command shell=${node.shell}${cwd} on_error ${node.on_error} bound=${node.bound} "${command}"`,
+      ]
+    }
     case "ask":
       return [`${indent}ask "${node.text.replace(/"/g, '\\"')}"`]
     case "checkpoint":

@@ -104,6 +104,28 @@ export interface StepNode {
   readonly bound: string
 }
 
+/** The shells a `command` statement may select. */
+export const COMMAND_SHELLS = ["sh", "bash", "zsh"] as const
+
+export type CommandShell = (typeof COMMAND_SHELLS)[number]
+
+/**
+ * A direct shell `command` statement. It runs in the runtime with no child
+ * session, unlike a `step`, and carries its own shell, working directory,
+ * policy, and bound.
+ */
+export interface CommandNode {
+  readonly kind: "command"
+  readonly id: string
+  readonly shell: string
+  /** Omitted means the execution root; the runtime records it as `.`. */
+  readonly cwd?: string
+  readonly command: string
+  readonly on_error: string
+  /** A duration string such as `45m`; the parser always fills it. */
+  readonly bound: string
+}
+
 export interface AskNode {
   readonly kind: "ask"
   readonly id: string
@@ -169,6 +191,7 @@ export interface DoNode {
 
 export type MacroNode =
   | StepNode
+  | CommandNode
   | AskNode
   | CheckpointNode
   | ForeachNode

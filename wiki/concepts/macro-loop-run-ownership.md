@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-15
+updated: 2026-12-21
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -77,7 +77,11 @@ old tick: the re-adopted tick accepts a recorded return and advances a settled
 step, but never fails or re-dispatches a child the run carried when it was
 claimed, so the duplicate dispatch this section records cannot recur. The claim
 instant is what scopes the guard: a child dispatched after it is this instance's
-own child, so its lost return and its bound still fail it.
+own child, so its lost return and its bound still fail it. A `command` record is
+never a host-resumable child, so the supervise-only guard does not hold it: a
+stranded `dispatched` command record is failed as `command interrupted` even
+when the run was adopted in supervise-only mode, and `supervision.settle` then
+clears the mode because no step remains `dispatched`.
 
 ## Surviving host location eviction
 
