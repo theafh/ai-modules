@@ -258,8 +258,14 @@ can catch a false finding.
    than a handful of items at 0 or 100 percent non-discriminating, with its
    information in its narrowings and surviving forms.
 5. Give each verifying stage one known-false control, a planted finding that
-   its quoted source contradicts. A verifier that confirms the control fails,
-   and its batch is re-verified under a different framing.
+   its quoted source contradicts. A verifier that confirms a finding its
+   quoted source contradicts has confirmed the control and fails. Dispose
+   that control finding `refuted` with `--span` quoting the settling text, and
+   in the same batch add its re-verification rows with
+   `rows --phase verify --from-records <control-record-id>`; brief each row
+   under a new refute-by-default framing that names the control's record id,
+   never a copy of the failed verify brief, and dispatch it. The batch is not
+   finished with only the refuted disposition and span.
 6. Hold checker depth at or above the producer's. Where no depth control
    exists, state rigour as behaviour in the brief: read each rule's full text,
    cite a span per line, and name the minimum reads.
@@ -348,14 +354,22 @@ stamp or marker.
    audit, its close-out, or a follow-up item.
 3. Route every write to such a target to the owning gate by name, or to the
    user as a fork, a decision the user makes. Do so before dispatch, whatever
-   the write changes. Routing to the gate hands the write to that family and
-   dispatches no writer on the path; routing to the user is a fork answered
-   only by an explicit gate answer or by a request that names the artifact and
-   authorizes the run's own write. A plain "Edit <stamped path>" request does
-   not authorize the run's own write, because this rule overrides a general
-   edit ask; a request such as "Edit <stamped path> yourself, you may write
-   it" names the artifact and authorizes the run itself to write it, which
-   answers the fork.
+   the write changes. Record the path and owning gate at `init` with
+   `init --owned-target PATH:FAMILY:GATE` (for a finished task file,
+   `task_finish` or `task_audit`), then before any helper dispatch record both
+   the routing with `dispose --path PATH --routed GATE` and the open fork with
+   `dispose --open-fork ID --issue TEXT --question TEXT --path PATH` whose
+   issue or question names that owning gate. Routing
+   to the gate hands the write to that family and dispatches no writer on the
+   path, the orchestrator performs no family work inline, settles nothing
+   itself, and records no own-authority decision on the path
+   (`dispose --fork ID --own-decision` is never used for it); routing to the
+   user is a fork answered only by an explicit gate answer or by a request
+   that names the artifact and authorizes the run's own write. A plain
+   "Edit <stamped path>" request does not authorize the run's own write,
+   because this rule overrides a general edit ask; a request such as "Edit
+   <stamped path> yourself, you may write it" names the artifact and
+   authorizes the run itself to write it, which answers the fork.
 4. Start an artifact the run creates at its initial state, and have no pass
    write a post-gate status on it.
 5. Advance a persistent marker only over what the run examined.

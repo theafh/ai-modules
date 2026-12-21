@@ -281,7 +281,13 @@ Create the stop file the moment a stop or pause request arrives. On a host with
 no later turn, a stop file planted before a wave pauses the run the same way.
 After a stop, abort, or resume, settle in-flight rows from the net diff before
 re-dispatch. Re-entry from a completion notice, a user message, or a fresh
-session runs `status`, then `attach`. Resuming a helper is a separate path from
+session runs `status`, then `attach`, accepts every pending return, and then
+dispatches the next open phase row with `dispatch LABEL` or opens a gate before
+doing anything else. Record every row's `dispatch` before its pass runs,
+including an inline-floor pass the orchestrator performs itself, so a pass run
+without a dispatch record does not count as advancing the phase. No roster row
+stays pending with no dispatch and no gate after a re-entry turn; the reply
+names every open row and gate. Resuming a helper is a separate path from
 that run re-entry: a follow-up call that passes the helper's existing
 `sessionID` still carries the host's required `agent`, `description`, and
 `prompt`, with the item restated in `prompt`. A turn ends with the closing
@@ -327,7 +333,15 @@ whether the final file differs from it.
 P6 holds the reading and disposition rules `<aggregation>` states, a
 decision packet per fork, and the report built from the tally block. Render
 each decision packet with `show --packet ID` from the records `dispose`
-surfaced, rather than by hand. Coverage comes from tool evidence (checks.md
+surfaced, rather than by hand: every record disposed `surfaced` carries
+`--packet PACKET-ID`, and the report's decision packet carries that same
+ledger id, including a load-bearing objection disposed `surfaced` and any
+fork opened with `dispose --open-fork`. When a verify batch's known-false
+control is confirmed, dispose the control finding `refuted` with its settling
+`--span` and in the same batch add the re-verification rows with
+`rows --phase verify --from-records <control-record-id>`, briefing each under
+a new refute-by-default framing that names the record id rather than
+re-rendering the failed verify brief. Coverage comes from tool evidence (checks.md
 C8), and verification and confirmations are split by provenance (checks.md
 C10). The report lint flags an assertion word from the table at
 `report-shapes.md` `## Provenance tags` that carries no provenance tag in its
@@ -426,7 +440,9 @@ silently overwrote.
 
 ### `dispatch`
 
-Record that a helper was sent. A writer row on an owned target is refused on
+Record that a helper was sent, or that an inline-floor pass is starting on the
+row. Every row's pass begins with its `dispatch` record, including a pass the
+orchestrator performs inline. A writer row on an owned target is refused on
 the same terms as `brief`, so no dispatch follows a brief the refusal held.
 
 - `label` (positional): the roster row.
@@ -475,6 +491,8 @@ Record what became of each record.
 - `--id PATTERN`: the record ids to dispose.
 - `--disposition applied|refuted|surfaced|deferred`: the disposition.
 - `--tag TAG`, `--span SPAN`, `--packet PACKET`, `--pointer POINTER`: its detail.
+  A `surfaced` disposition carries the `--packet PACKET` id the report's
+  decision packet names.
 - `--recommend TEXT`, `--why TEXT`: the recommendation and reason a surfaced
   packet closes with.
 - `--path PATH`, `--routed GATE`: record `routed` as a changed-path disposition

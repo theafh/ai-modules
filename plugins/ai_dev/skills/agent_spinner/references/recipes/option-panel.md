@@ -13,7 +13,7 @@ Open the run with `init` over one Design row per designer. Every designer brief 
 
 Create the blind base snapshot with `snapshot --base` over the tracked paths in the candidate's footprint, and name its file paths in every designer brief, so the designers see the files as they stood before the candidate change. Sighted judges and refuters, who may see the change, read a `snapshot` of the working tree.
 
-Hand your preference notes to `brief` as withheld text, so only their hash enters the designer rows. The refuters' numbered claims become ledger records, and you build the decision packet from those records, read through `show`.
+Hand your preference notes to `brief` as withheld text, so only their hash enters the designer rows. The refuters' numbered claims become ledger records, and you build the decision packet from those records, read through `show`. When the user has not chosen an option, open the choice as a fork with `dispose --open-fork ID --issue TEXT --question TEXT`, dispose each load-bearing objection finding `surfaced` with `dispose --id RECORD-ID --disposition surfaced --packet PACKET-ID`, and render the packet with `show --packet PACKET-ID`; the packet in the report carries that ledger id and lists the leading option with its recorded objection.
 </ledger_steps>
 
 <phases>

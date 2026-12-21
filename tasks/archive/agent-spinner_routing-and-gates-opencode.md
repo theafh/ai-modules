@@ -2,9 +2,11 @@
 description: "Make agent_spinner on the default DeepSeek/OpenCode worker record routing, forks and gates in the ledger, advance open runs, and surface dispositions and re-verification rows."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-19T17:08:46Z
-updated: 2026-12-20T21:35:35Z
-status: ready
+updated: 2026-12-21T11:26:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make agent_spinner keep routing, gates, and dispositions in the ledger on the default DeepSeek/OpenCode worker
@@ -31,7 +33,7 @@ The failure evidence comes from the DeepSeek/OpenCode + local llm-gateway eval r
 
 Relevant skill surfaces live under `plugins/ai_dev/skills/agent_spinner/`: `SKILL.md` blocks `<judgement>`, `<invocation_boundary>`, and `<run_state>`, the ledger references that describe dispositions and batch re-verification, and `scripts/run_ledger.py` where the ledger mechanics live. Archived tasks `agent-spinner_stamped-write-routing`, `agent-spinner_unanswered-fork-holds-run`, and `agent-spinner_judgement-containment` delivered the underlying ledger and routing mechanisms; this task closes the gap in how the shipped skill directs the default worker to use them.
 
-**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<run_state>` and `references/run-protocol.md`'s Ledger floor are co-edited with [agent-spinner_report-contract-opencode.md](archive/agent-spinner_report-contract-opencode.md); the shared regions must be coordinated when the edits land.
+**Coordination:** `plugins/ai_dev/skills/agent_spinner/SKILL.md`'s `<run_state>` and `references/run-protocol.md`'s Ledger floor are co-edited with [agent-spinner_report-contract-opencode.md](agent-spinner_report-contract-opencode.md); the shared regions must be coordinated when the edits land.
 
 ## Approach
 
