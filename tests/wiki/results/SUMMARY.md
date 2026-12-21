@@ -11,7 +11,7 @@ Prior run: `run-20261221-002241` (same scenario; pass-1 passed, pass-2 worker in
   log-scope change touches — `AS-8`–`AS-11` plus the new `AS-13`–`AS-18` — pass
   at **2 passes each, 20/20 runs clean**, with **0 regressions** against the
   prior run. The `L2-*`, `WI-*`, `WU-*`, and `AS-1`–`AS-5` scenarios were not
-  re-run in that subset; the four-eval scoped run behind `Latest run` is
+  re-run in that subset; the four-eval scoped run `run-20261107-095238` is
   recorded below.
 - No filesystem leak: `~/wiki` was never created; all writes stayed in sandboxes
 
