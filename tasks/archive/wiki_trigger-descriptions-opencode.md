@@ -2,9 +2,11 @@
 description: "Refine wiki-family description trigger contexts so wiki, wiki_fix, wiki_import, and wiki_wrapup reach 100% precise on the DeepSeek/OpenCode trigger evals."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-19T19:45:00Z
-updated: 2026-12-20T18:40:17Z
-status: ready
+updated: 2026-12-21T13:32:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Wiki-family descriptions trigger each sibling on the DeepSeek/OpenCode trigger evals
@@ -34,7 +36,7 @@ The 2026-12-19 DeepSeek/OpenCode + local `llm-gateway` trigger-eval runs in the 
 
 The four `description:` frontmatter lines live in `plugins/knowledge_management/skills/{wiki,wiki_fix,wiki_import,wiki_wrapup}/SKILL.md`. They overlap around add, import, audit, wrapup, save-thoughts, and query-notes phrasings, causing cross-family misroutes and no-trigger misses.
 
-Prior art: the finished [wiki activation-surface task](archive/wiki_activation-surface-and-descriptions.md) established the non-overlapping activation surface and purpose-first description shape; this task closes the residual DeepSeek/OpenCode trigger misses without reopening that boundary. The archived `wiki_query-filing-decision-trigger-opencode` task concerns layer-2 filing-decision report wording, not trigger descriptions, so it does not overlap.
+Prior art: the finished [wiki activation-surface task](wiki_activation-surface-and-descriptions.md) established the non-overlapping activation surface and purpose-first description shape; this task closes the residual DeepSeek/OpenCode trigger misses without reopening that boundary. The archived `wiki_query-filing-decision-trigger-opencode` task concerns layer-2 filing-decision report wording, not trigger descriptions, so it does not overlap.
 
 ## Approach
 

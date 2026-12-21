@@ -1,7 +1,7 @@
 ---
 name: wiki_fix
-description: Audit and autonomously fix every issue in the wiki by invoking the `auto_shaper_wiki` agent. The issues it covers are structure, content, splits, links, tags, scaffold drift, and cross-page contradictions. Use when the user asks to fix, repair, lint, audit, health-check, clean up, or auto-repair their wiki.
-version: 1.1.8
+description: Audit and autonomously fix every issue in the wiki by invoking the `auto_shaper_wiki` agent. The issues it covers are structure, content, splits, links, tags, scaffold drift, and cross-page contradictions. Use when the user asks to audit, fix, repair, lint, health-check, clean up, or auto-repair their wiki or knowledge base; when the wiki has broken links, orphans, missing index entries, broken index entries, a drifted SCHEMA.md scaffold, messy pages after manual moves, or anatomy issues; when the wiki is full of orphans after archiving a hub page; or when asked to fix broken links or go through every page against the canonical templates. Owns all audit-and-repair of the wiki. Direct page writes and lookups belong to wiki, external-resource import to wiki_import, and session wrap-up to wiki_wrapup.
+version: 1.1.9
 author: Andreas F. Hoffmann
 license: MIT
 ---

@@ -1,7 +1,7 @@
 ---
 name: wiki_wrapup
-description: Wrap up the current chat session by mining it for durable knowledge, comparing the findings against the existing wiki, and surfacing both candidate additions and contradictions with concrete reconciliation suggestions. Use when the user asks to wrap up, close, or end a session; to capture, harvest, or persist what we discussed into the wiki; to ingest the session into the wiki; to reconcile the conversation with existing notes; or whenever a research or exploration chat is concluding and produced reusable knowledge worth keeping.
-version: 1.1.8
+description: Wrap up the current chat session by mining it for durable knowledge, comparing the findings against the existing wiki, and surfacing both candidate additions and contradictions with concrete reconciliation suggestions. Use when the user asks to wrap up, close, or end a session; to save, capture, harvest, or persist thoughts or discussion from the current chat or conversation into their wiki or notes, such as "i wrote some thoughts during our chat earlier, can we save them to my wiki"; to ingest this chat or session into the wiki; to reconcile the conversation with existing notes; or whenever a research or exploration chat is concluding and produced reusable knowledge worth keeping. Owns chat-session capture and wrap-up. Direct page writes and lookups belong to wiki, external-resource import to wiki_import, and audit-and-repair to wiki_fix.
+version: 1.1.9
 author: Andreas F. Hoffmann
 license: MIT
 ---

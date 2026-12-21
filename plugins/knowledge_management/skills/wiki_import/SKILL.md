@@ -1,7 +1,7 @@
 ---
 name: wiki_import
-description: Import one external resource (URL, file, paper, PDF, transcript, meeting note, paste) into the wiki via a user-reviewable triage; emit the full three-section proposal before any wiki page is written, apply the batch in the same turn only when the invoking turn explicitly authorizes applying, and wait for user selections on proposal-only or review requests. Capture a mid-conversation paste, transcript, meeting note, screenshot OCR, voice memo, or internal scratch as a `raw/` sidecar cited in the page's `sources` frontmatter. Use when the user asks to ingest, import, integrate, digest, absorb, review-before-adding, or propose-then-add a pointed-at resource, or when a page edit draws on an artifact the conversation supplied, whether or not the user called it an import.
-version: 1.3.8
+description: "Import one external resource (URL, file, PDF, transcript, meeting note, paste) into the wiki via user-reviewable triage: emit the three-section proposal before any page write, wait for selections on proposal-only requests, and apply the batch in the same turn when authorized. Capture a paste, transcript, meeting note, screenshot, voice memo, or scratch as a `raw/` sidecar cited in `sources` frontmatter. Use when the user asks to ingest, import, integrate, digest, absorb, process, fetch, review or propose before adding a pointed-at resource (URL, file, PDF, meeting transcript, pasted transcript), to add a page based on a meeting transcript or pasted source (\"can you add one based on the meeting transcript I'll paste in\") even when a wiki path is named, to stop after the proposal or show the diff first, or when a page edit draws on a supplied artifact, even if not called an import. Direct page adds and lookups belong to wiki; wrap-up to wiki_wrapup; audit-and-repair to wiki_fix."
+version: 1.3.9
 author: Andreas F. Hoffmann
 license: MIT
 ---
