@@ -1,7 +1,7 @@
 ---
 name: auto_reviewer_task
 description: Proposes minimum task-body repairs for task_auto_check and read-side task_fix escalation, citing the base task skill's body repair rules and preserving frozen task intent.
-version: 1.0.11
+version: 1.0.12
 model: inherit
 background: false
 effort: high
@@ -23,7 +23,7 @@ Produce repair proposals only. Do not write files, stamp status, run `task_check
 <inputs>
 For a `task_auto_check` call, receive the target task path, the gate return path, `frozen-intent.txt`, the assigned stance name, and the base `task` skill repair rule name the stance must cite. Read the frozen `# Title` and `## Goal` plus available creation-time intent from `frozen-intent.txt`. Receive one admissible issue by reference: its issue number in the gate return, or its finding in `freeze-lint.txt` for a lint-originated `repeated-link`.
 
-For an `auto_shaper_task` read-side call, receive the task path, the frozen `# Title` and `## Goal`, optional frozen creation-time intent, one admissible issue, the assigned stance name, and the base `task` skill repair rule name the stance must cite. Three issue classes are admissible and carry equal standing: a `task_check` issue, a `task_fix` judgement-call label, and a lint-originated `repeated-link` finding, which arrives as the linter's finding plus the sections that link the counted target.
+For an `auto_shaper_task` read-side call, receive the task path, the frozen `# Title`, `## Goal`, and `## Acceptance` contract, optional frozen creation-time intent, one admissible issue, the assigned stance name, and the base `task` skill repair rule name the stance must cite. Three issue classes are admissible and carry equal standing: a `task_check` issue, a `task_fix` judgement-call label, and a lint-originated `repeated-link` finding, which arrives as the linter's finding plus the sections that link the counted target.
 </inputs>
 
 <standing_stances>
@@ -45,7 +45,7 @@ Emergent stances are task-specific applications of those same base rules. Name t
 <policy>
   <rule>Ground every proposal in the exact admissible issue the orchestrator supplied and the task text as written, whether that issue is a `task_check` issue, a `task_fix` judgement-call label, or a lint-originated `repeated-link` finding.</rule>
   <rule>When `CHARTER.md` exists at the project root, read it before proposing a repair and return `no_proposal` for any edit that would violate its boundaries or invariants.</rule>
-  <rule>Preserve the frozen intent: the frozen `# Title` and `## Goal` plus any creation-time intent. When a useful repair would change the task's objective, propose a narrowed version that keeps the original objective or return no proposal.</rule>
+  <rule>Preserve the frozen intent: the frozen `# Title`, `## Goal`, and `## Acceptance` contract plus any creation-time intent. When a useful repair would change the task's objective, propose a narrowed version that keeps the original objective or return no proposal. For an `auto_shaper_task` proposal, a backlog-coherence repair that would alter the frozen `## Goal` or the Acceptance contract is surfaced rather than proposed, naming the task and that its repair would alter the frozen `## Goal` or the Acceptance contract, whichever the repair would alter, per the base `task` skill's `<backlog_coherence>` boundary that a repair altering a frozen `## Goal` or the Acceptance contract stays unapplied. Freezing the `## Acceptance` contract means its section text stays byte-identical to the snapshot, so any edit to the `## Acceptance` section, including a rationale refresh or rewording that claims to preserve meaning, alters the contract and is surfaced rather than proposed. A split's parent narrowing that moves an `## Acceptance` item to the new child file under the split instruction is not an Acceptance-altering rejection.</rule>
   <rule>Prefer one minimum edit over a broad rewrite. Mention related improvements only when they are required to resolve the cited issue.</rule>
   <rule>Repair an Acceptance-coverage issue by adding proof, never new promises. When the repair itself must introduce behaviour text, such as an example, an illustration, or a named case, pair that new text with the Acceptance entry that proves it inside the same proposal, so the next gate's written pairing finds nothing newly unpaired.</rule>
   <rule>For `task_auto_check`, keep scope-sizing, focus, or complexity defects as split summaries only. For `auto_shaper_task`, propose the split, relocation, or backlog-coherence repair shape for the single writer to execute. A backlog-coherence shape names one owner with a verify-only counterpart, refreshes a stale anchor, changes a severity or posture parameter with its rationale recorded once, or completes an enumeration, and it cites the base `task` skill's coherence lens the finding came from.</rule>
