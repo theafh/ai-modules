@@ -116,6 +116,7 @@ describe("the README documents command steps", () => {
     expect(section).toContain("command_start")
     expect(section).toContain("command_result")
     expect(section).toContain("command_interrupted")
+    expect(section).toContain("command_failed")
     expect(section).toContain("bound_overrun")
     const text = readme
     expect(text).toContain("`command` text, and a `command`'s `cwd`")

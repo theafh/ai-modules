@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PassThrough } from "node:stream"
 import { writeJsonAtomic } from "../src/atomic.js"
@@ -565,6 +575,14 @@ describe("command pre-spawn validation and spawn failure", () => {
       expect(child.dispatches).toHaveLength(0)
       expect(events(runDir).some((entry) => entry.event === "command_start")).toBe(false)
       expect(existsSync(commandMarkerPath(runDir, "s1", 1))).toBe(false)
+      expect(events(runDir).find((entry) => entry.event === "command_failed")).toEqual(
+        expect.objectContaining({
+          step: "s1",
+          verb: "command",
+          attempt: 0,
+          reason: "command cwd unavailable",
+        }),
+      )
     }
   })
 
@@ -594,6 +612,22 @@ command cwd=$dir "echo hi"
     expect(state.steps.s1.summary).toBe("command cwd outside root")
     expect(state.steps.s1.attempts).toBe(0)
     expect(state.consumed.iterations).toBe(0)
+  })
+
+  test("a cwd symlink pointing outside the execution root fails as command cwd outside root", async () => {
+    const repo = tempRepo()
+    const outside = mkdtempSync(join(tmpdir(), "macro-loop-outside-"))
+    symlinkSync(outside, join(repo, "link"))
+    const { runDir, deps, child } = await boot(`macro m
+command cwd=link "echo hi"
+`, repo)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.steps.s1.summary).toBe("command cwd outside root")
+    expect(state.steps.s1.attempts).toBe(0)
+    expect(child.dispatches).toHaveLength(0)
+    expect(events(runDir).some((entry) => entry.event === "command_start")).toBe(false)
   })
 
   test("an absent shell fails as command shell unavailable with no dispatch consumed", async () => {

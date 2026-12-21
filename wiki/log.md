@@ -2907,3 +2907,11 @@ shell, cwd, and command text while a pending command edit applies.
 - concepts/macro-loop-run-ownership.md: the supervise-only passage records that a command record is exempt and fails as `command interrupted`; `updated:` becomes 2026-12-21
 - concepts/macro-loop-hot-swap.md: the frozen-key passage includes a command's shell, cwd, and command text; `updated:` becomes 2026-12-21
 - index.md: the run-ownership, hot-swap, and bounds entries name the command step's rules
+
+## [2026-12-21 12:35] update | Qualify command bound overrun and checkpoint claims
+
+The bounds page now scopes the bound-kill checkpoint, `priorAttempt`, and
+token-source claims to child steps and records that a `command` bound kill
+writes no checkpoint, sets no `priorAttempt`, and logs no token count or source.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the bound-kill and `command` bound-kill passages qualify the checkpoint, `priorAttempt`, and token claims; `updated:` stays 2026-12-21

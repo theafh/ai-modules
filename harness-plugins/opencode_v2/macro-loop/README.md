@@ -462,10 +462,13 @@ command is never a host-resumable child.
 The log records `command_start` with the step, verb `command`, shell, cwd,
 attempt, and pid; `command_result` with the step, verb, attempt, exit code or
 signal, duration, output paths, byte counts, and truncated flag;
-`command_interrupted` with the same result fields for a stop or restart; and the
-ordinary `bound_overrun` with verb `command` and its duration for a timeout,
-with no `command_result`. `macro stats` and the flyout summary show a `command`
-row from these events.
+`command_interrupted` with the same result fields for a stop or restart;
+`command_failed` with the step, verb `command`, attempt, and reason for a
+pre-spawn validation or spawn failure; and the ordinary `bound_overrun` with
+the step, verb `command`, attempt, retries, and duration for a timeout, with no
+`command_result`, no token count or token source, and no checkpoint or
+`priorAttempt`. `macro stats` and the flyout summary show a `command` row from
+these events.
 
 ## Failure policies
 
@@ -602,7 +605,7 @@ that goes idle without writing a return first gets one nudge after a 60-second
 grace period, naming the step, its session, and the mailbox path, and asking for
 its return without redoing work. If it still writes no return one more grace
 window after that nudge, the step fails and logs `return_missing` with its
-session, outcome, and idle time. A child that reaches its bound instead is
+session, outcome, and idle time. A child step that reaches its bound instead is
 killed and logs `bound_overrun` with its step, verb, attempt, retries, tokens
 with their source, and duration, and its work is checkpointed under
 `<runDir>/checkpoint/<step-id>.json`. The retry's brief carries a prior-attempt
@@ -657,9 +660,10 @@ is ignored. The runtime writes
 Token totals are measured, not guessed: the runtime reads each child session's
 cumulative usage and counts it, and falls back to the child's self-reported
 `tokens` only when the session's usage is unreadable. Every `return`,
-`bound_overrun`, `stop`, and `dispatch_failed` log line names the source
-(`measured`, `self_report`, or `unreadable`) beside the number, so a reader can
-tell a measurement from a report. A run keeps a monotonic `spentTokens` total
+child-step `bound_overrun`, `stop`, and `dispatch_failed` log line names the
+source (`measured`, `self_report`, or `unreadable`) beside the number, so a
+reader can tell a measurement from a report; a command's `bound_overrun` carries
+no token count or source because a command has no child session. A run keeps a monotonic `spentTokens` total
 that no resume resets, beside the budget's `tokens` window, which a budget-stop
 resume clears.
 

@@ -12,7 +12,16 @@
  * pool multiplies the damage of two concurrent ticks reading one state.
  */
 
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { readJson, readText, writeJsonAtomic } from "./atomic.js"
 import { clearBackgroundMarker, processIdentity } from "./background.js"
@@ -330,7 +339,17 @@ function failCommandAttempt(
   record.command = undefined
   record.owedAction = "failure"
   record.settledActionApplied = false
-  appendLog(runDir, { event: "command_failed", step: record.id, reason: summary }, now)
+  appendLog(
+    runDir,
+    {
+      event: "command_failed",
+      step: record.id,
+      verb: "command",
+      attempt: record.attempts,
+      reason: summary,
+    },
+    now,
+  )
 }
 
 interface CommandPreflight {
@@ -364,6 +383,19 @@ function commandPreflight(
     if (!statSync(resolvedCwd).isDirectory()) return { ok: false, summary: "command cwd unavailable" }
   } catch {
     return { ok: false, summary: "command cwd unavailable" }
+  }
+  // Resolve symlinks so a link inside the root cannot point the cwd outside it.
+  let realRoot: string
+  let realCwd: string
+  try {
+    realRoot = realpathSync(root)
+    realCwd = realpathSync(resolvedCwd)
+  } catch {
+    return { ok: false, summary: "command cwd unavailable" }
+  }
+  const realRel = relative(realRoot, realCwd)
+  if (realRel === ".." || realRel.startsWith(`..${sep}`) || isAbsolute(realRel)) {
+    return { ok: false, summary: "command cwd outside root" }
   }
   const shell = instance.commandShell ?? "sh"
   const shellPath = commandShellPath(shell)
