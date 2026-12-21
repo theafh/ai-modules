@@ -620,6 +620,32 @@ command shell=bash "echo hi"
     }
   })
 
+  test("a preflight failure on a retried command drops the prior attempt's result", async () => {
+    const repo = tempRepo()
+    const bin = join(repo, "empty-bin")
+    mkdirSync(bin, { recursive: true })
+    const previousPath = process.env.PATH
+    try {
+      const { runDir, deps, clock } = await boot(`macro m
+command shell=bash on_error retry(1) skip "exit 7"
+`, repo)
+      await tick(runDir, deps)
+      let state = await tickUntil(
+        runDir,
+        deps,
+        (s) => s.steps.s1.status === "pending" && s.steps.s1.retries === 1,
+      )
+      expect(state.steps.s1.command?.attempt).toBe(1)
+      process.env.PATH = bin
+      clock.advance(120_000)
+      state = await tickUntil(runDir, deps, (s) => s.steps.s1.status === "skipped")
+      expect(state.steps.s1.summary).toBe("command shell unavailable")
+      expect(state.steps.s1.command).toBeUndefined()
+    } finally {
+      process.env.PATH = previousPath
+    }
+  })
+
   test("a spawn error after the checks settles as command spawn failed", async () => {
     const repo = tempRepo()
     let resolveExit: (exit: CommandExit) => void = () => {}

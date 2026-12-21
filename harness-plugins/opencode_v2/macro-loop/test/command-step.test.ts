@@ -71,6 +71,16 @@ command "${text}"
     }
   })
 
+  test("a command text ending in a backslash round-trips through render", () => {
+    const parsed = parse(`macro m
+command "echo \\\\"
+`)
+    const node = parsed.ast.body[0]
+    if (node.kind !== "command") throw new Error("expected command")
+    expect(node.command).toBe("echo \\")
+    expect(parse(render(parsed.ast)).ast).toEqual(parsed.ast)
+  })
+
   test("parses a compound retry(n) skip policy", () => {
     const parsed = parse(`macro m
 command on_error retry(2) skip "echo hi"

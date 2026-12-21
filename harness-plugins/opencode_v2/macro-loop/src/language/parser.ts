@@ -139,6 +139,11 @@ function scanCommandTokens(line: string): CommandToken[] {
           i += 2
           continue
         }
+        if (ch === "\\" && line[i + 1] === "\\") {
+          text += "\\"
+          i += 2
+          continue
+        }
         if (ch === '"') {
           closed = true
           i++

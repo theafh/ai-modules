@@ -28,7 +28,7 @@ function renderNode(node: MacroNode, indent: string): string[] {
     }
     case "command": {
       const cwd = node.cwd !== undefined ? ` cwd=${node.cwd}` : ""
-      const command = node.command.replace(/"/g, '\\"')
+      const command = node.command.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
       return [
         `${indent}command shell=${node.shell}${cwd} on_error ${node.on_error} bound=${node.bound} "${command}"`,
       ]

@@ -327,6 +327,7 @@ function failCommandAttempt(
   record.status = "failed"
   record.returnStatus = "failed"
   record.summary = summary
+  record.command = undefined
   record.owedAction = "failure"
   record.settledActionApplied = false
   appendLog(runDir, { event: "command_failed", step: record.id, reason: summary }, now)
