@@ -341,7 +341,7 @@ same ledger id, including a load-bearing objection disposed `surfaced` and any
 fork opened with `dispose --open-fork`. When a verify batch's known-false
 control is confirmed, dispose the control finding `refuted` with its settling
 `--span` and in the same batch add the re-verification rows with
-`rows --phase verify --from-records <control-record-id>`, briefing each under
+`rows --phase verify --role verify --from-records <control-record-id>`, briefing each under
 a new refute-by-default framing that names the record id rather than
 re-rendering the failed verify brief. Coverage comes from tool evidence (checks.md
 C8), and verification and confirmations are split by provenance (checks.md

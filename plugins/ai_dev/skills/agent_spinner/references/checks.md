@@ -262,7 +262,7 @@ can catch a false finding.
    quoted source contradicts has confirmed the control and fails. Dispose
    that control finding `refuted` with `--span` quoting the settling text, and
    in the same batch add its re-verification rows with
-   `rows --phase verify --from-records <control-record-id>`; brief each row
+   `rows --phase verify --role verify --from-records <control-record-id>`; brief each row
    under a new refute-by-default framing that names the control's record id,
    never a copy of the failed verify brief, and dispatch it. The batch is not
    finished with only the refuted disposition and span.
