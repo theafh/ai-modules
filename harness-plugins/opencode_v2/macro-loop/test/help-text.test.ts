@@ -65,6 +65,7 @@ describe("macro_resume help text", () => {
     const row = lineStartingWith("| `macro_resume` ")
     for (const text of [toolDescription("macro_resume"), row]) {
       expect(text).toMatch(/paused.*stopped/)
+      expect(text).toContain("failed")
       expect(text).toContain("parked")
       expect(text).toContain("resumes into `awaiting_operator`")
       expect(text).toContain("answered parked")

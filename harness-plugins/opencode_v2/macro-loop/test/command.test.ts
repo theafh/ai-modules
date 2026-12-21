@@ -518,9 +518,10 @@ describe("macro command resolution", () => {
     expect(response.text).toBe(COMMAND_USAGE)
   })
 
-  test("the usage line describes resume as taking a paused or stopped run, an answered parked one, and a running one left by a restart", () => {
+  test("the usage line describes resume as taking a paused, stopped, or failed run, an answered parked one, and a running one left by a restart", () => {
     const line = COMMAND_USAGE.split("\n").find((entry) => entry.includes("resume <run>"))
     expect(line).toMatch(/paused.*stopped/)
+    expect(line).toContain("failed")
     expect(line).toContain("parked step into awaiting_operator")
     expect(line).toContain("answered parked")
     expect(line).toContain("running after a restart")
