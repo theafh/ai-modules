@@ -1,0 +1,33 @@
+---
+description: "Add the fold target to fold log events so an inner-lane fold into its enclosing lane is distinguishable from a fold into the run repository."
+scope: harness-plugins/opencode_v2/macro-loop
+created: 2026-12-22T09:00:21Z
+updated: 2026-12-22T09:00:21Z
+status: open
+reported-by: Andreas Hoffmann
+---
+
+# Name the fold target in fold log events
+
+## Goal
+
+Every `fold` log event names its target (the run repository or the enclosing lane), so a reader can tell whether `main` was updated or a lane was folded into an outer lane.
+
+## Context
+
+- The `fold` log events in `src/tick.ts` (regular fold, resolver-success fold, and completion fold) carry step, lane, and commits but no target field.
+- In `run-20261220231127-d29af4`, an inner lane's fold into its enclosing lane read like a fold into the run repository, and the control session could not tell whether `main` had been updated.
+- The lane nesting rule already determines the target: a top-level lane folds into the run repository and a nested lane folds into its enclosing lane worktree.
+
+## Approach
+
+1. Add a target field to every fold log event, derived from the lane nesting rule, naming the run repository or the enclosing lane key.
+2. Keep existing event fields unchanged for compatibility.
+3. Add tests in `test/lane.test.ts` for a top-level fold and a nested-lane fold asserting the target value.
+
+## Acceptance
+
+- A test folding a top-level lane asserts the `fold` log event carries the run repository target.
+- A test folding a nested lane asserts the `fold` log event carries the enclosing lane target.
+- The resolver-success and completion-fold events carry the same target field in their tests.
+- The package tests and type check pass.

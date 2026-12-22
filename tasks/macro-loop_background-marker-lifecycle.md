@@ -1,0 +1,41 @@
+---
+description: "Clear a stale background marker when background work ends, on a fresh dispatch, or when the plugin archives an abandoned child, so it no longer holds an idle finished child until its bound."
+scope: harness-plugins/opencode_v2/macro-loop
+created: 2026-12-22T09:00:21Z
+updated: 2026-12-22T10:59:23Z
+status: open
+reported-by: Andreas Hoffmann
+---
+
+# Clear or ignore a stale background marker
+
+## Goal
+
+A stale background marker for an archived or finished session stops holding an idle, finished child until its bound: the marker clears when its background work ends through a later empty observation, on a fresh dispatch, or when the plugin archives the abandoned child. A marker left on a still-dispatched session with no host event remains bounded by the step bound, and an active marker still holds the step even when the session tree shows no live descendant.
+
+## Context
+
+- `src/index.ts` idle hook writes the marker on an idle event with a non-empty background list and clears it only on a later idle event with an empty list; `src/background.ts` owns the marker read, write, and clear.
+- `src/tick.ts` treats an active marker as `backgroundHeld` in the lost-return branch, and clears markers only at a fresh attempt dispatch; its plugin-driven archive path is `archiveAbandonedChild`, called from terminal and re-pend transitions after the record leaves `dispatched`.
+- The plugin registers only the `experimental.idle` and `prompt` hooks, and its only archive and remove calls are `archiveAbandonedChild` invocations from terminal or re-pend transitions, so it does not observe an archive or removal performed outside the plugin; a removed session also makes the state seam return `null`, which skips the lost-return branch.
+- The marker is written for a shell still running at an idle event, which is not a session, so the session tree can report no live descendant while the marker is active; the marker must keep holding the step in that state.
+- In run `run-20261220231127-d29af4`, stale markers for finished `s39` and `s73` attempt-2 sessions held their steps from the 08:55Z resume until the operator requeued them around 10:22Z; the operator also hand-cleared markers.
+- Preferred direction: clear a session's marker when its background work ends through a later empty observation, on a fresh dispatch, and in the plugin's own archive path when it archives an abandoned child, while an active marker still holds the step even when the session tree reports no live descendant. A still-dispatched session whose marker went stale with no host event remains bounded by the step bound.
+
+## Approach
+
+1. Clear a session's marker on a later empty background observation and on a fresh dispatch, keep the existing cross-process guard that ignores a marker from another process, and clear the marker inside `archiveAbandonedChild` (given `runDir`) whenever the plugin archives or removes an abandoned child.
+2. Keep the background decision unchanged for an active marker: an active marker still reports `background: true` regardless of the session tree, so a running shell keeps holding the step.
+3. Add no step-bound expiry: a marker is written at or after dispatch and the lost-return branch runs only while `now <= dispatchedAt + instance.boundMs`, so a marker older than the step bound already reaches the bound branch, which stays the last resort for a still-dispatched session with no host event.
+4. Update the README and wiki liveness paragraphs to state how a marker is cleared (later empty observation, fresh dispatch, plugin-driven archive) and that a still-dispatched stale marker stays bounded by the step bound.
+5. Add the clearing cases in `test/background.test.ts` and `test/ticker.test.ts`; keep the existing cross-location hold test in `test/state-machine.test.ts` unchanged.
+
+**Open decision:** Whether a still-dispatched session whose marker went stale with no host event gets a release earlier than its step bound, or keeps the step bound as the ceiling. Options: keep the step bound as the ceiling (suggested default: it preserves the active-shell hold and matches the bound branch); add a shorter marker TTL that expires a marker before the bound (cost: a long-running shell whose idle event is the last observation loses its hold and can be nudged or failed while it still runs); ignore the marker when the session state reports idle (cost: the session tree cannot see a shell, so an active shell would be treated as absent). It stays open because no host event distinguishes a shell that ended from one still running when the idle hook never fires, so the choice trades the active-shell hold against stale-marker wait, a risk-appetite call the evidence does not settle.
+
+## Acceptance
+
+- A test writes a marker for an idle, terminal session with no live descendant and asserts the background decision still reports `background: true` and the step keeps waiting until the marker is removed (the existing cross-location hold behavior).
+- A test drives a terminal transition through the plugin's archive path (`archiveAbandonedChild`) for a session that still has a marker and asserts the marker file is removed after that transition, so `readBackgroundMarker` reports `clear`.
+- A test observes an empty background list and asserts the marker file is removed; a fresh dispatch also removes it.
+- The README and wiki liveness paragraphs describe the marker's lifecycle, its clearing conditions, and that a still-dispatched stale marker stays bounded by the step bound.
+- The package tests and type check pass.
