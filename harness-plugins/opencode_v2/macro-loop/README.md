@@ -759,11 +759,12 @@ write that throws logs one `state_write_failed` line and is passed over, so the
 stop still archives the child and reaches `stopped`. Before each archive, every
 stop, bound-overrun, and fold-resolver abandon site interrupts the child and
 reads its state once, appending one `child_interrupt` log line with the session,
-step, and `outcome` (`stopped` when the read is non-null and not busy,
-`interrupt_failed` when the interrupt threw, `still_busy` when the child still
-reads busy, and `unverifiable` when the state read is null or throws), plus the
-error and busy/idle instants when available, so a post-stop active session is
-attributable. The `prompt` hook re-interrupts an abandoned
+step, and `outcome`, decided in precedence order: `interrupt_failed` when the
+interrupt threw, then `unverifiable` when the state read is null or throws,
+`still_busy` when the child still reads busy, and `stopped` when the read is
+non-null and not busy. The line also carries the error and busy/idle instants
+when available, and `stateRead: "failed"` when the state read threw, so a
+post-stop active session is attributable. The `prompt` hook re-interrupts an abandoned
 session the host brings back and appends a `post_stop_resume` log line naming the
 session and its step, so a host that resumes it anyway bounds the spend to the
 opening of one resumed turn. Whether the host's restart-resume sweep skips an

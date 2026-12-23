@@ -793,7 +793,7 @@ step implement tasks/alpha.md bound=1s
 
     // Attempt 1 overruns into the retry branch; attempt 2 overruns into the
     // terminal fail branch, which interrupts and verifies the child before
-    // archiving it (tasks/macro-loop_abandon-interrupt-turn.md).
+    // archiving it (tasks/archive/macro-loop_abandon-interrupt-turn.md).
     clock.advance(1_001)
     await tick(runDir, deps)
     const second = child.last()?.sessionID
