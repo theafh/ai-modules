@@ -2,9 +2,11 @@
 description: "Do not re-log consumed or terminal step answers as answer_rejected when another step is parked."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T14:18:07Z
-status: ready
+updated: 2026-12-23T17:34:44Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Stop logging consumed answers as rejected

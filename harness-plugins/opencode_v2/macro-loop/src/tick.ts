@@ -2862,6 +2862,10 @@ function consumeAnswers(state: RunState, runDir: string, now: number): void {
   for (const name of files) {
     const answer = readJson<{ id: string; answer: string; at?: string }>(join(runDir, "inbox", name))
     if (!answer) continue
+    // A consumed or terminal step's answer file stays on disk; it must not fall
+    // through to the rejection branch just because another step is parked.
+    const known = state.steps[answer.id]
+    if (known && (known.answered || isTerminalStatus(known.status))) continue
     const match = parked.find((record) => record.id === answer.id)
     if (!match) {
       state.rejectedAnswers ??= []

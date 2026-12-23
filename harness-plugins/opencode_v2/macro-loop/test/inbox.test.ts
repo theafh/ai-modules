@@ -291,6 +291,7 @@ step implement tasks/alpha.md
       at: new Date().toISOString(),
     })
     await tick(runDir, deps)
+    await tick(runDir, deps)
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("awaiting_operator")
     expect(child.dispatches).toHaveLength(0)
@@ -300,6 +301,56 @@ step implement tasks/alpha.md
     expect(rejected).toHaveLength(1)
     expect(rejected[0].step).toBe("s9")
     expect("answer" in rejected[0]).toBe(false)
+  })
+
+  test("a consumed answer is not re-logged as rejected beside a newly parked step", async () => {
+    const { runDir, deps } = await boot(`macro asker
+ask "Which task first?"
+ask "Which task second?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "first",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+    // The first answer is consumed and the second ask is now parked, with the
+    // first answer file still on disk.
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s2.status).toBe("parked")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s2.status).toBe("parked")
+    const rejected = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "answer_rejected")
+    expect(rejected).toHaveLength(0)
+  })
+
+  test("an answer for a known pending step beside a parked step is rejected once", async () => {
+    const { runDir, deps } = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s2.status).toBe("pending")
+    writeAnswer(runDir, {
+      id: "s2",
+      answer: "premature",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const rejected = readLog(runDir, 0)
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event === "answer_rejected")
+    expect(rejected).toHaveLength(1)
+    expect(rejected[0].step).toBe("s2")
   })
 
   test("a child question parks before verification and keeps its options and default", async () => {
