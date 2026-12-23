@@ -287,6 +287,41 @@ until no_work_left
     expect(state.run.status).toBe("done")
   })
 
+  test("a skipped step inside a do iteration decides its repeat's later rounds", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro live
+do tasks(status=open) as task max_rounds=10
+  repeat max_rounds=3 on_unmet stop
+    step implement on_error skip
+    step audit on_error skip
+  until audit_stamped
+until no_work_left
+`,
+      repo,
+    )
+    let implementCalls = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: implement")) {
+        implementCalls += 1
+        if (implementCalls === 1) return { status: "failed", summary: "boom" }
+        return { status: "ok", summary: "ok" }
+      }
+      return { status: "ok", summary: "audited" }
+    }
+    const state = await settle(runDir, deps, 200)
+    expect(state.run.status).toBe("done")
+    // The abandoned iteration's later repeat rounds are decided, so the repeat's
+    // on_unmet stop is never applied to work already left behind.
+    const repeatKey = state.instances.find((instance) => instance.repeat)?.repeat?.key ?? ""
+    expect(repeatKey).not.toBe("")
+    expect(state.decidedRounds).toContain(`${repeatKey}#2`)
+    expect(state.decidedRounds).toContain(`${repeatKey}#3`)
+    const events = readLog(runDir, 0).map((line) => JSON.parse(line) as { event?: string })
+    expect(events.some((record) => record.event === "repeat_unmet")).toBe(false)
+    expect(events.some((record) => record.event === "stop")).toBe(false)
+  })
+
   test("a repeat that encloses a do still decides its own round exit", async () => {
     const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
     const { runDir, deps, child } = await boot(

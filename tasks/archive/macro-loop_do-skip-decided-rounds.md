@@ -2,9 +2,11 @@
 description: "Decide a do iteration's later repeat rounds when a step-level skip abandons it, so settleRounds does not apply on_unmet to left work."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T15:55:02Z
-status: ready
+updated: 2026-12-23T20:25:39Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Decide later repeat rounds on a skipped do iteration

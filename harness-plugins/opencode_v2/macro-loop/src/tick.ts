@@ -3335,6 +3335,16 @@ function markLaneSkipped(state: RunState, instance: StepInstance, exemptFinish =
   // A repeat after the skipped step belongs to the abandoned work item too, so
   // its rounds are decided rather than evaluated: an unmet round would otherwise
   // apply its own `on_unmet` policy (a `stop`) to a task already left behind.
+  decideLaneRoundsFrom(state, lane, from)
+}
+
+/**
+ * Decide every later repeat round whose round starts after `from` in a lane, so
+ * an abandoned work item or `do` iteration never applies a repeat's `on_unmet`
+ * policy to work already left behind. The repeat's current round is left
+ * undecided because its start is at or before `from`.
+ */
+function decideLaneRoundsFrom(state: RunState, lane: string, from: number): void {
   const decided = new Set(state.decidedRounds ?? [])
   for (const ref of collectRoundRefs(state)) {
     if (ref.start <= from) continue
@@ -3772,6 +3782,8 @@ async function applyFailure(
       // reselected and its later steps never run.
       if (instance.doIteration) {
         abandonDoIteration(state, runDir, instance.doIteration)
+        const from = instanceIndex(state, instance.id)
+        if (from >= 0) decideLaneRoundsFrom(state, instance.lane, from)
         return "done"
       }
       // A skip abandons the rest of the work item, so an unattended run moves
