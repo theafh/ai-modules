@@ -200,6 +200,7 @@ export function createService(
           for (const step of parked) step.preParkStatus = undefined
           if (operatorStop) {
             delete state.run.stopReason
+            delete state.run.stopDimension
             for (const step of Object.values(state.steps)) {
               if (step.status === "abandoned") resetStoppedRecord(step)
             }

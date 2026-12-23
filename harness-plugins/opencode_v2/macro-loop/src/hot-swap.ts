@@ -388,6 +388,7 @@ function liftBudgetPause(state: RunState, runDir: string, now: number): void {
   )
   if (exceeded !== null) return
   delete state.run.stopReason
+  delete state.run.stopDimension
   state.run.status = "running"
   for (const instance of state.instances) {
     if (instance.verb !== "do") continue

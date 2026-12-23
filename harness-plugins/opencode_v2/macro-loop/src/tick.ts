@@ -1315,6 +1315,7 @@ async function applyControl(
     }
     state.run.status = "stopped"
     state.run.stopReason = "operator"
+    delete state.run.stopDimension
     if (!loggedStop) {
       appendLog(
         runDir,
@@ -1344,6 +1345,7 @@ async function applyControl(
       state.consumed = countVerified(state.consumed)
     }
     delete state.run.stopReason
+    delete state.run.stopDimension
     state.run.status = "running"
     // A terminal completion-fold failure stops the run. A resume clears the
     // terminal markers so the next tick retries the fold with a fresh
@@ -1532,6 +1534,7 @@ async function resumeStopped(
       decided.add(`${frame.repeat.key}#${frame.repeat.round}`)
       state.run.status = "stopped"
       state.run.stopReason = "on_unmet"
+      delete state.run.stopDimension
       markExhausted(state, frame.repeat.key)
       state.stopAt = instance.id
       appendLog(runDir, { event: "repeat_unmet", repeat: frame.repeat.id, policy: "stop" }, now)
@@ -3444,6 +3447,7 @@ async function finishDoUnmet(
   }
   state.run.status = "stopped"
   state.run.stopReason = "on_unmet"
+  delete state.run.stopDimension
   state.stopAt = instance.id
   appendLog(runDir, { event: "do_unmet", step: instance.id, policy: "stop", iterations }, now)
   await abandonDispatched(state, runDir, now, deps)
@@ -3699,6 +3703,7 @@ async function applyFailure(
         // Only a terminal completion-fold stop keeps its own reason; an
         // operator stop yields to the step's on_error reason.
         if (state.run.stopReason !== "lane_fold_failed") state.run.stopReason = "on_error"
+        delete state.run.stopDimension
         state.stopAt = record.id
         appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
         await abandonDispatched(state, runDir, now, deps)
@@ -3709,6 +3714,7 @@ async function applyFailure(
   if (classification.response === "fail_fast") {
     state.run.status = "stopped"
     state.run.stopReason = "fail_fast"
+    delete state.run.stopDimension
     state.stopAt = record.id
     appendLog(runDir, { event: "fail_fast", step: record.id, class: classification.response }, now)
     await abandonDispatched(state, runDir, now, deps)
@@ -3791,6 +3797,7 @@ async function applyFailure(
       // Only a terminal completion-fold stop keeps its own reason; an
       // operator stop yields to the step's on_error reason.
       if (state.run.stopReason !== "lane_fold_failed") state.run.stopReason = "on_error"
+      delete state.run.stopDimension
       state.stopAt = record.id
       appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
       await abandonDispatched(state, runDir, now, deps)
@@ -3994,6 +4001,7 @@ async function settleRounds(
         decided.add(ref.key)
         state.run.status = "stopped"
         state.run.stopReason = "on_unmet"
+        delete state.run.stopDimension
         markExhausted(state, ref.repeat.key)
         state.stopAt = instance.id
         appendLog(runDir, { event: "repeat_unmet", repeat: ref.repeat.id, policy: "stop" }, now)
@@ -4383,6 +4391,7 @@ async function schedule(
     if (exceeded !== null) {
       state.run.status = "paused"
       state.run.stopReason = "budget"
+      state.run.stopDimension = exceeded
       // A budget pause is an operator wait: every child still in flight stops
       // its bound clock from this instant, so a resume does not charge the
       // paused stretch to the step.

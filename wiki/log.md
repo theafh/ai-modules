@@ -2953,3 +2953,14 @@ beside the idle hook and marker, that the step bound remains the last-resort
 kill, and that a shell part predating the process start is ignored on restart.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the lost-return nudge and background passages name the session-history shell read, the restart boundary, and the step bound as last resort; `updated:` stays 2026-12-23
+
+## [2026-12-23 20:15] update | Budget pause names its exceeded dimension
+
+The registry and hot-swap pages now record that a budget-paused run persists the
+exceeded budget dimension on `state.run` and publishes it on the registry entry,
+so the status line and detail block name it even after a late verified return
+resets the counter, and that lifting the pause clears the dimension with the stop
+reason.
+
+- concepts/macro-loop-run-registry.md: the store entry inventory and detail-block list name the stop reason and its persisted budget dimension; `updated:` becomes 2026-12-23
+- concepts/macro-loop-hot-swap.md: the budget passage clears the persisted budget dimension with the stop reason; `updated:` becomes 2026-12-23

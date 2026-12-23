@@ -56,6 +56,7 @@ export interface RunSnapshot {
   readonly id: string
   readonly status: string
   readonly stopReason?: string
+  readonly stopDimension?: string
   readonly startedAt: string
   /** Milliseconds elapsed from `startedAt` to the snapshot's clock time. */
   readonly elapsedMs: number
@@ -194,6 +195,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     id: state.run.id,
     status: state.run.status,
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
+    ...(state.run.stopDimension !== undefined ? { stopDimension: state.run.stopDimension } : {}),
     startedAt: state.run.startedAt,
     elapsedMs: elapsedFrom(state.run.startedAt, now),
     stepIndex,
@@ -340,10 +342,16 @@ export function boundText(ms: number): string {
 export function formatSnapshot(snapshot: RunSnapshot): string {
   const budget = (label: string, used: number, total: number | null) =>
     `${label} ${used}/${total === null ? "unbounded" : total}`
+  const stopDetail =
+    snapshot.stopReason !== undefined
+      ? snapshot.stopDimension !== undefined
+        ? ` (${snapshot.stopReason}: ${snapshot.stopDimension})`
+        : ` (${snapshot.stopReason})`
+      : ""
   const lines = [
-    `run ${snapshot.id} status ${snapshot.status}${
-      snapshot.stopReason ? ` (${snapshot.stopReason})` : ""
-    }${snapshot.liveness !== undefined ? ` ${snapshot.liveness}` : ""}${
+    `run ${snapshot.id} status ${snapshot.status}${stopDetail}${
+      snapshot.liveness !== undefined ? ` ${snapshot.liveness}` : ""
+    }${
       snapshot.recoveryHint !== undefined ? `; ${snapshot.recoveryHint}` : ""
     }`,
     `${positionLabel(snapshot.stepIndex, snapshot.totalSteps, snapshot.currentStep?.loopIteration)} elapsed ${elapsedText(snapshot.elapsedMs)}`,

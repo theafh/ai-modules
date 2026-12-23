@@ -1,7 +1,7 @@
 ---
 title: Macro-loop cross-repository run registry
 created: 2026-12-07
-updated: 2026-12-17
+updated: 2026-12-23
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -15,7 +15,7 @@ Run discovery used to be repository-scoped: [`state.ts`](../../harness-plugins/o
 
 [`registry.ts`](../../harness-plugins/opencode_v2/macro-loop/src/registry.ts) keeps one JSON file per run at `<registry-dir>/<runId>.json`, written through `writeJsonAtomic`. Per-run files rather than one index file mean two servers never overwrite each other's runs and a reader never sees a torn entry. `defaultRegistryDir()` returns `~/.local/share/opencode/macro-loop/registry` and reads `MACRO_LOOP_REGISTRY_DIR` at call time, which is how tests and an operator with a different store location redirect it. A missing directory reads as an empty list; a corrupt, unreadable, or unknown-version file is skipped, and the directory is created on first publish.
 
-An entry carries identifiers, paths, statuses, counts, and timings only: the run id and status, the run's checkout and its main worktree, whether that checkout is a worktree, the run directory, spec path and spec name, agent, start time, heartbeat, pid, origin session, position and current step, current work item id, open-question ids, the four budgets, spent tokens, and whether the run is still tickable. It never holds prompts, message text, question text, task descriptions, or tool arguments, so a report built from it cannot leak a run's content.
+An entry carries identifiers, paths, statuses, counts, and timings only: the run id and status, the stop reason and the persisted budget dimension that paused a budget-stopped run, the run's checkout and its main worktree, whether that checkout is a worktree, the run directory, spec path and spec name, agent, start time, heartbeat, pid, origin session, position and current step, current work item id, open-question ids, the four budgets, spent tokens, and whether the run is still tickable. It never holds prompts, message text, question text, task descriptions, or tool arguments, so a report built from it cannot leak a run's content.
 
 ## Publishing and pruning
 
@@ -45,7 +45,7 @@ A run started before the registry existed, or one whose store write failed, stil
 
 ## Surfaces
 
-One service method backs every surface, so the tool, the command, the CLI, and the RPC share one formatter and one filter path: `macro_registry` in [`tool.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tool.ts), the `registry` verb in [`command.ts`](../../harness-plugins/opencode_v2/macro-loop/src/command.ts), `macro registry` with `--json` in [`cli.ts`](../../harness-plugins/opencode_v2/macro-loop/src/cli.ts), and the `registry` RPC method in [`rpc.ts`](../../harness-plugins/opencode_v2/macro-loop/src/rpc.ts). A query with no `repo`, `search`, or `run` renders the overview: one line per run with id, liveness, repository and worktree, position, verb, elapsed against the bound, and heartbeat age. A query carrying one of them renders the detail block: spec, agent, start, heartbeat, pid, current step, child session, work item, budgets, and open questions. The `run` filter resolves exactly first and then by unique prefix, and an ambiguous or unmatched query carries the resolution notice in the report's `notice` with no detail block; a miss names the `status` and `search` filter that narrowed the selection when either did, so it reports the filter that emptied the set rather than claiming the run is absent from the repository.
+One service method backs every surface, so the tool, the command, the CLI, and the RPC share one formatter and one filter path: `macro_registry` in [`tool.ts`](../../harness-plugins/opencode_v2/macro-loop/src/tool.ts), the `registry` verb in [`command.ts`](../../harness-plugins/opencode_v2/macro-loop/src/command.ts), `macro registry` with `--json` in [`cli.ts`](../../harness-plugins/opencode_v2/macro-loop/src/cli.ts), and the `registry` RPC method in [`rpc.ts`](../../harness-plugins/opencode_v2/macro-loop/src/rpc.ts). A query with no `repo`, `search`, or `run` renders the overview: one line per run with id, liveness, repository and worktree, position, verb, elapsed against the bound, and heartbeat age. A query carrying one of them renders the detail block: spec, agent, start, heartbeat, pid, current step, child session, work item, the stop reason and its persisted budget dimension, budgets, and open questions. The `run` filter resolves exactly first and then by unique prefix, and an ambiguous or unmatched query carries the resolution notice in the report's `notice` with no detail block; a miss names the `status` and `search` filter that narrowed the selection when either did, so it reports the filter that emptied the set rather than claiming the run is absent from the repository.
 
 The registry is read-only across repositories on purpose. Control (`stop`, `pause`, `answer`) stays with the repository-scoped service, and a cross-machine store is out of scope because the store is the local user's runtime directory.
 

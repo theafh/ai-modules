@@ -1,7 +1,7 @@
 ---
 title: Macro-loop hot swap
 created: 2026-12-06
-updated: 2026-12-21
+updated: 2026-12-23
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -47,7 +47,7 @@ A re-decided round runs against the deciding return of the round before it, so a
 
 ## Budget
 
-The reloaded budget replaces `state.budget` without resetting `state.consumed` or `state.budgetOrigin`, so an operator can widen a dimension mid-run. When the run is `paused` with `stopReason: "budget"` and the widened budget no longer excludes the run, the reload clears the stop reason and returns the run to `running` on the same tick, and it grants every pending `do` placeholder at its round cap the same one-round allowance an explicit resume makes. Without that grant the lifted tick would run the loop's `on_unmet` path and stop the run instead of dispatching the next iteration.
+The reloaded budget replaces `state.budget` without resetting `state.consumed` or `state.budgetOrigin`, so an operator can widen a dimension mid-run. When the run is `paused` with `stopReason: "budget"` and the widened budget no longer excludes the run, the reload clears the stop reason together with the persisted budget dimension and returns the run to `running` on the same tick, and it grants every pending `do` placeholder at its round cap the same one-round allowance an explicit resume makes. Without that grant the lifted tick would run the loop's `on_unmet` path and stop the run instead of dispatching the next iteration.
 
 ## Refusals are retried, not dropped
 

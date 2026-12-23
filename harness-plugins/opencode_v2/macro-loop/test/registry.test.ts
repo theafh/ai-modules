@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
 import { executeCommand, type CommandContext } from "../src/command.js"
 import type { RuntimeDeps } from "../src/deps.js"
 import type { MacroRoots } from "../src/macros.js"
@@ -17,7 +18,7 @@ import {
 } from "../src/registry.js"
 import { startRun } from "../src/run.js"
 import { summaryFrom } from "../src/summary.js"
-import { readState, runRootOf, statePath } from "../src/state.js"
+import { readState, runRootOf, statePath, type RunState } from "../src/state.js"
 import { createTicker } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
 import { macroTools, type MacroToolContext } from "../src/tool.js"
@@ -779,6 +780,67 @@ describe("queryRegistry", () => {
     expect(formatRegistryReport(queryRegistry([entry], { run: "run-over" }, NOW))).toContain(
       "over bound",
     )
+  })
+
+  test("a budget pause on consecutive_errors keeps naming it after a late verified return resets the counter", async () => {
+    const dir = tempRegistry()
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# a\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# b\n",
+      "c.md": "---\nstatus: open\ndescription: c\n---\n\n# c\n",
+    })
+    const { runId, runDir, child, clock, deps } = await boot(
+      `macro capped
+budget consecutive_errors=1
+foreach tasks(status=open) as task parallel 2
+  step implement $task on_error retry(1) stop
+end
+`,
+      dir,
+      undefined,
+      repo,
+    )
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(2)
+    const first = child.dispatches[0]
+    const second = child.dispatches[1]
+    writeJsonAtomic(first.mailboxPath, {
+      step: first.stepId,
+      session: first.sessionID,
+      status: "failed",
+      summary: "boom",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    writeJsonAtomic(second.mailboxPath, {
+      step: second.stepId,
+      session: second.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.consumed.consecutive_errors).toBe(0)
+    const entries = createRegistry(dir).read()
+    const entry = entries.find((candidate) => candidate.runId === runId)
+    expect(entry?.stopReason).toBe("budget")
+    expect(entry?.stopDimension).toBe("consecutive_errors")
+    const text = formatRegistryReport(queryRegistry(entries, { run: runId }, clock.now()))
+    expect(text).toContain("status paused (budget: consecutive_errors)")
+    expect(text).toContain("consecutive_errors 0/1")
+  })
+
+  test("an older budget-paused entry without a persisted dimension keeps the plain detail line", () => {
+    const legacy = fakeEntry({
+      runId: "run-legacy-budget",
+      status: "paused",
+      stopReason: "budget",
+    })
+    const text = formatRegistryReport(queryRegistry([legacy], { run: legacy.runId }, NOW))
+    expect(text.split("\n")[0]).toBe("run run-legacy-budget status paused live")
+    expect(text).not.toContain("budget:")
   })
 
   test("a repository-filtered empty answer names the filter that emptied it", () => {

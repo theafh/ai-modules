@@ -179,3 +179,159 @@ describe("snapshot budget line", () => {
     expect(formatSnapshot(bounded)).toContain("wallclock 1h 30m/30m")
   })
 })
+
+function openTask(name: string): string {
+  return `---\nstatus: open\ndescription: ${name}\n---\n\n# ${name}\n`
+}
+
+describe("snapshot budget stop dimension", () => {
+  test("names consecutive_errors after a late verified return resets the counter", async () => {
+    const repo = tempRepo({ "a.md": openTask("a"), "b.md": openTask("b"), "c.md": openTask("c") })
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath: writeSpec(
+        repo,
+        `macro capped
+budget consecutive_errors=1
+foreach tasks(status=open) as task parallel 2
+  step implement $task on_error retry(1) stop
+end
+`,
+      ),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(2)
+    const first = child.dispatches[0]
+    const second = child.dispatches[1]
+    writeJsonAtomic(first.mailboxPath, {
+      step: first.stepId,
+      session: first.sessionID,
+      status: "failed",
+      summary: "boom",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(state.run.stopDimension).toBe("consecutive_errors")
+    expect(state.consumed.consecutive_errors).toBe(1)
+
+    writeJsonAtomic(second.mailboxPath, {
+      step: second.stepId,
+      session: second.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.consumed.consecutive_errors).toBe(0)
+    expect(state.run.status).toBe("paused")
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.stopDimension).toBe("consecutive_errors")
+    const text = formatSnapshot(snapshot)
+    expect(text.split("\n")[0]).toContain("status paused (budget: consecutive_errors)")
+    expect(text).toContain("consecutive_errors 0/1")
+  })
+
+  test("names the iterations dimension", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath: writeSpec(
+        repo,
+        `macro budgeted
+budget iterations=1
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`,
+      ),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.stopDimension).toBe("iterations")
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now())).split("\n")[0]).toContain(
+      "status paused (budget: iterations)",
+    )
+  })
+
+  test("names the wallclock dimension", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath: writeSpec(
+        repo,
+        `macro timed
+budget wallclock=1m
+step implement tasks/alpha.md
+`,
+      ),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.stopDimension).toBe("wallclock")
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now())).split("\n")[0]).toContain(
+      "status paused (budget: wallclock)",
+    )
+  })
+
+  test("names the tokens dimension", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    child.reply = () => ({ status: "ok", summary: "ok", tokens: 1 })
+    const { runDir } = await startRun({
+      specPath: writeSpec(
+        repo,
+        `macro tokenized
+budget tokens=1
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`,
+      ),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.stopDimension).toBe("tokens")
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now())).split("\n")[0]).toContain(
+      "status paused (budget: tokens)",
+    )
+  })
+
+  test("a paused run with only stopReason budget keeps the plain fallback display", () => {
+    const legacy: RunSnapshot = {
+      ...snapshotAt(0, 1),
+      status: "paused",
+      stopReason: "budget",
+    }
+    expect(formatSnapshot(legacy).split("\n")[0]).toBe("run run-x status paused (budget)")
+  })
+})

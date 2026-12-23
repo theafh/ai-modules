@@ -77,6 +77,8 @@ export interface RegistryEntry {
   readonly runId: string
   readonly status: string
   readonly stopReason?: string
+  /** The budget dimension that paused the run, when the state persisted one. */
+  readonly stopDimension?: string
   /** The run's checkout, which may be a worktree. */
   readonly repo: string
   /** The main worktree of the run's repository. */
@@ -232,6 +234,7 @@ export function entryOf(input: {
     runId: state.run.id,
     status: state.run.status,
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
+    ...(state.run.stopDimension !== undefined ? { stopDimension: state.run.stopDimension } : {}),
     repo,
     repoRoot,
     worktree: canonicalPath(repo) !== canonicalPath(repoRoot),
@@ -294,6 +297,7 @@ export function overlaySnapshot(
     : null
   const {
     stopReason: _priorStop,
+    stopDimension: _priorDimension,
     currentWorkItem: _priorItem,
     folds: _priorFolds,
     ...base
@@ -302,6 +306,7 @@ export function overlaySnapshot(
     ...base,
     status: state.run.status,
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
+    ...(state.run.stopDimension !== undefined ? { stopDimension: state.run.stopDimension } : {}),
     startedAt: state.run.startedAt,
     stepIndex: snapshot.stepIndex,
     totalSteps: snapshot.totalSteps,
@@ -709,8 +714,12 @@ function overviewLine(entry: RegistryReportEntry, now: number): string {
 export function formatRegistryDetail(entry: RegistryReportEntry, now: number): string {
   const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
   const hint = recoveryHintOf(entry, now)
+  const stopDetail =
+    entry.stopReason !== undefined && entry.stopDimension !== undefined
+      ? ` (${entry.stopReason}: ${entry.stopDimension})`
+      : ""
   const lines = [
-    `run ${entry.runId} status ${entry.status} ${entry.liveness}${hint !== null ? `; ${hint}` : ""}`,
+    `run ${entry.runId} status ${entry.status}${stopDetail} ${entry.liveness}${hint !== null ? `; ${hint}` : ""}`,
     `repo ${where}`,
     `spec ${entry.specName.length > 0 ? entry.specName : "-"} ${entry.specPath}`,
     `agent ${entry.agent}`,

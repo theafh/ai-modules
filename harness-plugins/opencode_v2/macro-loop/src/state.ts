@@ -426,6 +426,12 @@ export interface RunState {
     id: string
     status: RunStatus
     stopReason?: string
+    /**
+     * The budget dimension that paused the run, kept beside `stopReason: "budget"`
+     * so a later in-flight return resetting its counter cannot hide why it paused.
+     * Absent on a run paused before the field existed.
+     */
+    stopDimension?: string
     startedAt: string
     childAgent: string
     repo: string

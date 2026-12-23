@@ -2,9 +2,11 @@
 description: "Persist and display the exceeded budget dimension on a budget-paused run so status does not hide why it paused."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T15:09:09Z
-status: ready
+updated: 2026-12-23T19:26:30Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Name the exceeded budget dimension in status

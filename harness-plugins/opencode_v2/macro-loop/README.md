@@ -812,8 +812,8 @@ to the non-terminal runs; `status: "all"` is the default.
 
 A repository path (`repo` / `--repo-filter`), a search term, or a run id switches
 to the **detail** form and prints the full block for each match: spec, agent,
-start time, heartbeat age, pid, current step, child session, work item, budgets,
-and open questions. A repository filter matches the main checkout and each of its
+start time, heartbeat age, pid, current step, child session, work item, the stop
+reason and its persisted budget dimension, budgets, and open questions. A repository filter matches the main checkout and each of its
 worktrees, so a run started in a worktree appears under that repository even
 though its run directory lives in the worktree. `search` is a case-insensitive
 substring over the repository, spec path and name, run id, agent, and current
