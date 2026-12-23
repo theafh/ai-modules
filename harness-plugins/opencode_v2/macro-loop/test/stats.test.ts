@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { summaryLine, type VerbStats } from "../src/stats.js"
+import { aggregateStats, formatStats, summaryLine, type VerbStats } from "../src/stats.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo } from "./fake.js"
 
 /** One row with the fields the summary reads, and inert defaults for the rest. */
@@ -12,6 +12,8 @@ function row(over: Partial<VerbStats> & { verb: string; count: number }): VerbSt
     max: null,
     lost: 0,
     lostDurations: [],
+    failed: 0,
+    reason: null,
     ...over,
   }
 }
@@ -74,6 +76,16 @@ describe("summaryLine", () => {
     expect(line).not.toContain("d count")
   })
 
+  test("admits a failed-only row and names its failed count", () => {
+    expect(summaryLine([row({ verb: "command", count: 0, failed: 1 })])).toBe("1 verb · command failed 1")
+    expect(
+      summaryLine([
+        row({ verb: "implement", count: 2, p50: 1, failed: 1 }),
+        row({ verb: "command", count: 0, failed: 1 }),
+      ]),
+    ).toBe("2 verbs · implement count 2 p50 1 failed 1 · command failed 1")
+  })
+
   test("skips a row with no completed step when picking the top three", () => {
     const line = summaryLine([
       row({ verb: "a", count: 4, p50: 1 }),
@@ -102,6 +114,46 @@ describe("service.stats", () => {
     expect(result.summary).toContain("review count 2 p50 3")
     expect(result.text).toStartWith(`run ${runId}`)
     expect(result.text).toContain("implement count 3 p50 1.5 p95 2.0 max 2.0 lost 0 lostDurations -")
+  })
+
+  test("reports a command row with its failed count and reason when the only command fails preflight", () => {
+    const repo = tempRepo()
+    const runId = copyFixture(repo, "done", "run-fixture", ["state.json"])
+    const log = [
+      JSON.stringify({ event: "run_start", run: "run-fixture", agent: "build", steps: 1, at: "2023-11-14T22:13:20.000Z" }),
+      JSON.stringify({
+        event: "command_failed",
+        step: "s1",
+        verb: "command",
+        attempt: 0,
+        reason: "command cwd unavailable",
+        at: "2023-11-14T22:13:21.000Z",
+      }),
+    ].join("\n")
+    writeFileSync(join(repo, ".macro-loop", runId, "log.jsonl"), `${log}\n`)
+    const service = makeService(makeDeps(new FakeClock(1_700_000_000_000), new FakeChild()), repo)
+
+    const result = service.stats({ run: runId, repo })
+    if ("error" in result) throw new Error(result.error)
+
+    expect(result.text).toContain("command count 0")
+    expect(result.text).toContain("failed 1")
+    expect(result.text).toContain("command cwd unavailable")
+    expect(result.summary).toBe("1 verb · command failed 1")
+  })
+
+  test("keeps a successful command row unchanged", () => {
+    const lines = [
+      JSON.stringify({ event: "command_start", step: "s1", verb: "command", attempt: 1 }),
+      JSON.stringify({ event: "command_result", step: "s1", verb: "command", attempt: 1, durationMs: 1200 }),
+    ]
+    const rows = aggregateStats(lines)
+    const command = rows.find((row) => row.verb === "command")
+    expect(command?.failed).toBe(0)
+    expect(command?.reason).toBeNull()
+    expect(formatStats("run-1", rows)).toBe(
+      "run run-1\ncommand count 1 p50 0.0 p95 0.0 max 0.0 lost 0 lostDurations -",
+    )
   })
 
   test("renders the placeholder when the run directory exists but its log is missing", () => {

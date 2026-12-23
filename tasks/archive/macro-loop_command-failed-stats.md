@@ -2,9 +2,11 @@
 description: "Include a preflight command_failed event in the command stats row so a run whose only command fails preflight still reports durations."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T15:34:37Z
-status: ready
+updated: 2026-12-23T19:50:34Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Include preflight command failures in stats
