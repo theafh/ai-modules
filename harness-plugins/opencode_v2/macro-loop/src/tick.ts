@@ -2449,6 +2449,7 @@ function succeedCompletionFoldResolver(
       event: "fold",
       step: resolver.step,
       lane: key,
+      target: resolver.target,
       commits: resolver.commits.length,
       resolved: true,
     },
@@ -2601,6 +2602,7 @@ function succeedFoldResolver(
       event: "fold",
       step: record.id,
       lane: resolver.lane,
+      target: resolver.target,
       commits: resolver.commits.length,
       resolved: true,
     },
@@ -4661,7 +4663,7 @@ async function foldSettled(
     if (result.status !== "folded") continue
     appendLog(
       runDir,
-      { event: "fold", step: instance.id, lane: key, commits: result.commits.length },
+      { event: "fold", step: instance.id, lane: key, target, commits: result.commits.length },
       now,
     )
     if (isRepo) {

@@ -229,6 +229,7 @@ end
     expect(folds).toHaveLength(1)
     expect(folds[0].step).toBe("s4@t1")
     expect(folds[0].commits).toBe(2)
+    expect(folds[0].target).toBe(state.run.repo)
   })
 
   test("one lane with two commits folds after each and applies both exactly once", async () => {
@@ -1149,6 +1150,15 @@ end
     expect(
       events.some(
         (entry) =>
+          entry.event === "fold" &&
+          entry.step === "s3@t1" &&
+          entry.resolved === true &&
+          entry.target === state.run.repo,
+      ),
+    ).toBe(true)
+    expect(
+      events.some(
+        (entry) =>
           entry.event === "fold_resolver_resolved" && entry.step === "s3@t1" && entry.tokens === 123,
       ),
     ).toBe(true)
@@ -1748,6 +1758,13 @@ end
     expect(subjects).toContain("add x.md")
     expect(subjects).toContain("add y.md")
     expect(subjects).toContain("add a.md")
+    const nestedFolds = logEvents(runDir).filter(
+      (entry) => entry.event === "fold" && entry.lane === "s1/t1/s3/t1",
+    )
+    expect(nestedFolds.length).toBeGreaterThan(0)
+    for (const fold of nestedFolds) {
+      expect(fold.target).toBe(laneWorktreePath(runDir, "s1/t1"))
+    }
   })
 
   test("a foreach inside a do inside a foreach folds into the do-iteration lane then the outer lane", async () => {
@@ -3503,6 +3520,15 @@ end
           entry.event === "fold_resolver_resolved" &&
           entry.lane === "s1/t2" &&
           entry.tokens === 55,
+      ),
+    ).toBe(true)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "fold" &&
+          entry.lane === "s1/t2" &&
+          entry.resolved === true &&
+          entry.target === state.run.repo,
       ),
     ).toBe(true)
     expect(events.some((entry) => entry.event === "done" && entry.result === "done")).toBe(true)

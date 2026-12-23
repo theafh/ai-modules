@@ -2,9 +2,10 @@
 description: "Add the fold target to fold log events so an inner-lane fold into its enclosing lane is distinguishable from a fold into the run repository."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T16:19:59Z
-status: ready
+updated: 2026-12-23T22:27:18Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
 ---
 
 # Name the fold target in fold log events
