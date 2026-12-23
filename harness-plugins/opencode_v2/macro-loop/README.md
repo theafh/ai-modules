@@ -673,8 +673,10 @@ decision, so a shell in another worktree holds the step exactly as a
 same-location shell does; an active marker still holds the step even when the
 session tree reports no live descendant. The marker clears on a later idle event
 with an empty background list, on a fresh dispatch, and when the plugin archives
-or removes an abandoned child; that archive clear is marker-file cleanup after
-the record has left `dispatched` and releases no held step. The marker carries
+or removes an abandoned child; that archive clear runs at entry on every call
+site, including the bound-overrun retry path where the record is still
+`dispatched`, and regardless of whether the archive or removal succeeds,
+releasing no held step. The marker carries
 the server's pid and process start time, so a file left by a previous process is
 ignored rather than holding a step to its bound, and a dispatch clears it so a
 new attempt starts clean. A marker left stale on a still-dispatched session with

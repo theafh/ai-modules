@@ -1069,9 +1069,11 @@ async function archiveAbandonedChild(
   runDir: string,
   sessionID: string,
 ): Promise<boolean> {
-  // The session has already left `dispatched` at every call site, so its
-  // background marker is marker-file cleanup only: it releases no held step,
-  // and a later attempt starts without the abandoned child's stale marker.
+  // The marker clear runs at entry on every call site, including the
+  // bound-overrun retry path where the record is still `dispatched`, and
+  // regardless of whether the archive or removal succeeds: it releases no held
+  // step, and a later attempt starts without the abandoned child's stale
+  // marker.
   clearBackgroundMarker(runDir, sessionID)
   const spawner = deps.spawner
   try {

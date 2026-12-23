@@ -2935,8 +2935,10 @@ worktree entries, and the folding step's failed fold state.
 
 The bounds page now records the background marker's full lifecycle: a later
 empty idle observation, a fresh dispatch, and the plugin's archive path for an
-abandoned child clear it, the archive clear is marker-file cleanup after the
-record has left `dispatched`, an active marker still holds the step even when
+abandoned child clear it, the archive clear runs at entry on every call site,
+including the bound-overrun retry path where the record is still `dispatched`,
+and regardless of whether the archive or removal succeeds, an active marker
+still holds the step even when
 the session tree reports no live descendant, and a still-dispatched stale
 marker with no host event remains bounded by the step bound.
 
