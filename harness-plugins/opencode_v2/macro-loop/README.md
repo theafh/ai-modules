@@ -534,7 +534,11 @@ pending across ticks while the resolver works under the folding step's bound, an
 the resolver's tokens count like any other child's. `fold_resolver_dispatched`
 records the dispatch, `fold_resolver_resolved` or `fold_resolver_failed` records
 the outcome, and `macro status` lists each resolver with its status and outcome.
-On a verified resolution the fold completes and the run continues; on resolver
+The resolver brief carries the lockstep version rule for plugin and marketplace
+manifests, and a resolved fold verifies per plugin that its four lockstep
+surfaces agree before completing, failing with a reason naming the plugin and the
+disagreeing or missing surfaces when they drift. On a verified resolution the
+fold completes and the run continues; on resolver
 failure, an unresolved conflict, a stop, or a bound overrun the cherry-pick
 aborts back to the clean pre-fold target, the lane worktree is retained as
 evidence, and the folding step's existing `on_error` policy applies (`skip`,

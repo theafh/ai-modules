@@ -2974,3 +2974,13 @@ terminal lane-fold entries and their retained worktree entries, while a
 still survives the resume.
 
 - concepts/macro-loop-lane-isolation.md: the resume and worktree-retention passages name the settle-time `fold_failed` retention clear; `updated:` becomes 2026-12-23
+
+## [2026-12-24 00:02] update | Fold resolver lockstep version guidance and verification
+
+The lane-isolation page and macro-loop README now record that the fold-conflict
+resolver brief carries the lockstep version rule for plugin and marketplace
+manifests and that a resolved fold verifies per plugin that its four lockstep
+surfaces agree, failing with a reason naming the plugin and the disagreeing or
+missing surfaces when they drift.
+
+- concepts/macro-loop-lane-isolation.md: the settle-time fold resolver passage names the lockstep guidance and verification; `updated:` becomes 2026-12-24

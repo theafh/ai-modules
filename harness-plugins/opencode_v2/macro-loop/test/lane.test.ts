@@ -7,6 +7,7 @@ import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import {
+  completeResolvedFold,
   laneBranch,
   laneWorktreePath,
   ownLaneKey,
@@ -1170,6 +1171,22 @@ end
       tokens: 123,
     })
     expect(formatSnapshot(snapshot)).toContain("resolver s3@t1")
+  })
+
+  test("the fold resolver prompt carries lockstep version guidance", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await conflictRun(
+      conflictSpec("step commit $task on_error stop"),
+      repo,
+    )
+    await tickUntilResolver(runDir, deps)
+    const dispatch = child.dispatches.find((entry) => entry.stepId.endsWith(".fold-resolver"))
+    const text = dispatch?.text ?? ""
+    expect(text.toLowerCase()).toContain("lockstep")
+    expect(text).toContain("plugins/<plugin>/.codex-plugin/plugin.json")
+    expect(text).toContain("plugins/<plugin>/.claude-plugin/plugin.json")
+    expect(text).toContain(".agents/plugins/marketplace.json")
+    expect(text).toContain(".claude-plugin/marketplace.json")
   })
 
   test("a resolver failure restores the clean pre-fold target, retains the lane, and applies on_error", async () => {
@@ -4054,5 +4071,108 @@ end
     expect(state.laneFolds?.[key]?.failures).toBe(1)
     expect(state.retainedWorktrees?.[key]).toBeUndefined()
     expect(existsSync(join(laneWorktreePath(runDir, key), ".git"))).toBe(true)
+  })
+})
+
+
+describe("resolved fold lockstep manifest verification", () => {
+  const pluginJson = (name: string, version: string): string =>
+    JSON.stringify({ name, version }, null, 2)
+  const marketplaceJson = (entries: readonly (readonly [string, string])[]): string =>
+    JSON.stringify(
+      {
+        name: "test-repo",
+        plugins: entries.map(([name, version]) => ({ name, version })),
+      },
+      null,
+      2,
+    )
+
+  /** Commit manifests as the pre-fold base, then one applied lane commit. */
+  function resolvedRepo(manifests: Record<string, string>): {
+    readonly repo: string
+    readonly preHead: string
+    readonly commit: string
+  } {
+    const repo = tempRepo(tree(["a"]))
+    for (const [relative, content] of Object.entries(manifests)) {
+      mkdirSync(join(repo, relative, ".."), { recursive: true })
+      writeFileSync(join(repo, relative), content)
+    }
+    if (Object.keys(manifests).length > 0) {
+      git(repo, "add", "-A")
+      git(repo, "commit", "-qm", "base manifests")
+    }
+    const preHead = git(repo, "rev-parse", "HEAD")
+    writeFileSync(join(repo, "resolved.txt"), "resolved\n")
+    git(repo, "add", "resolved.txt")
+    git(repo, "commit", "-qm", "lane change")
+    const commit = git(repo, "rev-parse", "HEAD")
+    return { repo, preHead, commit }
+  }
+
+  test("a resolved fold with mismatched manifest versions fails naming the drift", () => {
+    const { repo, preHead, commit } = resolvedRepo({
+      "plugins/alpha/.codex-plugin/plugin.json": pluginJson("alpha", "1.0.0"),
+      "plugins/alpha/.claude-plugin/plugin.json": pluginJson("alpha", "1.0.1"),
+      ".agents/plugins/marketplace.json": marketplaceJson([["alpha", "1.0.0"]]),
+      ".claude-plugin/marketplace.json": marketplaceJson([["alpha", "1.0.0"]]),
+    })
+    const result = completeResolvedFold({ target: repo, commits: [commit], preHead })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain("alpha")
+    expect(result.error).toContain("plugins/alpha/.claude-plugin/plugin.json")
+    expect(result.error).toContain("1.0.1")
+    expect(result.error).toContain("1.0.0")
+  })
+
+  test("a resolved fold with consistent manifests for two plugins at different versions completes", () => {
+    const { repo, preHead, commit } = resolvedRepo({
+      "plugins/alpha/.codex-plugin/plugin.json": pluginJson("alpha", "1.2.3"),
+      "plugins/alpha/.claude-plugin/plugin.json": pluginJson("alpha", "1.2.3"),
+      "plugins/beta/.codex-plugin/plugin.json": pluginJson("beta", "4.5.6"),
+      "plugins/beta/.claude-plugin/plugin.json": pluginJson("beta", "4.5.6"),
+      ".agents/plugins/marketplace.json": marketplaceJson([
+        ["alpha", "1.2.3"],
+        ["beta", "4.5.6"],
+      ]),
+      ".claude-plugin/marketplace.json": marketplaceJson([
+        ["alpha", "1.2.3"],
+        ["beta", "4.5.6"],
+      ]),
+    })
+    const result = completeResolvedFold({ target: repo, commits: [commit], preHead })
+    expect(result).toEqual({ ok: true })
+  })
+
+  test("a resolved fold in a repo with no plugin or marketplace manifests completes", () => {
+    const { repo, preHead, commit } = resolvedRepo({})
+    const result = completeResolvedFold({ target: repo, commits: [commit], preHead })
+    expect(result).toEqual({ ok: true })
+  })
+
+  test("a plugin missing from one lockstep surface fails naming the missing surface", () => {
+    const { repo, preHead, commit } = resolvedRepo({
+      "plugins/alpha/.codex-plugin/plugin.json": pluginJson("alpha", "1.2.3"),
+      "plugins/alpha/.claude-plugin/plugin.json": pluginJson("alpha", "1.2.3"),
+      ".agents/plugins/marketplace.json": marketplaceJson([["alpha", "1.2.3"]]),
+      ".claude-plugin/marketplace.json": marketplaceJson([]),
+    })
+    const result = completeResolvedFold({ target: repo, commits: [commit], preHead })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain("alpha")
+    expect(result.error).toContain(".claude-plugin/marketplace.json")
+  })
+
+  test("a plugin missing a plugin manifest surface fails naming the missing surface", () => {
+    const { repo, preHead, commit } = resolvedRepo({
+      "plugins/alpha/.codex-plugin/plugin.json": pluginJson("alpha", "1.2.3"),
+      ".agents/plugins/marketplace.json": marketplaceJson([["alpha", "1.2.3"]]),
+      ".claude-plugin/marketplace.json": marketplaceJson([["alpha", "1.2.3"]]),
+    })
+    const result = completeResolvedFold({ target: repo, commits: [commit], preHead })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain("alpha")
+    expect(result.error).toContain("plugins/alpha/.claude-plugin/plugin.json")
   })
 })

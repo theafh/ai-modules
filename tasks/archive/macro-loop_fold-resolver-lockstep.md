@@ -2,9 +2,11 @@
 description: "Give the fold-conflict resolver version-lockstep guidance and verify manifest version coherence when a resolved fold completes."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T16:25:38Z
-status: ready
+updated: 2026-12-23T23:00:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Guide the fold resolver on version lockstep

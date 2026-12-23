@@ -2058,6 +2058,8 @@ function foldResolverPrompt(input: {
     "",
     "The cherry-pick is paused mid-sequence with conflict markers in the conflicting files. Resolve every conflict in this target worktree, stage each resolved file with git add, and continue the cherry-pick (git -c core.editor=true cherry-pick --continue) until every selected commit is applied. Do not abort the cherry-pick, do not overwrite unrelated uncommitted work, do not run another macro, and run the relevant verification for the changed files.",
     "",
+    "Version lockstep rule: when resolving version lines in plugin or marketplace manifests, raise one plugin's versions together across plugins/<plugin>/.codex-plugin/plugin.json, plugins/<plugin>/.claude-plugin/plugin.json, and that plugin's entry in .agents/plugins/marketplace.json and .claude-plugin/marketplace.json. Keep each plugin's four surfaces at one version, while different plugins keep their own versions.",
+    "",
     `Report what changed, then return status "ok" with a summary of the resolution and verification or status "failed" with a summary naming the blocker, using Step id: ${input.resolverStep} or write the file ${input.mailbox}`,
   ].join("\n")
 }

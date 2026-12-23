@@ -12,7 +12,7 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs"
 import { join, resolve } from "node:path"
 import type { StepInstance } from "./state.js"
 
@@ -508,7 +508,153 @@ export function completeResolvedFold(input: {
       error: `expected ${input.commits.length} applied lane commits but ${unmatched.length} were not applied: ${unmatched.join(", ")}`,
     }
   }
+  const drift = lockstepVersionDrift(input.target)
+  if (drift !== null) return { ok: false, error: drift }
   return { ok: true }
+}
+
+/** One lockstep manifest surface's per-plugin version map. */
+interface LockstepSurface {
+  readonly label: (plugin: string) => string
+  readonly versions: ReadonlyMap<string, string | null>
+}
+
+/** Read one plugin manifest's version, or an error when unreadable. */
+function readPluginManifestVersion(path: string): {
+  readonly version: string | null
+  readonly error?: string
+} {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+    return {
+      version: typeof parsed.version === "string" && parsed.version.length > 0 ? parsed.version : null,
+    }
+  } catch (error) {
+    return {
+      version: null,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+/** Read one marketplace manifest's plugin name-to-version map. */
+function readMarketplaceVersions(path: string): {
+  readonly versions: Map<string, string | null>
+  readonly error?: string
+} {
+  const versions = new Map<string, string | null>()
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+    const entries = Array.isArray(parsed.plugins) ? parsed.plugins : []
+    for (const entry of entries) {
+      if (typeof entry !== "object" || entry === null) continue
+      const record = entry as Record<string, unknown>
+      if (typeof record.name !== "string" || record.name.length === 0) continue
+      const version =
+        typeof record.version === "string" && record.version.length > 0 ? record.version : null
+      versions.set(record.name, version)
+    }
+    return { versions }
+  } catch (error) {
+    return {
+      versions,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+/**
+ * Verify that every plugin's version agrees across its lockstep surfaces:
+ * `plugins/<plugin>/.codex-plugin/plugin.json`,
+ * `plugins/<plugin>/.claude-plugin/plugin.json`,
+ * `.agents/plugins/marketplace.json`, and `.claude-plugin/marketplace.json`.
+ * Returns a reason naming the plugin and disagreeing or missing surfaces when
+ * they drift, or null when the manifests agree or none are present.
+ */
+export function lockstepVersionDrift(target: string): string | null {
+  const codexVersions = new Map<string, string | null>()
+  const claudeVersions = new Map<string, string | null>()
+  const agentsVersions = new Map<string, string | null>()
+  const claudeMarketplaceVersions = new Map<string, string | null>()
+  const pluginsDir = join(target, "plugins")
+  let anyManifest = false
+  if (existsSync(pluginsDir)) {
+    const names = readdirSync(pluginsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    for (const plugin of names) {
+      const codexPath = join(pluginsDir, plugin, ".codex-plugin", "plugin.json")
+      const claudePath = join(pluginsDir, plugin, ".claude-plugin", "plugin.json")
+      if (existsSync(codexPath)) {
+        anyManifest = true
+        const read = readPluginManifestVersion(codexPath)
+        if (read.error !== undefined) {
+          return `lockstep manifest unreadable at plugins/${plugin}/.codex-plugin/plugin.json: ${read.error}`
+        }
+        codexVersions.set(plugin, read.version)
+      }
+      if (existsSync(claudePath)) {
+        anyManifest = true
+        const read = readPluginManifestVersion(claudePath)
+        if (read.error !== undefined) {
+          return `lockstep manifest unreadable at plugins/${plugin}/.claude-plugin/plugin.json: ${read.error}`
+        }
+        claudeVersions.set(plugin, read.version)
+      }
+    }
+  }
+  for (const [relative, destination] of [
+    [".agents/plugins/marketplace.json", agentsVersions],
+    [".claude-plugin/marketplace.json", claudeMarketplaceVersions],
+  ] as const) {
+    const path = join(target, relative)
+    if (!existsSync(path)) continue
+    anyManifest = true
+    const read = readMarketplaceVersions(path)
+    if (read.error !== undefined) {
+      return `lockstep manifest unreadable at ${relative}: ${read.error}`
+    }
+    for (const [plugin, version] of read.versions) destination.set(plugin, version)
+  }
+  if (!anyManifest) return null
+  const surfaces: LockstepSurface[] = [
+    {
+      label: (plugin) => `plugins/${plugin}/.codex-plugin/plugin.json`,
+      versions: codexVersions,
+    },
+    {
+      label: (plugin) => `plugins/${plugin}/.claude-plugin/plugin.json`,
+      versions: claudeVersions,
+    },
+    { label: () => ".agents/plugins/marketplace.json", versions: agentsVersions },
+    { label: () => ".claude-plugin/marketplace.json", versions: claudeMarketplaceVersions },
+  ]
+  const plugins = new Set<string>()
+  for (const surface of surfaces) {
+    for (const plugin of surface.versions.keys()) plugins.add(plugin)
+  }
+  for (const plugin of [...plugins].sort()) {
+    const missing: string[] = []
+    const found: { readonly surface: string; readonly version: string }[] = []
+    for (const surface of surfaces) {
+      const label = surface.label(plugin)
+      const version = surface.versions.get(plugin)
+      if (version === null || version === undefined) {
+        missing.push(label)
+        continue
+      }
+      found.push({ surface: label, version })
+    }
+    if (missing.length > 0) {
+      return `lockstep version drift for plugin ${plugin}: missing from ${missing.join(", ")}`
+    }
+    const versions = new Set(found.map((entry) => entry.version))
+    if (versions.size > 1) {
+      return `lockstep version drift for plugin ${plugin}: ${found.map((entry) => `${entry.surface}=${entry.version}`).join(", ")} disagree`
+    }
+  }
+  return null
 }
 
 /**
