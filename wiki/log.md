@@ -2930,3 +2930,14 @@ worktree entries, and the folding step's failed fold state.
 - concepts/macro-loop-bounds-and-retry-budget.md: the stop and resume passage accepts `failed` and names what resume clears; `updated:` stays 2026-12-21
 - concepts/macro-loop-run-ownership.md: the resume passage accepts `failed` beside paused and stopped; `updated:` stays 2026-12-21
 - index.md: the lane-isolation, run-ownership, and bounds entries name the completion-fold resolver and `failed` resume
+
+## [2026-12-23 18:58] update | Background marker lifecycle
+
+The bounds page now records the background marker's full lifecycle: a later
+empty idle observation, a fresh dispatch, and the plugin's archive path for an
+abandoned child clear it, the archive clear is marker-file cleanup after the
+record has left `dispatched`, an active marker still holds the step even when
+the session tree reports no live descendant, and a still-dispatched stale
+marker with no host event remains bounded by the step bound.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the background marker passages cover every clearing path and the step-bound limit; `updated:` becomes 2026-12-23

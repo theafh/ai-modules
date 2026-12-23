@@ -2,9 +2,11 @@
 description: "Clear a stale background marker when background work ends, on a fresh dispatch, or when the plugin archives an abandoned child, so it no longer holds an idle finished child until its bound."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T15:12:04Z
-status: ready
+updated: 2026-12-23T18:07:22Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Clear or ignore a stale background marker

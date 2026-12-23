@@ -1064,7 +1064,15 @@ function openStallGap(state: RunState, runDir: string, now: number): void {
  * the host archived or removed the session, and false when no archive or remove
  * method exists or both attempts threw.
  */
-async function archiveAbandonedChild(deps: RuntimeDeps, sessionID: string): Promise<boolean> {
+async function archiveAbandonedChild(
+  deps: RuntimeDeps,
+  runDir: string,
+  sessionID: string,
+): Promise<boolean> {
+  // The session has already left `dispatched` at every call site, so its
+  // background marker is marker-file cleanup only: it releases no held step,
+  // and a later attempt starts without the abandoned child's stale marker.
+  clearBackgroundMarker(runDir, sessionID)
   const spawner = deps.spawner
   try {
     if (spawner.archiveSession !== undefined) {
@@ -1108,7 +1116,7 @@ async function abandonChild(
   } catch (error) {
     appendLog(runDir, { event: "state_write_failed", step, reason: String(error) }, now)
   }
-  await archiveAbandonedChild(deps, sessionID)
+  await archiveAbandonedChild(deps, runDir, sessionID)
 }
 
 /** Apply the single verb a control file holds, then delete it. */
@@ -1911,7 +1919,7 @@ async function reconcile(
         // while a host that refused both keeps the record guarding the old one.
         recordAbandonedSession(state, record.sessionID, record.id)
         await interruptChild(deps, runDir, now, record.sessionID, record.id)
-        if (await archiveAbandonedChild(deps, record.sessionID)) {
+        if (await archiveAbandonedChild(deps, runDir, record.sessionID)) {
           clearAbandonedSession(state, record.sessionID)
         }
       }

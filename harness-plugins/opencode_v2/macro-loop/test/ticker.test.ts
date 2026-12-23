@@ -15,7 +15,11 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { findAbandonedSession } from "../src/abandoned.js"
 import { writeJsonAtomic } from "../src/atomic.js"
-import { backgroundMarkerPath, writeBackgroundMarker } from "../src/background.js"
+import {
+  backgroundMarkerPath,
+  readBackgroundMarker,
+  writeBackgroundMarker,
+} from "../src/background.js"
 import { writeControl } from "../src/control.js"
 import plugin, { activeRuns, backgroundForSession, findReturnTarget, tickableRuns } from "../src/index.js"
 import { laneWorktreePath } from "../src/lanes.js"
@@ -600,7 +604,7 @@ describe("return target resolution", () => {
     expect(target?.step).toBe("s1")
   })
 
-  test("a lane idle hook writes the marker the main checkout's decision reads", async () => {
+  test("a lane idle hook writes the marker and a later empty idle removes it", async () => {
     const { repo, runDir, deps, child } = await boot()
     await tick(runDir, deps)
     const sessionID = child.last()?.sessionID
@@ -660,6 +664,17 @@ describe("return target resolution", () => {
         live: false,
       })
       expect(decision).toEqual({ background: true, backgroundObserved: true })
+
+      // A later empty idle observation removes the marker, so the decision
+      // reports no background work even before the next tick.
+      idle({ sessionID, background: [] })
+      expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(false)
+      const cleared = backgroundForSession(runDir, sessionID, {
+        hookBackground: false,
+        hookObserved: true,
+        live: false,
+      })
+      expect(cleared).toEqual({ background: false, backgroundObserved: true })
     } finally {
       if (typeof cleanup === "function") await cleanup()
       setSpy.mockRestore()
@@ -683,6 +698,105 @@ describe("return target resolution", () => {
       live: false,
     })
     expect(decision).toEqual({ background: true, backgroundObserved: true })
+  })
+})
+
+describe("background marker lifecycle", () => {
+  test("a still-dispatched step with an active marker is bounded by its step bound", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro one
+step implement tasks/alpha.md bound=90s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const session = child.last()?.sessionID
+    if (!session) throw new Error("no dispatch")
+    writeBackgroundMarker(runDir, session)
+    const idleAt = clock.now()
+    child.stateOf = (sessionID: string) => ({
+      outcome: "succeeded",
+      idleAt,
+      busyAt: null,
+      background: readBackgroundMarker(runDir, sessionID) === "active",
+      backgroundObserved: true,
+      liveDescendant: false,
+    })
+
+    // Before the bound the active marker still holds the step, even though the
+    // session tree reports no live descendant.
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(1)
+    expect(state.steps.s1.background).toBe(true)
+
+    // Past the bound the bound branch fires and re-dispatches in the same tick.
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    const overruns = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "bound_overrun")
+    expect(overruns).toHaveLength(1)
+    expect(overruns[0]).toMatchObject({ step: "s1", retries: 1 })
+    expect(state.steps.s1.retries).toBe(1)
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(2)
+    expect(child.dispatches).toHaveLength(2)
+    expect(state.steps.s1.sessionID).not.toBe(session)
+    expect(readBackgroundMarker(runDir, session)).toBe("clear")
+
+    // With retries spent, a second bound overrun on an active marker fails the
+    // step rather than holding it past its bound.
+    const second = state.steps.s1.sessionID
+    if (!second) throw new Error("no re-dispatch")
+    writeBackgroundMarker(runDir, second)
+    clock.advance(90_001)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.steps.s1.summary).toBe("child produced no return past its bound")
+  })
+
+  test("a fresh dispatch removes a marker for the new session", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const first = child.last()?.sessionID
+    if (!first) throw new Error("no dispatch")
+    writeBackgroundMarker(runDir, first)
+    writeBackgroundMarker(runDir, "child-2")
+
+    clock.advance(1_001)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.attempts).toBe(2)
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.last()?.sessionID).toBe("child-2")
+    expect(existsSync(backgroundMarkerPath(runDir, first))).toBe(false)
+    expect(existsSync(backgroundMarkerPath(runDir, "child-2"))).toBe(false)
+    expect(readBackgroundMarker(runDir, "child-2")).toBe("clear")
+  })
+
+  test("a terminal transition clears the abandoned child's marker before any re-dispatch", async () => {
+    const { runDir, clock, deps, child } = await boot()
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    writeBackgroundMarker(runDir, sessionID)
+    expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(true)
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(child.archived).toContainEqual({ sessionID, archived: true })
+    expect(child.dispatches).toHaveLength(1)
+    expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(false)
+    expect(readBackgroundMarker(runDir, sessionID)).toBe("clear")
   })
 })
 

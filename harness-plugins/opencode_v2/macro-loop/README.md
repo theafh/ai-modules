@@ -670,10 +670,15 @@ its lane instance while another instance ticks the run. An idle event with
 background work therefore writes a small marker under the run directory keyed by
 the child session, and the ticking instance reads it into the same background
 decision, so a shell in another worktree holds the step exactly as a
-same-location shell does; the next idle event with an empty list removes the
-marker. The marker carries the server's pid and process start time, so a file
-left by a previous process is ignored rather than holding a step to its bound,
-and a dispatch clears it so a new attempt starts clean. A return that lands after
+same-location shell does; an active marker still holds the step even when the
+session tree reports no live descendant. The marker clears on a later idle event
+with an empty background list, on a fresh dispatch, and when the plugin archives
+or removes an abandoned child; that archive clear is marker-file cleanup after
+the record has left `dispatched` and releases no held step. The marker carries
+the server's pid and process start time, so a file left by a previous process is
+ignored rather than holding a step to its bound, and a dispatch clears it so a
+new attempt starts clean. A marker left stale on a still-dispatched session with
+no host event remains bounded by the step bound. A return that lands after
 a false `return_missing` failure settles the step on the retry tick instead of
 being renamed aside by a fresh dispatch. A return written to a misnamed
 file in `mailbox/` is adopted when its `step` and `session` match the dispatched

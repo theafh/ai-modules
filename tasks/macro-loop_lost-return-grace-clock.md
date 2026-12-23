@@ -2,7 +2,7 @@
 description: "Use the pause-excluded bound clock in the lost-return grace branch so a budget pause does not disable lost-return recovery."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T19:30:03Z
+updated: 2026-12-23T18:07:36Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -19,7 +19,7 @@ The lost-return grace branch compares against the pause-excluded bound clock ins
 - `src/state.ts` `boundElapsedMs(record, now)` is the pause-excluded bound clock used by the bound kill and status output.
 - The `src/tick.ts` comment `bound shorter than the grace period keeps its own branch` and the `wiki/concepts/macro-loop-bounds-and-retry-budget.md` sentence `A bound shorter than the grace period keeps its own branch, so a lost child under a tight bound is still retried before the liveness check can see it` state the tight-bound invariant; under the pause-excluded clock chosen in Approach item 1 a bound shorter than `RETURN_GRACE_MS` still keeps its own branch (`boundElapsedMs <= boundMs < RETURN_GRACE_MS` never satisfies the grace gate), so both statements stay true and need no rewrite.
 - In `run-20261220231127-d29af4`, after a 9h05m budget pause, `s39` and `s73` were already past the raw guard at 10:18Z even though their pause-excluded elapsed was far below the 6h bound, so the grace path could not run.
-- `tasks/macro-loop_background-marker-lifecycle.md` (status `ready`, same scope) Approach step 3 quotes the raw guard this change replaces (`now <= dispatchedAt + instance.boundMs`) and derives its `Add no step-bound expiry` conclusion from it; that sentence goes stale once the guard moves to the pause-excluded clock, so its step 3 is rewritten in place in the same change.
+- `tasks/archive/macro-loop_background-marker-lifecycle.md` (status `finished`, same scope) Approach step 3 quotes the raw guard this change replaces (`now <= dispatchedAt + instance.boundMs`) and derives its `Add no step-bound expiry` conclusion from it; that sentence goes stale once the guard moves to the pause-excluded clock, so its step 3 is rewritten in place in the same change.
 
 ## Approach
 
@@ -27,7 +27,7 @@ The lost-return grace branch compares against the pause-excluded bound clock ins
 2. Keep the idle-grace window (`now - childState.idleAt >= RETURN_GRACE_MS`) and the post-nudge failure window (`now - record.nudgedAt >= RETURN_GRACE_MS`) on their existing comparisons, where those are separate rules measured from `idleAt` and `nudgedAt`.
 3. Add a regression test in `test/bound-overrun.test.ts` that opens a bound pause interval, advances the wall clock past the bound, and keeps the pause-excluded elapsed below it.
 
-4. Rewrite in place the stale guard clause in `tasks/macro-loop_background-marker-lifecycle.md` Approach step 3: replace `now <= dispatchedAt + instance.boundMs` with `boundElapsedMs(record, now) <= instance.boundMs`, keep its `Add no step-bound expiry` conclusion (a still-dispatched marker holds the step only until the pause-excluded bound elapses), and leave the sibling's `## Goal` and `## Acceptance` byte-identical.
+4. Rewrite in place the stale guard clause in `tasks/archive/macro-loop_background-marker-lifecycle.md` Approach step 3: replace `now <= dispatchedAt + instance.boundMs` with `boundElapsedMs(record, now) <= instance.boundMs`, keep its `Add no step-bound expiry` conclusion (a still-dispatched marker holds the step only until the pause-excluded bound elapses), and leave the sibling's `## Goal` and `## Acceptance` byte-identical.
 
 ## Acceptance
 
