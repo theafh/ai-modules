@@ -3340,16 +3340,41 @@ function markLaneSkipped(state: RunState, instance: StepInstance, exemptFinish =
 
 /**
  * Decide every later repeat round whose round starts after `from` in a lane, so
- * an abandoned work item or `do` iteration never applies a repeat's `on_unmet`
- * policy to work already left behind. The repeat's current round is left
- * undecided because its start is at or before `from`.
+ * an abandoned work item never applies a repeat's `on_unmet` policy to work
+ * already left behind. The repeat's current round is left undecided because its
+ * start is at or before `from`.
  */
 function decideLaneRoundsFrom(state: RunState, lane: string, from: number): void {
+  decideRoundsFrom(state, from, (ref) => {
+    const startLane = state.instances[ref.start]?.lane ?? ""
+    return startLane === lane || startLane.startsWith(`${lane}/`)
+  })
+}
+
+/**
+ * Decide every later repeat round whose round starts after `from` inside an
+ * abandoned `do` iteration, including rounds of repeats at the iteration's lane
+ * when the skipped step sits in one of its nested lanes, so the abandoned
+ * iteration never applies a repeat's `on_unmet` policy to work already left
+ * behind.
+ */
+function decideIterationRoundsFrom(
+  state: RunState,
+  range: { start: number; end: number },
+  from: number,
+): void {
+  decideRoundsFrom(state, from, (ref) => ref.start >= range.start && ref.start <= range.end)
+}
+
+/** Decide every later repeat round whose round starts after `from` and matches. */
+function decideRoundsFrom(
+  state: RunState,
+  from: number,
+  matches: (ref: RoundRef) => boolean,
+): void {
   const decided = new Set(state.decidedRounds ?? [])
   for (const ref of collectRoundRefs(state)) {
-    if (ref.start <= from) continue
-    const startLane = state.instances[ref.start]?.lane ?? ""
-    if (startLane !== lane && !startLane.startsWith(`${lane}/`)) continue
+    if (ref.start <= from || !matches(ref)) continue
     for (let round = ref.round; round <= ref.repeat.maxRounds; round++) {
       decided.add(`${ref.repeat.key}#${round}`)
     }
@@ -3781,9 +3806,13 @@ async function applyFailure(
       // A skip inside a `do` body abandons its iteration, so the item is never
       // reselected and its later steps never run.
       if (instance.doIteration) {
+        const range = doIterationRange(state, instance.doIteration)
         abandonDoIteration(state, runDir, instance.doIteration)
         const from = instanceIndex(state, instance.id)
-        if (from >= 0) decideLaneRoundsFrom(state, instance.lane, from)
+        if (from >= 0) {
+          if (range) decideIterationRoundsFrom(state, range, from)
+          else decideLaneRoundsFrom(state, instance.lane, from)
+        }
         return "done"
       }
       // A skip abandons the rest of the work item, so an unattended run moves

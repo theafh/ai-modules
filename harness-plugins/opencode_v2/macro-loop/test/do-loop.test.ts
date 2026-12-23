@@ -322,6 +322,43 @@ until no_work_left
     expect(events.some((record) => record.event === "stop")).toBe(false)
   })
 
+  test("a skipped step in a nested lane of a do iteration decides the iteration's repeat rounds", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, child } = await boot(
+      `macro live
+do tasks(status=open) as task max_rounds=10
+  repeat max_rounds=3 on_unmet stop
+    step implement on_error skip
+    foreach tasks(status=open) as inner
+      step audit $inner on_error skip
+    end
+  until audit_stamped
+until no_work_left
+`,
+      repo,
+    )
+    let auditCalls = 0
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) {
+        auditCalls += 1
+        if (auditCalls === 1) return { status: "failed", summary: "boom" }
+        return { status: "ok", summary: "audited" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await settle(runDir, deps, 200)
+    expect(state.run.status).toBe("done")
+    // The skipped step sits in a nested foreach lane, so the repeat at the
+    // iteration's own lane must still have its later rounds decided.
+    const repeatKey = state.instances.find((instance) => instance.repeat)?.repeat?.key ?? ""
+    expect(repeatKey).not.toBe("")
+    expect(state.decidedRounds).toContain(`${repeatKey}#2`)
+    expect(state.decidedRounds).toContain(`${repeatKey}#3`)
+    const events = readLog(runDir, 0).map((line) => JSON.parse(line) as { event?: string })
+    expect(events.some((record) => record.event === "repeat_unmet")).toBe(false)
+    expect(events.some((record) => record.event === "stop")).toBe(false)
+  })
+
   test("a repeat that encloses a do still decides its own round exit", async () => {
     const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
     const { runDir, deps, child } = await boot(
