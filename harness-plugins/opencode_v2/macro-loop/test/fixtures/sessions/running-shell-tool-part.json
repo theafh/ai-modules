@@ -1,0 +1,22 @@
+[
+  {
+    "id": "msg-2",
+    "type": "assistant",
+    "agent": "build",
+    "model": { "providerID": "test", "modelID": "test" },
+    "time": { "created": 4000000000000 },
+    "content": [
+      {
+        "type": "tool",
+        "id": "part-1",
+        "name": "shell",
+        "state": {
+          "status": "running",
+          "input": { "command": "sleep 30" },
+          "metadata": {}
+        },
+        "time": { "created": 4000000000000 }
+      }
+    ]
+  }
+]

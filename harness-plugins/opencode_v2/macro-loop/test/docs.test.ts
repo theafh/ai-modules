@@ -399,3 +399,34 @@ suite("the docs describe top-level worktree blocks beside lanes", () => {
     }
   })
 })
+
+suite("the README, wiki, and code state the running-shell hold", () => {
+  test("the README liveness passage names the running shell read and the bound as last resort", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).not.toContain("the tree cannot see it. The idle hook is the only reporter of a shell")
+    expect(readme).toContain('a `type: "shell"` session message')
+    expect(readme).toContain('an assistant `type: "tool"` part named `shell` whose `state.status` is `running`')
+    expect(readme).toMatch(/running shell job holds the step/i)
+    expect(readme).toMatch(/step bound stays the last-resort kill/i)
+    expect(readme).toMatch(/shell part in the session history that predates this process/i)
+  })
+
+  test("the wiki lost-return passage names the running shell read and the bound as last resort", () => {
+    const text = page("macro-loop-bounds-and-retry-budget.md")
+    expect(text).not.toContain("Background work is the one fact the session record does not carry")
+    expect(text).not.toContain("cannot see a shell whose idle event it missed")
+    expect(text).toContain("ctx.session.context")
+    expect(text).toMatch(/running shell job holds the step/i)
+    expect(text).toMatch(/step bound remains the last-resort kill/i)
+    expect(text).toMatch(/shell-part read ignores a shell part that predates this process/i)
+  })
+
+  test("the superseded liveness code comments are rewritten in place", () => {
+    const source = ["index.ts", "background.ts", "tick.ts"]
+      .map((name) => readFileSync(join(import.meta.dir, "..", "src", name), "utf8"))
+      .join("\n")
+    expect(source).not.toContain("The idle hook is the only place a child's background work is visible")
+    expect(source).not.toContain("The idle hook is the only reporter of a child's background work")
+    expect(source).not.toContain("because the runtime cannot see a shell whose idle event it missed")
+  })
+})

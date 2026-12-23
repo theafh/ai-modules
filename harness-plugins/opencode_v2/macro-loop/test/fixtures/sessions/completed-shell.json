@@ -1,0 +1,31 @@
+[
+  {
+    "id": "msg-3",
+    "type": "shell",
+    "shellID": "shell-1",
+    "command": "sleep 30",
+    "status": "exited",
+    "exit": 0,
+    "time": { "created": 4000000000000, "completed": 4000000001000 }
+  },
+  {
+    "id": "msg-4",
+    "type": "assistant",
+    "agent": "build",
+    "model": { "providerID": "test", "modelID": "test" },
+    "time": { "created": 4000000000000, "completed": 4000000001000 },
+    "content": [
+      {
+        "type": "tool",
+        "id": "part-1",
+        "name": "shell",
+        "state": {
+          "status": "completed",
+          "input": { "command": "sleep 30" },
+          "content": [{ "type": "text", "text": "done" }]
+        },
+        "time": { "created": 4000000000000, "completed": 4000000001000 }
+      }
+    ]
+  }
+]

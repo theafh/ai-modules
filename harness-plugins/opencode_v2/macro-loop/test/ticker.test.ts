@@ -16,10 +16,13 @@ import { basename, dirname, join } from "node:path"
 import { findAbandonedSession } from "../src/abandoned.js"
 import { writeJsonAtomic } from "../src/atomic.js"
 import {
+  backgroundDecision,
   backgroundMarkerPath,
   readBackgroundMarker,
+  sessionShellRunning,
   writeBackgroundMarker,
 } from "../src/background.js"
+import type { ChildState } from "../src/deps.js"
 import { writeControl } from "../src/control.js"
 import plugin, { activeRuns, backgroundForSession, findReturnTarget, tickableRuns } from "../src/index.js"
 import { laneWorktreePath } from "../src/lanes.js"
@@ -797,6 +800,113 @@ step implement tasks/alpha.md bound=1s
     expect(child.dispatches).toHaveLength(1)
     expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(false)
     expect(readBackgroundMarker(runDir, sessionID)).toBe("clear")
+  })
+})
+
+describe("shell job liveness", () => {
+  const SESSION_FIXTURES = join(import.meta.dir, "fixtures", "sessions")
+
+  function sessionFixture(name: string): unknown {
+    return JSON.parse(readFileSync(join(SESSION_FIXTURES, name), "utf8"))
+  }
+
+  /** Build the child state the plugin's production shell mapping produces. */
+  function shellChildState(history: unknown, idleAt: number): ChildState {
+    const shellRunning = sessionShellRunning(history)
+    const decision = backgroundDecision({
+      hookBackground: shellRunning === true,
+      hookObserved: shellRunning !== null,
+      live: false,
+      marker: "clear",
+    })
+    return {
+      outcome: "succeeded",
+      idleAt,
+      busyAt: null,
+      background: decision.background,
+      backgroundObserved: decision.backgroundObserved,
+      liveDescendant: false,
+    }
+  }
+
+  function logEvents(runDir: string, name: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === name)
+  }
+
+  test("a running shell tool part holds the step, then a completed shell logs the lost return", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro shell hold
+step implement tasks/alpha.md on_error retry(1)
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    const idleAt = clock.now()
+    child.stateOf = () =>
+      shellChildState(sessionFixture("running-shell-tool-part.json"), idleAt)
+
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(1)
+    expect(state.steps.s1.background).toBe(true)
+    expect(child.dispatches).toHaveLength(1)
+    expect(logEvents(runDir, "return_nudged")).toHaveLength(0)
+    expect(logEvents(runDir, "return_missing")).toHaveLength(0)
+
+    // The shell part completes and the session stays idle with no live
+    // descendant, so the next tick takes the lost-return path.
+    child.stateOf = () => shellChildState(sessionFixture("completed-shell.json"), idleAt)
+    await tick(runDir, deps)
+    expect(logEvents(runDir, "return_nudged")).toHaveLength(1)
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    expect(logEvents(runDir, "return_missing")).toHaveLength(1)
+    expect(logEvents(runDir, "return_missing")[0].step).toBe("s1")
+  })
+
+  test("a shell-held step is still killed at its pause-excluded bound", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro shell bound
+step implement tasks/alpha.md bound=90s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    const idleAt = clock.now()
+    child.stateOf = () =>
+      shellChildState(sessionFixture("running-shell-tool-part.json"), idleAt)
+
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.background).toBe(true)
+
+    // A pending question excludes 30s from the bound clock, so 91s of wall
+    // time still leaves the step inside its bound.
+    child.pendingQuestion = true
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(logEvents(runDir, "bound_overrun")).toHaveLength(0)
+    child.pendingQuestion = false
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.boundPausedMs).toBe(30_000)
+
+    // Once the pause-excluded elapsed passes the bound, the held step is killed.
+    clock.advance(30_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(logEvents(runDir, "bound_overrun")).toHaveLength(1)
+    expect(state.steps.s1.retries).toBe(1)
+    expect(state.steps.s1.attempts).toBe(2)
   })
 })
 

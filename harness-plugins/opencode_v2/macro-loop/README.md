@@ -663,8 +663,14 @@ subagent, and one with background work still running all keep waiting instead.
 An unreadable session tree holds the step rather than inviting a return. The
 runtime walks the child's
 session tree, so a running subagent keeps the step waiting even when the idle
-hook misses a child created in another worktree; a shell is not a session, so
-the tree cannot see it. The idle hook is the only reporter of a shell, and the
+hook misses a child created in another worktree. A shell is not a session, so
+the plugin reads the session's own history for a running shell job: a
+`type: "shell"` session message whose top-level `status` is `running`, or an
+assistant `type: "tool"` part named `shell` whose `state.status` is `running`.
+That read feeds the same background decision, so a running shell job holds the
+step and the lost-return path neither nudges nor fails it while the job runs;
+the step bound stays the last-resort kill and a held shell never extends past
+it. The idle hook also reports a shell's background work, and the
 host runs one plugin instance per location, so a lane child's hook reports to
 its lane instance while another instance ticks the run. An idle event with
 background work therefore writes a small marker under the run directory keyed by
@@ -678,9 +684,11 @@ site, including the bound-overrun retry path where the record is still
 `dispatched`, and regardless of whether the archive or removal succeeds,
 releasing no held step. The marker carries
 the server's pid and process start time, so a file left by a previous process is
-ignored rather than holding a step to its bound, and a dispatch clears it so a
-new attempt starts clean. A marker left stale on a still-dispatched session with
-no host event remains bounded by the step bound. A return that lands after
+ignored rather than holding a step to its bound; the same process-start-time
+boundary ignores a shell part in the session history that predates this process,
+so a shell that outlives a server restart is not held to the bound, and a
+dispatch clears the marker so a new attempt starts clean. A marker left stale on
+a still-dispatched session with no host event remains bounded by the step bound. A return that lands after
 a false `return_missing` failure settles the step on the retry tick instead of
 being renamed aside by a fresh dispatch. A return written to a misnamed
 file in `mailbox/` is adopted when its `step` and `session` match the dispatched

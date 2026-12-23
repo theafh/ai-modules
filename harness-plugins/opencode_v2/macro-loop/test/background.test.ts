@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -8,8 +8,15 @@ import {
   clearBackgroundMarker,
   processIdentity,
   readBackgroundMarker,
+  sessionShellRunning,
   writeBackgroundMarker,
 } from "../src/background.js"
+
+const SESSION_FIXTURES = join(import.meta.dir, "fixtures", "sessions")
+
+function sessionFixture(name: string): unknown {
+  return JSON.parse(readFileSync(join(SESSION_FIXTURES, name), "utf8"))
+}
 
 function tempRun(): string {
   return mkdtempSync(join(tmpdir(), "macro-loop-background-"))
@@ -98,5 +105,54 @@ describe("background marker", () => {
       marker,
     })
     expect(decision).toEqual({ background: false, backgroundObserved: false })
+  })
+})
+
+describe("session history shell liveness", () => {
+  function decisionFor(history: unknown, identity = processIdentity()) {
+    const shellRunning = sessionShellRunning(history, identity)
+    return backgroundDecision({
+      hookBackground: shellRunning === true,
+      hookObserved: shellRunning !== null,
+      live: false,
+      marker: "clear",
+    })
+  }
+
+  test("a running shell message and a running assistant shell tool part both map to held background work", () => {
+    for (const name of ["running-shell-message.json", "running-shell-tool-part.json"]) {
+      const history = sessionFixture(name)
+      expect(sessionShellRunning(history)).toBe(true)
+      expect(decisionFor(history)).toEqual({ background: true, backgroundObserved: true })
+    }
+  })
+
+  test("a completed shell maps to a definite empty observation", () => {
+    const history = sessionFixture("completed-shell.json")
+    expect(sessionShellRunning(history)).toBe(false)
+    expect(decisionFor(history)).toEqual({ background: false, backgroundObserved: true })
+  })
+
+  test("an unreadable history contributes neither background nor observation", () => {
+    expect(sessionShellRunning(null)).toBeNull()
+    const decision = backgroundDecision({
+      hookBackground: false,
+      hookObserved: false,
+      live: null,
+      marker: "unknown",
+    })
+    expect(decision).toEqual({ background: false, backgroundObserved: false })
+  })
+
+  test("a shell part predating this process's start is ignored on restart", () => {
+    const identity = { pid: process.pid, startedAt: 4_000_000_000_001 }
+    for (const name of ["running-shell-message.json", "running-shell-tool-part.json"]) {
+      const history = sessionFixture(name)
+      expect(sessionShellRunning(history, identity)).toBe(false)
+      expect(decisionFor(history, identity)).toEqual({
+        background: false,
+        backgroundObserved: true,
+      })
+    }
   })
 })

@@ -1634,8 +1634,8 @@ async function acceptReturn(
  * is running and it has written no return. It restates the step, the session,
  * and the canonical mailbox path so the child can return without re-reading its
  * brief, and it claims only what the tick observed: no live subagent and no
- * background work held. It deliberately makes no claim that a shell is absent,
- * because the runtime cannot see a shell whose idle event it missed.
+ * background work held. The liveness read includes a running shell job in the
+ * session history, so the claim covers a shell the idle hook missed too.
  */
 function nudgeText(runDir: string, record: StepRecord): string {
   return (
@@ -1816,9 +1816,10 @@ async function reconcile(
     }
     // A child that finished its turn and wrote no return is a lost return, not
     // work still in progress. Its session reports the outcome and busy/idle
-    // times; the idle hook reports the background work those times cannot see.
-    // A busy child, a retrying one, or one whose own shells or subagents still
-    // run keeps waiting, and the step bound stays the last resort below. A
+    // times; the idle hook and the session history report the background work
+    // those times cannot see, including a running shell job. A busy child, a
+    // retrying one, or one whose own shells or subagents still run keeps
+    // waiting, and the step bound stays the last resort below. A
     // bound shorter than the grace period keeps its own branch, so a lost child
     // under a tight bound is still retried before this check can see it.
     if (

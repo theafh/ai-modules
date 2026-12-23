@@ -2943,3 +2943,13 @@ the session tree reports no live descendant, and a still-dispatched stale
 marker with no host event remains bounded by the step bound.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the background marker passages cover every clearing path and the step-bound limit; `updated:` becomes 2026-12-23
+
+## [2026-12-23 19:41] update | Running shell job holds a macro step
+
+The bounds page now records that a running shell job in the session history —
+a `type: "shell"` session message or an assistant `type: "tool"` part named
+`shell` with a running status — holds the step through the background decision
+beside the idle hook and marker, that the step bound remains the last-resort
+kill, and that a shell part predating the process start is ignored on restart.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the lost-return nudge and background passages name the session-history shell read, the restart boundary, and the step bound as last resort; `updated:` stays 2026-12-23

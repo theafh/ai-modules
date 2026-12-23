@@ -2,8 +2,10 @@
 description: "Hold a macro step while its child's shell job still runs, so the lost-return path does not retry and duplicate a live child."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T15:22:47Z
-status: ready
+updated: 2026-12-23T19:00:28Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 

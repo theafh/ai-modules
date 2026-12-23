@@ -1,19 +1,22 @@
 /**
- * The cross-location background marker.
+ * The background decision and its cross-location marker.
  *
- * The idle hook is the only reporter of a child's background work, and the host
- * runs one plugin instance per location. A lane child works in its lane
- * worktree while the run is ticked by the main checkout's instance, so the
- * hook's in-memory set cannot reach the reader. The hook therefore writes a
- * small marker under the run directory keyed by the child session id, and the
- * ticking instance reads it into the same background decision as the hook set
- * and the session-tree result.
+ * Background work reaches the ticking instance from three sources: the idle
+ * hook's in-memory set, the child session's own history (a running `shell` job
+ * the hook missed), and the cross-location marker. The host runs one plugin
+ * instance per location, so a lane child works in its lane worktree while the
+ * run is ticked by the main checkout's instance; the hook's in-memory set
+ * cannot reach that reader. The hook therefore writes a small marker under the
+ * run directory keyed by the child session id, and the ticking instance reads
+ * it into the same background decision as the hook set, the session-history
+ * shell read, and the session-tree result.
  *
  * A marker carries the server's pid and process start time. A reader ignores a
  * marker written by a different process, so a file left by a previous server
- * cannot hold a step to its bound after a restart. The hook writes only its own
- * marker files, never `state.json`, because the tick owns the whole-document
- * write.
+ * cannot hold a step to its bound after a restart. The same process-start-time
+ * boundary ignores a shell part in the session history that predates this
+ * process. The hook writes only its own marker files, never `state.json`,
+ * because the tick owns the whole-document write.
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
@@ -108,10 +111,11 @@ export interface BackgroundDecision {
 
 /**
  * Combine the observations into the child state's two background flags: the
- * hook's own record and the cross-location marker. The session-tree result is
- * deliberately not folded in here: it is a separate `liveDescendant` fact, so a
- * reader can tell a definite empty tree from a held one and the nudge never
- * claims more than the runtime actually observed.
+ * hook's own record, the session-history shell read (a running `shell` message
+ * or assistant `tool` part), and the cross-location marker. The session-tree
+ * result is deliberately not folded in here: it is a separate `liveDescendant`
+ * fact, so a reader can tell a definite empty tree from a held one and the
+ * nudge never claims more than the runtime actually observed.
  */
 export function backgroundDecision(input: {
   readonly hookBackground: boolean
@@ -124,6 +128,71 @@ export function backgroundDecision(input: {
     backgroundObserved:
       input.hookObserved || input.live !== null || input.marker !== "unknown",
   }
+}
+
+/** A message or tool part's creation instant, when it carries a finite one. */
+function createdAtOf(value: unknown): number | null {
+  if (typeof value !== "object" || value === null) return null
+  const time = (value as { time?: unknown }).time
+  if (typeof time !== "object" || time === null) return null
+  const created = (time as { created?: unknown }).created
+  return typeof created === "number" && Number.isFinite(created) ? created : null
+}
+
+/** A part with no readable creation instant cannot be shown to predate this process. */
+function isCurrentShellPart(createdAt: number | null, startedAt: number): boolean {
+  return createdAt === null || createdAt >= startedAt
+}
+
+/**
+ * Read a session's history for a shell job that is still running.
+ *
+ * Both shapes the `SessionMessageInfo` union carries count: a `type: "shell"`
+ * session message whose top-level `status` is `running`, and an assistant
+ * `type: "tool"` part named `shell` whose `state.status` is `running`. A shell
+ * that predates this process's start is ignored under the same
+ * process-start-time boundary that ignores a previous process's background
+ * marker, so a shell that outlives a server restart is not held to the bound.
+ *
+ * Returns `null` for an unreadable history, `false` for a readable history with
+ * no running shell job, and `true` for one with a running shell job.
+ */
+export function sessionShellRunning(
+  history: unknown,
+  identity: ProcessIdentity = processIdentity(),
+): boolean | null {
+  if (!Array.isArray(history)) return null
+  for (const message of history) {
+    if (typeof message !== "object" || message === null) continue
+    const record = message as {
+      type?: unknown
+      status?: unknown
+      content?: unknown
+    }
+    if (
+      record.type === "shell" &&
+      record.status === "running" &&
+      isCurrentShellPart(createdAtOf(record), identity.startedAt)
+    ) {
+      return true
+    }
+    if (record.type !== "assistant" || !Array.isArray(record.content)) continue
+    const messageCreated = createdAtOf(record)
+    for (const part of record.content) {
+      if (typeof part !== "object" || part === null) continue
+      const tool = part as {
+        type?: unknown
+        name?: unknown
+        state?: unknown
+      }
+      if (tool.type !== "tool" || tool.name !== "shell") continue
+      if (typeof tool.state !== "object" || tool.state === null) continue
+      if ((tool.state as { status?: unknown }).status !== "running") continue
+      const partCreated = createdAtOf(tool) ?? messageCreated
+      if (isCurrentShellPart(partCreated, identity.startedAt)) return true
+    }
+  }
+  return false
 }
 
 /**

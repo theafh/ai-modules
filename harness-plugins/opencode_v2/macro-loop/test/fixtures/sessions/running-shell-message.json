@@ -1,0 +1,10 @@
+[
+  {
+    "id": "msg-1",
+    "type": "shell",
+    "shellID": "shell-1",
+    "command": "sleep 30",
+    "status": "running",
+    "time": { "created": 4000000000000 }
+  }
+]
