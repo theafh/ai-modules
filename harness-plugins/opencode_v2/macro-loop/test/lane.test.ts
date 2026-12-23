@@ -4175,4 +4175,23 @@ describe("resolved fold lockstep manifest verification", () => {
     expect(result.error).toContain("alpha")
     expect(result.error).toContain("plugins/alpha/.claude-plugin/plugin.json")
   })
+
+  test("a drifted resolved commit with an unstaged working-tree fix still fails on the committed drift", () => {
+    const { repo, preHead, commit } = resolvedRepo({
+      "plugins/alpha/.codex-plugin/plugin.json": pluginJson("alpha", "1.0.0"),
+      "plugins/alpha/.claude-plugin/plugin.json": pluginJson("alpha", "1.0.1"),
+      ".agents/plugins/marketplace.json": marketplaceJson([["alpha", "1.0.0"]]),
+      ".claude-plugin/marketplace.json": marketplaceJson([["alpha", "1.0.0"]]),
+    })
+    // An unstaged worktree edit "repairs" the claude manifest version without
+    // committing it, so a worktree read would hide the committed drift.
+    writeFileSync(
+      join(repo, "plugins/alpha/.claude-plugin/plugin.json"),
+      pluginJson("alpha", "1.0.0"),
+    )
+    const result = completeResolvedFold({ target: repo, commits: [commit], preHead })
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain("alpha")
+    expect(result.error).toContain("plugins/alpha/.claude-plugin/plugin.json")
+  })
 })

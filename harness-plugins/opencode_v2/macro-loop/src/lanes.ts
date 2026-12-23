@@ -12,7 +12,7 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs"
 import { join, resolve } from "node:path"
 import type { StepInstance } from "./state.js"
 
@@ -519,13 +519,24 @@ interface LockstepSurface {
   readonly versions: ReadonlyMap<string, string | null>
 }
 
-/** Read one plugin manifest's version, or an error when unreadable. */
-function readPluginManifestVersion(path: string): {
+/**
+ * Read one plugin manifest's version from the target's committed HEAD tree, or
+ * an error when unreadable. Reading HEAD rather than the worktree keeps an
+ * unstaged working-tree edit from masking committed drift.
+ */
+function readPluginManifestVersion(target: string, relative: string): {
   readonly version: string | null
   readonly error?: string
 } {
+  const file = gitResult(target, ["show", `HEAD:${relative}`])
+  if (!file.ok) {
+    return {
+      version: null,
+      error: file.stderr || `${relative} is not present in HEAD`,
+    }
+  }
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+    const parsed = JSON.parse(file.stdout) as Record<string, unknown>
     return {
       version: typeof parsed.version === "string" && parsed.version.length > 0 ? parsed.version : null,
     }
@@ -537,14 +548,24 @@ function readPluginManifestVersion(path: string): {
   }
 }
 
-/** Read one marketplace manifest's plugin name-to-version map. */
-function readMarketplaceVersions(path: string): {
+/**
+ * Read one marketplace manifest's plugin name-to-version map from the target's
+ * committed HEAD tree.
+ */
+function readMarketplaceVersions(target: string, relative: string): {
   readonly versions: Map<string, string | null>
   readonly error?: string
 } {
   const versions = new Map<string, string | null>()
+  const file = gitResult(target, ["show", `HEAD:${relative}`])
+  if (!file.ok) {
+    return {
+      versions,
+      error: file.stderr || `${relative} is not present in HEAD`,
+    }
+  }
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+    const parsed = JSON.parse(file.stdout) as Record<string, unknown>
     const entries = Array.isArray(parsed.plugins) ? parsed.plugins : []
     for (const entry of entries) {
       if (typeof entry !== "object" || entry === null) continue
@@ -576,42 +597,47 @@ export function lockstepVersionDrift(target: string): string | null {
   const claudeVersions = new Map<string, string | null>()
   const agentsVersions = new Map<string, string | null>()
   const claudeMarketplaceVersions = new Map<string, string | null>()
-  const pluginsDir = join(target, "plugins")
+  const tree = git(target, ["ls-tree", "-r", "--name-only", "HEAD"])
+  if (tree === null) return null
+  const tracked = new Set(
+    tree
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
+  )
   let anyManifest = false
-  if (existsSync(pluginsDir)) {
-    const names = readdirSync(pluginsDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()
-    for (const plugin of names) {
-      const codexPath = join(pluginsDir, plugin, ".codex-plugin", "plugin.json")
-      const claudePath = join(pluginsDir, plugin, ".claude-plugin", "plugin.json")
-      if (existsSync(codexPath)) {
-        anyManifest = true
-        const read = readPluginManifestVersion(codexPath)
-        if (read.error !== undefined) {
-          return `lockstep manifest unreadable at plugins/${plugin}/.codex-plugin/plugin.json: ${read.error}`
-        }
-        codexVersions.set(plugin, read.version)
+  const pluginNames = new Set<string>()
+  for (const relative of tracked) {
+    const match = /^plugins\/([^/]+)\/(?:\.codex-plugin|\.claude-plugin)\/plugin\.json$/.exec(relative)
+    if (match !== null) pluginNames.add(match[1])
+  }
+  for (const plugin of [...pluginNames].sort()) {
+    const codexRelative = `plugins/${plugin}/.codex-plugin/plugin.json`
+    const claudeRelative = `plugins/${plugin}/.claude-plugin/plugin.json`
+    if (tracked.has(codexRelative)) {
+      anyManifest = true
+      const read = readPluginManifestVersion(target, codexRelative)
+      if (read.error !== undefined) {
+        return `lockstep manifest unreadable at ${codexRelative}: ${read.error}`
       }
-      if (existsSync(claudePath)) {
-        anyManifest = true
-        const read = readPluginManifestVersion(claudePath)
-        if (read.error !== undefined) {
-          return `lockstep manifest unreadable at plugins/${plugin}/.claude-plugin/plugin.json: ${read.error}`
-        }
-        claudeVersions.set(plugin, read.version)
+      codexVersions.set(plugin, read.version)
+    }
+    if (tracked.has(claudeRelative)) {
+      anyManifest = true
+      const read = readPluginManifestVersion(target, claudeRelative)
+      if (read.error !== undefined) {
+        return `lockstep manifest unreadable at ${claudeRelative}: ${read.error}`
       }
+      claudeVersions.set(plugin, read.version)
     }
   }
   for (const [relative, destination] of [
     [".agents/plugins/marketplace.json", agentsVersions],
     [".claude-plugin/marketplace.json", claudeMarketplaceVersions],
   ] as const) {
-    const path = join(target, relative)
-    if (!existsSync(path)) continue
+    if (!tracked.has(relative)) continue
     anyManifest = true
-    const read = readMarketplaceVersions(path)
+    const read = readMarketplaceVersions(target, relative)
     if (read.error !== undefined) {
       return `lockstep manifest unreadable at ${relative}: ${read.error}`
     }
