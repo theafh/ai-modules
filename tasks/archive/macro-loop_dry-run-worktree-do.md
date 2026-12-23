@@ -2,9 +2,11 @@
 description: "Print a top-level do selector placed directly inside a worktree block in dry-run preview."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T15:51:16Z
-status: ready
+updated: 2026-12-23T21:24:08Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Show a worktree-block do in dry-run preview

@@ -97,10 +97,13 @@ function previewItems(expansion: Expansion, repo: string): WorkItem[] {
   const seen = new Set(items.map((item) => item.id))
   for (const instance of expansion.instances) {
     const frame = instance.do
-    // Only the outermost `do` is previewed: a `foreach`-nested `do` may
-    // reference the enclosing item, and a `do` inside a `repeat` is left to the
-    // outermost work set the preview prints.
-    if (!frame || instance.frames.length > 0) continue
+    // Only a `do` at top level or directly inside a `worktree` block is
+    // previewed: a `foreach`-nested `do` may reference the enclosing item, and
+    // a `do` inside a `repeat` or another `do` is left to the outermost work
+    // set the preview prints. A worktree frame (`wt-<name>`) does not loop, so
+    // it stays previewable; any other enclosing frame suppresses the line.
+    if (!frame) continue
+    if (instance.frames.some((enclosing) => !enclosing.startsWith("wt-"))) continue
     if (frame.selector.kind === "picked") continue
     // A capped `do` drives at most `max_rounds` items, so the preview stops
     // there too; an uncapped `do` has no `maxRounds` and lists every item.

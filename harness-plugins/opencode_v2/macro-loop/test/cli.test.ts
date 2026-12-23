@@ -783,6 +783,22 @@ repeat max_rounds=2 on_unmet stop
   until no_work_left
 until audit_stamped
 `
+  const WORKTREE_DO = `macro worktree-do
+worktree feature-a
+  do tasks(status=open) as task
+    step implement $task
+  until no_work_left
+end
+`
+  const WORKTREE_FOREACH_DO = `macro worktree-foreach-do
+worktree feature-a
+  foreach files(glob=tasks/*.md) as file
+    do tasks(status=open) as task
+      step implement $task
+    until no_work_left
+  end
+end
+`
 
   test("a do tasks selector previews one item line per matching task in path order", () => {
     const repo = tempRepo({
@@ -879,6 +895,32 @@ until audit_stamped
     const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
     expect(result.code).toBe(0)
     expect(result.stdout).toBe("macro repeat-do agent build\nsteps 2\n")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a top-level do directly inside a worktree block previews its item lines", () => {
+    const repo = tempRepo({
+      "b_task.md": task("open", "b"),
+      "a_task.md": task("open", "a"),
+    })
+    const spec = writeSpec(repo, WORKTREE_DO)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe(
+      "macro worktree-do agent build\nsteps 1\nitem a_task\nitem b_task\n",
+    )
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("a do nested inside a foreach inside a worktree omits its item lines", () => {
+    const repo = tempRepo({ "a_task.md": task("open", "a") })
+    const spec = writeSpec(repo, WORKTREE_FOREACH_DO)
+    const result = cli(["run", spec, "--agent", "build", "--repo", repo, "--dry-run"], repo)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toBe(
+      "macro worktree-foreach-do agent build\nsteps 1\nitem tasks/a_task.md\n",
+    )
+    expect(result.stdout).not.toContain("item a_task\n")
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })
 

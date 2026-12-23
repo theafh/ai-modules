@@ -162,6 +162,7 @@ directory exists, and `--dry-run` previews the parameterized work set, refusing 
 missing required parameter before any run directory exists. The preview resolves
 a `foreach` selector at expansion and each top-level `do` selector at preview
 time, so a `do`-based macro prints one `item` line per work item it would drive;
+a `do` directly inside a `worktree` block is still top-level and previewed, while
 a `do` nested inside another loop contributes no item line: a `foreach`-nested
 `do` may reference the enclosing item, and a `do` inside a `repeat` is left to the
 outermost work set the preview prints. When the runtime supplies the host's agent
