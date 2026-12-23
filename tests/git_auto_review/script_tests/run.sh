@@ -1968,6 +1968,17 @@ s41_gate_tree_immutability_contract() {
     "$work/gate_block.txt" ".git_auto_review/" || ok=false
   assert_contains "gate block permits the review record" \
     "$work/gate_block.txt" ".git_review/" || ok=false
+  assert_contains "gate block keeps the write-permission list" \
+    "$work/gate_block.txt" "The gate writes only these permitted paths:" || ok=false
+  assert_contains "gate block keeps only the three write-permitted paths" \
+    "$work/gate_block.txt" "the evidence-scratch directory \`git_review\` writes outside the reviewed tree, the run's ignored relay directory under \`.git_auto_review/\`, and the \`.git_review/\` record" \
+    || ok=false
+  assert_contains "gate block states guard tolerance for ignored bytecode" \
+    "$work/gate_block.txt" 'already-ignored `__pycache__`/`.pyc`' || ok=false
+  assert_contains "gate block states guard tolerance for macro-loop paths" \
+    "$work/gate_block.txt" '`.macro-loop/` paths' || ok=false
+  assert_contains "gate block keeps the gate's own write ban beside the tolerance" \
+    "$work/gate_block.txt" "while the gate itself still writes nothing" || ok=false
   for path in '<fast_forward_when_clean>' '<publishing>' \
     '<reviewer_side_edits>' '<scratch_worktree>' '<fetch_first>' '--no-fetch'; do
     assert_contains "gate block retains forbidden mutation path $path" \
@@ -2025,6 +2036,10 @@ s41_gate_tree_immutability_contract() {
     "$work/stop_rule.txt" ".git_review/" || ok=false
   assert_contains "stop rule points at the harness run-output trees" \
     "$work/stop_rule.txt" "harness run-output trees" || ok=false
+  assert_contains "stop rule names ignored bytecode tolerance" \
+    "$work/stop_rule.txt" 'already-ignored `__pycache__`/`.pyc`' || ok=false
+  assert_contains "stop rule names macro-loop tolerance" \
+    "$work/stop_rule.txt" '.macro-loop/' || ok=false
 
   assert_contains "round driver captures before the gate call" \
     "$work/round_driver.txt" "scripts/run_gate_guard.sh --capture" || ok=false
@@ -2509,6 +2524,139 @@ scenario s37 "the Fix-named path licenses the hunk and the fixer names every pat
 scenario s38 "each run derives a unique stem and a live stem is refused before any relay write" s38_unique_stem_and_live_refusal
 scenario s39 "the .git_auto_review/STEM marker is the derivation's first source" s39_marker_stem_precedence
 scenario s40 "the helper-wait protocol states the conditional wait path and forbids busy-polling" s40_helper_wait_protocol
+# The gate guard tolerates already-ignored bytecode and .macro-loop paths in
+# both its bash and Python allowed-path checks while a real source change
+# still aborts, and --help names the same permitted paths.
+s48_run_gate_guard_tolerates_ignored_bytecode_and_macro_loop() {
+  local ok=true dir stem rc out outdir guard help work path bash_verdict
+  guard="$SCRIPTS/run_gate_guard.sh"
+  dir="$(new_sandbox gate_guard_bytecode)"
+  outdir="$SCRATCH/gate_guard_bytecode_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+  stage_ignore_repo "$dir" $'*.log\n__pycache__/\n*.pyc\n.macro-loop/\n' \
+    || return 1
+  mkdir -p "$dir/.git_auto_review"
+  printf '*\n' > "$dir/.git_auto_review/.gitignore"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$guard" --stem default --root "$dir" --capture \
+    >"$outdir/capture.out" 2>&1 \
+    || { log "    capture exited non-zero"; ok=false; }
+
+  mkdir -p "$dir/__pycache__" "$dir/.macro-loop/run-1/background"
+  printf 'bytecode\n' > "$dir/__pycache__/x.pyc"
+  printf 'marker\n' > "$dir/.macro-loop/run-1/background/marker"
+  out="$outdir/bytecode_and_marker.out"
+  bash "$guard" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 0 ]] \
+    || { log "    ignored __pycache__/.pyc and .macro-loop marker: expected exit 0, got $rc"; ok=false; }
+  assert_eq "ignored bytecode and macro-loop marker leave the comparison clean" \
+    "$(tail -n 1 "$out")" "$stem" || ok=false
+
+  mkdir -p "$dir/plugins/ai_dev/skills/task/scripts/__pycache__"
+  printf 'nested\n' > "$dir/plugins/ai_dev/skills/task/scripts/__pycache__/x.pyc"
+  out="$outdir/nested_bytecode.out"
+  bash "$guard" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 0 ]] \
+    || { log "    nested ignored bytecode: expected exit 0, got $rc"; ok=false; }
+  assert_eq "nested ignored bytecode leaves the comparison clean" \
+    "$(tail -n 1 "$out")" "$stem" || ok=false
+
+  printf 'a1\nA2\nSOURCE\n' > "$dir/tracked.txt"
+  out="$outdir/source_change.out"
+  bash "$guard" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] \
+    || { log "    real source change: expected exit 3, got $rc"; ok=false; }
+  assert_contains "real source change prints its path" "$out" "tracked.txt" \
+    || ok=false
+  printf 'a1\na2\n' > "$dir/tracked.txt"
+
+  help="$outdir/help.txt"
+  bash "$guard" --help > "$help" 2>&1 \
+    || { log "    --help exited non-zero"; ok=false; }
+  local needle
+  for needle in '.git_auto_review/' '.git_review/' 'tests/' '.macro-loop/' \
+    '__pycache__' '.pyc'; do
+    assert_contains "run_gate_guard --help names permitted path $needle" \
+      "$help" "$needle" || ok=false
+  done
+
+  work="$outdir/parity"
+  mkdir -p "$work"
+  {
+    awk '/^is_run_owned_path\(\) \{/,/^\}/' "$guard"
+    awk '/^is_gate_allowed_path\(\) \{/,/^\}/' "$guard"
+  } > "$work/bash_funcs.sh"
+  cat > "$work/samples.txt" <<'EOF'
+allowed:.git_review/report.md
+allowed:.git_auto_review/default/report.txt
+allowed:.macro-loop/run-1/background/marker
+allowed:__pycache__/x.pyc
+allowed:plugins/ai_dev/skills/task/scripts/__pycache__/x.pyc
+allowed:foo.pyc
+allowed:tests/sample/workspace/out.txt
+allowed:tests/wiki/layer2/AS-1/file.txt
+denied:tracked.txt
+denied:src/app.py
+denied:plugins/ai_dev/skills/task/scripts/foo.py
+denied:foo.pyc.bak
+denied:notes/__pycache__.txt
+denied:docs/.macro-loop
+denied:tests/sample/src/file.py
+EOF
+  : > "$work/bash_results.txt"
+  while IFS=: read -r _ path; do
+    if bash -c '. "$1"; shift; is_gate_allowed_path "$1"' _ \
+      "$work/bash_funcs.sh" "$path"; then
+      bash_verdict=allowed
+    else
+      bash_verdict=denied
+    fi
+    printf '%s:%s\n' "$path" "$bash_verdict" >> "$work/bash_results.txt"
+  done < "$work/samples.txt"
+  python3 - "$guard" "$work/samples.txt" > "$work/py_results.txt" <<'PY'
+import sys
+
+guard_path, samples_path = sys.argv[1:3]
+with open(guard_path, encoding="utf-8") as handle:
+    lines = handle.readlines()
+start = next(
+    i for i, line in enumerate(lines) if line.startswith("def allowed(path):")
+)
+block = []
+for line in lines[start:]:
+    if block and line and not line[0].isspace():
+        break
+    block.append(line)
+namespace = {}
+exec("".join(block), namespace)
+allowed = namespace["allowed"]
+with open(samples_path, encoding="utf-8") as handle:
+    for raw in handle:
+        raw = raw.strip()
+        if not raw:
+            continue
+        _, path = raw.split(":", 1)
+        verdict = "allowed" if allowed(path.encode()) else "denied"
+        print(f"{path}:{verdict}")
+PY
+  assert_eq "bash and Python gate guard allowed lists agree" \
+    "$(cat "$work/bash_results.txt")" "$(cat "$work/py_results.txt")" \
+    || ok=false
+  awk -F: '{print $2 ":" $1}' "$work/samples.txt" > "$work/expected.txt"
+  assert_eq "gate guard allowed list matches the expected path set" \
+    "$(cat "$work/bash_results.txt")" "$(cat "$work/expected.txt")" \
+    || ok=false
+  $ok
+}
+
 scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
@@ -2516,6 +2664,7 @@ scenario s44 "run_gate_guard.sh detects mode-only tree changes" s44_run_gate_gua
 scenario s45 "run_gate_guard.sh rebuilds export-ignore paths from the HEAD tree" s45_run_gate_guard_export_ignore_paths
 scenario s46 "the round diff is authoritative in delta verification and malformed diffs stay unable" s46_round_diff_authority_contract
 scenario s47 "run_gate_guard.sh pins its captured diff prefixes against diff.noprefix" s47_run_gate_guard_pins_diff_prefixes
+scenario s48 "run_gate_guard.sh tolerates ignored bytecode and .macro-loop paths and --help names them" s48_run_gate_guard_tolerates_ignored_bytecode_and_macro_loop
 
 log ""
 log "================================================================"

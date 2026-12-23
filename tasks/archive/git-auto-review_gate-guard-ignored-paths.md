@@ -2,9 +2,11 @@
 description: "Permit __pycache__/.pyc and .macro-loop paths in the git_auto_review gate guard and document the exclusions."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T14:16:49Z
-status: ready
+updated: 2026-12-23T16:28:03Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Stop ignored bytecode and macro markers aborting the gate window

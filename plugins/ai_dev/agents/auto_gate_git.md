@@ -1,7 +1,7 @@
 ---
 name: auto_gate_git
 description: Runs git_review as the review gate for git_auto_review, keeping that skill's review criteria, headings, labels, and tags verbatim while forbidding its mutation paths, then derives a structured verdict from the report. Each block carries one finding's id, heading, label, non_blocking, location, lane, Fix, and tag, plus the open decisions. Assigns each finding's lane and location by loading and applying the skill's lane-classification block, assigns each finding's id as the consecutive positive integers in report order, and on a delta re-review takes the prior gate return as the prior findings set and the cumulative run change as the review subject, tagging every prior finding closed, open, open and not acknowledged, settled by a decision, or regressed, tagging a defect first seen in the delta new, re-listing a prior finding outside the review subject with its prior tag and no fix, and listing a new finding outside the review subject as a follow-up task proposal.
-version: 1.1.5
+version: 1.1.6
 model: inherit
 background: false
 effort: max
@@ -46,7 +46,7 @@ Write nothing to the working tree or the index: use no `git restore`, path-form 
 
 Leave any path that changed during the gate window exactly as it is and report it instead: do not restore, edit, or clean it up, whether with `git restore` or any other command, because restore-based cleanup on a changed path destroys a concurrent edit.
 
-The gate writes only these permitted paths: the evidence-scratch directory `git_review` writes outside the reviewed tree, the run's ignored relay directory under `.git_auto_review/`, and the `.git_review/` record that `git_review`'s `<draft_the_report_to_a_file>` writes on branch runs.
+The gate writes only these permitted paths: the evidence-scratch directory `git_review` writes outside the reviewed tree, the run's ignored relay directory under `.git_auto_review/`, and the `.git_review/` record that `git_review`'s `<draft_the_report_to_a_file>` writes on branch runs. The gate guard tolerates already-ignored `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths that appear during the gate window, while the gate itself still writes nothing.
   </tree_immutability>
   <rule>Assign each finding's `id` as the consecutive positive integers in the order findings appear in the report, then continue the sequence for the appended tag-excluded blocks, unique within this gate return, because `git_review`'s `<finding_shape>` carries no id.</rule>
   <rule>Assign each finding's `lane` and `location` by loading the `git_auto_review` skill's `<lane_classification>` block and applying it as written. Carry no second copy of those cases here; read the block from the skill.</rule>

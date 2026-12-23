@@ -8,8 +8,9 @@
 # `gate-pre.untracked.tar`, a copy of the untracked files; and
 # `gate-pre.ignored.manifest`, the ignored file paths as NUL-delimited path
 # records. All three enumerations leave out the permitted paths: the run's
-# `.git_auto_review/` relay directory, the `.git_review/` review record, and
-# the harness run-output trees this repository regenerates.
+# `.git_auto_review/` relay directory, the `.git_review/` review record, the
+# harness run-output trees this repository regenerates, and already-ignored
+# `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths.
 #
 # `--compare` rebuilds the captured state from those three files and compares
 # it with the working tree over the tracked, untracked, and ignored path sets.
@@ -60,8 +61,9 @@ Behavior:
     tree over the tracked, untracked, and ignored path sets, printing each
     changed path on its own stdout line.
   - Both modes leave out the permitted paths: the run's `.git_auto_review/`
-    relay directory, the `.git_review/` review record, and the harness
-    run-output trees under `tests/`.
+    relay directory, the `.git_review/` review record, the harness
+    run-output trees under `tests/`, and already-ignored `__pycache__`/`.pyc`
+    and `.macro-loop/` paths.
   - Prints the stem directory as its last stdout line on a clean run.
 
 Exit codes:
@@ -109,11 +111,14 @@ is_run_owned_path() {
 
 # Report success when the path is permitted during the gate window: the run's
 # ignored relay directory and the harness run-output trees, plus the
-# `.git_review/` record that `git_review` writes on branch runs.
+# `.git_review/` record that `git_review` writes on branch runs and
+# already-ignored `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths.
 is_gate_allowed_path() {
     local path=$1
     case "$path" in
-        .git_review/*) return 0 ;;
+        .git_review/*|.macro-loop/*) return 0 ;;
+        __pycache__|__pycache__/*|*/__pycache__|*/__pycache__/*) return 0 ;;
+        *.pyc) return 0 ;;
     esac
     is_run_owned_path "$path"
 }
@@ -358,7 +363,13 @@ except OSError:
 
 
 def allowed(path):
-    if path.startswith(b".git_auto_review/") or path.startswith(b".git_review/"):
+    if (
+        path.startswith(b".git_auto_review/")
+        or path.startswith(b".git_review/")
+        or path.startswith(b".macro-loop/")
+    ):
+        return True
+    if b"__pycache__" in path.split(b"/") or path.endswith(b".pyc"):
         return True
     if not path.startswith(b"tests/"):
         return False
