@@ -2,9 +2,11 @@
 description: "Clear a settle-time fold_failed worktree retention on resume and after a successful later fold so the worktree is removed."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T16:34:18Z
-status: ready
+updated: 2026-12-23T21:53:09Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Clear settle-time fold_failed retention on resume

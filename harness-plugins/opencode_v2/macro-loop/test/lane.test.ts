@@ -3106,6 +3106,99 @@ end
     expect(remoteRefs).not.toContain(laneBranch(runId, key))
     expect(remoteRefs).toContain(`refs/heads/${runBranch}`)
   })
+
+  test("resuming a settle-time fold failure clears fold_failed and a later successful fold removes the worktree", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro wt-fold-failed-resume
+worktree feature-a
+  step implement tasks/a.md
+  step commit on_error stop
+end
+`,
+      repo,
+    )
+    let dirtied = false
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "out.txt", "lane\n")
+      if (verb === "commit" && !dirtied) {
+        dirtied = true
+        writeFileSync(join(repo, "out.txt"), "operator work\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await drive(runDir, deps)
+    const key = "s1/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    const branch = laneBranch(runId, key)
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps["s3@wt-feature-a"].foldStatus).toBe("failed")
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("fold_failed")
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now()))).toContain(
+      `worktree ${wtPath} ${branch} fold_failed`,
+    )
+
+    // The operator clears the dirty fold target and resumes the stopped run.
+    rmSync(join(repo, "out.txt"))
+    const service = makeService(deps, repo)
+    const resumed = await service.resume({ run: runId })
+    expect(resumed.ok).toBe(true)
+    state = readState(runDir) as RunState
+    expect(state.retainedWorktrees?.[key]).toBeUndefined()
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now()))).not.toContain("fold_failed")
+
+    state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    expect(state.retainedWorktrees).toBeUndefined()
+    expect(existsSync(join(wtPath, ".git"))).toBe(false)
+    expect(git(repo, "branch", "--list", branch)).toBe("")
+    expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add out.txt")
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now()))).not.toContain("fold_failed")
+  })
+
+  test("a retain retention not tied to a terminal lane fold survives resume", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro wt-retain-resume
+worktree feature-a retain
+  step implement tasks/a.md
+end
+step review tasks/a.md
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "review") return null
+      return { status: "ok", summary: "ok" }
+    }
+    const key = "s1/wt-feature-a"
+    const wtPath = join(runDir, "worktrees", "feature-a")
+    let state = readState(runDir) as RunState
+    for (let i = 0; i < 10 && state.retainedWorktrees?.[key] === undefined; i++) {
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+    }
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("retain")
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    const service = makeService(deps, repo)
+    const resumed = await service.resume({ run: runId })
+    expect(resumed.ok).toBe(true)
+    state = readState(runDir) as RunState
+    expect(state.laneFolds?.[key]?.terminal).toBeUndefined()
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("retain")
+    expect(existsSync(join(wtPath, ".git"))).toBe(true)
+    expect(formatSnapshot(snapshotOf(state, runDir, clock.now()))).toContain(
+      `worktree ${wtPath} ${laneBranch(runId, key)} retain`,
+    )
+  })
 })
 
 describe("worktree failures", () => {
@@ -3905,5 +3998,35 @@ end
       pid: null,
     })
     expect(entry.status).toBe("failed")
+  })
+
+  test("resume clears a retain retention tied to a terminal lane fold", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child, clock } = await boot(
+      `macro wt-retain-terminal
+worktree feature-a retain
+  step implement tasks/a.md
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      commitFile(context.directory, "out.txt", "lane\n")
+      writeFileSync(join(repo, "out.txt"), "operator work\n")
+      return { status: "ok", summary: "ok" }
+    }
+    let state = await driveWithClock(runDir, deps, clock)
+    const key = "s1/wt-feature-a"
+    expect(state.run.status).toBe("failed")
+    expect(state.laneFolds?.[key]?.terminal).toBe(true)
+    expect(state.retainedWorktrees?.[key]?.reason).toBe("retain")
+    const service = makeService(deps, repo)
+    const resumed = await service.resume({ run: runId })
+    expect(resumed.ok).toBe(true)
+    state = readState(runDir) as RunState
+    expect(state.laneFolds?.[key]?.terminal).toBeUndefined()
+    expect(state.laneFolds?.[key]?.failures).toBe(1)
+    expect(state.retainedWorktrees?.[key]).toBeUndefined()
+    expect(existsSync(join(laneWorktreePath(runDir, key), ".git"))).toBe(true)
   })
 })

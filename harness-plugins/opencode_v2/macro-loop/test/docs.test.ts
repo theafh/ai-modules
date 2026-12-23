@@ -86,6 +86,7 @@ suite("the README and wiki state the completion-fold resolver and failed-run res
     expect(readme).toContain("never sets a `lane_fold_failed` stop reason")
     expect(readme).toContain("retained failed lane keys")
     expect(readme).toContain("deletes terminal entries and each such lane's `state.retainedWorktrees[key]` entry")
+    expect(readme).toContain("clears a settle-time `fold_failed` retention that has no terminal lane fold")
     expect(readme).toContain("A `fold_failed` retention clears on resume")
   })
 
@@ -99,6 +100,7 @@ suite("the README and wiki state the completion-fold resolver and failed-run res
     const isolation = page("macro-loop-lane-isolation.md")
     expect(isolation).toContain("`state.laneFolds[key].resolver`")
     expect(isolation).toContain("resume` accepts a `failed` run")
+    expect(isolation).toContain("clears a settle-time `fold_failed` retention that has no terminal lane fold")
   })
 })
 

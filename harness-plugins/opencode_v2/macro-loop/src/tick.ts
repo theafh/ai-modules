@@ -1350,10 +1350,15 @@ async function applyControl(
     // A terminal completion-fold failure stops the run. A resume clears the
     // terminal markers so the next tick retries the fold with a fresh
     // three-attempt budget, while reconciliation clears an already-integrated
-    // lane's stale state.
+    // lane's stale state. A settle-time fold failure in a `worktree` block has
+    // no terminal lane fold, so its `fold_failed` retention clears alongside
+    // those entries; a `retain`, `dirty`, or `abandoned` retention not tied to
+    // a terminal lane fold survives the resume.
+    const terminalFoldKeys = new Set<string>()
     if (state.laneFolds !== undefined) {
       for (const [key, entry] of Object.entries(state.laneFolds)) {
         if (entry.terminal !== true) continue
+        terminalFoldKeys.add(key)
         if (entry.step !== undefined) {
           const foldingRecord = state.steps[entry.step]
           if (foldingRecord !== undefined) {
@@ -1362,16 +1367,17 @@ async function applyControl(
             delete foldingRecord.summary
           }
         }
-        if (state.retainedWorktrees !== undefined) delete state.retainedWorktrees[key]
         delete state.laneFolds[key]
       }
       if (Object.keys(state.laneFolds).length === 0) delete state.laneFolds
-      if (
-        state.retainedWorktrees !== undefined &&
-        Object.keys(state.retainedWorktrees).length === 0
-      ) {
-        delete state.retainedWorktrees
+    }
+    if (state.retainedWorktrees !== undefined) {
+      for (const [key, retained] of Object.entries(state.retainedWorktrees)) {
+        if (terminalFoldKeys.has(key) || retained.reason === "fold_failed") {
+          delete state.retainedWorktrees[key]
+        }
       }
+      if (Object.keys(state.retainedWorktrees).length === 0) delete state.retainedWorktrees
     }
     appendLog(runDir, { event: "resume" }, now)
     // A stopped run is inert, so an edit made while it was stopped has not been

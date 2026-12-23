@@ -2964,3 +2964,13 @@ reason.
 
 - concepts/macro-loop-run-registry.md: the store entry inventory and detail-block list name the stop reason and its persisted budget dimension; `updated:` becomes 2026-12-23
 - concepts/macro-loop-hot-swap.md: the budget passage clears the persisted budget dimension with the stop reason; `updated:` becomes 2026-12-23
+
+## [2026-12-23 21:45] update | Settle-time fold_failed retention clears on resume
+
+The lane-isolation page now records that a resume clears a settle-time
+`fold_failed` worktree retention that has no terminal lane fold alongside the
+terminal lane-fold entries and their retained worktree entries, while a
+`retain`, `dirty`, or `abandoned` retention not tied to a terminal lane fold
+still survives the resume.
+
+- concepts/macro-loop-lane-isolation.md: the resume and worktree-retention passages name the settle-time `fold_failed` retention clear; `updated:` becomes 2026-12-23

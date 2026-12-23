@@ -575,7 +575,8 @@ other lanes' children. A run whose lanes all finish completes with
 run with no failed lane completes `done` with result `done`. A successful fold
 clears the lane's entry, and a `resume` accepts a `failed` run as it accepts a
 paused or stopped one: it deletes terminal entries and each such lane's
-`state.retainedWorktrees[key]` entry, clears a folding step record's `foldStatus`,
+`state.retainedWorktrees[key]` entry, clears a settle-time `fold_failed` retention
+that has no terminal lane fold, clears a folding step record's `foldStatus`,
 `foldErrorClass`, and `summary`, and leaves a `retain`, `dirty`, or `abandoned`
 retention not tied to a terminal lane fold untouched, so the next tick retries
 with a fresh three-attempt budget and re-retains a worktree that still qualifies.
@@ -605,7 +606,7 @@ reason under `retainedWorktrees`, suppresses the duplicate `lane_cleanup_pending
 entry, and appears as a `worktree <path> <branch> <reason>` line in `macro
 status`; a failed removal still logs `lane_remove_failed` and a
 `lane_cleanup_pending` entry with reason `removal_failed`. A `fold_failed`
-retention clears on resume of the failed lane, while a `retain`, `dirty`, or
+retention clears on resume, while a `retain`, `dirty`, or
 `abandoned` retention not tied to a terminal lane fold is untouched. Every log line
 carries an ISO 8601 UTC `at`
 stamped from the run's clock, and each duration-bearing event also carries `step`,
