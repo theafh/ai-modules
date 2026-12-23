@@ -2,8 +2,8 @@
 description: "Remove stale completion-fold-stop comments and dead lane_fold_failed guards and refresh the laneKeysOf doc comment."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-22T23:49:02Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -21,12 +21,12 @@ The macro-loop source describes the current per-lane fold behavior: stale comple
 
 ## Approach
 
-1. Rewrite the `src/tick.ts` comments to the per-lane fold contract and remove the dead `lane_fold_failed` comparisons and the test that pins them (or rewrite it to the current behavior).
+1. Rewrite the `src/tick.ts` comments to the per-lane fold contract, remove the dead `lane_fold_failed` comparisons, and rewrite `test/lane.test.ts` `"a deferred failure policy preserves the lane_fold_failed stop reason"` to assert the current behavior: a failed step under the default `on_error` policy stops the run with `stopReason: "on_error"`.
 2. Rewrite the `laneKeysOf` comment to match the function body and the file header.
 3. Keep the per-lane fold tests passing.
 
 ## Acceptance
 
-- `rg "lane_fold_failed" harness-plugins/opencode_v2/macro-loop/src` reports no dead stop-reason comparison or stale completion-fold-stop comment.
-- The `laneKeysOf` doc comment states that a `worktree` frame opens a lane and that a `do` inside a worktree block opens a nested lane.
+- `rg "lane_fold_failed" harness-plugins/opencode_v2/macro-loop/src` reports only the log-event site (`event: "lane_fold_failed"`), with no dead stop-reason comparison left, and `rg "terminal completion-fold failure stops the run|stops the run with a terminal escalation|terminal completion-fold stop keeps its own reason" harness-plugins/opencode_v2/macro-loop/src` reports no stale completion-fold-stop comment.
+- The `laneKeysOf` doc comment states that a `worktree` frame opens a lane and that a `do` inside a worktree block opens a nested lane, and no longer claims a `do` opens a lane only after a `foreach` (it describes a `do` opening a lane once any enclosing `foreach` or `worktree` frame has opened one).
 - The package tests and type check pass.

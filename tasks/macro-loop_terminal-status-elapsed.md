@@ -2,8 +2,8 @@
 description: "Freeze macro_status elapsed and wallclock budget at the run's completion time instead of query time for terminal runs."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-23T02:26:18Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -23,12 +23,14 @@ reported-by: Andreas Hoffmann
 ## Approach
 
 1. In `snapshotOf`, choose the snapshot clock as `state.run.lastTickAt` when the run status is terminal and the field exists, otherwise `now`, and use it for both elapsed and wallclock usage.
-2. Keep a running run's snapshot on the live clock.
-3. Add tests in `test/snapshot.test.ts` and `test/registry.test.ts` for a terminal run queried later and a terminal run lacking `lastTickAt`.
+2. Carry the frozen elapsed onto the registry entry: add `readonly elapsedMs: number` to `RegistryEntry` in `src/registry.ts` and populate it from `snapshot.elapsedMs` in both the tick-time entry builder and `overlaySnapshot`, so the registry report exposes the same completion-time elapsed that `macro_status` reports.
+3. Keep a running run's snapshot on the live clock.
+4. Add tests in `test/snapshot.test.ts` and `test/registry.test.ts` for a terminal run queried later and a terminal run lacking `lastTickAt`.
 
 ## Acceptance
 
 - A test completes a run, advances the query clock well past completion, and asserts `macro_status` elapsed and wallclock equal the completion-time values, not the query-time values.
+- A test in `test/registry.test.ts` builds a terminal run's registry report at a query clock advanced well past completion, reading freshly from state rather than the stored last-tick entry, and asserts `elapsedMs` and `budgets.wallclock.used` equal the completion-time values.
 - A test asserts a running run still reports live elapsed and wallclock.
 - A test for a terminal run without `lastTickAt` asserts the fallback path does not crash and uses the query clock.
 - The package tests and type check pass.

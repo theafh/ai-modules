@@ -2,8 +2,8 @@
 description: "Add a readiness step, use an exact-name selector, and carry audit findings in single-task-implement-audit.macro."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-22T23:13:35Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -26,7 +26,8 @@ reported-by: Andreas Hoffmann
 1. Add a readiness step before the implement/audit repeat, matching the stacked preset's `custom task_auto_check` step.
 2. Replace the `files(glob=...)` selector with the exact-name `tasks(name=$task_file)` selector.
 3. Add the carried-findings instruction to the implement prompt, matching the stacked preset.
-4. Update `test/specs.test.ts` and add a dry-run or selector test for the exact-name behavior.
+4. Update `test/specs.test.ts` and the four pinned dry-run expectations the selector and step changes break (`test/cli.test.ts` `item tasks/a_task.md` and `steps 11\nitem tasks/a_task.md`, `test/params.test.ts` `item tasks/a_task.md`, `test/command.test.ts` `["item tasks/alpha.md"]`), and add a dry-run or selector test for the exact-name behavior. The previewed item id becomes `item <name>` (from `item tasks/<name>.md`) and the expanded step count becomes 12.
+5. Update the Specs "Single-task template" row in `harness-plugins/opencode_v2/macro-loop/README.md` to name the `task_auto_check` readiness step and the exact-name `tasks(name=$task_file)` selector.
 
 ## Acceptance
 

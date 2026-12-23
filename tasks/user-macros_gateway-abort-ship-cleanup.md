@@ -2,8 +2,8 @@
 description: "Remove the redundant trailing commit and give the implement/audit repeat headroom in the gateway-abort-reconcile-burst-floor-ship user macro."
 scope: "opencode user macros"
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T10:31:34Z
-status: open
+updated: 2026-12-23T02:58:20Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -30,3 +30,4 @@ The `gateway-abort-reconcile-burst-floor-ship` user macro no longer dispatches a
 - `rg "step commit" ~/.config/opencode/macros/gateway-abort-reconcile-burst-floor-ship.macro` shows no commit step after the review repeat's `until review_clean`.
 - The implement/audit repeat's `max_rounds` is greater than 3 and keeps `on_unmet stop`.
 - `macro_validate` accepts the macro, and the edited macro source (or `macro_show` output) shows the expected step list and budget with no trailing commit after the review repeat.
+- The header comment at the top of the macro (the `#` lines above `macro gateway-abort-reconcile-burst-floor-ship`) notes the implement/audit repeat's round headroom above 3, verified by reading those header lines in the edited macro source.

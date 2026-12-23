@@ -2,8 +2,8 @@
 description: "Require a live-prerequisite check in every repo ship macro's select override and pin that wording with a deterministic test."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-22T23:13:32Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -23,14 +23,14 @@ Every repo ship macro's `select` step refuses a task that still has live prerequ
 
 ## Approach
 
-1. Update the `select` override text in every repo ship macro found by searching `.opencode/macros/*.macro` for a `step select` override, adding the live-prerequisite check and refusal.
-2. Add a deterministic test (for example in `harness-plugins/opencode_v2/macro-loop/test/specs.test.ts` or a repo script test) asserting every repo ship macro's select override carries the prerequisite wording.
+1. Update the `select` override text in place in every repo ship macro whose `select` override carries the "needs no operator decision and needs no Claude-only verification or run" contract, adding the live-prerequisite check and refusal. Leave the tracked macros whose select contract differs untouched: `macro-backlog-driver.macro` and `macro-loop-full-ship.macro` accept a task whatever its frontmatter status, and `git-rcq-dual-lane.macro` gates on frontmatter status. Step 2's test selects the same set by that contract property.
+2. Add a deterministic test (for example in `harness-plugins/opencode_v2/macro-loop/test/specs.test.ts` or a repo script test) asserting that it parses every `step select` in each matched macro and that each one carries the prerequisite wording.
 3. Keep the runtime generic select rule as the fallback; the macro override remains the contract for these ship macros.
 4. Update the README or wiki select-rule note if it states the old override scope.
 
 ## Acceptance
 
-- A deterministic test finds every repo ship macro under `.opencode/macros/` with a `select` override and asserts each carries the live-prerequisite check and refusal wording.
-- The same test fails if the prerequisite clause is removed from any one of them.
+- A deterministic test finds every repo ship macro under `.opencode/macros/` whose `select` override carries the "needs no operator decision and needs no Claude-only verification or run" contract and asserts each carries the live-prerequisite check and refusal wording.
+- The same test fails if the prerequisite clause is removed from any one `select` step in a matched macro.
 - `tests-single-lane-ship.macro`'s dependency order and `do` ordering remain intact.
 - The package tests and type check pass.

@@ -2,8 +2,8 @@
 description: "Log lane_dirty once per dirty episode for ordinary lanes and once per tick, not twice through duplicate settleAll calls."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-22T18:46:38Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -22,13 +22,13 @@ A dirty ordinary lane logs `lane_dirty` once when it enters the dirty state and 
 
 ## Approach
 
-1. Record a per-lane dirty-logged state in the run state and log `lane_dirty` only on the transition into the dirty state, clearing it when the lane becomes clean or is removed.
+1. Add an optional per-lane dirty-logged map to `RunState` in `src/state.ts` (optional so an older `state.json` loads unchanged). In `finalizeLanes`, for every ordinary lane whose members are all terminal and whose worktree path exists, read `laneDirty(path)` once before the completion-fold skip guards (pending resolver, terminal fold, abandoned/failed/skipped fold, `retryAt` backoff, target pending resolver), and clear that lane's flag when the read is false, so a clean tick that stops at any guard still resets it. Log `lane_dirty` only when `laneDirty(path)` is true and the flag is unset, then set the flag; delete the lane's entry in the `lane_removed` branch. Worktree lanes keep their existing `retainWorktree` once-only path.
 2. Ensure one tick does not log the same transition twice through the two `settleAll` calls.
 3. Add tests in `test/lane.test.ts` for two consecutive ticks and for a clean-then-dirty transition.
 
 ## Acceptance
 
-- A test ticks a dirty ordinary lane twice and asserts one `lane_dirty` line for the episode; a second tick adds none.
-- A test cleans the lane and dirties it again and asserts a new `lane_dirty` line appears.
+- A test ticks a dirty ordinary lane in a run that stays `running` across both `settleAll` calls in the tick (for example a parallel lane or a withheld step keeps the run open) and asserts the first tick adds exactly one `lane_dirty` line for the lane; a second tick adds none.
+- A test keeps the lane worktree present across the clean tick by locking it so removal fails, keeps the run `running` across the clean and redirty ticks (for example a parallel lane or a withheld step keeps the run open), cleans the tree, unlocks and dirties it again, and asserts a new `lane_dirty` line appears.
 - The existing worktree-retention test still passes.
 - The package tests and type check pass.

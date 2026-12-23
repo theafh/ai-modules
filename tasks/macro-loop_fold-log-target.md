@@ -2,8 +2,8 @@
 description: "Add the fold target to fold log events so an inner-lane fold into its enclosing lane is distinguishable from a fold into the run repository."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-22T16:19:59Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -21,13 +21,13 @@ Every `fold` log event names its target (the run repository or the enclosing lan
 
 ## Approach
 
-1. Add a target field to every fold log event, derived from the lane nesting rule, naming the run repository or the enclosing lane key.
+1. Add a `target` field to every `fold` log event carrying the fold-target path that `foldTargetForKey` already computes — `state.run.repo` for a top-level lane and `laneWorktreePath(runDir, parent)` for a nested lane — matching the existing `fold_resolver_dispatched.target` vocabulary (`conflict.target`); the resolver-success emitters already hold this path in `resolver.target`.
 2. Keep existing event fields unchanged for compatibility.
 3. Add tests in `test/lane.test.ts` for a top-level fold and a nested-lane fold asserting the target value.
 
 ## Acceptance
 
-- A test folding a top-level lane asserts the `fold` log event carries the run repository target.
-- A test folding a nested lane asserts the `fold` log event carries the enclosing lane target.
+- A test folding a top-level lane asserts the `fold` log event's `target` equals `state.run.repo`.
+- A test folding a nested lane asserts the `fold` log event's `target` equals the enclosing lane's worktree path (`laneWorktreePath(runDir, parent)`).
 - The resolver-success and completion-fold events carry the same target field in their tests.
 - The package tests and type check pass.

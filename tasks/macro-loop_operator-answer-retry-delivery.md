@@ -2,8 +2,8 @@
 description: "Deliver an operator answer to every retry of the answered attempt until it settles, not only to the first re-dispatch."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-22T19:56:57Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -21,13 +21,13 @@ An operator answer reaches every retry of the answered attempt until that attemp
 
 ## Approach
 
-1. Keep the answered state and `pendingAnswer` until the step settles (done, failed, abandoned, or a new question is answered) or restore it when the retry branch re-pends the record.
+1. Keep the answered state and `pendingAnswer` on the step record until the record reaches a final terminal transition — one of the `TERMINAL_STATUSES` statuses (`done`, `failed`, `skipped`, `abandoned`) that the `on_error` policy leaves with no automatic re-pend. A `failed` record the policy re-pends is not settled: `applyFailure` `retry(n)`/`recover_fresh`/`run_backoff`, `reconcile` bound-overrun retry, and `handleDispatchError` `run_backoff`/`recover_fresh` return it to `pending` and keep `pendingAnswer`. A fresh question's answer overwrites `pendingAnswer` in `consumeAnswers`, and `park` resets `answered`.
 2. Render the answer line on every retry of the answered attempt.
-3. Clear the answer once the step settles so a later unrelated dispatch does not carry it.
-4. Update the README answer/resume section to state retry delivery.
+3. Clear `pendingAnswer` at that final terminal transition so a later dispatch of the record carries no answer line.
+4. Rewrite in place the two README passages that state the answer re-dispatch, so both say the answer reaches every retry of the answered attempt until it settles: in `## Commands`, the paragraph beginning "`resume` accepts a paused run" (the clause "so the answered step re-dispatches with the answer in its brief"), and in `## Restart and ownership`, the paragraph beginning "A parked `awaiting_operator` run splits the recovery" (the same clause "so the answered step re-dispatches with the answer in its brief"). Replace each one-dispatch clause rather than appending a new sentence, so neither passage still states only the first re-dispatch.
 
 ## Acceptance
 
 - A test parks a step, answers it, fails attempt 2, retries, and asserts attempt 3's prompt carries the `Operator answer to your earlier question:` line.
-- A test settles the step after the answer and dispatches an unrelated step; the unrelated prompt carries no answer line.
+- A test answers a parked step, fails attempt 2 and retries, then settles the step; it asserts `state.steps[id].pendingAnswer` is still set after the retry dispatch, that it is cleared once the step settles, and that a re-dispatch of that same step after settlement carries no `Operator answer to your earlier question:` line.
 - Existing inbox and state-machine tests pass, and the package tests and type check pass.

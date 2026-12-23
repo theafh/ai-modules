@@ -2,8 +2,8 @@
 description: "Remove the trailing commit and lane-branch push from the lane-fold user macro and stop it hard-coding one archived ai-modules task path."
 scope: "opencode user macros"
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T09:00:21Z
-status: open
+updated: 2026-12-23T03:43:50Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -24,8 +24,8 @@ The `macro-loop-lane-fold-resolver-and-isolation-ship` macro no longer spends a 
 ## Approach
 
 1. Delete the trailing `step commit` and `step push` after the review repeat; rely on the repeat's commit and the lane fold push.
-2. Move the macro into the ai-modules `.opencode/macros/` directory with a `param task_file` and a `tasks(name=$task_file)` selector, or delete it if it is no longer needed; leave no user-store copy with a hard-coded ai-modules task path.
-3. While editing, use a contract review exclusion such as `exclude tasks` rather than `"ignore changes to task files"`.
+2. Move the macro into the ai-modules `.opencode/macros/` directory with a `param task_file` and a `tasks(name=$task_file)` selector and remove the user-store copy, leaving no user-store file with a hard-coded ai-modules task path. Keep the macro as this parameterized repo-local form rather than deleting it, so Approach steps 3 and 4 and the repo-local Acceptance items apply to the moved macro.
+3. While editing, use contract review exclusions rather than `"ignore changes to task files"`: pass both `exclude tasks/` and `exclude .opencode/macros/` on the review step, matching the live sibling task `tasks/macro-loop_seed-commit-review-scope.md`, which requires every lane macro under `.opencode/macros/` to carry both pathspecs.
 4. Validate and dry-run the resulting macro.
 
 ## Acceptance

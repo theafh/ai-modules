@@ -2,8 +2,8 @@
 description: "Pass a contract exclusion to git_auto_review and remove the redundant trailing commit in the gateway-slot-release-grace-redesign-ship user macro."
 scope: "opencode user macros"
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T10:31:34Z
-status: open
+updated: 2026-12-23T03:19:30Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -21,12 +21,12 @@ The `gateway-slot-release-grace-redesign-ship` user macro excludes task files fr
 
 ## Approach
 
-1. Change the review step argument to a contract exclusion such as `exclude tasks`, matching the `git_auto_review` input syntax.
+1. Change the review step argument to the contract exclusion `exclude tasks`, matching the `git_auto_review` input syntax.
 2. Delete the trailing `step commit` after the review repeat.
 3. Validate the macro with `macro_validate`, and inspect the edited macro source (or `macro_show` output) to confirm the review step argument carries the `exclude` exclusion and no trailing `step commit` remains.
 
 ## Acceptance
 
-- The macro's review step argument starts with `exclude` and names the task path pattern `git_auto_review` excludes.
+- The macro's review step argument is `exclude tasks`.
 - `rg "step commit" ~/.config/opencode/macros/gateway-slot-release-grace-redesign-ship.macro` shows no commit step after the review repeat's `until review_clean`.
 - `macro_validate` accepts the macro, and the edited macro source (or `macro_show` output) shows the review step with the contract `exclude` argument and no trailing commit step.
