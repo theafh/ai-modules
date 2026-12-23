@@ -65,8 +65,60 @@ export function findAbandonedSession(
  * later than its last idle instant, or no idle instant at all. A session the host
  * has not resumed reads idle, and the guard leaves it alone.
  */
-function busy(child: ChildState): boolean {
+export function busy(child: ChildState): boolean {
   return child.busyAt !== null && (child.idleAt === null || child.busyAt > child.idleAt)
+}
+
+/** The outcome of one interrupt-then-verify attempt on an abandoned child. */
+export type InterruptOutcome = "stopped" | "interrupt_failed" | "still_busy" | "unverifiable"
+
+/**
+ * Interrupt a child and verify it stopped with one state read, then log the
+ * outcome so a post-stop active session stays attributable. A thrown interrupt,
+ * a still-busy state, and an unreadable or null state all count as not confirmed
+ * stopped; the caller still archives the session, matching the best-effort
+ * archive contract.
+ */
+export async function interruptChild(
+  deps: RuntimeDeps,
+  runDir: string,
+  now: number,
+  sessionID: string,
+  step: string,
+): Promise<InterruptOutcome> {
+  let failure: string | null = null
+  try {
+    await deps.spawner.interrupt({ sessionID })
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error)
+  }
+  let child: ChildState | null = null
+  let readFailed = false
+  try {
+    child = await deps.spawner.state({ sessionID, runDir })
+  } catch {
+    child = null
+    readFailed = true
+  }
+  let outcome: InterruptOutcome
+  if (failure !== null) outcome = "interrupt_failed"
+  else if (child === null) outcome = "unverifiable"
+  else if (busy(child)) outcome = "still_busy"
+  else outcome = "stopped"
+  const record: Record<string, unknown> = {
+    event: "child_interrupt",
+    session: sessionID,
+    step,
+    outcome,
+  }
+  if (failure !== null) record.error = failure
+  if (child !== null) {
+    record.busyAt = child.busyAt
+    record.idleAt = child.idleAt
+  }
+  if (readFailed) record.stateRead = "failed"
+  appendLog(runDir, record, now)
+  return outcome
 }
 
 /**

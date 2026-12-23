@@ -642,9 +642,9 @@ usage could not be read, the block says the token count is unreadable instead
 of reporting it as zero. A checkpoint write that
 fails logs `checkpoint_failed` with the step and the reason, hands no path to
 the retry, and does not block the retry. The second overrun fails the step and
-logs `bound_overrun` with `status` `failed`; that branch interrupts nothing, so
-it records and archives the session and leaves the abandoned-session guard to
-hold it. A dispatched child that has no return and no open excluded interval
+logs `bound_overrun` with `status` `failed`; that branch interrupts and verifies
+the child before it records and archives the session, and the abandoned-session
+guard still holds it. A dispatched child that has no return and no open excluded interval
 records one `bound_warning` line carrying its step, verb, attempt, consumed
 milliseconds, and bound milliseconds, and one prompt asking it to checkpoint and
 return, on the first tick that observes its consumed time at or past 75% of its
@@ -756,7 +756,14 @@ it abandons and adopts the rest. The entry is persisted to `state.json` before
 the archive call, with the stop sites marking the record `abandoned` first, so a
 crash between the archive and the tick's final write leaves the guard on disk; a
 write that throws logs one `state_write_failed` line and is passed over, so the
-stop still archives the child and reaches `stopped`. The `prompt` hook re-interrupts an abandoned
+stop still archives the child and reaches `stopped`. Before each archive, every
+stop, bound-overrun, and fold-resolver abandon site interrupts the child and
+reads its state once, appending one `child_interrupt` log line with the session,
+step, and `outcome` (`stopped` when the read is non-null and not busy,
+`interrupt_failed` when the interrupt threw, `still_busy` when the child still
+reads busy, and `unverifiable` when the state read is null or throws), plus the
+error and busy/idle instants when available, so a post-stop active session is
+attributable. The `prompt` hook re-interrupts an abandoned
 session the host brings back and appends a `post_stop_resume` log line naming the
 session and its step, so a host that resumes it anyway bounds the spend to the
 opening of one resumed turn. Whether the host's restart-resume sweep skips an

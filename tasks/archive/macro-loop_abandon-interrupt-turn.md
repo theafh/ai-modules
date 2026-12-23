@@ -2,9 +2,11 @@
 description: "Ensure a stop or abandon actually interrupts the child's running turn before archiving, instead of leaving a post-stop child spending and writing returns."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T14:19:24Z
-status: ready
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
+updated: 2026-12-23T16:53:36Z
 ---
 
 # Interrupt the child's running turn before archiving an abandoned session

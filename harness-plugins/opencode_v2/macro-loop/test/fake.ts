@@ -68,6 +68,10 @@ export class FakeChild implements ChildSpawner {
   readonly prompts: Array<{ sessionID: string; text: string }> = []
   readonly originPrompts: Array<{ sessionID: string; text: string }> = []
   readonly interrupted: string[] = []
+  /** Every interrupt, archive, and remove call in order, for ordering assertions. */
+  readonly callOrder: string[] = []
+  /** Throw on the next interrupt with this message. */
+  interruptError: string | null = null
   /** Return a reply to write it; return null to withhold (a lost child). */
   reply: (context: ReplyContext) => FakeReply | null = () => ({ status: "ok", summary: "ok" })
   /**
@@ -157,6 +161,12 @@ export class FakeChild implements ChildSpawner {
   }
 
   async interrupt(input: { sessionID: string }): Promise<void> {
+    this.callOrder.push(`interrupt:${input.sessionID}`)
+    if (this.interruptError !== null) {
+      const message = this.interruptError
+      this.interruptError = null
+      throw new Error(message)
+    }
     this.interrupted.push(input.sessionID)
     this.onInterrupt?.(input.sessionID)
   }
@@ -169,11 +179,13 @@ export class FakeChild implements ChildSpawner {
   archiveFails = false
 
   async archiveSession(input: { sessionID: string; archived: boolean }): Promise<void> {
+    this.callOrder.push(`archive:${input.sessionID}`)
     if (this.archiveFails) throw new Error("archive rejected")
     this.archived.push({ sessionID: input.sessionID, archived: input.archived })
   }
 
   async removeSession(input: { sessionID: string }): Promise<void> {
+    this.callOrder.push(`remove:${input.sessionID}`)
     this.removed.push(input.sessionID)
   }
 

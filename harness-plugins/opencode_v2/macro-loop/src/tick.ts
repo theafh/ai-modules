@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { interruptChild } from "./abandoned.js"
 import { readJson, readText, writeJsonAtomic } from "./atomic.js"
 import { clearBackgroundMarker, processIdentity } from "./background.js"
 import {
@@ -1220,11 +1221,9 @@ async function applyControl(
           tokens: measured ?? 0,
           source: measured !== null ? "measured" : "unreadable",
         }
-        try {
-          await deps.spawner.interrupt({ sessionID: record.sessionID })
-        } catch {
-          // The child is already gone; the abandoned status still stands.
-        }
+        // Interrupt and verify the child before archiving it, so a post-stop
+        // active session is logged rather than silently left to keep spending.
+        await interruptChild(deps, runDir, now, record.sessionID, record.id)
         // The stop abandons this child, so the guard records and archives it in
         // the same transition that interrupts it.
         await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
@@ -1264,11 +1263,7 @@ async function applyControl(
       if (resolver.sessionID !== undefined) {
         measured = await measuredUsage(deps, resolver.sessionID)
         if (measured !== null) countAttempt(state, resolver.sessionID, measured)
-        try {
-          await deps.spawner.interrupt({ sessionID: resolver.sessionID })
-        } catch {
-          // The child is already gone; the abandoned status still stands.
-        }
+        await interruptChild(deps, runDir, now, resolver.sessionID, resolver.resolverStep)
         await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
       }
       resolver.tokens = measured ?? 0
@@ -1294,11 +1289,7 @@ async function applyControl(
       if (resolver.sessionID !== undefined) {
         measured = await measuredUsage(deps, resolver.sessionID)
         if (measured !== null) countAttempt(state, resolver.sessionID, measured)
-        try {
-          await deps.spawner.interrupt({ sessionID: resolver.sessionID })
-        } catch {
-          // The child is already gone; the abandoned status still stands.
-        }
+        await interruptChild(deps, runDir, now, resolver.sessionID, resolver.resolverStep)
         await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
       }
       resolver.tokens = measured ?? 0
@@ -1919,11 +1910,7 @@ async function reconcile(
         // archived or removed it: the step's next attempt gets a fresh session,
         // while a host that refused both keeps the record guarding the old one.
         recordAbandonedSession(state, record.sessionID, record.id)
-        try {
-          await deps.spawner.interrupt({ sessionID: record.sessionID })
-        } catch {
-          // The lost child is already gone.
-        }
+        await interruptChild(deps, runDir, now, record.sessionID, record.id)
         if (await archiveAbandonedChild(deps, record.sessionID)) {
           clearAbandonedSession(state, record.sessionID)
         }
@@ -1971,9 +1958,13 @@ async function reconcile(
     record.returnStatus = "failed"
     record.summary = "child produced no return past its bound"
     record.owedAction = "failure"
-    // This branch interrupts nothing, so recording and archiving here is the
-    // session's first guard.
-    if (record.sessionID) await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
+    // The terminal overrun interrupts and verifies the child before recording
+    // and archiving it, so a still-running turn is logged rather than left to
+    // keep spending behind an archived session.
+    if (record.sessionID) {
+      await interruptChild(deps, runDir, now, record.sessionID, record.id)
+      await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
+    }
     const terminalCheckpoint = checkpointOverrun(state, runDir, instance, record, now)
     appendLog(
       runDir,
@@ -2147,11 +2138,7 @@ async function startFoldResolver(
     const measured = await measuredUsage(deps, sessionID)
     if (measured !== null) countAttempt(state, sessionID, measured)
     resolver.tokens = measured ?? 0
-    try {
-      await deps.spawner.interrupt({ sessionID })
-    } catch {
-      // The rejected child is already gone.
-    }
+    await interruptChild(deps, runDir, now, sessionID, resolverStep)
     await abandonChild(state, runDir, now, deps, sessionID, resolverStep)
     const message = error instanceof Error ? error.message : String(error)
     const abortError = abortFold({ target: conflict.target, preHead: conflict.preHead })
@@ -2692,11 +2679,7 @@ async function reconcileFoldResolvers(
     if (measured !== null) countAttempt(state, resolver.sessionID, measured)
     resolver.tokens = measured ?? 0
     if (resolver.sessionID !== undefined) {
-      try {
-        await deps.spawner.interrupt({ sessionID: resolver.sessionID })
-      } catch {
-        // The overrun child is already gone.
-      }
+      await interruptChild(deps, runDir, now, resolver.sessionID, resolver.resolverStep)
       await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
     }
     failFoldResolver(
@@ -2736,11 +2719,7 @@ async function reconcileFoldResolvers(
     if (measured !== null) countAttempt(state, resolver.sessionID, measured)
     resolver.tokens = measured ?? 0
     if (resolver.sessionID !== undefined) {
-      try {
-        await deps.spawner.interrupt({ sessionID: resolver.sessionID })
-      } catch {
-        // The overrun child is already gone.
-      }
+      await interruptChild(deps, runDir, now, resolver.sessionID, resolver.resolverStep)
       await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
     }
     failCompletionFoldResolver(
@@ -3599,11 +3578,7 @@ async function abandonDispatched(
     if (record.sessionID) {
       const measured = await measuredUsage(deps, record.sessionID)
       if (measured !== null) countAttempt(state, record.sessionID, measured)
-      try {
-        await deps.spawner.interrupt({ sessionID: record.sessionID })
-      } catch {
-        // The child is already gone; the abandoned status still stands.
-      }
+      await interruptChild(deps, runDir, now, record.sessionID, record.id)
       // A policy stop abandons this child too, so its session joins the guard.
       await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
     }
@@ -3631,11 +3606,7 @@ async function abandonDispatched(
     if (resolver.sessionID !== undefined) {
       measured = await measuredUsage(deps, resolver.sessionID)
       if (measured !== null) countAttempt(state, resolver.sessionID, measured)
-      try {
-        await deps.spawner.interrupt({ sessionID: resolver.sessionID })
-      } catch {
-        // The child is already gone; the abandoned status still stands.
-      }
+      await interruptChild(deps, runDir, now, resolver.sessionID, resolver.resolverStep)
       await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
     }
     resolver.tokens = measured ?? 0
@@ -3656,11 +3627,7 @@ async function abandonDispatched(
     if (resolver.sessionID !== undefined) {
       measured = await measuredUsage(deps, resolver.sessionID)
       if (measured !== null) countAttempt(state, resolver.sessionID, measured)
-      try {
-        await deps.spawner.interrupt({ sessionID: resolver.sessionID })
-      } catch {
-        // The child is already gone; the abandoned status still stands.
-      }
+      await interruptChild(deps, runDir, now, resolver.sessionID, resolver.resolverStep)
       await abandonChild(state, runDir, now, deps, resolver.sessionID, resolver.resolverStep)
     }
     resolver.tokens = measured ?? 0

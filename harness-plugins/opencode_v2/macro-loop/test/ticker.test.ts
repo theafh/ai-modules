@@ -782,7 +782,7 @@ step implement tasks/alpha.md bound=1s
     expect(state.abandonedSessions).toContainEqual({ sessionID, step: "s1" })
   })
 
-  test("a bound-overrun failure records its session, then the guard interrupts it", async () => {
+  test("a bound-overrun failure records its session, interrupts it, then the guard interrupts a resumed session", async () => {
     const { repo, runDir, clock, deps, child } = await boot(`macro one
 step implement tasks/alpha.md bound=1s
 `)
@@ -792,7 +792,8 @@ step implement tasks/alpha.md bound=1s
     if (!first) throw new Error("no dispatch")
 
     // Attempt 1 overruns into the retry branch; attempt 2 overruns into the
-    // interrupt-free fail branch.
+    // terminal fail branch, which interrupts and verifies the child before
+    // archiving it (tasks/macro-loop_abandon-interrupt-turn.md).
     clock.advance(1_001)
     await tick(runDir, deps)
     const second = child.last()?.sessionID
@@ -804,7 +805,7 @@ step implement tasks/alpha.md bound=1s
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_error")
     expect(state.abandonedSessions).toContainEqual({ sessionID: second, step: "s1" })
-    expect(child.interrupted).not.toContain(second)
+    expect(child.interrupted).toContain(second)
 
     const host = await guardPlugin(repo, { busy: true })
     try {
@@ -843,7 +844,7 @@ step implement tasks/alpha.md bound=1s
     expect(second.child.removed).toContain(rejected)
     expect(second.child.archived).toEqual([])
 
-    // The interrupt-free reconcile fail branch archives its session too.
+    // The terminal reconcile fail branch interrupts and archives its session too.
     const third = await boot(`macro one
 step implement tasks/alpha.md bound=1s
 `)

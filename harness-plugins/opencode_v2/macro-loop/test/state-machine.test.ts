@@ -848,6 +848,140 @@ step implement tasks/alpha.md
   })
 })
 
+describe("abandoned child interrupt outcome", () => {
+  function events(runDir: string): Array<Record<string, unknown>> {
+    return readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+  }
+
+  function interruptLines(runDir: string): Array<Record<string, unknown>> {
+    return events(runDir).filter((entry) => entry.event === "child_interrupt")
+  }
+
+  function stoppedChild(at: number) {
+    return {
+      outcome: "interrupted" as const,
+      idleAt: at,
+      busyAt: at,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: false,
+    }
+  }
+
+  function busyChild(at: number) {
+    return {
+      outcome: null,
+      idleAt: null,
+      busyAt: at,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: false,
+    }
+  }
+
+  test("an operator stop interrupts the child before archiving and logs its stopped outcome", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    child.stateOf = () => stoppedChild(clock.now())
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const line = interruptLines(runDir).find((entry) => entry.session === dispatch.sessionID)
+    expect(line).toMatchObject({
+      event: "child_interrupt",
+      session: dispatch.sessionID,
+      step: "s1",
+      outcome: "stopped",
+    })
+    expect(child.interrupted).toContain(dispatch.sessionID)
+    const interruptedAt = child.callOrder.indexOf(`interrupt:${dispatch.sessionID}`)
+    const archivedAt = child.callOrder.indexOf(`archive:${dispatch.sessionID}`)
+    expect(interruptedAt).toBeGreaterThanOrEqual(0)
+    expect(archivedAt).toBeGreaterThan(interruptedAt)
+  })
+
+  test("a failing interrupt, a still-busy read, and a null read are logged as not stopped", async () => {
+    const cases: Array<{
+      name: string
+      setup: (child: FakeChild, clock: FakeClock) => void
+      outcome: string
+      error?: string
+    }> = [
+      {
+        name: "interrupt throws",
+        setup: (child, clock) => {
+          child.interruptError = "host refused interrupt"
+          child.stateOf = () => stoppedChild(clock.now())
+        },
+        outcome: "interrupt_failed",
+        error: "host refused interrupt",
+      },
+      {
+        name: "session stays busy",
+        setup: (child, clock) => {
+          child.stateOf = () => busyChild(clock.now())
+        },
+        outcome: "still_busy",
+      },
+      {
+        name: "state read is null",
+        setup: (child) => {
+          child.stateOf = () => null
+        },
+        outcome: "unverifiable",
+      },
+    ]
+    for (const scenario of cases) {
+      const { runDir, deps, child, clock } = await boot(SINGLE)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const dispatch = child.last()
+      if (!dispatch) throw new Error("no dispatch")
+      scenario.setup(child, clock)
+      writeControl(runDir, "stop", clock.now())
+      await tick(runDir, deps)
+
+      const lines = interruptLines(runDir).filter((entry) => entry.session === dispatch.sessionID)
+      expect({ name: scenario.name, count: lines.length }).toEqual({ name: scenario.name, count: 1 })
+      expect({ name: scenario.name, outcome: lines[0]?.outcome }).toEqual({
+        name: scenario.name,
+        outcome: scenario.outcome,
+      })
+      if (scenario.error !== undefined) {
+        expect(lines[0]?.error).toBe(scenario.error)
+      }
+      // The archive still proceeds even when the interrupt is unconfirmed.
+      expect(child.archived.map((entry) => entry.sessionID)).toContain(dispatch.sessionID)
+    }
+  })
+
+  test("a later return from the abandoned session is not accepted into the stopped run", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    child.stateOf = () => stoppedChild(clock.now())
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    writeJsonAtomic(dispatch.mailboxPath, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "late return",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.status).toBe("abandoned")
+  })
+})
+
 describe("bound clock exclusions", () => {
   const BOUNDED = `macro one
 step implement tasks/alpha.md bound=1s
