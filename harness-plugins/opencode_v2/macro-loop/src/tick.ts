@@ -1045,15 +1045,6 @@ function closeResolverWaits(state: RunState, now: number): void {
   }
 }
 
-/**
- * Open every in-flight record's excluded interval when the runtime itself did
- * not tick for longer than the registry's stale window. A host sleep, a server
- * outage, or a wedged ticker is the absence of ticks, so no transition runs to
- * open the interval; this per-record open at `lastTickAt`, never earlier than
- * the record's own dispatch, makes the gap bank exactly once when reconcile
- * closes it at this tick. A record whose interval is already open keeps it, so
- * one operator wait that spans the gap counts once.
- */
 function classifyStallGap(
   tickInFlight: boolean | undefined,
   lastTickDurationMs: number | undefined,
@@ -1063,6 +1054,15 @@ function classifyStallGap(
   return "suspended"
 }
 
+/**
+ * Open every in-flight record's excluded interval when the runtime itself did
+ * not tick for longer than the registry's stale window. A host sleep, a server
+ * outage, or a wedged ticker is the absence of ticks, so no transition runs to
+ * open the interval; this per-record open at `lastTickAt`, never earlier than
+ * the record's own dispatch, makes the gap bank exactly once when reconcile
+ * closes it at this tick. A record whose interval is already open keeps it, so
+ * one operator wait that spans the gap counts once.
+ */
 function openStallGap(
   state: RunState,
   runDir: string,
