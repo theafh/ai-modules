@@ -3042,3 +3042,10 @@ recipes, and the index ownership summary names it.
 - concepts/macro-loop-run-registry.md: the store entry inventory, hint passage, and detail-block field list name the dispatched-step list and its stale-step requeue trigger and recipe; `updated:` stays 2026-12-24
 - concepts/macro-loop-run-ownership.md: the visibility passage names the live-run stuck-dispatched-step hint and its fallback; `updated:` stays 2026-12-24
 - index.md: the ownership entry names the step-scoped requeue hint
+
+## [2026-12-24 13:45] update | Requeue hint skips parked and returned current steps
+
+The registry and ownership pages now record that the run-level stale-step fallback applies only to a legacy entry with no `dispatchedSteps` list and no recorded `currentStep.status`, while an entry whose `currentStep` publishes a parked or returned status carries no requeue hint.
+
+- concepts/macro-loop-run-registry.md: the hint passage qualifies the legacy fallback with the absent `currentStep.status` and excludes parked or returned current steps; `updated:` stays 2026-12-24
+- concepts/macro-loop-run-ownership.md: the visibility passage names the status-less legacy fallback and the parked/returned exclusion; `updated:` stays 2026-12-24

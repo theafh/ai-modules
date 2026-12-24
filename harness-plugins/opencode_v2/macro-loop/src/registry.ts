@@ -70,6 +70,8 @@ export interface RegistryStep {
   readonly loopIteration?: number
   /** The child session id once the step dispatches. */
   readonly session?: string
+  /** The record's persisted step status, absent on entries stored before it. */
+  readonly status?: string
 }
 
 /**
@@ -275,6 +277,7 @@ export function entryOf(input: {
           ? { loopIteration: snapshot.currentStep.loopIteration }
           : {}),
         ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
+        ...(record !== undefined ? { status: record.status } : {}),
       }
     : null
   return {
@@ -344,6 +347,7 @@ export function overlaySnapshot(
           ? { loopIteration: snapshot.currentStep.loopIteration }
           : {}),
         ...(record?.sessionID !== undefined ? { session: record.sessionID } : {}),
+        ...(record !== undefined ? { status: record.status } : {}),
       }
     : null
   const {
@@ -566,9 +570,12 @@ function isStaleDispatchedStep(step: RegistryDispatchedStep): boolean {
  * non-null `dispatchedAt` and `elapsedMs > boundMs` — names a step-scoped
  * `requeue` recipe for that record's own id, which is the id `macro requeue`
  * accepts; a fresh dispatch within its bound carries no such hint. A legacy
- * entry with no `dispatchedSteps` list falls back to run-level wording with no
- * step id when its `currentStep` reads stale, because `currentStep` is the
- * display position and may name a sibling. The stale-step recipe rides beside
+ * entry with no `dispatchedSteps` list (stored before `currentStep.status` was
+ * published, so its dispatch state is unrecorded) falls back to run-level
+ * wording with no step id when its `currentStep` reads stale, while an entry
+ * whose `currentStep` publishes any other status than `dispatched` carries no
+ * such fallback, because `currentStep` is the display position and may name a
+ * parked or returned sibling. The stale-step recipe rides beside
  * the existing stalled-entry recipes: a live pid gets the resume-first recipe,
  * because `resume` refuses a run this process tracks and adopts one it does
  * not; a dead or absent pid gets the adopt recipe. A stalled
@@ -595,6 +602,7 @@ export function recoveryHintOf(entry: RegistryEntry, now: number, surface: HintS
   const staleCurrent =
     entry.dispatchedSteps === undefined &&
     entry.currentStep !== null &&
+    (entry.currentStep.status === undefined || entry.currentStep.status === "dispatched") &&
     entry.currentStep.dispatchedAt !== null &&
     entry.currentStep.elapsedMs > entry.currentStep.boundMs
   const stuck = staleSteps[0]

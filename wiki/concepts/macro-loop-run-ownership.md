@@ -184,8 +184,10 @@ surface) naming that record's own id rather than the display `currentStep`,
 which a parallel-lane run may point at a sibling or pending step. Requeue resets
 only that record to `pending`, interrupting only its child, while a fresh
 dispatch still within its bound carries no hint; a legacy entry with no
-`dispatchedSteps` list falls back to run-level wording with no step id when its
-`currentStep` reads stale.
+`dispatchedSteps` list and no recorded `currentStep.status` falls back to
+run-level wording with no step id when its `currentStep` reads stale, while an
+entry whose `currentStep` publishes a parked or returned status carries no such
+fallback.
 
 ## Consequences for the harness
 

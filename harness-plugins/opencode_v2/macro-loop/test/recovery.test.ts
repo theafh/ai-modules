@@ -691,7 +691,7 @@ end
     expect(recoveryHintOf(undispatched, NOW)).toBeNull()
   })
 
-  test("a legacy entry with no dispatched-step list falls back to run-level wording with no step id", () => {
+  test("a status-less legacy entry with no dispatched-step list falls back to run-level wording with no step id", () => {
     const legacy = fakeEntry({
       runId: "run-legacy-stale",
       pid: process.pid,
@@ -705,8 +705,28 @@ end
         boundMs: 30 * 60_000,
       },
     })
+    expect(legacy.currentStep?.status).toBeUndefined()
     const hint = recoveryHintOf(legacy, NOW)
     expect(hint).toContain(`macro requeue run-legacy-stale <step> --repo /repo`)
     expect(hint).not.toContain(" s1 ")
+  })
+
+  test("a parked or returned current step past its bound emits no requeue recipe", () => {
+    for (const status of ["parked", "returned"] as const) {
+      const entry = fakeEntry({
+        runId: `run-${status}-past-bound`,
+        status: status === "parked" ? "awaiting_operator" : "running",
+        currentStep: {
+          id: "s1",
+          verb: "implement",
+          attempts: 1,
+          dispatchedAt: new Date(NOW - 40 * 60_000).toISOString(),
+          elapsedMs: 40 * 60_000,
+          boundMs: 30 * 60_000,
+          status,
+        },
+      })
+      expect(recoveryHintOf(entry, NOW)).toBeNull()
+    }
   })
 })
