@@ -1,4 +1,5 @@
 # Lane anchor for the macro-loop task family.
-# The four-lane-scope-ship macro selects this file as its lane 1's single work
-# item, so the lane opens once and its inner `do` blocks walk the macro-loop
-# tasks serially. The file's content is never read; only its path is matched.
+# The six-lane-slice-ship macro selects this file as its lane 2's single work
+# item, so the lane opens once and its inner `do` block walks every task scoped
+# to harness-plugins/opencode_v2/macro-loop serially. The file's content is never
+# read; only its path is matched.

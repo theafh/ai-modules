@@ -32,6 +32,47 @@ import type {
   StepInstance,
 } from "./state.js"
 
+/**
+ * Raised when a lane-anchor `foreach` (a `files(glob=...)` selector naming a
+ * `.opencode/lanes/<name>.lane` marker) resolves to zero items. Every other
+ * zero-item selector keeps its empty-work-set behaviour.
+ */
+export class ZeroItemLaneError extends Error {
+  readonly lane: string
+  readonly selector: string
+
+  constructor(lane: string, selector: string) {
+    super(
+      `lane '${lane}' selector ${selector} resolved to zero items: a lane anchor must match exactly one committed .opencode/lanes/*.lane marker file`,
+    )
+    this.name = "ZeroItemLaneError"
+    this.lane = lane
+    this.selector = selector
+  }
+}
+
+/** Render a selector to its canonical text for a zero-item lane message. */
+function selectorText(selector: Selector): string {
+  const args = Object.entries(selector.args)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(" ")
+  return `${selector.kind}(${args})`
+}
+
+/**
+ * Whether a selector is a lane anchor: a `files(...)` selector whose glob names
+ * a single `.opencode/lanes/*.lane` marker file or the lane marker family.
+ */
+function isLaneAnchorSelector(selector: Selector): boolean {
+  if (selector.kind !== "files") return false
+  const glob = selector.args.glob
+  if (glob === undefined) return false
+  const prefix = ".opencode/lanes/"
+  if (!glob.startsWith(prefix)) return false
+  const rest = glob.slice(prefix.length)
+  return rest.endsWith(".lane") && !rest.includes("/")
+}
+
 interface RepeatDraft {
   readonly id: string
   readonly key: string
@@ -183,7 +224,11 @@ function collectDrafts(
 ): void {
   for (const node of nodes) {
     if (node.kind === "foreach") {
-      const items = resolveSelector(substituteSelector(node.selector, ctx), ctx.repo)
+      const selector = substituteSelector(node.selector, ctx)
+      const items = resolveSelector(selector, ctx.repo)
+      if (items.length === 0 && isLaneAnchorSelector(selector)) {
+        throw new ZeroItemLaneError(node.var, selectorText(selector))
+      }
       workSets[node.id] = items
       for (const item of items) {
         if (!seen.has(item.id)) {

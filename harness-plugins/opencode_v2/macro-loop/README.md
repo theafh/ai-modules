@@ -285,8 +285,12 @@ A `foreach` names its work with one selector: `tasks(...)`, `scopes(...)`,
 `files(...)`, or `git(...)`.
 
 `tasks(...)` accepts exactly one key — `status`, `scope`, `scope_exact`,
-`name`, `path`, or `match`. `scope` matches by prefix, so `scope=alpha` also
-selects `alpha/sub`; `scope_exact` matches the whole frontmatter scope value.
+`scope_glob`, `name`, `path`, or `match`. `scope` matches by prefix, so
+`scope=alpha` also selects `alpha/sub`; `scope_exact` matches the whole
+frontmatter scope value; `scope_glob` matches the whole frontmatter scope value
+with a glob (`*`, `**`, `?`), so `scope_glob=plugins/*/skills/**` selects every
+plugin-skill task without selecting `plugins/ai_dev` or
+`plugins/ai_dev/agents`.
 The `status` key takes a comma-separated list, so one loop covers several
 statuses:
 

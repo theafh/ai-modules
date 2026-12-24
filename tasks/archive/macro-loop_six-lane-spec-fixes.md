@@ -2,9 +2,11 @@
 description: "Make six-lane-slice-ship's lanes survive anchor archival, add a token budget, serialize shared-manifest lanes, order finish after review, and align its headers and prompts."
 scope: .opencode/macros
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T12:57:04Z
-status: ready
+updated: 2026-12-24T10:04:16Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: true
 ---
 
 # Fix the six-lane-slice-ship macro

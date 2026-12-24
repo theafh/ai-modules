@@ -23,7 +23,7 @@ import { resolve } from "node:path"
 import { writeJsonAtomic } from "./atomic.js"
 import { exceedsBudget } from "./budget.js"
 import { grantDoResumeRound } from "./do-loop.js"
-import { expand } from "./expander.js"
+import { expand, ZeroItemLaneError, type Expansion } from "./expander.js"
 import { parseDuration, type MacroAst, type MacroNode, type ParamValues } from "./language/ast.js"
 import { MacroParseError, parse } from "./language/parser.js"
 import { resolveParamValues } from "./run.js"
@@ -454,7 +454,21 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
     return
   }
 
-  const expansion = expand(ast, state.run.repo, paramValues)
+  let expansion: Expansion
+  try {
+    expansion = expand(ast, state.run.repo, paramValues)
+  } catch (error) {
+    appendLog(
+      runDir,
+      {
+        event: "hot_swap_rejected",
+        reason: error instanceof ZeroItemLaneError ? "zero_item_lane" : "expand",
+        error: messageOf(error),
+      },
+      now,
+    )
+    return
+  }
   const expanded = state.run.isGit === false ? expansion.instances.map(clampWidth) : expansion.instances
   const oldById = new Map(state.instances.map((instance) => [instance.id, instance]))
   const expandedById = new Map(expanded.map((instance) => [instance.id, instance]))

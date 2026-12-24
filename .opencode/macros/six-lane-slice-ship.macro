@@ -1,171 +1,94 @@
-# Four-lane parallel ship of the remaining operator-approved backlog tasks.
+# six-lane-slice-ship: two-lane parallel ship of the remaining approved backlog
+# tasks, with each lane opened by a stable committed marker file.
 #
-# LANES. Four sibling `foreach tasks(...)` lane anchors open four lane worktrees at once, one lane per
-# remaining slice. Each lane's tasks run sequentially inside that lane:
-#   Lane 1: agent_spinner remaining (3 tasks)  tasks(name=agent-spinner_routing-and-gates-opencode)
-#   Lane 2: task family remaining (3 tasks)    tasks(name=task-auto-check_product-decision-ready-opencode)
-#   Lane 3: wiki family remaining (2 tasks)    tasks(name=wiki-fix_subagent-report-relay-opencode)
-#   Lane 6: macro-loop remaining (1 task)      tasks(name=macro-loop_command-step)
+# LANES. Two sibling `foreach files(glob=...)` lane anchors open two lane
+# worktrees at once, one lane per partition. Each lane keeps one persistent
+# worktree for its whole work list, and its tasks run sequentially in one `do`
+# loop inside that lane:
+#   Lane 1 (`lane_1`, shared-manifest lane): anchor
+#     files(glob=.opencode/lanes/plugin-skills.lane), tasks
+#     tasks(scope_glob=plugins/*/skills/**) — every task whose scope is a plugin
+#     skill under plugins/*/skills/.
+#   Lane 2 (`lane_2`, macro-loop lane): anchor
+#     files(glob=.opencode/lanes/macro-loop.lane), tasks
+#     tasks(scope_exact=harness-plugins/opencode_v2/macro-loop) — every task whose
+#     scope is exactly harness-plugins/opencode_v2/macro-loop.
 #
-# COMPLETED. Lanes 4 (git review) and 5 (language_humanizer) and the finished
-# tasks of lanes 1, 2, 3, and 6 are folded into main and retired from this spec.
-# `ghost-writer_skill` stays excluded (needs operator-supplied genre sources).
+# PARTITION. Every live task whose scope is a plugin skill under
+# plugins/*/skills/ sits in Lane 1, and every live task whose scope is
+# harness-plugins/opencode_v2/macro-loop sits in Lane 2. Every remaining live
+# task whose scope is neither sits in neither lane and is excluded by this spec.
+# Partitioning each lane's tasks into one `do` loop serializes them: the
+# language has no cross-lane lock, but a `do` loop runs its iterations one at a
+# time, so Lane 1 edits the shared plugin and marketplace manifests
+# (plugins/<plugin>/.claude-plugin/plugin.json,
+# plugins/<plugin>/.codex-plugin/plugin.json, .claude-plugin/marketplace.json,
+# .agents/plugins/marketplace.json) one after another instead of racing.
+#
+# BUDGET. 250000000 tokens, sized just above the 246,680,734-token measured run
+# spend, alongside 2000 iterations and a 60-day wallclock.
+#
+# COMPLETED. The earlier lanes 1, 2, 3, and 6 are retired; only the two-lane
+# table above remains. `ghost-writer_skill` and the non-lane tasks stay
+# excluded (needs operator-supplied sources, or sits in neither lane).
 #
 # PIPELINE PER TASK:
-#   select -> implement/audit repeat until audit_stamped -> finish -> commit ->
-#   git_auto_review/commit repeat until review_clean -> final commit -> next
-#   task in the same lane. Each task's commits fold into the lane worktree as it
-#   completes; when a lane finishes its tasks, the runtime folds the lane into
+#   select -> implement/audit repeat (max_rounds=5 on_unmet abandon, until
+#   audit_stamped) -> standalone commit -> review/commit repeat (max_rounds=8
+#   on_unmet abandon, until review_clean) -> finish -> final commit -> next task
+#   in the same lane. Lane 2 (macro-loop) additionally runs a leading
+#   `custom task_auto_check` repeat (max_rounds=3 on_unmet abandon, until
+#   status_is(ready)) before the implement/audit repeat; Lane 1 (plugin-skills)
+#   carries no such repeat. Each task's commits fold into the lane worktree as
+#   it completes; when a lane finishes its tasks, the runtime folds the lane into
 #   main, pushes main, and removes the lane worktree and branch.
 #
-# UNATTENDED. Every prompt forbids asking the operator a question: a child that
-# cannot finish returns status failed with a concrete summary. Do not edit this
-# macro spec file from a lane; the operator retires finished tasks and lanes.
+# LIVE RUN EDITS. A live run refuses frozen-work edits and retries them every
+# tick (`hot_swap_rejected`); retire finished tasks and lanes outside a live run.
 #
+# UNATTENDED. This run is unattended: each step prompt tells its child not to
+# ask the operator a question and to return status failed with a concrete
+# summary when blocked. A child that returns a `question` field parks the run
+# under the runtime's question handling (the runtime return contract still
+# offers that field). Do not edit this macro spec file from a lane.
 macro six-lane-slice-ship
-budget iterations=2000 wallclock=60d consecutive_errors=3
+budget iterations=2000 wallclock=60d tokens=250000000 consecutive_errors=3
 
-# ---- Lane 1: agent_spinner remaining (3 tasks) ----
-foreach tasks(name=agent-spinner_routing-and-gates-opencode) as lane_1 parallel 4
-  do tasks(name=agent-spinner_routing-and-gates-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+# ---- Lane 1: shared-manifest lane (plugin skills) ----
+foreach files(glob=.opencode/lanes/plugin-skills.lane) as lane_1 parallel 4
+  do tasks(scope_glob=plugins/*/skills/**) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise. Do not edit the macro spec file." bound=1h on_error skip
     repeat max_rounds=5 on_unmet abandon
       step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When gaps remain, return status ok with your findings list and a summary beginning gaps remain; when the audit is clean, return status ok with a summary beginning audited. Reserve status failed for a blocked audit. Do not edit the macro spec file." bound=6h on_error retry(2) skip
     until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
+    step commit "Do not edit the macro spec file." bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. Do not edit the macro spec file." bound=6h on_error retry(2) skip
+      step commit "Do not edit the macro spec file." bound=1h on_error retry(2) skip
     until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-  do tasks(name=agent-spinner_trigger-description-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-  do tasks(name=agent-spinner_verify-rows-and-bounds-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
+    step finish "Do not edit the macro spec file." bound=1h on_error skip
+    step commit "Do not edit the macro spec file." bound=1h on_error retry(2) skip
   until no_work_left
 end
 
-# ---- Lane 2: task family remaining (3 tasks) ----
-foreach tasks(name=task-auto-check_product-decision-ready-opencode) as lane_2 parallel 4
-  do tasks(name=task-auto-check_product-decision-ready-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-  do tasks(name=task-fix_shaper-acceptance-boundary-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-  do tasks(name=task_trigger-descriptions-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-end
-
-# ---- Lane 3: wiki family remaining (2 tasks) ----
-foreach tasks(name=wiki-fix_subagent-report-relay-opencode) as lane_3 parallel 4
-  do tasks(name=wiki-fix_subagent-report-relay-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-  do tasks(name=wiki_trigger-descriptions-opencode) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
-    repeat max_rounds=5 on_unmet abandon
-      step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-    until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
-    repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
-    until review_clean
-    step commit bound=1h on_error retry(2) skip
-  until no_work_left
-end
-
-# ---- Lane 6: macro-loop remaining (1 task) ----
-foreach tasks(name=macro-loop_command-step) as lane_4 parallel 4
-  do tasks(name=macro-loop_command-step) as task
-    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise." bound=1h on_error skip
+# ---- Lane 2: macro-loop lane ----
+foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_2 parallel 4
+  do tasks(scope_exact=harness-plugins/opencode_v2/macro-loop) as task
+    step select "Override the generic selection rule. Accept this task only when it needs no operator decision and needs no Claude-only verification or run, and has no live prerequisite (no open, checked, or ready task it depends on or must follow). When the task has a live prerequisite, return status failed with a concrete summary naming the blocking prerequisite task. This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker. Return status failed with summary needs_operator_decision otherwise. Do not edit the macro spec file." bound=1h on_error skip
     repeat max_rounds=3 on_unmet abandon
-      step custom task_auto_check bound=90m on_error retry(1) skip
+      step custom task_auto_check "Do not edit the macro spec file." bound=90m on_error retry(1) skip
     until status_is(ready)
     repeat max_rounds=5 on_unmet abandon
       step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok. Do not edit the macro spec file." bound=6h on_error retry(2) skip
-      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When gaps remain, return status ok with your findings list and a summary beginning gaps remain; when the audit is clean, return status ok with a summary beginning audited. Reserve status failed for a blocked audit. Do not edit the macro spec file." bound=6h on_error retry(2) skip
     until audit_stamped
-    step finish bound=1h on_error skip
-    step commit bound=1h on_error retry(2) skip
+    step commit "Do not edit the macro spec file." bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
-      step commit bound=1h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. Do not edit the macro spec file." bound=6h on_error retry(2) skip
+      step commit "Do not edit the macro spec file." bound=1h on_error retry(2) skip
     until review_clean
-    step commit bound=1h on_error retry(2) skip
+    step finish "Do not edit the macro spec file." bound=1h on_error skip
+    step commit "Do not edit the macro spec file." bound=1h on_error retry(2) skip
   until no_work_left
 end

@@ -484,6 +484,47 @@ end
     expect(parseSelector("tasks(scope_exact=alpha status=open)")).toBeNull()
   })
 
+  test("parses tasks(scope_glob=...) and rejects a second tasks key", () => {
+    expect(parseSelector("tasks(scope_glob=plugins/*/skills/**)")).toEqual({
+      kind: "tasks",
+      args: { scope_glob: "plugins/*/skills/**" },
+    })
+    expect(parseSelector("tasks(scope_glob=plugins/*/skills/** status=ready)")).toBeNull()
+  })
+
+  test("scope_glob matches plugin-skill scopes and excludes non-plugin-skill scopes", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-scope-glob-"))
+    try {
+      mkdirSync(join(root, "tasks"), { recursive: true })
+      const writeTask = (name: string, scope: string) => {
+        writeFileSync(
+          join(root, "tasks", `${name}.md`),
+          `---\nstatus: ready\nscope: ${scope}\ndescription: ${name}\n---\n\n# ${name}\n`,
+        )
+      }
+      writeTask("git_review", "plugins/ai_dev/skills/git_auto_review")
+      writeTask("wiki_scripts", "plugins/knowledge_management/skills/wiki/scripts")
+      writeTask("plugin_root", "plugins/ai_dev")
+      writeTask("plugin_agents", "plugins/ai_dev/agents")
+      writeTask("macro_loop", "harness-plugins/opencode_v2/macro-loop")
+
+      const ids = (raw: string) => {
+        const selector = parseSelector(raw)
+        if (!selector) throw new Error(`bad selector ${raw}`)
+        return resolveSelector(selector, root).map((item) => item.id)
+      }
+      expect(ids("tasks(scope_glob=plugins/*/skills/**)")).toEqual(["git_review", "wiki_scripts"])
+      expect(ids("tasks(scope_exact=harness-plugins/opencode_v2/macro-loop)")).toEqual([
+        "macro_loop",
+      ])
+      const lane1 = ids("tasks(scope_glob=plugins/*/skills/**)")
+      const lane2 = ids("tasks(scope_exact=harness-plugins/opencode_v2/macro-loop)")
+      expect(lane1.filter((id) => lane2.includes(id))).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("resolves scopes() on a temp tree with distinct sorted exact scopes and no unscoped item", () => {
     const root = mkdtempSync(join(tmpdir(), "macro-loop-scopes-"))
     try {

@@ -1,0 +1,6 @@
+# Lane anchor for the plugin-skill task family (shared-manifest lane).
+# The six-lane-slice-ship macro selects this file as its lane 1's single work
+# item, so the lane opens once and its inner `do` block walks every task scoped
+# to a plugin skill under plugins/*/skills/** serially. Those tasks edit the
+# shared plugin and marketplace manifests, so they run one after another in this
+# lane's worktree. The file's content is never read; only its path is matched.

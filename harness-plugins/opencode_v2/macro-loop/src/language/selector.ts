@@ -35,7 +35,7 @@ export interface SelectorSpec {
  * `picked` validate their own keys in `parseSelector` itself.
  */
 export const SELECTORS: readonly SelectorSpec[] = [
-  { kind: "tasks", keys: ["status", "scope", "scope_exact", "name", "path", "match"] },
+  { kind: "tasks", keys: ["status", "scope", "scope_exact", "scope_glob", "name", "path", "match"] },
   { kind: "scopes", keys: ["status"] },
   { kind: "files", keys: ["glob"] },
   { kind: "git", keys: ["ahead_of"] },
@@ -236,6 +236,7 @@ function taskItems(root: string, args: Readonly<Record<string, string>>): WorkIt
     if (statuses !== null && !statuses.includes(meta.status ?? "")) continue
     if (args.scope !== undefined && !(meta.scope ?? "").startsWith(args.scope)) continue
     if (args.scope_exact !== undefined && (meta.scope ?? "") !== args.scope_exact) continue
+    if (args.scope_glob !== undefined && !globToRegExp(args.scope_glob).test(meta.scope ?? "")) continue
     if (args.name !== undefined && stem !== args.name) continue
     if (glob !== null && !glob.test(rel)) continue
     if (text !== undefined) {
