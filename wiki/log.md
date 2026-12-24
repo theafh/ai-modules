@@ -2984,3 +2984,13 @@ surfaces agree, failing with a reason naming the plugin and the disagreeing or
 missing surfaces when they drift.
 
 - concepts/macro-loop-lane-isolation.md: the settle-time fold resolver passage names the lockstep guidance and verification; `updated:` becomes 2026-12-24
+
+## [2026-12-24 03:14] update | Lost-return classification carries the child's idle error text
+
+The bounds page now records that `ChildState` carries a nullable `idleError`
+selected from the latest idle message's `error?.message`, that `state` maps it
+through the pure `childStateFrom` helper over one session-history read, and that
+a lost-return failure classifies from that idle error text when present and
+falls back to the generic summary otherwise.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the `ChildState` field list and lost-return failure paragraph name the idle-error field and classification fallback; `updated:` becomes 2026-12-24

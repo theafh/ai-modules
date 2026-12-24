@@ -57,7 +57,9 @@ export function usageTokens(usage: SessionUsage | null | undefined): number {
  * cannot be cleared by a definite-empty observation. `liveDescendant` is the
  * tri-state session-tree read: `true` means a subagent still runs, `false` a
  * definite empty read, and `null` an unreadable tree, which keeps the step held
- * rather than treating it as idle.
+ * rather than treating it as idle. `idleError` is the latest idle message's
+ * error text, or null when no idle message carried one or the history was
+ * unreadable, so a lost return can still be classified by the child's own error.
  */
 export interface ChildState {
   readonly outcome: "succeeded" | "failed" | "interrupted" | null
@@ -66,6 +68,7 @@ export interface ChildState {
   readonly background: boolean
   readonly backgroundObserved: boolean
   readonly liveDescendant: boolean | null
+  readonly idleError: string | null
 }
 
 /** The child-session operations the runtime drives. */

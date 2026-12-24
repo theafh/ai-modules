@@ -18,6 +18,8 @@ import {
 } from "../src/budget.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
 import { readLog, readState, type RunState } from "../src/state.js"
+import { childIdleError, childStateFrom } from "../src/child-state.js"
+import type { ChildState } from "../src/deps.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -83,6 +85,76 @@ describe("classifier", () => {
   test("a non-retryable row stays non-retryable under retry(n)", () => {
     expect(isRetryable(classify("CHARTER.md is protected"), "retry(2)")).toBe(false)
     expect(isRetryable(classify("agent: Missing key"), "retry(2)")).toBe(false)
+  })
+})
+
+describe("idle error selection", () => {
+  test("selects the latest idle message's error text", () => {
+    const history = [
+      { type: "assistant", content: [] },
+      { type: "idle", outcome: "failed", error: { type: "provider", message: "no slot within 5000ms" } },
+      { type: "idle", outcome: "failed", error: { type: "provider", message: "provider circuit open" } },
+    ]
+    expect(childIdleError(history)).toBe("provider circuit open")
+  })
+
+  test("returns null when no idle message carries an error or the history is unreadable", () => {
+    expect(childIdleError(null)).toBeNull()
+    expect(childIdleError([{ type: "assistant", content: [] }])).toBeNull()
+    expect(
+      childIdleError([
+        { type: "idle", outcome: "failed", error: { type: "provider", message: "no slot within 5000ms" } },
+        { type: "idle", outcome: "succeeded" },
+      ]),
+    ).toBeNull()
+  })
+
+  test("childStateFrom carries the idle error text and the other fields", () => {
+    const history = [
+      { type: "assistant", content: [] },
+      { type: "idle", outcome: "failed", error: { type: "provider", message: "no slot within 5000ms" } },
+    ]
+    const state: ChildState = childStateFrom({
+      history,
+      outcome: "failed",
+      idleAt: 1_000,
+      busyAt: 500,
+      live: false,
+      hookBackground: false,
+      hookObserved: true,
+      marker: "clear",
+    })
+    expect(state).toEqual({
+      outcome: "failed",
+      idleAt: 1_000,
+      busyAt: 500,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: false,
+      idleError: "no slot within 5000ms",
+    })
+  })
+
+  test("childStateFrom keeps the other fields with a null error text on a null history", () => {
+    const state: ChildState = childStateFrom({
+      history: null,
+      outcome: "succeeded",
+      idleAt: 2_000,
+      busyAt: null,
+      live: true,
+      hookBackground: false,
+      hookObserved: false,
+      marker: "unknown",
+    })
+    expect(state).toEqual({
+      outcome: "succeeded",
+      idleAt: 2_000,
+      busyAt: null,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: true,
+      idleError: null,
+    })
   })
 })
 

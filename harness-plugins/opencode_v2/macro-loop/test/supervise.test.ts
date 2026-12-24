@@ -180,6 +180,7 @@ describe("supervise-only adoption on setup", () => {
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
     clock.advance(61_000)
     await ticker.tick()
@@ -217,6 +218,7 @@ describe("supervise-only adoption on setup", () => {
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
     clock.advance(2 * 60_000)
     await ticker.tick()
@@ -228,6 +230,7 @@ describe("supervise-only adoption on setup", () => {
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
     // Past the child's idle grace, and past the step bound.
     clock.advance(60 * 60_000)

@@ -125,6 +125,7 @@ step implement tasks/alpha.md bound=8h on_error skip
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
 
     // The first grace window only nudges; the usage is counted at the failure.

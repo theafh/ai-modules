@@ -128,6 +128,7 @@ step implement tasks/alpha.md on_error skip
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
 
     clock.advance(61_000)

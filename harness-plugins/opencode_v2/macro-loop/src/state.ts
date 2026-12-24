@@ -208,6 +208,14 @@ export interface StepRecord {
   answered?: boolean
   summary?: string
   /**
+   * The child's idle error text captured when a lost return failed the step.
+   * Both `applyFailure` and `firstOwedBlockingIndex` classify a failed record
+   * from this input, falling back to `summary` when no idle error text was
+   * captured. Cleared wherever an attempt starts or the summary is replaced, so
+   * a stale idle error never classifies a later failure.
+   */
+  classifierInput?: string
+  /**
    * The gap list this return carried, when the child supplied one. A repeat's
    * next round receives it in its brief, so an audit's findings reach the step
    * that must fix them instead of living only in the audit child's transcript.
@@ -822,6 +830,7 @@ export function resetStoppedRecord(record: StepRecord): void {
   record.backoffUntil = undefined
   record.dispatchedAt = undefined
   record.summary = undefined
+  record.classifierInput = undefined
   record.returnStatus = undefined
   record.command = undefined
   record.settledActionApplied = false

@@ -722,6 +722,7 @@ step implement tasks/alpha.md bound=90s
       background: readBackgroundMarker(runDir, sessionID) === "active",
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
 
     // Before the bound the active marker still holds the step, even though the
@@ -826,6 +827,7 @@ describe("shell job liveness", () => {
       background: decision.background,
       backgroundObserved: decision.backgroundObserved,
       liveDescendant: false,
+      idleError: null,
     }
   }
 
@@ -1174,6 +1176,7 @@ step implement tasks/alpha.md on_error skip
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     })
 
     clock.advance(61_000)

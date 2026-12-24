@@ -2,8 +2,10 @@
 description: "Carry the child's idle error text into error-policy classification so run_backoff patterns still match on lost returns."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T12:58:17Z
-status: ready
+updated: 2026-12-24T02:20:50Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 

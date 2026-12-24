@@ -40,6 +40,7 @@ const BUSY = {
   background: false,
   backgroundObserved: true,
   liveDescendant: null,
+  idleError: null,
 } as const
 
 const BOUNDED = `macro warn

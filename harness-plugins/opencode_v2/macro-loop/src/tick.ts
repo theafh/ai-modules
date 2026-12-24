@@ -441,6 +441,7 @@ async function runCommand(
   record.status = "dispatched"
   record.returnStatus = undefined
   record.summary = undefined
+  record.classifierInput = undefined
   record.findings = undefined
   record.owedAction = undefined
   record.settleAs = undefined
@@ -1572,6 +1573,7 @@ async function acceptReturn(
   record.status = "returned"
   record.returnStatus = returned.status
   record.summary = returned.summary
+  record.classifierInput = undefined
   if (typeof returned.findings === "string" && returned.findings.trim().length > 0) {
     record.findings = returned.findings
   }
@@ -1702,6 +1704,7 @@ async function failMissingReturn(
   record.status = "failed"
   record.returnStatus = "failed"
   record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
+  record.classifierInput = childState.idleError ?? undefined
   record.owedAction = "failure"
   record.lostReturn = true
   // A lost return is an interrupt-free terminal site, so this is the session's
@@ -3033,6 +3036,7 @@ function handleDispatchError(
 ): void {
   const classification = classify(message)
   record.summary = message
+  record.classifierInput = undefined
   record.settledActionApplied = false
   if (classification.response === "run_backoff") {
     state.providerBackoffCount += 1
@@ -3173,6 +3177,7 @@ async function dispatch(
   record.question = undefined
   record.returnStatus = undefined
   record.summary = undefined
+  record.classifierInput = undefined
   record.findings = undefined
   record.settledActionApplied = false
   record.settleAs = undefined
@@ -3717,7 +3722,7 @@ async function applyFailure(
   deps: RuntimeDeps,
 ): Promise<"wait" | "advance" | "stop" | "done"> {
   const message = record.summary ?? ""
-  const classification = classify(message)
+  const classification = classify(record.classifierInput ?? message)
   state.consumed = countFailure(state.consumed)
 
   // A fold failure is the folding step's failure. Its `retry(n)` policy is a
@@ -4360,7 +4365,7 @@ function firstOwedBlockingIndex(state: RunState): number {
     const instance = state.instances[index]
     const record = state.steps[instance.id]
     if (!record || record.status !== "failed" || record.settledActionApplied) continue
-    const classification = classify(record.summary ?? "")
+    const classification = classify(record.classifierInput ?? record.summary ?? "")
     if (classification.response === "fail_fast" || classification.response === "escalate") {
       return index
     }

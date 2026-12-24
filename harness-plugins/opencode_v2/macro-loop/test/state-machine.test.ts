@@ -147,6 +147,7 @@ step implement tasks/alpha.md bound=1s
         background: boolean
         backgroundObserved: boolean
         liveDescendant: boolean | null
+        idleError: string | null
       }> = {},
     ) {
       return () => ({
@@ -156,6 +157,7 @@ step implement tasks/alpha.md bound=1s
         background: overrides.background ?? false,
         backgroundObserved: overrides.backgroundObserved ?? true,
         liveDescendant: overrides.liveDescendant === undefined ? false : overrides.liveDescendant,
+        idleError: overrides.idleError ?? null,
       })
     }
 
@@ -422,6 +424,7 @@ step implement tasks/alpha.md bound=8h on_error skip
           background: decision.background,
           backgroundObserved: decision.backgroundObserved,
           liveDescendant: false,
+          idleError: null,
         }
       }
 
@@ -596,6 +599,146 @@ step implement tasks/alpha.md bound=8h on_error retry(1) stop
       expect(child.dispatches).toHaveLength(2)
       expect(nudges(runDir)).toHaveLength(0)
     })
+
+    test("a lost return classifies from the child's idle error text", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), {
+        idleError: "request-concurrency-queue: no slot within 5000ms",
+      })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      clock.advance(61_000)
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("pending")
+      expect(state.steps.s1.retries).toBe(0)
+      expect(state.providerBackoffCount).toBe(1)
+      expect(state.steps.s1.backoffUntil).toBeGreaterThan(clock.now())
+      expect(state.run.status).toBe("running")
+      expect(state.steps.s1.summary).toContain("went idle with outcome")
+      expect(state.steps.s1.classifierInput).toBe(
+        "request-concurrency-queue: no slot within 5000ms",
+      )
+    })
+
+    test("a lost return without idle error text keeps the generic classification path", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now())
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      clock.advance(61_000)
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("pending")
+      expect(state.steps.s1.retries).toBe(1)
+      expect(state.providerBackoffCount).toBe(0)
+      expect(state.steps.s1.classifierInput).toBeUndefined()
+      expect(state.steps.s1.backoffUntil).toBeGreaterThan(clock.now())
+    })
+
+    test("a retried record's later non-lost-return failure classifies from its own summary", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), {
+        idleError: "request-concurrency-queue: no slot within 5000ms",
+      })
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      clock.advance(61_000)
+      await tick(runDir, deps)
+
+      let state = readState(runDir) as RunState
+      expect(state.providerBackoffCount).toBe(1)
+      const until = state.steps.s1.backoffUntil ?? 0
+      child.reply = () => ({ status: "failed", summary: "some unrelated provider failure" })
+      ;(deps.clock as FakeClock).value = until + 1
+      await tick(runDir, deps)
+      await tick(runDir, deps)
+
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.retries).toBe(1)
+      expect(state.providerBackoffCount).toBe(1)
+      expect(state.steps.s1.summary).toBe("some unrelated provider failure")
+    })
+
+    test("a retried record's dispatch-time failure classifies from its own message", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), {
+        idleError: "request-concurrency-queue: no slot within 5000ms",
+      })
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      clock.advance(61_000)
+      await tick(runDir, deps)
+
+      let state = readState(runDir) as RunState
+      expect(state.providerBackoffCount).toBe(1)
+      const until = state.steps.s1.backoffUntil ?? 0
+      child.failCreate = "some unrelated provider failure"
+      ;(deps.clock as FakeClock).value = until + 1
+      await tick(runDir, deps)
+
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.retries).toBe(1)
+      expect(state.providerBackoffCount).toBe(1)
+      expect(state.steps.s1.summary).toContain("some unrelated provider failure")
+    })
+
+    test("an adopted late failed return classifies from its own summary", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const dispatch = child.last()
+      if (!dispatch) throw new Error("no dispatch")
+      child.stateOf = idle(clock.now(), {
+        idleError: "request-concurrency-queue: no slot within 5000ms",
+      })
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      clock.advance(61_000)
+      await tick(runDir, deps)
+
+      let state = readState(runDir) as RunState
+      expect(state.providerBackoffCount).toBe(1)
+      expect(state.steps.s1.lostReturn).toBe(true)
+      const until = state.steps.s1.backoffUntil ?? 0
+      writeJsonAtomic(dispatch.mailboxPath, {
+        step: "s1",
+        session: dispatch.sessionID,
+        status: "failed",
+        summary: "some unrelated provider failure",
+        artifacts: [],
+      })
+      ;(deps.clock as FakeClock).value = until + 1
+      await tick(runDir, deps)
+
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.retries).toBe(1)
+      expect(state.providerBackoffCount).toBe(1)
+      expect(state.steps.s1.summary).toBe("some unrelated provider failure")
+      expect(child.dispatches).toHaveLength(1)
+    })
   })
 
   describe("a late return after a lost-return failure", () => {
@@ -619,6 +762,7 @@ step implement tasks/alpha.md on_error retry(1) stop
         background: false,
         backgroundObserved: true,
         liveDescendant: false,
+        idleError: null,
       })
       // First grace nudges; the second grace produces the lost-return failure.
       clock.advance(61_000)
@@ -865,6 +1009,7 @@ describe("abandoned child interrupt outcome", () => {
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     }
   }
 
@@ -876,6 +1021,7 @@ describe("abandoned child interrupt outcome", () => {
       background: false,
       backgroundObserved: true,
       liveDescendant: false,
+      idleError: null,
     }
   }
 
@@ -1241,6 +1387,7 @@ step implement tasks/alpha.md bound=1s
       background: false,
       backgroundObserved: false,
       liveDescendant: true,
+      idleError: null,
     })
     await tick(runDir, deps)
     const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number

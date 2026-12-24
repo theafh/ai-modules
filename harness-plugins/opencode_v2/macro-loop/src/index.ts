@@ -21,10 +21,10 @@ import {
   clearBackgroundMarker,
   findRunDirForSession,
   readBackgroundMarker,
-  sessionShellRunning,
   writeBackgroundMarker,
   type BackgroundDecision,
 } from "./background.js"
+import { childStateFrom } from "./child-state.js"
 import { executeCommand } from "./command.js"
 import { questionPendingFrom, usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
@@ -350,15 +350,17 @@ export default Plugin.define({
         state: async ({ sessionID, runDir }) => {
           try {
             const session = await ctx.session.get({ sessionID })
-            // A shell job is not a session, so the session's own history is
-            // read for a running shell message or assistant `shell` tool part.
-            // A failed read contributes nothing and leaves the hook, marker,
-            // and session-tree sources to decide.
-            let shellRunning: boolean | null
+            // A shell job is not a session, and a child's idle error text lives
+            // only in the session's own history, so that history is read once
+            // here and fed to both the running-shell background read and the
+            // idle-error selection in `childStateFrom`. A rejected read yields
+            // null history: no shell observation and no error text, while the
+            // rest of the child state still stands.
+            let history: unknown = null
             try {
-              shellRunning = sessionShellRunning(await ctx.session.context({ sessionID }))
+              history = await ctx.session.context({ sessionID })
             } catch {
-              shellRunning = null
+              history = null
             }
             // The idle hook can miss a child created in another worktree, so
             // the session tree is the fallback: a running subagent keeps the
@@ -382,19 +384,16 @@ export default Plugin.define({
               },
               sessionID,
             )
-            const decision = backgroundForSession(runDir, sessionID, {
-              hookBackground: background.has(sessionID) || shellRunning === true,
-              hookObserved: backgroundObserved.has(sessionID) || shellRunning !== null,
-              live,
-            })
-            return {
+            return childStateFrom({
+              history,
               outcome: session.outcome ?? null,
               idleAt: session.time.idle ?? null,
               busyAt: session.time.busy ?? null,
-              background: decision.background,
-              backgroundObserved: decision.backgroundObserved,
-              liveDescendant: live,
-            }
+              live,
+              hookBackground: background.has(sessionID),
+              hookObserved: backgroundObserved.has(sessionID),
+              marker: readBackgroundMarker(runDir, sessionID),
+            })
           } catch {
             return null
           }
