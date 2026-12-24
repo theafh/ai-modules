@@ -54,6 +54,12 @@ export interface MacroService {
   pause(input: { run: string; repo?: string }): ServiceResult
   stop(input: { run: string; repo?: string }): ServiceResult
   resume(input: { run: string; repo?: string }): Promise<ServiceResult>
+  /**
+   * Reset one stuck `dispatched` step record to `pending` through a step-scoped
+   * control the next tick applies, interrupting only that child. Refuses any
+   * other record status and writes no control.
+   */
+  requeue(input: { run: string; step: string; repo?: string }): ServiceResult
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
   logs(input: { run: string; repo?: string; tail?: number }): string[]
   /**
@@ -266,6 +272,25 @@ export function createService(
       writeControl(found.runDir, "resume", deps.clock.now())
       trackedRunDirs.add(found.runDir)
       await tickOne(found.runDir)
+      return { ok: true }
+    },
+
+    requeue(input) {
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+      if (!found.ok) return { ok: false, error: found.error }
+      const state = readState(found.runDir)
+      if (!state) return { ok: false, error: "run state is unreadable" }
+      const record = state.steps[input.step]
+      if (record === undefined) {
+        return { ok: false, error: `no step '${input.step}'` }
+      }
+      if (record.status !== "dispatched") {
+        return {
+          ok: false,
+          error: `step '${input.step}' is ${record.status}, not dispatched`,
+        }
+      }
+      writeControl(found.runDir, "requeue", deps.clock.now(), input.step)
       return { ok: true }
     },
 

@@ -3026,3 +3026,19 @@ than the operator's uncommitted files.
 
 - concepts/macro-loop-lane-isolation.md: the seeding passage names the lane review exclusions; `updated:` stays 2026-12-24
 - index.md: the lane-isolation entry names the lane review exclusions
+
+## [2026-12-24 12:00] update | Step-scoped requeue recovers a stuck dispatched step
+
+The registry page now records the optional `dispatchedSteps` list published from
+both `entryOf` and `overlaySnapshot` and printed in the detail block, and that
+`recoveryHintOf` adds the step-scoped `macro requeue <run> <step>` recipe when a
+published dispatched record has `dispatchedAt !== null` and `elapsedMs > boundMs`,
+naming the stuck record's own step id and falling back to run-level wording with
+no step id for a legacy entry; a fresh dispatch within its bound still carries no
+hint, replacing the "Every non-stalled entry carries no hint" claim. The
+run-ownership page now records the live-run hint beside its stalled-entry
+recipes, and the index ownership summary names it.
+
+- concepts/macro-loop-run-registry.md: the store entry inventory, hint passage, and detail-block field list name the dispatched-step list and its stale-step requeue trigger and recipe; `updated:` stays 2026-12-24
+- concepts/macro-loop-run-ownership.md: the visibility passage names the live-run stuck-dispatched-step hint and its fallback; `updated:` stays 2026-12-24
+- index.md: the ownership entry names the step-scoped requeue hint

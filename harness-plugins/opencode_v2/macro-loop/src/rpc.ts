@@ -46,6 +46,7 @@ export const macroRpc = {
     pause: { input: objectSchema, output: objectSchema },
     stop: { input: objectSchema, output: objectSchema },
     resume: { input: objectSchema, output: objectSchema },
+    requeue: { input: objectSchema, output: objectSchema },
     answer: { input: objectSchema, output: objectSchema },
     logs: { input: objectSchema, output: objectSchema },
     stats: { input: objectSchema, output: objectSchema },
@@ -68,6 +69,7 @@ export function rpcHandlers(service: MacroService) {
   type PauseInput = Parameters<MacroService["pause"]>[0]
   type StopInput = Parameters<MacroService["stop"]>[0]
   type ResumeInput = Parameters<MacroService["resume"]>[0]
+  type RequeueInput = Parameters<MacroService["requeue"]>[0]
   type AnswerInput = Parameters<MacroService["answer"]>[0]
   type LogsInput = Parameters<MacroService["logs"]>[0]
   type StatsInput = Parameters<MacroService["stats"]>[0]
@@ -80,6 +82,7 @@ export function rpcHandlers(service: MacroService) {
     pause: async (input: unknown) => service.pause(input as PauseInput),
     stop: async (input: unknown) => service.stop(input as StopInput),
     resume: async (input: unknown) => service.resume(input as ResumeInput),
+    requeue: async (input: unknown) => service.requeue(input as RequeueInput),
     answer: async (input: unknown) => service.answer(input as AnswerInput),
     logs: async (input: unknown) => ({ lines: service.logs(input as LogsInput) }),
     // The success result already carries `{ text, summary }`, and the `{ error }`

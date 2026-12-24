@@ -22,6 +22,7 @@ import {
   type LaneFoldView,
 } from "./snapshot.js"
 import {
+  boundElapsedMs,
   isActiveRun,
   readSpec,
   readState,
@@ -71,6 +72,21 @@ export interface RegistryStep {
   readonly session?: string
 }
 
+/**
+ * One record in `dispatched` status as the registry publishes it. `currentStep`
+ * is the display position, so a parallel-lane run can point at a sibling or a
+ * pending step; this list carries every dispatched record's own identity so a
+ * recovery hint names the step a step-scoped control accepts.
+ */
+export interface RegistryDispatchedStep {
+  readonly id: string
+  readonly verb: string
+  readonly dispatchedAt: string | null
+  readonly elapsedMs: number
+  readonly boundMs: number
+  readonly session?: string
+}
+
 /** One published run. */
 export interface RegistryEntry {
   readonly version: number
@@ -110,6 +126,12 @@ export interface RegistryEntry {
    */
   readonly loopIteration?: number
   readonly currentStep: RegistryStep | null
+  /**
+   * Every record in `dispatched` status, optional so entries stored before the
+   * field existed still load. Each carries its own id, verb, dispatch instant,
+   * bound-excluded elapsed time, bound, and child session.
+   */
+  readonly dispatchedSteps?: readonly RegistryDispatchedStep[]
   readonly currentWorkItem?: string
   readonly openQuestions: readonly string[]
   /** Failed or stuck lane folds, with bounded error classes only. */
@@ -202,6 +224,25 @@ function canonicalPath(path: string): string {
   }
 }
 
+/** Every record in `dispatched` status, built from the same clock as the entry. */
+function dispatchedStepsOf(state: RunState, now: number): RegistryDispatchedStep[] {
+  const steps: RegistryDispatchedStep[] = []
+  for (const instance of state.instances) {
+    const record = state.steps[instance.id]
+    if (record?.status !== "dispatched") continue
+    steps.push({
+      id: instance.id,
+      verb: instance.verb,
+      dispatchedAt:
+        record.dispatchedAt !== undefined ? new Date(record.dispatchedAt).toISOString() : null,
+      elapsedMs: boundElapsedMs(record, now),
+      boundMs: instance.boundMs,
+      ...(record.sessionID !== undefined ? { session: record.sessionID } : {}),
+    })
+  }
+  return steps
+}
+
 /** Build one entry from a run state, naming each field's single source. */
 export function entryOf(input: {
   readonly runDir: string
@@ -215,6 +256,7 @@ export function entryOf(input: {
   const snapshot = snapshotOf(state, runDir, now)
   const instance = state.instances[snapshot.stepIndex] ?? null
   const record = instance ? state.steps[instance.id] : undefined
+  const dispatchedSteps = dispatchedStepsOf(state, now)
   const repo = state.run.repo
   const repoRoot = repoRootOf(repo)
   const spec = readSpec(runDir)
@@ -257,6 +299,7 @@ export function entryOf(input: {
     totalSteps: snapshot.totalSteps,
     ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
     currentStep,
+    ...(dispatchedSteps.length > 0 ? { dispatchedSteps } : {}),
     ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
     openQuestions: snapshot.openQuestions,
     ...(snapshot.folds !== undefined ? { folds: snapshot.folds } : {}),
@@ -285,6 +328,7 @@ export function overlaySnapshot(
   const snapshot = snapshotOf(state, entry.runDir, now)
   const instance = state.instances[snapshot.stepIndex] ?? null
   const record = instance ? state.steps[instance.id] : undefined
+  const dispatchedSteps = dispatchedStepsOf(state, now)
   const currentStep: RegistryStep | null = snapshot.currentStep
     ? {
         id: snapshot.currentStep.id,
@@ -308,6 +352,7 @@ export function overlaySnapshot(
     currentWorkItem: _priorItem,
     folds: _priorFolds,
     loopIteration: _priorIteration,
+    dispatchedSteps: _priorDispatched,
     ...base
   } = entry
   return {
@@ -320,6 +365,7 @@ export function overlaySnapshot(
     totalSteps: snapshot.totalSteps,
     ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
     currentStep,
+    ...(dispatchedSteps.length > 0 ? { dispatchedSteps } : {}),
     ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
     openQuestions: snapshot.openQuestions,
     ...(snapshot.folds !== undefined ? { folds: snapshot.folds } : {}),
@@ -505,49 +551,83 @@ export function livenessOf(entry: RegistryEntry, now: number): RegistryLiveness 
  */
 export type HintSurface = "cli" | "tool"
 
+/** Whether one published dispatched record is past its bound. */
+function isStaleDispatchedStep(step: RegistryDispatchedStep): boolean {
+  return step.dispatchedAt !== null && step.elapsedMs > step.boundMs
+}
+
 /**
- * The operator-facing recovery recipe for one stalled entry, or null. The hint
- * keys only on the entry's own published `pid` and whether that pid still runs,
- * never on the rendering process, so `macro status` and `macro registry` in the
- * shell print the same hint as the server-side `macro_status` for one entry. A
- * live pid gets the resume-first recipe, because `resume` refuses a run this
- * process tracks and adopts one it does not; a dead or absent pid gets the
- * adopt recipe. A stalled `awaiting_operator` entry gets the two-step recipe
- * instead: `answer` records the answer and `resume` adopts the answered run, so
- * a parked run whose owner died advances. The step comes from the entry's first
- * open question alone, because `openQuestions` is the only set of step ids the
- * entry publishes that `macro answer` is guaranteed to accept: `answer` takes
- * any parked record's id, while `currentStep` may name a sibling step still in
- * flight. When no open question is readable the hint drops the answer clause and
- * keeps the resume clause, rather than naming a step no answer will settle.
- * Every other status, and every non-stalled entry, carries no hint.
+ * The operator-facing recovery recipe for one entry, or null. The hint keys
+ * only on the entry's own published fields and whether its pid still runs, never
+ * on the rendering process, so `macro status` and `macro registry` in the shell
+ * print the same hint as the server-side `macro_status` for one entry.
+ *
+ * A stale dispatched step — a published `dispatchedSteps` record with a
+ * non-null `dispatchedAt` and `elapsedMs > boundMs` — names a step-scoped
+ * `requeue` recipe for that record's own id, which is the id `macro requeue`
+ * accepts; a fresh dispatch within its bound carries no such hint. A legacy
+ * entry with no `dispatchedSteps` list falls back to run-level wording with no
+ * step id when its `currentStep` reads stale, because `currentStep` is the
+ * display position and may name a sibling. The stale-step recipe rides beside
+ * the existing stalled-entry recipes: a live pid gets the resume-first recipe,
+ * because `resume` refuses a run this process tracks and adopts one it does
+ * not; a dead or absent pid gets the adopt recipe. A stalled
+ * `awaiting_operator` entry gets the two-step recipe instead: `answer` records
+ * the answer and `resume` adopts the answered run, so a parked run whose owner
+ * died advances. The step comes from the entry's first open question alone,
+ * because `openQuestions` is the only set of step ids the entry publishes that
+ * `macro answer` is guaranteed to accept: `answer` takes any parked record's
+ * id, while `currentStep` may name a sibling step still in flight. When no open
+ * question is readable the hint drops the answer clause and keeps the resume
+ * clause, rather than naming a step no answer will settle. A non-stalled entry
+ * carries only the stale-step recipe, and no hint at all when no dispatched
+ * record is past its bound.
  */
 export function recoveryHintOf(entry: RegistryEntry, now: number, surface: HintSurface = "cli"): string | null {
-  if (livenessOf(entry, now) !== "stalled") return null
   // The recipe's command differs per surface, and the CLI quotes it as a shell
   // command while the tool surface states it as an instruction to run a tool.
   const resumeRecipe =
     surface === "tool" ? `macro_resume ${entry.runId} --repo ${entry.repo}` : `macro resume ${entry.runId} --repo ${entry.repo}`
   const ref = (recipe: string): string => (surface === "tool" ? `run ${recipe}` : `run '${recipe}'`)
   const resume = ref(resumeRecipe)
-  if (entry.status === "awaiting_operator") {
-    const question = entry.openQuestions[0]
-    if (question === undefined) {
-      return `run is awaiting an operator answer but no open question is readable; ${resume} to adopt once the answer is recorded`
+  const requeueVerb = surface === "tool" ? "macro_requeue" : "macro requeue"
+  const staleSteps = (entry.dispatchedSteps ?? []).filter(isStaleDispatchedStep)
+  const staleCurrent =
+    entry.dispatchedSteps === undefined &&
+    entry.currentStep !== null &&
+    entry.currentStep.dispatchedAt !== null &&
+    entry.currentStep.elapsedMs > entry.currentStep.boundMs
+  const stuck = staleSteps[0]
+  const requeueHint =
+    stuck !== undefined
+      ? `${ref(`${requeueVerb} ${entry.runId} ${stuck.id} --repo ${entry.repo}`)} to reset the stuck dispatched step ${stuck.id} to pending and interrupt only its child`
+      : staleCurrent
+        ? `a dispatched step is past its bound; ${ref(`${requeueVerb} ${entry.runId} <step> --repo ${entry.repo}`)} to reset the stuck step to pending and interrupt only its child`
+        : null
+  if (livenessOf(entry, now) !== "stalled") return requeueHint
+  const stalledHint = (): string | null => {
+    if (entry.status === "awaiting_operator") {
+      const question = entry.openQuestions[0]
+      if (question === undefined) {
+        return `run is awaiting an operator answer but no open question is readable; ${resume} to adopt once the answer is recorded`
+      }
+      const answerVerb = surface === "tool" ? "macro_answer" : "macro answer"
+      const answer = ref(`${answerVerb} ${entry.runId} ${question} "<answer>" --repo ${entry.repo}`)
+      // The CLI already quotes its second recipe in the original wording, so keep
+      // `then 'macro resume …'` while the tool surface repeats the full call.
+      const thenResume = surface === "tool" ? resume : `'${resumeRecipe}'`
+      return `run is awaiting an operator answer; ${answer}, then ${thenResume} to adopt`
     }
-    const answerVerb = surface === "tool" ? "macro_answer" : "macro answer"
-    const answer = ref(`${answerVerb} ${entry.runId} ${question} "<answer>" --repo ${entry.repo}`)
-    // The CLI already quotes its second recipe in the original wording, so keep
-    // `then 'macro resume …'` while the tool surface repeats the full call.
-    const thenResume = surface === "tool" ? resume : `'${resumeRecipe}'`
-    return `run is awaiting an operator answer; ${answer}, then ${thenResume} to adopt`
+    if (entry.status !== "running" && entry.status !== "paused") return null
+    if (entry.pid === null || !processAlive(entry.pid)) {
+      return `no live owner; ${resume} to adopt`
+    }
+    const retry = surface === "tool" ? "macro_resume" : "resume"
+    return `${resume} first; if it refuses with "run is running", reload the plugin, then ${retry}`
   }
-  if (entry.status !== "running" && entry.status !== "paused") return null
-  if (entry.pid === null || !processAlive(entry.pid)) {
-    return `no live owner; ${resume} to adopt`
-  }
-  const retry = surface === "tool" ? "macro_resume" : "resume"
-  return `${resume} first; if it refuses with "run is running", reload the plugin, then ${retry}`
+  const base = stalledHint()
+  if (base === null) return requeueHint
+  return requeueHint === null ? base : `${base}; ${requeueHint}`
 }
 
 /** The sort rank: live first, then stalled, unregistered, and terminal. */
@@ -750,6 +830,13 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     lines.push(`child session ${step.session ?? "none"}`)
   } else {
     lines.push(`${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} none`)
+  }
+  for (const step of entry.dispatchedSteps ?? []) {
+    lines.push(
+      `dispatched ${step.id} ${step.verb} elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(step.boundMs)}${
+        step.dispatchedAt !== null ? ` dispatchedAt ${step.dispatchedAt}` : ""
+      } session ${step.session ?? "none"}`,
+    )
   }
   if (entry.currentWorkItem !== undefined) lines.push(`work item ${entry.currentWorkItem}`)
   for (const fold of entry.folds ?? []) {

@@ -44,7 +44,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
+Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
 const VALUELESS_FLAGS = new Set(["local", "help", "dry-run"])
@@ -204,6 +204,16 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       return answer(`resumed ${run}`)
     }
 
+    case "requeue": {
+      const [run, step] = parsed.positionals.slice(1)
+      if (!run || !step) {
+        return answer("macro requeue: usage is `macro requeue <run> <step>`")
+      }
+      const result = ctx.service.requeue({ run, step, repo })
+      if (!result.ok) return answer(result.error ?? "requeue refused")
+      return answer(`requeued ${run} ${step}`)
+    }
+
     case "answer": {
       const [run, step, ...rest] = parsed.positionals.slice(1)
       if (!run || !step || rest.length === 0) {
@@ -334,6 +344,7 @@ export const RUN_VERBS = new Set([
   "pause",
   "stop",
   "resume",
+  "requeue",
   "answer",
   "logs",
   "stats",

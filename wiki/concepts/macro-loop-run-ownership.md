@@ -175,6 +175,18 @@ adopt the run — because the answer alone does not advance a run no process own
 when no open question is readable, the hint drops the `macro answer` clause and
 keeps the `macro resume` step alone.
 
+A live run with a stuck dispatched step is the case `macro resume` cannot reach,
+because `resume` refuses a tracked running run, so its hint is step-scoped
+instead: the entry's published `dispatchedSteps` list names any record with
+`dispatchedAt !== null` and `elapsedMs > boundMs`, and `recoveryHintOf` prints
+the `macro requeue <run> <step>` recipe (worded as `macro_requeue` on the tool
+surface) naming that record's own id rather than the display `currentStep`,
+which a parallel-lane run may point at a sibling or pending step. Requeue resets
+only that record to `pending`, interrupting only its child, while a fresh
+dispatch still within its bound carries no hint; a legacy entry with no
+`dispatchedSteps` list falls back to run-level wording with no step id when its
+`currentStep` reads stale.
+
 ## Consequences for the harness
 
 The plugin stops itself from re-dispatching, and it also interrupts an abandoned
@@ -204,7 +216,7 @@ that boundary is the unverified premise above.
 - `harness-plugins/opencode_v2/macro-loop/src/index.ts`: `tickableRuns`, `activeRuns`, `adoptStrandedRuns`, and the `setup` ticker wiring.
 - `harness-plugins/opencode_v2/macro-loop/src/supervision.ts`: the per-run lease, the claim instant that scopes the guard, and the supervise-only settle rule.
 - `harness-plugins/opencode_v2/macro-loop/src/service.ts`: `runDirs`, `adoptSupervised`, and the `resume` adoption and takeover paths.
-- `harness-plugins/opencode_v2/macro-loop/src/registry.ts`: `recoveryHintOf` and `livenessOf`, the stalled entry's resume-first recipe.
+- `harness-plugins/opencode_v2/macro-loop/src/registry.ts`: `recoveryHintOf` and `livenessOf`, the stalled entry's resume-first recipe and the stale dispatched step's step-scoped requeue hint.
 - `harness-plugins/opencode_v2/macro-loop/src/tick.ts`: `schedule` and `dispatch`, the paths a boot tick would have reached; `applyControl`, `abandonDispatched`, `reconcile`, and `failMissingReturn`, the sites that record and archive an abandoned child.
 - `harness-plugins/opencode_v2/macro-loop/src/abandoned.ts`: the abandoned-set scan and the `prompt` hook's re-interrupt guard.
 - `harness-plugins/opencode_v2/macro-loop/README.md`: the shipped restart and ownership passage.

@@ -40,6 +40,7 @@ interface Behaviour {
   status?: () => RunSnapshot | { error: string }
   list?: () => RunSnapshot[]
   stop?: () => { ok: boolean; error?: string }
+  requeue?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
   stats?: () => { text: string; summary: string } | { error: string }
@@ -53,6 +54,7 @@ function fakeService(overrides: Behaviour = {}) {
     pause: [],
     stop: [],
     resume: [],
+    requeue: [],
     answer: [],
     logs: [],
     stats: [],
@@ -82,6 +84,10 @@ function fakeService(overrides: Behaviour = {}) {
     async resume(input) {
       calls.resume.push(input)
       return { ok: true }
+    },
+    requeue(input) {
+      calls.requeue.push(input)
+      return overrides.requeue ? overrides.requeue() : { ok: true }
     },
     answer(input) {
       calls.answer.push(input)
@@ -468,6 +474,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_stop",
     "macro_pause",
     "macro_resume",
+    "macro_requeue",
     "macro_answer",
   ] as const
 
@@ -479,6 +486,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_stop",
     "macro_pause",
     "macro_resume",
+    "macro_requeue",
     "macro_answer",
   ] as const
 
@@ -488,6 +496,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_logs",
     "macro_stats",
     "macro_stop",
+    "macro_requeue",
     "macro_answer",
   ] as const
 
@@ -552,6 +561,10 @@ describe("macro tools reach a run in another checkout", () => {
       { tool: "macro_stats", text: await tool("macro_stats").execute(withRepo) },
       { tool: "macro_stop", text: await tool("macro_stop").execute(withRepo) },
       {
+        tool: "macro_requeue",
+        text: await tool("macro_requeue").execute({ ...withRepo, step: "s1" }),
+      },
+      {
         tool: "macro_answer",
         text: await tool("macro_answer").execute({ ...withRepo, step: "s1", text: "go" }),
       },
@@ -563,6 +576,9 @@ describe("macro tools reach a run in another checkout", () => {
     expect(text.macro_logs).toContain("run_start")
     expect(text.macro_stats).toContain(`run ${runId}`)
     expect(text.macro_stop).toBe(`stop requested for ${runId}; the next tick applies it`)
+    // The run is started but not ticked, so s1 is pending; the refusal names
+    // that status, which proves the tool reached the run in the second repo.
+    expect(text.macro_requeue).toBe("step 's1' is pending, not dispatched")
     // The answer reached the run: it reports the missing question, not a miss.
     expect(text.macro_answer).toBe("no open question 's1'")
   })
@@ -761,6 +777,7 @@ const pairs: Array<{ tool: string; input: Record<string, unknown>; command: stri
   { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
   { tool: "macro_pause", input: { run: "run-abc" }, command: "pause run-abc" },
   { tool: "macro_resume", input: { run: "run-abc" }, command: "resume run-abc" },
+  { tool: "macro_requeue", input: { run: "run-abc", step: "s1" }, command: "requeue run-abc s1" },
   { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
 ]
 

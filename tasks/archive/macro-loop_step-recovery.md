@@ -2,9 +2,11 @@
 description: "Give a live run with a stuck dispatched step a supported, documented recovery path instead of hand-edited state.json."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T02:12:51Z
-status: ready
+updated: 2026-12-24T12:37:27Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Provide a recovery path for a stuck dispatched step

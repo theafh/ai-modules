@@ -384,6 +384,20 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       },
     },
     {
+      name: "macro_requeue",
+      description:
+        "Reset one stuck `dispatched` step to `pending` through a step-scoped control, interrupting only that step's child, and refuse any other record status. `repo` requeues a step in another checkout.",
+      input: object({ run: string, step: string, repo: string }, ["run", "step"]),
+      execute: (input) => {
+        const run = text(input, "run")
+        const step = text(input, "step")
+        if (run === undefined || step === undefined) {
+          return Promise.resolve("macro requeue: usage is `macro requeue <run> <step>`")
+        }
+        return viaCommand(ctx, `requeue ${run} ${step}`, { repo: repoOf(ctx, input) })
+      },
+    },
+    {
       name: "macro_answer",
       description:
         "Answer a parked question of a run with the given text. `repo` answers a run in another checkout.",

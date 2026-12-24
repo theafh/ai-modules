@@ -40,6 +40,7 @@ interface Overrides {
   pause?: () => { ok: boolean; error?: string }
   stop?: () => { ok: boolean; error?: string }
   resume?: () => Promise<{ ok: boolean; error?: string }>
+  requeue?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
   stats?: () => { text: string; summary: string } | { error: string }
@@ -54,6 +55,7 @@ function fakeService(overrides: Overrides = {}) {
     pause: [],
     stop: [],
     resume: [],
+    requeue: [],
     answer: [],
     logs: [],
     stats: [],
@@ -83,6 +85,10 @@ function fakeService(overrides: Overrides = {}) {
     async resume(input) {
       calls.resume.push(input)
       return overrides.resume ? overrides.resume() : { ok: true }
+    },
+    requeue(input) {
+      calls.requeue.push(input)
+      return overrides.requeue ? overrides.requeue() : { ok: true }
     },
     answer(input) {
       calls.answer.push(input)
@@ -525,5 +531,10 @@ describe("macro command resolution", () => {
     expect(line).toContain("parked step into awaiting_operator")
     expect(line).toContain("answered parked")
     expect(line).toContain("running after a restart")
+  })
+
+  test("the usage line lists the step-scoped requeue verb", () => {
+    const line = COMMAND_USAGE.split("\n").find((entry) => entry.includes("requeue <run> <step>"))
+    expect(line).toBeDefined()
   })
 })

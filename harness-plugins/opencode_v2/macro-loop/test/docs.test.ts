@@ -508,6 +508,50 @@ suite("the docs describe top-level worktree blocks beside lanes", () => {
   })
 })
 
+suite("the docs state the step-scoped requeue recovery for a stuck dispatched step", () => {
+  test("the registry page states the stale dispatched-step trigger and requeue recipe in place of the no-hint claim", () => {
+    const text = page("macro-loop-run-registry.md")
+    expect(text).toContain("`dispatchedAt !== null`")
+    expect(text).toContain("`elapsedMs > boundMs`")
+    expect(text).toContain("`macro requeue <run> <step>`")
+    expect(text).toContain("`dispatchedSteps`")
+    expect(text).toContain("a fresh dispatch still within its bound carries no hint")
+    expect(text).not.toContain("Every non-stalled entry carries no hint")
+    expect(text).toContain("`macro_requeue`")
+  })
+
+  test("the ownership page states the live-run hint in place of its stalled-only recipe", () => {
+    const text = page("macro-loop-run-ownership.md")
+    expect(text).toContain("A live run with a stuck dispatched step is the case `macro resume` cannot reach")
+    expect(text).toContain("`macro requeue <run> <step>`")
+    expect(text).toContain("naming that record's own id")
+    expect(text).toContain("`macro_requeue`")
+  })
+
+  test("the index ownership summary names the step-scoped requeue hint", () => {
+    const index = readFileSync(join(WIKI, "index.md"), "utf8").replace(/\s+/g, " ")
+    expect(index).toContain("step-scoped `macro requeue` hint naming the stuck record's own step id")
+  })
+
+  test("the log records the update naming both edited pages and the index", () => {
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("Step-scoped requeue recovers a stuck dispatched step")
+    expect(log).toContain("concepts/macro-loop-run-registry.md")
+    expect(log).toContain("concepts/macro-loop-run-ownership.md")
+    expect(log).toContain("index.md")
+  })
+
+  test("the README recovery recipes name requeue and its effect on other children, plus the detail and flyout fields", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).toContain("`macro requeue <run> <step> --repo <repo>`")
+    expect(readme).toContain("Every other dispatched child keeps running untouched")
+    expect(readme).toContain("interrupts every in-flight child, so the step-scoped requeue is the narrower recovery")
+    expect(readme).toContain("each dispatched step's id, verb, elapsed time, bound, dispatch instant, and child session")
+    expect(readme).toContain("(`macro_resume` / `macro_answer` / `macro_requeue`)")
+    expect(readme).toContain("| `macro_requeue` |")
+  })
+})
+
 suite("the README, wiki, and code state the running-shell hold", () => {
   test("the README liveness passage names the running shell read and the bound as last resort", () => {
     const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")

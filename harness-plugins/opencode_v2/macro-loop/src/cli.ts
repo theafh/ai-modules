@@ -34,6 +34,7 @@ Commands:
   resume <run> [--repo DIR] [--server URL|local]   (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart)
   pause <run> [--repo DIR]
   stop <run> [--repo DIR]
+  requeue <run> <step> [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
   logs <run> [--repo DIR] [--tail N]
   stats <run> [--repo DIR]
@@ -294,6 +295,21 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error(`macro resume: ${String(error)}`)
         return 1
       }
+    }
+
+    case "requeue": {
+      const [run, step] = parsed.positionals.slice(1)
+      if (!run || !step) {
+        console.error("macro requeue: usage is `macro requeue <run> <step>`")
+        return 2
+      }
+      const result = localService(repo).requeue({ run, step, repo })
+      if (!result.ok) {
+        console.error(result.error)
+        return 1
+      }
+      console.log(`requeued ${run} ${step}`)
+      return 0
     }
 
     case "answer": {

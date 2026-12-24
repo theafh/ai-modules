@@ -1159,18 +1159,25 @@ async function abandonChild(
   await archiveAbandonedChild(deps, runDir, sessionID)
 }
 
-/** Apply the single verb a control file holds, then delete it. */
+/**
+ * Apply the single verb a control file holds, then delete it. Returns true when
+ * the verb was a step-scoped requeue, which ends the tick before `schedule` so
+ * the requeued record stays pending until the next tick re-dispatches it.
+ */
 async function applyControl(
   state: RunState,
   runDir: string,
   now: number,
   deps: RuntimeDeps,
-): Promise<void> {
+): Promise<boolean> {
   const raw = readText(controlPath(runDir))
-  if (raw === null) return
+  if (raw === null) return false
   let verb: string | null = null
+  let step: string | null = null
   try {
-    verb = (JSON.parse(raw) as { verb?: string }).verb ?? null
+    const parsed = JSON.parse(raw) as { verb?: string; step?: unknown }
+    verb = parsed.verb ?? null
+    step = typeof parsed.step === "string" && parsed.step.length > 0 ? parsed.step : null
   } catch {
     verb = null
   }
@@ -1180,6 +1187,86 @@ async function applyControl(
     // The file was already consumed; the verb below still applies once.
   }
 
+  if (verb === "requeue") {
+    if (step === null) {
+      appendLog(runDir, { event: "requeue_ignored", reason: "missing step" }, now)
+      return false
+    }
+    const record = state.steps[step]
+    if (record === undefined || record.status !== "dispatched") {
+      appendLog(
+        runDir,
+        { event: "requeue_ignored", step, status: record?.status ?? "unknown" },
+        now,
+      )
+      return false
+    }
+    const instance = instanceOf(state, record.id)
+    if (instance?.verb === "command") {
+      // A command has no child session, so preempt its process group the way a
+      // stop does before returning the record to pending.
+      const key = commandKey(runDir, record.id, record.attempts)
+      const handle = commandHandles.get(key)
+      let kill: StrandedKillResult = { outcome: "already_gone" }
+      if (handle !== undefined) {
+        if (handle.exit === null) handle.child.killGroup("SIGKILL")
+      } else {
+        kill = await killStrandedCommandGroup(runDir, record, deps)
+      }
+      commandHandles.delete(key)
+      record.status = "abandoned"
+      const interrupted = interruptedCommandResult(runDir, record, instance, handle, now)
+      record.command = interrupted.result
+      appendLog(
+        runDir,
+        commandLogRecord(
+          "command_interrupted",
+          record,
+          null,
+          null,
+          interrupted.result.durationMs,
+          interrupted.output,
+        ),
+        now,
+      )
+      if (kill.outcome === "failed") {
+        appendLog(
+          runDir,
+          {
+            event: "command_kill_failed",
+            step: record.id,
+            verb: "command",
+            attempt: record.attempts,
+            reason: "requeue",
+            code: kill.code,
+          },
+          now,
+        )
+      }
+      resetStoppedRecord(record)
+      appendLog(runDir, { event: "requeue", step: record.id, verb: "command" }, now)
+      return true
+    }
+    const session = record.sessionID
+    if (session !== undefined) {
+      const measured = await measuredUsage(deps, session)
+      if (measured !== null) countAttempt(state, session, measured)
+      await interruptChild(deps, runDir, now, session, record.id)
+    }
+    // Reset before the abandon write so the early persisted state already reads
+    // pending with the abandoned session recorded beside it.
+    resetStoppedRecord(record)
+    if (session !== undefined) {
+      await abandonChild(state, runDir, now, deps, session, record.id)
+    }
+    appendLog(
+      runDir,
+      { event: "requeue", step: record.id, ...(session !== undefined ? { session } : {}) },
+      now,
+    )
+    return true
+  }
+
   if (verb === "pause") {
     if (state.run.status === "running") {
       state.run.status = "paused"
@@ -1187,12 +1274,12 @@ async function applyControl(
       // interval between the two is never charged to an in-flight step.
       openDispatchedWaits(state, now)
       appendLog(runDir, { event: "pause" }, now)
-      return
+      return false
     }
     // A control written outside the service still reaches a non-running run;
     // record that the pause was consumed without effect instead of dropping it.
     appendLog(runDir, { event: "pause_ignored", status: state.run.status }, now)
-    return
+    return false
   }
   if (verb === "stop") {
     // Every dispatched child with a valid written return is adopted instead of
@@ -1376,7 +1463,7 @@ async function applyControl(
         now,
       )
     }
-    return
+    return false
   }
   if (
     verb === "resume" &&
@@ -1448,6 +1535,7 @@ async function applyControl(
     }
     if (wasStopped) await resumeStopped(state, runDir, now, deps, stopReason)
   }
+  return false
 }
 
 /**
@@ -5206,7 +5294,7 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   // leaves the marker set for the next tick's stall-gap diagnosis.
   state.run.tickInFlight = true
   writeState(runDir, state)
-  await applyControl(state, runDir, now, deps)
+  const requeued = await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)
   // The reload point sits after `reconcile`, so an in-flight child keeps the
   // bound it was dispatched with, and before answers and settlement, so the rest
@@ -5219,7 +5307,7 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
     await settleAll(state, runDir, now, deps)
   }
 
-  if (state.run.status === "running") {
+  if (state.run.status === "running" && !requeued) {
     await schedule(state, runDir, now, deps)
     await settleAll(state, runDir, now, deps)
   }

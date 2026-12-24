@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync } from "node:fs"
+import { existsSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { MacroRoots } from "../src/macros.js"
@@ -8,6 +8,8 @@ import {
   entryOf,
   formatRegistryDetail,
   formatRegistryReport,
+  livenessOf,
+  overlaySnapshot,
   queryRegistry,
   recoveryHintOf,
   type RegistryEntry,
@@ -15,7 +17,15 @@ import {
 import { startRun } from "../src/run.js"
 import { createService, type MacroService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { readState, runRootOf } from "../src/state.js"
+import {
+  controlPath,
+  readState,
+  runRootOf,
+  writeState,
+  type RunState,
+  type StepStatus,
+} from "../src/state.js"
+import { tick } from "../src/tick.js"
 import { createTicker } from "../src/ticker.js"
 import { macroTools, type MacroToolContext } from "../src/tool.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
@@ -500,5 +510,203 @@ describe("the shell and the server render one entry the same way", () => {
     expect(cliSnapshot.recoveryHint).toBe(serviceSnapshot.recoveryHint)
     expect(plain.stdout).toContain("stalled;")
     expect(plain.stdout).toContain(`macro resume ${runId} --repo ${repo}`)
+  })
+})
+
+describe("step-scoped requeue recovery", () => {
+  const PARALLEL = `macro pool
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`
+
+  async function parallelRun() {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# a\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# b\n",
+    })
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    child.reply = () => null
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, PARALLEL)
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const runDir = `${runRootOf(repo)}/${started.runId}`
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    const dispatched = Object.values(state.steps).filter(
+      (record) => record.status === "dispatched",
+    )
+    return { repo, clock, child, deps, runId: started.runId, runDir, state, dispatched }
+  }
+
+  test("requeue resets only the named dispatched record and interrupts only its child", async () => {
+    const { repo, child, deps, runId, runDir, dispatched } = await parallelRun()
+    expect(dispatched).toHaveLength(2)
+    const [target, sibling] = dispatched
+    const targetSession = target.sessionID as string
+    const siblingSession = sibling.sessionID as string
+    const seeded = readState(runDir) as RunState
+    seeded.steps[target.id].retries = 3
+    writeState(runDir, seeded)
+
+    const service = makeService(deps, repo)
+    expect(service.requeue({ run: runId, step: target.id, repo })).toEqual({ ok: true })
+    expect(existsSync(controlPath(runDir))).toBe(true)
+    await tick(runDir, deps)
+
+    const after = readState(runDir) as RunState
+    expect(after.steps[target.id].status).toBe("pending")
+    expect(after.steps[target.id].retries).toBe(0)
+    expect(after.steps[target.id].dispatchedAt).toBeUndefined()
+    expect(after.steps[sibling.id].status).toBe("dispatched")
+    expect(child.interrupted).toEqual([targetSession])
+    expect(child.archived).toContainEqual({ sessionID: targetSession, archived: true })
+    expect(child.archived.some((entry) => entry.sessionID === siblingSession)).toBe(false)
+    expect(after.abandonedSessions).toContainEqual({
+      sessionID: targetSession,
+      step: target.id,
+    })
+    // The requeue tick ends before `schedule`, so no fresh attempt dispatches yet.
+    expect(child.dispatches).toHaveLength(2)
+    expect(existsSync(controlPath(runDir))).toBe(false)
+  })
+
+  test("requeue accepts only a dispatched record and refuses every other status", async () => {
+    const { repo, deps, runId, runDir } = await makeRun()
+    const service = makeService(deps, repo)
+    const others: StepStatus[] = [
+      "pending",
+      "returned",
+      "verified",
+      "done",
+      "failed",
+      "skipped",
+      "abandoned",
+      "parked",
+    ]
+    for (const status of others) {
+      const state = readState(runDir) as RunState
+      state.steps.s1.status = status
+      writeState(runDir, state)
+      const result = service.requeue({ run: runId, step: "s1", repo })
+      expect({ status, result }).toEqual({
+        status,
+        result: { ok: false, error: `step 's1' is ${status}, not dispatched` },
+      })
+      expect(existsSync(controlPath(runDir))).toBe(false)
+    }
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "dispatched"
+    writeState(runDir, state)
+    expect(service.requeue({ run: runId, step: "s1", repo })).toEqual({ ok: true })
+    expect(existsSync(controlPath(runDir))).toBe(true)
+  })
+
+  test("the hint names the stuck dispatched record's own step id when currentStep is a sibling", async () => {
+    const { repo, clock, deps, runId, runDir, dispatched } = await parallelRun()
+    const [display, stuck] = dispatched
+    const state = readState(runDir) as RunState
+    state.steps[display.id].dispatchedAt = clock.now()
+    state.steps[stuck.id].dispatchedAt = clock.now() - 40 * 60_000
+    writeState(runDir, state)
+    const fresh = readState(runDir) as RunState
+    const entry = entryOf({
+      runDir,
+      state: fresh,
+      now: clock.now(),
+      source: "registry",
+      heartbeatAt: new Date(clock.now()).toISOString(),
+      pid: process.pid,
+    })
+    expect(entry.currentStep?.id).toBe(display.id)
+    expect(entry.dispatchedSteps?.map((step) => step.id)).toEqual([display.id, stuck.id])
+
+    const hint = recoveryHintOf(entry, clock.now())
+    expect(hint).toContain(`macro requeue ${runId} ${stuck.id} --repo ${repo}`)
+    expect(hint).not.toContain(` ${display.id} `)
+    expect(recoveryHintOf(entry, clock.now(), "tool")).toContain(
+      `macro_requeue ${runId} ${stuck.id} --repo ${repo}`,
+    )
+
+    // The id the hint names is the one the step-scoped control accepts.
+    const service = makeService(deps, repo)
+    expect(service.requeue({ run: runId, step: stuck.id, repo })).toEqual({ ok: true })
+
+    // Both builders publish the dispatched-step list, and the detail formatter lists each entry.
+    const overlay = overlaySnapshot(
+      { ...entry, dispatchedSteps: undefined },
+      fresh,
+      clock.now(),
+    )
+    expect(overlay.dispatchedSteps?.map((step) => step.id)).toEqual([display.id, stuck.id])
+    expect(recoveryHintOf(overlay, clock.now())).toContain(stuck.id)
+    const detail = formatRegistryDetail(
+      { ...entry, liveness: livenessOf(entry, clock.now()) },
+      clock.now(),
+    )
+    expect(detail).toContain(`dispatched ${display.id}`)
+    expect(detail).toContain(`dispatched ${stuck.id}`)
+    expect(detail).toContain("session")
+  })
+
+  test("a fresh dispatch within its bound carries no hint, and a null dispatchedAt is never stale", () => {
+    const fresh = fakeEntry({
+      runId: "run-fresh-dispatch",
+      pid: process.pid,
+      heartbeatAt: new Date(NOW).toISOString(),
+      dispatchedSteps: [
+        {
+          id: "s1",
+          verb: "implement",
+          dispatchedAt: new Date(NOW - 60_000).toISOString(),
+          elapsedMs: 60_000,
+          boundMs: 30 * 60_000,
+          session: "child-1",
+        },
+      ],
+    })
+    expect(recoveryHintOf(fresh, NOW)).toBeNull()
+
+    const undispatched = fakeEntry({
+      runId: "run-no-dispatch-time",
+      pid: process.pid,
+      heartbeatAt: new Date(NOW).toISOString(),
+      dispatchedSteps: [
+        {
+          id: "s1",
+          verb: "implement",
+          dispatchedAt: null,
+          elapsedMs: 60 * 60_000,
+          boundMs: 30 * 60_000,
+        },
+      ],
+    })
+    expect(recoveryHintOf(undispatched, NOW)).toBeNull()
+  })
+
+  test("a legacy entry with no dispatched-step list falls back to run-level wording with no step id", () => {
+    const legacy = fakeEntry({
+      runId: "run-legacy-stale",
+      pid: process.pid,
+      heartbeatAt: new Date(NOW).toISOString(),
+      currentStep: {
+        id: "s1",
+        verb: "implement",
+        attempts: 1,
+        dispatchedAt: new Date(NOW - 40 * 60_000).toISOString(),
+        elapsedMs: 40 * 60_000,
+        boundMs: 30 * 60_000,
+      },
+    })
+    const hint = recoveryHintOf(legacy, NOW)
+    expect(hint).toContain(`macro requeue run-legacy-stale <step> --repo /repo`)
+    expect(hint).not.toContain(" s1 ")
   })
 })

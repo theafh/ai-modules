@@ -58,6 +58,7 @@ committed with it.
 /macro resume <run> [--repo DIR]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
+/macro requeue <run> <step> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
 /macro logs <run> [--repo DIR] [--tail N]
 /macro stats <run> [--repo DIR]
@@ -78,6 +79,7 @@ macro list [--repo DIR] [--json]
 macro resume <run> [--repo DIR] [--server URL]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
+macro requeue <run> <step> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N]
 macro stats <run> [--repo DIR]
@@ -108,6 +110,19 @@ heartbeat and adopts no spec edit until `resume` takes ownership again. A resume
 applies a pending spec edit before it re-exits the repeat that stopped the run, so
 a widened `max_rounds` re-opens the rounds instead of the resume exiting them.
 
+`requeue <run> <step>` is the step-scoped recovery for a live run with a stuck
+dispatched step. It accepts only a record whose status is `dispatched` and
+refuses every other status (`pending`, `returned`, `verified`, `done`, `failed`,
+`skipped`, `abandoned`, `parked`). The next tick resets that one record to
+`pending` through `resetStoppedRecord`, clearing `retries` and `dispatchedAt`,
+after interrupting only that step's child and following the abandon path so the
+interrupted session lands in `state.abandonedSessions` and is archived at the
+host; the tick then ends before `schedule` so the record stays pending until the
+next tick re-dispatches it as a fresh attempt. Every other dispatched child keeps
+running untouched, so a parallel-lane run is not interrupted run-wide the way a
+`stop` followed by `resume` would interrupt it. No recovery path requires editing
+`state.json` by hand.
+
 ### Tools
 
 The plugin also registers agent-callable tools, so a user can ask in prose and the
@@ -135,6 +150,7 @@ child's return and answers with its own confirmation or error text.
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
 | `macro_resume` | `{ run, repo? }` | Resume a paused, stopped, or failed run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
+| `macro_requeue` | `{ run, step, repo? }` | Reset one stuck `dispatched` step to `pending` through a step-scoped control, interrupting only that step's child, and refuse any other record status; `repo` requeues a step in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
@@ -825,6 +841,18 @@ unread. A stalled parked entry with a readable open question prints exactly that
 two-step recipe; when no open question is readable, the hint drops the
 `macro answer` clause and keeps the `macro resume` step alone.
 
+A live run with a stuck dispatched step recovers through the step-scoped
+`macro requeue <run> <step> --repo <repo>` recipe instead of hand-editing
+`state.json`. The registry hint prints it when a published dispatched record has
+`dispatchedAt !== null` and `elapsedMs > boundMs`, naming that record's own step
+id from the entry's `dispatchedSteps` list rather than the display
+`currentStep`, which in a parallel-lane run can name a sibling or pending step.
+Requeue resets only that record to `pending` and interrupts only its child;
+every other dispatched child keeps running untouched. A run-wide `macro stop`
+then `macro resume` also clears every abandoned record, but it interrupts every
+in-flight child, so the step-scoped requeue is the narrower recovery for one
+stuck step.
+
 A policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host
 (`session.update` with `archived: true`, falling back to `session.remove` when
@@ -874,8 +902,10 @@ to the non-terminal runs; `status: "all"` is the default.
 
 A repository path (`repo` / `--repo-filter`), a search term, or a run id switches
 to the **detail** form and prints the full block for each match: spec, agent,
-start time, heartbeat age, pid, current step, child session, work item, the stop
-reason and its persisted budget dimension, budgets, and open questions. A repository filter matches the main checkout and each of its
+start time, heartbeat age, pid, current step, child session, each dispatched
+step's id, verb, elapsed time, bound, dispatch instant, and child session, work
+item, the stop reason and its persisted budget dimension, budgets, and open
+questions. A repository filter matches the main checkout and each of its
 worktrees, so a run started in a worktree appears under that repository even
 though its run directory lives in the worktree. `search` is a case-insensitive
 substring over the repository, spec path and name, run id, agent, and current
@@ -909,8 +939,8 @@ entries, so a run with no live owner reads as `stalled` in the bar.
 
 Clicking the bar opens a flyout listing each run's id, repository, position,
 heartbeat age, liveness, a compact per-verb statistics line, and a recovery hint
-worded for the tool surface (`macro_resume` / `macro_answer`), not the shell
-recipe `macro status` prints. The flyout reads a `runs` method that returns the
+worded for the tool surface (`macro_resume` / `macro_answer` / `macro_requeue`),
+not the shell recipe `macro status` prints. The flyout reads a `runs` method that returns the
 structured registry report plus one hint per run, and fetches each run's own
 `stats` under that run's `repo`, so a run in another repository or worktree
 resolves under its own checkout. The bar stays hidden until its first poll
