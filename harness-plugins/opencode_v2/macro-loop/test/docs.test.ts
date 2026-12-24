@@ -361,6 +361,93 @@ describe("the operator-stop adoption wording", () => {
   })
 })
 
+suite("the docs state the question-return policy, answered-brief wording, and every-retry answer delivery", () => {
+  const PRECEDENCE =
+    "A step's own instruction forbidding questions, such as an unattended macro argument, takes precedence over the question invitation."
+  const EVERY_RETRY = "the answer reaches every retry of the answered attempt until it settles"
+  const BRIEF_SETTLES = "the answered brief states that the answer settles the question and forbids re-asking it"
+  const SUPERSEDED_ONE_DISPATCH = "so the answered step re-dispatches with the answer in its brief"
+
+  function readme(): string {
+    return readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+  }
+
+  function slice(text: string, startMarker: string, endMarker: string): string {
+    const start = text.indexOf(startMarker)
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = text.indexOf(endMarker, start + startMarker.length)
+    expect(end).toBeGreaterThan(start)
+    return text.slice(start, end)
+  }
+
+  test("README Failure policies states the question-return policy interaction", () => {
+    const body = slice(readme(), "## Failure policies", "## Run directory")
+    expect(body).toContain("question-bearing return")
+    expect(body).toContain("base `skip` step")
+    expect(body).toContain("without retrying and without running the summary classifier")
+    expect(body).toContain("`stop` and `escalate`")
+    expect(body).toContain("park the run for a human answer")
+  })
+
+  test("README Return contract states the unattended precedence and answered-brief wording", () => {
+    const body = slice(readme(), "#### Return contract", "## Prompt steps")
+    expect(body).toContain(PRECEDENCE)
+    expect(body).toContain("no phrase detection over the free-text `Arguments:` line")
+    expect(body).toContain("answer settles the question and forbids re-asking it")
+  })
+
+  test("README Commands and Restart passages state the every-retry answer and brief wording with no one-dispatch-only statement", () => {
+    const text = readme()
+    const commands = slice(text, "`resume` accepts a paused run", "### Tools")
+    const restart = slice(text, "A parked `awaiting_operator` run splits the recovery", "## Run registry")
+    for (const passage of [commands, restart]) {
+      expect(passage).toContain(EVERY_RETRY)
+      expect(passage).toContain(BRIEF_SETTLES)
+      expect(passage).not.toContain(SUPERSEDED_ONE_DISPATCH)
+    }
+  })
+
+  test("the wiki Failure postures states the question-return policy interaction", () => {
+    const bounds = page("macro-loop-bounds-and-retry-budget.md")
+    const start = bounds.indexOf("## Failure postures")
+    const end = bounds.indexOf("## Choosing a bound", start)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(start)
+    const body = bounds.slice(start, end)
+    expect(body).toContain("question-bearing return")
+    expect(body).toContain("base `skip` step")
+    expect(body).toContain("without retrying and without running the summary classifier")
+    expect(body).toContain("`stop` and `escalate`")
+    expect(body).toContain("park the run for a human answer")
+  })
+
+  test("the wiki Resume is the adoption verb passage states the every-retry answer and brief wording", () => {
+    const ownership = page("macro-loop-run-ownership.md")
+    const start = ownership.indexOf("## Resume is the adoption verb")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const next = ownership.indexOf("## ", start + 1)
+    const body = next > start ? ownership.slice(start, next) : ownership.slice(start)
+    expect(body).toContain(EVERY_RETRY)
+    expect(body).toContain("answer settles the question and forbids re-asking it")
+  })
+
+  test("both wiki pages bump updated, the index entries name the change, and the log records it", () => {
+    for (const name of ["macro-loop-bounds-and-retry-budget.md", "macro-loop-run-ownership.md"]) {
+      const updated = page(name).match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+      expect(updated).not.toBe("")
+      expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-24"))
+    }
+    const index = readFileSync(join(WIKI, "index.md"), "utf8").replace(/\s+/g, " ")
+    expect(index).toContain("question-bearing return follows the step's base `on_error` policy")
+    expect(index).toContain("how an answered step's brief settles the question and reaches every retry until it settles")
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("Question returns follow on_error and answered briefs settle the question")
+    expect(log).toContain("concepts/macro-loop-bounds-and-retry-budget.md")
+    expect(log).toContain("concepts/macro-loop-run-ownership.md")
+    expect(log).toContain("index.md")
+  })
+})
+
 suite("the docs describe top-level worktree blocks beside lanes", () => {
   test("both concept pages name the top-level worktree block and the worktree block as a skip/abandon lane boundary", () => {
     const lanes = page("macro-loop-lane-isolation.md")

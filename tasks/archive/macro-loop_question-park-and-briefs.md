@@ -2,9 +2,11 @@
 description: "Align operator-question handling with the step's on_error policy and stop answered or unattended briefs from inviting a question."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-24T04:25:07Z
-status: ready
+updated: 2026-12-24T07:13:46Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Align question parking and question-inviting briefs

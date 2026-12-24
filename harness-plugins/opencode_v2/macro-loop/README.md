@@ -93,7 +93,9 @@ parked step carries a recorded answer no older than that step's current question
 and a `running` run left behind by a server that restarted. The answered-parked
 path is the recovery for a run whose owner died while a question was open:
 `macro answer` records the answer, and `macro resume` adopts the run and ticks it,
-so the answer reaches every retry of the answered attempt until it settles. `setup` already
+so the answer reaches every retry of the answered attempt until it settles; the
+answered brief states that the answer settles the question and forbids re-asking
+it. `setup` already
 supervises a stranded run while `macro resume` clears that mode as the operator's
 explicit takeover. A stopped run keeps its cursor, its finished steps, and its
 history: a failed or abandoned step is re-dispatched
@@ -198,6 +200,16 @@ token. The brief carries that return's `summary` and `findings` verbatim, so a
 fixer works the audit's own verdict instead of re-deriving it from the task text.
 The repeat predicate still reads `summary` alone, so a `findings` value never
 satisfies it.
+
+A question-bearing return is resolved by the step's base `on_error` policy: a
+base `skip` step (including `retry(n) skip`) skips the item without retrying or
+classifying, while `stop` and `escalate` park the run for a human answer. The
+return contract and the bound rule both invite a `question` field, and both state
+the generic precedence: "A step's own instruction forbidding questions, such as
+an unattended macro argument, takes precedence over the question invitation."
+The runtime adds no phrase detection over the free-text `Arguments:` line. The
+brief of an answered step carries the operator answer and states that the answer
+settles the question and forbids re-asking it.
 
 A child never sleeps, polls, or waits for a clock time inside a step. A bound
 measures active work, so a step blocked on a command or a condition returns
@@ -505,10 +517,17 @@ failure travels is a choice of name rather than a count:
 | `on_error skip` | Abandon the rest of the innermost work item and continue with the next one. |
 | `on_error escalate` | Park the step for a human decision instead of discarding the work. |
 | `on_error stop` | Halt the run. |
+| question-bearing return | Follows the step's base `on_error` policy: `skip` skips the item without retrying or classifying; `stop` and `escalate` park the run for a human answer. |
 | `on_unmet skip` | Exit the loop and let the work item's later steps run. |
 | `on_unmet abandon` | Leave the work item entirely, the way a step-level `skip` does. Repeat only. |
 | `on_unmet escalate` | Park the loop's unmet round for a human decision. |
 | `on_unmet stop` | Halt the run at the round cap. |
+
+A question-bearing return follows the step's base `on_error` policy rather than
+always parking: on a base `skip` step, including `retry(n) skip`, the item is
+skipped through the ordinary skip path without retrying and without running the
+summary classifier, while `stop` and `escalate` (including a bare `retry(n)`,
+whose base policy is `stop`) park the run for a human answer.
 
 A step-level `skip` is scoped to the lane, not to the step. Inside a `foreach` it
 marks every later step in that item `skipped` and decides that item's later repeat
@@ -783,7 +802,8 @@ A parked `awaiting_operator` run splits the recovery across two commands, becaus
 `macro answer` records the answer and never ticks: `macro answer <run> <step>
 "<answer>" --repo <repo>` records it, then `macro resume <run> --repo <repo>`
 adopts the run and ticks it, so the answer reaches every retry of the answered
-attempt until it settles. Without the second command an answer on a run no process owns sits
+attempt until it settles; the answered brief states that the answer settles the
+question and forbids re-asking it. Without the second command an answer on a run no process owns sits
 unread. A stalled parked entry with a readable open question prints exactly that
 two-step recipe; when no open question is readable, the hint drops the
 `macro answer` clause and keeps the `macro resume` step alone.

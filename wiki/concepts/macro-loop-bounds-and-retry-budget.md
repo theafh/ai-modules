@@ -57,10 +57,17 @@ The base policy decides what happens after the retry budget is spent, and the sa
 | `on_error skip` | Abandon the rest of the innermost work item and continue with the next one. |
 | `on_error escalate` | Park the step for a human decision instead of discarding the work. |
 | `on_error stop` | Halt the run. |
+| question-bearing return | Follows the step's base `on_error` policy: `skip` skips the item without retrying or classifying; `stop` and `escalate` park the run for a human answer. |
 | `on_unmet skip` | Exit the loop and let the work item's later steps run. |
 | `on_unmet abandon` | Leave the work item entirely, as a step-level `skip` does. Repeat only. |
 | `on_unmet escalate` | Park the unmet round for a human decision. |
 | `on_unmet stop` | Halt the run at the round cap. |
+
+A question-bearing return follows the step's base `on_error` policy rather than
+always parking: on a base `skip` step, including `retry(n) skip`, the item is
+skipped through the ordinary skip path without retrying and without running the
+summary classifier, while `stop` and `escalate` (including a bare `retry(n)`,
+whose base policy is `stop`) park the run for a human answer.
 
 A step-level `skip` is lane-scoped, not step-scoped. Inside a `foreach` it marks every later step in that item `skipped` and decides the item's later repeat rounds, so an item whose `implement` fails never reaches `commit`, `audit`, `finish`, or `push`; a `do` iteration is abandoned the same way. That is what makes an unaudited task safe to leave in a backlog loop: `stacked-task-loop.macro` pairs an `audit` carrying `on_error skip` with an implement/audit repeat carrying `on_unmet abandon`, so a task that cannot be audited leaves the work set before its `finish` step.
 

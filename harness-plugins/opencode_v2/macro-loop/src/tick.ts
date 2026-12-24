@@ -3787,6 +3787,12 @@ async function applyFailure(
   now: number,
   deps: RuntimeDeps,
 ): Promise<"wait" | "advance" | "stop" | "done"> {
+  // A question-bearing return on a base `skip` step takes the ordinary skip
+  // path directly: no retry budget is spent and the summary is never
+  // classified into another response class.
+  if (record.question !== undefined && basePolicy(instance.onError) === "skip") {
+    return skipFailedStep(state, runDir, instance, record, now)
+  }
   const message = record.summary ?? ""
   const classification = classify(record.classifierInput ?? message)
   state.consumed = countFailure(state.consumed)
@@ -3878,31 +3884,8 @@ async function applyFailure(
   }
 
   switch (basePolicy(instance.onError)) {
-    case "skip": {
-      record.status = "skipped"
-      // A skip resolves the failure, so it breaks the consecutive-error streak;
-      // otherwise an AFK loop would pause one item after the one it skipped.
-      state.consumed = countVerified(state.consumed)
-      appendLog(runDir, { event: "skip", step: record.id }, now)
-      // A skip inside a `do` body abandons its iteration, so the item is never
-      // reselected and its later steps never run.
-      if (instance.doIteration) {
-        const range = doIterationRange(state, instance.doIteration)
-        abandonDoIteration(state, runDir, instance.doIteration)
-        const from = instanceIndex(state, instance.id)
-        if (from >= 0) {
-          if (range) decideIterationRoundsFrom(state, range, from)
-          else decideLaneRoundsFrom(state, instance.lane, from)
-        }
-        return "done"
-      }
-      // A skip abandons the rest of the work item, so an unattended run moves
-      // to the next item instead of committing and pushing one it never did. A
-      // skipped folding step leaves the lane's finish eligible to fold what the
-      // skipped commit left behind.
-      markLaneSkipped(state, instance, instance.verb === "commit" || instance.verb === "finish")
-      return "advance"
-    }
+    case "skip":
+      return skipFailedStep(state, runDir, instance, record, now)
     case "escalate":
       await park(
         state,
@@ -3925,6 +3908,44 @@ async function applyFailure(
       await abandonDispatched(state, runDir, now, deps)
       return "stop"
   }
+}
+
+/**
+ * Apply the step's `on_error skip`: mark the record skipped, clear any open
+ * question, reset the consecutive-error streak, and abandon the rest of the
+ * innermost work item (or `do` iteration).
+ */
+function skipFailedStep(
+  state: RunState,
+  runDir: string,
+  instance: StepInstance,
+  record: StepRecord,
+  now: number,
+): "done" | "advance" {
+  record.status = "skipped"
+  record.question = undefined
+  // A skip resolves the failure, so it breaks the consecutive-error streak;
+  // otherwise an AFK loop would pause one item after the one it skipped.
+  state.consumed = countVerified(state.consumed)
+  appendLog(runDir, { event: "skip", step: record.id }, now)
+  // A skip inside a `do` body abandons its iteration, so the item is never
+  // reselected and its later steps never run.
+  if (instance.doIteration) {
+    const range = doIterationRange(state, instance.doIteration)
+    abandonDoIteration(state, runDir, instance.doIteration)
+    const from = instanceIndex(state, instance.id)
+    if (from >= 0) {
+      if (range) decideIterationRoundsFrom(state, range, from)
+      else decideLaneRoundsFrom(state, instance.lane, from)
+    }
+    return "done"
+  }
+  // A skip abandons the rest of the work item, so an unattended run moves to
+  // the next item instead of committing and pushing one it never did. A
+  // skipped folding step leaves the lane's finish eligible to fold what the
+  // skipped commit left behind.
+  markLaneSkipped(state, instance, instance.verb === "commit" || instance.verb === "finish")
+  return "advance"
 }
 
 /** Evaluate a repeat's `until` predicate against its round's returns. */
@@ -4431,6 +4452,9 @@ function firstOwedBlockingIndex(state: RunState): number {
     const instance = state.instances[index]
     const record = state.steps[instance.id]
     if (!record || record.status !== "failed" || record.settledActionApplied) continue
+    // A question-bearing return on a base `skip` step resolves as a skip
+    // without classification, so it never holds back a later instance.
+    if (record.question !== undefined && basePolicy(instance.onError) === "skip") continue
     const classification = classify(record.classifierInput ?? record.summary ?? "")
     if (classification.response === "fail_fast" || classification.response === "escalate") {
       return index
@@ -5060,6 +5084,16 @@ async function settleAll(
     // until the resolver settles; its fold and settlement are not applied yet.
     if (record.foldResolver?.status === "pending") continue
     if (record.question) {
+      // A question-bearing return follows the step's base `on_error` policy:
+      // a `skip` step skips through the ordinary skip path without retrying or
+      // classifying, while `stop` and `escalate` park the run for a human
+      // answer. The record keeps `question` so `applyFailure` resolves the
+      // skip once its ordered-action gate opens.
+      if (basePolicy(instance.onError) === "skip") {
+        record.status = "failed"
+        record.owedAction = "failure"
+        continue
+      }
       await park(state, runDir, record, instance, record.question, now, deps)
       continue
     }

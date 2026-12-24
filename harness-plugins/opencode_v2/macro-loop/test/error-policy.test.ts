@@ -26,8 +26,7 @@ import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { join } from "node:path"
 
-async function boot(source: string) {
-  const repo = tempRepo()
+async function boot(source: string, repo = tempRepo()) {
   const clock = new FakeClock()
   const child = new FakeChild()
   const deps = makeDeps(clock, child)
@@ -379,6 +378,168 @@ step implement tasks/beta.md
     expect(state.run.status).toBe("stopped")
     expect(state.run.stopReason).toBe("on_error")
     expect(child.dispatches).toHaveLength(1)
+  })
+})
+
+describe("question-bearing return policy", () => {
+  test("a failed question-bearing return on an on_error skip step skips the item and never parks", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error skip
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.run.status).not.toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("an ok question-bearing return on an on_error skip step skips the item and never parks", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error skip
+`)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.run.status).not.toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a failed question-bearing return on a retry(2) skip step skips without retrying or parking", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2) skip
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("skipped")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.run.status).not.toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a question-bearing return on an on_error escalate step keeps parking", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error escalate
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+  })
+
+  test("a question-bearing return on an on_error stop step parks for a human answer", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error stop
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+  })
+
+  test("a question-bearing return on a bare retry(n) step parks because its base policy is stop", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2)
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a question-bearing return on a skip step in a lane skips the later steps of that item", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+    })
+    const { runDir, deps, child } = await boot(`macro lane
+foreach tasks(status=open) as task
+  step implement $task on_error skip
+  step commit $task on_error stop
+end
+`, repo)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    expect(state.run.status).not.toBe("awaiting_operator")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a question-bearing return on a skip step in a do iteration abandons the iteration", async () => {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+    })
+    const { runDir, deps, child } = await boot(`macro live
+do tasks(status=open) as task
+  step implement $task on_error skip
+  step commit $task on_error stop
+until no_work_left
+`, repo)
+    child.reply = () => ({
+      status: "failed",
+      summary: "blocked",
+      question: { text: "Pick one" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    const records = Object.values(state.steps)
+    expect(records.some((record) => record.status === "skipped")).toBe(true)
+    expect(records.some((record) => record.status === "parked")).toBe(false)
+    expect(state.run.status).not.toBe("awaiting_operator")
+    const implement = state.instances.find((instance) => instance.verb === "implement")
+    expect(implement).toBeDefined()
+    expect(state.steps[implement?.id ?? ""].status).toBe("skipped")
+    const commit = state.instances.find((instance) => instance.verb === "commit")
+    expect(commit).toBeDefined()
+    expect(state.steps[commit?.id ?? ""].status).toBe("skipped")
   })
 })
 

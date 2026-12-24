@@ -1,7 +1,7 @@
 ---
 title: Macro-loop run ownership and restart
 created: 2026-12-07
-updated: 2026-12-21
+updated: 2026-12-24
 type: concept
 tags: [opencode, plugin]
 confidence: medium
@@ -155,7 +155,9 @@ test, because a re-park resets it while the consumed answer file stays on disk.
 When a fresh answer exists, resume clears the recorded pre-park status so the tick
 restores `running` rather than the `paused` the park interrupted, adds the run
 directory to the owned set, and ticks it once, so that same tick consumes the
-answer and re-dispatches the answered step with the answer in its brief. A run
+answer and re-dispatches the answered step with the answer in its brief; the
+answer reaches every retry of the answered attempt until it settles, and the
+brief states that the answer settles the question and forbids re-asking it. A run
 whose other records stay parked stays `awaiting_operator`, because
 `consumeAnswers` returns before its restore step while any record is still
 parked. With no fresh answer, the `use 'macro answer'` refusal stands.

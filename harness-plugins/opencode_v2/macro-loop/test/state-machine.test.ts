@@ -2005,6 +2005,26 @@ until audit_stamped
     }
   })
 
+  test("an unattended macro argument's no-questions instruction takes precedence in the bound rule and return contract", async () => {
+    const { runDir, deps, child } = await boot(`macro unattended
+step implement "This run is unattended: never ask the operator a question. When blocked, return status failed with a concrete summary naming the blocker." bound=1h on_error skip
+`)
+    await tick(runDir, deps)
+    const text = child.dispatches[0].text
+    const lines = text.split("\n")
+    const argsLine = lines.find((line) => line.startsWith("Arguments:")) ?? ""
+    const boundLine = lines.find((line) => line.startsWith("Bound rule:")) ?? ""
+    const contractStart = text.indexOf("Return contract:")
+    expect(contractStart).toBeGreaterThanOrEqual(0)
+    const contract = text.slice(contractStart)
+    const precedence =
+      "A step's own instruction forbidding questions, such as an unattended macro argument, takes precedence over the question invitation."
+    expect(argsLine).toContain("never ask the operator a question")
+    expect(boundLine).toContain(precedence)
+    expect(contract).toContain(precedence)
+    expect(contract).toContain('Include "question"')
+  })
+
   test("a skipped step abandons the rest of its work item", async () => {
     const repo = tempRepo({
       "a.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",

@@ -3000,3 +3000,11 @@ falls back to the generic summary otherwise.
 The registry page now records that the display iteration is published as the snapshot and registry entry's top-level `loopIteration` independent of `currentStep`, so a paused or stopped run with no current step still renders `iteration K`, while a running step also carries `currentStep.loopIteration`.
 
 - concepts/macro-loop-run-registry.md: the display-position passage names the top-level `loopIteration` and its paused/stopped behaviour; `updated:` becomes 2026-12-24
+
+## [2026-12-24 07:55] update | Question returns follow on_error and answered briefs settle the question
+
+The bounds page now records that a question-bearing return follows the step's base `on_error` policy: a base `skip` step (including `retry(n) skip`) skips the item without retrying or classifying, while `stop` and `escalate` park the run for a human answer. The run-ownership page now records that an answered step's brief states the answer settles the question and forbids re-asking it, and that the answer reaches every retry of the answered attempt until it settles.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the failure-postures table and paragraph name the question-return policy interaction; `updated:` becomes 2026-12-24
+- concepts/macro-loop-run-ownership.md: the resume-is-the-adoption-verb passage names the answered-brief wording and the every-retry answer delivery; `updated:` becomes 2026-12-24
+- index.md: both concept entries name the new policy interaction and brief wording

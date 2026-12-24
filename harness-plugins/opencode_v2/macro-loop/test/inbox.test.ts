@@ -229,6 +229,30 @@ step implement tasks/alpha.md
     expect(readAnswer(runDir, "s1")?.answer).toBe("alpha")
   })
 
+  test("an answered brief states that the answer settles the question and forbids re-asking it", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = (context) =>
+      context.index === 0
+        ? { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+        : { status: "ok", summary: "ok" }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(2)
+    const brief = child.dispatches[1].text
+    expect(brief).toContain("Operator answer to your earlier question: path b")
+    expect(brief).toContain("settles that question")
+    expect(brief).toContain("do not ask it again")
+  })
+
   test("a child question re-dispatches the same step with the answer in its brief", async () => {
     const { runDir, deps, child } = await boot(`macro one
 step implement tasks/alpha.md

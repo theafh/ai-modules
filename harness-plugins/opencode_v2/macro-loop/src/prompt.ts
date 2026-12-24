@@ -61,11 +61,16 @@ export function promptHash(instance: StepInstance, paramValues: ParamValues = {}
   return createHash("sha256").update(basis).digest("hex").slice(0, 16)
 }
 
+/** The generic rule that a step's own no-questions instruction outranks the question invitation. */
+const QUESTION_PRECEDENCE =
+  "A step's own instruction forbidding questions, such as an unattended macro argument, takes precedence over the question invitation."
+
 const RETURN_CONTRACT = (path: string, sessionID: string) => `Return contract:
 As your last act, call the macro_return tool with this JSON object and then stop:
 {"status": "ok" | "failed", "summary": "<one line>", "findings": "<the gaps a later step must fix, when this step produces them>", "artifacts": ["<path>", ...], "tokens": <number>, "selected": "<task path>" | null}
 Include "findings" when your result is a list of gaps or defects another step must work: put the list there verbatim, and keep "summary" to its one line.
 Include "question" as a field of that same object when you need an operator decision, keeping the other fields.
+${QUESTION_PRECEDENCE}
 Set "selected" when the dispatch picks a task, and omit it otherwise.
 The tool fills in the run identifiers itself, so send only the fields above.
 If the macro_return tool is unavailable, use the file contract instead:
@@ -295,7 +300,7 @@ export function renderPrompt(input: {
       }
     }
     lines.push(
-      'Bound rule: never sleep, poll, or wait for a clock time inside a step. If a command or condition is blocked, write the return with `status: "failed"` and a question naming the blocker, or return `status: "ok"` with the partial result and what remains.',
+      `Bound rule: never sleep, poll, or wait for a clock time inside a step. If a command or condition is blocked, write the return with \`status: "failed"\` and a question naming the blocker, or return \`status: "ok"\` with the partial result and what remains. ${QUESTION_PRECEDENCE}`,
     )
     lines.push(`Budget: ${JSON.stringify(state.budget)}`)
     const summaryHint = predicateSummaryHint(instance, state, instance.roundEndIndex)
@@ -330,6 +335,7 @@ export function renderPrompt(input: {
 
   if (input.answer !== undefined) {
     lines.push(`Operator answer to your earlier question: ${input.answer}`)
+    lines.push("The operator answer settles that question; do not ask it again.")
   }
 
   const prior = input.priorAttempt
