@@ -2,9 +2,11 @@
 description: "Use the pause-excluded bound clock in the lost-return grace branch so a budget pause does not disable lost-return recovery."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T18:07:36Z
-status: ready
+updated: 2026-12-24T03:27:18Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Use the pause-excluded bound clock for the lost-return grace

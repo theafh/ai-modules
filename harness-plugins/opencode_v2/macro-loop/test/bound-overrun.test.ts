@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { aggregateStats, formatStats } from "../src/stats.js"
 import { checkpointPath, readLog, readState, type RunState } from "../src/state.js"
@@ -193,6 +194,111 @@ step implement tasks/alpha.md bound=1s on_error retry(2)
     expect(state.steps.s1.status).toBe("dispatched")
     expect(child.dispatches).toHaveLength(2)
     expect(child.dispatches[1].text).not.toContain("Prior attempt:")
+  })
+})
+
+describe("lost-return grace on the pause-excluded bound clock", () => {
+  function idleAt(at: number) {
+    return () => ({
+      outcome: "succeeded" as const,
+      idleAt: at,
+      busyAt: null,
+      background: false,
+      backgroundObserved: true,
+      liveDescendant: false,
+      idleError: null,
+    })
+  }
+
+  test("a budget pause past the raw bound still lets the grace path nudge an idle child", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const session = child.last()?.sessionID
+    if (!session) throw new Error("no dispatch")
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+
+    // Spend one grace window in flight, then pause before the bound matters.
+    clock.advance(61_000)
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    // A nine-hour pause pushes raw wall-clock age past the 8h bound while the
+    // pause-excluded elapsed stays at one grace window.
+    clock.advance(9 * 60 * 60 * 1000)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    child.stateOf = idleAt(dispatchedAt)
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(clock.now() - dispatchedAt).toBeGreaterThan(8 * 60 * 60 * 1000)
+    expect(state.steps.s1.status).toBe("dispatched")
+    const nudges = events(runDir, "return_nudged")
+    expect(nudges).toHaveLength(1)
+    expect(nudges[0].step).toBe("s1")
+    expect(nudges[0].session).toBe(session)
+    expect(events(runDir, "bound_overrun")).toHaveLength(0)
+  })
+
+  test("a bound shorter than the grace keeps its own branch while a pause holds elapsed under the bound", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=30s on_error skip
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+    child.stateOf = idleAt(dispatchedAt)
+
+    // Ten seconds of pause-excluded elapsed, then a ninety-second pause that
+    // pushes raw age past RETURN_GRACE_MS while elapsed stays under the 30s bound.
+    clock.advance(10_000)
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    clock.advance(90_000)
+    await tick(runDir, deps)
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(clock.now() - dispatchedAt).toBeGreaterThan(60_000)
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(events(runDir, "return_nudged")).toHaveLength(0)
+    expect(events(runDir, "return_missing")).toHaveLength(0)
+    expect(events(runDir, "bound_overrun")).toHaveLength(0)
+    expect(child.dispatches).toHaveLength(1)
+
+    // Past the bound, the step takes the bound branch and retries.
+    clock.advance(25_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    const overruns = events(runDir, "bound_overrun")
+    expect(overruns).toHaveLength(1)
+    expect(overruns[0].step).toBe("s1")
+    expect(overruns[0].retries).toBe(1)
+    expect(state.steps.s1.retries).toBe(1)
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+  })
+
+  test("pause-excluded elapsed above the bound keeps the grace branch off", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=1s on_error skip
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatchedAt = (readState(runDir) as RunState).steps.s1.dispatchedAt as number
+    child.stateOf = idleAt(dispatchedAt)
+
+    clock.advance(90_000)
+    await tick(runDir, deps)
+
+    expect(events(runDir, "return_nudged")).toHaveLength(0)
+    expect(events(runDir, "return_missing")).toHaveLength(0)
+    expect(events(runDir, "bound_overrun")).toHaveLength(1)
   })
 })
 

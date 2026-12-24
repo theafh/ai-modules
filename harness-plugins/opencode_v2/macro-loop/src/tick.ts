@@ -1831,14 +1831,16 @@ async function reconcile(
     // times; the idle hook and the session history report the background work
     // those times cannot see, including a running shell job. A busy child, a
     // retrying one, or one whose own shells or subagents still run keeps
-    // waiting, and the step bound stays the last resort below. A
-    // bound shorter than the grace period keeps its own branch, so a lost child
-    // under a tight bound is still retried before this check can see it.
+    // waiting, and the step bound stays the last resort below. Both gates read
+    // the pause-excluded bound clock, so a budget pause does not push a child
+    // past the ceiling and disable the grace path. A bound shorter than the
+    // grace period keeps its own branch, so a lost child under a tight bound is
+    // still retried before this check can see it.
     if (
       !runWaiting &&
       !childWaiting &&
-      now - dispatchedAt >= RETURN_GRACE_MS &&
-      now <= dispatchedAt + instance.boundMs
+      boundConsumed >= RETURN_GRACE_MS &&
+      boundConsumed <= instance.boundMs
     ) {
       const childState = await childStateOf(deps, record.sessionID, runDir)
       if (childState !== null && record.sessionID !== undefined) {
