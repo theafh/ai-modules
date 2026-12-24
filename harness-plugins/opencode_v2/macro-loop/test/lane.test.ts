@@ -6,6 +6,9 @@ import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
+import { findReturnTarget } from "../src/index.js"
+import type { MacroRoots } from "../src/macros.js"
+import { macroTools } from "../src/tool.js"
 import {
   completeResolvedFold,
   laneBranch,
@@ -3553,6 +3556,81 @@ end
     const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     expect(git(bare, "rev-parse", `refs/heads/${branch}`)).toBe(git(repo, "rev-parse", "HEAD"))
     expect(git(bare, "log", "--format=%s", branch).split("\n")).toContain("add conflict.txt")
+  })
+
+  test("a completion-fold resolver's macro_return is accepted from the resolver mailbox and completes the fold", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    seedConflictBase(repo)
+    const { runDir, clock, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        const file = itemFile(context.text) ?? ""
+        const id = file.replace(/^tasks\//, "").replace(/\.md$/, "")
+        commitFile(context.directory, "conflict.txt", id === "a" ? "lane1\n" : "lane2\n")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await tickUntil(
+      runDir,
+      deps,
+      null,
+      (candidate) => candidate.laneFolds?.["s1/t2"]?.resolver?.status === "pending",
+    )
+    const resolver = state.laneFolds?.["s1/t2"]?.resolver
+    expect(resolver?.status).toBe("pending")
+    const sessionID = resolver!.sessionID as string
+    const service = makeService(deps, repo)
+    const target = findReturnTarget(repo, service, sessionID)
+    expect(target).toEqual({
+      runDir,
+      step: "s2@t2.fold-resolver",
+      returnPath: mailboxPath(runDir, "s2@t2.fold-resolver"),
+    })
+    const roots: MacroRoots = {
+      user: join(repo, "macro-roots", "user"),
+      repo: join(repo, ".opencode", "macros"),
+      shipped: join(repo, "shipped"),
+    }
+    const tool = macroTools({
+      service,
+      roots,
+      baseDir: repo,
+      repo,
+      repoIsGit: true,
+      by: "tester",
+      findReturnTarget: (id) => findReturnTarget(repo, service, id),
+      now: () => clock.now(),
+    }).find((candidate) => candidate.name === "macro_return")
+    if (!tool) throw new Error("no macro_return tool")
+
+    const text = await tool.execute(
+      { status: "ok", summary: "resolved completion conflict" },
+      sessionID,
+    )
+
+    expect(text).toBe("recorded the return for s2@t2.fold-resolver")
+    const returned = JSON.parse(readFileSync(target!.returnPath, "utf8")) as Record<string, unknown>
+    expect(returned).toMatchObject({
+      step: "s2@t2.fold-resolver",
+      session: sessionID,
+      status: "ok",
+      summary: "resolved completion conflict",
+    })
+    resolveConflict(repo, "resolved\n")
+    const final = await drive(runDir, deps)
+    expect(final.run.status).toBe("done")
+    expect(final.run.result).toBe("done")
+    expect(final.laneFolds).toBeUndefined()
+    expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
   })
 
   test("a no-folding-step completion fold holds its resolver on laneFolds, waits other folds, and leaves step records untouched", async () => {

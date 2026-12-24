@@ -35,7 +35,7 @@ import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { repoIdentity } from "./run.js"
 import { createService } from "./service.js"
-import { readState, isActiveRun, runRootOf } from "./state.js"
+import { readState, isActiveRun, mailboxPath, runRootOf } from "./state.js"
 import { createTicker } from "./ticker.js"
 
 /** The tick interval; the run's own budgets bound its work. */
@@ -253,6 +253,32 @@ export function findReturnTarget(
     for (const record of Object.values(state.steps)) {
       if (record.status === "dispatched" && record.sessionID === sessionID) {
         return { runDir, step: record.id, returnPath: record.returnPath }
+      }
+      const resolver = record.foldResolver
+      if (
+        resolver !== undefined &&
+        resolver.status === "pending" &&
+        resolver.sessionID === sessionID
+      ) {
+        return {
+          runDir,
+          step: resolver.resolverStep,
+          returnPath: mailboxPath(runDir, resolver.resolverStep),
+        }
+      }
+    }
+    for (const fold of Object.values(state.laneFolds ?? {})) {
+      const resolver = fold.resolver
+      if (
+        resolver !== undefined &&
+        resolver.status === "pending" &&
+        resolver.sessionID === sessionID
+      ) {
+        return {
+          runDir,
+          step: resolver.resolverStep,
+          returnPath: mailboxPath(runDir, resolver.resolverStep),
+        }
       }
     }
   }

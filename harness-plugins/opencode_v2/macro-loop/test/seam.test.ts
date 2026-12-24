@@ -21,6 +21,10 @@ const EXEMPT = new Set([
   // Pins the entry's pure `tickableRuns` helper for an adopted parked run, so it
   // reads the entry deliberately without constructing real wiring.
   "adoption.test.ts",
+  // Pins the entry's exported `findReturnTarget` for a fold resolver session,
+  // so it reads the entry deliberately rather than a test-local copy.
+  "tool.test.ts",
+  "lane.test.ts",
   // Loads the real source through Vite's SSR module runner and drives real
   // timers, so its polling cases read real time deliberately.
   "panel.test.ts",
@@ -40,7 +44,6 @@ const DETERMINISTIC = [
   "inbox.test.ts",
   "run-scope.test.ts",
   "command.test.ts",
-  "tool.test.ts",
   "duration.test.ts",
 ]
 

@@ -8,7 +8,8 @@ import type { MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
 import type { MacroService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
-import { controlPath, readLog, readState, writeState, type RunState, type RunStatus } from "../src/state.js"
+import { findReturnTarget } from "../src/index.js"
+import { controlPath, mailboxPath, readLog, readState, writeState, type RunState, type RunStatus } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { createRegistry } from "../src/registry.js"
 import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
@@ -1174,6 +1175,93 @@ describe("macro_return", () => {
 
     expect(text).toContain("no dispatched macro step belongs to that session")
     expect(existsSync(record.returnPath)).toBe(false)
+  })
+
+  test("a settle-time fold resolver's macro_return is accepted from the resolver mailbox and completes the fold", async () => {
+    const f = fixture()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    writeFileSync(join(f.repo, "conflict.txt"), "base\n")
+    execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
+    execFileSync("git", ["commit", "-qm", "base conflict"], { cwd: f.repo })
+    const specPath = writeSpec(
+      f.repo,
+      `macro conflict
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error stop
+end
+`,
+    )
+    child.reply = (context) => {
+      if (context.stepId.endsWith(".fold-resolver")) return null
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        writeFileSync(join(context.directory, "conflict.txt"), "lane\n")
+        execFileSync("git", ["add", "conflict.txt"], { cwd: context.directory })
+        execFileSync("git", ["commit", "-qm", "add conflict"], { cwd: context.directory })
+      }
+      if (verb === "commit") {
+        writeFileSync(join(f.repo, "conflict.txt"), "target\n")
+        execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
+        execFileSync("git", ["commit", "-qm", "target conflict"], { cwd: f.repo })
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const { runDir } = await startRun({
+      specPath,
+      repo: f.repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    let state = readState(runDir) as RunState
+    for (let i = 0; i < 40; i++) {
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      if (Object.values(state.steps).some((record) => record.foldResolver !== undefined)) break
+    }
+    const resolver = state.steps["s3@t1"]?.foldResolver
+    expect(resolver?.status).toBe("pending")
+    const sessionID = resolver!.sessionID as string
+    const service = makeService(deps, f.repo)
+    const target = findReturnTarget(f.repo, service, sessionID)
+    expect(target).toEqual({
+      runDir,
+      step: "s3@t1.fold-resolver",
+      returnPath: mailboxPath(runDir, "s3@t1.fold-resolver"),
+    })
+    const tool = tools(service, f, {
+      findReturnTarget: (id) => findReturnTarget(f.repo, service, id),
+    })("macro_return")
+
+    const text = await tool.execute({ status: "ok", summary: "resolved the conflict" }, sessionID)
+
+    expect(text).toBe("recorded the return for s3@t1.fold-resolver")
+    const returned = JSON.parse(readFileSync(target!.returnPath, "utf8")) as Record<string, unknown>
+    expect(returned).toMatchObject({
+      step: "s3@t1.fold-resolver",
+      session: sessionID,
+      status: "ok",
+      summary: "resolved the conflict",
+    })
+    writeFileSync(join(f.repo, "conflict.txt"), "resolved\n")
+    execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
+    execFileSync("git", ["-c", "core.editor=true", "cherry-pick", "--continue"], {
+      cwd: f.repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    for (let i = 0; i < 100; i++) {
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      if (state.run.status !== "running") break
+    }
+    expect(state.run.status).toBe("done")
+    expect(state.steps["s3@t1"].foldResolver?.status).toBe("resolved")
+    expect(state.steps["s3@t1"].foldStatus).toBe("folded")
+    expect(readFileSync(join(f.repo, "conflict.txt"), "utf8")).toBe("resolved\n")
   })
 
   test("the brief asks for macro_return first and keeps the file fallback", async () => {

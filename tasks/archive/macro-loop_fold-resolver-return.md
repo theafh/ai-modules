@@ -2,9 +2,11 @@
 description: "Let fold-conflict resolver sessions use macro_return by resolving their step id from the resolver carriers."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T17:03:06Z
-status: ready
+updated: 2026-12-24T00:17:20Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Let fold resolvers use macro_return
