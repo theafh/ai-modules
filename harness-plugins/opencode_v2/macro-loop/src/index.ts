@@ -343,6 +343,17 @@ export default Plugin.define({
             return null
           }
         },
+        // The session tree read a token budget sums beside the dispatched
+        // session, so nested subagent usage is part of the run's totals. The
+        // same `ctx.session.list({ parentID })` source `hasLiveDescendant` reads.
+        descendants: async ({ sessionID }) => {
+          try {
+            const page = await ctx.session.list({ parentID: sessionID })
+            return page.data.map((child) => ({ id: String(child.id) }))
+          } catch {
+            return null
+          }
+        },
         // A child that finished its turn and wrote no return is a lost return,
         // not work still in progress. The session reports its own outcome and
         // busy/idle times; the hook reports the background work those times

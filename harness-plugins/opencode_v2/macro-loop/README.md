@@ -775,9 +775,15 @@ the child's own session-scoped path, so a stale attempt's file write lands where
 the read-side session check ignores it. The runtime writes
 `.macro-loop/.gitignore` holding `*`, so run state never enters a commit.
 
-Token totals are measured, not guessed: the runtime reads each child session's
-cumulative usage and counts it, and falls back to the child's self-reported
-`tokens` only when the session's usage is unreadable. Every `return`,
+Token totals are measured, not guessed: the runtime reads a dispatched child
+session's cumulative usage across its whole session tree — the dispatched
+session and every descendant subagent session — and counts each session once.
+A counted session still reporting active work stays open for re-measurement on
+later ticks, so usage accrued after the return is first read lands as only the
+increase above its persisted baseline; a run's `spentTokens` and token-budget
+checks therefore include descendant session usage and post-return usage. It
+falls back to the child's self-reported `tokens` only when the session's usage
+is unreadable. Every `return`,
 child-step `bound_overrun`, operator `stop`, and `dispatch_failed` log line names the
 source (`measured`, `self_report`, or `unreadable`) beside the number, so a
 reader can tell a measurement from a report; a command's `bound_overrun` carries

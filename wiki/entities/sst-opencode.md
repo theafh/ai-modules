@@ -1,7 +1,7 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-12-19
+updated: 2026-12-24
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
 sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md, raw/notes/opencode-eval-worker-probe-2026-12-18.md]
@@ -279,9 +279,12 @@ exactly those five categories. Verified 3 December 2026 against OpenCode V2
 returned non-zero `input`, `output`, `reasoning`, and `cache.read`) and by
 reading `@opencode/client`'s generated `SessionInfo` and `TokenUsageInfo` types;
 `@opencode/plugin`'s `SessionDomain` includes `get`, so a plugin reaches it
-without constructing a client. This is the per-session read a token budget needs;
-the aggregate `experimental.session.stats` reports a project range, not one
-session.
+without constructing a client. This is the per-session read a token budget needs:
+the budget sums the dispatched session and its descendant sessions, read through
+`session.list({ parentID })`, and re-reads a still-active counted session on later
+ticks for the post-return delta above its persisted baseline, counting each
+session once; the aggregate `experimental.session.stats` reports a project range,
+not one session.
 
 ### Session step timing
 

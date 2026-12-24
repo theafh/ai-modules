@@ -84,6 +84,11 @@ export class FakeChild implements ChildSpawner {
    * Defaults to null so every pre-existing test keeps the self-report fallback.
    */
   usageOf: (sessionID: string) => number | null = () => null
+  /**
+   * The direct child sessions of a session, so a test can model a nested
+   * subagent tree beside its per-session `usageOf`. Defaults to none.
+   */
+  childrenOf: (sessionID: string) => string[] = () => []
   /** Runs as `interrupt` is called, so a test can write the interrupted mailbox. */
   onInterrupt: ((sessionID: string) => void) | null = null
   /** Throw on the next create with this message. */
@@ -192,6 +197,10 @@ export class FakeChild implements ChildSpawner {
   async usage(input: { sessionID: string }): Promise<{ tokens: number } | null> {
     const tokens = this.usageOf(input.sessionID)
     return tokens === null ? null : { tokens }
+  }
+
+  async descendants(input: { sessionID: string }): Promise<Array<{ id: string }>> {
+    return this.childrenOf(input.sessionID).map((id) => ({ id }))
   }
 
   /**

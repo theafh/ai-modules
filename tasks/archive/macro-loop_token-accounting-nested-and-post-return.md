@@ -2,9 +2,11 @@
 description: "Count nested subagent session usage and post-return usage in run spentTokens and token budgets without double counting."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T03:19:28Z
-status: ready
+updated: 2026-12-24T15:30:24Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Count nested and post-return token usage

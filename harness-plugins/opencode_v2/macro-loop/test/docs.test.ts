@@ -552,6 +552,35 @@ suite("the docs state the step-scoped requeue recovery for a stuck dispatched st
   })
 })
 
+suite("the docs state the nested-tree and post-return token accounting", () => {
+  test("the README token-accounting paragraph names descendant usage, post-return usage, and once-per-session counting", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    const start = readme.indexOf("Token totals are measured, not guessed")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = readme.indexOf("A run keeps a monotonic `spentTokens` total", start)
+    expect(end).toBeGreaterThan(start)
+    const paragraph = readme.slice(start, end)
+    expect(paragraph).toContain("descendant subagent session")
+    expect(paragraph).toContain("usage accrued after the return is first read")
+    expect(paragraph).toContain("counts each session once")
+    expect(paragraph).not.toContain("reads each child session's cumulative usage")
+  })
+
+  test("the Session usage passage in sst-opencode.md names the nested-tree sum and post-return delta", () => {
+    const text = readFileSync(join(WIKI, "entities", "sst-opencode.md"), "utf8").replace(/\s+/g, " ")
+    const start = text.indexOf("### Session usage")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = text.indexOf("### Session step timing", start)
+    expect(end).toBeGreaterThan(start)
+    const section = text.slice(start, end)
+    expect(section).toContain("sums the dispatched session and its descendant sessions")
+    expect(section).toContain("session.list({ parentID })")
+    expect(section).toContain("post-return delta")
+    expect(section).toContain("counting each session once")
+    expect(section).not.toContain("This is the per-session read a token budget needs;")
+  })
+})
+
 suite("the README, wiki, and code state the running-shell hold", () => {
   test("the README liveness passage names the running shell read and the bound as last resort", () => {
     const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")

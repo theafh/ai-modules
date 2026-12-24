@@ -82,6 +82,15 @@ export interface ChildSpawner {
    */
   usage(input: { sessionID: string }): Promise<{ tokens: number } | null>
   /**
+   * The session's direct child sessions, or `null` when the tree cannot be
+   * read. Optional so a fake or caller that does not model the seam stays
+   * valid; an absent method reads as no descendants. The runtime walks this
+   * tree so a dispatched session's usage includes its nested subagent sessions.
+   */
+  descendants?(
+    input: { sessionID: string },
+  ): Promise<ReadonlyArray<{ id: string }> | null>
+  /**
    * The session's liveness, or `null` when it is unreadable. A `null` read
    * leaves the step bound as the only limit on a child that never returns. The
    * `runDir` is the run being ticked, so a cross-location background marker is

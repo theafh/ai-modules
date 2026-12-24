@@ -477,7 +477,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
                   prior.tokens >= 0
                     ? prior.tokens
                     : 0
-                countSessionTokens(state, priorSession, priorTokens)
+                countSessionTokens(state, priorSession, priorTokens, "self_report")
                 writeState(target.runDir, state)
               }
             }

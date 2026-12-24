@@ -3056,3 +3056,9 @@ The registry page now names the run-level `elapsedMs` entry field and records th
 
 - concepts/macro-loop-run-registry.md: the store entry inventory names the run-level `elapsedMs` and the completion-time clock freeze; `updated:` stays 2026-12-24
 - concepts/macro-loop-bounds-and-retry-budget.md: the run-level wallclock passage notes the terminal-run freeze at `lastTickAt`; `updated:` stays 2026-12-24
+
+## [2026-12-24 16:30] update | Macro-loop token totals include nested and post-return usage
+
+The SST OpenCode entity page's Session usage passage now states that a token budget sums the dispatched session and its descendant sessions through `session.list({ parentID })` and re-reads a still-active counted session on later ticks for the post-return delta above its persisted baseline, counting each session once.
+
+- entities/sst-opencode.md: the Session usage passage names the nested-tree sum and post-return delta; `updated:` becomes 2026-12-24

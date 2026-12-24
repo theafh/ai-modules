@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { usageTokens } from "../src/deps.js"
 import { startRun } from "../src/run.js"
-import { controlPath, readLog, readState, type RunState } from "../src/state.js"
+import { controlPath, readLog, readState, statePath, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
@@ -370,5 +370,150 @@ step implement tasks/alpha.md
     const reloaded = readState(runDir) as RunState
     expect(reloaded.spentTokens).toBe(33)
     expect(reloaded.countedSessions).toContain("child-1")
+  })
+})
+
+describe("nested and post-return accounting", () => {
+  const ACTIVE = {
+    outcome: "succeeded" as const,
+    idleAt: null,
+    busyAt: null,
+    background: false,
+    backgroundObserved: true,
+    liveDescendant: false,
+    idleError: null,
+  }
+
+  test("a return and spentTokens include nested subagent session usage", async () => {
+    const { runDir, deps, child } = await boot(`macro nested
+step implement tasks/alpha.md
+`)
+    child.childrenOf = (sessionID) =>
+      sessionID === "child-1"
+        ? ["child-1-a"]
+        : sessionID === "child-1-a"
+          ? ["child-1-b"]
+          : []
+    child.usageOf = (sessionID) =>
+      sessionID === "child-1" ? 100 : sessionID === "child-1-a" ? 20 : sessionID === "child-1-b" ? 5 : null
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.tokens).toBe(125)
+    expect(state.spentTokens).toBe(125)
+    expect(state.consumed.tokens).toBe(125)
+    const returned = event(runDir, "return", "s1")
+    expect(returned?.tokens).toBe(125)
+  })
+
+  test("usage accrued after a return is read adds only the delta once", async () => {
+    const { runDir, deps, child } = await boot(`macro post
+step implement tasks/alpha.md
+`)
+    let usage = 100
+    child.usageOf = () => usage
+    child.stateOf = () => ACTIVE
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    // The counted child is still active, so the run stays open to re-measure it.
+    expect(state.run.status).toBe("running")
+    expect(state.spentTokens).toBe(100)
+
+    usage = 130
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.spentTokens).toBe(130)
+    expect(state.consumed.tokens).toBe(130)
+
+    // Once the session is inactive the tick completes, re-reading the same
+    // 130 and adding nothing a second time.
+    child.stateOf = () => ({ ...ACTIVE, idleAt: 1, busyAt: 0 })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(state.spentTokens).toBe(130)
+    expect(state.consumed.tokens).toBe(130)
+  })
+
+  test("the per-session baseline survives a state reload and counts only the delta", async () => {
+    const { runDir, deps, child } = await boot(`macro baseline
+step implement tasks/alpha.md
+`)
+    let usage = 100
+    child.usageOf = () => usage
+    child.stateOf = () => ACTIVE
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const persisted = readState(runDir) as RunState
+    expect(persisted.countedTokens?.["child-1"]).toBe(100)
+    // Round-trip the document through state.json before advancing the usage.
+    writeJsonAtomic(statePath(runDir), persisted)
+
+    usage = 140
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.spentTokens).toBe(140)
+    expect(state.consumed.tokens).toBe(140)
+    expect(state.countedTokens?.["child-1"]).toBe(140)
+  })
+
+  test("an older state seeds the baseline from its first sweep and adds nothing", async () => {
+    const { runDir, deps, child } = await boot(`macro legacy
+step implement tasks/alpha.md
+`)
+    let usage = 100
+    child.usageOf = () => usage
+    child.stateOf = () => ACTIVE
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const legacy = readState(runDir) as RunState
+    delete legacy.countedTokens
+    writeJsonAtomic(statePath(runDir), legacy)
+
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.spentTokens).toBe(100)
+    expect(state.consumed.tokens).toBe(100)
+    expect(state.countedTokens?.["child-1"]).toBe(100)
+
+    usage = 125
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.spentTokens).toBe(125)
+    expect(state.consumed.tokens).toBe(125)
+  })
+
+  test("a token-budget check sees the nested and post-return total", async () => {
+    const { runDir, deps, child } = await boot(`macro budgeted
+budget tokens=100
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`)
+    child.childrenOf = (sessionID) => (sessionID === "child-1" ? ["child-1-a"] : [])
+    let descendantReads = 0
+    child.usageOf = (sessionID) => {
+      if (sessionID === "child-1") return 60
+      if (sessionID === "child-1-a") {
+        descendantReads += 1
+        // The return read sees 30 (nested total 90); the post-return sweep in
+        // the same tick sees 40, so the budget gate sees 60 + 40.
+        return descendantReads === 1 ? 30 : 40
+      }
+      return null
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(state.run.stopDimension).toBe("tokens")
+    expect(state.spentTokens).toBe(100)
+    expect(state.consumed.tokens).toBe(100)
+    expect(state.steps.s2.status).toBe("pending")
   })
 })

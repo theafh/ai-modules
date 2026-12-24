@@ -546,6 +546,13 @@ export interface RunState {
    */
   countedSessions?: string[]
   /**
+   * Each counted session's last-counted usage, so a still-active session's
+   * later reading contributes only the increase above its persisted baseline.
+   * Optional, so a `state.json` written before the field existed loads
+   * unchanged and seeds a listed session's baseline from its first re-read.
+   */
+  countedTokens?: Record<string, number>
+  /**
    * The child sessions a stop or a bound overrun left behind, each with the step
    * it was dispatched for. Optional, so a `state.json` written before the field
    * loads unchanged. A `prompt` hook reads this set to re-interrupt a session the
@@ -843,18 +850,44 @@ export function readLog(runDir: string, tail = 50): string[] {
 
 /**
  * Add one attempt's tokens to the budget window and the monotonic run total,
- * counting each session once. A session already in `countedSessions` is skipped,
- * so a mailbox counted at overrun and later moved aside never contributes twice.
+ * counting each session once. A session's first reading is counted whole and
+ * recorded as its baseline in `countedTokens`. A later measured reading of an
+ * already-counted session adds only the increase above that baseline and raises
+ * it only when the reading exceeds it, so post-return usage lands once and a
+ * lower reading neither subtracts nor lowers the baseline. A self-reported
+ * reading of an already-counted session adds nothing, so a late mailbox never
+ * inflates a measured session. A listed session with no persisted baseline (an
+ * older `state.json`) seeds its baseline from its first measured reading and
+ * adds nothing on that sweep.
  */
 export function countSessionTokens(
   state: RunState,
   sessionID: string | undefined,
   tokens: number,
+  source: "measured" | "self_report" = "measured",
 ): void {
   if (sessionID !== undefined) {
     state.countedSessions ??= []
-    if (state.countedSessions.includes(sessionID)) return
-    state.countedSessions.push(sessionID)
+    state.countedTokens ??= {}
+    if (!state.countedSessions.includes(sessionID)) {
+      state.countedSessions.push(sessionID)
+      state.countedTokens[sessionID] = tokens
+      state.spentTokens += tokens
+      state.consumed = countTokens(state.consumed, tokens)
+      return
+    }
+    const baseline = state.countedTokens[sessionID]
+    if (baseline === undefined) {
+      if (source === "measured") state.countedTokens[sessionID] = tokens
+      return
+    }
+    if (source === "measured" && tokens > baseline) {
+      const delta = tokens - baseline
+      state.countedTokens[sessionID] = tokens
+      state.spentTokens += delta
+      state.consumed = countTokens(state.consumed, delta)
+    }
+    return
   }
   state.spentTokens += tokens
   state.consumed = countTokens(state.consumed, tokens)

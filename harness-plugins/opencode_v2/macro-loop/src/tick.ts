@@ -866,14 +866,12 @@ function selfReported(value: unknown): number {
 /**
  * Read one session's measured usage, or `null` when it is unreadable. A missing
  * session, a thrown read, a `null` result, and a value that is not a finite
- * non-negative number all read as unreadable, so the caller falls back to the
- * child's self-report.
+ * non-negative number all read as unreadable.
  */
-async function measuredUsage(
+async function sessionUsage(
   deps: RuntimeDeps,
-  sessionID: string | undefined,
+  sessionID: string,
 ): Promise<number | null> {
-  if (sessionID === undefined) return null
   let usage: { tokens: number } | null
   try {
     usage = await deps.spawner.usage({ sessionID })
@@ -882,6 +880,59 @@ async function measuredUsage(
   }
   const tokens = usage?.tokens
   return typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0 ? tokens : null
+}
+
+/**
+ * Read one dispatched session's measured usage across its session tree: the
+ * dispatched session plus every descendant subagent session, each counted once
+ * through a breadth-first walk with a cycle guard. A dispatched session that is
+ * itself unreadable returns `null`, so the caller falls back to the child's
+ * self-report. A spawner without the optional descendant seam, or an unreadable
+ * child list, reads as no descendants, and an unreadable descendant contributes
+ * nothing rather than discarding the readable sessions beside it.
+ */
+async function measuredUsage(
+  deps: RuntimeDeps,
+  sessionID: string | undefined,
+): Promise<number | null> {
+  if (sessionID === undefined) return null
+  const root = await sessionUsage(deps, sessionID)
+  if (root === null) return null
+  let total = root
+  const seen = new Set<string>([sessionID])
+  const queue = [sessionID]
+  while (queue.length > 0 && seen.size < 500) {
+    const parent = queue.shift() as string
+    let children: ReadonlyArray<{ id: string }>
+    try {
+      children = (await deps.spawner.descendants?.({ sessionID: parent })) ?? []
+    } catch {
+      children = []
+    }
+    for (const child of children) {
+      if (seen.has(child.id)) continue
+      seen.add(child.id)
+      const tokens = await sessionUsage(deps, child.id)
+      if (tokens !== null) total += tokens
+      queue.push(child.id)
+    }
+  }
+  return total
+}
+
+/**
+ * Whether a counted session still reports work that may keep accruing usage.
+ * An unreadable state read (`null`) is not evidence of activity. A session is
+ * active while it holds background work, while its descendant read is not a
+ * definite empty tree, while it has never reported idle, or while its busy
+ * time is newer than its idle time.
+ */
+function sessionStillActive(childState: ChildState | null): boolean {
+  if (childState === null) return false
+  if (childState.background) return true
+  if (childState.liveDescendant !== false) return true
+  if (childState.idleAt === null) return true
+  return childState.busyAt !== null && childState.busyAt > childState.idleAt
 }
 
 /**
@@ -954,7 +1005,7 @@ function adoptMisnamedReturn(
     // records that session's tokens below.
     const rejected = readJson<MailboxReturn>(mailboxPath(runDir, record.id))
     if (rejected && typeof rejected.session === "string" && rejected.session !== record.sessionID) {
-      countAttempt(state, rejected.session, selfReported(rejected.tokens))
+      countAttempt(state, rejected.session, selfReported(rejected.tokens), "self_report")
     }
     renameSync(source, mailboxPath(runDir, record.id))
     appendLog(
@@ -1758,7 +1809,7 @@ async function acceptReturn(
       record.summary = "pick returned no selected task path"
     }
   }
-  countAttempt(state, record.sessionID, tokens)
+  countAttempt(state, record.sessionID, tokens, measured !== null ? "measured" : "self_report")
   // The duration is measured at the tick that reads the mailbox, not when the
   // child wrote it, so it overstates the child's own wall time by up to one
   // tick interval and any downtime between the write and the read. The report
@@ -2634,7 +2685,7 @@ async function adoptCompletionResolverReturn(
   const measured = await measuredUsage(deps, resolver.sessionID)
   const tokens = measured ?? selfReported(returned.tokens)
   resolver.tokens = tokens
-  countAttempt(state, resolver.sessionID, tokens)
+  countAttempt(state, resolver.sessionID, tokens, measured !== null ? "measured" : "self_report")
   if (returned.status === "ok") {
     const completed = completeResolvedFold({
       target: resolver.target,
@@ -2781,7 +2832,7 @@ async function adoptResolverReturn(
   const measured = await measuredUsage(deps, resolver.sessionID)
   const tokens = measured ?? selfReported(returned.tokens)
   resolver.tokens = tokens
-  countAttempt(state, resolver.sessionID, tokens)
+  countAttempt(state, resolver.sessionID, tokens, measured !== null ? "measured" : "self_report")
   if (returned.status === "ok") {
     const completed = completeResolvedFold({
       target: resolver.target,
@@ -3176,7 +3227,7 @@ function moveMailboxAside(
     if (!existsSync(path)) continue
     const prior = readJson<MailboxReturn>(path)
     if (prior && typeof prior.session === "string") {
-      countAttempt(state, prior.session, selfReported(prior.tokens))
+      countAttempt(state, prior.session, selfReported(prior.tokens), "self_report")
     }
     while (existsSync(mailboxAsidePath(runDir, stepId, aside))) aside += 1
     renameSync(path, mailboxAsidePath(runDir, stepId, aside))
@@ -5246,8 +5297,22 @@ async function settleAll(
   // Phase 5: complete and clean up lanes whose whole subtree is terminal.
   await finalizeLanes(state, runDir, now, deps)
 
-  // A run completes only when no record is non-terminal and no lane completion
-  // fold is waiting on a retry, so a pending retry keeps the run open even
+  // Phase 6: re-measure every counted session for usage accrued after its
+  // return was first read, adding only the increase above its persisted
+  // baseline. A counted session still reporting active work keeps the run open
+  // so the next tick measures the rest before completion; because the sweep
+  // runs before the completion guard, the tick that completes the run has just
+  // re-measured every counted session.
+  let countedActive = false
+  for (const sessionID of [...(state.countedSessions ?? [])]) {
+    const reading = await measuredUsage(deps, sessionID)
+    if (reading !== null) countAttempt(state, sessionID, reading)
+    if (sessionStillActive(await childStateOf(deps, sessionID, runDir))) countedActive = true
+  }
+
+  // A run completes only when no record is non-terminal, no lane completion
+  // fold is waiting on a retry, and no counted session is still active, so a
+  // pending retry or a still-active counted session keeps the run open even
   // though the position has reached the end.
   const pendingLaneFold = Object.values(state.laneFolds ?? {}).some(
     (entry) => entry.terminal !== true && entry.resolver?.status !== "resolved",
@@ -5255,7 +5320,8 @@ async function settleAll(
   if (
     state.run.status === "running" &&
     positionOf(state) >= state.instances.length &&
-    !pendingLaneFold
+    !pendingLaneFold &&
+    !countedActive
   ) {
     await completeRun(state, runDir, now)
   }
