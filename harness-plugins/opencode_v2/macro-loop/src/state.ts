@@ -269,8 +269,9 @@ export interface StepRecord {
   background?: boolean
   /**
    * True while a step waits to retry after its child was failed as a lost
-   * return. A canonical return that lands in that window belongs to the failed
-   * attempt, so the retry dispatch adopts it instead of renaming it aside.
+   * return. A canonical return or a misnamed file-fallback return that lands in
+   * that window belongs to the failed attempt, so the retry dispatch adopts it
+   * instead of renaming it aside.
    */
   lostReturn?: boolean
   /**

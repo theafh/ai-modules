@@ -1679,8 +1679,8 @@ async function acceptReturn(
 /**
  * The one nudge a dispatched child gets when its own liveness read says nothing
  * is running and it has written no return. It restates the step, the session,
- * and the canonical mailbox path so the child can return without re-reading its
- * brief, and it claims only what the tick observed: no live subagent and no
+ * and the session-scoped mailbox path so the child can return without re-reading
+ * its brief, and it claims only what the tick observed: no live subagent and no
  * background work held. The liveness read includes a running shell job in the
  * session history, so the claim covers a shell the idle hook missed too.
  */
@@ -3047,8 +3047,9 @@ async function routeReminders(
 }
 
 /**
- * Move a step's mailbox out of the way before its next dispatch. The file still
- * carries the prior attempt's session and its self-report; when that session's
+ * Move a step's canonical mailbox and the prior attempt's session-scoped
+ * mailbox out of the way before its next dispatch. Each file still carries the
+ * prior attempt's session and its self-report; when that session's
  * usage was never measured (an overrun read returned `null`), the self-report is
  * the attempt's only token source, so count it here. A session already counted
  * is skipped, so a measured attempt never contributes twice.
