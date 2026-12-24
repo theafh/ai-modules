@@ -553,6 +553,13 @@ export interface RunState {
    */
   countedTokens?: Record<string, number>
   /**
+   * Counted session ids the per-tick sweep has observed settled, so a later
+   * tick stops re-reading a session that can no longer accrue usage. Optional,
+   * so a `state.json` written before the field existed loads unchanged and
+   * observes its counted sessions once more.
+   */
+  settledCountedSessions?: string[]
+  /**
    * The child sessions a stop or a bound overrun left behind, each with the step
    * it was dispatched for. Optional, so a `state.json` written before the field
    * loads unchanged. A `prompt` hook reads this set to re-interrupt a session the

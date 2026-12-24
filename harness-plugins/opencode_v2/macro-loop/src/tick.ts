@@ -70,6 +70,7 @@ import {
   type FoldErrorClass,
 } from "./lanes.js"
 import { taskItemAt } from "./language/selector.js"
+import { isRunningSession } from "./liveness.js"
 import {
   makeQuestionRecord,
   readQuestion,
@@ -922,17 +923,23 @@ async function measuredUsage(
 
 /**
  * Whether a counted session still reports work that may keep accruing usage.
- * An unreadable state read (`null`) is not evidence of activity. A session is
- * active while it holds background work, while its descendant read is not a
- * definite empty tree, while it has never reported idle, or while its busy
- * time is newer than its idle time.
+ * An unreadable state read (`null`) is not evidence of activity, and an
+ * unreadable descendant read (`null`) is unknown rather than active. A session
+ * is active while it holds background work, while it has a live descendant,
+ * or while its own outcome and busy/idle times read as running under the
+ * `isRunningSession` definition: a terminal outcome with no times is settled,
+ * a session with no times and no outcome has not settled, and a busy time
+ * newer than its idle time is mid-turn.
  */
 function sessionStillActive(childState: ChildState | null): boolean {
   if (childState === null) return false
   if (childState.background) return true
-  if (childState.liveDescendant !== false) return true
-  if (childState.idleAt === null) return true
-  return childState.busyAt !== null && childState.busyAt > childState.idleAt
+  if (childState.liveDescendant === true) return true
+  return isRunningSession({
+    id: "",
+    outcome: childState.outcome,
+    time: { busy: childState.busyAt, idle: childState.idleAt },
+  })
 }
 
 /**
@@ -5296,24 +5303,53 @@ async function settleAll(
 
   // Phase 5: complete and clean up lanes whose whole subtree is terminal.
   await finalizeLanes(state, runDir, now, deps)
+}
 
-  // Phase 6: re-measure every counted session for usage accrued after its
-  // return was first read, adding only the increase above its persisted
-  // baseline. A counted session still reporting active work keeps the run open
-  // so the next tick measures the rest before completion; because the sweep
-  // runs before the completion guard, the tick that completes the run has just
-  // re-measured every counted session.
+/**
+ * Phase 6: re-measure every counted session for usage accrued after its return
+ * was first read, adding only the increase above its persisted baseline, and
+ * return whether any of them still reports active work. A counted session the
+ * sweep observes settled is recorded in `settledCountedSessions`, so later
+ * ticks skip its reads and the tick cost no longer scales with the number of
+ * completed steps. The sweep runs once per tick, before the completion guard.
+ */
+async function sweepCountedSessions(
+  state: RunState,
+  runDir: string,
+  deps: RuntimeDeps,
+): Promise<boolean> {
+  const settled = new Set(state.settledCountedSessions ?? [])
   let countedActive = false
   for (const sessionID of [...(state.countedSessions ?? [])]) {
+    if (settled.has(sessionID)) continue
+    // Read liveness before usage: a session observed settled at the earlier
+    // instant cannot accrue usage between the two reads, so the later usage
+    // read is complete when the session is recorded as settled.
+    const childState = await childStateOf(deps, sessionID, runDir)
     const reading = await measuredUsage(deps, sessionID)
     if (reading !== null) countAttempt(state, sessionID, reading)
-    if (sessionStillActive(await childStateOf(deps, sessionID, runDir))) countedActive = true
+    if (sessionStillActive(childState)) {
+      countedActive = true
+    } else if (childState !== null) {
+      settled.add(sessionID)
+    }
   }
+  if (settled.size > 0) state.settledCountedSessions = [...settled]
+  return countedActive
+}
 
-  // A run completes only when no record is non-terminal, no lane completion
-  // fold is waiting on a retry, and no counted session is still active, so a
-  // pending retry or a still-active counted session keeps the run open even
-  // though the position has reached the end.
+/**
+ * A run completes only when no record is non-terminal, no lane completion fold
+ * is waiting on a retry, and no counted session is still active, so a pending
+ * retry or a still-active counted session keeps the run open even though the
+ * position has reached the end.
+ */
+async function completeIfReady(
+  state: RunState,
+  runDir: string,
+  now: number,
+  countedActive: boolean,
+): Promise<void> {
   const pendingLaneFold = Object.values(state.laneFolds ?? {}).some(
     (entry) => entry.terminal !== true && entry.resolver?.status !== "resolved",
   )
@@ -5375,13 +5411,21 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   consumeAnswers(state, runDir, now)
   await routeReminders(state, runDir, now, deps)
 
+  let countedActive = false
   if (state.run.status !== "done" && state.run.status !== "failed") {
     await settleAll(state, runDir, now, deps)
+    // Phase 6: re-measure counted sessions once per tick, before the budget
+    // gate sees this tick's totals and before completion decides. A counted
+    // session still reporting active work keeps the run open so the next tick
+    // measures the rest before completion.
+    countedActive = await sweepCountedSessions(state, runDir, deps)
+    await completeIfReady(state, runDir, now, countedActive)
   }
 
   if (state.run.status === "running" && !requeued) {
     await schedule(state, runDir, now, deps)
     await settleAll(state, runDir, now, deps)
+    await completeIfReady(state, runDir, now, countedActive)
   }
 
   // A settled record carries no answer line into a later dispatch; a record the

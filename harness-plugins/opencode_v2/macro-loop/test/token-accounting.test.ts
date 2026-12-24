@@ -375,7 +375,7 @@ step implement tasks/alpha.md
 
 describe("nested and post-return accounting", () => {
   const ACTIVE = {
-    outcome: "succeeded" as const,
+    outcome: null,
     idleAt: null,
     busyAt: null,
     background: false,
@@ -437,6 +437,48 @@ step implement tasks/alpha.md
     expect(state.run.status).toBe("done")
     expect(state.spentTokens).toBe(130)
     expect(state.consumed.tokens).toBe(130)
+  })
+
+  test("a terminal outcome with null times does not keep the run open", async () => {
+    const { runDir, deps, child } = await boot(`macro settled
+step implement tasks/alpha.md
+`)
+    child.usageOf = () => 100
+    child.stateOf = () => ({
+      ...ACTIVE,
+      outcome: "succeeded" as const,
+      idleAt: null,
+      busyAt: null,
+      liveDescendant: false,
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("done")
+  })
+
+  test("an unreadable descendant tree does not keep the run open", async () => {
+    const { runDir, deps, child } = await boot(`macro unknown-tree
+step implement tasks/alpha.md
+`)
+    child.usageOf = () => 100
+    // The session itself is settled by its outcome and idle time; only the
+    // descendant read is unreadable, which is unknown rather than active.
+    child.stateOf = () => ({
+      ...ACTIVE,
+      outcome: "succeeded" as const,
+      idleAt: 1,
+      busyAt: null,
+      liveDescendant: null,
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.run.status).toBe("done")
   })
 
   test("the per-session baseline survives a state reload and counts only the delta", async () => {
