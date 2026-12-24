@@ -215,7 +215,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_run",
       description:
-        "Start a macro run with an agent and return its run id. `params` supplies the macro's declared parameters as `{ key: value }`. `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead: the macro name, the agent, the step count, and each work item id, the same text `/macro run --dry-run` prints.",
+        "Start a macro run with an agent and return its run id. `agent` must be one of the harness agent list: the host's configured agent ids, validated through `ctx.agent.get`. `params` supplies the macro's declared parameters as `{ key: value }`. `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead: the macro name, the agent, the step count, and each work item id, the same text `/macro run --dry-run` prints.",
       input: object(
         {
           macro: string,

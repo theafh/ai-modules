@@ -60,6 +60,15 @@ describe("resume help text in the README", () => {
   })
 })
 
+describe("macro_run help text", () => {
+  test("the tool description names the discovery path for valid agent values", () => {
+    const description = toolDescription("macro_run").replace(/\s+/g, " ")
+    expect(description).toContain("harness agent list")
+    expect(description).toContain("host's configured agent ids")
+    expect(description).toContain("ctx.agent.get")
+  })
+})
+
 describe("macro_resume help text", () => {
   test("the tool description and the README row each name all three accepted paths", () => {
     const row = lineStartingWith("| `macro_resume` ")

@@ -97,6 +97,7 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     "The child records its result with the `macro_return` tool, or writes the mailbox file its brief names when that tool is unavailable.",
     "A run directory holds `state.json`, `mailbox/`, and `log.jsonl`; the registry spans every repository and worktree.",
     "A macro resolves from the repo store, then the user store, then the shipped `specs/`.",
+    "A `macro_run` `agent` value must be one of the harness agent list: the host's configured agent ids, validated through `ctx.agent.get`.",
     "",
     "## Verbs",
     ...language.verbs.map((verb) => `- ${renderVerb(verb, language.verbSkill[verb])}`),

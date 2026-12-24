@@ -2,9 +2,11 @@
 description: "Name valid agent values or their discovery path in macro_help and the macro_run tool description."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T19:56:08Z
-status: ready
+updated: 2026-12-24T03:52:13Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Document valid macro_run agent values

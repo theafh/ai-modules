@@ -196,6 +196,13 @@ describe("the run model section states the agent-side contract", () => {
     expect(text).toContain("mailbox file")
     expect(text).toContain("repo store, then the user store, then the shipped")
   })
+
+  test("it names the discovery path for valid macro_run agent values", () => {
+    const text = renderHelp().replace(/\s+/g, " ")
+    expect(text).toContain("harness agent list")
+    expect(text).toContain("host's configured agent ids")
+    expect(text).toContain("ctx.agent.get")
+  })
 })
 
 describe("the command statement renders its shells from the language parameter", () => {
