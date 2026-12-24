@@ -56,28 +56,48 @@ describe("canonical specs", () => {
     }
   })
 
-  test("the stacked spec carries its node list and per-step policies", () => {
+  test("the stacked spec carries its two foreach blocks and per-step policies", () => {
     const ast = load("stacked-task-loop.macro")
-    const foreach = ast.body[0]
-    expect(foreach.kind).toBe("foreach")
-    if (foreach.kind !== "foreach") return
-    expect(foreach.selector).toEqual({
+    expect(ast.body).toHaveLength(2)
+    const [implementedForeach, backlogForeach] = ast.body
+    expect(implementedForeach.kind).toBe("foreach")
+    expect(backlogForeach.kind).toBe("foreach")
+    if (implementedForeach.kind !== "foreach" || backlogForeach.kind !== "foreach") return
+
+    expect(implementedForeach.selector).toEqual({
       kind: "tasks",
-      args: { status: "open,ready,implemented" },
+      args: { status: "implemented" },
     })
-    expect(foreach.body.map((node) => (node.kind === "step" ? node.verb : node.kind))).toEqual([
-      "select",
-      "custom",
-      "repeat",
-      "finish",
+    expect(
+      implementedForeach.body.map((node) => (node.kind === "step" ? node.verb : node.kind)),
+    ).toEqual(["select", "repeat", "finish", "commit", "repeat"])
+    const implementedRepeat = implementedForeach.body[1]
+    expect(implementedRepeat.kind).toBe("repeat")
+    if (implementedRepeat.kind !== "repeat") return
+    expect(implementedRepeat.until).toBe("audit_stamped")
+    expect(implementedRepeat.on_unmet).toBe("abandon")
+    expect(implementedRepeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
       "commit",
-      "repeat",
-      "push",
+      "audit",
     ])
-    const custom = foreach.body[1]
+    expect(steps(implementedForeach.body).some((step) => step.verb === "implement")).toBe(false)
+    expect(steps(implementedForeach.body).some((step) => step.verb === "push")).toBe(false)
+
+    expect(backlogForeach.selector).toEqual({
+      kind: "tasks",
+      args: { status: "open,ready,checked" },
+    })
+    expect(backlogForeach.selector.args.status.split(",")).toContain("checked")
+    expect(
+      backlogForeach.body.map((node) => (node.kind === "step" ? node.verb : node.kind)),
+    ).toEqual(["select", "custom", "repeat", "finish", "commit", "repeat"])
+    expect(steps(backlogForeach.body).some((step) => step.verb === "push")).toBe(false)
+    expect(steps(ast.body).some((step) => step.verb === "push")).toBe(false)
+
+    const custom = backlogForeach.body[1]
     if (custom.kind === "step") expect(custom.skill).toBe("task_auto_check")
 
-    const implementRepeat = foreach.body[2]
+    const implementRepeat = backlogForeach.body[2]
     expect(implementRepeat.kind).toBe("repeat")
     if (implementRepeat.kind !== "repeat") return
     expect(implementRepeat.until).toBe("audit_stamped")
@@ -88,7 +108,7 @@ describe("canonical specs", () => {
       "audit",
     ])
 
-    const reviewRepeat = foreach.body[5]
+    const reviewRepeat = backlogForeach.body[5]
     expect(reviewRepeat.kind).toBe("repeat")
     if (reviewRepeat.kind !== "repeat") return
     expect(reviewRepeat.until).toBe("review_clean")
@@ -101,6 +121,13 @@ describe("canonical specs", () => {
 
     expect(stepPolicies(ast.body)).toEqual([
       ["select", "skip"],
+      ["commit", "stop"],
+      ["audit", "skip"],
+      ["finish", "skip"],
+      ["commit", "stop"],
+      ["review", "retry(1)"],
+      ["commit", "stop"],
+      ["select", "skip"],
       ["custom", "retry(2) skip"],
       ["implement", "skip"],
       ["commit", "stop"],
@@ -109,20 +136,25 @@ describe("canonical specs", () => {
       ["commit", "stop"],
       ["review", "retry(1)"],
       ["commit", "stop"],
-      ["push", "stop"],
     ])
   })
 
   test("the merged spec documents its fail-fast four-token edit", () => {
-    const header = readFileSync(join(SPECS, "stacked-task-loop.macro"), "utf8")
+    const source = readFileSync(join(SPECS, "stacked-task-loop.macro"), "utf8")
+    const header = source
       .split("\n")
       .filter((line) => line.startsWith("#"))
       .join("\n")
     expect(header).toContain("fail-fast")
     expect(header).toMatch(/task_auto_check on_error retry\(2\) skip\s*->\s*retry\(2\)/)
     expect(header).toMatch(/on_unmet abandon\s*->\s*on_unmet stop/)
-    expect(header).toMatch(/step implement on_error skip\s*->\s*retry\(2\)/)
+    expect(header).toMatch(
+      /step implement "Work the carried findings from the prior round when the brief relays them; otherwise implement this task\." on_error skip\s*->\s*retry\(2\)/,
+    )
     expect(header).toMatch(/step audit on_error skip\s*->\s*retry\(2\)/)
+    expect(source).toContain(
+      'step implement "Work the carried findings from the prior round when the brief relays them; otherwise implement this task." on_error skip',
+    )
   })
 
   test("the single-task template carries its node list and policies", () => {
@@ -235,5 +267,14 @@ describe("canonical specs", () => {
     expect(specs).toContain("no review or push *step*")
     expect(specs).toContain("a lane fold still pushes the run branch")
     expect(specs).not.toContain("afk-backlog")
+
+    const stackedRow = specs
+      .split("\n")
+      .find((line) => line.startsWith("| Backlog preset |"))
+    expect(stackedRow).toBeDefined()
+    const collapsedRow = (stackedRow ?? "").replace(/\s+/g, " ")
+    expect(collapsedRow).toContain("then `finish`, then `commit`, then the review/commit repeat")
+    expect(collapsedRow).toContain("no push *step* inside the `foreach`")
+    expect(collapsedRow).toContain("a lane fold pushes the run branch")
   })
 })

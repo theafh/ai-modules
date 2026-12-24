@@ -907,7 +907,7 @@ end
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })
 
-  test("the stacked-task-loop foreach preview is byte-for-byte unchanged", () => {
+  test("the stacked-task-loop preview lists its items with the reduced step count", () => {
     const repo = tempRepo({
       "a_task.md": task("open", "a"),
       "b_task.md": task("ready", "b"),
@@ -926,7 +926,7 @@ end
     )
     expect(result.code).toBe(0)
     expect(result.stdout).toBe(
-      "macro stacked-task-loop agent build\nsteps 44\nitem a_task\nitem b_task\n",
+      "macro stacked-task-loop agent build\nsteps 42\nitem a_task\nitem b_task\n",
     )
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })

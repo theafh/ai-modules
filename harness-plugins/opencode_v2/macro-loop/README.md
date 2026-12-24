@@ -969,7 +969,7 @@ The `specs/` directory ships one loop of each kind:
 
 | Kind | Spec | Shape |
 | --- | --- | --- |
-| Backlog preset | `stacked-task-loop.macro` | Select, auto-check, implement/commit/audit repeat, finish, then a review/commit repeat until clean and a push. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
+| Backlog preset | `stacked-task-loop.macro` | Select each live `implemented` task, run the commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean; select each live `open`, `ready`, or `checked` task, auto-check it, run the implement/commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean. The run carries no push *step* inside the `foreach`; a lane fold pushes the run branch. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
 | Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, select that exact task with `tasks(name=$task_file)`, run the `task_auto_check` readiness step, then implement/audit until audited, commit each round, finish, and commit. It carries no review or push *step*; a lane fold still pushes the run branch, because every `foreach` item gets its own lane, not only a parallel block. A copy run without `--param task_file=<name>` selects nothing. |
 | Standalone review loop | `git-review-loop.macro` | No task: review, commit, push, repeat until clean. |
 

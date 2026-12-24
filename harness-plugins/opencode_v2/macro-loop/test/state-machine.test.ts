@@ -2321,6 +2321,12 @@ describe("shipped backlog spec", () => {
     )
     const { runDir, deps, child } = await boot(spec, repo)
     child.reply = (context) => {
+      if (context.text.includes("Verb: implement")) {
+        if (context.text.includes("implemented_task")) {
+          return { status: "failed", summary: "already implemented; no named gaps" }
+        }
+        return { status: "ok", summary: "implemented" }
+      }
       if (context.text.includes("Verb: audit")) return { status: "ok", summary: "audited: no gaps" }
       if (context.text.includes("Verb: review")) return { status: "ok", summary: "clean" }
       if (context.text.includes("Verb: commit")) {
@@ -2336,29 +2342,118 @@ describe("shipped backlog spec", () => {
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
 
-    // t1 is the implemented item: paths sort implemented_task before open_task.
+    // t1 is the implemented item: the implemented block's select is s2@t1.
     const selectBrief = child.dispatches.find((dispatch) => dispatch.stepId === "s2@t1")?.text ?? ""
     expect(selectBrief).toContain("implemented_task")
     expect(selectBrief).toContain(
       "select the yielded item whatever its status, including implemented and audited",
     )
 
-    const item = state.instances.filter((instance) => instance.frames[0] === "t1")
-    const dispatchedItemIds = item
+    const implemented = state.instances.filter(
+      (instance) => instance.workItem?.path === "tasks/implemented_task.md",
+    )
+    expect(implemented.some((instance) => instance.verb === "implement")).toBe(false)
+    const dispatchedItemIds = implemented
       .map((instance) => instance.id)
       .filter((id) => (state.steps[id]?.attempts ?? 0) > 0)
     expect(dispatchedItemIds.length).toBeGreaterThan(0)
 
     // The repeat's audit ran for this item instead of the item being skipped.
-    const auditInstance = item.find(
+    const auditInstance = implemented.find(
       (instance) => instance.verb === "audit" && (state.steps[instance.id]?.attempts ?? 0) > 0,
     )
     expect(auditInstance).toBeDefined()
     if (auditInstance) expect(state.steps[auditInstance.id]?.status).toBe("done")
+    const finishInstance = implemented.find(
+      (instance) => instance.verb === "finish" && (state.steps[instance.id]?.attempts ?? 0) > 0,
+    )
+    expect(finishInstance).toBeDefined()
 
     for (const id of dispatchedItemIds) {
       expect(["skipped", "abandoned"]).not.toContain(state.steps[id]?.status)
     }
+  })
+
+  test("an implemented item whose implement child fails reaches audit and is not finished unaudited", async () => {
+    const repo = tempRepo({
+      "implemented_task.md":
+        "---\nstatus: implemented\ndescription: half-finished\n---\n\n# Implemented\n",
+    })
+    const spec = readFileSync(
+      join(import.meta.dir, "..", "specs", "stacked-task-loop.macro"),
+      "utf8",
+    )
+    const { runDir, deps, child } = await boot(spec, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: implement")) {
+        return { status: "failed", summary: "already implemented; no named gaps" }
+      }
+      if (context.text.includes("Verb: audit")) {
+        return { status: "failed", summary: "audit found gaps" }
+      }
+      if (context.text.includes("Verb: review")) return { status: "ok", summary: "clean" }
+      if (context.text.includes("Verb: commit")) {
+        return { status: "ok", summary: "nothing to commit" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 200; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    const implemented = state.instances.filter(
+      (instance) => instance.workItem?.path === "tasks/implemented_task.md",
+    )
+    expect(implemented.some((instance) => instance.verb === "implement")).toBe(false)
+    const auditInstance = implemented.find(
+      (instance) => instance.verb === "audit" && (state.steps[instance.id]?.attempts ?? 0) > 0,
+    )
+    expect(auditInstance).toBeDefined()
+    const finishInstance = implemented.find((instance) => instance.verb === "finish")
+    expect(finishInstance).toBeDefined()
+    if (finishInstance) expect(state.steps[finishInstance.id]?.attempts ?? 0).toBe(0)
+    expect(child.dispatches.some((dispatch) => dispatch.text.includes("Verb: finish"))).toBe(false)
+  })
+
+  test("a checked task is selected and audited by the stacked loop", async () => {
+    const repo = tempRepo({
+      "checked_task.md":
+        "---\nstatus: checked\ndescription: ready for audit\n---\n\n# Checked\n",
+    })
+    const spec = readFileSync(
+      join(import.meta.dir, "..", "specs", "stacked-task-loop.macro"),
+      "utf8",
+    )
+    const { runDir, deps, child } = await boot(spec, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) return { status: "ok", summary: "audited: no gaps" }
+      if (context.text.includes("Verb: review")) return { status: "ok", summary: "clean" }
+      if (context.text.includes("Verb: commit")) {
+        return { status: "ok", summary: "nothing to commit" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 200; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    const select = child.dispatches.find(
+      (dispatch) =>
+        dispatch.text.includes("Verb: select") && dispatch.text.includes("checked_task"),
+    )
+    expect(select).toBeDefined()
+    const checked = state.instances.filter(
+      (instance) => instance.workItem?.path === "tasks/checked_task.md",
+    )
+    const auditInstance = checked.find(
+      (instance) => instance.verb === "audit" && (state.steps[instance.id]?.attempts ?? 0) > 0,
+    )
+    expect(auditInstance).toBeDefined()
   })
 })
 

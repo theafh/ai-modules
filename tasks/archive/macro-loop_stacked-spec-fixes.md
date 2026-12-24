@@ -2,9 +2,11 @@
 description: "Fix stacked-task-loop: remove the in-foreach push, include checked tasks, handle implemented tasks safely, and correct the edit note and README row."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T00:35:56Z
-status: ready
+updated: 2026-12-24T10:35:15Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Fix the stacked-task-loop shipped preset
