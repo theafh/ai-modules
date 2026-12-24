@@ -2,8 +2,10 @@
 description: "Pass a contract exclusion to git_auto_review and remove the redundant trailing commit in the gateway-slot-release-grace-redesign-ship user macro."
 scope: "opencode user macros"
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T03:19:30Z
-status: ready
+updated: 2026-12-24T16:56:56Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
