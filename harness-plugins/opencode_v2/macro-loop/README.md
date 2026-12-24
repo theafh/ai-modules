@@ -463,9 +463,11 @@ in-memory handle exists, and only then fails through `on_error` — as `command
 interrupted` when the group was killed or already gone, and as `command kill
 failed` with a `command_kill_failed` log event when the kill failed; an unowned
 marker kills the recorded process group only when the live process at
-`child.pid` reports the marker's `child.startedAt`, then fails as `command
-interrupted` through `on_error`, including in supervise-only mode because a
-command is never a host-resumable child.
+`child.pid` reports the marker's `child.startedAt`, then fails through
+`on_error` the same way, as `command interrupted` when the group was killed or
+already gone and as `command kill failed` with a `command_kill_failed` log
+event when the kill failed, including in supervise-only mode because a command
+is never a host-resumable child.
 
 The log records `command_start` with the step, verb `command`, shell, cwd,
 attempt, and pid; `command_result` with the step, verb, attempt, exit code or
@@ -473,8 +475,9 @@ signal, duration, output paths, byte counts, and truncated flag;
 `command_interrupted` with the same result fields for a stop or restart;
 `command_failed` with the step, verb `command`, attempt, and reason for a
 pre-spawn validation or spawn failure; `command_kill_failed` with the step, verb
-`command`, attempt, reason, and error code when killing a stranded command
-group failed; and the ordinary `bound_overrun` with
+`command`, attempt, and error code, plus `reason` on the stop and abandon
+paths, when killing a stranded command group failed; and the ordinary
+`bound_overrun` with
 the step, verb `command`, attempt, retries, and duration for a timeout, with no
 `command_result`, no token count or token source, and no checkpoint or
 `priorAttempt`. `macro stats` and the flyout summary show a `command` row from

@@ -2,9 +2,11 @@
 description: "Kill a stranded command process group owned by this process even when no in-memory handle exists, before marking the record failed."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T20:42:09Z
-status: ready
+updated: 2026-12-24T05:12:21Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: true
 ---
 
 # Do not orphan an owned command without a handle
