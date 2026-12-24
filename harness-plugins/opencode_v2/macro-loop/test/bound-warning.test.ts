@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { writeControl } from "../src/control.js"
 import { renderPrompt } from "../src/prompt.js"
 import { startRun } from "../src/run.js"
-import { readLog, readState, type RunState } from "../src/state.js"
+import { mailboxPath, readLog, readState, sessionMailboxPath, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
@@ -69,6 +69,8 @@ describe("bound_warning at the bound fraction", () => {
     const sent = warningPrompts(child)
     expect(sent).toHaveLength(1)
     expect(sent[0].sessionID).toBe(child.dispatches[0].sessionID)
+    expect(sent[0].text).toContain(sessionMailboxPath(runDir, "s1", sent[0].sessionID))
+    expect(sent[0].text).not.toContain(mailboxPath(runDir, "s1"))
 
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("dispatched")

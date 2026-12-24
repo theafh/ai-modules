@@ -5,7 +5,7 @@
 
 import { appendFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import type { BudgetCounters } from "./budget.js"
+import { countTokens, type BudgetCounters } from "./budget.js"
 import { readJson, writeJsonAtomic } from "./atomic.js"
 import type { Budget, MacroNode, ParamValues, Selector, Verb } from "./language/ast.js"
 import type { QuestionPayload } from "./inbox.js"
@@ -589,6 +589,16 @@ export function mailboxAsidePath(runDir: string, stepId: string, n: number): str
   return join(runDir, "mailbox", `${stepId}.${n}.json`)
 }
 
+/**
+ * The session-scoped file-fallback path a child's brief names. The `session-`
+ * infix keeps it outside `isRecordMailboxName`'s canonical and `${step}.${n}`
+ * aside patterns, so a stale attempt's write lands at its own path and is
+ * ignored by the read-side session check instead of being adopted.
+ */
+export function sessionMailboxPath(runDir: string, stepId: string, sessionID: string): string {
+  return join(runDir, "mailbox", `${stepId}.session-${sessionID}.json`)
+}
+
 export function checkpointPath(runDir: string, stepId: string): string {
   return join(runDir, "checkpoint", `${stepId}.json`)
 }
@@ -813,6 +823,25 @@ export function readLog(runDir: string, tail = 50): string[] {
   } catch {
     return []
   }
+}
+
+/**
+ * Add one attempt's tokens to the budget window and the monotonic run total,
+ * counting each session once. A session already in `countedSessions` is skipped,
+ * so a mailbox counted at overrun and later moved aside never contributes twice.
+ */
+export function countSessionTokens(
+  state: RunState,
+  sessionID: string | undefined,
+  tokens: number,
+): void {
+  if (sessionID !== undefined) {
+    state.countedSessions ??= []
+    if (state.countedSessions.includes(sessionID)) return
+    state.countedSessions.push(sessionID)
+  }
+  state.spentTokens += tokens
+  state.consumed = countTokens(state.consumed, tokens)
 }
 
 /** A fresh step record. */

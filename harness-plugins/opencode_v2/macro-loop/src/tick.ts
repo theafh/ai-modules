@@ -38,7 +38,6 @@ import {
 import {
   countDispatch,
   countFailure,
-  countTokens,
   countVerified,
   emptyCounters,
   exceedsBudget,
@@ -90,9 +89,11 @@ import {
   commandMarkerPath,
   commandOutputPath,
   controlPath,
+  countSessionTokens as countAttempt,
   isTerminalStatus,
   mailboxAsidePath,
   mailboxPath,
+  sessionMailboxPath,
   newStepRecord,
   openBoundPause,
   pickedStatusFilter,
@@ -881,21 +882,6 @@ async function measuredUsage(
   }
   const tokens = usage?.tokens
   return typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0 ? tokens : null
-}
-
-/**
- * Add one attempt's tokens to the budget window and the monotonic run total,
- * counting each session once. A session already in `countedSessions` is skipped,
- * so a mailbox counted at overrun and later moved aside never contributes twice.
- */
-function countAttempt(state: RunState, sessionID: string | undefined, tokens: number): void {
-  if (sessionID !== undefined) {
-    state.countedSessions ??= []
-    if (state.countedSessions.includes(sessionID)) return
-    state.countedSessions.push(sessionID)
-  }
-  state.spentTokens += tokens
-  state.consumed = countTokens(state.consumed, tokens)
 }
 
 /**
@@ -1703,7 +1689,7 @@ function nudgeText(runDir: string, record: StepRecord): string {
     `Nothing is running for session ${record.sessionID ?? "unknown"} as far as the runtime's liveness read shows: ` +
     `no live subagent and no background work held. Your wait is over, so do not redo any work. ` +
     `Write your return now for Step id: ${record.id} with the macro_return tool, ` +
-    `or write the file ${mailboxPath(runDir, record.id)}`
+    `or write the file ${sessionMailboxPath(runDir, record.id, record.sessionID ?? "unknown")}`
   )
 }
 
@@ -1725,7 +1711,7 @@ function boundWarningText(
     `${(boundMs / 60_000).toFixed(1)} minute bound with no return. Stop waiting or sleeping, write a ` +
     `checkpoint of what you have established, and return now: call the macro_return tool with ` +
     `status "ok" and the partial result plus what remains, or status "failed" and a question naming ` +
-    `the blocker, or write the file ${mailboxPath(runDir, record.id)}. Do not poll or wait for a clock ` +
+    `the blocker, or write the file ${sessionMailboxPath(runDir, record.id, record.sessionID ?? "unknown")}. Do not poll or wait for a clock ` +
     `time; the bound kills the step when it runs out.`
   )
 }
@@ -3067,14 +3053,26 @@ async function routeReminders(
  * the attempt's only token source, so count it here. A session already counted
  * is skipped, so a measured attempt never contributes twice.
  */
-function moveMailboxAside(state: RunState, runDir: string, stepId: string, n: number): void {
-  const path = mailboxPath(runDir, stepId)
-  if (!existsSync(path)) return
-  const prior = readJson<MailboxReturn>(path)
-  if (prior && typeof prior.session === "string") {
-    countAttempt(state, prior.session, selfReported(prior.tokens))
+function moveMailboxAside(
+  state: RunState,
+  runDir: string,
+  stepId: string,
+  n: number,
+  sessionID?: string,
+): void {
+  const paths = [mailboxPath(runDir, stepId)]
+  if (sessionID !== undefined) paths.push(sessionMailboxPath(runDir, stepId, sessionID))
+  let aside = n
+  for (const path of paths) {
+    if (!existsSync(path)) continue
+    const prior = readJson<MailboxReturn>(path)
+    if (prior && typeof prior.session === "string") {
+      countAttempt(state, prior.session, selfReported(prior.tokens))
+    }
+    while (existsSync(mailboxAsidePath(runDir, stepId, aside))) aside += 1
+    renameSync(path, mailboxAsidePath(runDir, stepId, aside))
+    aside += 1
   }
-  renameSync(path, mailboxAsidePath(runDir, stepId, n))
 }
 
 /** Handle a failure raised while creating or prompting a child. */
@@ -3144,7 +3142,10 @@ async function dispatch(
   // consumed by a policy retry is not re-adopted, because only a lost-return
   // failure sets the flag.
   if (record.sessionID !== undefined) clearBackgroundMarker(runDir, record.sessionID)
-  const lateReturn = record.lostReturn === true ? readReturn(runDir, record) : null
+  const lateReturn =
+    record.lostReturn === true
+      ? (readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now))
+      : null
   if (lateReturn) {
     record.settledActionApplied = false
     delete record.background
@@ -3180,7 +3181,7 @@ async function dispatch(
   record.attempts += 1
   state.consumed = countDispatch(state.consumed)
   clearBackgroundMarker(runDir, sessionID)
-  moveMailboxAside(state, runDir, instance.id, record.attempts)
+  moveMailboxAside(state, runDir, instance.id, record.attempts, record.sessionID)
   const text = renderPrompt({
     instance,
     state,

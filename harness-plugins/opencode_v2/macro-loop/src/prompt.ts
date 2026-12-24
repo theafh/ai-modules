@@ -11,7 +11,7 @@ import { join } from "node:path"
 import type { ParamValues } from "./language/ast.js"
 import { findPlaceholders, substitute } from "./language/placeholders.js"
 import { laneBranch, ownLaneKey } from "./lanes.js"
-import { mailboxPath, pickedStatusFilter, type PriorAttempt, type RunState, type StepInstance } from "./state.js"
+import { pickedStatusFilter, sessionMailboxPath, type PriorAttempt, type RunState, type StepInstance } from "./state.js"
 
 /**
  * Resolve one `$name` against the innermost enclosing foreach frame that binds
@@ -215,7 +215,7 @@ export function renderPrompt(input: {
   priorAttempt?: PriorAttempt
 }): string {
   const { instance, state, runDir, repo, childSessionID } = input
-  const path = mailboxPath(runDir, instance.id)
+  const path = sessionMailboxPath(runDir, instance.id, childSessionID)
   const item = instance.workItem
   const recordedTaskPath = item ? recordedTaskPathOf(item) : undefined
   const movedTaskPath = archivedTaskPath(repo, recordedTaskPath)

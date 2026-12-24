@@ -2,9 +2,11 @@
 description: "Make macro_return session-scoped so a stale attempt cannot block or overwrite the current attempt's accepted return."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T22:37:34Z
-status: ready
+updated: 2026-12-24T07:56:56Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make macro_return session-scoped

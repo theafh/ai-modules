@@ -14,9 +14,9 @@
  * tool answer free of a runnable `macro` invocation.
  */
 
-import { existsSync } from "node:fs"
+import { existsSync, renameSync } from "node:fs"
 import { isAbsolute, join, resolve } from "node:path"
-import { writeJsonAtomic } from "./atomic.js"
+import { readJson, writeJsonAtomic } from "./atomic.js"
 import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
 import { renderHelp } from "./help.js"
 import type { QuestionPayload } from "./inbox.js"
@@ -25,7 +25,13 @@ import { createMacro, readMacro, resolveMacro } from "./macros.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
 import { dryRun, formatDryRun } from "./run.js"
 import type { MacroService } from "./service.js"
-import { appendLog } from "./state.js"
+import {
+  appendLog,
+  countSessionTokens,
+  mailboxAsidePath,
+  readState,
+  writeState,
+} from "./state.js"
 
 /** The dispatched step a child's `macro_return` call resolves to. */
 export interface ReturnTarget {
@@ -429,15 +435,47 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         if (summary === undefined) {
           return Promise.resolve("macro_return: a one-line summary is required")
         }
-        const target = ctx.findReturnTarget(sessionID ?? "")
+        const callerSession = sessionID ?? ""
+        const target = ctx.findReturnTarget(callerSession)
         if (target === null) {
-          return Promise.resolve(
-            "macro_return: no dispatched macro step belongs to that session; write the mailbox file named in your brief instead",
-          )
+          return Promise.resolve("macro_return: no dispatched macro step belongs to that session")
         }
-        // First-wins: a later call must never overwrite a return already recorded.
+        // First-wins for the calling session: a later call must never overwrite a
+        // return already recorded for it. A canonical file from another session is
+        // a stale attempt's, so move it aside (counting its self-reported tokens
+        // once) and let the current dispatched session write its own return.
         if (existsSync(target.returnPath)) {
-          return Promise.resolve(`macro_return: the return for ${target.step} is already recorded`)
+          const existing = readJson<{ session?: unknown; tokens?: unknown }>(target.returnPath)
+          const prior =
+            existing !== null && typeof existing === "object" ? existing : undefined
+          if (prior !== undefined && prior.session === callerSession) {
+            return Promise.resolve(`macro_return: the return for ${target.step} is already recorded`)
+          }
+          try {
+            const priorSession =
+              prior !== undefined && typeof prior.session === "string" ? prior.session : undefined
+            if (priorSession !== undefined && prior !== undefined) {
+              const state = readState(target.runDir)
+              if (state !== null) {
+                const priorTokens =
+                  typeof prior.tokens === "number" &&
+                  Number.isFinite(prior.tokens) &&
+                  prior.tokens >= 0
+                    ? prior.tokens
+                    : 0
+                countSessionTokens(state, priorSession, priorTokens)
+                writeState(target.runDir, state)
+              }
+            }
+            let aside = 1
+            while (existsSync(mailboxAsidePath(target.runDir, target.step, aside))) aside += 1
+            renameSync(target.returnPath, mailboxAsidePath(target.runDir, target.step, aside))
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            return Promise.resolve(
+              `macro_return: could not record the return for ${target.step}: ${message}`,
+            )
+          }
         }
         const payload: Record<string, unknown> = { status, summary }
         if (typeof input.findings === "string" && input.findings.trim().length > 0) {

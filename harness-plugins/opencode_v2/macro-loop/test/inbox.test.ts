@@ -14,7 +14,7 @@ import {
   writeAnswer,
   writeQuestion,
 } from "../src/inbox.js"
-import { mailboxPath, readLog, readState, type RunState } from "../src/state.js"
+import { mailboxPath, readLog, readState, sessionMailboxPath, type RunState } from "../src/state.js"
 import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
@@ -260,7 +260,7 @@ step implement tasks/alpha.md
     child.reply = (context) =>
       context.index === 0
         ? { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
-        : { status: "ok", summary: "ok" }
+        : null
     await tick(runDir, deps)
     await tick(runDir, deps)
     writeAnswer(runDir, {
@@ -278,20 +278,23 @@ step implement tasks/alpha.md
     expect(child.dispatches[1].stepId).toBe("s1")
     expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
 
-    // A late return from the prior child's session is ignored.
-    const mailbox = join(runDir, "mailbox", "s1.json")
-    writeJsonAtomic(mailbox, {
+    // A late return from the prior child's session is ignored, whether written
+    // at the canonical path or at the prior attempt's session-scoped path.
+    const mailbox = mailboxPath(runDir, "s1")
+    const stale = {
       step: "s1",
       session: "child-1",
       status: "ok",
       summary: "late",
       artifacts: [],
-    })
+    }
+    writeJsonAtomic(mailbox, stale)
+    writeJsonAtomic(sessionMailboxPath(runDir, "s1", "child-1"), stale)
     await tick(runDir, deps)
     expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
 
     // The new child's return advances the run.
-    writeJsonAtomic(mailbox, {
+    writeJsonAtomic(sessionMailboxPath(runDir, "s1", "child-2"), {
       step: "s1",
       session: "child-2",
       status: "ok",

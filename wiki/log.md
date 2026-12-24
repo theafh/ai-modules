@@ -3008,3 +3008,10 @@ The bounds page now records that a question-bearing return follows the step's ba
 - concepts/macro-loop-bounds-and-retry-budget.md: the failure-postures table and paragraph name the question-return policy interaction; `updated:` becomes 2026-12-24
 - concepts/macro-loop-run-ownership.md: the resume-is-the-adoption-verb passage names the answered-brief wording and the every-retry answer delivery; `updated:` becomes 2026-12-24
 - index.md: both concept entries name the new policy interaction and brief wording
+
+## [2026-12-24 08:25] update | Session-scoped macro_return and file-fallback path
+
+The bounds page now records that `macro_return` is session-scoped: a repeat call from the same session is refused, a canonical file left by a different session is moved aside before the current session writes its return, and a session with no dispatched step receives a refusal that names no mailbox path. It also records that the nudge, bound warning, and brief file fallback name the session-scoped `mailbox/<step-id>.session-<session-id>.json` path, which a stale attempt's write cannot reach the canonical return through, and that a late return at that path is adopted before a retry re-dispatches.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the nudge, lost-return adoption, and session-scoped `macro_return` passages name the session-scoped paths and stale-attempt handling; `updated:` becomes 2026-12-24
+- index.md: the bounds entry names the session-scoped return and file-fallback path

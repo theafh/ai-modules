@@ -182,15 +182,19 @@ A macro child records its step return through `macro_return` first. The tool
 derives the step, the session, and the canonical `mailbox/<step-id>.json` path
 from the calling session, writes the return, and logs `return_recorded`, so the
 child never copies or types a filename and a mis-typed path cannot stall the run.
-A later call for the same step is refused, so a recorded return is never
-overwritten.
+The tool is session-scoped: a later call from the same session is refused, so a
+recorded return is never overwritten, while a canonical file left by a different
+session is a stale attempt's and is moved aside (counting its self-reported
+tokens once) before the current dispatched session writes its return.
 
 The file contract stays as a fallback for a deployment or agent whose tool list
-excludes `macro_return`: the child writes `mailbox/<step-id>.json` with the
-`step` and `session` fields the runtime requires, and the tick reads it exactly as
-it reads a tool-written return. The tool serves macro children only; a parent
-session has no dispatched record to return, so its call answers with an error
-instead of writing a file.
+excludes `macro_return`: the child writes the session-scoped path its brief names,
+`mailbox/<step-id>.session-<session-id>.json`, with the `step` and `session`
+fields the runtime requires, and the tick adopts it to the canonical path when
+its `step` and `session` match the dispatched record. The tool serves macro
+children only; a session with no dispatched record has no return to make, so its
+call answers with a refusal that names no mailbox path and asks for no file
+write.
 
 A return may also carry `findings`, the gap list a later step must work. A
 repeat's next round receives the prior round's deciding return in its brief: the
@@ -735,11 +739,14 @@ dispatch clears the marker so a new attempt starts clean. A marker left stale on
 a still-dispatched session with no host event remains bounded by the step bound. A return that lands after
 a false `return_missing` failure settles the step on the retry tick instead of
 being renamed aside by a fresh dispatch. A return written to a misnamed
-file in `mailbox/` is adopted when its `step` and `session` match the dispatched
-record: the runtime moves it to the canonical path and logs `return_adopted` with
-the source file name, so a filename mistake recovers on the next tick instead of
+file in `mailbox/`, including the session-scoped path a brief names for the file
+fallback, is adopted when its `step` and `session` match the dispatched record:
+the runtime moves it to the canonical path and logs `return_adopted` with the
+source file name, so a filename mistake recovers on the next tick instead of
 waiting for the step bound, while a return whose step or session does not match
-is ignored. The runtime writes
+is ignored. The nudge, the bound warning, and the brief's file fallback each name
+the child's own session-scoped path, so a stale attempt's file write lands where
+the read-side session check ignores it. The runtime writes
 `.macro-loop/.gitignore` holding `*`, so run state never enters a commit.
 
 Token totals are measured, not guessed: the runtime reads each child session's

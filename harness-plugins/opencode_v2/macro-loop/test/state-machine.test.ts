@@ -12,8 +12,10 @@ import {
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import {
+  mailboxPath,
   readLog,
   readState,
+  sessionMailboxPath,
   setBackgroundFlag,
   statePath,
   writeState,
@@ -477,7 +479,8 @@ step implement tasks/alpha.md bound=8h
       expect(child.prompts).toHaveLength(2)
       const nudge = child.prompts[1].text
       expect(nudge).toContain("Step id: s1")
-      expect(nudge).toContain(join(runDir, "mailbox", "s1.json"))
+      expect(nudge).toContain(sessionMailboxPath(runDir, "s1", child.dispatches[0].sessionID))
+      expect(nudge).not.toContain(mailboxPath(runDir, "s1"))
       expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
     })
 
@@ -777,6 +780,7 @@ step implement tasks/alpha.md on_error retry(1) stop
 
     test("adopts attempt 1's late return instead of re-dispatching", async () => {
       const { runDir, deps, child, clock, dispatch } = await failFirstAttempt()
+      expect(dispatch.mailboxPath).toBe(sessionMailboxPath(runDir, "s1", dispatch.sessionID))
       writeJsonAtomic(dispatch.mailboxPath, {
         step: "s1",
         session: dispatch.sessionID,
@@ -809,7 +813,7 @@ step implement tasks/alpha.md on_error retry(1) stop
 
     test("moves a canonical mailbox from another session aside before the retry", async () => {
       const { runDir, deps, child, clock, dispatch } = await failFirstAttempt()
-      writeJsonAtomic(dispatch.mailboxPath, {
+      writeJsonAtomic(mailboxPath(runDir, "s1"), {
         step: "s1",
         session: "someone-else",
         status: "ok",
@@ -887,7 +891,8 @@ step commit
     expect(first.text).toContain("Verb: select")
     expect(first.text).toContain("skill: task_select")
     expect(first.text).toContain("needs_operator_decision")
-    expect(first.text).toContain(join(runDir, "mailbox", "s1.json"))
+    expect(first.text).toContain(sessionMailboxPath(runDir, "s1", first.sessionID))
+    expect(first.text).not.toContain(mailboxPath(runDir, "s1"))
     expect(first.text).toContain("Return contract")
     expect(second.text).toContain("nothing to commit")
 

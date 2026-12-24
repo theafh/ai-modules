@@ -3,13 +3,14 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
+import { writeJsonAtomic } from "../src/atomic.js"
 import { executeCommand, AUTHORING, RUN_VERBS, type CommandContext } from "../src/command.js"
 import type { MacroRoots } from "../src/macros.js"
 import { startRun } from "../src/run.js"
 import type { MacroService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import { findReturnTarget } from "../src/index.js"
-import { controlPath, mailboxPath, readLog, readState, writeState, type RunState, type RunStatus } from "../src/state.js"
+import { controlPath, mailboxAsidePath, mailboxPath, readLog, readState, sessionMailboxPath, writeState, type RunState, type RunStatus } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { createRegistry } from "../src/registry.js"
 import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
@@ -1173,8 +1174,108 @@ describe("macro_return", () => {
 
     const text = await tool.execute({ status: "ok", summary: "nope" }, "unknown-session")
 
-    expect(text).toContain("no dispatched macro step belongs to that session")
+    expect(text).toBe("macro_return: no dispatched macro step belongs to that session")
+    expect(text).not.toContain("write")
+    expect(text).not.toContain(mailboxPath(runDir, "s1"))
     expect(existsSync(record.returnPath)).toBe(false)
+  })
+
+  test("a stale session with no dispatched step is refused and leaves a canonical mailbox unchanged", async () => {
+    const { f, runDir, record, sessionID } = await dispatchedRun()
+    const canonical = mailboxPath(runDir, "s1")
+    writeJsonAtomic(canonical, {
+      step: "s1",
+      session: sessionID,
+      status: "ok",
+      summary: "current attempt",
+      artifacts: [],
+    })
+    const before = readFileSync(canonical, "utf8")
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+
+    const text = await tool.execute({ status: "ok", summary: "stale" }, "stale-session")
+
+    expect(text).toContain("no dispatched macro step belongs to that session")
+    expect(readFileSync(canonical, "utf8")).toBe(before)
+    expect(readFileSync(record.returnPath, "utf8")).toBe(before)
+  })
+
+  test("a stale canonical mailbox from another session is moved aside and its tokens counted once", async () => {
+    const { f, deps, runDir, record, sessionID } = await dispatchedRun()
+    const canonical = mailboxPath(runDir, "s1")
+    const stale = {
+      step: "s1",
+      session: "stale-session",
+      status: "ok",
+      summary: "stale attempt",
+      tokens: 7,
+      artifacts: [],
+    }
+    writeJsonAtomic(canonical, stale)
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+
+    const text = await tool.execute({ status: "ok", summary: "current attempt" }, sessionID)
+
+    expect(text).toBe("recorded the return for s1")
+    const current = JSON.parse(readFileSync(canonical, "utf8")) as Record<string, unknown>
+    expect(current.session).toBe(sessionID)
+    expect(current.summary).toBe("current attempt")
+    const aside = mailboxAsidePath(runDir, "s1", 1)
+    expect(existsSync(aside)).toBe(true)
+    expect(JSON.parse(readFileSync(aside, "utf8"))).toEqual(stale)
+    let state = readState(runDir) as RunState
+    expect(state.spentTokens).toBe(7)
+    expect(state.consumed.tokens).toBe(7)
+    expect(state.countedSessions).toContain("stale-session")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.spentTokens).toBe(7)
+    expect(state.consumed.tokens).toBe(7)
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s1.summary).toBe("current attempt")
+  })
+
+  test("a stale attempt's session-scoped file write leaves the accepted canonical return intact and is ignored", async () => {
+    const { f, deps, runDir, record, sessionID } = await dispatchedRun()
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+    })("macro_return")
+    await tool.execute({ status: "ok", summary: "current attempt" }, sessionID)
+    const canonicalBefore = readFileSync(record.returnPath, "utf8")
+    const stalePath = sessionMailboxPath(runDir, "s1", "stale-attempt")
+    writeJsonAtomic(stalePath, {
+      step: "s1",
+      session: "stale-attempt",
+      status: "failed",
+      summary: "stale attempt",
+      artifacts: [],
+    })
+
+    expect(readFileSync(record.returnPath, "utf8")).toBe(canonicalBefore)
+    expect(existsSync(stalePath)).toBe(true)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s1.summary).toBe("current attempt")
+    expect(readFileSync(record.returnPath, "utf8")).toBe(canonicalBefore)
+    expect(existsSync(stalePath)).toBe(true)
+
+    // With no canonical return yet, the stale session-scoped file alone is ignored.
+    const fresh = await dispatchedRun()
+    const freshStale = sessionMailboxPath(fresh.runDir, "s1", "stale-attempt")
+    writeJsonAtomic(freshStale, {
+      step: "s1",
+      session: "stale-attempt",
+      status: "ok",
+      summary: "stale attempt",
+      artifacts: [],
+    })
+    await tick(fresh.runDir, fresh.deps)
+    expect((readState(fresh.runDir) as RunState).steps.s1.status).toBe("dispatched")
   })
 
   test("a settle-time fold resolver's macro_return is accepted from the resolver mailbox and completes the fold", async () => {
@@ -1265,8 +1366,9 @@ end
   })
 
   test("the brief asks for macro_return first and keeps the file fallback", async () => {
-    const { child, record } = await dispatchedRun()
+    const { child, runDir, record } = await dispatchedRun()
     const brief = child.dispatches[0].text
+    const sessionID = child.dispatches[0].sessionID
 
     expect(brief).toContain("macro_return")
     expect(brief).toContain('"question"')
@@ -1276,14 +1378,17 @@ end
     expect(at).toBeGreaterThan(0)
     const toolParagraph = brief.slice(0, at)
     const fallback = brief.slice(at)
+    const scoped = sessionMailboxPath(runDir, "s1", sessionID)
 
     expect(toolParagraph).not.toContain(record.returnPath)
+    expect(toolParagraph).not.toContain(scoped)
     expect(toolParagraph).not.toContain('"step"')
     expect(toolParagraph).not.toContain('"session"')
     // A pick step must be told the tool accepts the task path it chose, or it
     // omits "selected" and the tick fails the step for having picked nothing.
     expect(toolParagraph).toContain('"selected"')
-    expect(fallback).toContain(record.returnPath)
+    expect(fallback).toContain(scoped)
+    expect(fallback).not.toContain(record.returnPath)
     expect(fallback).toContain('"step"')
     expect(fallback).toContain('"session"')
   })
