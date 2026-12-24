@@ -278,13 +278,43 @@ function scopeItems(root: string, args: Readonly<Record<string, string>>): WorkI
   return [...scopes].sort((a, b) => a.localeCompare(b)).map((scope) => ({ id: scope }))
 }
 
+/**
+ * List the files git considers part of the project at `root`, or null when
+ * `root` is not inside a git work tree. `--cached --others --exclude-standard`
+ * includes tracked files and unignored untracked files while excluding
+ * anything git ignores, so ignored output trees are never walked.
+ */
+function gitFilePaths(root: string): string[] | null {
+  let out: string
+  try {
+    out = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+  } catch {
+    return null
+  }
+  return out
+    .split("\0")
+    .filter((path) => path.length > 0 && existsSync(join(root, path)))
+}
+
 function fileItems(root: string, glob: string): WorkItem[] {
   const matcher = globToRegExp(glob)
   const items: WorkItem[] = []
-  walk(root, (abs) => {
-    const rel = toPosix(relative(root, abs))
-    if (matcher.test(rel)) items.push({ id: rel, path: rel })
-  })
+  const gitPaths = gitFilePaths(root)
+  if (gitPaths !== null) {
+    for (const rel of gitPaths) {
+      if (matcher.test(rel)) items.push({ id: rel, path: rel })
+    }
+  } else {
+    walk(root, (abs) => {
+      const rel = toPosix(relative(root, abs))
+      if (matcher.test(rel)) items.push({ id: rel, path: rel })
+    })
+  }
   items.sort((a, b) => (a.path as string).localeCompare(b.path as string))
   return items
 }

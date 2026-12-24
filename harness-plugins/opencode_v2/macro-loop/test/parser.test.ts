@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import { execFileSync } from "node:child_process"
+import * as nodeFs from "node:fs"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { expand } from "../src/expander.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
 import type { MacroNode } from "../src/language/ast.js"
@@ -617,6 +618,91 @@ end
       const items = resolveSelector(selector, root)
       expect(items).toHaveLength(1)
       expect(items[0].id).toMatch(/^[0-9a-f]{40}$/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("files(glob=) resolves from git without reading an ignored output tree", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-files-git-"))
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" })
+      git("init", "-q")
+      git("config", "user.email", "test@example.test")
+      git("config", "user.name", "Test")
+      const app = join(root, "packages", "app")
+      mkdirSync(join(app, "src"), { recursive: true })
+      mkdirSync(join(app, "out", "deep"), { recursive: true })
+      writeFileSync(join(app, ".gitignore"), "out/\n*.log\n")
+      writeFileSync(join(app, "src", "keep.ts"), "export const keep = 1\n")
+      writeFileSync(join(app, "src", "skip.log"), "ignored file\n")
+      writeFileSync(join(app, "out", "deep", "generated.ts"), "ignored output\n")
+      git("add", ".")
+      git("commit", "-qm", "fixture")
+      writeFileSync(join(app, "src", "new.ts"), "export const untracked = 1\n")
+
+      const selector = parseSelector("files(glob=**)")
+      if (!selector) throw new Error("bad selector")
+      const ignoredDir = join(app, "out")
+      const readdirCalls: string[] = []
+      const original = nodeFs.readdirSync
+      const spy = spyOn(nodeFs, "readdirSync").mockImplementation(((path: never, ...rest: never[]) => {
+        readdirCalls.push(String(path))
+        return (original as (...args: never[]) => unknown)(path, ...rest)
+      }) as never)
+      let items: ReturnType<typeof resolveSelector>
+      try {
+        items = resolveSelector(selector, root)
+      } finally {
+        spy.mockRestore()
+      }
+      expect(
+        readdirCalls.filter((path) => path === ignoredDir || path.startsWith(ignoredDir + sep)),
+      ).toEqual([])
+
+      const gitPaths = git("ls-files", "--cached", "--others", "--exclude-standard")
+        .split("\n")
+        .filter((path) => path.length > 0 && nodeFs.existsSync(join(root, path)))
+        .sort((a, b) => a.localeCompare(b))
+      expect(items.map((item) => item.path)).toEqual(gitPaths)
+      expect(items.map((item) => item.path)).toContain("packages/app/src/keep.ts")
+      expect(items.map((item) => item.path)).toContain("packages/app/src/new.ts")
+      expect(items.map((item) => item.path)).not.toContain("packages/app/src/skip.log")
+      expect(items.map((item) => item.path)).not.toContain("packages/app/out/deep/generated.ts")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("files(glob=) selects an unignored untracked file in a git repository", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-files-untracked-"))
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: root })
+      mkdirSync(join(root, "src"), { recursive: true })
+      writeFileSync(join(root, "src", "new.ts"), "export const untracked = 1\n")
+      const selector = parseSelector("files(glob=**)")
+      if (!selector) throw new Error("bad selector")
+      expect(resolveSelector(selector, root).map((item) => item.path)).toEqual(["src/new.ts"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("files(glob=**) falls back to walking a non-git fixture and skips node_modules", () => {
+    const root = mkdtempSync(join(tmpdir(), "macro-loop-files-nongit-"))
+    try {
+      mkdirSync(join(root, "src"), { recursive: true })
+      mkdirSync(join(root, "docs"), { recursive: true })
+      mkdirSync(join(root, "node_modules"), { recursive: true })
+      writeFileSync(join(root, "src", "a.ts"), "a\n")
+      writeFileSync(join(root, "docs", "b.md"), "b\n")
+      writeFileSync(join(root, "node_modules", "x.js"), "x\n")
+      const selector = parseSelector("files(glob=**)")
+      if (!selector) throw new Error("bad selector")
+      expect(resolveSelector(selector, root).map((item) => item.path)).toEqual([
+        "docs/b.md",
+        "src/a.ts",
+      ])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

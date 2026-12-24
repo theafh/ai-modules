@@ -2,9 +2,11 @@
 description: "Stop files(glob=...) from synchronously walking ignored output trees on the server event loop; prune ignored directories or resolve from git."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T17:53:31Z
-status: ready
+updated: 2026-12-24T01:30:50Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Keep files(glob=...) off the whole-repository synchronous walk
