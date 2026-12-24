@@ -50,8 +50,9 @@ export const VERBS = [
 export type Verb = (typeof VERBS)[number]
 
 /**
- * The skill each verb runs; `push` runs git directly, `prompt` carries a
- * free-form instruction with no skill, and `custom` names its own skill.
+ * The skill each verb runs; `push` has no skill and spawns a child session
+ * whose prompt tells it to run git, `prompt` carries a free-form instruction
+ * with no skill, and `custom` names its own skill.
  */
 export const VERB_SKILL: Readonly<Record<Exclude<Verb, "custom" | "prompt">, string | null>> = {
   select: "task_select",

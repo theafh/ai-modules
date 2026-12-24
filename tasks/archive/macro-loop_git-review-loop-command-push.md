@@ -2,9 +2,11 @@
 description: "Make git-review-loop push without spawning a child session, using a command step, and fix the stale push contract comment."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T17:15:43Z
-status: ready
+updated: 2026-12-24T00:50:22Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Stop git-review-loop pushing through a child session

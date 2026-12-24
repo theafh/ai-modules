@@ -8,5 +8,5 @@ budget iterations=50 wallclock=10h consecutive_errors=3
 repeat max_rounds=5 on_unmet stop
   step review on_error retry(1) bound=4h
   step commit on_error stop bound=30m
-  step push on_error stop bound=30m
+  command on_error stop bound=30m "git push"
 until review_clean

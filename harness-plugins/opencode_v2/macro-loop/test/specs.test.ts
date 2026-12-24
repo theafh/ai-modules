@@ -169,15 +169,18 @@ describe("canonical specs", () => {
     expect(repeat.until).toBe("review_clean")
     expect(repeat.on_unmet).toBe("stop")
     expect(repeat.max_rounds).toBe(5)
-    expect(repeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
-      "review",
-      "commit",
-      "push",
-    ])
+    expect(
+      repeat.body.map((node) => (node.kind === "step" ? node.verb : node.kind)),
+    ).toEqual(["review", "commit", "command"])
+    const push = repeat.body[2]
+    expect(push.kind).toBe("command")
+    if (push.kind !== "command") return
+    expect(push.command).toBe("git push")
+    expect(push.on_error).toBe("stop")
+    expect(push.bound).toBe("30m")
     expect(stepPolicies(ast.body)).toEqual([
       ["review", "retry(1)"],
       ["commit", "stop"],
-      ["push", "stop"],
     ])
   })
 
