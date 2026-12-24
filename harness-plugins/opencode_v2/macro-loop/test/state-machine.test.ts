@@ -22,6 +22,7 @@ import {
   type RunState,
   type RunStatus,
 } from "../src/state.js"
+import { STALE_MS } from "../src/registry.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
@@ -1476,6 +1477,67 @@ step implement tasks/alpha.md bound=5m
     expect(lines).toHaveLength(1)
     expect(lines[0].gapMs).toBe(5 * 60_000)
     expect(lines[0].steps).toEqual(["s1"])
+  })
+
+  test("stall_gap records whether the prior tick was in flight, slow, or the runtime was suspended", async () => {
+    const causes: unknown[] = []
+
+    // Suspended: the marker is clear and the prior tick's duration is at or
+    // below the stale window, so the runtime did not tick during the gap.
+    {
+      const { runDir, deps, child, clock } = await boot(BOUNDED)
+      child.reply = () => null
+      await tick(runDir, deps)
+      clock.advance(STALE_MS + 1)
+      await tick(runDir, deps)
+      const lines = stallLines(runDir)
+      expect(lines).toHaveLength(1)
+      expect(lines[0].gapCause).toBe("suspended")
+      causes.push(lines[0].gapCause)
+    }
+
+    // Slow: the clock advances past the stale window while the tick is in
+    // flight, so its recorded duration exceeds STALE_MS.
+    {
+      const { runDir, deps, child, clock } = await boot(BOUNDED)
+      child.reply = () => {
+        clock.advance(STALE_MS + 1)
+        return null
+      }
+      await tick(runDir, deps)
+      child.reply = () => null
+      await tick(runDir, deps)
+      const lines = stallLines(runDir)
+      expect(lines).toHaveLength(1)
+      expect(lines[0].gapCause).toBe("slow")
+      causes.push(lines[0].gapCause)
+    }
+
+    // In-flight: a real tick persists its marker before it completes, and a
+    // marker left set as a crashed tick would leaves the next gap in-flight.
+    {
+      const { runDir, deps, child, clock } = await boot(BOUNDED)
+      let persistedInFlight: boolean | undefined
+      child.reply = () => {
+        persistedInFlight = readState(runDir)?.run.tickInFlight
+        return null
+      }
+      await tick(runDir, deps)
+      expect(persistedInFlight).toBe(true)
+      const crashed = readState(runDir) as RunState
+      expect(crashed.run.tickInFlight).toBeUndefined()
+      crashed.run.tickInFlight = true
+      writeState(runDir, crashed)
+      clock.advance(STALE_MS + 1)
+      await tick(runDir, deps)
+      const lines = stallLines(runDir)
+      expect(lines).toHaveLength(1)
+      expect(lines[0].gapCause).toBe("in-flight")
+      causes.push(lines[0].gapCause)
+    }
+
+    // A constant gapCause across the three scenarios fails here.
+    expect(new Set(causes).size).toBe(3)
   })
 
   test("a child question observed after a stall gap opens at the last tick and banks once", async () => {

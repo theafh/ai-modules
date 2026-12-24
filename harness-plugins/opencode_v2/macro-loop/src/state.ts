@@ -474,6 +474,21 @@ export interface RunState {
      * Absent reads as the dispatch instant.
      */
     lastTickAt?: number
+    /**
+     * True while a tick is executing, persisted at tick entry so a crash or a
+     * hung tick leaves the marker set. The next tick's stall-gap diagnostic
+     * reads it to report `in-flight`: a prior tick began and never recorded
+     * completion.
+     */
+    tickInFlight?: boolean
+    /**
+     * The duration in milliseconds of the most recent completed tick, measured
+     * from tick entry to its final write. The next tick's stall-gap diagnostic
+     * reads it to tell a slow tick (`slow`) from a runtime that did not tick
+     * during the gap (`suspended`). Absent on a run whose last tick predates the
+     * field, which reads as at or below the stale window.
+     */
+    lastTickDurationMs?: number
   }
   origin: { sessionID: string | null }
   budget: Budget

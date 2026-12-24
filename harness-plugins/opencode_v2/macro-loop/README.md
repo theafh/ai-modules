@@ -678,8 +678,11 @@ than the registry's two-minute stale window in which the runtime itself did not
 tick — a host sleep, a server outage, or a wedged ticker — is excluded from the
 step's bound clock and from the elapsed time `macro status` prints, so operator
 time and a ticker outage never kill a running step. The tick that observes such a
-gap appends one `stall_gap` line carrying the gap in milliseconds and the steps
-it opened. The run-level `budget wallclock` is the other clock: it stays
+gap appends one `stall_gap` line carrying the gap in milliseconds, the steps
+it opened, and a `gapCause` of `in-flight` (the prior tick began and never
+recorded completion), `slow` (the prior tick's recorded duration exceeded the
+stale window), or `suspended` (the marker was clear and the prior duration was
+at or below the stale window). The run-level `budget wallclock` is the other clock: it stays
 calendar time from the run start, so a stall counts against it. The bound is the
 last resort: a dispatched child
 that goes idle without writing a return first gets one nudge after a 60-second

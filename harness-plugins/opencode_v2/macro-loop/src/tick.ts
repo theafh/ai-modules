@@ -1054,10 +1054,26 @@ function closeResolverWaits(state: RunState, now: number): void {
  * closes it at this tick. A record whose interval is already open keeps it, so
  * one operator wait that spans the gap counts once.
  */
-function openStallGap(state: RunState, runDir: string, now: number): void {
+function classifyStallGap(
+  tickInFlight: boolean | undefined,
+  lastTickDurationMs: number | undefined,
+): "in-flight" | "slow" | "suspended" {
+  if (tickInFlight === true) return "in-flight"
+  if (lastTickDurationMs !== undefined && lastTickDurationMs > STALE_MS) return "slow"
+  return "suspended"
+}
+
+function openStallGap(
+  state: RunState,
+  runDir: string,
+  now: number,
+  priorTickInFlight: boolean | undefined,
+  priorTickDurationMs: number | undefined,
+): void {
   const lastTickAt = state.run.lastTickAt ?? now
   const gapMs = now - lastTickAt
   if (gapMs <= STALE_MS) return
+  const gapCause = classifyStallGap(priorTickInFlight, priorTickDurationMs)
   const opened: string[] = []
   for (const record of Object.values(state.steps)) {
     if (record.status !== "dispatched" || record.boundPausedAt !== undefined) continue
@@ -1075,7 +1091,7 @@ function openStallGap(state: RunState, runDir: string, now: number): void {
     resolver.boundPausedAt = Math.max(resolver.dispatchedAt ?? lastTickAt, lastTickAt)
     opened.push(resolver.resolverStep)
   }
-  appendLog(runDir, { event: "stall_gap", gapMs, steps: opened }, now)
+  appendLog(runDir, { event: "stall_gap", gapMs, gapCause, steps: opened }, now)
 }
 
 /**
@@ -5177,9 +5193,19 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
     writeState(runDir, state)
   }
 
+  // The prior tick's persisted signals decide the gap cause, so they are read
+  // before this tick marks itself in flight.
+  const priorTickInFlight = state.run.tickInFlight
+  const priorTickDurationMs = state.run.lastTickDurationMs
+
   // A stretch with no tick is a wait the runtime itself observed only after it
   // ended, so it opens here, before any transition this tick performs.
-  openStallGap(state, runDir, now)
+  openStallGap(state, runDir, now, priorTickInFlight, priorTickDurationMs)
+
+  // Mark this tick in flight and persist it early, so a crash or a hung tick
+  // leaves the marker set for the next tick's stall-gap diagnosis.
+  state.run.tickInFlight = true
+  writeState(runDir, state)
   await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)
   // The reload point sits after `reconcile`, so an in-flight child keeps the
@@ -5205,8 +5231,12 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
 
   // Record this tick's instant before the final write, so the next tick can
   // open a question-driven wait at the last observed instant instead of the
-  // observing one.
+  // observing one. Record the tick's duration and clear the in-flight marker in
+  // the same write, so a completed tick reads as clear and a crashed one stays
+  // marked.
   state.run.lastTickAt = now
+  state.run.lastTickDurationMs = Math.max(0, deps.clock.now() - now)
+  delete state.run.tickInFlight
   writeState(runDir, state)
   // Publish after the final write, so every tick refreshes the heartbeat and
   // the position, including the tick that makes a run terminal.

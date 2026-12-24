@@ -2,9 +2,11 @@
 description: "Record tick in-flight or slow diagnostics on stall_gap events so the cause of a long tick gap is identifiable."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T01:39:02Z
-status: ready
+updated: 2026-12-24T11:45:55Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Record the cause of a stall gap
