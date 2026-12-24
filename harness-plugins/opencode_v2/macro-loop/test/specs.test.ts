@@ -131,8 +131,16 @@ describe("canonical specs", () => {
     const foreach = ast.body[0]
     expect(foreach.kind).toBe("foreach")
     if (foreach.kind !== "foreach") return
-    expect(foreach.selector).toEqual({ kind: "files", args: { glob: "tasks/$task_file.md" } })
-    const repeat = foreach.body[0]
+    expect(foreach.selector).toEqual({ kind: "tasks", args: { name: "$task_file" } })
+    expect(foreach.body.map((node) => (node.kind === "step" ? node.verb : node.kind))).toEqual([
+      "custom",
+      "repeat",
+      "finish",
+      "commit",
+    ])
+    const readiness = foreach.body[0]
+    if (readiness.kind === "step") expect(readiness.skill).toBe("task_auto_check")
+    const repeat = foreach.body[1]
     expect(repeat.kind).toBe("repeat")
     if (repeat.kind !== "repeat") return
     expect(repeat.body.map((node) => node.kind === "step" && node.verb)).toEqual([
@@ -140,10 +148,16 @@ describe("canonical specs", () => {
       "audit",
       "commit",
     ])
+    const implement = repeat.body[0]
+    expect(
+      implement.kind === "step" &&
+        implement.args.some((arg) => arg.includes("Work the carried findings from the prior round")),
+    ).toBe(true)
     expect(repeat.until).toBe("audit_stamped")
     expect(repeat.on_unmet).toBe("stop")
-    expect(foreach.body[1].kind).toBe("step")
+    expect(foreach.body[2].kind).toBe("step")
     expect(stepPolicies(ast.body)).toEqual([
+      ["custom", "retry(2) skip"],
       ["implement", "retry(1) escalate"],
       ["audit", "retry(1) escalate"],
       ["commit", "stop"],

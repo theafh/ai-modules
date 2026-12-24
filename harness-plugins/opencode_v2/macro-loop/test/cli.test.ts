@@ -141,8 +141,50 @@ describe("macro CLI", () => {
     )
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("macro single-task-implement-audit")
-    expect(result.stdout).toContain("item tasks/a_task.md")
+    expect(result.stdout).toContain("item a_task")
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
+  test("run --dry-run selects exactly the named task, and a glob-like value selects none", () => {
+    const repo = tempRepo({
+      "a_task.md": "---\nstatus: open\ndescription: a\n---\n\n# A\n",
+      "b_task.md": "---\nstatus: open\ndescription: b\n---\n\n# B\n",
+    })
+    const named = cli(
+      [
+        "run",
+        join(SPECS, "single-task-implement-audit.macro"),
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--param",
+        "task_file=a_task",
+        "--dry-run",
+      ],
+      repo,
+    )
+    expect(named.code).toBe(0)
+    expect(named.stdout).toContain("item a_task")
+    expect(named.stdout).not.toContain("item b_task")
+
+    const glob = cli(
+      [
+        "run",
+        join(SPECS, "single-task-implement-audit.macro"),
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--param",
+        "task_file=*",
+        "--dry-run",
+      ],
+      repo,
+    )
+    expect(glob.code).toBe(0)
+    expect(glob.stdout).not.toContain("item a_task")
+    expect(glob.stdout).not.toContain("item b_task")
   })
 
   test("run without --agent exits non-zero with usage", () => {
@@ -684,7 +726,7 @@ describe("dry-run preview parity across the CLI, the command, and macro_run", ()
     )
     expect(result.code).toBe(0)
     expect(result.stdout).toBe(
-      "macro single-task-implement-audit agent build\nsteps 11\nitem tasks/a_task.md\n",
+      "macro single-task-implement-audit agent build\nsteps 12\nitem a_task\n",
     )
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })

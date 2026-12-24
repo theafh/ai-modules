@@ -190,7 +190,7 @@ describe("macro command run verbs", () => {
     // A non-zero step count proves the preview expanded the work set, not just
     // echoed the name; the fixture's one task yields one work item.
     expect(lines[1]).toMatch(/^steps [1-9]\d*$/)
-    expect(lines.slice(2)).toEqual(["item tasks/alpha.md"])
+    expect(lines.slice(2)).toEqual(["item alpha"])
     expect(calls.run).toHaveLength(0)
     expect(existsSync(join(f.repo, ".macro-loop"))).toBe(false)
   })

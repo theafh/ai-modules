@@ -526,7 +526,7 @@ step implement tasks/alpha.md
       repo,
     )
     expect(supplied.code).toBe(0)
-    expect(supplied.stdout).toContain("item tasks/a_task.md")
+    expect(supplied.stdout).toContain("item a_task")
   })
 
   test("dryRun refuses a missing required parameter without touching the repo", () => {

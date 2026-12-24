@@ -2,8 +2,10 @@
 description: "Add a readiness step, use an exact-name selector, and carry audit findings in single-task-implement-audit.macro."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T23:13:35Z
-status: ready
+updated: 2026-12-24T09:32:17Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
