@@ -2,9 +2,11 @@
 description: "Require a live-prerequisite check in every repo ship macro's select override and pin that wording with a deterministic test."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T23:13:32Z
-status: ready
+updated: 2026-12-24T09:02:17Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Require a live-prerequisite check in select overrides
