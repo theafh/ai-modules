@@ -2,9 +2,11 @@
 description: "Keep the run seed commit's operator files out of the lane review subject so review children stay within task scope."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T22:20:32Z
-status: ready
+updated: 2026-12-24T08:35:20Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Keep operator files out of the lane review subject

@@ -561,7 +561,10 @@ append-only `log.jsonl`. A parallel lane runs in its own git worktree under
 `.macro-loop/<run-id>/lanes/<sanitized-lane-key>/`, checked out on
 `macro-lane/<run-id>/<sanitized-lane-key>`; a top-level `worktree <name>` block
 runs in `.macro-loop/<run-id>/worktrees/<sanitized-name>/`, checked out on
-`macro-worktree/<run-id>/<sanitized-name>`. A lane's and a worktree block's
+`macro-worktree/<run-id>/<sanitized-name>`. The run seed commit bases every lane
+branch, and the seed commit's operator paths (`.opencode/macros/`) are excluded
+from the lane review subject so a review child sees the task's changes rather
+than the operator's uncommitted files. A lane's and a worktree block's
 commits are cherry-picked back into the run repository (or into its enclosing
 lane's or worktree's tree) as the lane folds, and the folded run branch is pushed
 to `origin`. A `worktree` block whose creation fails in a git repository fails

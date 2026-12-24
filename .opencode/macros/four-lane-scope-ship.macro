@@ -47,7 +47,7 @@ foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_1 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -64,7 +64,7 @@ foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_1 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -81,7 +81,7 @@ foreach files(glob=.opencode/lanes/macro-loop.lane) as lane_1 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -102,7 +102,7 @@ foreach tasks(name=slop-catch_skill) as lane_2 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -116,7 +116,7 @@ foreach tasks(name=slop-catch_skill) as lane_2 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -130,7 +130,7 @@ foreach tasks(name=slop-catch_skill) as lane_2 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -147,7 +147,7 @@ foreach tasks(name=slop-catch_skill) as lane_2 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -168,7 +168,7 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -185,7 +185,7 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -202,7 +202,7 @@ foreach tasks(name=deployment_output-style-opencode) as lane_3 parallel 4
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -223,7 +223,7 @@ foreach tasks(name=agent-spinner_recipes-verify-before-repair) as lane_4 paralle
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop
@@ -240,7 +240,7 @@ foreach tasks(name=agent-spinner_recipes-verify-before-repair) as lane_4 paralle
     step finish bound=1h on_error stop
     step commit bound=1h on_error stop
     repeat max_rounds=4 on_unmet stop
-      step review "ignore changes to task files" bound=6h on_error retry(1) stop
+      step review "exclude .opencode/macros/ exclude tasks/" bound=6h on_error retry(1) stop
       step commit bound=1h on_error stop
     until review_clean
     step commit bound=1h on_error stop

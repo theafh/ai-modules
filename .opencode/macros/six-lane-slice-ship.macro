@@ -36,7 +36,7 @@ foreach tasks(name=agent-spinner_routing-and-gates-opencode) as lane_1 parallel 
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -50,7 +50,7 @@ foreach tasks(name=agent-spinner_routing-and-gates-opencode) as lane_1 parallel 
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -64,7 +64,7 @@ foreach tasks(name=agent-spinner_routing-and-gates-opencode) as lane_1 parallel 
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -82,7 +82,7 @@ foreach tasks(name=task-auto-check_product-decision-ready-opencode) as lane_2 pa
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -96,7 +96,7 @@ foreach tasks(name=task-auto-check_product-decision-ready-opencode) as lane_2 pa
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -110,7 +110,7 @@ foreach tasks(name=task-auto-check_product-decision-ready-opencode) as lane_2 pa
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -128,7 +128,7 @@ foreach tasks(name=wiki-fix_subagent-report-relay-opencode) as lane_3 parallel 4
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -142,7 +142,7 @@ foreach tasks(name=wiki-fix_subagent-report-relay-opencode) as lane_3 parallel 4
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip
@@ -163,7 +163,7 @@ foreach tasks(name=macro-loop_command-step) as lane_4 parallel 4
     step finish bound=1h on_error skip
     step commit bound=1h on_error retry(2) skip
     repeat max_rounds=8 on_unmet abandon
-      step review "ignore changes to task files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
+      step review "exclude .opencode/macros/ exclude tasks/ This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=6h on_error retry(2) skip
       step commit bound=1h on_error retry(2) skip
     until review_clean
     step commit bound=1h on_error retry(2) skip

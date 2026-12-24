@@ -27,7 +27,7 @@ A non-git repository has no tree to isolate: `startRun` probes `git rev-parse` o
 
 ## Seeding the run repository
 
-A run started on a dirty tree would otherwise leave the operator's uncommitted work outside every lane, and the first fold would meet a target that is not clean. After the run root's `.macro-loop/.gitignore` is written, `startRun` stages tracked and untracked changes with `git add -A` and commits them onto the checked-out branch as a seed commit. A clean tree records no commit; a repository with no configured git identity skips the commit and logs `seed_skipped` rather than failing the run. Every lane therefore branches from a clean tree that already carries the operator's work, and a lane's commit carries none of it.
+A run started on a dirty tree would otherwise leave the operator's uncommitted work outside every lane, and the first fold would meet a target that is not clean. After the run root's `.macro-loop/.gitignore` is written, `startRun` stages tracked and untracked changes with `git add -A` and commits them onto the checked-out branch as a seed commit. A clean tree records no commit; a repository with no configured git identity skips the commit and logs `seed_skipped` rather than failing the run. Every lane therefore branches from a clean tree that already carries the operator's work, and a lane's commit carries none of it. The run seed commit bases every lane branch, and the lane review step excludes the seed commit's operator paths (`.opencode/macros/`) and `tasks/` from the review subject through explicit `exclude <pathspec>` arguments, so a review child sees the task's changes rather than the operator's uncommitted files.
 
 ## Folding on settle
 

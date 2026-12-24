@@ -1,12 +1,22 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import { findReturnTarget } from "../src/index.js"
+import type { MacroNode, StepNode } from "../src/language/ast.js"
+import { parse } from "../src/language/parser.js"
 import type { MacroRoots } from "../src/macros.js"
 import { macroTools } from "../src/tool.js"
 import {
@@ -50,11 +60,11 @@ function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim()
 }
 
-async function boot(source: string, repo = tempRepo()) {
+async function boot(source: string, repo = tempRepo(), specName = "run.macro") {
   const clock = new FakeClock()
   const child = new FakeChild()
   const deps = makeDeps(clock, child)
-  const specPath = writeSpec(repo, source)
+  const specPath = writeSpec(repo, source, specName)
   const started = await startRun({
     specPath,
     repo,
@@ -2404,6 +2414,224 @@ end
     const innerSha = git(repo, "rev-list", "HEAD").split("\n")[innerSubject]
     expect(git(repo, "show", "--name-only", "--format=", innerSha).trim()).toBe("x.md")
     expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("macro-loop: seed uncommitted work")
+  })
+})
+
+describe("lane review subject excludes seed commit operator paths", () => {
+  const REVIEW_ARGS = "exclude .opencode/macros/ exclude tasks/"
+  const OPERATOR = ".opencode/macros/example.macro"
+  const OPERATOR_CONTENT = "operator macro\n"
+
+  function seedOperatorFile(repo: string, content = OPERATOR_CONTENT): string {
+    const path = join(repo, OPERATOR)
+    mkdirSync(join(repo, ".opencode", "macros"), { recursive: true })
+    writeFileSync(path, content)
+    return path
+  }
+
+  function reviewRoundSource(reviewArgs: string): string {
+    return `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  repeat max_rounds=4 on_unmet stop
+    step review "${reviewArgs}"
+    step commit
+  until review_clean
+end
+`
+  }
+
+  test("a lane review brief carries both exclusions and its filtered diff keeps only lane code", async () => {
+    const repo = tempRepo(tree(["a"]))
+    seedOperatorFile(repo)
+    const initial = git(repo, "rev-parse", "HEAD")
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+  step review "${REVIEW_ARGS}"
+  step commit $task
+end
+`,
+      repo,
+      ".opencode/macros/run.macro",
+    )
+    let unfiltered = ""
+    let filtered = ""
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "code.txt", "lane code\n")
+      if (verb === "review") {
+        unfiltered = git(context.directory, "diff", "--name-only", `${initial}..HEAD`)
+        filtered = git(
+          context.directory,
+          "diff",
+          "--name-only",
+          `${initial}..HEAD`,
+          "--",
+          ".",
+          ":(exclude).opencode/macros/",
+          ":(exclude)tasks/",
+        )
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    expect(state.run.status).toBe("done")
+    const review = dispatchOf(child, "s3@t1")
+    expect(review?.text).toContain("exclude .opencode/macros/")
+    expect(review?.text).toContain("exclude tasks/")
+    expect(unfiltered.split("\n")).toContain(".opencode/macros/example.macro")
+    expect(unfiltered.split("\n")).toContain("tasks/a.md")
+    expect(filtered.split("\n").filter(Boolean)).toEqual(["code.txt"])
+  })
+
+  test("every lane macro review step carries both exclusions while non-lane macros keep their arguments", () => {
+    const macrosDir = join(import.meta.dir, "..", "..", "..", "..", ".opencode", "macros")
+    const names = readdirSync(macrosDir)
+      .filter((name) => name.endsWith(".macro"))
+      .sort()
+    function collect(
+      nodes: readonly MacroNode[],
+      inLane: boolean,
+    ): Array<{ step: StepNode; inLane: boolean }> {
+      const out: Array<{ step: StepNode; inLane: boolean }> = []
+      for (const node of nodes) {
+        if (node.kind === "step") {
+          if (node.verb === "review") out.push({ step: node, inLane })
+          continue
+        }
+        if (node.kind === "foreach" || node.kind === "worktree") {
+          out.push(...collect(node.body, true))
+        } else if (node.kind === "repeat" || node.kind === "do") {
+          out.push(...collect(node.body, inLane))
+        }
+      }
+      return out
+    }
+    const reviewsByMacro = new Map<string, Array<{ step: StepNode; inLane: boolean }>>()
+    for (const name of names) {
+      const ast = parse(readFileSync(join(macrosDir, name), "utf8")).ast
+      reviewsByMacro.set(name, collect(ast.body, false))
+    }
+    const laneMacros: string[] = []
+    const missingOperator: string[] = []
+    const missingTasks: string[] = []
+    const leftoverPhrase: string[] = []
+    for (const [name, reviews] of reviewsByMacro) {
+      if (reviews.some(({ inLane }) => inLane)) laneMacros.push(name)
+      for (const { step, inLane } of reviews) {
+        if (!inLane) continue
+        const args = step.args.join(" ")
+        if (!args.includes("exclude .opencode/macros/")) missingOperator.push(`${name}: ${args}`)
+        if (!args.includes("exclude tasks/")) missingTasks.push(`${name}: ${args}`)
+        if (args.includes("ignore changes to task files")) leftoverPhrase.push(`${name}: ${args}`)
+      }
+    }
+    for (const expected of [
+      "backlog-single-lane-ship.macro",
+      "five-lane-scope-ship.macro",
+      "four-lane-scope-ship.macro",
+      "git-rcq-dual-lane.macro",
+      "six-lane-slice-ship.macro",
+      "tests-single-lane-ship.macro",
+    ]) {
+      expect(laneMacros).toContain(expected)
+    }
+    expect(missingOperator).toEqual([])
+    expect(missingTasks).toEqual([])
+    expect(leftoverPhrase).toEqual([])
+    for (const name of ["macro-loop-full-ship.macro", "macro-backlog-driver.macro"]) {
+      const reviews = reviewsByMacro.get(name) ?? []
+      expect(reviews.length).toBeGreaterThan(0)
+      for (const { step, inLane } of reviews) {
+        expect(inLane).toBe(false)
+        expect(step.args.join(" ")).toBe("ignore changes to task files")
+      }
+    }
+  })
+
+  test("the run seed commit remains the lane branch base", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const operatorPath = seedOperatorFile(repo)
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+`,
+      repo,
+      ".opencode/macros/run.macro",
+    )
+    const seed = git(repo, "rev-parse", "HEAD")
+    expect(git(repo, "log", "-1", "--format=%s")).toBe("macro-loop: seed uncommitted work")
+    withhold(child)
+    await tick(runDir, deps)
+    const lanePath = laneWorktreePath(runDir, "s1/t1")
+    expect(git(lanePath, "rev-parse", "HEAD")).toBe(seed)
+    expect(git(repo, "rev-parse", laneBranch(runId, "s1/t1"))).toBe(seed)
+    expect(readFileSync(join(lanePath, OPERATOR), "utf8")).toBe(readFileSync(operatorPath, "utf8"))
+  })
+
+  async function runReviewRound(reviewArgs: string) {
+    const repo = tempRepo(tree(["a"]))
+    const operatorPath = seedOperatorFile(repo)
+    const { runDir, deps, child } = await boot(
+      reviewRoundSource(reviewArgs),
+      repo,
+      ".opencode/macros/run.macro",
+    )
+    let laneStatus = ""
+    let laneOperator = ""
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") commitFile(context.directory, "code.txt", "lane code\n")
+      if (verb === "review") {
+        if (!context.text.includes("exclude .opencode/macros/")) {
+          writeFileSync(join(context.directory, OPERATOR), "edited by review\n")
+        }
+        return { status: "ok", summary: "clean" }
+      }
+      if (verb === "commit") {
+        laneStatus = git(context.directory, "status", "--porcelain")
+        laneOperator = readFileSync(join(context.directory, OPERATOR), "utf8")
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    const state = await drive(runDir, deps)
+    return { state, operatorPath, laneStatus, laneOperator, events: logEvents(runDir) }
+  }
+
+  test("a lane round with the exclusion leaves the operator file and lane worktree untouched", async () => {
+    const { state, operatorPath, laneStatus, laneOperator, events } = await runReviewRound(REVIEW_ARGS)
+    expect(state.run.status).toBe("done")
+    expect(readFileSync(operatorPath, "utf8")).toBe(OPERATOR_CONTENT)
+    expect(laneOperator).toBe(OPERATOR_CONTENT)
+    expect(laneStatus).toBe("")
+    expect(events.some((entry) => entry.event === "lane_dirty")).toBe(false)
+  })
+
+  test("a lane review brief without the exclusion lets the review child dirty the operator file", async () => {
+    const { state, operatorPath, laneStatus, laneOperator, events } = await runReviewRound(
+      "ignore changes to task files",
+    )
+    expect(state.run.status).toBe("done")
+    expect(laneOperator).toBe("edited by review\n")
+    expect(laneStatus).toContain(".opencode/macros/example.macro")
+    expect(events.some((entry) => entry.event === "lane_dirty")).toBe(true)
+    // The uncommitted lane edit never folds, so the run repository's seed copy stays unchanged.
+    expect(readFileSync(operatorPath, "utf8")).toBe(OPERATOR_CONTENT)
+  })
+
+  test("the README lane-worktree passage states the seed commit operator paths are excluded from the lane review subject", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    const start = readme.indexOf("A parallel lane runs in its own git worktree under")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = readme.indexOf("A lane's and a worktree block's", start)
+    expect(end).toBeGreaterThan(start)
+    const passage = readme.slice(start, end)
+    expect(passage).toContain("seed commit's operator paths")
+    expect(passage).toContain("excluded from the lane review subject")
   })
 })
 

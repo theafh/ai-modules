@@ -3015,3 +3015,14 @@ The bounds page now records that `macro_return` is session-scoped: a repeat call
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the nudge, lost-return adoption, and session-scoped `macro_return` passages name the session-scoped paths and stale-attempt handling; `updated:` becomes 2026-12-24
 - index.md: the bounds entry names the session-scoped return and file-fallback path
+
+## [2026-12-24 08:25] update | Lane review excludes seed commit operator paths
+
+The lane-isolation page now records that the run seed commit bases every lane
+branch and that the lane review step excludes the seed commit's operator paths
+(`.opencode/macros/`) and `tasks/` from the review subject through explicit
+`exclude <pathspec>` arguments, so a review child sees the task's changes rather
+than the operator's uncommitted files.
+
+- concepts/macro-loop-lane-isolation.md: the seeding passage names the lane review exclusions; `updated:` stays 2026-12-24
+- index.md: the lane-isolation entry names the lane review exclusions
