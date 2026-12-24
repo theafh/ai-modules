@@ -2,9 +2,11 @@
 description: "Remove the redundant trailing commit and give the implement/audit repeat headroom in the gateway-abort-reconcile-burst-floor-ship user macro."
 scope: "opencode user macros"
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T02:58:20Z
-status: ready
+updated: 2026-12-24T16:48:51Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Clean up the gateway-abort-reconcile-burst-floor-ship macro
