@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -14,7 +14,7 @@ import {
   writeAnswer,
   writeQuestion,
 } from "../src/inbox.js"
-import { readLog, readState, type RunState } from "../src/state.js"
+import { mailboxPath, readLog, readState, type RunState } from "../src/state.js"
 import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
@@ -104,8 +104,7 @@ describe("inbox records", () => {
 })
 
 describe("runtime inbox", () => {
-  async function boot(source: string) {
-    const repo = tempRepo()
+  async function boot(source: string, repo = tempRepo()) {
     const clock = new FakeClock()
     const child = new FakeChild()
     const deps = makeDeps(clock, child)
@@ -349,6 +348,73 @@ step implement tasks/alpha.md on_error retry(1) stop
     await tick(runDir, deps)
     expect(child.dispatches).toHaveLength(4)
     expect(child.dispatches[3].text).not.toContain("Operator answer to your earlier question:")
+  })
+
+  test("a failed answered step whose retry is gated keeps the answer for the deferred retry", async () => {
+    const repo = tempRepo()
+    mkdirSync(join(repo, "tasks"), { recursive: true })
+    for (const name of ["a", "b"]) {
+      writeFileSync(
+        join(repo, "tasks", `${name}.md`),
+        `---\nstatus: open\ndescription: ${name}\n---\n\n# ${name}\n`,
+      )
+    }
+    const { runDir, deps, child, clock } = await boot(
+      `macro gated-retry-answer
+foreach tasks(status=open) as task parallel 2
+  step implement $task on_error retry(1) stop
+end
+`,
+      repo,
+    )
+    let answeredAttempts = 0
+    child.reply = (context) => {
+      if (context.stepId !== "s2@t2") return null
+      answeredAttempts += 1
+      if (answeredAttempts === 1) {
+        return { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+      }
+      if (answeredAttempts === 2) return { status: "failed", summary: "boom" }
+      return { status: "ok", summary: "ok" }
+    }
+    // Tick 1 dispatches both siblings; tick 2 parks the answered higher-index one.
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps["s2@t2"].status).toBe("parked")
+    writeAnswer(runDir, {
+      id: "s2@t2",
+      answer: "path b",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    // Tick 3 re-dispatches the answered step; tick 4 observes its failure while
+    // the lower-index sibling is still dispatched, so the failure action waits.
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].status).toBe("failed")
+    expect(state.steps["s2@t2"].owedAction).toBe("failure")
+    expect(state.steps["s2@t2"].settledActionApplied).toBe(false)
+    expect(state.steps["s2@t2"].pendingAnswer).toBe("path b")
+
+    // Let the lower sibling settle so the gate opens and the retry applies.
+    const sibling = child.dispatches.find((dispatch) => dispatch.stepId === "s2@t1")
+    if (!sibling) throw new Error("missing lower sibling dispatch")
+    writeJsonAtomic(mailboxPath(runDir, "s2@t1"), {
+      step: "s2@t1",
+      session: sibling.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    const retry = child.dispatches.filter((dispatch) => dispatch.stepId === "s2@t2")
+    expect(retry).toHaveLength(3)
+    expect(retry[2].text).toContain("Operator answer to your earlier question: path b")
   })
 
   test("an answer with another id is rejected and the run stays parked", async () => {

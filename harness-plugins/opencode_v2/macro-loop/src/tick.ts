@@ -5052,10 +5052,16 @@ async function settleAll(
   }
 }
 
-/** Drop the pending answer once a record reaches a final terminal status. */
+/**
+ * Drop the pending answer once a record reaches a final terminal status. A
+ * terminal record still owing an unapplied failure action is not settled: the
+ * policy may re-pend it, and the retry must keep the answer.
+ */
 function clearSettledAnswers(state: RunState): void {
   for (const record of Object.values(state.steps)) {
-    if (isTerminalStatus(record.status)) record.pendingAnswer = undefined
+    if (!isTerminalStatus(record.status)) continue
+    if (record.owedAction === "failure" && record.settledActionApplied !== true) continue
+    record.pendingAnswer = undefined
   }
 }
 
