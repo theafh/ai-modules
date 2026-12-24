@@ -151,6 +151,25 @@ describe("the README documents command steps", () => {
     expect(text).toContain("`command/` (per-step markers and captured stdout/stderr files)")
     expect(text).toContain("a command's shell, cwd, and command text")
   })
+
+  test("the Command steps section states the owned-marker stranded command kill rule", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    const start = readme.indexOf("## Command steps")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const end = readme.indexOf("## Failure policies", start)
+    expect(end).toBeGreaterThan(start)
+    const section = readme.slice(start, end)
+    expect(section).toContain("stranded `dispatched` command record")
+    expect(section).toContain(
+      "matches this process kills the recorded process group after verifying the live child identity",
+    )
+    expect(section).toContain("whether or not an in-memory handle exists")
+    expect(section).toContain("fails through `on_error`")
+    expect(section).toContain("as `command interrupted` when the group was killed or already gone")
+    expect(section).toContain(
+      "as `command kill failed` with a `command_kill_failed` log event when the kill failed",
+    )
+  })
 })
 
 describe("the README documents prompt steps", () => {

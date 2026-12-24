@@ -256,39 +256,62 @@ function commandLogRecord(
   }
 }
 
+/** The result of trying to kill a stranded command's recorded process group. */
+type StrandedKillOutcome = "killed" | "already_gone" | "failed"
+
+interface StrandedKillResult {
+  readonly outcome: StrandedKillOutcome
+  readonly code?: string
+}
+
+function errorCodeOf(error: unknown): string {
+  if (error !== null && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === "string" && code.length > 0) return code
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
 /**
  * Kill the recorded command process group for a record with no in-memory handle
- * (for example after a restart). Only the runtime that spawned the child owns
- * it; an unowned record kills the recorded group only when the live process at
- * that pid still reports the marker's recorded start time, so a reused pid is
- * never killed.
+ * (for example after a restart). Whether the marker is owned by this process or
+ * another, the recorded group is killed only when the live process at that pid
+ * still reports the marker's recorded start time, so a reused pid is never
+ * killed. Returns `killed` when the kill was issued, `already_gone` when there
+ * is nothing live to kill (missing marker, unrecorded child identity, a
+ * mismatched start time, or an `ESRCH`), and `failed` with the error code on
+ * any other kill error.
  */
 async function killStrandedCommandGroup(
   runDir: string,
   record: StepRecord,
   deps: RuntimeDeps,
-): Promise<void> {
+): Promise<StrandedKillResult> {
   const marker = readJson<CommandMarker>(commandMarkerPath(runDir, record.id, record.attempts))
-  const current = processIdentity()
-  const owned =
-    marker !== null &&
-    marker.runtime?.pid === current.pid &&
-    marker.runtime?.startedAt === current.startedAt
   if (
-    owned ||
     marker === null ||
     typeof marker.child?.pid !== "number" ||
     typeof marker.child?.startedAt !== "number"
   ) {
-    return
+    return { outcome: "already_gone" }
   }
   const live = await (deps.processStartTime ?? processStartTime)(marker.child.pid)
-  if (live !== null && live === marker.child.startedAt) {
-    try {
-      process.kill(-marker.child.pid, "SIGKILL")
-    } catch {
-      // The recorded process group is already gone.
+  if (live === null || live !== marker.child.startedAt) {
+    return { outcome: "already_gone" }
+  }
+  const kill =
+    deps.killProcessGroup ??
+    ((pid: number, signal: NodeJS.Signals) => {
+      process.kill(-pid, signal)
+    })
+  try {
+    kill(marker.child.pid, "SIGKILL")
+    return { outcome: "killed" }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ESRCH") {
+      return { outcome: "already_gone" }
     }
+    return { outcome: "failed", code: errorCodeOf(error) }
   }
 }
 
@@ -550,13 +573,13 @@ async function reconcileCommand(
   const key = commandKey(runDir, record.id, record.attempts)
   const handle = commandHandles.get(key)
   if (handle === undefined) {
-    // No in-memory handle exists after a restart. Only the runtime that spawned
-    // the child owns it; an unowned record kills the recorded child group only
-    // when the live process at that pid still reports the marker's start time.
-    await killStrandedCommandGroup(runDir, record, deps)
+    // No in-memory handle exists after a restart. Kill the recorded process
+    // group after verifying the live child identity, whether the marker is
+    // owned by this process or another, before marking the record failed.
+    const kill = await killStrandedCommandGroup(runDir, record, deps)
     record.status = "failed"
     record.returnStatus = "failed"
-    record.summary = "command interrupted"
+    record.summary = kill.outcome === "failed" ? "command kill failed" : "command interrupted"
     record.owedAction = "failure"
     record.settledActionApplied = false
     const interrupted = interruptedCommandResult(runDir, record, instance, undefined, now)
@@ -573,6 +596,19 @@ async function reconcileCommand(
       ),
       now,
     )
+    if (kill.outcome === "failed") {
+      appendLog(
+        runDir,
+        {
+          event: "command_kill_failed",
+          step: record.id,
+          verb: "command",
+          attempt: record.attempts,
+          code: kill.code,
+        },
+        now,
+      )
+    }
     return
   }
 
@@ -1170,10 +1206,11 @@ async function applyControl(
         // record the interruption beside the ordinary stop event.
         const key = commandKey(runDir, record.id, record.attempts)
         const handle = commandHandles.get(key)
+        let kill: StrandedKillResult = { outcome: "already_gone" }
         if (handle !== undefined) {
           if (handle.exit === null) handle.child.killGroup("SIGKILL")
         } else {
-          await killStrandedCommandGroup(runDir, record, deps)
+          kill = await killStrandedCommandGroup(runDir, record, deps)
         }
         commandHandles.delete(key)
         record.status = "abandoned"
@@ -1202,6 +1239,20 @@ async function applyControl(
           ),
           now,
         )
+        if (kill.outcome === "failed") {
+          appendLog(
+            runDir,
+            {
+              event: "command_kill_failed",
+              step: record.id,
+              verb: "command",
+              attempt: record.attempts,
+              reason: "operator",
+              code: kill.code,
+            },
+            now,
+          )
+        }
         loggedStop = true
         writeCheckpoint(runDir, record.id, repoOf(state, runDir, stopInstance), now)
         continue
@@ -3606,10 +3657,11 @@ async function abandonDispatched(
     if (commandInstance?.verb === "command") {
       const key = commandKey(runDir, record.id, record.attempts)
       const handle = commandHandles.get(key)
+      let kill: StrandedKillResult = { outcome: "already_gone" }
       if (handle !== undefined) {
         if (handle.exit === null) handle.child.killGroup("SIGKILL")
       } else {
-        await killStrandedCommandGroup(runDir, record, deps)
+        kill = await killStrandedCommandGroup(runDir, record, deps)
       }
       commandHandles.delete(key)
       record.status = "abandoned"
@@ -3638,6 +3690,20 @@ async function abandonDispatched(
         ),
         now,
       )
+      if (kill.outcome === "failed") {
+        appendLog(
+          runDir,
+          {
+            event: "command_kill_failed",
+            step: record.id,
+            verb: "command",
+            attempt: record.attempts,
+            reason: state.run.stopReason ?? "policy",
+            code: kill.code,
+          },
+          now,
+        )
+      }
       writeCheckpoint(runDir, record.id, repoOf(state, runDir, commandInstance), now)
       continue
     }

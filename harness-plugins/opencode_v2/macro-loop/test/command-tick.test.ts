@@ -816,6 +816,208 @@ command on_error skip "exit 0"
     }
   })
 
+  test("an owned-marker stranded command with no handle is killed while still dispatched, then fails", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, clock } = await boot(`macro m
+command "exit 0"
+`, repo)
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "dispatched"
+    state.steps.s1.attempts = 1
+    state.steps.s1.dispatchedAt = clock.now()
+    writeState(runDir, state)
+    writeJsonAtomic(commandMarkerPath(runDir, "s1", 1), {
+      runtime: processIdentity(),
+      child: { pid: 43210, startedAt: 5555 },
+      shell: "sh",
+      cwd: ".",
+      attempt: 1,
+    })
+    deps.processStartTime = async (pid) => (pid === 43210 ? 5555 : null)
+    const kills: Array<{ pid: number; signal: NodeJS.Signals; status: string }> = []
+    deps.killProcessGroup = (pid, signal) => {
+      const during = readState(runDir) as RunState
+      kills.push({ pid, signal, status: during.steps.s1.status })
+    }
+    await tick(runDir, deps)
+    expect(kills).toEqual([{ pid: 43210, signal: "SIGKILL", status: "dispatched" }])
+    const after = readState(runDir) as RunState
+    expect(after.steps.s1.status).toBe("failed")
+    expect(after.steps.s1.summary).toBe("command interrupted")
+  })
+
+  test("an owned-marker stranded command whose kill raises EPERM records command kill failed and logs the error code", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, clock } = await boot(`macro m
+command "exit 0"
+`, repo)
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "dispatched"
+    state.steps.s1.attempts = 1
+    state.steps.s1.dispatchedAt = clock.now()
+    writeState(runDir, state)
+    writeJsonAtomic(commandMarkerPath(runDir, "s1", 1), {
+      runtime: processIdentity(),
+      child: { pid: 43210, startedAt: 5555 },
+      shell: "sh",
+      cwd: ".",
+      attempt: 1,
+    })
+    deps.processStartTime = async (pid) => (pid === 43210 ? 5555 : null)
+    deps.killProcessGroup = () => {
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" })
+    }
+    await tick(runDir, deps)
+    const after = readState(runDir) as RunState
+    expect(after.steps.s1.status).toBe("failed")
+    expect(after.steps.s1.summary).toBe("command kill failed")
+    expect(after.steps.s1.summary).not.toBe("command interrupted")
+    expect(events(runDir).find((entry) => entry.event === "command_kill_failed")).toEqual(
+      expect.objectContaining({
+        step: "s1",
+        verb: "command",
+        attempt: 1,
+        code: "EPERM",
+      }),
+    )
+  })
+
+  test("an owned-marker stranded command with retry(1) re-dispatches only after the recorded group is gone", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps: RuntimeDeps = makeDeps(clock, child)
+    const specPath = writeSpec(
+      repo,
+      `macro m
+command on_error retry(1) skip "exit 0"
+`,
+    )
+    const { runDir } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const sleep = spawn("/bin/sleep", ["30"], { detached: true, stdio: "ignore" })
+    const sleepPid = sleep.pid as number
+    try {
+      const state = readState(runDir) as RunState
+      state.steps.s1.status = "dispatched"
+      state.steps.s1.attempts = 1
+      state.steps.s1.dispatchedAt = clock.now()
+      writeState(runDir, state)
+      writeJsonAtomic(commandMarkerPath(runDir, "s1", 1), {
+        runtime: processIdentity(),
+        child: { pid: sleepPid, startedAt: 5555 },
+        shell: "sh",
+        cwd: ".",
+        attempt: 1,
+      })
+      deps.processStartTime = async (pid) => (pid === sleepPid ? 5555 : null)
+      let oldAliveAtRetry = true
+      deps.spawnCommand = (input) => {
+        oldAliveAtRetry = alive(sleepPid)
+        return spawnShellCommand(input)
+      }
+      await tick(runDir, deps)
+      const afterFirst = readState(runDir) as RunState
+      expect(afterFirst.steps.s1.summary).toBe("command interrupted")
+      expect(await gone(sleepPid)).toBe(true)
+      clock.advance(120_000)
+      const after = await tickUntil(runDir, deps, (s) => s.steps.s1.status === "done")
+      expect(after.steps.s1.attempts).toBe(2)
+      expect(oldAliveAtRetry).toBe(false)
+      expect(events(runDir).filter((entry) => entry.event === "command_interrupted")).toHaveLength(1)
+    } finally {
+      try {
+        process.kill(-sleepPid, "SIGKILL")
+      } catch {
+        // Already killed.
+      }
+    }
+  })
+
+  test("operator stop still abandons when the stranded kill fails and logs command_kill_failed", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, clock } = await boot(`macro m
+command "sleep 30"
+`, repo)
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "dispatched"
+    state.steps.s1.attempts = 1
+    state.steps.s1.dispatchedAt = clock.now()
+    writeState(runDir, state)
+    writeJsonAtomic(commandMarkerPath(runDir, "s1", 1), {
+      runtime: processIdentity(),
+      child: { pid: 43210, startedAt: 5555 },
+      shell: "sh",
+      cwd: ".",
+      attempt: 1,
+    })
+    deps.processStartTime = async (pid) => (pid === 43210 ? 5555 : null)
+    deps.killProcessGroup = () => {
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" })
+    }
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const after = readState(runDir) as RunState
+    expect(after.run.status).toBe("stopped")
+    expect(after.steps.s1.status).toBe("abandoned")
+    expect(events(runDir).find((entry) => entry.event === "command_kill_failed")).toEqual(
+      expect.objectContaining({
+        step: "s1",
+        verb: "command",
+        attempt: 1,
+        reason: "operator",
+        code: "EPERM",
+      }),
+    )
+  })
+
+  test("a policy stop still abandons when the stranded kill fails and logs command_kill_failed", async () => {
+    const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+    const { runDir, deps, clock } = await boot(
+      `macro m
+foreach files(glob=tasks/*.md) as item parallel 2
+  command "exit 1"
+end
+`,
+      repo,
+    )
+    const state = readState(runDir) as RunState
+    state.steps["s2@t2"].status = "dispatched"
+    state.steps["s2@t2"].attempts = 1
+    state.steps["s2@t2"].dispatchedAt = clock.now()
+    // Keep the stranded record out of reconcile so the policy stop reaches
+    // abandonDispatched with it still dispatched.
+    state.steps["s2@t2"].backoffUntil = clock.now() + 60_000
+    writeState(runDir, state)
+    writeJsonAtomic(commandMarkerPath(runDir, "s2@t2", 1), {
+      runtime: processIdentity(),
+      child: { pid: 43211, startedAt: 6666 },
+      shell: "sh",
+      cwd: ".",
+      attempt: 1,
+    })
+    deps.processStartTime = async (pid) => (pid === 43211 ? 6666 : null)
+    deps.killProcessGroup = () => {
+      throw Object.assign(new Error("not permitted"), { code: "EPERM" })
+    }
+    const after = await tickUntil(runDir, deps, (s) => s.run.status === "stopped")
+    expect(after.steps["s2@t2"].status).toBe("abandoned")
+    expect(events(runDir).find((entry) => entry.event === "command_kill_failed")).toEqual(
+      expect.objectContaining({
+        step: "s2@t2",
+        verb: "command",
+        attempt: 1,
+        reason: "on_error",
+        code: "EPERM",
+      }),
+    )
+  })
+
   test("a stranded dispatched command fails as command interrupted in supervise-only mode and supervision.settle releases the mode", async () => {
     const repo = tempRepo()
     const { runDir, deps, clock } = await boot(`macro m

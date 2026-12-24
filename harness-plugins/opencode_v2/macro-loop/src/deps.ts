@@ -150,6 +150,12 @@ export interface RuntimeDeps {
    */
   processStartTime?(pid: number): Promise<number | null>
   /**
+   * Test seam: signal a recorded command's process group by its positive pid.
+   * Absent uses `process.kill(-pid, signal)`, so tests can observe or fail a
+   * kill without a real process group.
+   */
+  killProcessGroup?(pid: number, signal: NodeJS.Signals): void
+  /**
    * Test seam: spawn a command child. Absent uses the default shell spawner
    * with the resolved executable path, cwd, and single `-c` argument.
    */
