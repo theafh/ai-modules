@@ -996,6 +996,94 @@ step implement tasks/alpha.md
     expect(state.steps.s1.status).toBe("abandoned")
     expect(state.run.status).toBe("stopped")
   })
+
+  test("an operator stop stores the logged stop tokens on the step record", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => null
+    child.usageOf = () => 55
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const stopped = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.event === "stop" && entry.step === "s1")
+    expect(stopped?.tokens).toBe(55)
+    expect(state.steps.s1.tokens).toBe(stopped?.tokens as number)
+    expect(state.spentTokens).toBe(55)
+  })
+
+  test("a dispatch failure stores the logged dispatch_failed tokens on the step record", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.usageOf = () => 25
+    child.failPrompt = "some unrelated provider failure"
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const failed = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.event === "dispatch_failed" && entry.step === "s1")
+    expect(failed?.tokens).toBe(25)
+    expect(state.steps.s1.tokens).toBe(failed?.tokens as number)
+    expect(state.spentTokens).toBe(25)
+  })
+
+  test("a bound-overrun retry stores the logged bound_overrun tokens on the step record", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro overrun
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    child.usageOf = () => 40
+    await tick(runDir, deps)
+    clock.advance(1_500)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const overrun = boundOverrunLines(runDir)[0]
+    expect(overrun.tokens).toBe(40)
+    expect(state.steps.s1.tokens).toBe(overrun.tokens as number)
+    expect(state.spentTokens).toBe(40)
+  })
+
+  test("a terminal bound overrun stores the logged bound_overrun tokens on the step record", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro overrun
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    child.usageOf = () => 30
+    await tick(runDir, deps)
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    clock.advance(1_500)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const lines = boundOverrunLines(runDir)
+    expect(lines).toHaveLength(2)
+    const terminal = lines[1]
+    expect(terminal.tokens).toBe(30)
+    expect(state.steps.s1.tokens).toBe(terminal.tokens as number)
+  })
+
+  test("spentTokens counts each overrun session once across retry and terminal failure", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro overrun
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    child.usageOf = (sessionID) => (sessionID === "child-1" ? 30 : 20)
+    await tick(runDir, deps)
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    clock.advance(1_500)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    const lines = boundOverrunLines(runDir)
+    expect(lines.map((line) => line.tokens)).toEqual([30, 20])
+    expect(state.spentTokens).toBe(50)
+    expect(state.consumed.tokens).toBe(50)
+  })
 })
 
 describe("abandoned child interrupt outcome", () => {

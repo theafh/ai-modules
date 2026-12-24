@@ -355,7 +355,10 @@ command "sleep 30"
     expect(state.run.status).toBe("stopped")
     expect(await gone(pid)).toBe(true)
     const log = events(runDir)
-    expect(log.some((entry) => entry.event === "stop" && entry.step === "s1")).toBe(true)
+    const stopped = log.find((entry) => entry.event === "stop" && entry.step === "s1")
+    expect(stopped).toBeDefined()
+    expect(stopped?.tokens).toBe(0)
+    expect(state.steps.s1.tokens).toBe(stopped?.tokens as number)
     expect(log.find((entry) => entry.event === "command_interrupted")).toEqual(
       expect.objectContaining({ step: "s1", verb: "command", attempt: 1 }),
     )
@@ -444,9 +447,11 @@ end
     expect(abandoned).toBeDefined()
     const abandonedId = abandoned?.[0]
     expect(events(runDir).some((entry) => entry.event === "command_interrupted")).toBe(true)
-    expect(
-      events(runDir).find((entry) => entry.event === "stop" && entry.step === abandonedId),
-    ).toEqual(expect.objectContaining({ tokens: 0, tokenSource: "unreadable" }))
+    const stopped = events(runDir).find(
+      (entry) => entry.event === "stop" && entry.step === abandonedId,
+    )
+    expect(stopped).toEqual(expect.objectContaining({ tokens: 0, tokenSource: "unreadable" }))
+    expect(abandoned?.[1].tokens).toBe(stopped?.tokens as number)
   })
 })
 

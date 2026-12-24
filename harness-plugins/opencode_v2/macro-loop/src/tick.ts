@@ -1303,6 +1303,7 @@ async function applyControl(
         }
         commandHandles.delete(key)
         record.status = "abandoned"
+        record.tokens = 0
         const interrupted = interruptedCommandResult(runDir, record, stopInstance, handle, now)
         record.command = interrupted.result
         appendLog(
@@ -1378,6 +1379,7 @@ async function applyControl(
         // the same transition that interrupts it.
         await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
       }
+      record.tokens = reading.tokens
       appendLog(
         runDir,
         {
@@ -2102,6 +2104,7 @@ async function reconcile(
       record.status = "pending"
       record.backoffUntil = undefined
       record.settledActionApplied = false
+      record.tokens = overrunTokens
       appendLog(
         runDir,
         {
@@ -2123,6 +2126,7 @@ async function reconcile(
     record.returnStatus = "failed"
     record.summary = "child produced no return past its bound"
     record.owedAction = "failure"
+    record.tokens = overrunTokens
     // The terminal overrun interrupts and verifies the child before recording
     // and archiving it, so a still-running turn is logged rather than left to
     // keep spending behind an archived session.
@@ -3217,6 +3221,7 @@ function handleDispatchError(
   record.status = "failed"
   record.returnStatus = "failed"
   record.owedAction = "failure"
+  record.tokens = reading.tokens
   appendLog(
     runDir,
     {
@@ -3771,6 +3776,7 @@ async function abandonDispatched(
       }
       commandHandles.delete(key)
       record.status = "abandoned"
+      record.tokens = 0
       const interrupted = interruptedCommandResult(runDir, record, commandInstance, handle, now)
       record.command = interrupted.result
       appendLog(

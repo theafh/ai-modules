@@ -940,10 +940,44 @@ describe("abandoned child post-stop guard", () => {
     expect(host.state.interrupts).toEqual([sessionID])
     const lines = postStopResume(runDir)
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatchObject({ session: sessionID, step: "s1" })
-    // The guard neither resumes the run nor rewrites its state.
+    expect(lines[0]).toMatchObject({ session: sessionID, step: "s1", tokens: 15 })
+    // The guard leaves the run stopped and records only the measured tokens on
+    // the step record.
     state = readState(runDir) as RunState
     expect(state.run.status).toBe("stopped")
+    expect(state.steps.s1.tokens).toBe(lines[0].tokens as number)
+  })
+
+  test("post_stop_resume stores the logged tokens and spentTokens counts the session once", async () => {
+    const { repo, runDir, clock, deps, child } = await boot()
+    child.reply = () => null
+    // Match the guard host's measured usage (input 12 + output 3).
+    child.usageOf = () => 15
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const stopped = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.event === "stop" && entry.step === "s1")
+    expect(stopped?.tokens).toBe(15)
+    expect((readState(runDir) as RunState).spentTokens).toBe(15)
+
+    const host = await guardPlugin(repo, { busy: true })
+    try {
+      await host.deliver(sessionID)
+    } finally {
+      await host.close()
+    }
+
+    const lines = postStopResume(runDir)
+    expect(lines).toHaveLength(1)
+    expect(lines[0].tokens).toBe(15)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.tokens).toBe(lines[0].tokens as number)
+    expect(state.spentTokens).toBe(15)
   })
 
   test("an idle abandoned session draws no interrupt and no log line", async () => {

@@ -2,9 +2,11 @@
 description: "Record measured tokens on the step record in the operator stop, command stop, and dispatch-failure paths."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T02:14:20Z
-status: ready
+updated: 2026-12-24T13:49:56Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Record tokens on stop and dispatch-failure paths

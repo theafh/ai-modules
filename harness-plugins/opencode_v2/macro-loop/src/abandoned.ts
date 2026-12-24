@@ -13,7 +13,7 @@
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import type { ChildState, RuntimeDeps } from "./deps.js"
-import { appendLog, readState, type RunState } from "./state.js"
+import { appendLog, readState, writeState, type RunState } from "./state.js"
 
 /** The run directory and step whose abandoned set holds a session. */
 export interface AbandonedOwner {
@@ -122,11 +122,12 @@ export async function interruptChild(
 }
 
 /**
- * Interrupt an abandoned child whose session the host resumed, and log the
- * observation. Returns true when it fired. The run's status is neither read as a
- * predicate nor written: membership in the abandoned set plus "no dispatched
- * record holds the session" decides, and the handler leaves the run exactly as it
- * found it.
+ * Interrupt an abandoned child whose session the host resumed, log the
+ * observation, and record the measured tokens on the step record. Returns true
+ * when it fired. The run's status is neither read as a predicate nor written:
+ * membership in the abandoned set plus "no dispatched record holds the session"
+ * decides. The handler re-reads the run state after the log so it updates only
+ * the step record's `tokens` field and keeps every concurrent write.
  */
 export async function guardResumedSession(
   roots: readonly string[],
@@ -159,5 +160,15 @@ export async function guardResumedSession(
     { event: "post_stop_resume", session: sessionID, step: owner.step, tokens },
     deps.clock.now(),
   )
+  // Re-read rather than writing the pre-await `owner.state` snapshot, which
+  // would clobber any concurrent ticker, service, hot-swap, or second-guard
+  // write made while the spawner calls awaited. The read, assignment, and write
+  // are synchronous with no await between them, so no other in-process writer
+  // can interleave.
+  const fresh = readState(owner.runDir)
+  if (fresh !== null && fresh.steps[owner.step] !== undefined) {
+    fresh.steps[owner.step].tokens = tokens
+    writeState(owner.runDir, fresh)
+  }
   return true
 }
