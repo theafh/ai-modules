@@ -2143,7 +2143,7 @@ end
     expect(git(repo, "log", "--format=%s", "HEAD").split("\n")).toContain("add lane.txt")
   })
 
-  test("a deferred failure policy preserves the lane_fold_failed stop reason", async () => {
+  test("a failed step under the default on_error policy stops the run with on_error", async () => {
     const repo = tempRepo(tree(["a"]))
     const { runDir, deps, child } = await boot(
       `macro one
@@ -2153,15 +2153,11 @@ step implement tasks/a.md
     )
     await tick(runDir, deps)
     settle(runDir, child, "s1", "boom", "failed")
-    const state = readState(runDir) as RunState
-    state.run.status = "stopped"
-    state.run.stopReason = "lane_fold_failed"
-    writeJsonAtomic(statePath(runDir), state)
     await tick(runDir, deps)
     const after = readState(runDir) as RunState
     expect(after.steps.s1.status).toBe("failed")
     expect(after.run.status).toBe("stopped")
-    expect(after.run.stopReason).toBe("lane_fold_failed")
+    expect(after.run.stopReason).toBe("on_error")
   })
 })
 

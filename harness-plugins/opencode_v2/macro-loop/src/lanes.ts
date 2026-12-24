@@ -59,9 +59,11 @@ export function laneBranch(runId: string, key: string): string {
 
 /**
  * Every lane-boundary key the instance sits under, outermost first. A `foreach`
- * frame always opens a lane; a `do` frame opens one only after a `foreach` has
- * opened one. The lane string already carries the segments in frame order, so
- * each frame consumes its node-id and frame segment pair.
+ * frame or a `worktree` frame opens a lane, and a `do` frame opens one once any
+ * enclosing `foreach` or `worktree` frame has opened one, so a `do` inside a
+ * `worktree` block opens a nested lane. The lane string already carries the
+ * segments in frame order, so each frame consumes its node-id and frame segment
+ * pair.
  */
 export function laneKeysOf(instance: StepInstance): string[] {
   const frames = instance.foreachs ?? []

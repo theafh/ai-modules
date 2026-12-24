@@ -2,9 +2,11 @@
 description: "Remove stale completion-fold-stop comments and dead lane_fold_failed guards and refresh the laneKeysOf doc comment."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T23:49:02Z
-status: ready
+updated: 2026-12-24T11:19:52Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Clean up stale lane-fold comments and dead guards

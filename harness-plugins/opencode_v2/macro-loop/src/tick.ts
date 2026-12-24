@@ -1384,13 +1384,13 @@ async function applyControl(
     delete state.run.stopReason
     delete state.run.stopDimension
     state.run.status = "running"
-    // A terminal completion-fold failure stops the run. A resume clears the
-    // terminal markers so the next tick retries the fold with a fresh
-    // three-attempt budget, while reconciliation clears an already-integrated
-    // lane's stale state. A settle-time fold failure in a `worktree` block has
-    // no terminal lane fold, so its `fold_failed` retention clears alongside
-    // those entries; a `retain`, `dirty`, or `abandoned` retention not tied to
-    // a terminal lane fold survives the resume.
+    // A resume clears each terminal per-lane fold marker so the next tick
+    // retries that lane's fold with a fresh three-attempt budget, while
+    // reconciliation clears an already-integrated lane's stale state. A
+    // settle-time fold failure in a `worktree` block has no terminal lane fold,
+    // so its `fold_failed` retention clears alongside those entries; a `retain`,
+    // `dirty`, or `abandoned` retention not tied to a terminal lane fold
+    // survives the resume.
     const terminalFoldKeys = new Set<string>()
     if (state.laneFolds !== undefined) {
       for (const [key, entry] of Object.entries(state.laneFolds)) {
@@ -3824,9 +3824,7 @@ async function applyFailure(
         return "stop"
       default:
         state.run.status = "stopped"
-        // Only a terminal completion-fold stop keeps its own reason; an
-        // operator stop yields to the step's on_error reason.
-        if (state.run.stopReason !== "lane_fold_failed") state.run.stopReason = "on_error"
+        state.run.stopReason = "on_error"
         delete state.run.stopDimension
         state.stopAt = record.id
         appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
@@ -3901,9 +3899,7 @@ async function applyFailure(
       return "stop"
     default:
       state.run.status = "stopped"
-      // Only a terminal completion-fold stop keeps its own reason; an
-      // operator stop yields to the step's on_error reason.
-      if (state.run.stopReason !== "lane_fold_failed") state.run.stopReason = "on_error"
+      state.run.stopReason = "on_error"
       delete state.run.stopDimension
       state.stopAt = record.id
       appendLog(runDir, { event: "stop", step: record.id, reason: "on_error" }, now)
@@ -4812,9 +4808,10 @@ function lanesWithFailedRemoval(runDir: string): Set<string> {
  * into the fold target, so the operator can inspect it. A skipped folding step
  * later superseded by a clean fold on a clean tree proceeds to removal. A
  * completion-fold failure retries with exponential backoff up to three
- * consecutive attempts and then stops the run with a terminal escalation. A
- * removal or branch deletion that fails is logged with its git error instead of
- * disappearing, and the next tick retries it.
+ * consecutive attempts and then marks only that lane terminal, retains its
+ * worktree and branch, and leaves the other lanes running. A removal or branch
+ * deletion that fails is logged with its git error instead of disappearing, and
+ * the next tick retries it.
  */
 async function finalizeLanes(
   state: RunState,
