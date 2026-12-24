@@ -4739,14 +4739,29 @@ async function finalizeLanes(
       isTerminalStatus(state.steps[instance.id]?.status ?? "pending"),
     )
     if (!allTerminal) continue
-    // A lane whose completion fold has a pending conflict resolver keeps its
-    // paused cherry-pick untouched; the resolver polls it on each tick.
-    if (state.laneFolds?.[key]?.resolver?.status === "pending") continue
     const path = laneWorktreePath(runDir, key)
     if (!existsSync(join(path, ".git"))) continue
     const isWorktree = worktreeNameOf(key) !== null
+    // Read the tree's state once before every completion-fold skip guard, so an
+    // ordinary lane's dirty-log flag clears on a clean tick that stops at a
+    // guard and the next dirty episode logs once more.
+    const dirtyNow = laneDirty(path)
+    if (!isWorktree) {
+      if (dirtyNow) {
+        state.laneDirtyLogged ??= {}
+        if (state.laneDirtyLogged[key] !== true) {
+          state.laneDirtyLogged[key] = true
+          appendLog(runDir, { event: "lane_dirty", lane: key }, now)
+        }
+      } else if (state.laneDirtyLogged !== undefined) {
+        delete state.laneDirtyLogged[key]
+        if (Object.keys(state.laneDirtyLogged).length === 0) delete state.laneDirtyLogged
+      }
+    }
+    // A lane whose completion fold has a pending conflict resolver keeps its
+    // paused cherry-pick untouched; the resolver polls it on each tick.
+    if (state.laneFolds?.[key]?.resolver?.status === "pending") continue
     const retain = isWorktree ? worktreeRetainFlag(state, key) : false
-    const dirtyNow = isWorktree ? laneDirty(path) : false
     const anyAbandoned = members.some(
       (instance) => state.steps[instance.id]?.status === "abandoned",
     )
@@ -4865,7 +4880,7 @@ async function finalizeLanes(
       if (dispatched) continue
       if (isTerminalLaneFold(state, key) && isWorktree) {
         const reason =
-          worktreeRetentionReason(retain, laneDirty(path), anyAbandoned, true, false) ??
+          worktreeRetentionReason(retain, dirtyNow, anyAbandoned, true, false) ??
           "fold_failed"
         retainWorktree(state, runDir, key, path, reason, now)
       }
@@ -4880,7 +4895,7 @@ async function finalizeLanes(
       recordCompletionFoldFailure(state, runDir, key, stepId, errorClass, summary, now)
       if (isTerminalLaneFold(state, key) && isWorktree) {
         const reason =
-          worktreeRetentionReason(retain, laneDirty(path), anyAbandoned, true, false) ??
+          worktreeRetentionReason(retain, dirtyNow, anyAbandoned, true, false) ??
           "fold_failed"
         retainWorktree(state, runDir, key, path, reason, now)
       }
@@ -4907,7 +4922,7 @@ async function finalizeLanes(
     }
 
     if (isWorktree) {
-      const reason = worktreeRetentionReason(retain, laneDirty(path), false, false, false)
+      const reason = worktreeRetentionReason(retain, dirtyNow, false, false, false)
       if (reason !== null) {
         retainWorktree(state, runDir, key, path, reason, now)
         const retainedFolds = state.laneFolds
@@ -4917,8 +4932,7 @@ async function finalizeLanes(
         }
         continue
       }
-    } else if (laneDirty(path)) {
-      appendLog(runDir, { event: "lane_dirty", lane: key }, now)
+    } else if (dirtyNow) {
       continue
     }
     const removal = removeLaneWorktree({
@@ -4932,6 +4946,10 @@ async function finalizeLanes(
       if (removedFolds !== undefined && removedFolds[key]?.resolver?.status === "resolved") {
         delete removedFolds[key]
         if (Object.keys(removedFolds).length === 0) delete state.laneFolds
+      }
+      if (state.laneDirtyLogged !== undefined) {
+        delete state.laneDirtyLogged[key]
+        if (Object.keys(state.laneDirtyLogged).length === 0) delete state.laneDirtyLogged
       }
       appendLog(runDir, { event: "lane_removed", lane: key }, now)
     } else {

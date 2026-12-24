@@ -704,6 +704,79 @@ end
     expect(pending?.reason).toBe("retained")
   })
 
+  test("a dirty ordinary lane logs lane_dirty once across a tick's two settleAll calls and later ticks", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+step audit tasks/a.md
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        writeFileSync(join(context.directory, "left-behind.txt"), "dirty\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return null
+    }
+    // The first tick dispatches implement; the second settles it and dispatches
+    // the withheld audit, keeping the run open across both settleAll calls.
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    const dirtyLines = () =>
+      logEvents(runDir).filter((entry) => entry.event === "lane_dirty" && entry.lane === "s1/t1")
+    expect(dirtyLines()).toHaveLength(1)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+    await tick(runDir, deps)
+    expect(dirtyLines()).toHaveLength(1)
+  })
+
+  test("a clean tick resets the dirty-log flag so a later dirty episode logs lane_dirty again", async () => {
+    const repo = tempRepo(tree(["a"]))
+    const { runDir, runId, deps, child } = await boot(
+      `macro lanes
+foreach tasks(status=open) as task
+  step implement $task
+end
+step audit tasks/a.md
+`,
+      repo,
+    )
+    child.reply = (context) => {
+      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+      if (verb === "implement") {
+        writeFileSync(join(context.directory, "left-behind.txt"), "dirty\n")
+        return { status: "ok", summary: "ok" }
+      }
+      return null
+    }
+    const path = laneWorktreePath(runDir, "s1/t1")
+    const branch = laneBranch(runId, "s1/t1")
+    const dirtyLines = () =>
+      logEvents(runDir).filter((entry) => entry.event === "lane_dirty" && entry.lane === "s1/t1")
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect(dirtyLines()).toHaveLength(1)
+    // Lock the worktree so the clean tick's removal fails and the tree stays.
+    git(repo, "worktree", "lock", path)
+    rmSync(join(path, "left-behind.txt"))
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+    expect(existsSync(join(path, ".git"))).toBe(true)
+    expect(git(repo, "branch", "--list", branch)).toContain(branch)
+    expect(dirtyLines()).toHaveLength(1)
+    // Unlock and dirty the tree again: the new episode logs once more.
+    git(repo, "worktree", "unlock", path)
+    writeFileSync(join(path, "dirtied-again.txt"), "dirty\n")
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("running")
+    expect(dirtyLines()).toHaveLength(2)
+  })
+
   test("a lane whose folding commit settled skipped and whose finish folds the commits removes the worktree", async () => {
     const repo = tempRepo(tree(["a"]))
     const { runDir, runId, deps, child } = await boot(

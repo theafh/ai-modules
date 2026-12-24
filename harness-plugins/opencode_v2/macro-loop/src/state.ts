@@ -509,6 +509,13 @@ export interface RunState {
   /** Completion-fold failures, keyed by lane key. */
   laneFolds?: Record<string, LaneFold>
   /**
+   * Ordinary lanes that have already logged `lane_dirty` for their current
+   * dirty episode, keyed by lane key. The entry clears when the lane is clean
+   * or removed, so a later dirty episode logs once again. Optional, so a state
+   * written before the field existed loads unchanged.
+   */
+  laneDirtyLogged?: Record<string, boolean>
+  /**
    * Retained top-level worktree blocks, keyed by worktree key, carrying the
    * worktree's path, branch, and retention reason. Optional, so a state written
    * before worktree blocks existed loads unchanged.

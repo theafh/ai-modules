@@ -2,9 +2,10 @@
 description: "Log lane_dirty once per dirty episode for ordinary lanes and once per tick, not twice through duplicate settleAll calls."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T18:46:38Z
-status: ready
+updated: 2026-12-24T03:01:25Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
 ---
 
 # Log lane_dirty once per dirty episode
