@@ -1,0 +1,27 @@
+# Implement one task in an implement/audit loop until the audit stamps it
+# audited, finish (archive) the task, commit, then run the git auto-review
+# loop with task files and macro specs excluded from the review subject until
+# the review is clean, committing any leftover review fixes. The review repeat
+# ends with commit and the lane fold pushes the run branch, so there is no
+# trailing commit or lane-branch push step.
+#
+# SELECTION. This repo-local macro targets the one task named by
+# `--param task_file=<name>`, for example
+# `--param task_file=my_task`, and needs no edit to this file. `task_file` has
+# no default, so a run without `--param task_file=<name>` is refused at start
+# and selects nothing.
+macro macro-loop-lane-fold-resolver-and-isolation-ship
+param task_file
+budget iterations=60 wallclock=24h consecutive_errors=3
+foreach tasks(name=$task_file) as task
+  repeat max_rounds=3 on_unmet stop
+    step implement bound=3h on_error retry(2)
+    step audit bound=90m on_error retry(2)
+  until audit_stamped
+  step finish bound=30m on_error stop
+  step commit bound=20m on_error stop
+  repeat max_rounds=4 on_unmet stop
+    step review "exclude .opencode/macros/ exclude tasks/" bound=2h on_error retry(1)
+    step commit bound=20m on_error stop
+  until review_clean
+end

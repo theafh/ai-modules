@@ -2,8 +2,10 @@
 description: "Remove the trailing commit and lane-branch push from the lane-fold user macro and stop it hard-coding one archived ai-modules task path."
 scope: "opencode user macros"
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-24T08:35:31Z
-status: ready
+updated: 2026-12-24T17:19:59Z
+status: finished
+implemented-by: Andreas Hoffmann
+design-extended: false
 reported-by: Andreas Hoffmann
 ---
 
