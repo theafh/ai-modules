@@ -3049,3 +3049,10 @@ The registry and ownership pages now record that the run-level stale-step fallba
 
 - concepts/macro-loop-run-registry.md: the hint passage qualifies the legacy fallback with the absent `currentStep.status` and excludes parked or returned current steps; `updated:` stays 2026-12-24
 - concepts/macro-loop-run-ownership.md: the visibility passage names the status-less legacy fallback and the parked/returned exclusion; `updated:` stays 2026-12-24
+
+## [2026-12-24 15:40] update | Terminal run elapsed and wallclock freeze at completion
+
+The registry page now names the run-level `elapsedMs` entry field and records that `snapshotOf` freezes a terminal run's snapshot clock at `state.run.lastTickAt` (falling back to the query clock when absent) for both elapsed and wallclock usage, while an active run stays on the live clock. The bounds page notes the same completion-time freeze beside the run-level wallclock budget.
+
+- concepts/macro-loop-run-registry.md: the store entry inventory names the run-level `elapsedMs` and the completion-time clock freeze; `updated:` stays 2026-12-24
+- concepts/macro-loop-bounds-and-retry-budget.md: the run-level wallclock passage notes the terminal-run freeze at `lastTickAt`; `updated:` stays 2026-12-24

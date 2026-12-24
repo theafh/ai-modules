@@ -108,8 +108,11 @@ export interface RegistryEntry {
   readonly specName: string
   readonly agent: string
   readonly startedAt: string
-  /** Milliseconds elapsed from `startedAt` to the snapshot's clock time. */
-  readonly elapsedMs: number
+  /**
+   * Milliseconds elapsed from `startedAt` to the snapshot's clock time,
+   * optional so entries stored before the field existed still load.
+   */
+  readonly elapsedMs?: number
   /** The last publish time, or null for a disk-discovered run. */
   readonly heartbeatAt: string | null
   /** The publishing process id, or null for a disk-discovered run. */
