@@ -2994,3 +2994,9 @@ a lost-return failure classifies from that idle error text when present and
 falls back to the generic summary otherwise.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the `ChildState` field list and lost-return failure paragraph name the idle-error field and classification fallback; `updated:` becomes 2026-12-24
+
+## [2026-12-24 07:05] update | Paused and stopped runs keep the do-iteration position label
+
+The registry page now records that the display iteration is published as the snapshot and registry entry's top-level `loopIteration` independent of `currentStep`, so a paused or stopped run with no current step still renders `iteration K`, while a running step also carries `currentStep.loopIteration`.
+
+- concepts/macro-loop-run-registry.md: the display-position passage names the top-level `loopIteration` and its paused/stopped behaviour; `updated:` becomes 2026-12-24

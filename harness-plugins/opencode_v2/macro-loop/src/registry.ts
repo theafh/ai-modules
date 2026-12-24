@@ -103,6 +103,12 @@ export interface RegistryEntry {
    */
   readonly stepIndex: number
   readonly totalSteps: number
+  /**
+   * The innermost live `do` iteration at the displayed position, independent of
+   * `currentStep` so a paused or stopped run keeps its iteration label while
+   * `currentStep` is null. Absent outside a live loop.
+   */
+  readonly loopIteration?: number
   readonly currentStep: RegistryStep | null
   readonly currentWorkItem?: string
   readonly openQuestions: readonly string[]
@@ -249,6 +255,7 @@ export function entryOf(input: {
     active: isActiveRun(state),
     stepIndex: snapshot.stepIndex,
     totalSteps: snapshot.totalSteps,
+    ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
     currentStep,
     ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
     openQuestions: snapshot.openQuestions,
@@ -300,6 +307,7 @@ export function overlaySnapshot(
     stopDimension: _priorDimension,
     currentWorkItem: _priorItem,
     folds: _priorFolds,
+    loopIteration: _priorIteration,
     ...base
   } = entry
   return {
@@ -310,6 +318,7 @@ export function overlaySnapshot(
     startedAt: state.run.startedAt,
     stepIndex: snapshot.stepIndex,
     totalSteps: snapshot.totalSteps,
+    ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
     currentStep,
     ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
     openQuestions: snapshot.openQuestions,
@@ -691,11 +700,12 @@ function overBound(step: RegistryStep): boolean {
 /** One overview line: id, liveness, repository, position, verb, and heartbeat. */
 function overviewLine(entry: RegistryReportEntry, now: number): string {
   const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
+  const iteration = entry.loopIteration ?? entry.currentStep?.loopIteration
   const step = entry.currentStep
-    ? `${positionLabel(entry.stepIndex, entry.totalSteps, entry.currentStep.loopIteration)} ${entry.currentStep.verb} ${elapsedText(
+    ? `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} ${entry.currentStep.verb} ${elapsedText(
         entry.currentStep.elapsedMs,
       )}/${boundText(entry.currentStep.boundMs)}${overBound(entry.currentStep) ? " over bound" : ""}`
-    : `${positionLabel(entry.stepIndex, entry.totalSteps)} none`
+    : `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} none`
   const hint = recoveryHintOf(entry, now)
   const folds = (entry.folds ?? [])
     .map(
@@ -727,10 +737,11 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
       entry.pid === null ? "none" : entry.pid
     }`,
   ]
+  const iteration = entry.loopIteration ?? entry.currentStep?.loopIteration
   if (entry.currentStep !== null) {
     const step = entry.currentStep
     lines.push(
-      `${positionLabel(entry.stepIndex, entry.totalSteps, step.loopIteration)} ${step.id} ${step.verb} attempts ${
+      `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} ${step.id} ${step.verb} attempts ${
         step.attempts
       } elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(step.boundMs)}${
         overBound(step) ? " over bound" : ""
@@ -738,7 +749,7 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     )
     lines.push(`child session ${step.session ?? "none"}`)
   } else {
-    lines.push(`${positionLabel(entry.stepIndex, entry.totalSteps)} none`)
+    lines.push(`${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} none`)
   }
   if (entry.currentWorkItem !== undefined) lines.push(`work item ${entry.currentWorkItem}`)
   for (const fold of entry.folds ?? []) {

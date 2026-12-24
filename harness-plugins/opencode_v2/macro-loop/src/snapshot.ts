@@ -67,6 +67,12 @@ export interface RunSnapshot {
    */
   readonly stepIndex: number
   readonly totalSteps: number
+  /**
+   * The innermost live `do` iteration at the displayed position, carried apart
+   * from `currentStep` so a paused or stopped run keeps its `iteration K` label
+   * while `currentStep` is null. Absent outside a live loop.
+   */
+  readonly loopIteration?: number
   readonly iterations: BudgetView
   readonly wallclock: BudgetView
   readonly tokens: BudgetView
@@ -203,6 +209,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     elapsedMs: elapsedFrom(state.run.startedAt, now),
     stepIndex,
     totalSteps: state.instances.length,
+    ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
     wallclock: { used: Math.max(0, now - state.budgetOrigin), total: state.budget.wallclock },
     tokens: { used: state.consumed.tokens, total: state.budget.tokens },
@@ -357,7 +364,11 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
     }${
       snapshot.recoveryHint !== undefined ? `; ${snapshot.recoveryHint}` : ""
     }`,
-    `${positionLabel(snapshot.stepIndex, snapshot.totalSteps, snapshot.currentStep?.loopIteration)} elapsed ${elapsedText(snapshot.elapsedMs)}`,
+    `${positionLabel(
+      snapshot.stepIndex,
+      snapshot.totalSteps,
+      snapshot.loopIteration ?? snapshot.currentStep?.loopIteration,
+    )} elapsed ${elapsedText(snapshot.elapsedMs)}`,
     `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} wallclock ${elapsedText(
       snapshot.wallclock.used,
     )}/${snapshot.wallclock.total === null ? "unbounded" : boundText(snapshot.wallclock.total)} ${budget(

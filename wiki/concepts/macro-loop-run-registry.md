@@ -1,7 +1,7 @@
 ---
 title: Macro-loop cross-repository run registry
 created: 2026-12-07
-updated: 2026-12-23
+updated: 2026-12-24
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -33,7 +33,7 @@ The archived `macro-loop_recovery-recipe` task pinned a no-hint assertion on a p
 
 ## The published position is display-only
 
-`stepIndex` on an entry and on the status snapshot names the step a reader should see, not the flat scheduling index. `positionOf` in [`state.ts`](../../harness-plugins/opencode_v2/macro-loop/src/state.ts) still returns the lowest instance index whose record is not terminal, and that value drives dispatch and settlement. A `do` placeholder stays pending for the life of its loop, so the flat index would sit on it while inner iterations run; `displayStepOf` walks from that index into the lowest-index non-terminal instance of each live `do` iteration (`state.doLoops[placeholderId]` with `iterations > 0`), recursing past a nested placeholder and picking the lowest-index instance when a parallel body has several in flight. `snapshotOf` publishes the walked index as `stepIndex` and carries the innermost iteration as `currentStep.loopIteration`; `entryOf` and `overlaySnapshot` copy that field onto the registry entry. `formatSnapshot`, the registry overview, and the registry detail block render `iteration K` when the field is present and the `step N/M` count otherwise. `formatRunList` keeps the compact count while the flyout renders `iteration K · N/M` for a `do`-loop row and the bare `N/M` count for a row with no loop iteration.
+`stepIndex` on an entry and on the status snapshot names the step a reader should see, not the flat scheduling index. `positionOf` in [`state.ts`](../../harness-plugins/opencode_v2/macro-loop/src/state.ts) still returns the lowest instance index whose record is not terminal, and that value drives dispatch and settlement. A `do` placeholder stays pending for the life of its loop, so the flat index would sit on it while inner iterations run; `displayStepOf` walks from that index into the lowest-index non-terminal instance of each live `do` iteration (`state.doLoops[placeholderId]` with `iterations > 0`), recursing past a nested placeholder and picking the lowest-index instance when a parallel body has several in flight. `snapshotOf` publishes the walked index as `stepIndex` and carries the innermost iteration as `loopIteration` on the snapshot itself, independent of `currentStep`, so a paused or stopped run with no current step still names its iteration; a running step also carries it as `currentStep.loopIteration`, and `entryOf` and `overlaySnapshot` copy the display iteration onto the registry entry's top-level `loopIteration` (keeping the step field for a running step). `formatSnapshot`, the registry overview, and the registry detail block render `iteration K` when the field is present and the `step N/M` count otherwise. `formatRunList` keeps the compact count while the flyout renders `iteration K · N/M` for a `do`-loop row and the bare `N/M` count for a row with no loop iteration.
 
 ## Repository and worktree identity
 

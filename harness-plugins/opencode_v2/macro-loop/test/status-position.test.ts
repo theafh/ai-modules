@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { writeControl } from "../src/control.js"
 import {
   entryOf,
   formatRegistryDetail,
@@ -18,6 +19,13 @@ step implement tasks/alpha.md
 
 const DO_SINGLE = `macro live
 do tasks(status=open) as task
+  step implement $task
+until no_work_left
+`
+
+const DO_TWO_STEPS = `macro live
+do tasks(status=open) as task
+  step implement $task
   step implement $task
 until no_work_left
 `
@@ -136,6 +144,85 @@ describe("a live do iteration is the displayed position", () => {
     const { state } = await secondIterationLive()
     expect(positionOf(state)).toBe(0)
     expect(displayPositionOf(state)).toBeGreaterThan(0)
+  })
+})
+
+/** Settle iteration one and leave iteration two's dispatched child without a reply. */
+async function secondIterationLiveWithheld() {
+  const repo = tempRepo({ "a.md": task("a"), "b.md": task("b") })
+  const run = await boot(DO_SINGLE, repo)
+  await tick(run.runDir, run.deps) // dispatch a
+  run.child.reply = () => null // withhold b's reply once it dispatches
+  await tick(run.runDir, run.deps) // settle a, back-edge, dispatch b
+  const state = readState(run.runDir) as RunState
+  return { ...run, state }
+}
+
+describe("a paused or stopped run keeps the live do iteration label", () => {
+  test("a paused run inside a live do iteration shows no current step but keeps iteration K", async () => {
+    const { runDir, deps, clock } = await secondIterationLiveWithheld()
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.steps["s2@w2"].status).toBe("dispatched")
+    const innerIndex = state.instances.findIndex((instance) => instance.id === "s2@w2")
+
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.currentStep).toBeNull()
+    expect(snapshot.loopIteration).toBe(2)
+    const statusText = formatSnapshot(snapshot)
+    expect(statusText).toContain("iteration 2")
+    expect(statusText).not.toContain("step 1/")
+    expect(statusText).not.toContain("step 2/")
+
+    const report = reportOf(state, runDir, clock.now())
+    const entry = report.entries[0]
+    expect(entry.currentStep).toBeNull()
+    expect(entry.loopIteration).toBe(2)
+    expect(formatRegistryReport(report)).toContain("iteration 2")
+    expect(formatRegistryDetail(entry, clock.now())).toContain("iteration 2")
+    const rows = await flyoutRows(
+      { stats: async () => ({ text: "ok", summary: "ok" }) },
+      report,
+      {},
+    )
+    expect(rows[0].position).toBe(
+      `iteration 2 · ${positionText(innerIndex, state.instances.length)}`,
+    )
+  })
+
+  test("a stopped run inside a live do iteration shows no current step but keeps iteration K", async () => {
+    const repo = tempRepo({ "a.md": task("a") })
+    const run = await boot(DO_TWO_STEPS, repo)
+    run.child.reply = () => null
+    await tick(run.runDir, run.deps) // dispatch the iteration's first step
+    writeControl(run.runDir, "stop", run.clock.now())
+    await tick(run.runDir, run.deps)
+    const state = readState(run.runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps["s2@w1"].status).toBe("abandoned")
+    expect(state.steps["s3@w1"].status).toBe("pending")
+
+    const snapshot = snapshotOf(state, run.runDir, run.clock.now())
+    expect(snapshot.currentStep).toBeNull()
+    expect(snapshot.loopIteration).toBe(1)
+    expect(formatSnapshot(snapshot)).toContain("iteration 1")
+
+    const entry = {
+      ...entryOf({
+        runDir: run.runDir,
+        state,
+        now: run.clock.now(),
+        source: "registry",
+        heartbeatAt: null,
+        pid: null,
+      }),
+      liveness: "terminal" as const,
+    }
+    expect(entry.currentStep).toBeNull()
+    expect(entry.loopIteration).toBe(1)
+    expect(formatRegistryDetail(entry, run.clock.now())).toContain("iteration 1")
   })
 })
 

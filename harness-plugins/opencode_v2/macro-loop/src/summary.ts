@@ -106,7 +106,7 @@ export interface StatusFlyoutRow {
  */
 function positionCellOf(entry: RegistryReport["entries"][number]): string {
   const count = positionOf(entry.stepIndex, entry.totalSteps)
-  const iteration = entry.currentStep?.loopIteration
+  const iteration = entry.loopIteration ?? entry.currentStep?.loopIteration
   return iteration === undefined ? count : `iteration ${iteration} · ${count}`
 }
 
