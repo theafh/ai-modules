@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import { executeCommand, type CommandContext } from "../src/command.js"
+import { writeControl } from "../src/control.js"
 import type { RuntimeDeps } from "../src/deps.js"
 import type { MacroRoots } from "../src/macros.js"
 import {
@@ -780,6 +781,53 @@ describe("queryRegistry", () => {
     expect(formatRegistryReport(queryRegistry([entry], { run: "run-over" }, NOW))).toContain(
       "over bound",
     )
+  })
+
+  test("a paused run with a pending retry shows none and never prints over bound", async () => {
+    const dir = tempRegistry()
+    const { clock, child, deps, runId, runDir } = await boot(
+      `macro retrying
+step implement tasks/alpha.md on_error retry(1)
+`,
+      dir,
+    )
+    child.reply = () => ({ status: "failed", summary: "tool aborted" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    clock.advance(9 * 60 * 60_000)
+
+    const entries = createRegistry(dir).read()
+    const entry = entries.find((candidate) => candidate.runId === runId)
+    expect(entry?.status).toBe("paused")
+    expect(entry?.currentStep).toBeNull()
+    const detail = formatRegistryReport(queryRegistry(entries, { run: runId }, clock.now()))
+    expect(detail).toContain(" none")
+    expect(detail).not.toContain("over bound")
+    const overview = formatRegistryReport({
+      ...queryRegistry(entries, {}, clock.now()),
+      mode: "overview",
+    })
+    expect(overview).toContain(" none")
+    expect(overview).not.toContain("over bound")
+  })
+
+  test("a stopped run's never-dispatched pending step is not its registry current step", async () => {
+    const dir = tempRegistry()
+    const { clock, child, deps, runId, runDir } = await boot(TWO, dir)
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+
+    const entry = createRegistry(dir).read().find((candidate) => candidate.runId === runId)
+    expect(entry?.status).toBe("stopped")
+    expect(entry?.currentStep).toBeNull()
+    const detail = formatRegistryReport(
+      queryRegistry(createRegistry(dir).read(), { run: runId }, clock.now()),
+    )
+    expect(detail).toContain(" none")
   })
 
   test("a budget pause on consecutive_errors keeps naming it after a late verified return resets the counter", async () => {

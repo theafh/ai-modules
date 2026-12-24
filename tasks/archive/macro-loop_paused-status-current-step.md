@@ -2,9 +2,11 @@
 description: "Do not print an active current step for a paused or stopped run, and keep a pending retry's bound clock from charging paused time."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T20:44:21Z
-status: ready
+updated: 2026-12-24T05:46:21Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Fix paused and stopped status position and retry bound clock

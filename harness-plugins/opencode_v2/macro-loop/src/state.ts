@@ -856,18 +856,20 @@ export function resetStoppedRecord(record: StepRecord): void {
  * record, and a record with no excluded time all read as the plain
  * dispatch-to-`now` age, so a record written before the pause fields existed
  * keeps its old bound.
+ *
+ * A pending retry `StepRecord` keeps its previous attempt's `dispatchedAt` for
+ * the supervise-only spawn gate, so that stale instant is excluded here: while
+ * the retry waits to be re-dispatched its bound reads zero, and once it
+ * re-dispatches the fresh `dispatchedAt` measures from the next dispatch. A
+ * pending `FoldResolverRecord` is not a retry and keeps its current clock.
  */
 export function boundElapsedMs(
-  record:
-    | {
-        dispatchedAt?: number
-        boundPausedMs?: number
-        boundPausedAt?: number
-      }
-    | undefined,
+  record: StepRecord | FoldResolverRecord | undefined,
   now: number,
 ): number {
-  const dispatchedAt = record?.dispatchedAt ?? now
+  const pendingRetry =
+    record !== undefined && "returnPath" in record && record.status === "pending"
+  const dispatchedAt = pendingRetry ? now : (record?.dispatchedAt ?? now)
   const accumulated = record?.boundPausedMs ?? 0
   const open =
     record?.boundPausedAt === undefined ? 0 : Math.max(0, now - record.boundPausedAt)

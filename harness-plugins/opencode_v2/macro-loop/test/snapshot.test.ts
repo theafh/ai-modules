@@ -3,7 +3,7 @@ import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { formatRunList, formatSnapshot, snapshotOf, type RunSnapshot } from "../src/snapshot.js"
-import { readState, type RunState } from "../src/state.js"
+import { boundElapsedMs, readState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
 
@@ -80,11 +80,14 @@ describe("snapshot step bound clock", () => {
     await tick(runDir, deps)
 
     let state = readState(runDir) as RunState
-    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+    // A paused run names no current step; its bound clock still reads the
+    // pause-excluded time.
+    expect(snapshotOf(state, runDir, clock.now()).currentStep).toBeNull()
+    expect(boundElapsedMs(state.steps.s1, clock.now())).toBe(1_000)
 
     clock.advance(5_000)
     state = readState(runDir) as RunState
-    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(1_000)
+    expect(boundElapsedMs(state.steps.s1, clock.now())).toBe(1_000)
 
     writeControl(runDir, "resume", clock.now())
     await tick(runDir, deps)
@@ -130,6 +133,120 @@ describe("snapshot step bound clock", () => {
     const elapsed = snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs
     // The gap is excluded, so `macro status` shows the pre-gap active time.
     expect(elapsed).toBe(1_000)
+  })
+})
+
+describe("snapshot paused and stopped status", () => {
+  async function retrying() {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath: writeSpec(
+        repo,
+        `macro retrying
+step implement tasks/alpha.md on_error retry(1)
+`,
+      ),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    child.reply = () => ({ status: "failed", summary: "tool aborted" })
+    await tick(runDir, deps)
+    return { repo, clock, child, deps, runDir }
+  }
+
+  test("a paused run with a pending retry shows no current step", async () => {
+    const { repo, clock, deps, runDir } = await retrying()
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.dispatchedAt).toBeDefined()
+
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    clock.advance(9 * 60 * 60_000)
+
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.currentStep).toBeNull()
+    const text = formatSnapshot(snapshot)
+    expect(text.split("\n").some((line) => line.startsWith("current "))).toBe(false)
+    expect(formatRunList([snapshot], repo)).toContain(" none")
+  })
+
+  test("a pending retry's elapsed reads zero while waiting and across a pause, then counts from its next dispatch", async () => {
+    const { clock, deps, runDir } = await retrying()
+    const firstDispatchedAt = clock.now()
+    clock.advance(5_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.dispatchedAt).toBe(firstDispatchedAt)
+
+    // Waiting in the backoff of a running run reads zero.
+    clock.advance(10_000)
+    state = readState(runDir) as RunState
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(0)
+
+    // Across a paused stretch the bound clock still reads zero.
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    clock.advance(7 * 60 * 60_000)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(boundElapsedMs(state.steps.s1, clock.now())).toBe(0)
+
+    // Resume past the backoff so the retry re-dispatches; the clock then
+    // measures from the next dispatch, not the previous attempt's dispatch.
+    writeControl(runDir, "resume", clock.now())
+    const resumedAt = clock.now()
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(2)
+    expect(state.steps.s1.dispatchedAt).toBe(resumedAt)
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(0)
+    clock.advance(3_000)
+    state = readState(runDir) as RunState
+    expect(snapshotOf(state, runDir, clock.now()).currentStep?.elapsedMs).toBe(3_000)
+  })
+
+  test("a stopped run does not print its never-dispatched pending step as current", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir } = await startRun({
+      specPath: writeSpec(
+        repo,
+        `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`,
+      ),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.steps.s2.status).toBe("pending")
+    expect(state.steps.s2.dispatchedAt).toBeUndefined()
+
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.currentStep).toBeNull()
+    expect(formatSnapshot(snapshot)).not.toContain("current s2")
+    expect(formatRunList([snapshot], repo)).toContain(" none")
   })
 })
 

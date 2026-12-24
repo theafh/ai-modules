@@ -116,6 +116,9 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
   const stepIndex = display.index
   const instance = state.instances[stepIndex] ?? null
   const record = instance ? state.steps[instance.id] : undefined
+  // A paused or stopped run has no active step: never present a failed,
+  // pending, or never-dispatched step as `current`.
+  const suppressCurrent = state.run.status === "paused" || state.run.status === "stopped"
   const openQuestions: string[] = []
   for (const step of Object.values(state.steps)) {
     if (step.status !== "parked") continue
@@ -207,7 +210,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       used: state.consumed.consecutive_errors,
       total: state.budget.consecutive_errors,
     },
-    currentStep: instance
+    currentStep: !suppressCurrent && instance
       ? {
           id: instance.id,
           verb: instance.verb,
