@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expand } from "../src/expander.js"
@@ -268,6 +277,71 @@ step prompt "first instruction"
 `).ast, repo)
     expect(promptHash(first.instances[0])).not.toBe(promptHash(second.instances[0]))
     expect(promptHash(first.instances[0])).toBe(promptHash(same.instances[0]))
+  })
+})
+
+describe("archived task path in a brief", () => {
+  const SPEC = `macro archived
+foreach files(glob=tasks/*.md) as task
+  step finish
+  step implement $task
+end
+`
+
+  async function renderImplementBrief(repo: string, move: "archive" | "delete" | "keep") {
+    const { runDir } = await start(repo, SPEC)
+    if (move === "archive") {
+      mkdirSync(join(repo, "tasks", "archive"), { recursive: true })
+      renameSync(join(repo, "tasks", "a_task.md"), join(repo, "tasks", "archive", "a_task.md"))
+    } else if (move === "delete") {
+      rmSync(join(repo, "tasks", "a_task.md"))
+    }
+    const state = readState(runDir) as RunState
+    const instance = state.instances.find((entry) => entry.verb === "implement")
+    if (!instance) throw new Error("no implement instance")
+    return renderPrompt({
+      instance,
+      state,
+      runDir,
+      repo,
+      childSessionID: "child-brief",
+    })
+  }
+
+  test("renders the archived path in the work-item id, work-item path, and resolved argument", async () => {
+    const repo = tempRepo({ "a_task.md": "---\nstatus: implemented\n---\n" })
+    const brief = await renderImplementBrief(repo, "archive")
+    const lines = brief.split("\n")
+    const workLine = lines.find((line) => line.startsWith("Work item:")) ?? ""
+    const argsLine = lines.find((line) => line.startsWith("Arguments:")) ?? ""
+    expect(workLine).toContain("tasks/archive/a_task.md")
+    expect(workLine).not.toContain("tasks/a_task.md")
+    expect(argsLine).toContain("tasks/archive/a_task.md")
+    expect(argsLine).not.toContain("tasks/a_task.md")
+    expect(brief).not.toContain("tasks/a_task.md")
+  })
+
+  test("keeps the live path when the task file still exists", async () => {
+    const repo = tempRepo({ "a_task.md": "---\nstatus: open\n---\n" })
+    const brief = await renderImplementBrief(repo, "keep")
+    const lines = brief.split("\n")
+    const workLine = lines.find((line) => line.startsWith("Work item:")) ?? ""
+    const argsLine = lines.find((line) => line.startsWith("Arguments:")) ?? ""
+    expect(workLine).toContain("tasks/a_task.md")
+    expect(argsLine).toContain("tasks/a_task.md")
+    expect(brief).not.toContain("tasks/archive")
+  })
+
+  test("renders the recorded path with no archive path or hint when the file exists in neither place", async () => {
+    const repo = tempRepo({ "a_task.md": "---\nstatus: open\n---\n" })
+    const brief = await renderImplementBrief(repo, "delete")
+    const lines = brief.split("\n")
+    const workLine = lines.find((line) => line.startsWith("Work item:")) ?? ""
+    const argsLine = lines.find((line) => line.startsWith("Arguments:")) ?? ""
+    expect(workLine).toContain("tasks/a_task.md")
+    expect(argsLine).toContain("tasks/a_task.md")
+    expect(brief).not.toContain("tasks/archive")
+    expect(brief).not.toMatch(/archive/i)
   })
 })
 

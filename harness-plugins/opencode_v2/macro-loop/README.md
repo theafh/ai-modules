@@ -311,6 +311,15 @@ end
 path; `scopes(...)` sorts by scope; `git(ahead_of=...)` follows `git rev-list`
 order.
 
+A post-`finish` step brief resolves a moved task's archived path under
+`tasks/archive/` instead of the missing pre-archive path: when the recorded task
+path no longer exists and a matching file sits at `tasks/archive/<name>.md`, the
+brief renders that archived path in the work-item id, the work-item path, and
+any argument resolved from a path-valued work item, with no archive hint
+appended. A live task keeps its `tasks/<name>.md` path, and a task present in
+neither location renders the recorded path unchanged with no archive path or
+hint.
+
 ### Parallel blocks
 
 A `foreach` can run its items as a bounded pool with `parallel N`:

@@ -2,9 +2,11 @@
 description: "Render the archived task path in post-finish step briefs instead of the frozen pre-archive work item path."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T20:54:07Z
-status: ready
+updated: 2026-12-24T06:32:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Resolve an archived task path in post-finish briefs

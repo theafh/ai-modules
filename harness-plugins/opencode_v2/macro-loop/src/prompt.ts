@@ -6,6 +6,8 @@
  */
 
 import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
 import type { ParamValues } from "./language/ast.js"
 import { findPlaceholders, substitute } from "./language/placeholders.js"
 import { laneBranch, ownLaneKey } from "./lanes.js"
@@ -175,6 +177,25 @@ function priorRoundOf(state: RunState, instance: StepInstance): PriorRound | nul
   return prior
 }
 
+/**
+ * The archived path of a recorded task path whose live file is gone but whose
+ * archived copy exists under `tasks/archive/`, or null when the live file still
+ * exists or the task exists in neither location.
+ */
+function archivedTaskPath(repo: string, recordedPath: string | undefined): string | null {
+  if (recordedPath === undefined) return null
+  if (!/^tasks\/[^/]+\.md$/.test(recordedPath)) return null
+  if (existsSync(join(repo, recordedPath))) return null
+  const archived = `tasks/archive/${recordedPath.slice("tasks/".length)}`
+  return existsSync(join(repo, archived)) ? archived : null
+}
+
+/** The task path a work item records, whether it sits on `path` or a path-valued `id`. */
+function recordedTaskPathOf(item: { id: string; path?: string }): string | undefined {
+  if (item.path !== undefined) return item.path
+  return /^tasks\/[^/]+\.md$/.test(item.id) ? item.id : undefined
+}
+
 /** Render the brief for one step instance. */
 export function renderPrompt(input: {
   instance: StepInstance
@@ -190,7 +211,14 @@ export function renderPrompt(input: {
 }): string {
   const { instance, state, runDir, repo, childSessionID } = input
   const path = mailboxPath(runDir, instance.id)
-  const args = resolveArgs(instance, state.run.paramValues ?? {})
+  const item = instance.workItem
+  const recordedTaskPath = item ? recordedTaskPathOf(item) : undefined
+  const movedTaskPath = archivedTaskPath(repo, recordedTaskPath)
+  const replaceMovedPath = (value: string): string =>
+    movedTaskPath !== null && recordedTaskPath !== undefined
+      ? value.split(recordedTaskPath).join(movedTaskPath)
+      : value
+  const args = resolveArgs(instance, state.run.paramValues ?? {}).map(replaceMovedPath)
   const lane = ownLaneKey(instance)
   const lines: string[] = []
 
@@ -201,10 +229,12 @@ export function renderPrompt(input: {
   } else if (args.length > 0) {
     lines.push(`Arguments: ${args.join(" ")}`)
   }
-  if (instance.workItem) {
-    const item = instance.workItem
+  if (item) {
+    const displayId =
+      movedTaskPath !== null && item.id === recordedTaskPath ? movedTaskPath : item.id
+    const displayPath = movedTaskPath ?? item.path
     lines.push(
-      `Work item: ${item.id}${item.path ? ` (${item.path})` : ""}${
+      `Work item: ${displayId}${displayPath ? ` (${displayPath})` : ""}${
         item.meta?.description ? ` — ${item.meta.description}` : ""
       }`,
     )

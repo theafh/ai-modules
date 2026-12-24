@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { writeJsonAtomic } from "../src/atomic.js"
 import {
@@ -1657,6 +1657,47 @@ end
     expect(child.dispatches[0].text).toContain("tasks/a_task.md")
     const state = readState(runDir) as RunState
     expect(state.run.status).toBe("done")
+  })
+
+  test("a post-finish brief renders the archived task path instead of the missing pre-archive path", async () => {
+    const repo = tempRepo({
+      "a_task.md": "---\nstatus: implemented\ndescription: a\n---\n\n# A\n",
+    })
+    const { runDir, deps, child } = await boot(`macro archive
+foreach files(glob=tasks/*.md) as task
+  step finish
+  step implement $task
+end
+`, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: finish")) {
+        mkdirSync(join(context.directory, "tasks", "archive"), { recursive: true })
+        renameSync(
+          join(context.directory, "tasks", "a_task.md"),
+          join(context.directory, "tasks", "archive", "a_task.md"),
+        )
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 8; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[0].text).toContain("Verb: finish")
+    const brief = child.dispatches[1].text
+    expect(brief).toContain("Verb: implement")
+    const lines = brief.split("\n")
+    const workLine = lines.find((line) => line.startsWith("Work item:")) ?? ""
+    const argsLine = lines.find((line) => line.startsWith("Arguments:")) ?? ""
+    expect(workLine).toContain("tasks/archive/a_task.md")
+    expect(workLine).not.toContain("tasks/a_task.md")
+    expect(argsLine).toContain("tasks/archive/a_task.md")
+    expect(argsLine).not.toContain("tasks/a_task.md")
+    expect(brief).not.toContain("tasks/a_task.md")
   })
 
   test("a repeat's second round dispatches under a new id and round one never blocks", async () => {
