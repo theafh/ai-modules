@@ -539,8 +539,8 @@ whose base policy is `stop`) park the run for a human answer.
 
 A step-level `skip` is scoped to the lane, not to the step. Inside a `foreach` it
 marks every later step in that item `skipped` and decides that item's later repeat
-rounds, so an item that fails `implement` never reaches `commit`, `audit`,
-`finish`, or `push`; a `do` iteration is abandoned the same way. That is what
+rounds, so an item that fails `implement` never reaches `commit`, `audit`, or
+`finish`; a `do` iteration is abandoned the same way. That is what
 keeps an unaudited task from being finished: `stacked-task-loop.macro` pairs an
 `audit` carrying `on_error skip` with an implement/audit repeat carrying
 `on_unmet abandon`, so a task that cannot be audited leaves the work set before
@@ -969,7 +969,7 @@ The `specs/` directory ships one loop of each kind:
 
 | Kind | Spec | Shape |
 | --- | --- | --- |
-| Backlog preset | `stacked-task-loop.macro` | Select each live `implemented` task, run the commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean; select each live `open`, `ready`, or `checked` task, auto-check it, run the implement/commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean. The run carries no push *step* inside the `foreach`; a lane fold pushes the run branch. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
+| Backlog preset | `stacked-task-loop.macro` | Select each live `implemented` or `audited` task, run the commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean; the implemented path is audit-only, so a gap verdict leaves the task at its current status for the next run or an operator. Select each live `open`, `ready`, or `checked` task, auto-check it, run the implement/commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean. The run carries no push *step* inside the `foreach`; a lane fold pushes the run branch. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
 | Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, select that exact task with `tasks(name=$task_file)`, run the `task_auto_check` readiness step, then implement/audit until audited, commit each round, finish, and commit. It carries no review or push *step*; a lane fold still pushes the run branch, because every `foreach` item gets its own lane, not only a parallel block. A copy run without `--param task_file=<name>` selects nothing. |
 | Standalone review loop | `git-review-loop.macro` | No task: review, commit, push, repeat until clean. |
 

@@ -66,8 +66,9 @@ describe("canonical specs", () => {
 
     expect(implementedForeach.selector).toEqual({
       kind: "tasks",
-      args: { status: "implemented" },
+      args: { status: "implemented,audited" },
     })
+    expect(implementedForeach.selector.args.status.split(",")).toContain("audited")
     expect(
       implementedForeach.body.map((node) => (node.kind === "step" ? node.verb : node.kind)),
     ).toEqual(["select", "repeat", "finish", "commit", "repeat"])
@@ -274,6 +275,8 @@ describe("canonical specs", () => {
     expect(stackedRow).toBeDefined()
     const collapsedRow = (stackedRow ?? "").replace(/\s+/g, " ")
     expect(collapsedRow).toContain("then `finish`, then `commit`, then the review/commit repeat")
+    expect(collapsedRow).toContain("`implemented` or `audited` task")
+    expect(collapsedRow).toContain("audit-only")
     expect(collapsedRow).toContain("no push *step* inside the `foreach`")
     expect(collapsedRow).toContain("a lane fold pushes the run branch")
   })

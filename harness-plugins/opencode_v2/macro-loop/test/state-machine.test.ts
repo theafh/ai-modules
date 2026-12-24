@@ -2321,12 +2321,7 @@ describe("shipped backlog spec", () => {
     )
     const { runDir, deps, child } = await boot(spec, repo)
     child.reply = (context) => {
-      if (context.text.includes("Verb: implement")) {
-        if (context.text.includes("implemented_task")) {
-          return { status: "failed", summary: "already implemented; no named gaps" }
-        }
-        return { status: "ok", summary: "implemented" }
-      }
+      if (context.text.includes("Verb: implement")) return { status: "ok", summary: "implemented" }
       if (context.text.includes("Verb: audit")) return { status: "ok", summary: "audited: no gaps" }
       if (context.text.includes("Verb: review")) return { status: "ok", summary: "clean" }
       if (context.text.includes("Verb: commit")) {
@@ -2374,7 +2369,7 @@ describe("shipped backlog spec", () => {
     }
   })
 
-  test("an implemented item whose implement child fails reaches audit and is not finished unaudited", async () => {
+  test("an implemented item whose audit finds gaps is abandoned and not finished unaudited", async () => {
     const repo = tempRepo({
       "implemented_task.md":
         "---\nstatus: implemented\ndescription: half-finished\n---\n\n# Implemented\n",
@@ -2385,9 +2380,6 @@ describe("shipped backlog spec", () => {
     )
     const { runDir, deps, child } = await boot(spec, repo)
     child.reply = (context) => {
-      if (context.text.includes("Verb: implement")) {
-        return { status: "failed", summary: "already implemented; no named gaps" }
-      }
       if (context.text.includes("Verb: audit")) {
         return { status: "failed", summary: "audit found gaps" }
       }
@@ -2454,6 +2446,43 @@ describe("shipped backlog spec", () => {
       (instance) => instance.verb === "audit" && (state.steps[instance.id]?.attempts ?? 0) > 0,
     )
     expect(auditInstance).toBeDefined()
+  })
+
+  test("an audited task is selected and finished by the stacked loop", async () => {
+    const repo = tempRepo({
+      "audited_task.md":
+        "---\nstatus: audited\ndescription: ready to finish\n---\n\n# Audited\n",
+    })
+    const spec = readFileSync(
+      join(import.meta.dir, "..", "specs", "stacked-task-loop.macro"),
+      "utf8",
+    )
+    const { runDir, deps, child } = await boot(spec, repo)
+    child.reply = (context) => {
+      if (context.text.includes("Verb: audit")) {
+        return { status: "ok", summary: "audited: full task compliance" }
+      }
+      if (context.text.includes("Verb: review")) return { status: "ok", summary: "clean" }
+      if (context.text.includes("Verb: commit")) {
+        return { status: "ok", summary: "nothing to commit" }
+      }
+      return { status: "ok", summary: "ok" }
+    }
+    for (let i = 0; i < 200; i++) {
+      const current = readState(runDir) as RunState
+      if (current.run.status === "done" || current.run.status === "stopped") break
+      await tick(runDir, deps)
+    }
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("done")
+    const audited = state.instances.filter(
+      (instance) => instance.workItem?.path === "tasks/audited_task.md",
+    )
+    expect(audited.some((instance) => instance.verb === "implement")).toBe(false)
+    const finishInstance = audited.find(
+      (instance) => instance.verb === "finish" && (state.steps[instance.id]?.attempts ?? 0) > 0,
+    )
+    expect(finishInstance).toBeDefined()
   })
 })
 
