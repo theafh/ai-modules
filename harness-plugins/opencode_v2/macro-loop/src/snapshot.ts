@@ -5,7 +5,14 @@
 
 import { readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { boundElapsedMs, displayStepOf, readState, runRootOf, type RunState } from "./state.js"
+import {
+  boundElapsedMs,
+  displayStepOf,
+  isActiveRun,
+  readState,
+  runRootOf,
+  type RunState,
+} from "./state.js"
 import { readQuestion } from "./inbox.js"
 import { ownLaneKey } from "./lanes.js"
 import type { RegistryLiveness } from "./registry.js"
@@ -118,6 +125,10 @@ function elapsedFrom(startedAt: string, now: number): number {
 
 /** Build the snapshot for one loaded run state at the given clock time. */
 export function snapshotOf(state: RunState, runDir: string, now: number): RunSnapshot {
+  // A terminal run stops accruing time at its completion tick, so elapsed and
+  // wallclock usage read the completion instant rather than the query clock.
+  const clock =
+    !isActiveRun(state) && state.run.lastTickAt !== undefined ? state.run.lastTickAt : now
   const display = displayStepOf(state)
   const stepIndex = display.index
   const instance = state.instances[stepIndex] ?? null
@@ -206,12 +217,12 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
     ...(state.run.stopDimension !== undefined ? { stopDimension: state.run.stopDimension } : {}),
     startedAt: state.run.startedAt,
-    elapsedMs: elapsedFrom(state.run.startedAt, now),
+    elapsedMs: elapsedFrom(state.run.startedAt, clock),
     stepIndex,
     totalSteps: state.instances.length,
     ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
-    wallclock: { used: Math.max(0, now - state.budgetOrigin), total: state.budget.wallclock },
+    wallclock: { used: Math.max(0, clock - state.budgetOrigin), total: state.budget.wallclock },
     tokens: { used: state.consumed.tokens, total: state.budget.tokens },
     consecutiveErrors: {
       used: state.consumed.consecutive_errors,

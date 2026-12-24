@@ -2,9 +2,11 @@
 description: "Freeze macro_status elapsed and wallclock budget at the run's completion time instead of query time for terminal runs."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-23T02:26:18Z
-status: ready
+updated: 2026-12-24T14:18:15Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Freeze terminal run elapsed and wallclock at completion

@@ -90,6 +90,7 @@ function entry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry 
     specName: "run",
     agent: "build",
     startedAt: new Date(1_700_000_000_000).toISOString(),
+    elapsedMs: 0,
     heartbeatAt: new Date(1_700_000_000_000).toISOString(),
     pid: null,
     originSessionID: null,

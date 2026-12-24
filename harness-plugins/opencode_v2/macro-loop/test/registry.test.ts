@@ -60,6 +60,7 @@ function fakeEntry(over: Partial<RegistryEntry> & { runId: string }): RegistryEn
     specName: "run",
     agent: "build",
     startedAt: new Date(NOW).toISOString(),
+    elapsedMs: 0,
     heartbeatAt: new Date(NOW).toISOString(),
     pid: 1234,
     originSessionID: null,
@@ -936,5 +937,44 @@ end
         queryRegistry(held, { repo, run: "run-nope", search: "ZZZ", status: "terminal" }, NOW),
       ),
     ).toBe(`no run matches 'run-nope' with status 'terminal' matching 'ZZZ' ${hint}`)
+  })
+})
+
+describe("terminal elapsed", () => {
+  test("a detail report overlays completion-time elapsed and wallclock from state at a later query clock", async () => {
+    const dir = tempRegistry()
+    const { clock, deps, runId, runDir, repo } = await boot(SINGLE, dir)
+    const startedAt = clock.now()
+    clock.advance(10_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    if (state.run.status !== "done") {
+      clock.advance(20_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+    }
+    expect(state.run.status).toBe("done")
+    const expectedElapsed = clock.now() - startedAt
+    const expectedWallclock = clock.now() - state.budgetOrigin
+
+    const registry = createRegistry(dir)
+    const stored = registry.read().find((candidate) => candidate.runId === runId) as RegistryEntry
+    expect(stored.elapsedMs).toBe(expectedElapsed)
+    expect(stored.budgets.wallclock.used).toBe(expectedWallclock)
+    // Corrupt the stored last-tick entry so only a fresh state overlay can
+    // produce the completion-time values.
+    registry.publish({
+      ...stored,
+      elapsedMs: -1,
+      budgets: { ...stored.budgets, wallclock: { ...stored.budgets.wallclock, used: -1 } },
+    })
+
+    clock.advance(9 * 60 * 60_000)
+    const report = makeService(deps, repo).registry({ run: runId })
+    expect(report.mode).toBe("detail")
+    const entry = report.entries.find((candidate) => candidate.runId === runId)
+    expect(entry?.elapsedMs).toBe(expectedElapsed)
+    expect(entry?.budgets.wallclock.used).toBe(expectedWallclock)
+    expect(entry?.elapsedMs).not.toBe(clock.now() - startedAt)
   })
 })

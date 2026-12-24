@@ -3,9 +3,9 @@ import { writeJsonAtomic } from "../src/atomic.js"
 import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { formatRunList, formatSnapshot, snapshotOf, type RunSnapshot } from "../src/snapshot.js"
-import { boundElapsedMs, readState, type RunState } from "../src/state.js"
+import { boundElapsedMs, readState, writeState, type RunState } from "../src/state.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 const SINGLE = `macro one
 step implement tasks/alpha.md
@@ -450,5 +450,84 @@ step implement tasks/beta.md
       stopReason: "budget",
     }
     expect(formatSnapshot(legacy).split("\n")[0]).toBe("run run-x status paused (budget)")
+  })
+})
+
+describe("snapshot terminal clock", () => {
+  async function completed() {
+    const repo = tempRepo()
+    const clock = new FakeClock(1_700_000_000_000)
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const { runDir, runId } = await startRun({
+      specPath: writeSpec(repo, SINGLE),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const startedAt = clock.now()
+    clock.advance(10_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    if (state.run.status !== "done") {
+      clock.advance(20_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+    }
+    expect(state.run.status).toBe("done")
+    return { repo, clock, child, deps, runDir, runId, startedAt, completedAt: clock.now(), state }
+  }
+
+  test("a completed run's macro_status elapsed and wallclock equal the completion-time values", async () => {
+    const { repo, clock, deps, runId, startedAt, completedAt, state } = await completed()
+    const expectedElapsed = completedAt - startedAt
+    const expectedWallclock = completedAt - state.budgetOrigin
+    clock.advance(9 * 60 * 60_000)
+
+    const status = makeService(deps, repo).status({ run: runId })
+    if ("error" in status) throw new Error(status.error)
+    expect(status.elapsedMs).toBe(expectedElapsed)
+    expect(status.wallclock.used).toBe(expectedWallclock)
+    expect(status.elapsedMs).not.toBe(clock.now() - startedAt)
+  })
+
+  test("a running run still reports live elapsed and wallclock", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock(1_700_000_000_000)
+    const child = new FakeChild()
+    child.reply = () => null
+    const deps = makeDeps(clock, child)
+    const { runDir, runId } = await startRun({
+      specPath: writeSpec(repo, SINGLE),
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    await tick(runDir, deps)
+    clock.advance(30_000)
+    const service = makeService(deps, repo)
+    let status = service.status({ run: runId })
+    if ("error" in status) throw new Error(status.error)
+    expect(status.status).toBe("running")
+    expect(status.elapsedMs).toBe(30_000)
+    expect(status.wallclock.used).toBe(30_000)
+
+    clock.advance(15_000)
+    status = service.status({ run: runId })
+    if ("error" in status) throw new Error(status.error)
+    expect(status.elapsedMs).toBe(45_000)
+    expect(status.wallclock.used).toBe(45_000)
+  })
+
+  test("a terminal run without lastTickAt falls back to the query clock", async () => {
+    const { clock, runDir, startedAt, state } = await completed()
+    delete state.run.lastTickAt
+    writeState(runDir, state)
+    clock.advance(60 * 60_000)
+    const snapshot = snapshotOf(readState(runDir) as RunState, runDir, clock.now())
+    expect(snapshot.elapsedMs).toBe(clock.now() - startedAt)
+    expect(snapshot.wallclock.used).toBe(clock.now() - state.budgetOrigin)
   })
 })

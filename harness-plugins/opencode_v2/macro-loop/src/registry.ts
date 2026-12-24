@@ -108,6 +108,8 @@ export interface RegistryEntry {
   readonly specName: string
   readonly agent: string
   readonly startedAt: string
+  /** Milliseconds elapsed from `startedAt` to the snapshot's clock time. */
+  readonly elapsedMs: number
   /** The last publish time, or null for a disk-discovered run. */
   readonly heartbeatAt: string | null
   /** The publishing process id, or null for a disk-discovered run. */
@@ -294,6 +296,7 @@ export function entryOf(input: {
     specName: spec?.name ?? "",
     agent: state.run.childAgent,
     startedAt: state.run.startedAt,
+    elapsedMs: snapshot.elapsedMs,
     heartbeatAt: input.heartbeatAt,
     pid: input.pid,
     originSessionID: state.origin.sessionID,
@@ -365,6 +368,7 @@ export function overlaySnapshot(
     ...(state.run.stopReason !== undefined ? { stopReason: state.run.stopReason } : {}),
     ...(state.run.stopDimension !== undefined ? { stopDimension: state.run.stopDimension } : {}),
     startedAt: state.run.startedAt,
+    elapsedMs: snapshot.elapsedMs,
     stepIndex: snapshot.stepIndex,
     totalSteps: snapshot.totalSteps,
     ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
