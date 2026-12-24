@@ -2,9 +2,11 @@
 description: "Deliver an operator answer to every retry of the answered attempt until it settles, not only to the first re-dispatch."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-22T09:00:21Z
-updated: 2026-12-22T19:56:57Z
-status: ready
+updated: 2026-12-24T04:24:49Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Keep an operator answer across retries

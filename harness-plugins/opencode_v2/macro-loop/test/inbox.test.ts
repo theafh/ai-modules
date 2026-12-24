@@ -15,6 +15,7 @@ import {
   writeQuestion,
 } from "../src/inbox.js"
 import { readLog, readState, type RunState } from "../src/state.js"
+import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -276,6 +277,78 @@ step implement tasks/alpha.md
     })
     await tick(runDir, deps)
     expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
+  })
+
+  test("a retry after a failed answered attempt carries the operator answer again", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro retry-answer
+step implement tasks/alpha.md on_error retry(1) stop
+`)
+    child.reply = (context) => {
+      if (context.index === 0) {
+        return { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+      }
+      if (context.index === 1) return { status: "failed", summary: "boom" }
+      return { status: "ok", summary: "ok" }
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("parked")
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(3)
+    expect(child.dispatches[2].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("a pending answer clears once the step settles and a later dispatch carries no answer line", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro retry-answer-settle
+step implement tasks/alpha.md on_error retry(1) stop
+`)
+    child.reply = (context) => {
+      if (context.index === 0) {
+        return { status: "ok", summary: "need a decision", question: { text: "Pick one" } }
+      }
+      return { status: "failed", summary: "boom" }
+    }
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    writeAnswer(runDir, {
+      id: "s1",
+      answer: "path b",
+      by: "operator",
+      at: new Date().toISOString(),
+    })
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(3)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.pendingAnswer).toBe("path b")
+
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(state.steps.s1.pendingAnswer).toBeUndefined()
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(4)
+    expect(child.dispatches[3].text).not.toContain("Operator answer to your earlier question:")
   })
 
   test("an answer with another id is rejected and the run stays parked", async () => {

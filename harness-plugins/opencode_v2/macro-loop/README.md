@@ -93,7 +93,7 @@ parked step carries a recorded answer no older than that step's current question
 and a `running` run left behind by a server that restarted. The answered-parked
 path is the recovery for a run whose owner died while a question was open:
 `macro answer` records the answer, and `macro resume` adopts the run and ticks it,
-so the answered step re-dispatches with the answer in its brief. `setup` already
+so the answer reaches every retry of the answered attempt until it settles. `setup` already
 supervises a stranded run while `macro resume` clears that mode as the operator's
 explicit takeover. A stopped run keeps its cursor, its finished steps, and its
 history: a failed or abandoned step is re-dispatched
@@ -764,8 +764,8 @@ it.
 A parked `awaiting_operator` run splits the recovery across two commands, because
 `macro answer` records the answer and never ticks: `macro answer <run> <step>
 "<answer>" --repo <repo>` records it, then `macro resume <run> --repo <repo>`
-adopts the run and ticks it, so the answered step re-dispatches with the answer in
-its brief. Without the second command an answer on a run no process owns sits
+adopts the run and ticks it, so the answer reaches every retry of the answered
+attempt until it settles. Without the second command an answer on a run no process owns sits
 unread. A stalled parked entry with a readable open question prints exactly that
 two-step recipe; when no open question is readable, the hint drops the
 `macro answer` clause and keeps the `macro resume` step alone.

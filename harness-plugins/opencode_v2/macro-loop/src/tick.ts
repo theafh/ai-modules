@@ -450,7 +450,6 @@ async function runCommand(
   record.sessionID = undefined
   record.promptHash = undefined
   record.question = undefined
-  record.pendingAnswer = undefined
   record.recoverFresh = false
   delete record.background
   delete record.lostReturn
@@ -3175,7 +3174,6 @@ async function dispatch(
   record.status = "dispatched"
   record.promptHash = promptHash(instance, state.run.paramValues ?? {})
   record.recoverFresh = false
-  record.pendingAnswer = undefined
   record.question = undefined
   record.returnStatus = undefined
   record.summary = undefined
@@ -5054,6 +5052,13 @@ async function settleAll(
   }
 }
 
+/** Drop the pending answer once a record reaches a final terminal status. */
+function clearSettledAnswers(state: RunState): void {
+  for (const record of Object.values(state.steps)) {
+    if (isTerminalStatus(record.status)) record.pendingAnswer = undefined
+  }
+}
+
 /** Run one tick over a run directory. */
 export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   const state = readState(runDir)
@@ -5087,6 +5092,11 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
     await schedule(state, runDir, now, deps)
     await settleAll(state, runDir, now, deps)
   }
+
+  // A settled record carries no answer line into a later dispatch; a record the
+  // policy re-pends stays non-terminal here and keeps its pending answer for the
+  // retry that renders it.
+  clearSettledAnswers(state)
 
   // Record this tick's instant before the final write, so the next tick can
   // open a question-driven wait at the last observed instant instead of the
