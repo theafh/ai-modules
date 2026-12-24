@@ -46,11 +46,12 @@
 # LIVE RUN EDITS. A live run refuses frozen-work edits and retries them every
 # tick (`hot_swap_rejected`); retire finished tasks and lanes outside a live run.
 #
-# UNATTENDED. This run is unattended: each step prompt tells its child not to
-# ask the operator a question and to return status failed with a concrete
-# summary when blocked. A child that returns a `question` field parks the run
-# under the runtime's question handling (the runtime return contract still
-# offers that field). Do not edit this macro spec file from a lane.
+# UNATTENDED. This run is unattended: the select, implement, audit, and review
+# step prompts tell their child not to ask the operator a question and to return
+# status failed with a concrete summary when blocked. A child that returns a
+# `question` field parks the run under the runtime's question handling (the
+# runtime return contract still offers that field). Do not edit this macro spec
+# file from a lane.
 macro six-lane-slice-ship
 budget iterations=2000 wallclock=60d tokens=250000000 consecutive_errors=3
 
