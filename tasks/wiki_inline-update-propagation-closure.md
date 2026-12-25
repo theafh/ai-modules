@@ -1,0 +1,35 @@
+---
+description: "Make an inline wiki page update run the evidence-change propagation closure and report it through <propagation_report> instead of stopping at lint."
+scope: plugins/knowledge_management/skills/wiki
+created: 2026-12-25T22:04:46Z
+updated: 2026-12-25T22:20:37Z
+status: open
+reported-by: "Andreas Hoffmann"
+---
+
+# Close an inline wiki update over the propagation frontier
+
+## Goal
+
+An inline wiki page update that corrects a claim or creates or edits a `raw/` sidecar runs the evidence-change propagation closure and reports it through `<propagation_report>` before the operation is complete. Lint alone is not completion for a change event; the inline path cannot stop after `lint.py` and omit the closure.
+
+## Context
+
+- The hub `plugins/knowledge_management/skills/wiki/SKILL.md` already defines the rule in `<evidence_change_propagation>`: a source or claim change closes over the wiki before it is done, seeded with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), and reported through `<propagation_report>` in `<output_contract>`. Its `<write_or_update_pages>` has the **Claim-correcting updates close over the wiki.** bullet, and `<close_propagation>` states the closing step, but that block sits under `<ingest>` only.
+- The inline path in `<lint_and_audit>` (`<narrow_inline_checks>` and `<inline_iteration_loop>`) describes running lint, fixing findings, and logging the counts; it never mentions the propagation closure or `<propagation_report>`. An agent following the inline path can stop at lint.
+- Observed in session `ses_d7719f50` (OpenCode, 2026-12-18): it created `wiki/raw/notes/seibert-media-limit-2026-12-17.md` and corrected claims on three pages at 12:07:22, ran only `lint.py --quiet` at 12:07:41, and reached IDLE outcome=succeeded with no `propagation` string in the session. The weekly review's sweep also found `ses_d722f851` (`auto_shaper_wiki`) editing pages and running only lint, and `ses_d722f953` and `claude_67a441fc` adding the same omission for a follow-up edit and a raw sidecar.
+- Repository source and the deployed copies under `~/.config/opencode/skills/wiki` and `~/.claude/skills/wiki` carry the same text.
+
+## Approach
+
+1. In `plugins/knowledge_management/skills/wiki/SKILL.md`, make the inline-update closing steps carry the closure explicitly. Add the propagation seed (`propagation.py --wiki "$WIKI" --source <path> --fingerprint "<text>"` or `--page <path>`), the read-every-dependent-in-full step, and the `<propagation_report>` requirement to `<write_or_update_pages>`'s closing steps and cite the rule from `<narrow_inline_checks>` / `<inline_iteration_loop>` so an inline update cannot stop at lint. Keep the existing one canonical statement in `<evidence_change_propagation>` and cite it rather than restating the whole protocol.
+2. Preserve the exemption for a typo, link repair, or formatting fix, which runs no closure, and keep the closure scoped to the change events `<evidence_change_propagation>` names.
+3. Extend the deterministic Layer 1 contract checks under `tests/wiki/layer1/` (for example `propagation_wiring_contract.py` and/or `hub_output_contract.py`) to pin that the inline path names the closure seed and `<propagation_report>`, with a negative case failing on the prior text that stopped at lint. Follow the repository's version-bump rules for the `knowledge_management` plugin and skill in the implementing commit.
+
+Coordinate with [the unfiltered-closure task](wiki_propagation-closure-unfiltered-run.md) and [the report-contract task](wiki_fix-report-includes-propagation-report.md): all three edit the hub's propagation contract and `tests/wiki/layer1/`, so keep the one canonical statement in `<evidence_change_propagation>` and each other's clauses when applying.
+
+## Acceptance
+
+- `plugins/knowledge_management/skills/wiki/SKILL.md` `<write_or_update_pages>` and the inline-path blocks `<narrow_inline_checks>` / `<inline_iteration_loop>` state that an inline update with a change event runs the propagation closure seeded by `propagation.py` and reports it through `<propagation_report>`; `rg -n "propagation" plugins/knowledge_management/skills/wiki/SKILL.md` matches inside the inline path and `<write_or_update_pages>`, and the typo/link-repair exemption remains.
+- A deterministic Layer 1 check under `tests/wiki/layer1/` asserts the inline path names the closure seed and `<propagation_report>`, and its self-test or negative fixture fails on the pre-fix text. `bash tests/wiki/run_all.sh` (or the scoped Layer 1 invocation) and `make lint` pass.
+- The deployed copies under `~/.config/opencode/skills/wiki` and `~/.claude/skills/wiki` match the repository source after deployment; if deployment is not part of the implementing commit, report the pending deployment rather than claiming the deployed copy changed.

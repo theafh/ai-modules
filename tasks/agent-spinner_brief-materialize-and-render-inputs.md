@@ -1,0 +1,37 @@
+---
+description: "Make agent_spinner brief materialize request.txt, intent.md, and relayed returns under snapshots/inputs/<label>/ and render their absolute paths in the brief."
+scope: plugins/ai_dev/skills/agent_spinner
+created: 2026-12-25T13:05:57Z
+updated: 2026-12-25T22:20:37Z
+status: open
+reported-by: "Andreas Hoffmann"
+---
+
+# Materialize and render brief inputs in agent_spinner
+
+## Goal
+
+`brief` makes every input it names real and correctly located: for each `--relay LABEL` it copies the relayed return, plus the run's `request.txt` and `intent.md` when present, under `snapshots/inputs/<label>/`, and the rendered brief names the absolute path of each copy so a helper never hand-fills a path or searches for the file.
+
+## Context
+
+- `cmd_brief` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` computes `path = led.path("returns", "%s.md" % relay)` and stores only `input_versions["relayed"][relay] = digest`; it never copies the relayed return, `request.txt`, or `intent.md` into `snapshots/inputs/<label>/`. Its only copy step is the single `--target` branch, which copies into `snapshots/inputs/<label>/<target>` or `baseline/inputs/<label>/<target>`.
+- `references/role-prompts.md` Access block promises `Read: [the input paths, with the snapshot copy of each under the run's snapshot directory].` The Checking pass still leaves `Read the producer's return at [path] in full`, so the orchestrator hand-writes the path.
+- In the 2026-12-20 review run `ses_agent_spinner_daily_review_0400`, checker helpers across three repositories tried paths such as `source/returns/review:tests.md` and `snapshots/inputs/reader:ui-robustness/request.txt` and hit `File not found` before searching for the real file; the review recorded this in `ses_d6f9f2225ffdPbBwTsN1FiH0UK`, `ses_d6fd37135ffegm9L4b3KYp5nXp`, and `ses_d7707b9b6ffdZUpAQ2Auvj3UvM`.
+- [The archived ledger-brief-contract task](archive/agent-spinner_ledger-brief-contract.md) moved snapshot copies to `snapshots/inputs/<label>/<path>` and fixed the brief token and closing block; it did not materialize request, intent, or relayed returns, or render the relay path. Repository source and the deployed copy at `~/.config/opencode/skills/agent_spinner/` agree (version `1.1.36`).
+
+## Approach
+
+1. In `cmd_brief`, for each `--relay LABEL`, copy `returns/<LABEL>.md` into `snapshots/inputs/<args.label>/returns/<LABEL>.md` (the location `recorded_input_path` and `admitted_inputs` already resolve) and keep the relayed input version keyed to that copy's digest.
+2. Copy the run's `request.txt` and `intent.md` into `snapshots/inputs/<args.label>/` when present and record their input versions.
+3. Append an access line to the rendered brief naming the absolute path of each relayed return and of `request.txt` and `intent.md` when present, so the brief's own paths replace the `[path]` placeholder; update the Access block and Checking pass wording in `references/role-prompts.md` to point at the rendered paths and keep `--relay` admission in `admitted_inputs` consistent.
+4. Add a regression scenario to `tests/agent_spinner/script_tests/ledger_run.sh` that stages an accepted producer row and runs `brief --relay`; assert the copies exist under `snapshots/inputs/<label>/`, the brief names their absolute paths, and a receipt taken from the copied relayed return is accepted.
+
+Coordinate with [the return channel path task](agent-spinner_return-channel-path.md): both edit `cmd_brief`'s closing-block rendering and `references/role-prompts.md`, so land that path fix first and build the access line beside it.
+
+## Acceptance
+
+- A `ledger_run.sh` scenario runs `brief --relay` for an accepted producer row and asserts `snapshots/inputs/<label>/returns/<relay>.md`, `snapshots/inputs/<label>/request.txt`, and `snapshots/inputs/<label>/intent.md` exist, the rendered brief carries their absolute paths, and the scenario fails against the pre-fix `cmd_brief`.
+- The same scenario asserts `accept` accepts an `examined` receipt quoting a verbatim line from the copied relayed return through `recorded_input_path`.
+- `references/role-prompts.md` no longer leaves `Read the producer's return at [path] in full` as a hand-filled placeholder for a relayed return, and its Access block matches what `brief` creates.
+- `bash tests/agent_spinner/script_tests/ledger_run.sh`, `bash tests/agent_spinner/run_all.sh`, and `make lint` pass, and the deployed skill copy matches the repository source.
