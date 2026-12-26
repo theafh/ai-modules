@@ -1,9 +1,9 @@
 ---
-description: "Give auto_shaper_wiki a no-conflict premise-coherence disposition, or scope the per-page reporting line to pages with conflicts, so logs stop forcing mislabels."
+description: "Give auto_shaper_wiki a no-conflict premise-coherence disposition so logs stop forcing mislabels."
 scope: plugins/knowledge_management/agents
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:06:56Z
-status: open
+updated: 2026-12-26T02:32:13Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -23,7 +23,7 @@ reported-by: "Andreas Hoffmann"
 
 1. In `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<premise_coherence>`, add a `no conflict` disposition for a changed page whose conflict test finds no claim-versus-framing conflict, recording the checked evidence span, and name it in `<report_changes>`, `<verify_output>`, and `<append_audit_log_entry>` alongside the four conflict branches so every changed page still gets a truthful premise-coherence line.
 2. Keep the four conflict dispositions, the conflict test, and the post-`700b7e91` all-carriers rule unchanged.
-3. Extend `tests/wiki/layer1/agent_contract.py` (and its `tests/wiki/layer1/run.sh` wiring) to pin the no-conflict disposition or scoped reporting line and fail on the prior contract that demanded a conflict branch for every changed page. Follow the version-bump rules for `knowledge_management` and `auto_shaper_wiki` in the implementing commit.
+3. Extend `tests/wiki/layer1/agent_contract.py` (and its `tests/wiki/layer1/run.sh` wiring) to pin the no-conflict disposition and fail on the prior contract that demanded a conflict branch for every changed page. Follow the version-bump rules for `knowledge_management` and `auto_shaper_wiki` in the implementing commit.
 
 ## Acceptance
 

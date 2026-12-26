@@ -2,8 +2,8 @@
 description: "Make propagation.py's log.md mention edge prefer the work unit's open entry over the oldest settled log line and test the choice."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:06:56Z
-status: open
+updated: 2026-12-26T03:30:43Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,9 +22,9 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. Change `mentions()` (and its caller if needed) so for `log.md` it prefers the work unit's open entry: identify the open entry using the same entry-boundary/open-entry test the hub's `<appending_to_log>` states (a `## [` heading the last commit does not contain, or every entry when the wiki is outside git), and return its matching line; if no open entry names the seed, fall back to the existing first matching line (the settled entry) so a settled mention is still reported as `not-stale` evidence. For `index.md`, keep the existing single-line mention behaviour.
+1. Change `mentions()` (and its caller if needed) so for `log.md` it prefers the work unit's open entry: identify the open entry as the newest `## [` heading absent from the last commit — the script has no work-unit identity, so this is a documented approximation of `<appending_to_log>`'s subject-match test; when the wiki is outside git, or no commit contains any of `log.md`, treat every `## [` entry as open — search open entries newest-first and return the first matching line in the newest open entry that names the seed (the newest open entry wins when several name it); if no open entry names the seed, fall back to the existing first matching line (the settled entry) so a settled mention is still reported as `not-stale` evidence. The script resolves git-backed status with the `_git_repo_root(wiki)` rule `lint.py` already applies — the nearest ancestor directory holding `.git`, or `None` when the wiki sits inside no repository — and treats the wiki as outside git when that returns `None`. For `index.md`, keep the existing single-line mention behaviour.
 2. Update the script's docstring/help and `references/propagation.md` where needed so they state the open-entry preference and fallback, keeping one canonical statement of the log-dependent contract.
-3. Add deterministic scenarios to `tests/wiki/layer1/run.sh` (beside the existing `propagation.py` scenarios) covering a `log.md` with an old settled mention and a newer open work-unit entry naming the seed: assert the printed evidence points at the open entry, keep the existing single-entry fixtures green, and add a fail-branch fixture proving the old first-match behaviour fails the new assertion. Follow the version-bump rules for `knowledge_management` and `wiki` in the implementing commit.
+3. Add deterministic scenarios to `tests/wiki/layer1/run.sh` (beside the existing `propagation.py` scenarios) covering a `log.md` with an old settled mention and a newer open work-unit entry naming the seed. Stage that fixture in a throwaway repository the way `stage_fresh_wiki_in_repo` does (`git init` in `<home>/repo` with the wiki at `<home>/repo/wiki`, commit the `log.md` holding the settled entry using a throwaway `user.name`/`user.email`, then append the open entry), not in the `stage_propagation_wiki` scratch tree, which sits untracked inside the ai-modules repository where no commit contains the settled entry: assert the printed evidence points at the open entry, keep the existing single-entry fixtures green, and add a fail-branch `scenario` in `tests/wiki/layer1/run.sh` beside it: state the evidence check as a shell predicate (e.g. `log_evidence_is_open_entry <output-line> <open-entry-line>`) that the positive scenario calls and expects to pass, and a sibling scenario that feeds that predicate the old first-match evidence line (`- concepts/owner.md`, the oldest settled entry's line, as in the `p1` fixture) and asserts it returns non-zero — the shell analogue of the `agent_contract.py` negative self-tests. Follow the version-bump rules for `knowledge_management` and `wiki` in the implementing commit.
 
 ## Acceptance
 

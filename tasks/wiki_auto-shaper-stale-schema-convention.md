@@ -2,8 +2,8 @@
 description: "Make auto_shaper_wiki surface the stale SCHEMA convention that tells import/update work to skip the wiki_import proposal gate, instead of preserving it."
 scope: plugins/knowledge_management
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:06:56Z
-status: open
+updated: 2026-12-26T02:41:59Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -27,6 +27,6 @@ A wiki audit surfaces the superseded SCHEMA convention that tells import or upda
 
 ## Acceptance
 
-- `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<diff_block_classification>` names the superseded import/update convention as an example under the contradicting-canonical-semantics branch and requires an audit to surface it; `rg -n "Write the wiki changes directly|proposal gate|contradicts canonical semantics"` matches the rule.
+- `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<diff_block_classification>` names the superseded import/update convention as an example under the contradicting-canonical-semantics branch and requires an audit to surface it. A check scoped to that block, reading it with hard wraps collapsed, matches the example's distinctive phrase (`Write the wiki changes directly` or `proposal gate`) and fails on the prior text.
 - A deterministic Layer 1 contract check under `tests/wiki/layer1/` asserts the rule and fails on the prior text. `bash tests/wiki/run_all.sh` and `make lint` pass.
 - The deployed skill and agent copies match the repository body after deployment; report any pending deployment rather than claiming it landed.

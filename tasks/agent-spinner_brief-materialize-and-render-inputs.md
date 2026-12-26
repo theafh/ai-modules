@@ -2,8 +2,8 @@
 description: "Make agent_spinner brief materialize request.txt, intent.md, and relayed returns under snapshots/inputs/<label>/ and render their absolute paths in the brief."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-25T22:20:37Z
-status: open
+updated: 2026-12-25T23:18:42Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,10 +22,10 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `cmd_brief`, for each `--relay LABEL`, copy `returns/<LABEL>.md` into `snapshots/inputs/<args.label>/returns/<LABEL>.md` (the location `recorded_input_path` and `admitted_inputs` already resolve) and keep the relayed input version keyed to that copy's digest.
+1. In `cmd_brief`, for each `--relay LABEL`, copy `returns/<LABEL>.md` into `snapshots/inputs/<args.label>/returns/<LABEL>.md` — the location `recorded_input_path` resolves (`snapshots/inputs/<label>/<rel>`). `admitted_inputs` does not yet admit that copy: it adds only `returns/<relay>.md` per `relayed` key, and its brief-text token scan `[A-Za-z0-9_.@/-]+` splits on the `:` in `<role>:<item>` labels, so rendered snapshot paths never resolve from the brief text. Record the copy paths in `input_versions` (the relayed digest of the copied file, plus the `request.txt` and `intent.md` copies) and extend `admitted_inputs` to admit the snapshot relay copy and the request/intent copies directly.
 2. Copy the run's `request.txt` and `intent.md` into `snapshots/inputs/<args.label>/` when present and record their input versions.
 3. Append an access line to the rendered brief naming the absolute path of each relayed return and of `request.txt` and `intent.md` when present, so the brief's own paths replace the `[path]` placeholder; update the Access block and Checking pass wording in `references/role-prompts.md` to point at the rendered paths and keep `--relay` admission in `admitted_inputs` consistent.
-4. Add a regression scenario to `tests/agent_spinner/script_tests/ledger_run.sh` that stages an accepted producer row and runs `brief --relay`; assert the copies exist under `snapshots/inputs/<label>/`, the brief names their absolute paths, and a receipt taken from the copied relayed return is accepted.
+4. Add a regression scenario to `tests/agent_spinner/script_tests/ledger_run.sh` that stages an accepted producer row and runs `brief --relay`; assert the copies exist under `snapshots/inputs/<label>/`, the brief names their absolute paths, a receipt taken from the copied relayed return is accepted, and an `accept --log` audit over reads of the rendered paths records no `outside_reads`.
 
 Coordinate with [the return channel path task](agent-spinner_return-channel-path.md): both edit `cmd_brief`'s closing-block rendering and `references/role-prompts.md`, so land that path fix first and build the access line beside it.
 
@@ -33,5 +33,6 @@ Coordinate with [the return channel path task](agent-spinner_return-channel-path
 
 - A `ledger_run.sh` scenario runs `brief --relay` for an accepted producer row and asserts `snapshots/inputs/<label>/returns/<relay>.md`, `snapshots/inputs/<label>/request.txt`, and `snapshots/inputs/<label>/intent.md` exist, the rendered brief carries their absolute paths, and the scenario fails against the pre-fix `cmd_brief`.
 - The same scenario asserts `accept` accepts an `examined` receipt quoting a verbatim line from the copied relayed return through `recorded_input_path`.
+- The same scenario asserts an `accept --log` audit over reads of the rendered absolute paths records no `outside_reads`, and fails against the pre-fix `admitted_inputs`.
 - `references/role-prompts.md` no longer leaves `Read the producer's return at [path] in full` as a hand-filled placeholder for a relayed return, and its Access block matches what `brief` creates.
 - `bash tests/agent_spinner/script_tests/ledger_run.sh`, `bash tests/agent_spinner/run_all.sh`, and `make lint` pass, and the deployed skill copy matches the repository source.

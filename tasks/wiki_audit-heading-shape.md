@@ -2,8 +2,8 @@
 description: "Require auto_shaper_wiki's audit log heading to be the literal prescribed template with no added subject, keeping counts and pages fields machine-readable."
 scope: plugins/knowledge_management/agents
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:04:46Z
-status: open
+updated: 2026-12-26T01:57:33Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -27,6 +27,6 @@ reported-by: "Andreas Hoffmann"
 
 ## Acceptance
 
-- `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<append_audit_log_entry>` states the audit heading is the literal template with no added subject, naming `N blocking, N warn, N info; M pages updated, K pages split` and the zero-change form; `rg -n "literal template|no added subject|M pages updated, K pages split" plugins/knowledge_management/agents/auto_shaper_wiki.md` matches the rule.
+- `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<append_audit_log_entry>` states the audit heading is the literal template with no added subject, naming `N blocking, N warn, N info; M pages updated, K pages split` and the zero-change form; `rg -n "literal template" plugins/knowledge_management/agents/auto_shaper_wiki.md` and `rg -n "no added subject" plugins/knowledge_management/agents/auto_shaper_wiki.md` each exit 0 (both exit 1 on the prior text, so the pair flips only when the rule is added), and the Layer 1 contract check in the next item fails on the prior text for the zero-change literal shape.
 - A deterministic Layer 1 contract check under `tests/wiki/layer1/` asserts the rule and fails on the prior text. `bash tests/wiki/run_all.sh` and `make lint` pass.
 - The deployed agent copy matches the repository body after deployment; report any pending deployment rather than claiming it landed.

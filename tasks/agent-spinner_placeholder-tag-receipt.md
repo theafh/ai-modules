@@ -2,8 +2,8 @@
 description: "Stop agent_spinner's placeholder guard from rejecting a verbatim HTML-tag receipt, accepting it as a real examined receipt when it matches the recorded input."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-25T13:05:57Z
-status: open
+updated: 2026-12-25T23:49:09Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,12 +21,12 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `is_placeholder`, replace the blanket `^<[^>]+>$` match with a rule that rejects only obvious placeholder slots (for example `<path>`, `<label>`, `<TODO>`, `<...>`) and accepts a verbatim HTML element such as `<div id="confirm-overlay">`. Keep the tokenized `PLACEHOLDER_MARKERS` check unchanged.
+1. In `is_placeholder`, replace the blanket `^<[^>]+>$` match with a rule that rejects an angle-bracketed string whose interior is a bare lowercase identifier with no whitespace or attributes (`<path>`, `<label>`) or is `...` (`<...>`), and accepts a verbatim HTML element carrying attributes or a closing form (such as `<div id="confirm-overlay">` or `</div>`). A bare `<div>` with no attributes falls on the rejected side of this rule; the Goal's `<div ...>` is the attribute-bearing line quoted in Context. Keep the tokenized `PLACEHOLDER_MARKERS` check unchanged; it already rejects `<TODO>`.
 2. Add a `ledger_run.sh` scenario where a staged reader row's recorded input contains an HTML element line, a return's `examined` receipt quotes that line verbatim, and `accept` succeeds; add a negative control where a placeholder slot such as `<path>` is still rejected.
 3. Keep the deployed copy in sync through the normal deploy flow after the change.
 
 ## Acceptance
 
-- `bash tests/agent_spinner/script_tests/ledger_run.sh` passes a scenario whose recorded input contains `<div id="confirm-overlay">`, whose return quotes it as the `examined` receipt, and whose `accept` exits 0; a test on the pre-fix `is_placeholder` fails that scenario.
-- The same scenario keeps rejecting a placeholder slot (`<path>` or `<TODO>`) as an `examined` receipt, so the fix narrows the guard rather than removing it.
+- `bash tests/agent_spinner/script_tests/ledger_run.sh` passes a scenario whose recorded input contains `<div id="confirm-overlay">`, whose return quotes it as the `examined` receipt, and whose `accept` exits 0; the scenario also asserts that the pre-fix predicate `^<[^>]+>$` rejects that receipt, so the scenario carries its own proof that the pre-fix guard would have failed it.
+- The same scenario keeps rejecting the placeholder slots `<path>` and `<label>` as an `examined` receipt with a refusal naming the placeholder reason (`examined receipt is a placeholder`), so the refusal is proven to come from the placeholder guard rather than the recorded-input check, and the fix narrows the angle-bracket guard rather than removing it.
 - `bash tests/agent_spinner/run_all.sh` and `make lint` pass, and the deployed skill copy matches the repository source.

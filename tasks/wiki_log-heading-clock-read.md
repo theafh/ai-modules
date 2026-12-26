@@ -2,8 +2,8 @@
 description: "Instruct wiki log and audit entry writers to read the local wall-clock time with date instead of inventing a heading timestamp."
 scope: plugins/knowledge_management
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:20:37Z
-status: open
+updated: 2026-12-26T03:15:33Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,14 +21,16 @@ Every wiki log or audit entry heading gets its `YYYY-MM-DD HH:MM` timestamp from
 
 ## Approach
 
-1. Add one line to `plugins/knowledge_management/skills/wiki/SKILL.md`'s timestamp paragraph and to `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<append_audit_log_entry>` (and the other log-heading writers if any share the rule): take the time from `date '+%Y-%m-%d %H:%M'` rather than guessing it. Keep the timezone local 24-hour wall-clock wording.
+1. Enumerate every log-heading writer with `rg -n "## \[YYYY-MM-DD HH:MM\]" plugins/knowledge_management`, and add one line to each definition that opens such a heading: `plugins/knowledge_management/skills/wiki/SKILL.md`'s timestamp paragraph, `plugins/knowledge_management/skills/wiki/references/template_log.md`'s `> Format:` preamble unit, `plugins/knowledge_management/agents/auto_shaper_wiki.md`'s `<append_audit_log_entry>` and `<fix_log_rotation>` (which writes `## [YYYY-MM-DD HH:MM] rotate | …`), with the front-end `wiki_import` / `wiki_wrapup` log-entry steps handled per step 2. At each site take the time from `date '+%Y-%m-%d %H:%M'` rather than guessing it, and keep the timezone local 24-hour wall-clock wording. Place the template line inside the existing `> Format:` blockquote unit so `merge_log_preamble.py`'s `CANONICAL_UNITS` validation still resolves that unit; because `template_log.md`'s preamble is a `lint.py` `VERBATIM_SLOTS` canonical region (`wiki_file="log.md"`, `template_file="template_log.md"`), the template edit leaves every existing wiki's `log.md` reporting a live `boilerplate` warn until `merge_log_preamble.py` converges that unit.
 2. Point the front-end `wiki_import` / `wiki_wrapup` log-entry steps at the same rule if they open headings without restating it; keep one canonical statement in the hub.
-3. Extend the Layer 1 contract checks under `tests/wiki/layer1/` to pin the clock-read instruction in the hub and the agent, with a negative fixture failing on the prior text. Follow the version-bump rules for `knowledge_management`, `wiki`, and `auto_shaper_wiki` in the implementing commit.
+3. Add the clock-read check to `tests/wiki/layer1/agent_contract.py`, with a negative self-test failing on the prior text, asserting the `date '+%Y-%m-%d %H:%M'` instruction at each named writer site — the hub `plugins/knowledge_management/skills/wiki/SKILL.md` timestamp paragraph, `plugins/knowledge_management/skills/wiki/references/template_log.md`'s `> Format:` unit, and `plugins/knowledge_management/agents/auto_shaper_wiki.md`'s `<append_audit_log_entry>` and `<fix_log_rotation>` — and the pointer or command in `plugins/knowledge_management/skills/wiki_import/SKILL.md` and `plugins/knowledge_management/skills/wiki_wrapup/SKILL.md`; register it as a scenario in `tests/wiki/layer1/run.sh` so `bash tests/wiki/run_all.sh` runs it. Follow the version-bump rules for `knowledge_management`, `wiki`, and `auto_shaper_wiki` in the implementing commit.
 
 Coordinate with [the audit heading shape task](wiki_audit-heading-shape.md) and [the premise reporting branch task](wiki_auto-shaper-premise-reporting-branch.md): all three edit `<append_audit_log_entry>` in `auto_shaper_wiki.md`, so keep each other's heading and premise-line clauses when applying.
 
 ## Acceptance
 
-- `plugins/knowledge_management/skills/wiki/SKILL.md` and `plugins/knowledge_management/agents/auto_shaper_wiki.md` state that the heading timestamp is read from `date '+%Y-%m-%d %H:%M'`; `rg -n "date '\+%Y-%m-%d %H:%M'"` matches both files.
-- A deterministic Layer 1 contract check under `tests/wiki/layer1/` asserts the instruction in both files and fails on the prior text. `bash tests/wiki/run_all.sh` and `make lint` pass.
+- `plugins/knowledge_management/skills/wiki/SKILL.md` and `plugins/knowledge_management/agents/auto_shaper_wiki.md` state that the heading timestamp is read from `date '+%Y-%m-%d %H:%M'` at every named writer site — the hub timestamp paragraph, `<append_audit_log_entry>`, and `<fix_log_rotation>`; `rg -n "date '\+%Y-%m-%d %H:%M'" plugins/knowledge_management/skills/wiki/SKILL.md plugins/knowledge_management/agents/auto_shaper_wiki.md` matches both files.
+- `plugins/knowledge_management/skills/wiki/references/template_log.md` states that the heading timestamp is read from `date '+%Y-%m-%d %H:%M'`; `rg -n "date '\+%Y-%m-%d %H:%M'" plugins/knowledge_management/skills/wiki/references/template_log.md` matches it, and the Layer 1 contract check asserts the instruction there.
+- `plugins/knowledge_management/skills/wiki_import/SKILL.md` and `plugins/knowledge_management/skills/wiki_wrapup/SKILL.md` log-entry steps each state `date '+%Y-%m-%d %H:%M'` or point at the hub's timestamp rule; the deterministic Layer 1 contract check asserts that instruction or pointer in both files and fails on the prior text.
+- The deterministic Layer 1 contract check in `tests/wiki/layer1/agent_contract.py`, registered as a scenario in `tests/wiki/layer1/run.sh`, asserts the `date '+%Y-%m-%d %H:%M'` instruction at each named writer site — the hub `plugins/knowledge_management/skills/wiki/SKILL.md` timestamp paragraph, `plugins/knowledge_management/skills/wiki/references/template_log.md`'s `> Format:` unit, and `plugins/knowledge_management/agents/auto_shaper_wiki.md`'s `<append_audit_log_entry>` and `<fix_log_rotation>` — and the pointer or command in `plugins/knowledge_management/skills/wiki_import/SKILL.md` and `plugins/knowledge_management/skills/wiki_wrapup/SKILL.md`, and fails on the prior text. `bash tests/wiki/run_all.sh` runs that scenario and passes, and `make lint` passes.
 - The deployed skill and agent copies match the repository body after deployment; report any pending deployment rather than claiming it landed.

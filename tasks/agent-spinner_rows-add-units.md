@@ -2,8 +2,8 @@
 description: "Add a ledger verb option to agent_spinner rows that creates arbitrary new-phase role:item rows through validation instead of hand-editing roster.tsv."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-25T22:20:37Z
-status: open
+updated: 2026-12-26T03:54:07Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,15 +21,16 @@ The ledger can create arbitrary new-phase rows through a `rows` option (for exam
 
 ## Approach
 
-1. Extend the `rows` parser and `cmd_rows` with repeatable `--add ROLE:ITEM` (and an optional `--unit-path LABEL=PATH`) that builds each row through the same validation and row-creation path `init` uses, validating label shape, slug collisions, and role/item fields and appending to `roster.tsv` and the ledger.
+1. Extend the `rows` parser and `cmd_rows` with repeatable `--add ROLE:ITEM` (and an optional `--unit-path LABEL=PATH`) that builds each row through `cmd_init`'s row-creation path, writing `cmd_init`'s field set: `label` (`"%s:%s" % (role, item)`), `phase`, `role`, `item` (`slugify(item)`), `path` from `--unit-path` or `""`, `kind` `writer` for `produce`/`write`/`writer` and `reader` otherwise, `state` `pending`, and `attempts` `0`, with an empty `stamp_owner`, and appending each row to `roster.tsv`. Each `--add` parses like `init`'s `parse_unit`: it must hold a `:` with a non-blank role and item, else it dies; the label is the raw `role:item` and the row's `item` field holds `slugify(item)`, with no further label-shape rule. It refuses a label already on a roster row (`led.row_or_none(label)`) or a slug whose `slugify(item).casefold()` matches any existing roster row or an earlier `--add` in the same command, dying before any write so the roster and ledger stay unchanged; the collision scope is the whole roster plus the current batch, not only the batch. Each added row also appends one `row_added` record to `ledger.jsonl` through `Ledger.append` with fields `label`, `phase`, `role`, `item`, and `path` (with `at` set by `Ledger.append`), so the record carries the row's `label` and `Ledger.records_of(label)` finds it.
 2. Keep `--from-records`, `--from-repair-list`, and `--from-gaps` working unchanged and keep the `--add` path from creating a duplicate label.
 3. Document the new option in `references/run-protocol.md`'s `### rows` entry, and add `ledger_run.sh` scenarios for adding a later-phase row, rejecting an invalid label or duplicate, and confirming the row is dispatchable.
 
-Coordinate with [the init probe dedupe task](agent-spinner_init-probe-dedupe.md): `--add` reuses `init`'s row-creation and label-tracking path, which that task fixes, so keep its dedupe behavior and land the shared `ledger_run.sh` scenarios without dropping either task's assertions.
+Both this task and [the init probe dedupe task](agent-spinner_init-probe-dedupe.md) edit `run_ledger.py` and `ledger_run.sh`. This task extracts `cmd_init`'s inline row-validation logic (`seen_slugs`/`seen_labels` over `args.unit`) into a helper that `init` and `rows --add` share; the sibling task's `init_probe` dedupe builds its own `labels` set and is independent of that helper. Each task adds its own `ledger_run.sh` scenarios, so neither drops the other's assertions.
 
 ## Acceptance
 
-- A `ledger_run.sh` scenario runs `rows --phase draft --add draft:structure` (with a target path where used) and asserts a `draft:structure` row exists in `roster.tsv` with the expected phase, role, item, and state, is dispatchable, and is recorded through the ledger.
-- A duplicate label or invalid `role:item` exits non-zero and leaves the roster and ledger unchanged; existing `--from-records`, `--from-repair-list`, and `--from-gaps` scenarios still pass.
+- A `ledger_run.sh` scenario runs `rows --phase draft --add draft:structure` (with a target path where used) and asserts a `draft:structure` row exists in `roster.tsv` with the expected phase, role, item, state, kind, and attempts, and an empty `stamp_owner`, is dispatchable, and is recorded through the ledger as a `row_added` record in `ledger.jsonl` whose `label` is `draft:structure` and whose `phase`, `role`, `item`, and `path` match the added row.
+- A duplicate label (`--add draft:structure` twice, or a label already on the roster), a case-folded slug collision (`--add draft:x --add draft:X`, or a slug already on the roster), and an invalid `role:item` (`--add no-colon` or `--add draft:`) each exit non-zero and leave the roster and ledger unchanged, and each refusal scenario also runs a valid `--add` in the same scenario that succeeds and lands its row, so the refusal comes from the ledger's own validation rather than the parser rejecting `--add`; existing `--from-records`, `--from-repair-list`, and `--from-gaps` scenarios still pass.
+- A row added with `--unit-path LABEL=PATH` (for example `rows --phase draft --add draft:structure --unit-path draft:structure=docs/structure.md`) carries that path in the row's `path` field in `roster.tsv`.
 - `references/run-protocol.md`'s `### rows` entry documents `--add` and the optional `--unit-path`, and `rg` finds the option there.
 - `bash tests/agent_spinner/script_tests/ledger_run.sh`, `bash tests/agent_spinner/run_all.sh`, and `make lint` pass, and the deployed skill copy matches the repository source.

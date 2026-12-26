@@ -2,8 +2,8 @@
 description: "Make an inline wiki page update run the evidence-change propagation closure and report it through <propagation_report> instead of stopping at lint."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:20:37Z
-status: open
+updated: 2026-12-26T02:54:58Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,7 +22,7 @@ An inline wiki page update that corrects a claim or creates or edits a `raw/` si
 
 ## Approach
 
-1. In `plugins/knowledge_management/skills/wiki/SKILL.md`, make the inline-update closing steps carry the closure explicitly. Add the propagation seed (`propagation.py --wiki "$WIKI" --source <path> --fingerprint "<text>"` or `--page <path>`), the read-every-dependent-in-full step, and the `<propagation_report>` requirement to `<write_or_update_pages>`'s closing steps and cite the rule from `<narrow_inline_checks>` / `<inline_iteration_loop>` so an inline update cannot stop at lint. Keep the existing one canonical statement in `<evidence_change_propagation>` and cite it rather than restating the whole protocol.
+1. In `plugins/knowledge_management/skills/wiki/SKILL.md`, make the inline-update closing steps carry the closure explicitly. Add the propagation seed (`propagation.py --wiki "$WIKI" --source <path> --fingerprint "<text>"` or `--page <path>`), the read-every-dependent-in-full step, and the `<propagation_report>` requirement to `<write_or_update_pages>`'s closing steps and cite the rule from `<narrow_inline_checks>` / `<inline_iteration_loop>` so an inline update cannot stop at lint. Also rewrite the narrow-path sentence of `<lint_and_audit_report>` in `<output_contract>` in place — currently "For the narrow inline path, return the final finding counts by severity, logged to `log.md` as `<inline_iteration_loop>` directs." — so that an inline update which carried a change event returns the `<propagation_report>` alongside the finding counts, leaving the broad-path sentence for the sibling report task. Rewrite `<run_linter_and_iterate>`'s "Fix every blocking finding before declaring complete" sentence in place so it no longer declares lint the completion bar, pointing instead at `<evidence_change_propagation>` and `<close_propagation>`. Keep the existing one canonical statement in `<evidence_change_propagation>` and cite it rather than restating the whole protocol.
 2. Preserve the exemption for a typo, link repair, or formatting fix, which runs no closure, and keep the closure scoped to the change events `<evidence_change_propagation>` names.
 3. Extend the deterministic Layer 1 contract checks under `tests/wiki/layer1/` (for example `propagation_wiring_contract.py` and/or `hub_output_contract.py`) to pin that the inline path names the closure seed and `<propagation_report>`, with a negative case failing on the prior text that stopped at lint. Follow the repository's version-bump rules for the `knowledge_management` plugin and skill in the implementing commit.
 
@@ -30,6 +30,7 @@ Coordinate with [the unfiltered-closure task](wiki_propagation-closure-unfiltere
 
 ## Acceptance
 
-- `plugins/knowledge_management/skills/wiki/SKILL.md` `<write_or_update_pages>` and the inline-path blocks `<narrow_inline_checks>` / `<inline_iteration_loop>` state that an inline update with a change event runs the propagation closure seeded by `propagation.py` and reports it through `<propagation_report>`; `rg -n "propagation" plugins/knowledge_management/skills/wiki/SKILL.md` matches inside the inline path and `<write_or_update_pages>`, and the typo/link-repair exemption remains.
-- A deterministic Layer 1 check under `tests/wiki/layer1/` asserts the inline path names the closure seed and `<propagation_report>`, and its self-test or negative fixture fails on the pre-fix text. `bash tests/wiki/run_all.sh` (or the scoped Layer 1 invocation) and `make lint` pass.
+- `plugins/knowledge_management/skills/wiki/SKILL.md` `<write_or_update_pages>` and the inline-path blocks `<narrow_inline_checks>` / `<inline_iteration_loop>` state that an inline update with a change event runs the propagation closure seeded by `propagation.py` and reports it through `<propagation_report>`, and the typo/link-repair exemption remains. The narrow-path sentence of `<lint_and_audit_report>` in `<output_contract>` also names `<propagation_report>` for an inline update that carried a change event.
+- A deterministic Layer 1 check under `tests/wiki/layer1/` asserts that each of `<write_or_update_pages>`, `<narrow_inline_checks>`, and `<inline_iteration_loop>` contains both `propagation.py` and `<propagation_report>`, asserts the narrow-path sentence of `<lint_and_audit_report>` names `<propagation_report>`, and a named check asserts the typo/link-repair exemption remains; its self-test or negative fixture fails on the pre-fix hub text (which lacks both tokens in those blocks). `bash tests/wiki/run_all.sh` (or the scoped Layer 1 invocation) and `make lint` pass.
+- `plugins/knowledge_management/skills/wiki/SKILL.md` `<run_linter_and_iterate>` no longer declares lint the completion bar: its rewritten sentence cites `<evidence_change_propagation>` / `<close_propagation>`, and the deterministic Layer 1 check under `tests/wiki/layer1/` asserts the block names the closure and carries no lint-completion claim.
 - The deployed copies under `~/.config/opencode/skills/wiki` and `~/.claude/skills/wiki` match the repository source after deployment; if deployment is not part of the implementing commit, report the pending deployment rather than claiming the deployed copy changed.

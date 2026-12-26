@@ -2,8 +2,8 @@
 description: "Deduplicate init --probe routes and track created labels so passing the same route to --cheapest and --role never writes a duplicate probe row."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-25T13:05:57Z
-status: open
+updated: 2026-12-25T23:12:45Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `init_probe`, deduplicate `routes` preserving first-seen order before iterating, and add each emitted `label` to `labels` as its row is created so a repeated slug is skipped (or refused explicitly with a clear message).
+1. In `init_probe`, deduplicate `routes` preserving first-seen order before iterating, and add each emitted `label` to `labels` as its row is created so a repeated slug is skipped.
 2. Keep the existing-roster skip behavior and the `readonly_route` metadata assignment for each retained route; ensure `probe rows:` reports the rows actually created.
 3. Add a `ledger_run.sh` scenario running `init --probe --cheapest subagent --role subagent` and asserting one `probe:subagent` roster row, one brief, and the correct created count; add a case repeating a route in `--role`.
 

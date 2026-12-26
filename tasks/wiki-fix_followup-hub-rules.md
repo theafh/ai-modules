@@ -2,8 +2,8 @@
 description: "Give wiki_fix a follow-up rule: a later wiki edit or lint after the delegated report loads the wiki hub rules and uses the bundled scripts/lint.py path."
 scope: plugins/knowledge_management/skills/wiki_fix
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-25T22:04:46Z
-status: open
+updated: 2026-12-26T03:26:06Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,7 +21,7 @@ After `wiki_fix`'s delegated audit report returns, a follow-up wiki edit or lint
 
 ## Approach
 
-1. In `plugins/knowledge_management/skills/wiki_fix/SKILL.md`, add a `<steps>` (or policy) line: a follow-up wiki edit or lint after the delegated report loads the `wiki` hub's rules and uses the resolved `$WIKI_SKILL/scripts/lint.py` path (the hub's `<resolve_wiki_skill_bundle>` / **Run the linter and iterate.** blocks own the resolution and path). Point at the hub rather than duplicating its rules, and preserve the family inheritance contract's single `auto_shaper_wiki` occurrence in `<steps>`.
+1. In `plugins/knowledge_management/skills/wiki_fix/SKILL.md`, append a third `<step>` to `<steps>` after the relay step: a follow-up wiki edit or lint after the delegated report loads the `wiki` hub's rules and uses the resolved `$WIKI_SKILL/scripts/lint.py` path (the hub's `<resolve_wiki_skill_bundle>` / **Run the linter and iterate.** blocks own the resolution and path). Point at the hub rather than duplicating its rules, and keep the new `<step>` free of the `auto_shaper_wiki` token so `<steps>` keeps its single occurrence that `tests/wiki/layer1/family_inheritance_contract.py` requires.
 2. Keep the delegated audit itself unchanged and keep the relay requirement from the current `<surface_report>` / `<final>`.
 3. Extend the wiki Layer 1 contract checks under `tests/wiki/layer1/` (for example a wiki_fix front-end contract check wired into `run.sh`) to pin the follow-up rule and the `scripts/lint.py` path, with a negative fixture failing on the prior text. Follow the version-bump rules for `knowledge_management` and `wiki_fix` in the implementing commit.
 
