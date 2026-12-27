@@ -1,0 +1,32 @@
+---
+description: "Stop charter_guardrail.sh rejecting find -delete and -exec commands whose path operands cannot reach the repo-root CHARTER.md."
+scope: plugins/ai_dev/hooks
+created: 2026-12-27T10:34:14Z
+updated: 2026-12-27T10:34:14Z
+status: open
+reported-by: "Andreas Hoffmann"
+---
+
+# Stop the charter guardrail blocking find commands on unrelated paths
+
+## Goal
+
+`charter_guardrail.sh` blocks a `find` command only when its path operands and predicates can actually reach a `CHARTER.md` path, so `find .task_auto_check/<stem> -mindepth 1 -delete` and `find .task_auto_check/<stem> -mindepth 1 -maxdepth 1 -exec rm -rf {} +` pass while `find . -name CHARTER.md -delete` and `find . -name CHARTER.md -exec rm {} \;` still block.
+
+## Context
+
+- `plugins/ai_dev/hooks/charter_guardrail.sh` `find_matches_charter` / `find_predicate_matches_charter` treat `-mindepth` as an unknown predicate and `-delete` as reachable; when `find_matches_charter` returns true and no word names a charter path, the `-delete` branch calls `emit_target("CHARTER.md")`, which resolves to the repo-root `CHARTER.md` and blocks.
+- Reproduced on the current tree: sending `find .task_auto_check/foo -mindepth 1 -delete` or `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +` to the hook exits 2 with `CHARTER.md is protected. Switch to a guardrail/charter-* branch for human-reviewed charter changes.` even though neither command references `CHARTER.md`. In session `ses_d60143c08ffe00Gcy6ToRVVXeT` the same `-delete` command was rejected three times before the agent switched to a separate write path.
+- Archive [the shell-command false-positive task](archive/charter-guardrail_shell-command-false-positive.md) fixed a different compound-command class; live [the relay cleanup task](task-family_relay-cleanup-guardrail-safe.md) changes `task_auto_check`'s cleanup wording to avoid the rejection. This task fixes the hook's find path-reachability check itself.
+
+## Approach
+
+- In `plugins/ai_dev/hooks/charter_guardrail.sh`, update the `find` reachability logic so the `-delete` / `-exec` branches emit `CHARTER.md` only when the find path operands and predicates can reach the repo-root `CHARTER.md` (for example, path operands that resolve to a subdirectory outside the repo root's charter path and no `-name`/`-path` match still cannot reach it; an operand of `.` or `CHARTER.md` with a matching predicate still blocks). Keep the existing block cases for real `CHARTER.md` find targets.
+- Extend `tests/charter_guardrail/script_tests/run.sh` with pass cases for `find .task_auto_check/<stem> -mindepth 1 -delete`, `find .task_auto_check/<stem> -mindepth 1 -maxdepth 1 -exec rm -rf {} +`, and a chained `... -delete && ls -la`; keep block cases for `find . -name CHARTER.md -delete`, `find . -name CHARTER.md -exec rm {} \;`, and `find CHARTER.md -delete`. The pass cases must fail on the pre-fix hook and pass after the fix.
+- **Out of scope:** changing which branches may edit `CHARTER.md` or the guardrail's handling of non-`find` commands.
+
+## Acceptance
+
+- Direct hook invocation on a non-guardrail branch in a repo with a root `CHARTER.md` exits 0 for `find .task_auto_check/foo -mindepth 1 -delete` and `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +`, and still exits 2 with `CHARTER.md is protected` for `find . -name CHARTER.md -delete` and `find . -name CHARTER.md -exec rm {} \;`.
+- `bash tests/charter_guardrail/script_tests/run.sh` passes with the new pass and block cases; the new pass cases fail with rc 2 against a copy of the pre-fix hook.
+- `make lint` passes shellcheck on the edited hook.

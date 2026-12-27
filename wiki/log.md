@@ -3062,3 +3062,10 @@ The registry page now names the run-level `elapsedMs` entry field and records th
 The SST OpenCode entity page's Session usage passage now states that a token budget sums the dispatched session and its descendant sessions through `session.list({ parentID })` and re-reads a still-active counted session on later ticks for the post-return delta above its persisted baseline, counting each session once.
 
 - entities/sst-opencode.md: the Session usage passage names the nested-tree sum and post-return delta; `updated:` becomes 2026-12-24
+
+## [2026-12-27 12:12] update | OpenCode subagent spawn grant probe recorded
+
+The SST OpenCode entity page's Permissions section now records that built-in subagents exposed no spawn tool while a subagent definition granting `action: subagent` with `effect: allow` exposed it and could run a helper-spawning skill in its own context.
+
+- raw/notes/opencode-subagent-spawn-grant-probe-2026-12-02.md (new sidecar)
+- entities/sst-opencode.md: the Permissions section records the probe result; `updated:` becomes 2026-12-27

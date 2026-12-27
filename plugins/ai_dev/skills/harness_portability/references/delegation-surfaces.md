@@ -191,6 +191,10 @@ No record shows what a helper sees on Codex.
 
 ## OpenCode
 
+### Spawn surface
+
+- **Spawn grant.** Built-in subagents (`general`, `explore`) exposed no spawn tool; a `mode: subagent` definition granting `action: subagent` with `effect: allow` exposed it and could run a helper-spawning skill in its own context. — Observed 2026-12-02; build unrecorded; source: a probe run.
+
 ### Delivery and concurrency
 
 - **Delivery property.** A subagent call returns at launch with a handle before the helper's result. The result arrives later as a result-bearing background-result message, which resumes the session only after the parent ends its turn. — Observed 2026-12-06 to 2026-12-13; build unrecorded; source: local agent transcripts.

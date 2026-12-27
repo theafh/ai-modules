@@ -1,10 +1,10 @@
 ---
 title: SST OpenCode
 created: 2026-08-08
-updated: 2026-12-24
+updated: 2026-12-27
 type: entity
 tags: [opencode, skill, agent, hook, system-prompt, frontmatter, discovery]
-sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md, raw/notes/opencode-eval-worker-probe-2026-12-18.md]
+sources: [raw/notes/auto-check-open-weight-run-observations-2026-10-27.md, raw/notes/opencode-subagent-delivery-observations-2026-12-15.md, raw/notes/opencode-eval-worker-probe-2026-12-18.md, raw/notes/opencode-subagent-spawn-grant-probe-2026-12-02.md]
 confidence: high
 ---
 
@@ -157,6 +157,12 @@ deploy that emits a V1 key is visible in the log rather than silent.
 V1 `permission` maps onto the V2 list faithfully enough that both spellings
 resolve to the same policy on 2.2.5, but V1 frontmatter is deprecated. A file
 written for the long term carries `permissions`.
+
+On 2 December 2026, a local probe found that built-in subagents (`general`,
+`explore`) exposed no spawn tool, while a subagent definition granting
+`action: subagent` with `effect: allow` exposed it and could run a
+helper-spawning skill in its own context
+([subagent spawn grant probe](../raw/notes/opencode-subagent-spawn-grant-probe-2026-12-02.md)).
 
 #### Reasoning level
 
