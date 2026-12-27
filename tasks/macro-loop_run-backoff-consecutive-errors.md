@@ -2,7 +2,7 @@
 description: "Stop a settle-path run_backoff or recover_fresh from consuming macro-loop's consecutive_errors budget, matching the dispatch path."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T22:03:33Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -22,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `applyFailure`, compute `classify(record.classifierInput ?? message)` before incrementing the error count, and call `countFailure` only for responses that are not `run_backoff` or `recover_fresh`, matching `handleDispatchError`.
+1. In `applyFailure`, compute `classify(record.classifierInput ?? message)` before incrementing the error count, and call `countFailure` only for responses that are not `run_backoff` or `recover_fresh`, matching `handleDispatchError`. Coordinate with [the run-backoff log-event task](macro-loop_run-backoff-log-event.md), which edits the same `applyFailure` `run_backoff` branch to append a log entry; keep each other's log and counting changes.
 2. Keep counting ordinary failures, retries, skips, escalations, and fold failures as today; keep `providerBackoffCount` and `backoffUntil` behavior unchanged.
 3. Add tests in `test/error-policy.test.ts` or the state-machine/ticker suites proving a settle-path `run_backoff` and `recover_fresh` do not increment `consecutiveErrors`, an ordinary failure still does, and the run does not pause at the consecutive_errors budget under repeated provider backoff.
 

@@ -2,7 +2,7 @@
 description: "Make task_create's prior-art gate script-backed: a Tier 1 hit blocks creation until a recorded classification and user decision exist, with a cross-link rule."
 scope: plugins/ai_dev
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -23,6 +23,7 @@ reported-by: "Andreas Hoffmann"
 
 - Add a deterministic prior-art scanner under `plugins/ai_dev/skills/task/scripts/` (Python 3, no new dependency) that takes distinctive terms and a classification, searches `tasks/` and `tasks/archive/`, and exits non-zero when a hit exists without a recorded overlap classification/decision. Update `task_create`'s **Prior-art gate.** step and the base `<prior_art>` section to invoke the script before `<write>` and to stop when it blocks.
 - Add the missing cross-link rule: when creation proceeds against a related archived `finished` task or live task, the new file's `## Context` links that precedent per the base `<markdown_policy>` cross-link discipline.
+- Write the new `<prior_art>` script invocation in the resolved absolute-path form the base `<path_resolution>` rule requires, not a bare `scripts/...`; coordinate with [the lint path examples task](task-family_lint-path-examples.md), which rewrites every bare `scripts/...` invocation in `plugins/ai_dev/skills/task/SKILL.md`.
 - Add deterministic tests under `tests/task_create/script_tests/` (or the existing `tests/task/script_tests/contract_run.sh` if that owns the shared gate) covering a blocking hit with no decision, a proceeding hit with a recorded decision and cross-link, and a clean no-hit creation.
 - **Out of scope:** changing the Tier 2 classification definitions or the prior-art disposition list; this task makes the existing gate enforceable and adds the cross-link requirement.
 

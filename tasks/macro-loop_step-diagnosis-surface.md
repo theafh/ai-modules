@@ -2,7 +2,7 @@
 description: "Expose bounded per-step diagnosis in macro-loop status and tools: parked question payload, step outcome detail, filterable logs, and honest stats."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T22:03:33Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -24,7 +24,7 @@ An operator can see why a macro step is parked or failed without opening raw run
 
 1. Add a bounded step-diagnosis read (for example `macro_steps <run> [step]` or a compact failed/parked block in `macro_status`) carrying status, attempts/retries, summary, capped `findings`, child session, and question payload for failed/parked steps; keep default status compact (recent failures and parked questions only).
 2. Render the parked question's text, options, default, and context in `formatSnapshot`/status instead of only its id, reading it from the question record without putting prompt text in the registry.
-3. Add `macro_logs` filtering by step or event (or a readable summary mode) and fix `aggregateStats` so failed returns are not counted as completed and failures beyond `command_failed` are surfaced; keep the existing stats report fields and summary line stable.
+3. Add `macro_logs` filtering by step or event (or a readable summary mode) and fix `aggregateStats` so failed returns are not counted as completed and failures beyond `command_failed` are surfaced; keep the existing stats report fields and summary line stable. Coordinate with [the stats active-vs-wait task](macro-loop_stats-active-vs-wait.md), which also edits `aggregateStats` in `src/stats.ts` to separate active work from tick wait; keep each other's duration and count changes.
 4. Add tests over a parked question fixture, a failed step fixture, a filtered logs call, and stats rows with failed returns and non-command failures.
 
 ## Acceptance

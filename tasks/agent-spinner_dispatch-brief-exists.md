@@ -2,7 +2,7 @@
 description: "Make agent_spinner dispatch refuse a non-probe row whose brief file is missing or whose brief_hash is empty."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T16:00:52Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -24,7 +24,7 @@ reported-by: "Andreas Hoffmann"
 ## Approach
 
 1. In `cmd_dispatch`, for a row whose `phase` is not `probe` (or whose `kind` is not probe), refuse when `led.path("briefs", "%s.txt" % args.label)` is not a file or `row.get("brief_hash")` is empty, dying with a named error that the brief is missing or unhashed and leaving the roster and ledger unchanged.
-2. Keep probe rows admissible on their existing `init --probe` brief and hash path, and keep the dispatch refusals for terminal rows, attempt cap, owned targets, wave size, and open gates unchanged.
+2. Keep probe rows admissible on their existing `init --probe` brief and hash path, and keep the dispatch refusals for terminal rows, attempt cap, owned targets, wave size, and open gates unchanged. Coordinate with [the dispatch order and helper-id task](agent-spinner_dispatch-order-helper-id.md): both edit `cmd_dispatch` in `run_ledger.py` and its `ledger_run.sh` scenarios, so keep each other's brief-presence refusal and dispatched-row attach branch.
 3. Update `references/run-protocol.md` `### dispatch` and `references/run-protocol.md` `### brief` to state that dispatch refuses a non-probe row without a rendered, hashed brief.
 4. Add `ledger_run.sh` scenarios: dispatching a pending non-probe row with no brief exits non-zero, leaves `attempts` at 0 and state `pending`; dispatching after `brief` succeeds; the refusal scenario fails against the pre-fix code.
 

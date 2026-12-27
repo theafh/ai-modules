@@ -2,7 +2,7 @@
 description: "Deny webfetch, websearch, and browser/network actions in deployed OpenCode read-only agents and document the mapping."
 scope: deployment
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T16:00:52Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -23,7 +23,7 @@ The generated OpenCode agent for a source carrying `readonly: true` denies the V
 
 ## Approach
 
-1. In `generate_opencode_agent`'s `readonly: true` branch, emit `deny` rules for `webfetch` and `websearch` with resource `"*"`, alongside the existing denies. Add deny rules for any further network or browser permission action the pinned V2 schema names; keep the `execute` deny that already removes Code Mode's MCP, browser, session, and network tools, and do not guess an action name the schema does not list.
+1. In `generate_opencode_agent`'s `readonly: true` branch, emit `deny` rules for `webfetch` and `websearch` with resource `"*"`, alongside the existing denies. Coordinate with [the unmanaged agent report task](deployment_unmanaged-agent-report.md): both edit `deployment/deployment.sh` and `tests/deployment/script_tests/run.sh`, so keep each other's generator rules and scenarios. Add deny rules for any further network or browser permission action the pinned V2 schema names; keep the `execute` deny that already removes Code Mode's MCP, browser, session, and network tools, and do not guess an action name the schema does not list.
 2. Extend the deployment script tests to assert a generated read-only agent (using `auto_checker_spinner` as the source) carries deny rules for `webfetch` and `websearch`; a non-readonly agent remains unchanged.
 3. Update the OpenCode agent mapping row in `deployment/README.md` to name the network action denies, and note in the row or the surrounding text that this closes the host-boundary gap for the built-in network tools.
 

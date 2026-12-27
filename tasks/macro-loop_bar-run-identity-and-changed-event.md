@@ -2,7 +2,7 @@
 description: "Name the active runs in the macro-loop status bar and emit the declared events.changed event when the summary changes instead of counts-only polling."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T22:03:33Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -22,7 +22,7 @@ The macro-loop status bar names which runs are active instead of showing counts 
 ## Approach
 
 1. Extend the summary/bar payload with the active run identities (run id and repository, bounded) and render them in the bar or its tooltip/detail while keeping the count line.
-2. Emit `events.changed` when a run's summary changes (for example on tick publish/terminal transition), and keep the 5-second poll as a fallback for clients that miss or do not subscribe to events.
+2. Emit `events.changed` when a run's summary changes (for example on tick publish/terminal transition), and keep the 5-second poll as a fallback for clients that miss or do not subscribe to events. This task owns the single emission source; [the flyout progress task](macro-loop_flyout-progress-and-controls.md) consumes the event and keeps the poll, and both edit `src/summary.ts`, so keep each other's summary fields.
 3. Add tests asserting the summary carries active run identities, the bar renders them, and the changed event is emitted on a summary transition; keep the existing summary/bar/panel tests green.
 
 ## Acceptance

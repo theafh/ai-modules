@@ -2,7 +2,7 @@
 description: "Separate active step work from tick wait in macro-loop's macro_stats durationMs so per-verb percentiles measure the child, not the ticker."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T22:03:33Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. Compute active work from the dispatch/child-write timestamps where available (for example dispatch to `return_recorded` or the child's own duration) and keep the total/wait as separate fields, so the existing percentile report reflects active work and the wait is reported beside it.
+1. Compute active work from the dispatch/child-write timestamps where available (for example dispatch to `return_recorded` or the child's own duration) and keep the total/wait as separate fields, so the existing percentile report reflects active work and the wait is reported beside it. [The step-diagnosis surface task](macro-loop_step-diagnosis-surface.md) also edits `aggregateStats` in `src/stats.ts` to count failed returns and non-`command_failed` failures correctly; keep each other's duration and count changes.
 2. Keep the existing stats report fields and `summaryLine` shape stable for callers that do not read the new fields.
 3. Add tests with a log fixture whose `return_recorded` and `return` are far apart, asserting active work and tick wait are separated and the summary line still renders.
 

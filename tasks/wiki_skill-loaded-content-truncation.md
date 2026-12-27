@@ -2,7 +2,7 @@
 description: "Split the oversized wiki hub SKILL.md into references so the loaded skill content fits under the harness output cap and the propagation, ingest, and write rules survive on load."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-27T22:43:19Z
-updated: 2026-12-27T22:43:19Z
+updated: 2026-12-27T23:14:17Z
 status: open
 reported-by: "Andreas Hoffmann"
 ---
@@ -33,7 +33,7 @@ The wiki hub `plugins/knowledge_management/skills/wiki/SKILL.md` loads in full u
 
 1. Move the large core-operation blocks out of `plugins/knowledge_management/skills/wiki/SKILL.md` into files under `plugins/knowledge_management/skills/wiki/references/`, one coherent reference page per moved operation, and replace each block in the hub with a compact pointer naming the reference file and when to read it. Continue moving hub sections into references until `SKILL.md` is at most 40,000 bytes, leaving margin under the roughly 51 KB the harness retained when it truncated the 80,723-byte file. Keep the hub's role, selector, architecture, discovery, and output contract in the hub, and keep each rule stated in one place so the hub and references do not carry divergent copies.
 2. Update every citation and contract check that reads a moved block from the hub by tag name to point at the new reference location and still enforce the same rule. Find the full set by searching the plugin and `tests/wiki` for the moved tag names, and cover at least the sibling docs and the Layer 1 contract scripts named in Context.
-3. Coordinate with the two linked live tasks editing `<write_or_update_pages>` and `<evidence_change_propagation>`: land their additions in the moved reference, or carry them across the split if they land first, so no rule is lost either way.
+3. Coordinate with the two linked live tasks editing `<write_or_update_pages>` and `<evidence_change_propagation>`: land after them so their additions sit in the hub before this split moves the blocks, and carry their rule additions and the contract checks that locate those blocks into the moved reference; if this task lands first, move their additions with the block and re-point their Acceptance checks at the new location so no rule or check is lost either way.
 4. Add a deterministic Layer 1 contract check under `tests/wiki/layer1/` that asserts the hub byte ceiling and the presence and block content of each moved reference file, with a negative fixture that fails on the pre-fix oversized hub. Follow the standing version-bump rules for the `knowledge_management` plugin and the `wiki` skill in the implementing commit.
 
 ## Acceptance
