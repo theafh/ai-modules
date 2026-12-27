@@ -1,25 +1,20 @@
 ---
 name: agent_spinner
 description: >
-  Run helper agents from an orchestrating agent under one quality contract,
-  whatever the host offers. Establishes the capability tier, declares a phase
-  plan, picks an orchestration shape and width, contains each helper to one
-  path, checks work refute-by-default, and merges cited findings into one
-  verdict-first report. Use when deciding how to run helper agents, sub-agents,
-  or subagents, or when the user wants to fan a refactor out across many files,
-  such as the files under src/, and have agents do them in parallel: sizing a
-  fan-out over files, spawning
-  parallel helpers, splitting a review into lenses, running a judge or verifier
-  pass, cross-checking agents' work, containing concurrent writers, aggregating
-  helper reports, recovering failed helpers, or running a serial
-  implement-then-audit loop with helper agents in sub-agents, repeating until
-  the audit is clean and one audit stamps the task as audited: implement and
-  audit a task in sub-agents until one audit stamps the task as audited.
-  Use it for a multi-agent run plan. Route a backlog-only request to task_* and
-  a wiki request to wiki_fix unless the user names agent_spinner or asks for
-  helpers; those families keep their own contracts. Per-harness facts stay
-  with harness_portability.
-version: 1.1.36
+  Run helper agents under one quality contract, whatever the host offers. Sets
+  the capability tier, declares a phase plan, picks an orchestration shape and
+  width, contains each helper to one path, checks work refute-by-default, and
+  merges cited findings into one verdict-first report. Use when deciding how to
+  run helper agents, sub-agents, or subagents, or when the user wants to fan a
+  refactor across many files, such as files under src/, with agents in
+  parallel: sizing a fan-out, spawning parallel helpers, splitting a review
+  into lenses, running a judge or verifier pass, cross-checking work,
+  containing concurrent writers, aggregating reports, recovering failed
+  helpers, or running a serial implement-then-audit loop in sub-agents until
+  one audit stamps the task as audited. Route a backlog-only request to task_*
+  and a wiki request to wiki_fix unless the user names agent_spinner or asks
+  for helpers; per-harness facts stay with harness_portability.
+version: 1.1.37
 author: Andreas F. Hoffmann
 license: MIT
 ---

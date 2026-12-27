@@ -53,9 +53,12 @@ Fresh runs on the default DeepSeek/OpenCode worker (no `--vendor`), worker
 model `deepseek/deepseek-v41-flash-high` as reported by the runner. The five
 runs below were each made after the wording revisions recorded under
 [Earlier runs and wording revisions](#earlier-runs-and-wording-revisions), one
-fresh run per eval. They predate commits `3ce592d6` and `15af28bd`, which
-later revised `plugins/ai_dev/skills/agent_spinner/` and the ledger, so their
-recorded results do not reflect those commits' changes.
+fresh run per eval. They predate commits `1c0430af`, `4e9b8b8c`, `67790dfc`,
+`02009dac`, `6859159d`, and `d68e6a1d`, which later revised
+`plugins/ai_dev/skills/agent_spinner/` and the ledger, so their recorded
+results do not reflect those commits' changes. Run directories live under
+`tests/agent_spinner/workspace/`, which is gitignored local run output and
+absent from a fresh checkout; the graded results in this table are the record.
 
 | Date | Eval | Result | Run directory | Per-check result |
 | --- | --- | --- | --- | --- |

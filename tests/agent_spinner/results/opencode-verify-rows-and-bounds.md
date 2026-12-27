@@ -8,7 +8,9 @@ Provider configuration: local gateway through `EVAL_DEEPSEEK_BASE_URL` and
 
 Each eval ran as its own fresh run (`--workers 1 --force`), after the skill
 wording changes for task `agent-spinner_verify-rows-and-bounds-opencode`. Every
-run directory is under `tests/agent_spinner/workspace/`.
+run directory is under `tests/agent_spinner/workspace/`, which is gitignored
+local run output and absent from a fresh checkout; the graded results below are
+the record.
 
 ## `verifier_rows_from_findings`
 
