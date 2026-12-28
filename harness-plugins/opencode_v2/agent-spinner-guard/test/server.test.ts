@@ -284,6 +284,56 @@ describe("agent-spinner-guard plugin", () => {
     expect(event.message).toContain("init")
   })
 
+  test("leaves a non-subagent action untouched even when storage fails", async () => {
+    const root = makeTree()
+    const failing: FakeStorage = {
+      get: async () => {
+        throw new Error("storage unavailable")
+      },
+      set: async () => {
+        throw new Error("storage unavailable")
+      },
+    }
+    const { evaluate } = await mount(root, failing)
+    const event: HookedEvent = {
+      action: "bash",
+      agent: "spin",
+      sessionID: "ses_spin",
+      resources: ["ls"],
+      effect: "allow",
+    }
+
+    await evaluate(event)
+
+    expect(event.effect).toBe("allow")
+    expect(event.message).toBeUndefined()
+  })
+
+  test("denies a subagent call when storage cannot be read", async () => {
+    const root = makeTree()
+    const failing: FakeStorage = {
+      get: async () => {
+        throw new Error("storage unavailable")
+      },
+      set: async () => {
+        throw new Error("storage unavailable")
+      },
+    }
+    const { evaluate } = await mount(root, failing)
+    const event: HookedEvent = {
+      action: "subagent",
+      agent: "build",
+      sessionID: "ses_build",
+      resources: [],
+      effect: "allow",
+    }
+
+    await evaluate(event)
+
+    expect(event.effect).toBe("deny")
+    expect(event.message).toContain("agent-spinner-guard")
+  })
+
   test("does not record a skill call for another skill", async () => {
     const root = makeTree()
     const mounted = await mount(root)

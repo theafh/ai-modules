@@ -14,7 +14,7 @@ description: >
   one audit stamps the task as audited. Route a backlog-only request to task_*
   and a wiki request to wiki_fix unless the user names agent_spinner or asks
   for helpers; per-harness facts stay with harness_portability.
-version: 1.1.38
+version: 1.1.39
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -42,7 +42,7 @@ When the user names this skill on a family-owned job, the family's writer stays 
 </invocation_boundary>
 
 <host_enforcement>
-The load-before-spawn ordering obligation — loading this skill and opening a run ledger before the first helper spawn — is enforced only on OpenCode, by the `agent-spinner-guard` plugin, which guards every session that loaded this skill. The obligation is unenforced on Claude, Codex, Antigravity, Copilot in VS Code, and Cursor, because the guard is built only for OpenCode's V2 hook surface.
+The load-before-spawn ordering obligation — loading this skill and opening a run ledger before the first helper spawn — is enforced only on OpenCode, by the `agent-spinner-guard` plugin, which guards every session that loaded this skill. The obligation is unenforced on Claude, Codex, Antigravity, Copilot in VS Code, and Cursor, because the guard is built only for OpenCode's V2 hook surface. Per-harness facts stay with harness_portability.
 </host_enforcement>
 
 <capability_probe>

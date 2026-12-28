@@ -39,6 +39,7 @@ export default Plugin.define({
     })
 
     await context.permission.hook("evaluate", async (event) => {
+      if (event.action !== "subagent") return
       try {
         const sessionLoaded =
           event.sessionID !== undefined &&
