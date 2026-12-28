@@ -14,7 +14,7 @@ description: >
   one audit stamps the task as audited. Route a backlog-only request to task_*
   and a wiki request to wiki_fix unless the user names agent_spinner or asks
   for helpers; per-harness facts stay with harness_portability.
-version: 1.1.37
+version: 1.1.38
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -40,6 +40,10 @@ When this skill is loaded, including when a host attaches its definition or an a
 
 When the user names this skill on a family-owned job, the family's writer stays the only writer. Run the looks at your level: one read-only finder per ledger unit before the writer, and `<paired_refute_check>`'s post-write check on every changed file. Where that contract stops and asks for a host with no spawn surface, honour it and run no look inline. Every repair a look raises returns to the family writer as a scope the user explicitly approves; only the user's explicit gate answer is that approval, not the request, a goal objective, your own authority, a plan confirmation or mode switch. Write no family-owned artifact yourself; an orchestrator running a family's workflow inline is not that family's writer. Before any dispatch on a stamped or completed artifact, record its path and owning gate with `init --owned-target PATH:FAMILY:GATE`, then record the routing with `dispose --path PATH --routed GATE` AND open the fork naming the path with `dispose --open-fork ID --issue TEXT --question TEXT --path PATH`, whose issue or question names that owning gate (`task_finish` or `task_audit` for a finished task file); the orchestrator performs no family work inline, settles nothing itself, and records no own-authority decision on that path. Hand each stamp to the gate that writes it: `task_implement` writes the `implemented` stamp, `task_audit` writes the `audited` stamp, and the orchestrator writes neither. Encode no multi-helper shape into a brief, and relay its report per that contract.
 </invocation_boundary>
+
+<host_enforcement>
+The load-before-spawn ordering obligation — loading this skill and opening a run ledger before the first helper spawn — is enforced only on OpenCode, by the `agent-spinner-guard` plugin, which guards every session that loaded this skill. The obligation is unenforced on Claude, Codex, Antigravity, Copilot in VS Code, and Cursor, because the guard is built only for OpenCode's V2 hook surface.
+</host_enforcement>
 
 <capability_probe>
 Establish each capability by observation. A registered role is one the host's spawn surface lists or accepts by name, so the probe tries each one through that surface, never searches home or configuration directories for definition files, and reads no environment variable, configuration file, credential file, or secret store, and runs no command that prints one; a tool search that finds nothing settles nothing. An on-disk role definition is no evidence of callability, and only the host's spawn surface establishes it, so report that rule wherever the run names a role or a definition file. `init --probe` renders one fixed probe brief, and its first spawn establishes the delegation surface. Probe four capabilities: a delegation surface, a host-enforced read-only lever, a depth or effort control, and whether two helpers run at once. The delegation-surface capability records whether the host's spawn surface accepted and spawned through the probed route: an accepted spawn establishes it on that route's probe entry, recorded `established` under `delegation_surface`, and this host delegation result is distinct from a helper's own capability to spawn nested helpers. Establish the read-only lever from the host's spawn-surface role metadata, declared per route with `init --probe --readonly-route`, and record it `unverified` where the metadata declares nothing. Resolve a capability that resists establishment to absent, and name each as established, assumed_absent, or unverified.

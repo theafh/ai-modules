@@ -13,7 +13,7 @@ OpenCode loads it as a plugin directory.
 
 | Plugin | Purpose |
 | --- | --- |
-| [`agent-spinner-guard`](agent-spinner-guard/README.md) | Denies a `spin` agent's `subagent` permission call while no open `.agent_spinner/run.json` exists at the repository root, except the pending `probe:*` carve-out for `init --probe`. |
+| [`agent-spinner-guard`](agent-spinner-guard/README.md) | Denies a `subagent` permission call from the `spin` agent or from any session that loaded `agent_spinner` while no open `.agent_spinner/run.json` exists at the repository root, except the pending `probe:*` carve-out for `init --probe`. |
 | [`charter-guardrail`](charter-guardrail/README.md) | Runs the shared `charter_guardrail.sh` from a permission hook, so a `CHARTER.md` mutation is denied with the same policy the other harnesses run. |
 | [`macro-loop`](macro-loop/README.md) | A durable, session-independent macro runner: one fresh agent session per step, a direct shell `command` step, state on disk, and a resumable tick, driven by a `macro` CLI, a `/macro` command, an RPC surface, and a desktop window-bottom bar whose flyout lists every run's health. |
 | [`request-concurrency-queue`](request-concurrency-queue/README.md) | A process-wide admission scheduler for model requests, so OpenCode stays inside a provider's concurrency and new-token allowance. |

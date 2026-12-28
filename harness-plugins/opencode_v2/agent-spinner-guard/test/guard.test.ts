@@ -3,7 +3,15 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { applyDecision, evaluateSpinGuard, type GuardEventLike } from "../src/guard.js"
+import {
+  applyDecision,
+  evaluateSpinGuard,
+  hasAgentSpinnerSkillLoad,
+  isAgentSpinnerSkillCall,
+  recordAgentSpinnerSkillLoad,
+  type GuardEventLike,
+  type SkillLoadStore,
+} from "../src/guard.js"
 
 const created: string[] = []
 
@@ -147,5 +155,112 @@ describe("evaluateSpinGuard", () => {
 
     expect(event.effect).toBe("ask")
     expect(event.message).toBeUndefined()
+  })
+})
+
+describe("evaluateSpinGuard with a recorded skill load", () => {
+  test("a non-spin session that loaded agent_spinner with no open run is denied", () => {
+    const root = makeTree()
+
+    const decision = evaluateSpinGuard(subagentEvent("build"), root, {
+      sessionLoadedAgentSpinner: true,
+    })
+
+    expect(decision.denied).toBe(true)
+    expect(decision.message).toContain("agent_spinner")
+    expect(decision.message).toContain("init")
+  })
+
+  test("a non-spin session that loaded agent_spinner with an open run is allowed", () => {
+    const root = makeTree()
+    writeRun(root, false)
+
+    expect(
+      evaluateSpinGuard(subagentEvent("build"), root, { sessionLoadedAgentSpinner: true }),
+    ).toEqual({ denied: false })
+  })
+
+  test("a non-spin session with no recorded load is untouched", () => {
+    const root = makeTree()
+
+    expect(evaluateSpinGuard(subagentEvent("build"), root)).toEqual({ denied: false })
+  })
+
+  test("a loaded session gets the pending probe carve-out", () => {
+    const root = makeTree()
+    writeRoster(root, [rosterRow("probe:general", "pending")])
+
+    expect(
+      evaluateSpinGuard(subagentEvent("build"), root, { sessionLoadedAgentSpinner: true }),
+    ).toEqual({ denied: false })
+  })
+
+  test("a loaded session with a closed run and no pending probe row is denied", () => {
+    const root = makeTree()
+    writeRun(root, true)
+
+    expect(
+      evaluateSpinGuard(subagentEvent("build"), root, { sessionLoadedAgentSpinner: true }).denied,
+    ).toBe(true)
+  })
+
+  test("a spin session with no skill-load record, no open run, and no probe row is still denied", () => {
+    const root = makeTree()
+
+    const decision = evaluateSpinGuard(subagentEvent("spin"), root, {
+      sessionLoadedAgentSpinner: false,
+    })
+
+    expect(decision.denied).toBe(true)
+    expect(decision.message).toContain("agent_spinner")
+    expect(decision.message).toContain("init")
+  })
+})
+
+describe("agent_spinner skill-load tracking", () => {
+  function makeStore(): SkillLoadStore & { values: Map<string, unknown> } {
+    const values = new Map<string, unknown>()
+    return {
+      values,
+      get: async (key) => values.get(key),
+      set: async (key, value) => {
+        values.set(key, value)
+      },
+    }
+  }
+
+  test("recognises a skill tool call naming agent_spinner", () => {
+    expect(isAgentSpinnerSkillCall("skill", { id: "agent_spinner" })).toBe(true)
+    expect(isAgentSpinnerSkillCall("skill", { id: "format_markdown" })).toBe(false)
+    expect(isAgentSpinnerSkillCall("subagent", { id: "agent_spinner" })).toBe(false)
+  })
+
+  test("records the load per session and reads it back", async () => {
+    const store = makeStore()
+
+    const recorded = await recordAgentSpinnerSkillLoad(
+      store,
+      "skill",
+      "ses_loaded",
+      { id: "agent_spinner" },
+    )
+
+    expect(recorded).toBe(true)
+    expect(await hasAgentSpinnerSkillLoad(store, "ses_loaded")).toBe(true)
+    expect(await hasAgentSpinnerSkillLoad(store, "ses_other")).toBe(false)
+  })
+
+  test("does not record a call for another skill", async () => {
+    const store = makeStore()
+
+    const recorded = await recordAgentSpinnerSkillLoad(
+      store,
+      "skill",
+      "ses_other",
+      { id: "task" },
+    )
+
+    expect(recorded).toBe(false)
+    expect(store.values.size).toBe(0)
   })
 })

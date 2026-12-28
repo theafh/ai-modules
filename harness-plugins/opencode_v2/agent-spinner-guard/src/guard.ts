@@ -3,13 +3,18 @@ import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 
 /**
- * Pure policy for the spin load-before-spawn guard.
+ * Pure policy for the agent_spinner load-before-spawn guard.
  *
  * Kept free of the OpenCode plugin runtime and I/O seams so the rule tests as
- * a data transform: a `subagent` permission event from the `spin` agent is
- * denied unless an open `.agent_spinner/run.json` (`closed: false`) exists at
- * the repository root, or the pre-run probe carve-out finds a pending `probe:*`
- * row in `.agent_spinner/roster.tsv`. Every other event is left untouched.
+ * a data transform: a `subagent` permission event from a session is denied
+ * unless an open `.agent_spinner/run.json` (`closed: false`) exists at the
+ * repository root, or the pre-run probe carve-out finds a pending `probe:*`
+ * row in `.agent_spinner/roster.tsv`.
+ *
+ * Precedence: a `spin` agent session is guarded regardless of any recorded
+ * skill load; otherwise a session that recorded loading `agent_spinner` is
+ * guarded on the same condition; a session with no such record, including one
+ * resumed from before the tracker existed, is left untouched.
  *
  * The repository root resolves the way `run_ledger.py`'s `repo_root` does: the
  * git toplevel of the session directory, falling back to that directory when it
@@ -19,6 +24,7 @@ import { join } from "node:path"
 export interface GuardEventLike {
   readonly action: string
   readonly agent?: string
+  readonly sessionID?: string
   readonly resources?: ReadonlyArray<string>
 }
 
@@ -30,10 +36,21 @@ export interface GuardDecision {
 export interface GuardOptions {
   /** Replaces the repository-root resolver; tests use it or a real git tree. */
   readonly resolveRoot?: (cwd: string) => string
+  /** Whether the event's session recorded loading the agent_spinner skill. */
+  readonly sessionLoadedAgentSpinner?: boolean
 }
 
-/** The only agent this guard watches; other agents and an absent agent pass. */
+/** The agent the guard watches regardless of a recorded skill load. */
 const GUARDED_AGENT = "spin"
+
+/** The skill whose load marks a session as guarded. */
+export const GUARDED_SKILL = "agent_spinner"
+
+/** The tool call that loads a skill. */
+const SKILL_TOOL = "skill"
+
+/** The storage key prefix for a session's agent_spinner load record. */
+const SKILL_LOAD_KEY_PREFIX = "agent-spinner-guard:skill-load:"
 
 /** The V2 permission action for spawning a subagent. */
 const GUARDED_ACTION = "subagent"
@@ -59,7 +76,53 @@ const STATE_INDEX = 6
 
 /** Denial message naming the skill and the `init` command that opens a run. */
 export const DENY_MESSAGE =
-  "The spin agent must load the agent_spinner skill and open a run ledger before spawning a helper. Run the agent_spinner `init` command (or `init --probe` for the pre-run capability probe) first."
+  "A session that loaded the agent_spinner skill must open a run ledger before spawning a helper. Run the agent_spinner `init` command (or `init --probe` for the pre-run capability probe) first."
+
+/** The minimal storage surface the skill-load tracker needs. */
+export interface SkillLoadStore {
+  readonly get: (key: string) => Promise<unknown>
+  readonly set: (key: string, value: boolean) => Promise<void>
+}
+
+/** Storage key holding whether a session loaded the agent_spinner skill. */
+export function skillLoadStorageKey(sessionID: string): string {
+  return `${SKILL_LOAD_KEY_PREFIX}${sessionID}`
+}
+
+/**
+ * Whether a tool call is a `skill` call whose input names `agent_spinner`.
+ *
+ * The observed OpenCode 2.2.5 `skill` tool input is `{"id": "<skill-name>"}`;
+ * an input using `name` is accepted as well, and a bare string is matched for
+ * tolerance.
+ */
+export function isAgentSpinnerSkillCall(tool: string, input: unknown): boolean {
+  if (tool !== SKILL_TOOL) return false
+  if (typeof input === "string") return input === GUARDED_SKILL
+  if (input === null || typeof input !== "object") return false
+  const record = input as { id?: unknown; name?: unknown }
+  return record.id === GUARDED_SKILL || record.name === GUARDED_SKILL
+}
+
+/** Persists a session's agent_spinner skill-load record when the call is one. */
+export async function recordAgentSpinnerSkillLoad(
+  store: SkillLoadStore,
+  tool: string,
+  sessionID: string,
+  input: unknown,
+): Promise<boolean> {
+  if (!isAgentSpinnerSkillCall(tool, input)) return false
+  await store.set(skillLoadStorageKey(sessionID), true)
+  return true
+}
+
+/** Reads whether a session has a persisted agent_spinner skill-load record. */
+export async function hasAgentSpinnerSkillLoad(
+  store: SkillLoadStore,
+  sessionID: string,
+): Promise<boolean> {
+  return (await store.get(skillLoadStorageKey(sessionID))) === true
+}
 
 /**
  * Resolves the repository root from the session directory.
@@ -126,10 +189,12 @@ export function hasPendingProbeRow(root: string): boolean {
 }
 
 /**
- * Decides whether a permission event is denied by the spin guard.
+ * Decides whether a permission event is denied by the agent_spinner guard.
  *
- * A non-`subagent` action, an absent `agent`, and any agent other than `spin`
- * leave the event untouched. A `spin` `subagent` call is allowed when an open
+ * A non-`subagent` action is left untouched. A `spin` agent session is guarded
+ * regardless of its skill-load record; otherwise a session that recorded
+ * loading `agent_spinner` is guarded on the same condition; any session with
+ * neither is left untouched. A guarded `subagent` call is allowed when an open
  * run exists at the repository root, or when no open run exists but the roster
  * carries a pending `probe:*` row for the pre-run probe spawn; otherwise it is
  * denied with a message naming `agent_spinner` and `init`.
@@ -140,7 +205,10 @@ export function evaluateSpinGuard(
   options: GuardOptions = {},
 ): GuardDecision {
   if (event.action !== GUARDED_ACTION) return { denied: false }
-  if (event.agent !== GUARDED_AGENT) return { denied: false }
+
+  const isSpinSession = event.agent === GUARDED_AGENT
+  const loadedSkill = options.sessionLoadedAgentSpinner === true
+  if (!isSpinSession && !loadedSkill) return { denied: false }
 
   const root = (options.resolveRoot ?? resolveRepoRoot)(cwd)
   if (hasOpenRun(root)) return { denied: false }
