@@ -17,7 +17,7 @@ reported-by: "Andreas Hoffmann"
 
 - `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<reviewer_stances>` opens "Spawn `auto_reviewer_task` once per applicable stance." and names no concurrency cap or fan-out disclosure anywhere; `<helper_wait>` defines no count limit, `<loop_bounds>` caps rounds, and `<plan_repairs>` invokes each applicable stance.
 - In session `ses_d682e6581ffd2b5bUYmROX3885` (2026-12-21, no-cms), three runners each spawned 11–12 reviewer helpers in parallel, producing 25+ live sessions; the user interrupted and relaunched with an injected serial constraint. A class sweep found 105 in-window dumps with parallel reviewer spawns.
-- [The concurrent-modification guard task](task-family_auto-check-concurrent-guard-check.md) edits the same skill and `tests/task_auto_check/script_tests/run.sh`; coordinate clauses and assertions.
+- [The concurrent-modification guard task](archive/task-family_auto-check-concurrent-guard-check.md) edits the same skill and `tests/task_auto_check/script_tests/run.sh`; coordinate clauses and assertions.
 
 ## Approach
 

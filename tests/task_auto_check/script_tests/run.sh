@@ -270,7 +270,7 @@ s10_failure_policy_and_rebaseline() {
   assert_contains "no helper result is improvised" "$SKILL" "never role-plays a missing dry-run, gate, drift, reviewer, or verifier result" || ok=false
   assert_contains "no-spawn harness stops before freeze" "$SKILL" "no agent-spawn mechanism" || ok=false
   assert_contains "no inline helper roles" "$SKILL" "instead of executing helper roles inline" || ok=false
-  assert_contains "guard re-baselines after each gate verdict" "$SKILL" "adopt the post-gate content as the new baseline" || ok=false
+  assert_contains "guard re-baselines after each gate verdict" "$SKILL" "rewrite \`baseline-task.txt\` with the post-gate content and adopt the post-gate content as the new baseline" || ok=false
   assert_contains "gate verdict carries unassessable" "$gate" "status: <ready|checked|unassessable>" || ok=false
   assert_contains "gate verdict carries stamp disposition" "$gate" "stamp: <written|intended-only|none>" || ok=false
   assert_contains "drift verdict carries unassessable" "$drift" "classification: <clean|drift|low_confidence_clean|unassessable>" || ok=false
@@ -1001,11 +1001,87 @@ s25_lint_preservation() {
   $ok
 }
 
+# The concurrent-modification guard is a bundled deterministic baseline check:
+# the script compares the live task file's updated stamp, status, and body
+# against baseline-task.txt, the guard names it in the same sentence as each
+# write boundary, and freeze/relay/guard keep the baseline artifact current.
+s26_concurrent_guard_baseline_script() {
+  local ok=true script="$REPO_ROOT/plugins/ai_dev/skills/task_auto_check/scripts/check_baseline.py"
+  local tmp guard_file finalize_file path_file relay_file freeze_file
+  assert_file "check_baseline script" "$script" || ok=false
+  if [[ -f "$script" ]]; then
+    if python3 "$script" --help >/dev/null 2>&1; then
+      :
+    else
+      log "    check_baseline.py --help exited non-zero"
+      ok=false
+    fi
+  fi
+  python3 "$REPO_ROOT/tests/task_auto_check/script_tests/test_check_baseline.py" || ok=false
+
+  tmp="$(mktemp -d)"
+  guard_file="$tmp/guard.txt"
+  finalize_file="$tmp/finalize.txt"
+  path_file="$tmp/path_resolution.txt"
+  relay_file="$tmp/relay.txt"
+  freeze_file="$tmp/freeze.txt"
+  awk '/<concurrent_modification_guard>/,/<\/concurrent_modification_guard>/' "$SKILL" \
+    | tr '\n' ' ' | tr -s ' ' > "$guard_file"
+  awk '/<finalize_mechanical_lint>/,/<\/finalize_mechanical_lint>/' "$SKILL" \
+    | tr '\n' ' ' | tr -s ' ' > "$finalize_file"
+  awk '/<path_resolution>/,/<\/path_resolution>/' "$SKILL" \
+    | tr '\n' ' ' | tr -s ' ' > "$path_file"
+  awk '/<relay>/,/<\/relay>/' "$SKILL" \
+    | tr '\n' ' ' | tr -s ' ' > "$relay_file"
+  awk '/<freeze>/,/<\/freeze>/' "$SKILL" \
+    | tr '\n' ' ' | tr -s ' ' > "$freeze_file"
+
+  assert_contains "guard names script in same sentence as all three write boundaries" "$guard_file" \
+    "Before \`<apply_repairs>\`, \`<finalize_mechanical_lint>\`, and every write \`<audit_delta>\` triggers, run the resolved absolute path of \`scripts/check_baseline.py\` against \`baseline-task.txt\`" || ok=false
+  assert_contains_re "guard sentence names script beside apply_repairs" "$guard_file" \
+    '<apply_repairs>[^.]*scripts/check_baseline\.py' || ok=false
+  assert_contains_re "guard sentence names script beside finalize_mechanical_lint" "$guard_file" \
+    '<finalize_mechanical_lint>[^.]*scripts/check_baseline\.py' || ok=false
+  assert_contains_re "guard sentence names script beside audit_delta" "$guard_file" \
+    '<audit_delta>[^.]*scripts/check_baseline\.py' || ok=false
+  assert_not_contains_re "guard drops the fresh-read sentence" "$guard_file" \
+    "Each pre-write check is a fresh read of the file itself" || ok=false
+  assert_not_contains_re "finalize drops re-reading the target" "$finalize_file" \
+    "by re-reading the target" || ok=false
+  assert_contains "finalize points at the script check" "$finalize_file" \
+    "running the resolved \`scripts/check_baseline.py\` check against \`baseline-task.txt\`" || ok=false
+
+  assert_contains "path_resolution names the script" "$path_file" \
+    "scripts/check_baseline.py" || ok=false
+  assert_contains "path_resolution resolves against the skill directory" "$path_file" \
+    "combining the directory of this \`SKILL.md\` with \`scripts/check_baseline.py\`" || ok=false
+  assert_contains "path_resolution forbids a bare scripts path" "$path_file" \
+    "never a bare \`scripts/...\`" || ok=false
+  assert_contains "guard carries skill-directory path resolution" "$guard_file" \
+    "Resolve that path against this skill directory to an absolute path as \`<path_resolution>\` states, never a bare \`scripts/...\`" || ok=false
+
+  assert_contains "freeze writes baseline-task.txt" "$freeze_file" \
+    "Write the target file's current on-disk content byte for byte to \`baseline-task.txt\`" || ok=false
+  assert_contains "relay lists baseline-task.txt" "$relay_file" \
+    "baseline-task.txt" || ok=false
+  assert_contains "guard re-baselines after each gate verdict" "$guard_file" \
+    "rewrite \`baseline-task.txt\` with the post-gate content and adopt the post-gate content as the new baseline" || ok=false
+  assert_contains "guard re-baselines after each applied edit group" "$guard_file" \
+    "rewrite \`baseline-task.txt\` with the current task file after each applied edit group" || ok=false
+  assert_contains "guard re-baselines after each pre-apply restore" "$guard_file" \
+    "and after each restore to \`r<N>-pre-apply.txt\`" || ok=false
+  assert_contains "guard keeps the expected-stamp confirmation sentence" "$guard_file" \
+    "Confirm any divergence from the prior baseline is exactly the expected status/\`updated\` stamp, the value named by the verdict's \`updated\` field, and any other divergence at this check fires the guard." || ok=false
+  rm -rf "$tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
 scenario s24 "the stop-report checks accept any wording of the claim and fail without it" s24_stop_reports_grade_the_claim
 scenario s25 "pre-fix lint output is preserved and post-fix lint goes to r<N>-lint-after.txt" s25_lint_preservation
+scenario s26 "concurrent-modification guard runs the bundled baseline check at every write boundary" s26_concurrent_guard_baseline_script
 
 log ""
 log "================================================================"
