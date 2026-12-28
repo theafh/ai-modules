@@ -2,9 +2,11 @@
 description: "Gate run_gate_guard.sh permitted-path allowances on git-ignore state so a tracked file under a permitted prefix stays inside gate-window coverage."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-28T22:33:20Z
-status: ready
+updated: 2026-12-28T22:50:42Z
+status: implemented
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Gate guard permitted-path allowances on git-ignore state

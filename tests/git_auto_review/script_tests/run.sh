@@ -2060,6 +2060,8 @@ s41_gate_tree_immutability_contract() {
     "$work/stop_rule.txt" 'already-ignored `__pycache__`/`.pyc`' || ok=false
   assert_contains "stop rule names macro-loop tolerance" \
     "$work/stop_rule.txt" '.macro-loop/' || ok=false
+  assert_contains "stop rule gates permitted paths on git-ignore state" \
+    "$work/stop_rule.txt" "each tolerated only when git-ignored" || ok=false
 
   assert_contains "round driver captures before the gate call" \
     "$work/round_driver.txt" "scripts/run_gate_guard.sh --capture" || ok=false
@@ -2119,7 +2121,7 @@ s42_run_gate_guard_detects_tree_changes() {
   outdir="$SCRATCH/gate_guard_out"
   rm -rf "$outdir"
   mkdir -p "$outdir"
-  stage_ignore_repo "$dir" $'*.log\n' || return 1
+  stage_ignore_repo "$dir" $'*.log\ntests/**/workspace/\n' || return 1
   mkdir -p "$dir/.git_auto_review"
   printf '*\n' > "$dir/.git_auto_review/.gitignore"
   printf 'a1\nA2\n' > "$dir/tracked.txt"
@@ -2610,19 +2612,59 @@ s48_run_gate_guard_tolerates_ignored_bytecode_and_macro_loop() {
 
   work="$outdir/parity"
   mkdir -p "$work"
+  local parity="$work/repo"
+  mkdir -p "$parity"
+  stage_ignore_repo "$parity" $'*.log\n.git_review/report.md\n.macro-loop/ignored/\n__pycache__/\n*.pyc\n.git_auto_review/\ntests/sample/workspace/\ntests/wiki/layer2/AS-1/\n' \
+    || return 1
+  local p
+  for p in .git_review/tracked.txt .git_auto_review/tracked.txt \
+    .macro-loop/tracked.txt __pycache__/tracked.txt tracked.pyc \
+    tests/sample/workspace/tracked.txt tests/wiki/layer2/AS-1/tracked.txt; do
+    mkdir -p "$parity/$(dirname "$p")"
+    printf 'tracked\n' > "$parity/$p"
+    (cd "$parity" && git add -f -- "$p") || ok=false
+  done
+  (cd "$parity" && git commit --quiet -m "tracked permitted paths") \
+    || ok=false
+  mkdir -p "$parity/.git_review" "$parity/.git_auto_review/default" \
+    "$parity/.macro-loop/ignored" "$parity/__pycache__" \
+    "$parity/plugins/ai_dev/skills/task/scripts/__pycache__" \
+    "$parity/tests/sample/workspace" "$parity/tests/wiki/layer2/AS-1"
+  printf 'ignored\n' > "$parity/.git_review/report.md"
+  printf 'ignored\n' > "$parity/.git_auto_review/default/report.txt"
+  printf 'ignored\n' > "$parity/.macro-loop/ignored/marker"
+  printf 'ignored\n' > "$parity/__pycache__/x.pyc"
+  printf 'ignored\n' > "$parity/plugins/ai_dev/skills/task/scripts/__pycache__/x.pyc"
+  printf 'ignored\n' > "$parity/foo.pyc"
+  printf 'ignored\n' > "$parity/tests/sample/workspace/out.txt"
+  printf 'ignored\n' > "$parity/tests/wiki/layer2/AS-1/file.txt"
+  printf 'untracked\n' > "$parity/.git_review/notes.txt"
+  printf 'untracked\n' > "$parity/.macro-loop/untracked.txt"
+  (cd "$parity" && git ls-files --others --ignored --exclude-standard -z) \
+    > "$work/ignored.nul"
   {
+    awk '/^is_git_ignored_path\(\) \{/,/^\}/' "$guard"
     awk '/^is_run_owned_path\(\) \{/,/^\}/' "$guard"
     awk '/^is_gate_allowed_path\(\) \{/,/^\}/' "$guard"
   } > "$work/bash_funcs.sh"
   cat > "$work/samples.txt" <<'EOF'
 allowed:.git_review/report.md
 allowed:.git_auto_review/default/report.txt
-allowed:.macro-loop/run-1/background/marker
+allowed:.macro-loop/ignored/marker
 allowed:__pycache__/x.pyc
 allowed:plugins/ai_dev/skills/task/scripts/__pycache__/x.pyc
 allowed:foo.pyc
 allowed:tests/sample/workspace/out.txt
 allowed:tests/wiki/layer2/AS-1/file.txt
+denied:.git_review/tracked.txt
+denied:.git_review/notes.txt
+denied:.git_auto_review/tracked.txt
+denied:.macro-loop/tracked.txt
+denied:.macro-loop/untracked.txt
+denied:__pycache__/tracked.txt
+denied:tracked.pyc
+denied:tests/sample/workspace/tracked.txt
+denied:tests/wiki/layer2/AS-1/tracked.txt
 denied:tracked.txt
 denied:src/app.py
 denied:plugins/ai_dev/skills/task/scripts/foo.py
@@ -2633,7 +2675,8 @@ denied:tests/sample/src/file.py
 EOF
   : > "$work/bash_results.txt"
   while IFS=: read -r _ path; do
-    if bash -c '. "$1"; shift; is_gate_allowed_path "$1"' _ \
+    if GATE_GUARD_IGNORED_LIST="$work/ignored.nul" \
+      bash -c '. "$1"; shift; is_gate_allowed_path "$1"' _ \
       "$work/bash_funcs.sh" "$path"; then
       bash_verdict=allowed
     else
@@ -2641,10 +2684,11 @@ EOF
     fi
     printf '%s:%s\n' "$path" "$bash_verdict" >> "$work/bash_results.txt"
   done < "$work/samples.txt"
-  python3 - "$guard" "$work/samples.txt" > "$work/py_results.txt" <<'PY'
+  python3 - "$guard" "$work/samples.txt" "$work/ignored.nul" \
+    > "$work/py_results.txt" <<'PY'
 import sys
 
-guard_path, samples_path = sys.argv[1:3]
+guard_path, samples_path, ignored_path = sys.argv[1:4]
 with open(guard_path, encoding="utf-8") as handle:
     lines = handle.readlines()
 start = next(
@@ -2655,7 +2699,9 @@ for line in lines[start:]:
     if block and line and not line[0].isspace():
         break
     block.append(line)
-namespace = {}
+with open(ignored_path, "rb") as handle:
+    all_ignored = {item for item in handle.read().split(b"\0") if item}
+namespace = {"all_ignored": all_ignored}
 exec("".join(block), namespace)
 allowed = namespace["allowed"]
 with open(samples_path, encoding="utf-8") as handle:
@@ -2677,6 +2723,104 @@ PY
   $ok
 }
 
+# The gate guard permits a path under a permitted prefix only when git ignores
+# it: an ignored path under each prefix stays tolerated, while a tracked file
+# under the same prefix changed during the gate window prints its path and
+# exits 3, and a non-ignored untracked path under a permitted prefix diverges
+# too.
+s49_run_gate_guard_gates_permitted_paths_on_ignore_state() {
+  local ok=true dir stem rc out outdir counter=0 tracked
+  dir="$(new_sandbox gate_guard_ignore_scope)"
+  outdir="$SCRATCH/gate_guard_ignore_scope_out"
+  rm -rf "$outdir"
+  mkdir -p "$outdir"
+  stage_ignore_repo "$dir" $'*.log\n.git_review/report.md\n.macro-loop/ignored/\n__pycache__/\n*.pyc\n.git_auto_review/\ntests/sample/workspace/\ntests/wiki/layer2/AS-1/\n' \
+    || return 1
+  local tracked_paths=(
+    .git_review/tracked.txt
+    .macro-loop/tracked.txt
+    __pycache__/tracked.txt
+    .git_auto_review/tracked.txt
+    tests/sample/workspace/tracked.txt
+    tests/wiki/layer2/AS-1/tracked.txt
+    tracked.pyc
+  )
+  local p
+  for p in "${tracked_paths[@]}"; do
+    mkdir -p "$dir/$(dirname "$p")"
+    printf 'orig\n' > "$dir/$p"
+    (cd "$dir" && git add -f -- "$p") || ok=false
+  done
+  (cd "$dir" && git commit --quiet -m "tracked permitted paths") \
+    || ok=false
+  mkdir -p "$dir/.git_review" "$dir/.macro-loop/ignored" \
+    "$dir/__pycache__" "$dir/.git_auto_review" \
+    "$dir/tests/sample/workspace" "$dir/tests/wiki/layer2/AS-1"
+  printf 'pre\n' > "$dir/.git_review/report.md"
+  printf 'pre\n' > "$dir/.macro-loop/ignored/marker"
+  printf 'pre\n' > "$dir/__pycache__/x.pyc"
+  printf 'pre\n' > "$dir/.git_auto_review/ignored.txt"
+  printf 'pre\n' > "$dir/tests/sample/workspace/out.txt"
+  printf 'pre\n' > "$dir/tests/wiki/layer2/AS-1/file.txt"
+  printf 'pre\n' > "$dir/foo.pyc"
+  stem="$dir/.git_auto_review/default"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --capture \
+    >"$outdir/capture.out" 2>&1 \
+    || { log "    capture exited non-zero"; ok=false; }
+
+  printf 'post\n' > "$dir/.git_review/report.md"
+  printf 'post\n' > "$dir/.macro-loop/ignored/marker"
+  printf 'new\n' > "$dir/.macro-loop/ignored/new.txt"
+  printf 'new\n' > "$dir/__pycache__/new.pyc"
+  printf 'post\n' > "$dir/.git_auto_review/ignored.txt"
+  printf 'new\n' > "$dir/.git_auto_review/new-ignored.txt"
+  printf 'post\n' > "$dir/tests/sample/workspace/out.txt"
+  printf 'new\n' > "$dir/tests/sample/workspace/new.txt"
+  printf 'post\n' > "$dir/tests/wiki/layer2/AS-1/file.txt"
+  printf 'new\n' > "$dir/tests/wiki/layer2/AS-1/new.txt"
+  printf 'post\n' > "$dir/foo.pyc"
+  printf 'new\n' > "$dir/bar.pyc"
+  out="$outdir/ignored_mutations.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 0 ]] \
+    || { log "    ignored paths under permitted prefixes: expected exit 0, got $rc"; ok=false; }
+  assert_eq "ignored paths under every permitted prefix leave the comparison clean" \
+    "$(tail -n 1 "$out")" "$stem" || ok=false
+
+  for tracked in "${tracked_paths[@]}"; do
+    printf 'changed\n' > "$dir/$tracked"
+    counter=$((counter + 1))
+    out="$outdir/tracked_${counter}.out"
+    bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+      >"$out" 2>&1
+    rc=$?
+    [[ "$rc" == 3 ]] \
+      || { log "    tracked $tracked: expected exit 3, got $rc"; ok=false; }
+    assert_contains "tracked $tracked prints its path" "$out" "$tracked" \
+      || ok=false
+    printf 'orig\n' > "$dir/$tracked"
+  done
+
+  printf 'untracked\n' > "$dir/.macro-loop/untracked.txt"
+  out="$outdir/non_ignored_untracked.out"
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$out" 2>&1
+  rc=$?
+  [[ "$rc" == 3 ]] \
+    || { log "    non-ignored untracked path: expected exit 3, got $rc"; ok=false; }
+  assert_contains "non-ignored untracked path prints its path" "$out" \
+    ".macro-loop/untracked.txt" || ok=false
+  rm -f "$dir/.macro-loop/untracked.txt"
+
+  bash "$SCRIPTS/run_gate_guard.sh" --stem default --root "$dir" --compare \
+    >"$outdir/final_clean.out" 2>&1 \
+    || { log "    compare did not return clean after tracked mutations were undone"; ok=false; }
+  $ok
+}
+
 scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
@@ -2685,6 +2829,7 @@ scenario s45 "run_gate_guard.sh rebuilds export-ignore paths from the HEAD tree"
 scenario s46 "the round diff is authoritative in delta verification and malformed diffs stay unable" s46_round_diff_authority_contract
 scenario s47 "run_gate_guard.sh pins its captured diff prefixes against diff.noprefix" s47_run_gate_guard_pins_diff_prefixes
 scenario s48 "run_gate_guard.sh tolerates ignored bytecode and .macro-loop paths and --help names them" s48_run_gate_guard_tolerates_ignored_bytecode_and_macro_loop
+scenario s49 "run_gate_guard.sh gates permitted-path allowances on git-ignore state" s49_run_gate_guard_gates_permitted_paths_on_ignore_state
 
 log ""
 log "================================================================"

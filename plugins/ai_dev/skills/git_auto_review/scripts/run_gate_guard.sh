@@ -7,10 +7,12 @@
 # patch (`git diff HEAD --binary --no-color --no-ext-diff`);
 # `gate-pre.untracked.tar`, a copy of the untracked files; and
 # `gate-pre.ignored.manifest`, the ignored file paths as NUL-delimited path
-# records. All three enumerations leave out the permitted paths: the run's
-# `.git_auto_review/` relay directory, the `.git_review/` review record, the
-# harness run-output trees this repository regenerates, and already-ignored
-# `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths.
+# records. All three enumerations leave out the permitted paths only when git
+# ignores them: the run's `.git_auto_review/` relay directory, the `.git_review/`
+# review record, the harness run-output trees this repository regenerates, and
+# `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths. A tracked or otherwise
+# non-ignored path under any of those prefixes stays in the compared sets and is
+# reported as divergence.
 #
 # `--compare` rebuilds the captured state from those three files and compares
 # it with the working tree over the tracked, untracked, and ignored path sets.
@@ -40,6 +42,15 @@ EXIT_DIVERGED=3
 STEM=""
 ROOT=""
 MODE=""
+GATE_GUARD_IGNORED_LIST=""
+IGNORED_SET_FILE=""
+
+cleanup_ignored_set() {
+    if [[ -n "$IGNORED_SET_FILE" ]]; then
+        rm -f "$IGNORED_SET_FILE"
+    fi
+}
+trap cleanup_ignored_set EXIT
 
 usage() {
     cat <<'USAGE'
@@ -60,10 +71,11 @@ Behavior:
   - --compare rebuilds that captured state and compares it with the working
     tree over the tracked, untracked, and ignored path sets, printing each
     changed path on its own stdout line.
-  - Both modes leave out the permitted paths: the run's `.git_auto_review/`
-    relay directory, the `.git_review/` review record, the harness
-    run-output trees under `tests/`, and already-ignored `__pycache__`/`.pyc`
-    and `.macro-loop/` paths.
+  - Both modes leave out the permitted paths only when git ignores them: the
+    run's `.git_auto_review/` relay directory, the `.git_review/` review record,
+    the harness run-output trees under `tests/`, and `__pycache__`/`.pyc` and
+    `.macro-loop/` paths. A tracked or otherwise non-ignored path under any of
+    those prefixes stays in the compared sets and is reported as divergence.
   - Prints the stem directory as its last stdout line on a clean run.
 
 Exit codes:
@@ -86,39 +98,69 @@ die_env() {
     exit "$EXIT_ENV"
 }
 
+# Write the current git-ignored path set to $dest as NUL-delimited records.
+write_ignored_set() {
+    local repo_root=$1 dest=$2
+    (cd "$repo_root" && git ls-files --others --ignored --exclude-standard -z) \
+        > "$dest"
+}
+
+# Report success when the path is in the current git-ignored path set.
+is_git_ignored_path() {
+    local path=$1
+    [[ -n "${GATE_GUARD_IGNORED_LIST:-}" ]] || return 1
+    grep -Fzqx -- "$path" "$GATE_GUARD_IGNORED_LIST"
+}
+
 # Report success when the repository-root-relative path lies under the run's
 # own `.git_auto_review/` folder or under a harness run-output tree this
-# repository regenerates. The ignored manifest, the round diff, and Restore
-# all read this one exclusion.
+# repository regenerates and git ignores it. The ignored manifest, the round
+# diff, and Restore all read this one exclusion.
 is_run_owned_path() {
     local path=$1 rest
     case "$path" in
-        .git_auto_review/*) return 0 ;;
+        .git_auto_review/*)
+            is_git_ignored_path "$path"
+            return $?
+            ;;
         tests/*) ;;
         *) return 1 ;;
     esac
     rest="/${path#tests/}/"
     case "$rest" in
         */workspace/*|*/scratch/*|*/.eval_cache/*|*/results/*|*/.vendor_probe/*)
-            return 0 ;;
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     case "$path" in
         tests/wiki/layer2/AS-*|tests/wiki/layer2/L2-*|tests/wiki/layer2/WI-*|tests/wiki/layer2/WU-*|tests/wiki/layer2/MP-*)
-            return 0 ;;
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     return 1
 }
 
-# Report success when the path is permitted during the gate window: the run's
-# ignored relay directory and the harness run-output trees, plus the
-# `.git_review/` record that `git_review` writes on branch runs and
-# already-ignored `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths.
+# Report success when the path is permitted during the gate window only because
+# git ignores it: the run's `.git_auto_review/` relay directory and the harness
+# run-output trees, plus the `.git_review/` record that `git_review` writes on
+# branch runs and `__pycache__`/`.pyc` bytecode and `.macro-loop/` paths.
 is_gate_allowed_path() {
     local path=$1
     case "$path" in
-        .git_review/*|.macro-loop/*) return 0 ;;
-        __pycache__|__pycache__/*|*/__pycache__|*/__pycache__/*) return 0 ;;
-        *.pyc) return 0 ;;
+        .git_review/*|.macro-loop/*)
+            is_git_ignored_path "$path"
+            return $?
+            ;;
+        __pycache__|__pycache__/*|*/__pycache__|*/__pycache__/*)
+            is_git_ignored_path "$path"
+            return $?
+            ;;
+        *.pyc)
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     is_run_owned_path "$path"
 }
@@ -181,8 +223,15 @@ write_tracked_patch() {
 }
 
 capture_state() {
-    local repo_root=$1 stem_dir=$2
+    local repo_root=$1 stem_dir=$2 ignored_list
     mkdir -p "$stem_dir" || die_env "cannot create $stem_dir"
+
+    ignored_list="$(mktemp "${TMPDIR:-/tmp}/git_auto_review.XXXXXX")" \
+        || die_env "cannot create a scratch file for the ignored path set"
+    IGNORED_SET_FILE="$ignored_list"
+    GATE_GUARD_IGNORED_LIST="$ignored_list"
+    write_ignored_set "$repo_root" "$ignored_list" \
+        || die_env "cannot enumerate ignored paths"
 
     write_tracked_patch "$repo_root" "$stem_dir/gate-pre.patch" \
         || die_env "cannot write gate-pre.patch"
@@ -193,6 +242,9 @@ capture_state() {
         "$stem_dir/gate-pre.ignored.manifest" \
         || die_env "cannot write gate-pre.ignored.manifest"
 
+    rm -f "$ignored_list"
+    IGNORED_SET_FILE=""
+    GATE_GUARD_IGNORED_LIST=""
     printf 'Gate guard captured under %s\n' "$stem_dir"
     printf '%s\n' "$stem_dir"
 }
@@ -271,10 +323,14 @@ compare_state() {
         || { rm -rf "$work"; die_env "cannot extract gate-pre.untracked.tar"; }
 
     local status_nul="$lists/status.nul"
+    local all_ignored_nul="$lists/all_ignored.nul"
     local cur_ignored_nul="$lists/cur_ignored.nul"
     local pre_ignored_nul="$lists/pre_ignored.nul"
     local pre_untracked_nul="$lists/pre_untracked.nul"
     local pre_patch_nul="$lists/pre_patch.nul"
+    write_ignored_set "$repo_root" "$all_ignored_nul" \
+        || { rm -rf "$work"; die_env "cannot enumerate ignored paths"; }
+    GATE_GUARD_IGNORED_LIST="$all_ignored_nul"
     : > "$status_nul" || { rm -rf "$work"; die_env "cannot write $status_nul"; }
     : > "$cur_ignored_nul" || { rm -rf "$work"; die_env "cannot write $cur_ignored_nul"; }
     : > "$pre_ignored_nul" || { rm -rf "$work"; die_env "cannot write $pre_ignored_nul"; }
@@ -336,6 +392,7 @@ def read_nul(path):
 
 
 status = read_nul(os.path.join(lists, "status.nul"))
+all_ignored = read_nul(os.path.join(lists, "all_ignored.nul"))
 cur_ignored = read_nul(os.path.join(lists, "cur_ignored.nul"))
 pre_ignored = read_nul(os.path.join(lists, "pre_ignored.nul"))
 pre_untracked = read_nul(os.path.join(lists, "pre_untracked.nul"))
@@ -363,6 +420,8 @@ except OSError:
 
 
 def allowed(path):
+    if path not in all_ignored:
+        return False
     if (
         path.startswith(b".git_auto_review/")
         or path.startswith(b".git_review/")
