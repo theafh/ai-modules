@@ -1,0 +1,26 @@
+{
+  "name": "opencode-agent-spinner-guard",
+  "version": "1.0.0",
+  "description": "Enforces the spin agent's load-before-spawn order on OpenCode 2 by denying a subagent permission call while no open agent_spinner run ledger exists.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./server.ts"
+  },
+  "files": [
+    "server.ts",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.2.5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.9.0"
+  }
+}
