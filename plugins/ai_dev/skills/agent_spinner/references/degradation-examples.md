@@ -66,7 +66,7 @@ document. The ask: find the drift and report it, changing nothing.
    identifier for its spawn.
 4. **Survey.** For each row, `brief` writes the brief and `dispatch
    --helper-id` sends the helper and records the host's id for it. Each
-   file-writing helper creates its `returns/<label>.start` marker first and its
+   file-writing helper creates its `.agent_spinner/returns/<label>.start` marker first and its
    return file last, which is the file handshake. Bounded `accept <label> --wait` polls
    run inside the turn, and a late notice re-runs `accept`, which changes
    nothing on an accepted row.

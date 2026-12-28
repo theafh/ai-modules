@@ -73,7 +73,7 @@ return template the ledger enforces, the route by which the return reaches the
 orchestrator, and the END line.
 
 ```text
-Return your result through [the return channel: write returns/<label>.md as
+Return your result through [the return channel: write .agent_spinner/returns/<label>.md as
 your last act, or end your final message with the block].
 
 Return template: one fenced JSON block with these keys, in this order: `label`,

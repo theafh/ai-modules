@@ -857,8 +857,25 @@ scenario_brief_writer_channel() {
     ledger "$dir" init --unit produce:w --unit-path produce:w=a.txt >/dev/null 2>&1
     ledger "$dir" brief produce:w --body "W" --target a.txt >/dev/null 2>&1
     text="$dir/.agent_spinner/briefs/produce:w.txt"
-    check "a writer brief keeps the file-write return channel" \
-        grep -Fq 'Return channel: write returns/produce:w.md' "$text"
+    channel_line=$(grep -F 'Return channel: write ' "$text" | head -1)
+    channel_path=$(printf '%s\n' "$channel_line" | sed -n 's/^Return channel: write \(.*\) as your last act\.$/\1/p')
+    if [ -n "$channel_path" ] && [ "${channel_path#/}" != "$channel_path" ] && [ "${channel_path%/.agent_spinner/returns/produce:w.md}" != "$channel_path" ]; then
+        ok "a writer brief names the absolute .agent_spinner/returns path"
+    else
+        bad "a writer brief names the absolute .agent_spinner/returns path (got: $channel_line)"
+    fi
+    check "a writer brief carries no start-marker line" \
+        not grep -Eiq 'start[- ]marker|\.agent_spinner/returns/produce:w\.start' "$text"
+    ledger "$dir" dispatch produce:w >/dev/null 2>&1
+    token=$(token_of "$dir" produce:w)
+    if [ -n "$channel_path" ]; then
+        "$PY" "$HELPER" "$channel_path" "produce:w" "$token"
+    fi
+    if ledger "$dir" accept produce:w >/dev/null 2>&1; then
+        ok "a return written at the brief's channel path is accepted with no manual move"
+    else
+        bad "a return written at the brief's channel path is accepted with no manual move"
+    fi
 }
 
 scenario_reader_two_inputs() {
@@ -3294,6 +3311,44 @@ PY
         else
             bad "show --packet refuses a packet with only a surfaced finding and names it"
         fi
+    fi
+}
+
+scenario_return_channel_admission() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit check:c --unit-path produce:a=a.txt --unit-path check:c=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" brief check:c --body "Check produce:a." --target a.txt --kind reader --relay produce:a >/dev/null 2>&1
+    ledger "$dir" dispatch check:c >/dev/null 2>&1
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/check:c.md"}}}
+{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/check:c.start"}}}
+{"kind": "call", "at": "2026-01-01T00:00:02+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/produce:a.md"}}}
+LOG
+    if ledger "$dir" accept check:c --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1 && "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+expected = {
+    ".agent_spinner/returns/check:c.md",
+    ".agent_spinner/returns/check:c.start",
+    ".agent_spinner/returns/produce:a.md",
+}
+ok = not audit["outside_reads"] and expected <= set(audit["full_reads"])
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "an audit of the .agent_spinner return and start-marker paths records no outside read"
+    else
+        bad "an audit of the .agent_spinner return and start-marker paths records no outside read"
     fi
 }
 
@@ -7058,6 +7113,7 @@ run_all_scenarios() {
     scenario_stopped_report_tally "$root/stopped-report"
     scenario_stopped_landed_write "$root/stopped-landed"
     scenario_audit "$root/audit"
+    scenario_return_channel_admission "$root/return-channel-admission"
     scenario_repeat_audit_incidents "$root/audit-repeat"
     scenario_own_session_windows "$root/own-session-windows"
     scenario_tally_coverage "$root/tally-coverage"

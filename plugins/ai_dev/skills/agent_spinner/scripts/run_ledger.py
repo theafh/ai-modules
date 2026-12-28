@@ -816,8 +816,8 @@ class Ledger(object):
         admitted = set(
             [
                 "briefs/%s.txt" % label,
-                "returns/%s.start" % label,
-                "returns/%s.md" % label,
+                norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.start" % label)),
+                norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.md" % label)),
             ]
         )
         brief_text = read_text(self.path("briefs", "%s.txt" % label))
@@ -849,7 +849,9 @@ class Ledger(object):
         except ValueError:
             versions = {}
         for relay in versions.get("relayed") or {}:
-            admitted.add("returns/%s.md" % relay)
+            admitted.add(
+                norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.md" % relay))
+            )
         if versions.get("target_path"):
             admitted.add(norm_path(self.root, versions["target_path"]))
         if versions.get("acceptance_path"):
@@ -1506,7 +1508,10 @@ def cmd_brief(args):
     closing = [render_return_block(led, args.label, token).rstrip("\n")]
     writable = bool(row.get("path")) or bool(perms["permits"]["paths"])
     if writable and row_is_writer(row):
-        closing.append("Return channel: write returns/%s.md as your last act." % args.label)
+        closing.append(
+            "Return channel: write %s as your last act."
+            % led.path("returns", "%s.md" % args.label)
+        )
     else:
         closing.append(
             "Return channel: put the return block and the END line in your final message."

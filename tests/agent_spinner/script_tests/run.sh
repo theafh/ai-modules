@@ -762,9 +762,9 @@ check "<prompt_assembly> keeps a documented absence conditional with its tagged 
 check "role-prompts.md keeps a documented absence in the unverified-premises block with its probe" \
   heading_block_has_collapsed "$REFS/role-prompts.md" "Invariant preamble" 'including a documented absence or negative claim, in the unverified-premises block with its probe'
 check "<run_state> names the by-hand roster, brief, and return files and the unenforced label" \
-  section_has_collapsed "$SKILL" run_state 'keep the same files by hand — `.agent_spinner/roster.tsv`, one brief file per item under `.agent_spinner/briefs/`, and a return file per accepted return under `.agent_spinner/returns/` \(or `returns/`\) — perform the same checks against the roster, and label each mechanical check `unenforced`'
+  section_has_collapsed "$SKILL" run_state 'keep the same files by hand — `.agent_spinner/roster.tsv`, one brief file per item under `.agent_spinner/briefs/`, and a return file per accepted return under `.agent_spinner/returns/` — perform the same checks against the roster, and label each mechanical check `unenforced`'
 check "run-protocol.md Ledger floor names the by-hand roster, brief, and return files and the unenforced label" \
-  heading_block_has_collapsed "$REFS/run-protocol.md" "Ledger floor" 'write the roster to `.agent_spinner/roster.tsv`, one brief file per item under `.agent_spinner/briefs/`, and a return file per accepted return under `.agent_spinner/returns/` \(or `returns/`\). Perform the same checks against the roster, and label each mechanical check `unenforced` in the closing report'
+  heading_block_has_collapsed "$REFS/run-protocol.md" "Ledger floor" 'write the roster to `.agent_spinner/roster.tsv`, one brief file per item under `.agent_spinner/briefs/`, and a return file per accepted return under `.agent_spinner/returns/`. Perform the same checks against the roster, and label each mechanical check `unenforced` in the closing report'
 
 # --- the six shapes, each with its four elements ----------------------------
 SHAPES=(

@@ -2,9 +2,11 @@
 description: "Render the agent_spinner return channel at .agent_spinner/returns/<label>.md so a writing helper writes where accept reads instead of at the repo root."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-26T21:01:00Z
-status: ready
+updated: 2026-12-28T23:05:33Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Point the agent_spinner return channel at the run directory
@@ -18,7 +20,7 @@ The rendered closing block and the skill references tell a writing helper to wri
 - `cmd_brief` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` appends `Return channel: write returns/%s.md as your last act.` while `accept` reads `led.path("returns", "%s.md" % label)` where `Ledger.run_dir` is `<root>/.agent_spinner`, so the two paths differ by the `.agent_spinner/` prefix. A helper's working directory is the repository root.
 - `references/role-prompts.md` documents `write returns/<label>.md as your last act`, and `references/run-protocol.md` states `returns/<label>.md` in its return-files, channels, and start-marker rules.
 - In `ses_agent_spinner_daily_review_0400`, session `ses_d76e1d8e4ffdJ1VvPJUIwZNTnk` moved a helper's return into the run directory before accepting it (`mv "returns/task_auto_check_runner:auth-failure-logging.md" ".agent_spinner/returns/task_auto_check_runner:auth-failure-logging.md"`).
-- [The archived checker-return-channel task](archive/agent-spinner_checker-return-channel.md) chose the file channel for writers versus read-only checkers, not the path. Repository source and deployed copy agree.
+- [The archived checker-return-channel task](agent-spinner_checker-return-channel.md) chose the file channel for writers versus read-only checkers, not the path. Repository source and deployed copy agree.
 
 ## Approach
 

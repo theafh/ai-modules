@@ -61,7 +61,7 @@ host cannot run python3, or asks approval for each command, keep the same files
 by hand under `.agent_spinner/`: write the roster to
 `.agent_spinner/roster.tsv`, one brief file per item under
 `.agent_spinner/briefs/`, and a return file per accepted return under
-`.agent_spinner/returns/` (or `returns/`). Perform the same checks against the
+`.agent_spinner/returns/`. Perform the same checks against the
 roster, and label each mechanical check `unenforced` in the closing report. If
 the ledger itself errors, record the error as a run event, continue by hand
 with those same files, and label each check left unenforced.
@@ -99,7 +99,7 @@ fans out on its own.
    host's spawn surface exposes the helper's settings, and otherwise state
    rigour as behaviour.
 3. Establish concurrency from the first real wave, through the filesystem times
-   of each file-writing helper's `returns/<label>.start` marker and its return
+   of each file-writing helper's `.agent_spinner/returns/<label>.start` marker and its return
    file. Cap the wave size at the largest batch `harness_portability` records
    for the host until the run's waves show more.
 4. Record the delivery property, whether a notice carries its result, whether
@@ -179,8 +179,8 @@ different treatment, and item briefs.
 That block carries the role's return template, the return channel P3 assigns,
 the END line, the no-delegation clause, the capabilities as facts, the bound,
 and a labelled brief token. The brief token is a short code the return repeats
-in its `brief` key. A file-writing helper's closing block adds the start-marker
-instruction and an END-line-only final message.
+in its `brief` key. A file-writing helper's closing block carries the return
+channel and the END line, with no start-marker instruction.
 
 Relay upstream material, meaning earlier returns, by path with a read-in-full
 instruction, or paste it below a stated cap listing the trimmed identifiers. A
@@ -206,7 +206,7 @@ hash.
 
 A return holds optional prose, one fenced JSON block that echoes the label first
 and repeats the brief token, and the line `END <label>`. A helper whose brief
-grants writes writes `returns/<label>.md` as its last act. A helper whose lever
+grants writes writes `.agent_spinner/returns/<label>.md` as its last act. A helper whose lever
 or brief withholds writes ends with the block and END line as its final message.
 The orchestrator pipes that message verbatim into
 `accept --probe probe:<slug> --stdin` for a probe row and plain
@@ -263,7 +263,7 @@ relays, and `accept --observed-model M --observed-effort E`.
 `accept --log PATH` reads a host log in place of standard input. Add
 `--log-format FILE` and the call becomes audit-only: the ledger reads the
 helper's own tool calls through the description in that file, writes no
-`returns/<label>.md`, and re-validates no return. The description is the
+`.agent_spinner/returns/<label>.md`, and re-validates no return. The description is the
 host's log-format description from `harness_portability`'s delegation
 reference, written to a file under the run directory before the call. It
 records each path the log shows read in full as tool evidence, each read
@@ -804,8 +804,8 @@ A return is optional prose, exactly one fenced JSON block, and the line
   `examined` or in an `own_authority` entry's `page` field when no writing row
   carries the path.
 
-Channels are `file` (a helper that may write leaves `returns/<label>.md`),
+Channels are `file` (a helper that may write leaves `.agent_spinner/returns/<label>.md`),
 `relayed` (a withheld helper's final message piped to `accept --stdin`), and
 `log` (a host log read through `accept --log` or a piped log). A file-writing
-helper writes a `returns/<label>.start` marker as its first act; the ledger
+helper writes a `.agent_spinner/returns/<label>.start` marker as its first act; the ledger
 records its time.
