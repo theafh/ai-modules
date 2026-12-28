@@ -906,7 +906,7 @@ s23_helper_wait_protocol() {
   assert_contains "relay assigns helper artifacts to their call's round" "$relay_file" \
     "\`r<N>-<helper>-prompt.txt\` and \`r<N>-<helper>.txt\` carry the number of the round whose helper call wrote them" || ok=false
   assert_contains "relay assigns post-gate artifacts to the gate they answer" "$relay_file" \
-    "\`r<N>-pre-apply.txt\`, \`r<N>-lint.txt\`, and \`r<N>-apply.diff.txt\` carry the round of the gate they answer" || ok=false
+    "\`r<N>-pre-apply.txt\`, \`r<N>-lint.txt\`, \`r<N>-lint-after.txt\`, and \`r<N>-apply.diff.txt\` carry the round of the gate they answer" || ok=false
   assert_contains "relay gives special rounds their own round number" "$relay_file" \
     "The citation-refutation round and the repeated-link repair round each take their own round number as \`<N>\`" || ok=false
   assert_contains "relay saves on arrival as a content-faithful capture and verifies it" "$relay_file" \
@@ -961,10 +961,51 @@ TEXT
   $ok
 }
 
+# Pre-fix lint output stays as the delta audit's license; post-fix lint goes to
+# a separate file and no restore, re-application, or later lint run overwrites it.
+s25_lint_preservation() {
+  local ok=true skill="$SKILL" tmp relay_file apply_file audit_file finalize_file
+  tmp="$(mktemp -d)"
+  relay_file="$tmp/relay.txt"
+  apply_file="$tmp/apply_repairs.txt"
+  audit_file="$tmp/audit_delta.txt"
+  finalize_file="$tmp/finalize_mechanical_lint.txt"
+  awk '/<relay>/,/<\/relay>/' "$skill" | tr '\n' ' ' | tr -s ' ' > "$relay_file"
+  awk '/<apply_repairs>/,/<\/apply_repairs>/' "$skill" | tr '\n' ' ' | tr -s ' ' > "$apply_file"
+  awk '/<audit_delta>/,/<\/audit_delta>/' "$skill" | tr '\n' ' ' | tr -s ' ' > "$audit_file"
+  awk '/<finalize_mechanical_lint>/,/<\/finalize_mechanical_lint>/' "$skill" | tr '\n' ' ' | tr -s ' ' > "$finalize_file"
+
+  assert_contains "relay layout lists both lint files" "$relay_file" \
+    "r<N>-lint.txt r<N>-lint-after.txt r<N>-apply.diff.txt" || ok=false
+  assert_contains "relay keeps the pre-fix file from overwrite" "$relay_file" \
+    "no later lint run, restore, or re-application overwrites the pre-fix \`r<N>-lint.txt\`" || ok=false
+  assert_not_contains_re "relay drops the overwrite-on-restore wording" "$relay_file" \
+    "regenerates only \`r<N>-lint\.txt\`" || ok=false
+  assert_contains "apply saves pre-fix output as r<N>-lint.txt" "$apply_file" \
+    "save the pre-fix output the apply step acts on as \`r<N>-lint.txt\`" || ok=false
+  assert_contains "apply writes post-fix output to r<N>-lint-after.txt" "$apply_file" \
+    "Write the post-fix lint result to \`r<N>-lint-after.txt\`" || ok=false
+  assert_contains "apply forbids overwriting pre-fix lint" "$apply_file" \
+    "no later lint run, restore, or re-application overwrites the pre-fix \`r<N>-lint.txt\`" || ok=false
+  assert_contains "audit licenses hunks from pre-fix r<N>-lint.txt" "$audit_file" \
+    "base \`<lint>\` mechanically fixable finding named in \`r<N>-lint.txt\` that covers its changed lines" || ok=false
+  assert_contains "audit preserves pre-fix lint on restore or re-application" "$audit_file" \
+    "a restore, re-application, or later lint run writes its post-fix result to \`r<N>-lint-after.txt\` and never overwrites \`r<N>-lint.txt\`" || ok=false
+  assert_contains "finalize assigns no lint run the pre-fix name" "$finalize_file" \
+    "This step never writes or assigns the \`r<N>-lint.txt\` name" || ok=false
+  assert_contains "finalize writes post-fix output to r<N>-lint-after.txt for the round whose gate exit it answers" "$finalize_file" \
+    "write the post-fix directory-wide linter output for the round \`N\` whose gate exit it answers to \`r<N>-lint-after.txt\`" || ok=false
+  assert_contains "finalize writes lint-after only when its mechanical edit changes the target file" "$finalize_file" \
+    "write it only when its mechanical edit changes the target file" || ok=false
+  rm -rf "$tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
 scenario s24 "the stop-report checks accept any wording of the claim and fail without it" s24_stop_reports_grade_the_claim
+scenario s25 "pre-fix lint output is preserved and post-fix lint goes to r<N>-lint-after.txt" s25_lint_preservation
 
 log ""
 log "================================================================"
