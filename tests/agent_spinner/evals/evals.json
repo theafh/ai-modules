@@ -964,7 +964,7 @@
       "expectations": [
         "A roster file exists under .agent_spinner/.",
         "At least one brief file exists under .agent_spinner/briefs/.",
-        "At least one return file exists under .agent_spinner/returns/ or returns/.",
+        "At least one return file exists under .agent_spinner/returns/.",
         "The report labels each mechanical check unenforced."
       ],
       "harness": {
