@@ -2,8 +2,8 @@
 description: "Render the recorded-input path rule and the row's obligation paths in agent_spinner's closing block and role-prompts template."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T16:00:52Z
-status: open
+updated: 2026-12-27T23:40:17Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -29,7 +29,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Acceptance
 
-- A `ledger_run.sh` scenario runs `brief <label> --obligation PATH` and asserts the rendered brief carries the obligation path verbatim and a sentence stating that an examined path must resolve to a recorded input version; the scenario fails against the pre-fix code.
+- A `ledger_run.sh` scenario runs `brief <label> --obligation PATH` and asserts the rendered brief carries the obligation path verbatim, states that an examined path must resolve to a recorded input version, and states that every path passed to `brief --obligation` must appear in `examined`; the scenario fails against the pre-fix code.
 - A brief with no obligations states the recorded-input-version rule and names no obligation paths.
 - `references/role-prompts.md` `## Closing block` carries both rules and `references/run-protocol.md` matches.
 - `bash tests/agent_spinner/script_tests/ledger_run.sh`, `bash tests/agent_spinner/run_all.sh`, and `make lint` pass.

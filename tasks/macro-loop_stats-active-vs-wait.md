@@ -2,8 +2,8 @@
 description: "Separate active step work from tick wait in macro-loop's macro_stats durationMs so per-verb percentiles measure the child, not the ticker."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T09:47:47Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,12 +21,15 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. Compute active work from the dispatch/child-write timestamps where available (for example dispatch to `return_recorded` or the child's own duration) and keep the total/wait as separate fields, so the existing percentile report reflects active work and the wait is reported beside it. [The step-diagnosis surface task](macro-loop_step-diagnosis-surface.md) also edits `aggregateStats` in `src/stats.ts` to count failed returns and non-`command_failed` failures correctly; keep each other's duration and count changes.
+1. Compute active work from the log `at` timestamps: join each `dispatch` (`step`, `session`, `attempt`) to the same-`step`+`session` `return_recorded` (`step`, `session`, stamped `at`), taking active work as `return_recorded.at - dispatch.at` and tick wait as `return.at - return_recorded.at` for the `return` paired to that dispatch through the `${step}:${attempt}` key `aggregateStats` already uses. A `return` with no matching `return_recorded` keeps its `durationMs` as active work with tick wait unavailable, leaving `count` and the percentiles unchanged, and the new tick-wait field renders only on a row with a matched `return_recorded` so a log without one formats identically to today. Keep the total and wait as separate fields, so the existing percentile report reflects active work and the wait is reported beside it. [The step-diagnosis surface task](macro-loop_step-diagnosis-surface.md) also edits `aggregateStats` in `src/stats.ts` to count failed returns and non-`command_failed` failures correctly; keep each other's duration and count changes.
 2. Keep the existing stats report fields and `summaryLine` shape stable for callers that do not read the new fields.
 3. Add tests with a log fixture whose `return_recorded` and `return` are far apart, asserting active work and tick wait are separated and the summary line still renders.
+4. Rewrite in place the `macro stats <run>` passage in `harness-plugins/opencode_v2/macro-loop/README.md` anchored at its verbatim phrase `wall-clock dispatch-to-return deltas`, so the paragraph describes the active-work/tick-wait split and the new stats fields rather than the superseded wall-clock duration metric and bound over-setting caveat.
 
 ## Acceptance
 
 - `macro_stats` reports active work separately from tick wait for a return whose write and read times differ, and the percentile report uses the active-work duration.
 - The existing report fields and summary line remain valid for logs without `return_recorded`.
+- A log whose returns have no `return_recorded` keeps its existing `count`, percentiles, and `formatStats`/`summaryLine` output from `durationMs`, with tick wait unavailable.
 - `make test-packages PKG=macro-loop` and `bun run typecheck` in `harness-plugins/opencode_v2/macro-loop` pass.
+- The package README's `macro stats` passage describes the active-work/tick-wait split and the new stats fields rather than the superseded wall-clock duration metric.

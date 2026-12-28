@@ -2,8 +2,8 @@
 description: "Require auto_verifier_task to re-read the combined approved edit set and reject a group whose interaction introduces a new blocking issue."
 scope: plugins/ai_dev/agents
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
-status: open
+updated: 2026-12-28T09:11:18Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 

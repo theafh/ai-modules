@@ -2,8 +2,8 @@
 description: "Ship a macro-loop readiness-only parallel preset that runs task_auto_check over open/checked tasks in bounded lanes, commits each lane so edits fold back, and documents the spawn-capable agent."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T12:31:37Z
-updated: 2026-12-27T12:31:37Z
-status: open
+updated: 2026-12-28T04:37:05Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -36,6 +36,7 @@ reported-by: "Andreas Hoffmann"
 ## Acceptance
 
 - `harness-plugins/opencode_v2/macro-loop/specs/readiness-parallel.macro` exists, parses, and declares one `foreach tasks(status=open,checked) as task parallel 4` with `step custom task_auto_check on_error retry(2) skip bound=30m` followed by `step commit on_error stop bound=30m`; it carries no implement, audit, finish, review, or push step.
+- `harness-plugins/opencode_v2/macro-loop/specs/readiness-parallel.macro`'s leading comment states its purpose, its `open`/`checked` selection, the lane `commit` requirement, the spawn-capable `--agent` requirement, and that a copy may change the `parallel 4` literal.
 - `harness-plugins/opencode_v2/macro-loop/test/specs.test.ts` lists the new spec in `SPEC_FILES` and its new test passes, asserting the selector, `parallel` width `4`, step order, and step policies.
 - `harness-plugins/opencode_v2/macro-loop/test/cli.test.ts` passes, including a preview case where a scratch repo with `open`, `checked`, and `ready`/`implemented` tasks lists the first two and omits the last two, and the `canonical spec dry runs` test validates the new spec with no `.macro-loop` directory created.
 - `harness-plugins/opencode_v2/macro-loop/README.md` `## Specs` lists `readiness-parallel.macro`, its readiness-only parallel shape, the lane-commit reason, and the spawn-capable `--agent` requirement.

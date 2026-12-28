@@ -1,9 +1,9 @@
 ---
-description: "Give macro-loop's five CLI-spawning test files an explicit 30-second timeout so Bun's 5-second default does not fail them under load."
+description: "Give every macro-loop test file that spawns the Bun CLI an explicit 30-second timeout so Bun's 5-second default does not fail it under load."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T22:03:33Z
-status: open
+updated: 2026-12-28T06:12:32Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -11,7 +11,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Goal
 
-The five macro-loop test files that spawn the Bun CLI (`test/cli.test.ts`, `test/params.test.ts`, `test/recovery.test.ts`, `test/registry.test.ts`, and `test/run-scope.test.ts`) set an explicit 30-second timeout, so Bun's 5-second default no longer fails them when the machine is loaded.
+Every macro-loop test file under `test/` that spawns the Bun CLI (calls `Bun.spawnSync` with a `bun` command) sets an explicit 30-second timeout, so Bun's 5-second default no longer fails it when the machine is loaded.
 
 ## Context
 
@@ -21,11 +21,11 @@ The five macro-loop test files that spawn the Bun CLI (`test/cli.test.ts`, `test
 
 ## Approach
 
-1. Add `setDefaultTimeout(30_000)` at the top of each of the five test files (or pass an explicit 30-second timeout on the `Bun.spawnSync` calls), matching the worktree's observed fix.
+1. Add `setDefaultTimeout(30_000)` imported from `bun:test` at the top of every test file under `test/` that spawns the Bun CLI, as `## Goal` defines the set, matching the worktree's observed fix.
 2. Keep all existing spawn assertions and test bodies unchanged.
-3. Confirm no other test file in the package needs the same timeout for a CLI spawn.
+3. Re-run the `## Goal` selector over the package and apply the timeout to every file it finds, so no test file with a Bun CLI spawn is left unhandled.
 
 ## Acceptance
 
-- `test/cli.test.ts`, `test/params.test.ts`, `test/recovery.test.ts`, `test/registry.test.ts`, and `test/run-scope.test.ts` each set an explicit 30-second timeout for their Bun CLI spawns; no `Bun.spawnSync` in those files runs under Bun's 5-second default.
+- Every test file under `test/` that spawns the Bun CLI (calls `Bun.spawnSync` with a `bun` command) imports `setDefaultTimeout` from `bun:test` and calls `setDefaultTimeout(30_000)` at file top level, raising Bun test's per-test timeout to 30 seconds so no test in those files runs under Bun's 5000 ms per-test default; re-running that selector over `test/` finds no matching file left unhandled.
 - `bun test`, `bun run typecheck`, and `make test-packages PKG=macro-loop` pass.

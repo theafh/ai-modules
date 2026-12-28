@@ -2,8 +2,8 @@
 description: "Bound task_auto_check reviewer helper concurrency and require wave-based fan-out so one run cannot spawn dozens of reviewer sessions at once."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
-status: open
+updated: 2026-12-28T08:10:53Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,12 +21,12 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- Add a concurrency bound to `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<reviewer_stances>` (and point `<plan_repairs>` at it): at most a stated number of reviewer helpers in flight per run (suggest three or four), with reviewers dispatched in waves that save and wait for each wave's returns before launching the next; keep the per-stance selection unchanged.
+- Rewrite the opening sentence of `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<reviewer_stances>` in place rather than appending a separate cap sentence: replace "Spawn `auto_reviewer_task` once per applicable stance." with the capped form — at most three `auto_reviewer_task` helpers in flight per run, dispatched in bounded waves that save and wait for each wave's returns before launching the next — and point `<plan_repairs>` at that bound. Keep the stance list and lazy stance selection that follow the opening sentence unchanged.
 - State that the bound applies to each `task_auto_check` run and that the orchestrator waits through `<helper_wait>` rather than firing the whole stance set at once. Add deterministic assertions to `tests/task_auto_check/script_tests/run.sh` pinning the cap and wave-wait rule.
 - **Out of scope:** adding a global scheduler across parallel `task_auto_check` runs; this task bounds the helpers one run spawns.
 
 ## Acceptance
 
-- `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<reviewer_stances>` states a numeric in-flight cap for `auto_reviewer_task` and requires bounded waves that wait for each wave's returns before the next; the text no longer reads as an unbounded "once per applicable stance" dispatch.
-- `bash tests/task_auto_check/script_tests/run.sh` passes and asserts the cap and wave rule; removing the cap sentence makes the assertion fail.
+- `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<reviewer_stances>` states a cap of three in-flight `auto_reviewer_task` helpers and requires bounded waves that wait for each wave's returns before the next; the text no longer reads as an unbounded "once per applicable stance" dispatch.
+- `bash tests/task_auto_check/script_tests/run.sh` passes and asserts the three-helper cap and wave rule, and asserts the old "once per applicable stance" dispatch wording is absent (for example an `assert_not_contains_re` on that phrase); removing the cap sentence or restoring the old wording makes the assertion fail.
 - The stance list itself and the lazy stance selection remain intact.

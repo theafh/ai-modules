@@ -2,8 +2,8 @@
 description: "Stop a settle-path run_backoff or recover_fresh from consuming macro-loop's consecutive_errors budget, matching the dispatch path."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T04:58:51Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `applyFailure`, compute `classify(record.classifierInput ?? message)` before incrementing the error count, and call `countFailure` only for responses that are not `run_backoff` or `recover_fresh`, matching `handleDispatchError`. Coordinate with [the run-backoff log-event task](macro-loop_run-backoff-log-event.md), which edits the same `applyFailure` `run_backoff` branch to append a log entry; keep each other's log and counting changes.
+1. In `applyFailure`, keep the existing `classify(record.classifierInput ?? message)` ahead of counting and keep `state.consumed = countFailure(state.consumed)` in place ahead of the `record.foldStatus === "failed"` branch, but skip that count only when `record.foldStatus !== "failed"` and `classification.response` is `run_backoff` or `recover_fresh`. Every fold failure still counts regardless of classification, since the fold branch's `skip`, `escalate`, and `default` cases all return inside it, and a non-fold failure counts unless it classifies as `run_backoff` or `recover_fresh`, matching `handleDispatchError`. Coordinate with [the run-backoff log-event task](macro-loop_run-backoff-log-event.md), which edits the same `applyFailure` `run_backoff` branch to append a log entry; keep each other's log and counting changes.
 2. Keep counting ordinary failures, retries, skips, escalations, and fold failures as today; keep `providerBackoffCount` and `backoffUntil` behavior unchanged.
 3. Add tests in `test/error-policy.test.ts` or the state-machine/ticker suites proving a settle-path `run_backoff` and `recover_fresh` do not increment `consecutiveErrors`, an ordinary failure still does, and the run does not pause at the consecutive_errors budget under repeated provider backoff.
 
@@ -30,5 +30,6 @@ reported-by: "Andreas Hoffmann"
 
 - A settle-path `run_backoff` failure increments `providerBackoffCount` and sets `backoffUntil` without incrementing `consecutive_errors`; a settle-path `recover_fresh` likewise does not count.
 - An ordinary policy failure still increments `consecutive_errors`, and the existing retry/skip/escalate paths keep their current counting.
+- A fold failure (`foldStatus === "failed"`) still increments `consecutive_errors` regardless of its classification.
 - Repeated provider backoff to the ceiling does not pause the run on the consecutive_errors budget.
 - `make test-packages PKG=macro-loop` and `bun run typecheck` in `harness-plugins/opencode_v2/macro-loop` pass.

@@ -2,8 +2,8 @@
 description: "Stop charter_guardrail.sh rejecting find -delete and -exec commands whose path operands cannot reach the repo-root CHARTER.md."
 scope: plugins/ai_dev/hooks
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
-status: open
+updated: 2026-12-28T02:06:50Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,12 +21,12 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- In `plugins/ai_dev/hooks/charter_guardrail.sh`, update the `find` reachability logic so the `-delete` / `-exec` branches emit `CHARTER.md` only when the find path operands and predicates can reach the repo-root `CHARTER.md` (for example, path operands that resolve to a subdirectory outside the repo root's charter path and no `-name`/`-path` match still cannot reach it; an operand of `.` or `CHARTER.md` with a matching predicate still blocks). Keep the existing block cases for real `CHARTER.md` find targets.
-- Extend `tests/charter_guardrail/script_tests/run.sh` with pass cases for `find .task_auto_check/<stem> -mindepth 1 -delete`, `find .task_auto_check/<stem> -mindepth 1 -maxdepth 1 -exec rm -rf {} +`, and a chained `... -delete && ls -la`; keep block cases for `find . -name CHARTER.md -delete`, `find . -name CHARTER.md -exec rm {} \;`, and `find CHARTER.md -delete`. The pass cases must fail on the pre-fix hook and pass after the fix.
+- In `plugins/ai_dev/hooks/charter_guardrail.sh`, update the `find` reachability logic so the find-selected placeholder/default emission in the `-delete` / `-exec` branches emits `CHARTER.md` only when the find path operands and predicates can reach the repo-root `CHARTER.md` (for example, path operands that resolve to a subdirectory outside the repo root's charter path and no `-name`/`-path` match still cannot reach it; an operand of `.` or `CHARTER.md` with a matching predicate still blocks). Leave the `-exec` branch's explicit non-placeholder target word (`rw = word_target_value(uid, seg, t)` → `emit_target(rw)`) ungated, so a literal `CHARTER.md` argument in the `-exec` command stays blocking regardless of the find operands. Keep the existing block cases for real `CHARTER.md` find targets.
+- Extend `tests/charter_guardrail/script_tests/run.sh` with pass cases for `find .task_auto_check/<stem> -mindepth 1 -delete`, `find .task_auto_check/<stem> -mindepth 1 -maxdepth 1 -exec rm -rf {} +`, and a chained `... -delete && ls -la`; keep the existing block case for `find . -name CHARTER.md -exec rm {} \;` and add block cases for `find . -name CHARTER.md -delete`, `find CHARTER.md -delete`, and an explicit `CHARTER.md` argument in `-exec` (`find .task_auto_check/<stem> -exec rm CHARTER.md \;`). The pass cases must fail on the pre-fix hook and pass after the fix.
 - **Out of scope:** changing which branches may edit `CHARTER.md` or the guardrail's handling of non-`find` commands.
 
 ## Acceptance
 
-- Direct hook invocation on a non-guardrail branch in a repo with a root `CHARTER.md` exits 0 for `find .task_auto_check/foo -mindepth 1 -delete` and `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +`, and still exits 2 with `CHARTER.md is protected` for `find . -name CHARTER.md -delete` and `find . -name CHARTER.md -exec rm {} \;`.
+- Direct hook invocation on a non-guardrail branch in a repo with a root `CHARTER.md` exits 0 for `find .task_auto_check/foo -mindepth 1 -delete` and `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +`, and still exits 2 with `CHARTER.md is protected` for `find . -name CHARTER.md -delete`, `find . -name CHARTER.md -exec rm {} \;`, `find CHARTER.md -delete`, and `find .task_auto_check/foo -exec rm CHARTER.md \;`.
 - `bash tests/charter_guardrail/script_tests/run.sh` passes with the new pass and block cases; the new pass cases fail with rc 2 against a copy of the pre-fix hook.
 - `make lint` passes shellcheck on the edited hook.

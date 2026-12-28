@@ -1,9 +1,9 @@
 ---
 description: "Correct the git_auto_review report wording that says a round-1 early close skips Close, matching the Stop rule and per-round record."
-scope: plugins/ai_dev/skills/git_auto_review
+scope: "plugins/ai_dev/skills/git_auto_review, wiki/concepts/git-auto-review-run-identity-and-resume.md"
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-27T20:15:41Z
-status: open
+updated: 2026-12-28T02:39:02Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -24,7 +24,8 @@ The `<report>` paragraph in `git_auto_review`'s skill describes a round-1 early 
 ## Approach
 
 - Rewrite the clause in `plugins/ai_dev/skills/git_auto_review/SKILL.md` `<report>` in place from "skips Snapshot and Close" to wording such as "skips Snapshot and writes no `authored.txt` at Close", keeping the resumability point that both baseline inputs stay absent and `prior_gate_return` stays `none` where no round reached Close.
-- Extend `tests/git_auto_review/script_tests/run.sh` with a contract assertion that the superseded phrase "skips Snapshot and Close" no longer appears in the `<report>` paragraph and that the paragraph keeps the resumability statement, while the per-round record rule still includes early-close rounds.
+- Rewrite the same clause in `wiki/concepts/git-auto-review-run-identity-and-resume.md` `## The resume record` in place from "while it skips Snapshot and Close" to the corrected wording, keeping the resumability statement that the baseline pair and `authored.txt` stay absent and the stem is not resumable.
+- Extend `tests/git_auto_review/script_tests/run.sh` with a contract assertion that the superseded phrase "skips Snapshot and Close" no longer appears in the `<report>` paragraph, that the paragraph states an early-close round skips Snapshot and the `authored.txt` rewrite at Close (matching the chosen replacement wording, so deleting the clause fails the assertion), and that the paragraph keeps the resumability statement, while the per-round record rule still includes early-close rounds.
 - Follow the standing repo rules' version-bump discipline for the `ai_dev` plugin in the implementing commit.
 
 **Out of scope:**
@@ -33,6 +34,7 @@ The `<report>` paragraph in `git_auto_review`'s skill describes a round-1 early 
 
 ## Acceptance
 
-- `rg -n "skips Snapshot and Close" plugins/ai_dev/skills/git_auto_review/SKILL.md` exits 1, and the `<report>` paragraph states that an early-close round skips Snapshot and the `authored.txt` rewrite at Close while keeping the both-inputs-absent resumability point.
+- `rg -n "skips Snapshot and Close" plugins/ai_dev/skills/git_auto_review/SKILL.md wiki/concepts/git-auto-review-run-identity-and-resume.md` exits 1, and the `<report>` paragraph states that an early-close round skips Snapshot and the `authored.txt` rewrite at Close while keeping the both-inputs-absent resumability point.
+- The `## The resume record` paragraph of `wiki/concepts/git-auto-review-run-identity-and-resume.md` states that an early-close round skips Snapshot and the `authored.txt` rewrite at Close while leaving the baseline pair and `authored.txt` absent and the stem not resumable.
 - The **Stop rule.** Close step and `<relay>` per-round record rule still count an early-close round at Close and include its record line.
-- `tests/git_auto_review/script_tests/run.sh` asserts the superseded phrase is gone and the resumability point remains, and `bash tests/git_auto_review/script_tests/run.sh` exits 0 with those assertions passing.
+- `tests/git_auto_review/script_tests/run.sh` asserts the superseded phrase is gone, that the `<report>` paragraph states an early-close round skips Snapshot and the `authored.txt` rewrite at Close, and that the resumability point remains, and `bash tests/git_auto_review/script_tests/run.sh` exits 0 with those assertions passing.

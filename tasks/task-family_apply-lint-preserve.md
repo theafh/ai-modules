@@ -2,8 +2,8 @@
 description: "Preserve the pre-fix r<N>-lint.txt license by writing post-fix lint output to a separate file and forbidding overwrite."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T06:35:36Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- In `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>`, `<apply_repairs>`, `<audit_delta>`, and `<finalize_mechanical_lint>`, keep the pre-fix output as `r<N>-lint.txt`, name the post-fix result `r<N>-lint-after.txt`, and state that no restore, re-application, or later lint run overwrites the pre-fix file. Update the relay layout list to include `r<N>-lint-after.txt`.
+- In `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>`, `<apply_repairs>`, and `<audit_delta>`, keep the pre-fix output as `r<N>-lint.txt`, name the post-fix result as `r<N>-lint-after.txt`, and state that no restore, re-application, or later lint run overwrites the pre-fix file. In `<finalize_mechanical_lint>`, state that it never writes or assigns the `r<N>-lint.txt` name, and name `r<N>-lint-after.txt` as its post-fix lint output for the round `N` whose gate exit it answers, written only when its mechanical edit changes the target file. Update the relay layout list to include `r<N>-lint-after.txt`.
 - Pin the preservation rule in `tests/task_auto_check/script_tests/run.sh`: assert the two filenames, the no-overwrite rule, and that the delta audit still reads `r<N>-lint.txt`.
 - **Out of scope:** changing what counts as a hunk license; this task preserves the existing license file.
 
@@ -30,3 +30,4 @@ reported-by: "Andreas Hoffmann"
 - `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>` lists `r<N>-lint.txt` and `r<N>-lint-after.txt`; `<apply_repairs>` saves the pre-fix output as `r<N>-lint.txt` and the post-fix output as `r<N>-lint-after.txt`; a restore or re-application does not overwrite the pre-fix file.
 - `rg -n "r<N>-lint-after.txt" plugins/ai_dev/skills/task_auto_check/SKILL.md` matches in the layout and the apply/finalize rules, and no rule says a rerun overwrites `r<N>-lint.txt`.
 - `bash tests/task_auto_check/script_tests/run.sh` passes and asserts the preservation rule.
+- `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<finalize_mechanical_lint>` assigns no lint run the `r<N>-lint.txt` name and names `r<N>-lint-after.txt` as its post-fix output for the round whose gate exit it answers, written only when its mechanical edit changes the target file.

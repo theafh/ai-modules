@@ -2,8 +2,8 @@
 description: "Emit a run_backoff log event from macro-loop's settle path with the step and provider backoff count, matching the dispatch path."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T05:05:47Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. Add `appendLog(runDir, { event: "run_backoff", step: record.id, count: state.providerBackoffCount }, now)` in `applyFailure`'s `run_backoff` branch, matching `handleDispatchError`'s fields. Coordinate with [the consecutive-errors backoff task](macro-loop_run-backoff-consecutive-errors.md), which edits the same `applyFailure` branch to stop counting provider backoff toward `consecutive_errors`; keep each other's log and counting changes.
+1. Add `appendLog(runDir, { event: "run_backoff", step: record.id, count: state.providerBackoffCount }, now)` in `applyFailure`'s `run_backoff` branch, matching `handleDispatchError`'s fields. Coordinate with [the consecutive-errors backoff task](macro-loop_run-backoff-consecutive-errors.md), which leaves `state.consumed = countFailure(state.consumed)` ahead of the `record.foldStatus === "failed"` branch and skips that count for `run_backoff` and `recover_fresh`; keep each other's log and counting changes.
 2. Add a test asserting the log carries one `run_backoff` event with the step id and count after a settle-path backoff, and that the dispatch path event stays unchanged.
 
 ## Acceptance

@@ -2,8 +2,8 @@
 description: "Refuse any agent_spinner snapshot path resolving outside the working root so copies cannot escape the run directory."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T16:00:52Z
-status: open
+updated: 2026-12-28T01:49:30Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -29,7 +29,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Acceptance
 
-- A `ledger_run.sh` scenario runs `snapshot <label> /etc/hosts` (or a staged file outside the root) and asserts a non-zero exit whose message names the outside-root refusal, with no copy written outside the run directory; the scenario fails against the pre-fix code.
+- A `ledger_run.sh` scenario runs `snapshot <label> /etc/hosts` (or a staged file outside the root) and asserts a non-zero exit whose message names the outside-root refusal, with no copy written outside the run directory, and that the refused run leaves no `snapshots/inputs/<label>` directory and no copy under it; the scenario fails against the pre-fix code.
 - A second case passes a `../` path and gets the same refusal; a third passes an absolute path inside the root and asserts the copy lands at `snapshots/inputs/<label>/<relative-path>` and `run.json` records the normalized path.
 - `references/run-protocol.md` `### snapshot` states that a path resolving outside the project is refused.
-- `bash tests/agent_spinner/script_tests/ledger_run.sh`, `bash tests/agent_spinner/run_all.sh`, and `make lint` pass.
+- `bash tests/agent_spinner/script_tests/ledger_run.sh` passes; the standing repo rules govern the generic test and lint gates.

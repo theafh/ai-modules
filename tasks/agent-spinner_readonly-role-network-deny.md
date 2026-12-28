@@ -2,8 +2,8 @@
 description: "Deny webfetch, websearch, and browser/network actions in deployed OpenCode read-only agents and document the mapping."
 scope: deployment
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T01:10:53Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -23,13 +23,15 @@ The generated OpenCode agent for a source carrying `readonly: true` denies the V
 
 ## Approach
 
-1. In `generate_opencode_agent`'s `readonly: true` branch, emit `deny` rules for `webfetch` and `websearch` with resource `"*"`, alongside the existing denies. Coordinate with [the unmanaged agent report task](deployment_unmanaged-agent-report.md): both edit `deployment/deployment.sh` and `tests/deployment/script_tests/run.sh`, so keep each other's generator rules and scenarios. Add deny rules for any further network or browser permission action the pinned V2 schema names; keep the `execute` deny that already removes Code Mode's MCP, browser, session, and network tools, and do not guess an action name the schema does not list.
-2. Extend the deployment script tests to assert a generated read-only agent (using `auto_checker_spinner` as the source) carries deny rules for `webfetch` and `websearch`; a non-readonly agent remains unchanged.
+1. In `generate_opencode_agent`'s `readonly: true` branch, emit `deny` rules with resource `"*"` for the settled network action set: `webfetch`, `websearch`, and `experimental_image_generate`, alongside the existing denies. That set is closed: `external_directory` is a filesystem boundary rather than a network action and stays out, and the pinned schema names no `browser` action, so no `browser` rule is emitted; keep the `execute` deny that already removes Code Mode's MCP, browser, session, and network tools. Coordinate with [the unmanaged agent report task](deployment_unmanaged-agent-report.md): both edit `deployment/deployment.sh` and `tests/deployment/script_tests/run.sh`, so keep each other's scenarios. Do not guess an action name the schema does not list.
+2. Extend the deployment script tests to assert a generated read-only agent (using `auto_checker_spinner` as the source) carries `deny` rules for the settled network set (`webfetch`, `websearch`, and `experimental_image_generate`); a non-readonly agent remains unchanged.
 3. Update the OpenCode agent mapping row in `deployment/README.md` to name the network action denies, and note in the row or the surrounding text that this closes the host-boundary gap for the built-in network tools.
+4. Rewrite the comment sentence above `generate_opencode_agent` in `deployment/deployment.sh` in place: the sentence listing `read`, `glob`, and `grep` as allowed and `edit`, `execute`, `subagent`, and `skill` as denied must also name the network denies emitted in step 1, keeping the wording aligned with the deny set step 1 settles.
+5. Rewrite the OpenCode sentence in place in `wiki/concepts/agent-definition-portability.md` under `### Read-only roles need native levers plus a body contract`: the `permissions` rule list there names the `edit`, `execute`, `subagent`, and `skill` denies, so replace that clause with the rule list including the network denies emitted in step 1 rather than appending a new sentence or note. Bump the page's `updated:` frontmatter to the change date and append a `wiki/log.md` entry recording the update to that page.
 
 ## Acceptance
 
-- A deployment script test generates an OpenCode agent from a `readonly: true` source and asserts its permissions carry `effect: deny` rules for `webfetch` and `websearch`; the test fails against the pre-fix generator.
+- A deployment script test generates an OpenCode agent from a `readonly: true` source and asserts its permissions carry `effect: deny` rules for `webfetch`, `websearch`, and `experimental_image_generate`; the test fails against the pre-fix generator.
 - A generated non-readonly agent carries no new deny rules.
-- `deployment/README.md`'s OpenCode agent mapping row names `webfetch` and `websearch` among the read-only denies.
+- `deployment/README.md`'s OpenCode agent mapping row names `webfetch`, `websearch`, and `experimental_image_generate` among the read-only denies.
 - `bash tests/deployment/script_tests/run.sh` and `make lint` pass.

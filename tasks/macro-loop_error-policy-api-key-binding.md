@@ -2,8 +2,8 @@
 description: "Classify provider API-key binding errors as non-retryable run_backoff in macro-loop's error policy instead of burning step retries and skipping the step."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T22:03:33Z
-status: open
+updated: 2026-12-28T03:28:29Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,12 +22,14 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. Add a `ROWS` entry matching the observed provider API-key binding wording (for example `/API key is currently in use|provider\.auth/i`) with `response: "run_backoff"` and `retryable: false`, placed before the catch-all policy fallback.
-2. Add tests in `test/error-policy.test.ts` asserting the observed message and a `provider.auth` variant classify to `run_backoff` with `retryable: false`, and that an ordinary unknown failure still classifies to `policy`.
-3. Add or extend a step test showing the classified failure sets `backoffUntil` and does not consume step retries or skip.
+1. Add a `ROWS` entry matching the observed provider API-key binding wording (for example `/API key is currently in use/i`) with `response: "run_backoff"` and `retryable: false`, placed before the catch-all policy fallback.
+2. Add a test in `test/error-policy.test.ts` asserting the observed message classifies to `run_backoff` with `retryable: false`, and that an ordinary unknown failure still classifies to `policy`.
+3. On the `run_backoff` branch of `applyFailure` in `src/tick.ts` (beside `state.providerBackoffCount += 1`), reset the consecutive-error count with `state.consumed = countVerified(state.consumed)`, so a provider wait does not accumulate `consecutive_errors` toward the default budget of 3 and pause the run with `stopReason: "budget"` before the key frees.
+4. Add or extend a step test showing the classified failure sets `backoffUntil` and does not consume step retries or skip, and that three consecutive failures with the message keep `run.status` `running` and re-dispatch the step past `backoffUntil` with no `budget` pause.
 
 ## Acceptance
 
-- `classify` returns `{ response: "run_backoff", retryable: false }` for the observed "This API key is currently in use from another IP address" message and for a `provider.auth` message.
+- `classify` returns `{ response: "run_backoff", retryable: false }` for the observed "This API key is currently in use from another IP address" message.
 - A step failure with that message backs off instead of retrying or skipping; existing error-policy tests stay green.
+- Three consecutive step failures with the observed message keep `run.status` `running` and re-dispatch the step past `backoffUntil`, with no `budget` pause and no skipped step.
 - `make test-packages PKG=macro-loop` and `bun run typecheck` in `harness-plugins/opencode_v2/macro-loop` pass.

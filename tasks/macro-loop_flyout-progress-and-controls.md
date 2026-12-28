@@ -2,8 +2,8 @@
 description: "Make the macro-loop desktop flyout show live progress, budgets, open questions, and terminal labels, and wire its per-run pause/resume/stop/answer/requeue controls."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T03:57:26Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -23,9 +23,20 @@ The desktop flyout renders each run's real progress (current verb with elapsed/b
 
 ## Approach
 
-1. Compute row fields once in `src/summary.ts`/`runs` (current verb, elapsed/bound, work item, budget/token indicators, open-question indicator, done/stopped label with stopReason, and top-level loopIteration) so the GUI stays a thin renderer; fix `positionCellOf` to use the entry's top-level `loopIteration`.
+1. Compute row fields once in `src/summary.ts`/`runs` (current verb, elapsed/bound, work item, budget/token indicators, open-question indicator, done/stopped label with stopReason, and top-level loopIteration) so the GUI stays a thin renderer: `gui/init.js` renders the `position` cell and every row field from the `runs` payload. Remove the duplicated `positionCellOf` in `gui/init.js`; `src/summary.ts`'s `positionCellOf` already reads `entry.loopIteration ?? entry.currentStep?.loopIteration` and keeps `iteration K` for a paused/stopped run whose `currentStep` is null.
 2. Render open questions and an answer affordance for a live parked run, and render done vs stopped labels from status/stopReason.
-3. Add a per-run detail view carrying pause/resume/stop/answer/requeue controls wired to the existing RPC, with confirmation for stop; collapse terminal runs behind a "Show finished" toggle and avoid calling `stats` for terminal runs unless shown.
+3. Add a per-run detail view rendered inline as an expanded section inside the existing `flyout` dialog (one `AddDialog`, so `test/panel.test.ts`'s `expect(gui.dialogs).toHaveLength(1)` and `title === "Macro loop"` assertions still hold), carrying pause/resume/stop/answer/requeue controls wired to the existing RPC, with confirmation for stop; collapse terminal runs behind a "Show finished" toggle and avoid calling `stats` for terminal runs unless shown.
+   Control inputs, visibility, and refusal display:
+
+   | Control | RPC call and input | Shown when | Source of step/text |
+   | --- | --- | --- | --- |
+   | Pause | `pause { run: entry.runId, repo: entry.repo }` | `entry.status === "running"` | — |
+   | Resume | `resume { run: entry.runId, repo: entry.repo }` | `entry.status` is `paused`, `stopped`, `failed`, or `awaiting_operator` | — |
+   | Stop | `stop { run: entry.runId, repo: entry.repo }` after a confirmation step | any active (non-terminal) run | — |
+   | Requeue | `requeue { run: entry.runId, step, repo: entry.repo }` | `entry.dispatchedSteps` contains a record with `dispatchedAt !== null && elapsedMs > boundMs` | `step` = that record's `id` (the first stale record, the same predicate and choice `recoveryHintOf` makes in `src/registry.ts`) |
+   | Answer | `answer { run: entry.runId, step, text, repo: entry.repo }` | `entry.openQuestions.length > 0` | `step` = `entry.openQuestions[0]` (same choice `recoveryHintOf` makes); `text` = operator-entered text from a `ctx.CreateEditor` field in the detail view; `by` omitted so the service defaults to `"operator"` |
+
+   Render a control failure as one error line in the detail view (beside the controls), cleared on the next successful control call or poll: both a thrown `callRpc` failure (`!response.ok`) and a `{ ok: false, error }` result body from the service (which arrives with a successful RPC response) display that error text, and neither is swallowed.
 4. Refresh the flyout from the `events.changed` RPC event the bar task emits when a run's summary changes, keeping the 5-second poll as fallback; do not emit a second `events.changed` source from the flyout.
 5. Add tests in `test/summary.test.ts`, `test/status-position.test.ts`, and `test/panel.test.ts` for the new row fields, the loopIteration fix, parked-question rendering, terminal labels, the Show finished toggle, and the detail controls.
 
@@ -35,4 +46,5 @@ The desktop flyout renders each run's real progress (current verb with elapsed/b
 - A live parked run shows its open question and answer affordance; done and stopped labels are distinguishable with stopReason.
 - A per-run detail view offers pause/resume/stop/answer/requeue wired to the RPC (stop asks for confirmation); terminal runs are collapsed behind "Show finished" and their stats are not fetched while collapsed.
 - The flyout refreshes on the `events.changed` event the bar task emits when a run's summary changes, with the polling fallback still refreshing the flyout; panel/status-position/summary tests pass.
+- New tests in `test/summary.test.ts`, `test/status-position.test.ts`, and `test/panel.test.ts` cover the new row fields, the loopIteration fix, parked-question rendering, terminal labels, the Show finished toggle, and the detail controls; each new test fails against the pre-change tree and passes after the change.
 - `make test-packages PKG=macro-loop` and `bun run typecheck` in `harness-plugins/opencode_v2/macro-loop` pass.

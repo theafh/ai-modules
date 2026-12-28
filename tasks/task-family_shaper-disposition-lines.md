@@ -2,8 +2,8 @@
 description: "Make auto_shaper_task print one Repeated-link disposition line per finding, including surfaced findings, and pin the report contract."
 scope: plugins/ai_dev/agents
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
-status: open
+updated: 2026-12-28T08:26:37Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- Rewrite the repeated-link sentence in `plugins/ai_dev/agents/auto_shaper_task.md` `<output_contract>` to require one disposition line per finding in the base shape for every dispositioned `repeated-link` finding, regrouped and surfaced alike, printed verbatim on its own line even when the report also describes the change in prose.
+- Rewrite the repeated-link sentence in `plugins/ai_dev/agents/auto_shaper_task.md` `<output_contract>` so the `## Applied fixes` bullet requires one disposition line per regrouped finding and the `## Rejected or surfaced` bullet requires one disposition line per surfaced finding, each in the base `<lint>` **Repeated-link disposition line** shape and printed verbatim on its own line even when the report also describes the change in prose.
 - Add deterministic assertions to `tests/task/script_tests/contract_run.sh` requiring the per-finding rule and the base shape reference, and failing when the sentence is removed.
 - **Out of scope:** changing the base **Repeated-link react protocol** or the disposition values `regrouped` / `surfaced because <reason>`.
 

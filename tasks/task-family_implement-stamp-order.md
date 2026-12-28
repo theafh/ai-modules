@@ -2,8 +2,8 @@
 description: "Move task_implement's implemented stamp after tests and verification pass, so a task is never stamped done on an untested tree."
 scope: plugins/ai_dev/skills/task_implement
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
-status: open
+updated: 2026-12-28T07:52:38Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,12 +21,13 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- Rewrite step 5 of `plugins/ai_dev/skills/task_implement/SKILL.md` to stop at implementation, keeping the boundary-decision and design-extended assessment rules where they belong. Move the `status: implemented` stamp, `implemented-by`, `design-extended`, and `updated` bump into a new final step after tests and verification pass (after current step 7, before docs/versions or as its own numbered step), and keep the `<boundary>` statement aligned with that order.
-- Pin the order in `tests/task/script_tests/contract_run.sh`: assert that the stamp sentence appears after the test-building and verification steps, and assert step 5 no longer carries the stamp.
+- Rewrite step 5 of `plugins/ai_dev/skills/task_implement/SKILL.md` to stop at implementation, keeping the boundary-decision and design-extended assessment rules where they belong. Move the `status: implemented` stamp, `implemented-by`, `design-extended`, and `updated` bump into a new numbered step inserted after "Cross-check, then run the verifications the acceptance names." and before "Update docs and versions", renumbering "Update docs and versions" to follow it, and rewrite the `<boundary>` opening sentence so the stop condition precedes the stamp: ``task_implement does the work, stops at work done once every Acceptance-named check plus the cheap repo surfaces have passed, and then stamps `implemented` in place.``
+- Pin the order in `tests/task/script_tests/contract_run.sh`: assert that the stamp sentence appears after the test-building and verification steps and before "Update docs and versions", and assert step 5 no longer carries the stamp. Also assert that the `<boundary>` opening sentence names the stop condition before the stamp mention, so a revert to the stamp-first wording fails.
+- **Ship order with the sibling task:** this task lands first; the implement base-skill-read task (`tasks/task-family_implement-base-skill-read.md`) applies its base-skill-read and identity-resolution wording to the new post-verification stamp step, and whichever task lands second preserves the other's step wording and `contract_run.sh` assertions.
 - **Out of scope:** changing what `task_audit` or `task_finish` verify after the stamp; this task only fixes when `task_implement` writes it.
 
 ## Acceptance
 
 - In `plugins/ai_dev/skills/task_implement/SKILL.md`, step 5 "Implement in order" no longer contains `status: implemented`; a later numbered step after "Build the tests" and "Cross-check, then run the verifications the acceptance names" stamps `status: implemented`, `implemented-by`, `design-extended`, and `updated`.
 - `rg -n "status: implemented" plugins/ai_dev/skills/task_implement/SKILL.md` matches only the post-verification stamp step, and the `<boundary>` still states the stop condition in matching order.
-- `bash tests/task/script_tests/contract_run.sh` passes and includes assertions that fail if the stamp returns to step 5 or precedes the verification step.
+- `bash tests/task/script_tests/contract_run.sh` passes and includes assertions that fail if the stamp returns to step 5, precedes the verification step, or lands after "Update docs and versions".

@@ -2,8 +2,8 @@
 description: "Add a containment and permission block to agent_spinner's rendered probe brief naming its inputs and forbidding run state, other returns, the ledger, and writes."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T16:00:52Z
-status: open
+updated: 2026-12-28T00:35:22Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -25,7 +25,7 @@ reported-by: "Andreas Hoffmann"
 
 1. Append a containment paragraph to `probe_brief` that names its only admitted inputs (the probe brief itself and the host spawn surface/tool list it observes for the capability probe), forbids reading `.agent_spinner` run state, other rows' briefs or returns, and the ledger, and forbids writing any file or running any shell command that writes. Keep the existing `without writing a file` sentence and the credential sentence.
 2. Keep the probe brief's existing capability vocabulary, return block, token, END line, and bound intact so probe acceptance and existing scenarios continue to pass.
-3. Update `references/run-protocol.md` `## P1, open the run` or the probe brief description to state that the rendered probe brief carries the containment block.
+3. Update the `**Checks.**` sentence in `references/run-protocol.md` `## P1, open the run` that begins `The probe brief names` to also state that the rendered probe brief carries the containment block.
 4. Add a `ledger_run.sh` scenario that renders a probe brief and asserts the containment text names the admitted inputs and forbids run state, other returns, the ledger, and writes; the scenario fails against the pre-fix brief.
 
 ## Acceptance

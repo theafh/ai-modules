@@ -2,8 +2,8 @@
 description: "Define the round prefix <N> for every relay artifact and replace the unverifiable byte-for-byte save rule with a content-faithful capture check."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T23:14:17Z
-status: open
+updated: 2026-12-28T08:20:17Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,8 +21,10 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- In `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>`, define `<N>` once for every listed artifact: the freeze-time drift call uses the first round, and a post-gate repair artifact carries the round number of the gate it answers. Update `<freeze>`, `<dry_run>`, `<gate>`, `<apply_repairs>`, and `<audit_delta>` references to use that definition. Coordinate with [the apply-lint preserve task](task-family_apply-lint-preserve.md), which adds `r<N>-lint-after.txt` to `<relay>`; the `<N>` definition covers that artifact too, so keep each other's relay-list changes.
-- Rewrite the save rule in `<relay>` and `<helper_wait>` from "byte for byte" to a content-faithful capture: every section and quote exactly as the helper returned it, with no summary, elision, or paraphrase; require a post-save verification step that re-reads the saved file and confirms every contract section and quoted passage is intact. Pin both the `<N>` definition and the capture rule in `tests/task_auto_check/script_tests/run.sh`.
+- In `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>`, define `<N>` once for every listed artifact: `r<N>-<helper>-prompt.txt` and `r<N>-<helper>.txt` carry the number of the round whose helper call wrote them — the freeze-time drift call uses round 1, the dryrun and gate calls carry their own round's number, and reviewer, verifier, and delta calls carry the round of the gate they answer — `r<N>-refuted-citations.txt` carries the round of the citation-mode verifier return that produced it, and `r<N>-pre-apply.txt`, `r<N>-lint.txt`, and `r<N>-apply.diff.txt` carry the round of the gate they answer. The citation-refutation round and the repeated-link repair round each take their own round number as `<N>` while reusing the ordinary round's `r<M>-dryrun.txt` as `<loop_bounds>` states, so their `r<N>-*` artifacts and any re-gate's own `r<N>-gate.txt` carry the special round's number. Update `<freeze>`, `<dry_run>`, `<gate>`, `<apply_repairs>`, and `<audit_delta>` references to use that definition. Coordinate with [the apply-lint preserve task](task-family_apply-lint-preserve.md), which adds `r<N>-lint-after.txt` to `<relay>`; the `<N>` definition covers that artifact too, so keep each other's relay-list changes.
+- Rewrite the save rule in `<relay>` and `<helper_wait>` from "byte for byte" to a content-faithful capture: every section and quote exactly as the helper returned it, with no summary, elision, or re-typing drift; require a post-save verification step that re-reads the saved file and confirms every contract section and quoted passage is intact. Pin both the `<N>` definition and the capture rule in `tests/task_auto_check/script_tests/run.sh`.
+- Rewrite the existing wording-pinning assertions in `tests/task_auto_check/script_tests/run.sh` in place instead of letting them break: replace the s23 assertion `save on arrival writes the return byte for byte once` with an assertion for the new content-faithful capture wording, and rewrite the s23 relay assertion `relay saves on the return's arrival per helper_wait` in place if the `<relay>` save sentence changes; keep `<gate>`'s that round's `r<N>-dryrun.txt` wording unchanged so the s14 assertion `every gate prompt names the round's dry-run return` still passes.
+- Update the wiki page `wiki/concepts/agent-delegated-automation.md` in the same work: rewrite the sentence "The readiness loop hands each helper its inputs by path through run-local relay files and stores each return byte for byte." in its "The verifier refutes by default" passage in place to state the content-faithful capture rule with its post-save verification step, and add the matching `wiki/log.md` entry naming that updated page.
 - **Out of scope:** changing the host-specific wait branches in `<helper_wait>`; this task defines naming and capture, not delivery timing.
 
 ## Acceptance
@@ -30,3 +32,4 @@ reported-by: "Andreas Hoffmann"
 - `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>` defines `<N>` for every `r<N>-*` artifact, including the freeze-time drift artifact and the post-gate repair artifacts; a search for `<N>` finds the definition covering all listed files, not only the dry-run.
 - The save rule requires a content-faithful capture with an explicit post-save verification step; the unqualified "byte for byte" save promise is gone or replaced by the verified rule.
 - `bash tests/task_auto_check/script_tests/run.sh` passes and includes assertions for the `<N>` definition and the capture rule.
+- `wiki/concepts/agent-delegated-automation.md` no longer states the byte-for-byte storage rule and records the content-faithful capture with its verification step, with a matching `wiki/log.md` entry.

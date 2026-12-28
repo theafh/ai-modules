@@ -2,8 +2,8 @@
 description: "Give auto_gate_git and git_review a concrete outside-the-tree build-output switch and skip fallback so a gate run's own ignored build output no longer stops the round."
 scope: plugins/ai_dev
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-27T20:15:41Z
-status: open
+updated: 2026-12-28T02:31:57Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -23,9 +23,9 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- Rewrite `plugins/ai_dev/agents/auto_gate_git.md` `<tree_immutability>`'s redirect sentence in place to mirror the fixer's byproduct rule: name the concrete outside-the-tree switch per build-producing toolchain (for example `CARGO_TARGET_DIR` outside the tree for Cargo), and state that a gate command whose tool offers no way to move its output out of the tree is skipped and named as skipped in the report lead. Keep the existing ban on writing the working tree, the independent-copy alternative, and the permitted-write list.
-- Reconcile `plugins/ai_dev/skills/git_review/SKILL.md` `<run_the_gates>` with that rule: keep running the repository's gates the way it runs them and keep naming a missing hook runtime or absent linter as skipped, and add the same redirect-or-skip fallback for a build-producing gate command, naming the skip in the report lead.
-- Extend `tests/git_auto_review/script_tests/run.sh`'s `s41_gate_tree_immutability_contract` scenario with contract assertions pinning the concrete-switch and skip-fallback wording in both `auto_gate_git.md` and `git_review/SKILL.md`, so the general-only passage is superseded.
+- Rewrite `plugins/ai_dev/agents/auto_gate_git.md` `<tree_immutability>`'s redirect sentence in place to mirror the fixer's byproduct rule: name the concrete outside-the-tree switch per build-producing toolchain (for example `CARGO_TARGET_DIR` outside the tree for Cargo), then state the fallback order in one sentence: redirect the build output outside the tree with that switch; when the tool offers no such switch, run the command from the independent copy outside the repository; when neither is available, skip the command and name it as skipped in the report lead. Keep the existing ban on writing the working tree and the independent-copy alternative. Rewrite `<tree_immutability>`'s permitted-write sentence in place rather than appending an exception to it: scope the list to writes inside the reviewed tree and name the outside-the-tree build-output directory the switch writes to among the permitted writes, so the list no longer forbids the switch this task mandates. Update `s41_gate_tree_immutability_contract`'s verbatim assertion on the current list text (the `tests/git_auto_review/script_tests/run.sh` `s41_gate_tree_immutability_contract` assertion named `gate block keeps only the three write-permitted paths`) to the rewritten sentence in the same edit.
+- Reconcile `plugins/ai_dev/skills/git_review/SKILL.md` `<run_the_gates>` with that rule: keep running the repository's gates the way it runs them and keep naming a missing hook runtime or absent linter as skipped, and add the same redirect-or-skip fallback for a build-producing gate command for every `git_review` run, naming the skip in the report lead. The fallback applies unconditionally because `<run_the_gates>` governs every branch, pull-request, and uncommitted review and `<leave_the_tree_alone>` already requires every `git_review` run to keep build output out of the reviewed tree.
+- Extend `tests/git_auto_review/script_tests/run.sh`'s `s41_gate_tree_immutability_contract` scenario with contract assertions pinning the concrete-switch, fallback-order, and skip-fallback wording inside `<tree_immutability>` in `auto_gate_git.md` and inside `<run_the_gates>` in `git_review/SKILL.md`, including the `<run_the_gates>` fallback's scope to every `git_review` run, so the general-only passage is superseded.
 - Follow the standing repo rules' version-bump discipline for the `ai_dev` plugin in the implementing commit.
 
 **Out of scope:**
@@ -35,6 +35,6 @@ reported-by: "Andreas Hoffmann"
 
 ## Acceptance
 
-- `plugins/ai_dev/agents/auto_gate_git.md` `<tree_immutability>` names a concrete outside-the-tree output switch for a build-producing toolchain (for example `CARGO_TARGET_DIR`) and states that a gate command whose tool offers no such switch is skipped and named as skipped in the report lead; the block still forbids working-tree writes and keeps the independent-copy alternative.
-- `plugins/ai_dev/skills/git_review/SKILL.md` `<run_the_gates>` carries the same redirect-or-skip fallback for a build-producing gate command and keeps the missing-hook-runtime or absent-linter skip rule.
-- `tests/git_auto_review/script_tests/run.sh` asserts the concrete-switch and skip-fallback wording in both files, and `bash tests/git_auto_review/script_tests/run.sh` exits 0 with those assertions passing.
+- `plugins/ai_dev/agents/auto_gate_git.md` `<tree_immutability>` names a concrete outside-the-tree output switch for a build-producing toolchain (for example `CARGO_TARGET_DIR`) and states the fallback order — output switch, else the independent copy outside the repository, else skipped and named as skipped in the report lead; the block still forbids working-tree writes and keeps the independent-copy alternative, and its permitted-write list is scoped to writes inside the reviewed tree and permits the outside-the-tree output directory.
+- `plugins/ai_dev/skills/git_review/SKILL.md` `<run_the_gates>` carries the same redirect-or-skip fallback for a build-producing gate command for every `git_review` run and keeps the missing-hook-runtime or absent-linter skip rule.
+- `tests/git_auto_review/script_tests/run.sh` asserts the concrete-switch and skip-fallback wording inside `<tree_immutability>` in `auto_gate_git.md` and inside `<run_the_gates>` in `git_review/SKILL.md`, including the fallback order (output switch, else independent copy, else skip), the `<run_the_gates>` fallback's scope to every `git_review` run, and the rewritten permitted-write list in `auto_gate_git.md`, and `bash tests/git_auto_review/script_tests/run.sh` exits 0 with those assertions passing.

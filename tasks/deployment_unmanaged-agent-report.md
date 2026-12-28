@@ -2,8 +2,8 @@
 description: "Report unmanaged files in deployed agent directories during deploy, update, and uninstall, so files added directly to a target directory are surfaced without deleting them."
 scope: deployment
 created: 2026-12-27T11:05:38Z
-updated: 2026-12-27T11:05:38Z
-status: open
+updated: 2026-12-28T02:14:24Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -22,9 +22,9 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. **Resolve the managed agent directories.** Derive each selected target's agent directory from the same target paths the script uses for the agent deploy branch, for both global and `--project-dir` scopes. Cover the targets selected by the run's target filter and scope; the directories are the OpenCode, Claude, Cursor, Codex, Antigravity, and VS Code Copilot `agents/` directories the script writes to.
-2. **Report unlogged files.** After a deploy, an `--update` replay, or an `--uninstall` removal, scan each selected target's agent directory for regular files not recorded in the deploy log for that target id. Print a warning per unlogged path naming the target, the path, and that the script left it untouched; do not delete or rewrite it. Include the report in `--dry-run` output without changing files. A file logged for another target or scope is not unlogged for this scan.
-3. **Test and document.** Add scenarios in `tests/deployment/script_tests/run.sh` and `tests/deployment/script_tests/update_run.sh` that stage an unlogged file in a scratch `HOME_DIR/.config/opencode/agents/` beside a logged deployed agent, assert the warning names the unlogged path on deploy, update, uninstall, and dry-run, assert the unlogged file and logged agent states are unchanged, and assert a clean deploy reports none. Update `deployment/README.md` **Deploy Log, Update, and Uninstall** to describe the unlogged-file warning and that the script leaves such files in place.
+1. **Resolve the managed agent directories.** Derive each selected target's agent directory from the same target paths the script uses for the agent deploy branch, for both global and `--project-dir` scopes. Cover the targets selected by the run's target filter and scope; the directories are the OpenCode, Claude, Cursor, Codex, Antigravity, and VS Code Copilot `agents/` directories the script writes to. A scopeless run carries no `PROJECT_DIR`, so it scans the agent directory of every scope its log selection touches: the global directories plus every project scope named by a logged entry, derived with `logged_path_scope`.
+2. **Report unlogged files.** After a deploy, an `--update` replay, or an `--uninstall` removal, scan each selected target's agent directory for regular files not recorded in the deploy log. Print a warning per unlogged path naming the target, the path, and that the script left it untouched; do not delete or rewrite it. Include the report in `--dry-run` output without changing files. A file logged for another target or scope is not unlogged for this scan.
+3. **Test and document.** Add scenarios in `tests/deployment/script_tests/run.sh` and `tests/deployment/script_tests/update_run.sh` that stage an unlogged file in a scratch `HOME_DIR/.config/opencode/agents/` beside a logged deployed agent, assert the warning names the unlogged path on deploy, update, uninstall, and dry-run, assert that on deploy, update, and dry-run the unlogged file and the logged agent both stay unchanged, and that on uninstall the logged agent is removed while the unlogged file stays in place, and assert a clean deploy reports none. Update `deployment/README.md` **Deploy Log, Update, and Uninstall** to describe the unlogged-file warning and that the script leaves such files in place.
 
 **Out of scope:**
 
@@ -37,6 +37,9 @@ reported-by: "Andreas Hoffmann"
 - `--uninstall --global` reports the same unlogged file and leaves it in place while removing the logged agent.
 - `--dry-run` reports the unlogged file and changes nothing in the scratch home or deploy log.
 - `--update` reports the unlogged file and leaves it in place.
+- A scratch global deploy where `~/.claude/agents/` holds one logged deployed Claude agent and one unlogged `.md` file prints a warning naming the unlogged path and leaves the file byte-for-byte in place while the logged agent remains.
+- A scratch deploy run with `--project-dir <scratch-project>` where `<scratch-project>/.claude/agents/` holds one logged deployed Claude agent and one unlogged `.md` file prints a warning naming the unlogged path and leaves the unlogged file byte-for-byte in place while the logged agent remains.
 - A run filtered to another target does not report the OpenCode directory, and a logged file for another target or scope is not reported as unlogged.
+- A scopeless `--uninstall` whose deploy log holds a logged entry for a project scope reports an unlogged file in that project's `.opencode/agents/` directory and leaves it in place while removing the logged project agent.
 - `bash tests/deployment/script_tests/run.sh`, `bash tests/deployment/script_tests/update_run.sh`, and `bash tests/deployment/run_all.sh` pass.
 - `deployment/README.md` **Deploy Log, Update, and Uninstall** describes the unlogged-file warning and its non-destructive behavior.

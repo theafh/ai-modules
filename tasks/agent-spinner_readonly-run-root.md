@@ -2,8 +2,8 @@
 description: "Let agent_spinner run a read-only ask from a working root outside the repository via an explicit --root option and documented temp-root workflow."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-27T16:00:52Z
-status: open
+updated: 2026-12-28T01:16:12Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -23,13 +23,15 @@ A read-only ask that forbids writing inside the repository runs through the ledg
 
 ## Approach
 
-1. Add a global `--root DIR` option to `run_ledger.py` (accepted for every verb) that sets the working root explicitly, defaulting to the current directory as today. Resolve `repo_root(os.path.realpath(DIR))` so a git directory still resolves to its toplevel and a non-repository temporary directory falls back to itself; keep the run at `<root>/.agent_spinner/` and keep the one-open-run-per-working-root invariant.
-2. Update `SKILL.md` `<role>` and `<start_here>` and `references/run-protocol.md` `## Run directory` and `### init` to state that a read-only ask uses a non-repository temporary working root, either with `--root DIR` or by changing to that directory before `init`, that `init` records the hashed-walk narrowing when the root is not a repository, and that the orchestrator writes no ledger files by hand.
+1. Add a `--root DIR` option to every verb's subparser in `run_ledger.py` (registered on each subparser or a shared parent parser, so it parses after the verb as in `init --root <tempdir>` and `gate --root DIR ... -- cmd`, keeping `gate` the first token for `main()`'s `raw[0] == "gate"` split) that sets the working root explicitly, defaulting to the current directory as today. Resolve `repo_root(os.path.realpath(DIR))` so a git directory still resolves to its toplevel and a non-repository temporary directory falls back to itself; keep the run at `<root>/.agent_spinner/` and keep the one-open-run-per-working-root invariant.
+2. Update `SKILL.md` `<role>` and `<start_here>` and `references/run-protocol.md` `## Run directory` and `### init` to state that a read-only ask uses a non-repository temporary working root, either with `--root DIR` or by changing to that directory before `init`, that `init` records the hashed-walk narrowing when the root is not a repository, that the orchestrator copies each repository file the ask reads into the temp root before `init` and passes its root-relative path to `brief --target`, `snapshot`, and `--acceptance` (path resolution stays anchored at `led.root`, which holds the only copies the ledger reads and the only files it writes, and the hashed-walk baseline therefore covers the copied corpus), and that the orchestrator writes no ledger files by hand.
 3. Add `ledger_run.sh` scenarios: running `init` with `--root <tempdir>` from a repository working directory creates `<tempdir>/.agent_spinner/run.json` with `is_repo` false, `hashed_walk` true, and a narrowing record, leaves the repository tree untouched, and a subsequent `status --root <tempdir>` finds the run; the scenario fails against the pre-fix parser. Keep the default no-`--root` behavior covered by existing scenarios.
 
 ## Acceptance
 
 - A `ledger_run.sh` scenario runs `init --root <tempdir>` from a repository directory and asserts the run files exist under `<tempdir>/.agent_spinner/`, `run.json` records `is_repo: false` and `hashed_walk: true`, the ledger carries a narrowing record, and no file is created in the repository; the scenario fails against the pre-fix code.
+- A `ledger_run.sh` scenario copies a fixture repository file into `<tempdir>`, opens the run and a reader row with `init --root <tempdir> --unit reader:<item>` (the row label `<label>` is `reader:<item>`), briefs that row with `brief <label> --root <tempdir> --target <copied relative path>` and snapshots it with `snapshot <label> --root <tempdir> <copied relative path>`, then accepts a return supplied on stdin with `accept <label> --root <tempdir> --stdin` whose examined receipt matches the copy, asserting the receipt check passes and the repository file stays unchanged.
 - A follow-up `status --root <tempdir>` finds the open run, and existing scenarios without `--root` still pass unchanged.
+- A `ledger_run.sh` scenario proves `--root` reaches every verb: it asserts every subparser in `build_parser()` accepts `--root` and every handler resolves the working root from it, so a verb whose handler still constructs `Ledger()` without the resolved root fails the scenario, and it drives `gate --root <tempdir> <name> -- <cmd>` from a repository working directory and asserts the command runs with `<tempdir>` as its working directory, the gate result lands under `<tempdir>/.agent_spinner/`, and no file is created in the repository.
 - `SKILL.md` and `references/run-protocol.md` document the read-only temp-root workflow and the hashed-walk narrowing.
 - `bash tests/agent_spinner/script_tests/ledger_run.sh`, `bash tests/agent_spinner/run_all.sh`, and `make lint` pass.

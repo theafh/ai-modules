@@ -2,8 +2,8 @@
 description: "Broaden the task_auto_check eval graders premise_named and changed_under_run checks to accept equivalent wording instead of pinning surface stems."
 scope: tests/task_auto_check/evals
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-27T10:34:14Z
-status: open
+updated: 2026-12-28T07:32:58Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -21,12 +21,12 @@ The `tests/task_auto_check/evals/grade.sh` checks `premise_named` and `changed_u
 
 ## Approach
 
-- Rewrite `premise_named` and `changed_under_run` in `tests/task_auto_check/evals/grade.sh` to match the substantive claim: accept invalid/invalidated/not valid/no longer holds/already satisfied wording beside the premise subject, and changed-while/during/as it ran wording beside the task file or concurrent change. Keep the fail branch: a response that reports neither the invalid premise nor the concurrent change must still fail.
-- Add deterministic grader cases under `tests/task_auto_check/script_tests/` (or the harness's existing staged-response surface) that stage a response using each newly accepted wording and assert the check passes, plus a negative case that still fails.
+- Rewrite `premise_named` and `changed_under_run` in `tests/task_auto_check/evals/grade.sh` to match the substantive claim: accept invalid/invalidated/dead/not valid/no longer holds/already satisfied wording beside the premise subject, and changed-while/during/as it ran wording beside the task file or concurrent change. Anchor each regex to a positive claim beside its subject and drop negated records the way `regate_reported` already does with its `NEGATED_*` patterns, so a denial such as `There was no concurrent change.` or `the premise is not invalid` never passes. Keep the fail branch: a response that reports neither the invalid premise nor the concurrent change must still fail.
+- Add deterministic grader cases under `tests/task_auto_check/script_tests/` (or the harness's existing staged-response surface) that stage a response using each newly accepted wording and assert the check passes, plus negative cases that still fail, including a denial response that names the condition only to deny it (`There was no concurrent change.` for `changed_under_run`, `the premise is not invalid` for `premise_named`).
 - **Out of scope:** changing the `task:check_premise_invalidated` grader in `tests/task/evals/grade.sh`; this task covers the two `task_auto_check` checks.
 
 ## Acceptance
 
-- `premise_named` in `tests/task_auto_check/evals/grade.sh` passes for responses that call the premise invalid/invalidated/already satisfied without the literal stem `invalidat`, and fails for a response that does not report the premise condition.
+- `premise_named` in `tests/task_auto_check/evals/grade.sh` passes for responses that call the premise invalid, dead, or already satisfied without the literal stem `invalidat` (the existing `invalidated` wording stays accepted), and fails for a response that does not report the premise condition.
 - `changed_under_run` passes for responses saying the task file changed while or during the run, and fails for a response that does not report the concurrent change.
-- `bash tests/task_auto_check/script_tests/run.sh` passes with new cases covering both broadenings and both fail branches; the old narrow checks fail those new positive cases before the edit.
+- `bash tests/task_auto_check/script_tests/run.sh` passes with new cases covering both broadenings, including a staged response saying the premise is dead, and both fail branches; the old narrow checks fail those new positive cases before the edit.
