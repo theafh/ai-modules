@@ -17,7 +17,7 @@ reported-by: "Andreas Hoffmann"
 
 - `plugins/ai_dev/skills/task/SKILL.md` `<path_resolution>` says to resolve each bundled script's absolute path by combining the skill directory with `scripts/<script-name>` and to "invoke that absolute path, never a bare `scripts/...`". The same file then uses bare `python3 scripts/lint.py` in `<lint_after_create>`, `<update>`, `<archive>`, and the `<lint>` bash block, and bare `scripts/discover_tasks.sh` / `scripts/init_tasks.sh` in the discover block.
 - In session `ses_d6c3ac498ffdivjyhchwhvqcuy`, the agent ran `python3 scripts/lint.py` from the repo root, found no such file, and re-ran via the deployed skill's absolute path.
-- Live [the wiki lint command-form task](wiki_auto-shaper-lint-outcome-command-form.md) is a sibling fix in the wiki family; this task covers `task/SKILL.md`.
+- Live [the wiki lint command-form task](archive/wiki_auto-shaper-lint-outcome-command-form.md) is a sibling fix in the wiki family; this task covers `task/SKILL.md`.
 
 ## Approach
 

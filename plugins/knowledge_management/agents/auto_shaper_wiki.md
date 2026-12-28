@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.33
+version: 1.11.34
 model: inherit
 background: false
 effort: high
@@ -2094,7 +2094,15 @@ affect the same file so each file is opened, read, and rewritten once.
     structural fix alone.
   </remediate_output>
   <verify_output>
-    The final lint outcome line, the log entry written, and a
+    The final lint outcome line prints the severity counts alone, or
+    prints them beside the resolved
+    `python3 "$WIKI_SKILL/scripts/lint.py" "$WIKI"` invocation with the
+    run's actual paths substituted for the `$WIKI_SKILL` and `$WIKI`
+    placeholders (`python3 "<resolved WIKI_SKILL>/scripts/lint.py"
+    "<resolved WIKI>"`), so a parent session that copies the line can
+    run it from the repository root; never print a bare shorthand such
+    as `python3 lint.py wiki` or the unsubstituted variable form. The
+    report also carries the log entry written, and a
     per-file change report grouped as: created, moved, split,
     rewritten, metadata-only updates, contested (left for human
     review), and an *outside-wiki findings* list naming every defect

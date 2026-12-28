@@ -1030,6 +1030,89 @@ def check_log_heading_clock_read(text: str) -> None:
             )
 
 
+def check_lint_outcome_command_form_contract(text: str) -> None:
+    """Pin the lint outcome line's command form in `<verify_output>`.
+
+    A parent session copies the reported lint line and runs it from the
+    repository root, so the line prints the counts alone or the resolved
+    `python3 "$WIKI_SKILL/scripts/lint.py" "$WIKI"` invocation, never a
+    bare shorthand that hits ENOENT from the repository root.
+    """
+    verify_output = flat(section(text, "verify_output"))
+    require(
+        "lint outcome line" in verify_output,
+        "<verify_output> no longer names the final lint outcome line",
+    )
+    require(
+        "counts alone" in verify_output,
+        "<verify_output> does not permit the counts alone as the lint outcome line",
+    )
+    require(
+        'python3 "$WIKI_SKILL/scripts/lint.py" "$WIKI"' in verify_output,
+        "<verify_output> does not name the resolved lint invocation",
+    )
+    require(
+        "actual paths substituted" in verify_output,
+        "<verify_output> does not require the run's actual paths in the printed command",
+    )
+    require(
+        "never print a bare shorthand" in verify_output
+        and "python3 lint.py wiki" in verify_output,
+        "<verify_output> does not forbid a bare shorthand with its example",
+    )
+
+
+def check_lint_outcome_command_form(text: str) -> None:
+    """Run the lint outcome command-form contract and prove its fail branch."""
+
+    check_lint_outcome_command_form_contract(text)
+
+    prior = text.replace(
+        "    The final lint outcome line prints the severity counts alone, or\n"
+        "    prints them beside the resolved\n"
+        '    `python3 "$WIKI_SKILL/scripts/lint.py" "$WIKI"` invocation with the\n'
+        "    run's actual paths substituted for the `$WIKI_SKILL` and `$WIKI`\n"
+        '    placeholders (`python3 "<resolved WIKI_SKILL>/scripts/lint.py"\n'
+        '    "<resolved WIKI>"`), so a parent session that copies the line can\n'
+        "    run it from the repository root; never print a bare shorthand such\n"
+        "    as `python3 lint.py wiki` or the unsubstituted variable form. The\n"
+        "    report also carries the log entry written, and a\n"
+        "    per-file change report grouped as:",
+        "    The final lint outcome line, the log entry written, and a\n"
+        "    per-file change report grouped as:",
+    )
+    require(
+        prior != text,
+        "self-test fixture did not reconstruct the prior lint outcome text",
+    )
+    try:
+        check_lint_outcome_command_form_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: lint outcome command-form check accepted prior text"
+        )
+
+    shorthand_allowed = text.replace(
+        "never print a bare shorthand such\n"
+        "    as `python3 lint.py wiki` or the unsubstituted variable form.",
+        "a bare shorthand such as `python3 lint.py wiki` is acceptable.",
+    )
+    require(
+        shorthand_allowed != text,
+        "self-test fixture did not reconstruct the shorthand-permitting text",
+    )
+    try:
+        check_lint_outcome_command_form_contract(shorthand_allowed)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: lint outcome command-form check accepted a bare shorthand"
+        )
+
+
 def main() -> int:
     text = AGENT.read_text(encoding="utf-8")
 
@@ -1053,6 +1136,8 @@ def main() -> int:
                 lambda: check_audit_heading_literal_template(text),
             "log_heading_clock_read":
                 lambda: check_log_heading_clock_read(text),
+            "lint_outcome_command_form":
+                lambda: check_lint_outcome_command_form(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -1292,6 +1377,7 @@ def main() -> int:
     check_wiki_tree_only(text)
     check_audit_heading_literal_template(text)
     check_log_heading_clock_read(text)
+    check_lint_outcome_command_form(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")
