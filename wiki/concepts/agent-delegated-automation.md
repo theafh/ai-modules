@@ -1,7 +1,7 @@
 ---
 title: Agent-delegated automation
 created: 2026-08-29
-updated: 2026-12-20
+updated: 2026-12-28
 type: concept
 tags: [skill, agent, authoring, repo-structure]
 sources: [raw/notes/agent-spinner-run-evidence-2026-09.md]
@@ -81,9 +81,16 @@ each rejection. It keeps an edit only when the edit is real, is the minimum that
 works, resolves the stated issue, and preserves the task's frozen intent.
 
 The readiness loop hands each helper its inputs by path through run-local relay
-files and stores each return byte for byte. The verifier therefore reads the
-gate's verdict and the reviewers' own proposals rather than an orchestrator's
-summary. Approved edits carry ids and exact anchored replacements.
+files and saves each return as a content-faithful capture: every section and
+quote exactly as the helper returned it, with no summary, elision, or re-typing
+drift. After saving, the loop re-reads the saved file and confirms every
+output-contract section and quoted passage is intact before invoking another
+helper or naming the file in a prompt. Each `r<N>-*` relay artifact takes the
+round number `<N>` of the gate or helper call it answers, with the freeze-time
+drift call at round 1 and the citation-refutation and repeated-link repair
+rounds taking their own round numbers. The verifier therefore reads the gate's
+verdict and the reviewers' own proposals rather than an orchestrator's summary.
+Approved edits carry ids and exact anchored replacements.
 
 After an approved edit group lands, the loop writes a unified diff and invokes
 the verifier in delta mode. That audit maps every hunk to an approved edit id,

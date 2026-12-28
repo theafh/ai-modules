@@ -889,16 +889,34 @@ s23_helper_wait_protocol() {
     "Never busy-poll with shell \`date\`, \`sleep\`, \`ls\` of the relay directory, repeated status checks, or re-reading the target" || ok=false
   assert_contains "never call a wait or poll tool the host has not exposed" "$block_file" \
     "Never call a wait or poll tool the host has not exposed." || ok=false
-  assert_contains "save on arrival writes the return byte for byte once" "$block_file" \
-    "write it byte for byte to its relay file \`r<N>-<helper>.txt\` (or the \`-2\` re-call name \`<relay>\` defines) once" || ok=false
+  assert_contains "save on arrival writes a content-faithful capture once" "$block_file" \
+    "write it to its relay file \`r<N>-<helper>.txt\` (or the \`-2\` re-call name \`<relay>\` defines) once as a content-faithful capture, keeping every section and quote exactly as the helper returned it with no summary, elision, or re-typing drift" || ok=false
+  assert_contains "save on arrival re-reads and confirms every contract section and quote is intact" "$block_file" \
+    "Then re-read the saved file and confirm every output-contract section and quoted passage is intact" || ok=false
   assert_contains "save on arrival verifies existence before further use" "$block_file" \
     "verify that file exists and is readable before invoking any further helper or writing a prompt that names it" || ok=false
   assert_contains "unwritten relay path prompt is a contract error" "$block_file" \
     "A prompt that names an unwritten relay path is a contract error." || ok=false
   assert_contains "unrecorded host is a verification gap, not an assumed notice" "$block_file" \
     "a host whose delivery is unrecorded is a verification gap rather than an assumed background-result message" || ok=false
-  assert_contains "relay saves on the return's arrival per helper_wait" "$relay_file" \
-    "Write it once, on the return's arrival per \`<helper_wait>\`" || ok=false
+  assert_contains "relay defines N for every r<N> artifact" "$relay_file" \
+    "\`<N>\` names the round for every \`r<N>-*\` artifact" || ok=false
+  assert_contains "relay gives the freeze-time drift call round 1" "$relay_file" \
+    "the freeze-time drift call uses round 1" || ok=false
+  assert_contains "relay assigns helper artifacts to their call's round" "$relay_file" \
+    "\`r<N>-<helper>-prompt.txt\` and \`r<N>-<helper>.txt\` carry the number of the round whose helper call wrote them" || ok=false
+  assert_contains "relay assigns post-gate artifacts to the gate they answer" "$relay_file" \
+    "\`r<N>-pre-apply.txt\`, \`r<N>-lint.txt\`, and \`r<N>-apply.diff.txt\` carry the round of the gate they answer" || ok=false
+  assert_contains "relay gives special rounds their own round number" "$relay_file" \
+    "The citation-refutation round and the repeated-link repair round each take their own round number as \`<N>\`" || ok=false
+  assert_contains "relay saves on arrival as a content-faithful capture and verifies it" "$relay_file" \
+    "Write it once, on the return's arrival per \`<helper_wait>\`, then re-read the saved file and confirm every output-contract section and quoted passage is intact" || ok=false
+  assert_contains "relay capture forbids summary, elision, and re-typing drift" "$relay_file" \
+    "no summary, elision, re-typing drift, or pointer to other text standing in for any section's content" || ok=false
+  assert_contains "relay no longer promises a byte-for-byte save" "$relay_file" \
+    "save the helper return as a content-faithful capture" || ok=false
+  assert_not_contains_re "relay drops the byte-for-byte save promise" "$relay_file" \
+    "save the helper return byte for byte" || ok=false
   assert_not_contains_re "relay drops the synchronous-completion save wording" "$relay_file" \
     "Write it once, as its call completes" || ok=false
   assert_contains "failure policy classes an invented wait-tool call as an orchestrator protocol error" "$failure_file" \

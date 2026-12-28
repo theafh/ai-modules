@@ -3070,6 +3070,12 @@ The SST OpenCode entity page's Permissions section now records that built-in sub
 - raw/notes/opencode-subagent-spawn-grant-probe-2026-12-02.md (new sidecar)
 - entities/sst-opencode.md: the Permissions section records the probe result; `updated:` becomes 2026-12-27
 
+## [2026-12-28 23:27] update | Relay round naming and content-faithful helper-return capture
+
+The agent-delegated automation page now records that the readiness loop saves each helper return as a content-faithful capture — every section and quote exactly as returned, with no summary, elision, or re-typing drift — re-reads the saved file to confirm every output-contract section and quoted passage is intact before using it, and names the round number `<N>` each `r<N>-*` relay artifact carries.
+
+- concepts/agent-delegated-automation.md: the verifier refutes-by-default passage states the content-faithful capture rule, its post-save verification step, and the relay round-number rule; `updated:` becomes 2026-12-28
+
 ## [2026-12-29 06:48] update | git_auto_review early-close wording matches Close and the per-round record
 
 The git_auto_review run-identity page now states that a round-1 early close skips Snapshot and writes no `authored.txt` at Close while still reaching Close, so it keeps its per-round record line and leaves the baseline pair and `authored.txt` absent.
