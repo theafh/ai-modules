@@ -750,6 +750,88 @@ def check_wiki_tree_only(text: str) -> None:
         )
 
 
+def check_audit_heading_literal_template_contract(text: str) -> None:
+    """Pin the literal audit log heading template.
+
+    `<append_audit_log_entry>` prescribes the heading as the literal template
+    with no added descriptive subject, keeping the severity counts and the
+    `M pages updated, K pages split` fields machine-readable. The clean-audit
+    zero-change form uses the same literal template shape, and settled legacy
+    entries stay untouched under append-only.
+    """
+
+    block = flat(section(text, "append_audit_log_entry"))
+    for phrase in [
+        "## [YYYY-MM-DD HH:MM] audit | N blocking, N warn, N info; M pages updated, K pages split",
+        "The heading line is the literal template above with no added subject",
+        "no descriptive subject before or after the `audit |` separator",
+        "`M pages updated, K pages split` fields",
+        "The clean-audit zero-change form uses the same literal template shape",
+        "## [YYYY-MM-DD HH:MM] audit | 0 blocking, 0 warn, 0 info; 0 pages updated, 0 pages split",
+        "Keep descriptive detail in the entry body, never in the heading",
+        "Do not rewrite settled legacy entries",
+        "append-only protects them",
+        "this rule governs future audit headings only",
+    ]:
+        require(phrase in block,
+                f"<append_audit_log_entry> literal-template rule missing phrase: {phrase}")
+
+
+def audit_heading_literal_template_prior(text: str) -> str:
+    """Rebuild the prior wording that omitted the literal-template rule."""
+
+    return text.replace(
+        "    The heading line is the literal template above with no added subject:\n"
+        "    write the counts by severity in the prescribed order and the\n"
+        "    `M pages updated, K pages split` fields, with no descriptive subject\n"
+        "    before or after the `audit |` separator. The clean-audit zero-change\n"
+        "    form uses the same literal template shape\n"
+        "    (`## [YYYY-MM-DD HH:MM] audit | 0 blocking, 0 warn, 0 info; 0 pages updated, 0 pages split`).\n"
+        "    Keep descriptive detail in the entry body, never in the heading. Do not\n"
+        "    rewrite settled legacy entries that carry a descriptive subject;\n"
+        "    append-only protects them, and this rule governs future audit headings\n"
+        "    only.\n\n",
+        "",
+    )
+
+
+def check_audit_heading_literal_template(text: str) -> None:
+    """Run the literal-template contract and prove its fail branches.
+
+    The negative fixture reconstructs the prior text, whose zero-change form
+    was only the parenthesized counts with no literal heading shape, and
+    requires the check to reject it. A second fixture restores permission
+    for an added descriptive subject and requires rejection too.
+    """
+
+    check_audit_heading_literal_template_contract(text)
+    prior = audit_heading_literal_template_prior(text)
+    require(prior != text,
+            "self-test fixture did not reconstruct the prior audit-heading text")
+    try:
+        check_audit_heading_literal_template_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: audit-heading check accepted prior text without the literal-template rule"
+        )
+    permits_subject = text.replace(
+        "with no added subject",
+        "with an optional descriptive subject",
+    )
+    require(permits_subject != text,
+            "self-test fixture did not restore permission for an added subject")
+    try:
+        check_audit_heading_literal_template_contract(permits_subject)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: audit-heading check accepted wording permitting an added subject"
+        )
+
+
 def main() -> int:
     text = AGENT.read_text(encoding="utf-8")
 
@@ -769,6 +851,8 @@ def main() -> int:
                 lambda: check_narration_untouched(text),
             "wiki_tree_only":
                 lambda: check_wiki_tree_only(text),
+            "audit_heading_literal_template":
+                lambda: check_audit_heading_literal_template(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -1006,6 +1090,7 @@ def main() -> int:
     check_full_read_before_edit(text)
     check_narration_untouched(text)
     check_wiki_tree_only(text)
+    check_audit_heading_literal_template(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")

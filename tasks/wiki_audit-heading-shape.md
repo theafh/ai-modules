@@ -2,9 +2,11 @@
 description: "Require auto_shaper_wiki's audit log heading to be the literal prescribed template with no added subject, keeping counts and pages fields machine-readable."
 scope: plugins/knowledge_management/agents
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-26T01:57:33Z
-status: ready
+updated: 2026-12-28T23:01:43Z
+status: implemented
 reported-by: "Andreas Hoffmann"
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Make the audit log heading the literal template shape

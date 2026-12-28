@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.31
+version: 1.11.32
 model: inherit
 background: false
 effort: high
@@ -1985,6 +1985,17 @@ affect the same file so each file is opened, read, and rewritten once.
     ```text
     ## [YYYY-MM-DD HH:MM] audit | N blocking, N warn, N info; M pages updated, K pages split
     ```
+
+    The heading line is the literal template above with no added subject:
+    write the counts by severity in the prescribed order and the
+    `M pages updated, K pages split` fields, with no descriptive subject
+    before or after the `audit |` separator. The clean-audit zero-change
+    form uses the same literal template shape
+    (`## [YYYY-MM-DD HH:MM] audit | 0 blocking, 0 warn, 0 info; 0 pages updated, 0 pages split`).
+    Keep descriptive detail in the entry body, never in the heading. Do not
+    rewrite settled legacy entries that carry a descriptive subject;
+    append-only protects them, and this rule governs future audit headings
+    only.
 
     List only the files whose content this audit changed, created, or moved,
     and do not narrate inspected-but-unchanged files; a hash refresh the audit

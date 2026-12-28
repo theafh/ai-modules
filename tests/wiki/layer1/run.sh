@@ -5077,6 +5077,14 @@ a9_premise_no_conflict_disposition_contract() {
     python3 "$AGENT_CONTRACT" --only premise_no_conflict_disposition
 }
 
+# a10: the audit log heading is the literal template with no added subject,
+# naming the severity counts and `M pages updated, K pages split` fields, with
+# the zero-change form using the same literal shape; the prior text without
+# the rule fails the check.
+a10_audit_heading_literal_template_contract() {
+    python3 "$AGENT_CONTRACT" --only audit_heading_literal_template
+}
+
 # c1: the hub's page-update and log-entry rules stay stated, the durable
 # behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
@@ -6260,6 +6268,7 @@ scenario a6  "wiki propagation-closure wiring contract"       a6_wiki_propagatio
 scenario a7  "wiki proposal-gate authorization contract"     a7_wiki_proposal_gate_authorization_contract
 scenario a8  "auto_shaper write-authority boundary contract" a8_wiki_tree_only_write_authority_contract
 scenario a9  "auto_shaper no-conflict premise-coherence disposition" a9_premise_no_conflict_disposition_contract
+scenario a10 "auto_shaper audit heading literal template"        a10_audit_heading_literal_template_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract
