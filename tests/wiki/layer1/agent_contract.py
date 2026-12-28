@@ -227,6 +227,132 @@ def check_premise_coherence(text: str) -> None:
         raise AssertionError("self-test: premise-coherence check accepted text without the report lines")
 
 
+def check_full_read_before_edit_contract(text: str) -> None:
+    """Pin the full-read precondition before an edit and a clean verdict."""
+
+    fix_workflow = flat(section(text, "fix_workflow"))
+    for phrase in [
+        "partial slice",
+        "search excerpt",
+        "range read that does not cover the whole file",
+        "fix-constraint violation",
+        "complete a full read",
+        "<record_only_full_reads>",
+        "use `Read` to locate the span",
+        "stages the file for `Edit`",
+        "must complete before the `Edit`",
+    ]:
+        require(phrase in fix_workflow,
+                f"<fix_workflow> full-read-before-edit rule missing phrase: {phrase}")
+
+    premise = flat(section(text, "premise_coherence"))
+    for phrase in [
+        "partial slice",
+        "fix-constraint violation",
+        "complete a full read",
+        "no-conflict verdict",
+        "not read in full",
+        "<record_only_full_reads>",
+    ]:
+        require(phrase in premise,
+                f"<premise_coherence> full-read rule missing phrase: {phrase}")
+
+
+def full_read_prior(text: str) -> str:
+    """Rebuild the prior wording that allowed partial-read edits and verdicts."""
+
+    prior = text.replace(
+        "    A page edited from a partial slice, a search excerpt, or a range read\n"
+        "    that does not cover the whole file is a fix-constraint violation: the\n"
+        "    run must complete a full read of the affected file(s), as the hub's\n"
+        "    `<record_only_full_reads>` block defines a full read, before editing\n"
+        "    it.\n\n",
+        "",
+    )
+    prior = prior.replace(
+        "    When the active `Edit` tool enforces a read-before-edit precondition,\n"
+        "    use `Read` to locate the span the fix will change. That locating `Read`\n"
+        "    only locates the span and stages the file for `Edit`; it does not\n"
+        "    authorize the edit. A full read covering the whole file, as the hub's\n"
+        "    `<record_only_full_reads>` block defines it, must complete before the\n"
+        "    `Edit`; reserve Bash `grep`/`cat`/`tail` for counting, log-offset or\n"
+        "    entry-anchor retrieval, the wiki skill's\n"
+        "    `<too_large_to_read_in_one_shot>` locate-then-`Read` path, and its\n"
+        "    `<appending_to_log>` post-edit verification, because Bash output alone\n"
+        "    does not satisfy `Edit`'s precondition.",
+        "    When the active `Edit` tool enforces a read-before-edit precondition,\n"
+        "    use `Read` to locate the span the fix will change. `Read` both shows the\n"
+        "    content and stages the file for `Edit`; reserve Bash `grep`/`cat`/`tail`\n"
+        "    for counting, log-offset or entry-anchor retrieval, the wiki skill's\n"
+        "    `<too_large_to_read_in_one_shot>` locate-then-`Read` path, and its\n"
+        "    `<appending_to_log>` post-edit verification, because Bash output alone does\n"
+        "    not satisfy `Edit`'s precondition.",
+    )
+    prior = prior.replace(
+        "    framing and labels before declaring the audit complete. A page edited\n"
+        "    from a partial slice, a search excerpt, or a range read that does not\n"
+        "    cover the whole file is a fix-constraint violation, and the run must\n"
+        "    complete a full read of the page before editing it. This check may not\n"
+        "    record a no-conflict verdict for a page not read in full; the hub's\n"
+        "    `<record_only_full_reads>` block defines what a full read is. Run this\n"
+        "    step before `<verify_propagation_closure>` so any framing or claim repair",
+        "    framing and labels before declaring the audit complete. Run this step\n"
+        "    before `<verify_propagation_closure>` so any framing or claim repair",
+    )
+    return prior
+
+
+def check_full_read_before_edit(text: str) -> None:
+    """Run the full-read contract and prove its fail branches."""
+
+    check_full_read_before_edit_contract(text)
+    prior = full_read_prior(text)
+    require(prior != text, "self-test fixture did not reconstruct the prior full-read text")
+    try:
+        check_full_read_before_edit_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: full-read check accepted prior text without the rule"
+        )
+    no_premise = text.replace(
+        "    framing and labels before declaring the audit complete. A page edited\n"
+        "    from a partial slice, a search excerpt, or a range read that does not\n"
+        "    cover the whole file is a fix-constraint violation, and the run must\n"
+        "    complete a full read of the page before editing it. This check may not\n"
+        "    record a no-conflict verdict for a page not read in full; the hub's\n"
+        "    `<record_only_full_reads>` block defines what a full read is. Run this\n"
+        "    step before `<verify_propagation_closure>` so any framing or claim repair",
+        "    framing and labels before declaring the audit complete. Run this step\n"
+        "    before `<verify_propagation_closure>` so any framing or claim repair",
+    )
+    try:
+        check_full_read_before_edit_contract(no_premise)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: full-read check accepted text missing the premise_coherence rule"
+        )
+    no_workflow = text.replace(
+        "    A page edited from a partial slice, a search excerpt, or a range read\n"
+        "    that does not cover the whole file is a fix-constraint violation: the\n"
+        "    run must complete a full read of the affected file(s), as the hub's\n"
+        "    `<record_only_full_reads>` block defines a full read, before editing\n"
+        "    it.\n\n",
+        "",
+    )
+    try:
+        check_full_read_before_edit_contract(no_workflow)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: full-read check accepted text missing the fix_workflow rule"
+        )
+
+
 def check_narration_untouched_contract(text: str) -> None:
     """Pin the untouched-body rule for a narrated uncaptured source (AS-29).
 
@@ -514,6 +640,8 @@ def main() -> int:
                 lambda: check_premise_coherence(text),
             "premise_coherence_completeness":
                 lambda: check_premise_coherence_completeness(text),
+            "full_read_before_edit":
+                lambda: check_full_read_before_edit(text),
             "narration_untouched":
                 lambda: check_narration_untouched(text),
             "wiki_tree_only":
@@ -751,6 +879,7 @@ def main() -> int:
     check_heading_label_h1_review_only(text)
     check_premise_coherence(text)
     check_premise_coherence_completeness(text)
+    check_full_read_before_edit(text)
     check_narration_untouched(text)
     check_wiki_tree_only(text)
 

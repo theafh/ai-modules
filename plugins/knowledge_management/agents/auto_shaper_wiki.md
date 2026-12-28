@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.29
+version: 1.11.30
 model: inherit
 background: false
 effort: high
@@ -955,13 +955,22 @@ affect the same file so each file is opened, read, and rewritten once.
        coherent with the page's framing and labels (`<premise_coherence>`).
     5. Move to the next issue or group.
 
+    A page edited from a partial slice, a search excerpt, or a range read
+    that does not cover the whole file is a fix-constraint violation: the
+    run must complete a full read of the affected file(s), as the hub's
+    `<record_only_full_reads>` block defines a full read, before editing
+    it.
+
     When the active `Edit` tool enforces a read-before-edit precondition,
-    use `Read` to locate the span the fix will change. `Read` both shows the
-    content and stages the file for `Edit`; reserve Bash `grep`/`cat`/`tail`
-    for counting, log-offset or entry-anchor retrieval, the wiki skill's
+    use `Read` to locate the span the fix will change. That locating `Read`
+    only locates the span and stages the file for `Edit`; it does not
+    authorize the edit. A full read covering the whole file, as the hub's
+    `<record_only_full_reads>` block defines it, must complete before the
+    `Edit`; reserve Bash `grep`/`cat`/`tail` for counting, log-offset or
+    entry-anchor retrieval, the wiki skill's
     `<too_large_to_read_in_one_shot>` locate-then-`Read` path, and its
-    `<appending_to_log>` post-edit verification, because Bash output alone does
-    not satisfy `Edit`'s precondition.
+    `<appending_to_log>` post-edit verification, because Bash output alone
+    does not satisfy `Edit`'s precondition.
 
     Between groups, **re-Read every file you intend to Edit or Write
     next whenever the previous group invoked any operation that may
@@ -1827,8 +1836,13 @@ affect the same file so each file is opened, read, and rewritten once.
 
   <premise_coherence>
     Check every page whose body this run changed against that page's own
-    framing and labels before declaring the audit complete. Run this step
-    before `<verify_propagation_closure>` so any framing or claim repair
+    framing and labels before declaring the audit complete. A page edited
+    from a partial slice, a search excerpt, or a range read that does not
+    cover the whole file is a fix-constraint violation, and the run must
+    complete a full read of the page before editing it. This check may not
+    record a no-conflict verdict for a page not read in full; the hub's
+    `<record_only_full_reads>` block defines what a full read is. Run this
+    step before `<verify_propagation_closure>` so any framing or claim repair
     lands ahead of the checked-date, lint, log, and report steps, and so a
     dependent page quoting the old framing is re-checked.
 
