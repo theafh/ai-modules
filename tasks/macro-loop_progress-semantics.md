@@ -2,7 +2,7 @@
 description: "Make macro-loop progress output honest: report completed/skipped/failed work counts, current verb with elapsed/bound, last failure reason, and a non-misleading position label."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T15:06:05Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -18,7 +18,7 @@ Status and registry progress output reports completed, skipped, and failed work-
 - The large run reported `stepIndex: 4` of `totalSteps: 3888` while `loopIteration: 134` and `iterations.used: 1360` counted dispatches.
 - `formatSnapshot` omits `currentWorkItem` and `RunSnapshot` has no such field; the repeat-block run published no `currentWorkItem` key while working because its macro uses repeat blocks with the task path in step args. The registry entry carries `currentWorkItem` only from `instance.workItem.id` and omits the key when unbound (`entryOf`/`overlaySnapshot` conditional spread).
 - Three live sibling tasks edit the same macro-loop surfaces; this task follows all three and consumes the fields they add rather than redefining them:
-  - [the step-diagnosis task](macro-loop_step-diagnosis-surface.md) owns the failing-step summary/reason text on `RunSnapshot`, which this task's failure reason consumes, and states the registry forbids prompt/question text; its Approach and Acceptance add no `currentWorkItem` field to `RunSnapshot` (its Context lists it only as missing), so this task owns adding `RunSnapshot.currentWorkItem` and its status and registry display.
+  - [the step-diagnosis task](macro-loop_step-diagnosis-surface.md) owns the failing-step summary/reason text on `RunSnapshot`, which this task's `progress.lastFailure` derives from and whose highest-instance-index selection this task defines, and states the registry forbids prompt/question text; its Approach and Acceptance add no `currentWorkItem` field to `RunSnapshot` (its Context lists it only as missing), so this task owns adding `RunSnapshot.currentWorkItem` and its status and registry display.
   - [the flyout progress and controls task](macro-loop_flyout-progress-and-controls.md) owns the flyout's `currentWorkItem`, current verb/elapsed/bound, `src/summary.ts` `positionCellOf`, and `test/status-position.test.ts`; it lands its `positionCellOf` edit keeping the existing cell semantics, and this task follows it to restate `positionCellOf` and `formatRunList` to the new loop-aware label.
   - [the registry/snapshot field-parity task](macro-loop_registry-snapshot-field-parity.md) owns structured JSON for `macro_status`/`macro_registry` and the bounded resolver `summary` in `formatSnapshot`; this task extends that JSON shape with its progress block.
 - No failed/skipped item count or last failure reason is published in snapshot or registry output.

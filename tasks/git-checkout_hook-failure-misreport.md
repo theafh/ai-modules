@@ -2,8 +2,8 @@
 description: "Make checkout_branch.sh report where HEAD really is after a failed switch, so a failing post-checkout hook is never reported as overwritten local changes."
 scope: plugins/ai_dev/skills/git_checkout
 created: 2026-12-26T20:45:45Z
-updated: 2026-12-26T20:45:45Z
-status: open
+updated: 2026-12-28T18:17:22Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -31,14 +31,15 @@ reported-by: "Andreas Hoffmann"
 - When `HEAD` is elsewhere and git's output lists blocking paths or says local changes would be overwritten, keep today's report and exit code 5.
 - When `HEAD` is elsewhere for any other reason, say that the switch did not hold, print git's output as the cause, and name the branch that is checked out. Say whether the run left a new local branch behind. Use a new exit code, 6, so that code 5 keeps meaning local changes.
 - Decide the local-changes case with git's messages in the C locale, so a translated git still matches.
-- Add code 6 to the script's usage text and to the outcome codes and `<miss_and_block>` rule in `SKILL.md`, including that a code 6 run does not open `references/manual_fallback.md`.
+- Add code 6 to the script's usage text and to the outcome codes and `<miss_and_block>` rule in `SKILL.md`, including that a code 6 run does not open `references/manual_fallback.md`. Settle `SKILL.md`'s report layer in the same change: `<output_contract>` gains a code-6 report element that names the branch `HEAD` is on, git's output, and whether the run left a new local branch behind, and `<consume_report>` states that the agent relays the hook warning and its output on the exit-0 path and the created/left-behind-branch statement on exit 6.
 - Add script scenarios to `tests/git_checkout/script_tests/run.sh` for each case in Acceptance.
+- Update the harness docs that describe the helper's outcome set and scenario inventory: the exit-code table and the "Codes 3, 4, and 5 leave the repository untouched by design." sentence in `tests/git_checkout/RUNBOOK.md` (add code 6 and correct that sentence so it stays true for a code-6 run, which does not leave the repository untouched), the scenario narrative and exit-code list in `tests/git_checkout/README.md`, the `git_checkout/` inventory row in `tests/CLAUDE.md`, and the `git_checkout/` inventory entry in `tests/README.md`. In `tests/git_checkout/README.md` and `tests/README.md`, replace the literal scenario count ("fourteen"/"14") with the scenario enumeration or a derivation from `tests/git_checkout/script_tests/run.sh` rather than a new hard-coded number.
 
 ## Acceptance
 
 - With a `post-checkout` hook that exits 1 without moving `HEAD`, the helper exits 0 on an existing local branch, names that branch as checked out, and prints the hook's output. Its output contains neither "local changes would be overwritten" nor "switched nowhere".
 - With the same hook and a branch that exists only on a remote, the helper exits 0 and reports the created branch and its upstream.
-- With a hook that restores the previous branch and exits 1, the helper exits 6, names the branch that `git branch --show-current` prints, prints the hook's output, and does not mention local changes.
+- With a hook that restores the previous branch and exits 1 on a requested branch that exists only on a remote, the helper exits 6, names the branch that `git branch --show-current` prints, says the run left a new local branch behind, prints the hook's output, and does not mention local changes.
 - With a local edit the switch would overwrite, the helper still exits 5 and lists the blocking paths.
-- The script's usage text and `SKILL.md` both define exit code 6.
+- The script's usage text and `SKILL.md` both define exit code 6; `SKILL.md`'s `<output_contract>` carries a code-6 report element, and its `<consume_report>` relays the hook warning and output.
 - `bash tests/git_checkout/run_all.sh` exits 0 with a scenario for each case above.

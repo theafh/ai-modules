@@ -2,7 +2,7 @@
 description: "Stop agent_spinner's placeholder guard from rejecting a verbatim HTML-tag receipt, accepting it as a real examined receipt when it matches the recorded input."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-26T20:23:36Z
+updated: 2026-12-28T20:38:32Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `is_placeholder`, replace the blanket `^<[^>]+>$` match with a rule that rejects an angle-bracketed string whose interior is a bare lowercase identifier with no whitespace or attributes (`<path>`, `<label>`) or is `...` (`<...>`), and accepts a verbatim HTML element carrying attributes or a closing form (such as `<div id="confirm-overlay">` or `</div>`). A bare `<div>` with no attributes falls on the rejected side of this rule; the Goal's `<div ...>` is the attribute-bearing line quoted in Context. Keep the tokenized `PLACEHOLDER_MARKERS` check unchanged; it already rejects `<TODO>`.
+1. In `is_placeholder`, replace the blanket `^<[^>]+>$` match with a rule that rejects an angle-bracketed string whose interior is a bare lowercase identifier with no whitespace or attributes (`<path>`, `<label>`) or is `...` (`<...>`), and accepts a verbatim HTML element carrying attributes or a closing form (such as `<div id="confirm-overlay">` or `</div>`). A bare `<div>` with no attributes falls on the rejected side of this rule; the Goal's `<div ...>` is the attribute-bearing line quoted in Context. Leave the tokenized `PLACEHOLDER_MARKERS` check unchanged in this task; the sibling `tasks/agent-spinner_quoted-placeholder-words.md` task lands after this one and replaces it with a marker-only word rule, so this task's change is the angle-bracket rule alone.
 2. Add a `ledger_run.sh` scenario where a staged reader row's recorded input contains an HTML element line, a return's `examined` receipt quotes that line verbatim, and `accept` succeeds; add a negative control where a placeholder slot such as `<path>` is still rejected.
 
 ## Acceptance

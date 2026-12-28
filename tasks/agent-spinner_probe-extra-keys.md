@@ -2,8 +2,8 @@
 description: "Accept an agent_spinner probe return that carries extra keys beside its capabilities object, so a correct probe is no longer refused and spawned again."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T05:42:13Z
-updated: 2026-12-28T05:22:03Z
-status: open
+updated: 2026-12-28T20:44:50Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -26,14 +26,14 @@ reported-by: "Andreas Hoffmann"
   - Six runs lost the probe row after two refused attempts: `clean_corpus`, `containment_one_path`, `judgement_surfaced`, `phase_plan_announcement`, `planted_defect`, and `roster_partial_stop`. They went on with "unverified" capabilities.
   - Six of the eight reports and saved returns name extra keys as the cause. The `containment_one_path` report says that the probe brief "does not forbid" them.
 - In two of these runs the orchestrator then tried the ordinary `accept`. The ledger listed every key of a full return as missing, which hides the real cause.
-- Two live tasks edit the same two functions. [agent-spinner_probe-required-capabilities.md](agent-spinner_probe-required-capabilities.md) makes `accept_probe()` refuse a return that lacks a required capability and keeps the merge of nested and top-level keys as it is. This task changes that merge, so land the two together or adapt the later one. [agent-spinner_probe-brief-containment.md](agent-spinner_probe-brief-containment.md) adds a paragraph to `probe_brief()`.
+- Other live `tasks/agent-spinner_*.md` tasks whose body names `accept_probe` or `probe_brief` edit the same two functions. [agent-spinner_probe-required-capabilities.md](agent-spinner_probe-required-capabilities.md) makes `accept_probe()` refuse a return that lacks a required capability and adopts this task's merge contract; land the two together. [agent-spinner_probe-brief-containment.md](agent-spinner_probe-brief-containment.md) adds a paragraph to `probe_brief()`.
 
 ## Approach
 
 - When the return carries a `capabilities` object, read capabilities from that object alone and ignore the other top-level keys. Keep the flat form for a return without the object.
-- Keep the check for a conflicting value only where both forms name the same capability, or drop it if the first change makes it unreachable. State which in the code comment.
-- In `probe_brief()`, say that the block needs `brief` and `capabilities`, and that notes belong in the text before the block.
-- When the ordinary `accept` is called for a probe row, refuse with a message that names `accept --probe`, instead of listing the missing keys.
+- Drop the nested/top-level conflict check, which reading capabilities from the `capabilities` object alone makes unreachable, and say so in the code comment. Rewrite the existing conflict-refusal assertions in `tests/agent_spinner/script_tests/ledger_run.sh` `scenario_probe` in place: the return `{"capabilities":{"delegation_surface":"established"},"delegation_surface":"assumed_absent"}` is accepted with `delegation_surface` recorded once as `established`, replacing the three refusal assertions rather than adding new ones. The ready sibling `tasks/agent-spinner_probe-required-capabilities.md` `## Approach` item 2 already names this task's merge contract; keep the two aligned when landing.
+- In `probe_brief()`, rewrite the existing sentence that starts "Put the capabilities in a `capabilities` object inside the JSON block" in place so it states that the block needs `brief` and either the `capabilities` object or flat top-level capability keys, and that notes belong in the text before the JSON block. Keep that sentence consistent with the flat-form acceptance it already names, and rewrite the `ledger_run.sh` assertion that pins the old sentence to match the new text.
+- Rewrite the opening of `cmd_accept()` in place: read the roster row with `row_or_none(args.label)` before the `if not led.run` guard, and when that row has `phase == "probe"`, die naming `accept --probe` instead of listing the missing keys. Leave the no-open-run guard and the `find_row(args.label)` unknown-label error unchanged for every other label.
 
 ## Acceptance
 

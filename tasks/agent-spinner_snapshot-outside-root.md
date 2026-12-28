@@ -2,7 +2,7 @@
 description: "Refuse any agent_spinner snapshot path resolving outside the working root so copies cannot escape the run directory."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-28T01:49:30Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -18,7 +18,7 @@ reported-by: "Andreas Hoffmann"
 - `cmd_snapshot` in `plugins/ai_dev/skills/agent_spinner/scripts/run_ledger.py` computes `rel = norm_path(led.root, rel)` and then `dest = led.path("snapshots", "inputs", args.label, rel)`. For an absolute path outside the root, `norm_path` returns a `../..` relative chain, and `Ledger.path` joins it without checking, so the copy lands outside the run directory.
 - `cmd_brief --target` already refuses `os.path.isabs(target) or target == ".." or target.startswith("../")` with `brief target %s resolves outside the project; refusing row %s`, while `cmd_snapshot` has no equivalent refusal.
 - `references/run-protocol.md` `### snapshot` promises each copy lands at `snapshots/inputs/<label>/<path>`.
-- [The brief input materialization task](agent-spinner_brief-materialize-and-render-inputs.md) also edits `cmd_snapshot` to refuse reserved paths; coordinate the two edits so both refusals land without dropping the other's test cases.
+- [The brief input materialization task](agent-spinner_brief-materialize-and-render-inputs.md) also edits `cmd_snapshot` to refuse reserved paths, and [the snapshot-after-return task](agent-spinner_snapshot-after-return.md) edits `cmd_snapshot` to record timestamps; coordinate all three edits so each refusal, copy, and timestamp behavior lands without dropping the others' test cases.
 
 ## Approach
 

@@ -2,7 +2,7 @@
 description: "Make agent_spinner brief materialize request.txt, intent.md, and relayed returns under snapshots/inputs/<label>/ and render their absolute paths in the brief."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-26T20:35:14Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -27,7 +27,7 @@ reported-by: "Andreas Hoffmann"
 3. Append an access line to the rendered brief naming the absolute path of each relayed return and, for a non-withheld `--relay` row only, of `request.txt` and `intent.md` when present, so the brief's own paths replace the `[path]` placeholder; a `--withheld` row renders no relayed-return path and neither `request.txt` nor `intent.md` path and its snapshot directory holds no relayed, request, or intent copy; a brief with no `--relay` renders neither `request.txt` nor `intent.md` path and its snapshot directory holds neither copy. Update the Access block and Checking pass wording in `references/role-prompts.md` to point at the rendered paths and keep `--relay` admission in `admitted_inputs` consistent.
 4. Add a regression scenario to `tests/agent_spinner/script_tests/ledger_run.sh` that stages an accepted producer row and runs `brief --relay`; assert the copies exist under `snapshots/inputs/<label>/`, the brief names their absolute paths, a receipt taken from the copied relayed return is accepted, and an `accept --log` audit over reads of the rendered paths records no `outside_reads`.
 
-Coordinate with [the return channel path task](agent-spinner_return-channel-path.md): both edit `cmd_brief`'s closing-block rendering and `references/role-prompts.md`, so land that path fix first and build the access line beside it.
+Coordinate with [the return channel path task](agent-spinner_return-channel-path.md): both edit `cmd_brief`'s closing-block rendering and `references/role-prompts.md`, so land that path fix first and build the access line beside it. Coordinate also with [the snapshot outside-root task](agent-spinner_snapshot-outside-root.md), [the snapshot-after-return task](agent-spinner_snapshot-after-return.md), and [the snapshot-only-reading task](agent-spinner_snapshot-only-reading.md), which edit `cmd_snapshot` or `admitted_inputs`; keep each other's copy, refusal, timestamp, and admission rules.
 
 ## Acceptance
 

@@ -2,7 +2,7 @@
 description: "Extend the OpenCode agent_spinner guard to every session that loaded agent_spinner, denying helper spawns without an open run ledger."
 scope: plugins/ai_dev
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-28T00:36:41Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -16,7 +16,7 @@ A session that loaded `agent_spinner` cannot spawn a helper while no open `.agen
 ## Context
 
 - No shipped hook or plugin currently guards `agent_spinner` ordering: `harness-plugins/opencode_v2/` carries no agent_spinner package, and `plugins/ai_dev/hooks/` guards `CHARTER.md` alone.
-- [The spin load-before-spawn guard task](agent-spinner_spin-load-before-spawn-guard.md) is live and `ready`; its Goal and Approach deliberately limit the guard to `event's agent is spin` and leave events from every other agent untouched. It does not cover a non-spin session that loads `agent_spinner` through the skill tool.
+- [The spin load-before-spawn guard task](agent-spinner_spin-load-before-spawn-guard.md) is live and `ready`; its Goal and Approach limit the guard to `event's agent is spin`, note that this task lands after it and extends the guard to a session with a recorded load, and leave events from every other session with no load record untouched. It does not cover a non-spin session that loads `agent_spinner` through the skill tool.
 - `SKILL.md` `<invocation_boundary>` and `references/checks.md` `## C9. Hand stamps, completed artifacts, and markers to their owners.` constrain a run that already exists through ledger close conditions; they do not stop a session that loaded the skill from spawning helpers without opening a run.
 - In `ses_agent_spinner_daily_review_0400`, sessions loaded `agent_spinner` under other agents, spawned dozens of helpers with no `.agent_spinner/run.json`, and directly edited stamped task files.
 - Repository source and the deployed plugin set agree on the absence.

@@ -2,7 +2,7 @@
 description: "Give auto_shaper_wiki a no-conflict premise-coherence disposition so logs stop forcing mislabels."
 scope: plugins/knowledge_management/agents
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-27T23:14:17Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<premise_coherence>`, add a `no conflict` disposition for a changed page whose conflict test finds no claim-versus-framing conflict, recording the checked evidence span, and name it in `<report_changes>`, `<verify_output>`, and `<append_audit_log_entry>` alongside the four conflict branches so every changed page still gets a truthful premise-coherence line. Coordinate with [the audit heading shape task](wiki_audit-heading-shape.md) and [the log heading clock-read task](wiki_log-heading-clock-read.md), which also edit `<append_audit_log_entry>` and add checks to `tests/wiki/layer1/agent_contract.py` and `run.sh`; keep each other's heading and premise-line clauses. Ship after [the full-read-before-edit task](wiki_auto-shaper-full-read-before-edit.md), whose inbound ordering requires its full-read precondition in `<premise_coherence>` first.
+1. In `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<premise_coherence>`, add a `no conflict` disposition for a changed page whose conflict test finds no claim-versus-framing conflict, recording the checked evidence span, and name it in `<report_changes>`, `<verify_output>`, and `<append_audit_log_entry>` alongside the four conflict branches so every changed page still gets a truthful premise-coherence line. Coordinate with [the audit heading shape task](wiki_audit-heading-shape.md) and [the log heading clock-read task](wiki_log-heading-clock-read.md), which also edit `<append_audit_log_entry>` and add checks to `tests/wiki/layer1/agent_contract.py` and `run.sh`; keep each other's heading and premise-line clauses. Also coordinate with [the lint outcome command form task](wiki_auto-shaper-lint-outcome-command-form.md) and [the propagation report task](wiki_fix-report-includes-propagation-report.md), which also edit `<verify_output>` in `auto_shaper_wiki.md`; keep each other's lint-outcome and propagation-report clauses. Ship after [the full-read-before-edit task](wiki_auto-shaper-full-read-before-edit.md), whose inbound ordering requires its full-read precondition in `<premise_coherence>` first.
 2. Keep the four conflict dispositions, the conflict test, and the post-`700b7e91` all-carriers rule unchanged.
 3. Extend `tests/wiki/layer1/agent_contract.py` (and its `tests/wiki/layer1/run.sh` wiring) to pin the no-conflict disposition and fail on the prior contract that demanded a conflict branch for every changed page. Follow the version-bump rules for `knowledge_management` and `auto_shaper_wiki` in the implementing commit.
 

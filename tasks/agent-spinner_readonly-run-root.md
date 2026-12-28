@@ -2,7 +2,7 @@
 description: "Let agent_spinner run a read-only ask from a working root outside the repository via an explicit --root option and documented temp-root workflow."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-28T01:16:12Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -23,7 +23,7 @@ A read-only ask that forbids writing inside the repository runs through the ledg
 
 ## Approach
 
-1. Add a `--root DIR` option to every verb's subparser in `run_ledger.py` (registered on each subparser or a shared parent parser, so it parses after the verb as in `init --root <tempdir>` and `gate --root DIR ... -- cmd`, keeping `gate` the first token for `main()`'s `raw[0] == "gate"` split) that sets the working root explicitly, defaulting to the current directory as today. Resolve `repo_root(os.path.realpath(DIR))` so a git directory still resolves to its toplevel and a non-repository temporary directory falls back to itself; keep the run at `<root>/.agent_spinner/` and keep the one-open-run-per-working-root invariant.
+1. Add a `--root DIR` option to every verb's subparser in `run_ledger.py` (registered on each subparser or a shared parent parser, so it parses after the verb as in `init --root <tempdir>` and `gate --root DIR ... -- cmd`, keeping `gate` the first token for `main()`'s `raw[0] == "gate"` split) that sets the working root explicitly, defaulting to the current directory as today. Coordinate with [the rows add units task](agent-spinner_rows-add-units.md), which adds `--add`/`--unit-path` to the `rows` parser and handler; both edit `build_parser()` and `cmd_rows`, so keep each other's options. Resolve `repo_root(os.path.realpath(DIR))` so a git directory still resolves to its toplevel and a non-repository temporary directory falls back to itself; keep the run at `<root>/.agent_spinner/` and keep the one-open-run-per-working-root invariant.
 2. Update `SKILL.md` `<role>` and `<start_here>` and `references/run-protocol.md` `## Run directory` and `### init` to state that a read-only ask uses a non-repository temporary working root, either with `--root DIR` or by changing to that directory before `init`, that `init` records the hashed-walk narrowing when the root is not a repository, that the orchestrator copies each repository file the ask reads into the temp root before `init` and passes its root-relative path to `brief --target`, `snapshot`, and `--acceptance` (path resolution stays anchored at `led.root`, which holds the only copies the ledger reads and the only files it writes, and the hashed-walk baseline therefore covers the copied corpus), and that the orchestrator writes no ledger files by hand.
 3. Add `ledger_run.sh` scenarios: running `init` with `--root <tempdir>` from a repository working directory creates `<tempdir>/.agent_spinner/run.json` with `is_repo` false, `hashed_walk` true, and a narrowing record, leaves the repository tree untouched, and a subsequent `status --root <tempdir>` finds the run; the scenario fails against the pre-fix parser. Keep the default no-`--root` behavior covered by existing scenarios.
 

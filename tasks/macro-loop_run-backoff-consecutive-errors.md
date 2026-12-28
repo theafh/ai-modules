@@ -2,7 +2,7 @@
 description: "Stop a settle-path run_backoff or recover_fresh from consuming macro-loop's consecutive_errors budget, matching the dispatch path."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T04:58:51Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -22,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `applyFailure`, keep the existing `classify(record.classifierInput ?? message)` ahead of counting and keep `state.consumed = countFailure(state.consumed)` in place ahead of the `record.foldStatus === "failed"` branch, but skip that count only when `record.foldStatus !== "failed"` and `classification.response` is `run_backoff` or `recover_fresh`. Every fold failure still counts regardless of classification, since the fold branch's `skip`, `escalate`, and `default` cases all return inside it, and a non-fold failure counts unless it classifies as `run_backoff` or `recover_fresh`, matching `handleDispatchError`. Coordinate with [the run-backoff log-event task](macro-loop_run-backoff-log-event.md), which edits the same `applyFailure` `run_backoff` branch to append a log entry; keep each other's log and counting changes.
+1. In `applyFailure`, keep the existing `classify(record.classifierInput ?? message)` ahead of counting and keep `state.consumed = countFailure(state.consumed)` in place ahead of the `record.foldStatus === "failed"` branch, but skip that count only when `record.foldStatus !== "failed"` and `classification.response` is `run_backoff` or `recover_fresh`. Every fold failure still counts regardless of classification, since the fold branch's `skip`, `escalate`, and `default` cases all return inside it, and a non-fold failure counts unless it classifies as `run_backoff` or `recover_fresh`, matching `handleDispatchError`. Coordinate with [the run-backoff log-event task](macro-loop_run-backoff-log-event.md), which edits the same `applyFailure` `run_backoff` branch to append a log entry, and with [the API-key binding error task](macro-loop_error-policy-api-key-binding.md), which classifies provider API-key binding errors as `run_backoff` and relies on this task's counting rule; keep each other's log and counting changes.
 2. Keep counting ordinary failures, retries, skips, escalations, and fold failures as today; keep `providerBackoffCount` and `backoffUntil` behavior unchanged.
 3. Add tests in `test/error-policy.test.ts` or the state-machine/ticker suites proving a settle-path `run_backoff` and `recover_fresh` do not increment `consecutiveErrors`, an ordinary failure still does, and the run does not pause at the consecutive_errors budget under repeated provider backoff.
 

@@ -2,7 +2,7 @@
 description: "Reconcile auto_shaper_wiki's conflicting rules on intentional length-only heading-label info findings so one rule wins and the live info bucket stays unreviewed-only."
 scope: plugins/knowledge_management
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-26T02:08:40Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -22,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. Add length-only `heading-label` findings to `<lint_clean>`'s explicit carve-out list (alongside the log-rotation and `raw/` filename carve-outs) and mirror the carve-out in the hub's accepted-finding route, so the `<fix_heading_label>` leave-standing rule wins without an Accepted bullet. Narrow `<lint_clean>`'s general sentence rather than deleting it: keep the `- Accepted finding:` bullet route for every other intentional info-level finding (for example `size`, which `<topic_separation>` and `<fix_oversized_page>` still require to be recorded as a bullet), and rewrite the "live info bucket at exit holds only findings no one has reviewed yet" clause to account for the carve-outs, so no agent can satisfy both readings.
+1. Add length-only `heading-label` findings to `<lint_clean>`'s explicit carve-out list (alongside the log-rotation and `raw/` filename carve-outs) and mirror the carve-out in the hub's accepted-finding route, so the `<fix_heading_label>` leave-standing rule wins without an Accepted bullet. Coordinate with [the inline-update propagation closure task](wiki_inline-update-propagation-closure.md), which also edits the hub's `<inline_iteration_loop>` to cite the propagation closure; keep each other's accepted-finding carve-out and propagation rule. Coordinate also with [the hub split task](wiki_skill-loaded-content-truncation.md), which lands after this task, moves `<inline_iteration_loop>` into a reference, and re-points the contract check. Narrow `<lint_clean>`'s general sentence rather than deleting it: keep the `- Accepted finding:` bullet route for every other intentional info-level finding (for example `size`, which `<topic_separation>` and `<fix_oversized_page>` still require to be recorded as a bullet), and rewrite the "live info bucket at exit holds only findings no one has reviewed yet" clause to account for the carve-outs, so no agent can satisfy both readings.
 2. Keep the blocks that state the rule — `<lint_clean>`, `<fix_heading_label>`, `<relint_until_clean>`, and `<linter_is_truth_for_structure>` — consistent with the chosen rule; `<remediate>` carries the rule through its `<fix_heading_label>` child, and `<verify_output>` carries only report shape and is left unchanged. Update the `## Lint` grammar documentation only if the chosen rule changes what a bullet records.
 3. Extend `tests/wiki/layer1/agent_contract.py` (and its `tests/wiki/layer1/run.sh` wiring) to pin the chosen rule and prove the opposite branch is gone, with a negative fixture failing on the prior contradictory text. Follow the version-bump rules for `knowledge_management` and `auto_shaper_wiki` in the implementing commit.
 

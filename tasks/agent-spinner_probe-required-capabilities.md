@@ -2,7 +2,7 @@
 description: "Make accept --probe require a delegation result, concurrency, and depth_control so probe.json cannot record a partial capability set."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T12:48:36Z
-updated: 2026-12-28T00:50:51Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -22,14 +22,14 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-1. In `accept_probe`, after merging and normalising nested and top-level capability keys and after the ledger-derived `read_only`, `read_only_source`, `model`, and `depth` values are added, require the four capabilities. Treat the delegation surface as satisfied by a capability key whose name contains `delegat` or `spawn` (matching the `probe_entry_delegation_is` grader helper), and require `depth_control` and `concurrency` by name; `read_only` is always present from route metadata. Die with a named error listing every missing capability before writing `probe.json` or changing the row state, so a refused return leaves `probe.json` and the roster unchanged.
-2. Keep the existing value validation, flat/nested merge rules, conflict refusal, and read-only/model/depth derivation unchanged. A return that carries all required capabilities with accepted values is accepted as before.
-3. Update `probe_brief` only if needed to keep its wording consistent with the refusal; keep the canonical key names and the bare-token last line. Update `references/run-protocol.md` `## P1, open the run` `**Checks.**` and `### accept` `--probe` entry (and `SKILL.md` `<capability_probe>` if it states acceptance) to state that a probe return missing any required capability is refused. Update the stale `probe_entry_delegation_is` comment in `tests/agent_spinner/evals/grade.sh` that says `probe_brief` fixes no key name, since the brief now names the canonical keys.
+1. In `accept_probe`, after reading and normalising capability keys under the merge contract settled by [agent-spinner_probe-extra-keys.md](agent-spinner_probe-extra-keys.md) and after the ledger-derived `read_only`, `read_only_source`, `model`, and `depth` values are added, require the four capabilities. Treat the delegation surface as satisfied by a capability key whose name contains `delegat` or `spawn` (matching the `probe_entry_delegation_is` grader helper), and require `depth_control` and `concurrency` by name; `read_only` is always present from route metadata. Die with a named error listing every missing capability before writing `probe.json` or changing the row state, so a refused return leaves `probe.json` and the roster unchanged.
+2. Keep the existing value validation and read-only/model/depth derivation unchanged, and use the merge contract settled by the probe extra-keys task, which lands with this task: when a `capabilities` object is present, read capabilities from that object alone and ignore other top-level keys; keep the flat form only for a return without the object; and drop the nested/top-level conflict refusal. A return that carries all required capabilities with accepted values is accepted as before.
+3. Update `probe_brief` only if needed to keep its wording consistent with the refusal; keep the canonical key names and the bare-token last line. Update `references/run-protocol.md` `## P1, open the run` `**Checks.**` and `### accept` `--probe` entry (and `SKILL.md` `<capability_probe>` if it states acceptance) to state that a probe return missing any required capability is refused; coordinate with [the probe brief containment task](agent-spinner_probe-brief-containment.md), which also edits the P1 `**Checks.**` probe-brief sentence, so each rewrites only its own sentence and keeps the other's addition. Update the stale `probe_entry_delegation_is` comment in `tests/agent_spinner/evals/grade.sh` that says `probe_brief` fixes no key name, since the brief now names the canonical keys.
 4. Update `tests/agent_spinner/script_tests/ledger_run.sh` so existing probe scenarios send the full required capability set, and add negative cases for an empty `capabilities` object, a missing delegation key, a missing `concurrency`, and a missing `depth_control`, each asserting a non-zero exit naming the missing capability and an unchanged `probe.json`; add a positive case with the three helper keys and a derived read-only lever. No behavioural eval is re-run for this change: Acceptance names only the deterministic suites and no eval fixture stages a probe return, so recorded verdicts stand.
 
 **Out of scope:**
 
-- Changing the accepted capability value vocabulary or the flat/nested return shapes beyond requiring the capabilities to be present.
+- Changing the accepted capability value vocabulary or the flat/nested return shapes beyond requiring the capabilities to be present and adopting the merge contract the probe extra-keys task settles.
 - Fixing the unrelated probe-brief or probe-row findings already carried by live `agent-spinner_*` tasks.
 
 ## Acceptance

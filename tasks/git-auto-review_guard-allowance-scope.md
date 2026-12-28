@@ -2,7 +2,7 @@
 description: "Gate run_gate_guard.sh permitted-path allowances on git-ignore state so a tracked file under a permitted prefix stays inside gate-window coverage."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-28T02:34:17Z
+updated: 2026-12-28T20:44:50Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -27,7 +27,7 @@ reported-by: "Andreas Hoffmann"
 - Gate each permitted-path allowance in `run_gate_guard.sh`'s `is_gate_allowed_path`, `is_run_owned_path`, and Python `allowed()` mirror on git-ignore state (for example by consulting the ignored-path set from `git ls-files --others --ignored --exclude-standard` or `git check-ignore`), so a tracked or otherwise non-ignored path under a permitted prefix stays in the compared sets and is reported as divergence. Keep the allowed prefixes themselves unchanged.
 - Update `tests/git_auto_review/script_tests/run.sh` gate-guard scenarios to pin the contract: an ignored path under each permitted prefix stays tolerated, and a tracked file under a permitted prefix modified during the gate window prints its path and exits 3. Adjust the existing `s42_run_gate_guard_detects_tree_changes` fixture so every permitted path it stages is actually ignored in that sandbox, and keep the path-only verdict pins in the script tests aligned with the new ignore-state checks.
 - Keep the bash and Python guard allowed-path decisions in agreement, and keep the header/usage/comment wording in `run_gate_guard.sh` consistent with the ignored-only contract.
-- Rewrite the **Stop rule.** Open-step sentence in `plugins/ai_dev/skills/git_auto_review/SKILL.md` in place so `.git_review/`, `.git_auto_review/`, and the harness run-output trees the `<snapshots>` `pre-fix.ignored.manifest` entry lists are described as tolerated only when git-ignored, keeping the `s41`-pinned phrases `` already-ignored `__pycache__`/`.pyc` ``, `.macro-loop/`, `.git_review/`, `harness run-output trees`, `.git_auto_review/`, and `evidence-scratch directory outside the reviewed tree`.
+- Rewrite the **Stop rule.** Open-step sentence in `plugins/ai_dev/skills/git_auto_review/SKILL.md` in place so `.git_review/`, `.git_auto_review/`, and the harness run-output trees the `<snapshots>` `pre-fix.ignored.manifest` entry lists are described as tolerated only when git-ignored, coordinating with the gate in-tree build output task and [the stop report neutral attribution task](git-auto-review_stop-report-neutral-attribution.md), which also rewrite that Open-step sentence or extend `s41_gate_tree_immutability_contract`, so each keeps the others' clauses and assertions, keeping the `s41`-pinned phrases `` already-ignored `__pycache__`/`.pyc` ``, `.macro-loop/`, `.git_review/`, `harness run-output trees`, `.git_auto_review/`, and `evidence-scratch directory outside the reviewed tree`.
 - Follow the standing repo rules' version-bump discipline for the `ai_dev` plugin in the implementing commit.
 
 **Out of scope:**

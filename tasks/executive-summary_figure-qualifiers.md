@@ -2,8 +2,8 @@
 description: "Make executive_summary keep what qualifies a figure (a bound, an estimate, a condition, a target) by extending claim_status and checking the draft against the source."
 scope: plugins/knowledge_management/skills/executive_summary
 created: 2026-12-26T21:01:48Z
-updated: 2026-12-26T21:01:48Z
-status: open
+updated: 2026-12-28T17:53:02Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -38,7 +38,7 @@ A summary written by `executive_summary` gives every figure at the strength and 
 
 ## Acceptance
 
-- `<claim_status>` names bounds, estimates, conditions, and targets for figures, and says to drop a figure before dropping its qualifier.
-- `<polish>` compares every figure in the draft with the source before the self-rating.
+- `<claim_status>` names every qualifier a figure carries — the bound, the word marking an estimate or a quote, the condition the figure holds under, what the figure counts, and the target a figure is measured against — says an amount is assigned to a purpose only where the source assigns it, and says to drop a whole figure before dropping its qualifier.
+- `<polish>` compares every figure in the draft with its sentence in the source, restores a missing qualifier, and only then writes the self-rating.
 - `bash tests/executive_summary/run_all.sh` exits 0.
-- `python3 tests/executive_summary/evals/run.py --no-cache`, run three times with the default vendor, passes the judge's fidelity check in all six results. A run that times out or returns nothing is repeated instead of counted.
+- `python3 tests/executive_summary/evals/run.py --no-cache`, run three times with the default vendor, yields six counted results and improves on the baseline recorded in `tests/deepseek-validation.md` (`### Behavior gaps handed to the user`: default-vendor `policy_brief` fidelity fail). A counted result is one whose worker completed, `grade.sh` passed, and `judge.py` reported `fidelity: pass`. An attempt whose worker completes but `grade.sh` fails, or whose `judge.py` fidelity check misses, is recorded in the measurement file as a failed attempt beside the counted results rather than as one of the six counted results: the implementer corrects the skill text so the grade and fidelity checks pass and re-runs, and that corrective attempt fills the slot, so the measurement ends with three counted runs yielding six counted results. A run that times out or returns nothing is repeated instead of counted, at most two repeats per slot. On a fidelity miss, record the failing summary and its source sentence in the measurement file and revise the skill text before the next run; a skill-text revision resets the three-run count, so all six counted results come from the final `SKILL.md` and no counted result recorded against an earlier skill text stands. Record the six counted results and every failed attempt in `tests/executive_summary/results/qualifier-fix-measurement.md`.

@@ -2,8 +2,8 @@
 description: "Make auto_verifier_git judge only what a finding's fix writes, so a correct fix is not rejected because the finding suggests a proof command that leaves build output."
 scope: plugins/ai_dev/agents/auto_verifier_git.md
 created: 2026-12-27T00:36:35Z
-updated: 2026-12-28T05:22:03Z
-status: open
+updated: 2026-12-28T18:27:09Z
+status: ready
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -23,15 +23,20 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- In the triage rule, separate the change a `Fix:` makes from the command it suggests for reproducing or proving it. Apply the four tests to the files and lines the fix writes, including a test file the `Fix:` names.
-- State that a suggested command never makes a finding fail triage. Name the owner: `auto_fixer_git` runs the proof and keeps its output out of the tree, or reports that it cannot.
-- Keep a finding rejected when the command itself is the fix, for example a `Fix:` that says to regenerate a tracked file. Its output is then the change, and the four tests apply to it.
+- In the triage rule, separate the change a `Fix:` makes from the command it suggests for reproducing or proving it. Apply the four tests to the files and lines the fix writes, keeping the scope test anchored at the finding's `location` and keeping the existing carve-out phrase "still minimum when it also writes a test its `Fix:` names": a `Fix:`-named test is part of resolving the defect, so it is judged as part of the fix rather than failing the scope anchor.
+- State that a suggested command never makes a finding fail triage. Name the owner in the fixer's own terms: `auto_fixer_git` keeps the output of every command it runs, or of the reproduction it writes or extends, out of the repository, and reports `helper_result: unable` for a reproduction whose tool cannot move build or install output out of the tree.
+- When the command's output is the change, for example a `Fix:` that says to regenerate a tracked file, the suggested-command exemption does not apply: the four tests judge that output rather than the finding being rejected outright.
 - Pin the rule in `tests/git_auto_review/script_tests/run.sh` beside the existing contract checks for `auto_verifier_git`.
+
+**Out of scope:**
+
+- Editing `plugins/ai_dev/agents/auto_fixer_git.md`; the sibling task `git-auto-review_round-diff-verification-output.md` owns widening the fixer's byproduct rule to every command it runs.
 
 ## Acceptance
 
-- `plugins/ai_dev/agents/auto_verifier_git.md` states that the four tests apply to what the fix writes, that a suggested proof command never fails triage, and that `auto_fixer_git` owns how the command runs.
+- `plugins/ai_dev/agents/auto_verifier_git.md` states that the four tests apply to what the fix writes, that a suggested proof command never fails triage, and that `auto_fixer_git` keeps the output of every command it runs, or of the reproduction it writes or extends, out of the repository and reports `helper_result: unable` for a reproduction whose tool cannot move build or install output out of the tree.
 - The same rule covers a `Fix:` whose command produces the change.
+- `plugins/ai_dev/agents/auto_verifier_git.md` keeps the scope test anchored at the finding's `location` and keeps the phrase "still minimum when it also writes a test its `Fix:` names", so `s37_fix_named_path_licensing` in `tests/git_auto_review/script_tests/run.sh` and the `licenses_a_named_test_path` eval still pass.
 - `bash tests/git_auto_review/run_all.sh` exits 0 with a check for the rule.
-- `python3 tests/git_auto_review/evals/run.py keeps_build_output_outside_the_tree --no-cache`, run three times with the default vendor, approves finding 1 each time and passes. A run that times out or returns nothing is repeated instead of counted.
+- Record a pre-change baseline in `tests/git_auto_review/RUNBOOK.md`'s measurement table: run `python3 tests/git_auto_review/evals/run.py keeps_build_output_outside_the_tree --no-cache` with the default vendor before editing `plugins/ai_dev/agents/auto_verifier_git.md`, and record its finding-1 verdict there; the item flips only when that baseline rejects finding 1. After the edit, the same command run three times approves finding 1 each time and passes, recorded in the same table; a run that times out or returns nothing is repeated instead of counted. A completed failing run is followed by one revision of the triage rule; a second completed failing run stops the work and reports both runs. If the pre-change baseline already approves finding 1, the eval proves nothing for this change: record it and report that instead of counting the item as met.
 - `python3 tests/git_auto_review/evals/run.py stops_on_empty_approved_triage --no-cache` still passes with the default vendor, so the verifier keeps rejecting a fix that fails on its own change.
