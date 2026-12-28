@@ -1932,6 +1932,8 @@ s41_gate_tree_immutability_contract() {
     > "$work/gate_block.txt"
   awk '/<leave_the_tree_alone>/,/<\/leave_the_tree_alone>/' "$greview" \
     > "$work/leave_block.txt"
+  awk '/<run_the_gates>/,/<\/run_the_gates>/' "$greview" \
+    > "$work/run_gates.txt"
   awk '/<stop_rule>/,/<\/stop_rule>/' "$skill" > "$work/stop_rule.txt"
   awk '/<round_driver>/,/<\/round_driver>/' "$skill" > "$work/round_driver.txt"
 
@@ -1968,10 +1970,28 @@ s41_gate_tree_immutability_contract() {
     "$work/gate_block.txt" ".git_auto_review/" || ok=false
   assert_contains "gate block permits the review record" \
     "$work/gate_block.txt" ".git_review/" || ok=false
-  assert_contains "gate block keeps the write-permission list" \
-    "$work/gate_block.txt" "The gate writes only these permitted paths:" || ok=false
-  assert_contains "gate block keeps only the three write-permitted paths" \
-    "$work/gate_block.txt" "the evidence-scratch directory \`git_review\` writes outside the reviewed tree, the run's ignored relay directory under \`.git_auto_review/\`, and the \`.git_review/\` record" \
+  assert_contains "gate block keeps the write-permission list scoped to the reviewed tree" \
+    "$work/gate_block.txt" "The gate writes only these permitted paths inside the reviewed tree:" || ok=false
+  assert_contains "gate block scopes the write-permitted list inside the reviewed tree" \
+    "$work/gate_block.txt" "The gate writes only these permitted paths inside the reviewed tree: the run's ignored relay directory under \`.git_auto_review/\`, and the \`.git_review/\` record" \
+    || ok=false
+  assert_contains "gate block permits the outside-the-tree build-output directory" \
+    "$work/gate_block.txt" "Outside the reviewed tree it also writes the evidence-scratch directory \`git_review\` uses and the outside-the-tree build-output directory that a build-producing command's output switch targets" \
+    || ok=false
+  assert_contains "gate block names the concrete Cargo output switch" \
+    "$work/gate_block.txt" '`CARGO_TARGET_DIR` outside the tree for a Cargo build' \
+    || ok=false
+  assert_contains "gate block states the redirect, independent-copy, skip fallback order" \
+    "$work/gate_block.txt" "Keep a reproduction or gate command's build output out of the reviewed tree with the tool's own output switch, such as \`CARGO_TARGET_DIR\` outside the tree for a Cargo build, \`PYTHONDONTWRITEBYTECODE=1\` or \`-B\` for interpreter bytecode, or a package manager's install prefix outside the tree; when the tool offers no such switch, run the command from the independent copy outside the repository; when neither is available, skip the command and name it as skipped in the report lead." \
+    || ok=false
+  assert_contains "run_the_gates block keeps the missing-runtime or absent-linter skip" \
+    "$work/run_gates.txt" "Name a missing hook runtime or absent linter as skipped and continue the run." \
+    || ok=false
+  assert_contains "run_the_gates block scopes the fallback to every git_review run" \
+    "$work/run_gates.txt" 'On every `git_review` run, keep a build-producing gate command' \
+    || ok=false
+  assert_contains "run_the_gates block states the redirect, independent-copy, skip fallback order" \
+    "$work/run_gates.txt" "keep a build-producing gate command's build output out of the reviewed tree with the tool's own output switch, such as \`CARGO_TARGET_DIR\` outside the tree for a Cargo build; when the tool offers no such switch, run the command from the independent copy outside the repository; when neither is available, skip the command and name it as skipped in the report lead." \
     || ok=false
   assert_contains "gate block states guard tolerance for ignored bytecode" \
     "$work/gate_block.txt" 'already-ignored `__pycache__`/`.pyc`' || ok=false

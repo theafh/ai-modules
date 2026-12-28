@@ -2,7 +2,7 @@
 description: "Gate run_gate_guard.sh permitted-path allowances on git-ignore state so a tracked file under a permitted prefix stays inside gate-window coverage."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-28T20:44:50Z
+updated: 2026-12-28T22:33:20Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -33,7 +33,7 @@ reported-by: "Andreas Hoffmann"
 **Out of scope:**
 
 - Narrowing the documented contract to unconditional path prefixes; that accepts an uncovered tracked-path change during the gate window and contradicts the guard's audit-coverage invariant.
-- Adding `target/` or other build output to the permitted prefixes; the [gate in-tree build output task](git-auto-review_gate-in-tree-build-output.md) owns prevention by redirecting a build-producing gate command's output or skipping it, and this guard keeps surfacing in-tree build output.
+- Adding `target/` or other build output to the permitted prefixes; the [gate in-tree build output task](archive/git-auto-review_gate-in-tree-build-output.md) owns prevention by redirecting a build-producing gate command's output or skipping it, and this guard keeps surfacing in-tree build output.
 
 ## Acceptance
 
