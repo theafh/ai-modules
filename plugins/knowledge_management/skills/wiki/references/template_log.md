@@ -2,7 +2,8 @@
 
 > Chronological record of wiki changes. Append-only for settled entries.
 > Format: `## [YYYY-MM-DD HH:MM] action | subject`. The timestamp is local
-> 24-hour wall-clock time, and it is what keeps every new heading unique.
+> 24-hour wall-clock time, read from `date '+%Y-%m-%d %H:%M'` where the heading
+> is written, and it is what keeps every new heading unique.
 > Actions: ingest, update, query, lint, create, archive, delete, audit, import, session-wrapup, rotate
 > Entries: an entry settles at commit. A `## [` entry the last commit already
 > contains is settled, and append-only protects it. An entry the working tree

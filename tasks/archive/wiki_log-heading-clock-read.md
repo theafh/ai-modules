@@ -2,9 +2,11 @@
 description: "Instruct wiki log and audit entry writers to read the local wall-clock time with date instead of inventing a heading timestamp."
 scope: plugins/knowledge_management
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-28T23:30:52Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Read the clock for wiki log heading timestamps
@@ -25,7 +27,7 @@ Every wiki log or audit entry heading gets its `YYYY-MM-DD HH:MM` timestamp from
 2. Point the front-end `wiki_import` / `wiki_wrapup` log-entry steps at the same rule if they open headings without restating it; keep one canonical statement in the hub.
 3. Add the clock-read check to `tests/wiki/layer1/agent_contract.py`, with a negative self-test failing on the prior text, asserting the `date '+%Y-%m-%d %H:%M'` instruction at each named writer site — the hub `plugins/knowledge_management/skills/wiki/SKILL.md` timestamp paragraph, `plugins/knowledge_management/skills/wiki/references/template_log.md`'s `> Format:` unit, and `plugins/knowledge_management/agents/auto_shaper_wiki.md`'s `<append_audit_log_entry>` and `<fix_log_rotation>` — and the pointer or command in `plugins/knowledge_management/skills/wiki_import/SKILL.md` and `plugins/knowledge_management/skills/wiki_wrapup/SKILL.md`; register it as a scenario in `tests/wiki/layer1/run.sh` so `bash tests/wiki/run_all.sh` runs it. Follow the version-bump rules for `knowledge_management`, `wiki`, and `auto_shaper_wiki` in the implementing commit.
 
-Coordinate with [the audit heading shape task](archive/wiki_audit-heading-shape.md) and [the premise reporting branch task](archive/wiki_auto-shaper-premise-reporting-branch.md): all three edit `<append_audit_log_entry>` in `auto_shaper_wiki.md`, so keep each other's heading and premise-line clauses when applying. Coordinate also with [the hub split task](wiki_skill-loaded-content-truncation.md), which lands after this task and may move the hub timestamp paragraph into a reference; if it does, its step 2 re-points this task's check at the moved location.
+Coordinate with [the audit heading shape task](wiki_audit-heading-shape.md) and [the premise reporting branch task](wiki_auto-shaper-premise-reporting-branch.md): all three edit `<append_audit_log_entry>` in `auto_shaper_wiki.md`, so keep each other's heading and premise-line clauses when applying. Coordinate also with [the hub split task](../wiki_skill-loaded-content-truncation.md), which lands after this task and may move the hub timestamp paragraph into a reference; if it does, its step 2 re-points this task's check at the moved location.
 
 ## Acceptance
 

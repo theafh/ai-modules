@@ -5085,6 +5085,13 @@ a10_audit_heading_literal_template_contract() {
     python3 "$AGENT_CONTRACT" --only audit_heading_literal_template
 }
 
+# a11: every log-heading writer site reads the local wall-clock timestamp from
+# `date '+%Y-%m-%d %H:%M'` (or, in the import/wrapup log-entry steps, points
+# at the hub timestamp rule); the prior text without the instruction fails.
+a11_log_heading_clock_read_contract() {
+    python3 "$AGENT_CONTRACT" --only log_heading_clock_read
+}
+
 # c1: the hub's page-update and log-entry rules stay stated, the durable
 # behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
@@ -6269,6 +6276,7 @@ scenario a7  "wiki proposal-gate authorization contract"     a7_wiki_proposal_ga
 scenario a8  "auto_shaper write-authority boundary contract" a8_wiki_tree_only_write_authority_contract
 scenario a9  "auto_shaper no-conflict premise-coherence disposition" a9_premise_no_conflict_disposition_contract
 scenario a10 "auto_shaper audit heading literal template"        a10_audit_heading_literal_template_contract
+scenario a11 "wiki log heading clock-read contract"              a11_log_heading_clock_read_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract

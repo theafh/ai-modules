@@ -832,6 +832,204 @@ def check_audit_heading_literal_template(text: str) -> None:
         )
 
 
+CLOCK_READ_COMMAND = "date '+%Y-%m-%d %H:%M'"
+CLOCK_READ_POINTER_RE = re.compile(
+    r"(?:hub'?s timestamp (?:rule|paragraph)|Every new heading carries a timestamp)"
+)
+
+
+def _format_unit(template_text: str) -> str:
+    """Return the flattened `> Format:` preamble unit of template_log.md."""
+    lines = template_text.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.startswith("> Format: ")),
+        None,
+    )
+    require(start is not None, "template_log.md has no `> Format:` unit")
+    unit: list[str] = []
+    for line in lines[start:]:
+        if unit and re.match(r"^> [A-Z][A-Za-z0-9_-]*: ", line):
+            break
+        if not line.startswith(">"):
+            break
+        unit.append(line)
+    return flat("\n".join(unit))
+
+
+def _hub_timestamp_paragraph(hub_text: str) -> str:
+    marker = "**Every new heading carries a timestamp.**"
+    start = hub_text.find(marker)
+    require(start != -1, "wiki hub has no timestamp paragraph")
+    end = hub_text.find("\n\n", start)
+    require(end != -1, "wiki hub timestamp paragraph is not terminated")
+    return flat(hub_text[start:end])
+
+
+def _log_entry_step(text: str) -> str:
+    steps = re.findall(r"<step>(.*?)</step>", text, re.DOTALL)
+    matches = [
+        step for step in steps
+        if "log.md" in step and "## [YYYY-MM-DD HH:MM]" in step
+    ]
+    require(
+        len(matches) == 1,
+        f"expected one log-entry step opening a timestamped heading, found {len(matches)}",
+    )
+    return flat(matches[0])
+
+
+def check_log_heading_clock_read_contract(
+    text: str,
+    *,
+    hub_text: str | None = None,
+    template_text: str | None = None,
+    import_text: str | None = None,
+    wrapup_text: str | None = None,
+) -> None:
+    """Pin the clock-read instruction at every log-heading writer site.
+
+    Each site that opens a `## [YYYY-MM-DD HH:MM]` log or audit heading reads
+    the timestamp from `date '+%Y-%m-%d %H:%M'` where the heading is written
+    rather than inventing it; the import and wrapup steps carry the command or
+    point at the hub's timestamp rule.
+    """
+    repo_root = AGENT.parents[3]
+    if hub_text is None:
+        hub_text = (repo_root / "plugins/knowledge_management/skills/wiki/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+    if template_text is None:
+        template_text = (
+            repo_root
+            / "plugins/knowledge_management/skills/wiki/references/template_log.md"
+        ).read_text(encoding="utf-8")
+    if import_text is None:
+        import_text = (
+            repo_root / "plugins/knowledge_management/skills/wiki_import/SKILL.md"
+        ).read_text(encoding="utf-8")
+    if wrapup_text is None:
+        wrapup_text = (
+            repo_root / "plugins/knowledge_management/skills/wiki_wrapup/SKILL.md"
+        ).read_text(encoding="utf-8")
+
+    hub_paragraph = _hub_timestamp_paragraph(hub_text)
+    require(
+        CLOCK_READ_COMMAND in hub_paragraph,
+        "wiki hub timestamp paragraph does not read the clock with date '+%Y-%m-%d %H:%M'",
+    )
+    require(
+        "local 24-hour" in hub_paragraph,
+        "wiki hub timestamp paragraph lost its local 24-hour wording",
+    )
+
+    format_unit = _format_unit(template_text)
+    require(
+        CLOCK_READ_COMMAND in format_unit,
+        "template_log.md `> Format:` unit does not read the clock with date '+%Y-%m-%d %H:%M'",
+    )
+
+    audit_block = flat(section(text, "append_audit_log_entry"))
+    require(
+        CLOCK_READ_COMMAND in audit_block,
+        "<append_audit_log_entry> does not read the clock with date '+%Y-%m-%d %H:%M'",
+    )
+
+    rotation_block = flat(section(text, "fix_log_rotation"))
+    require(
+        CLOCK_READ_COMMAND in rotation_block,
+        "<fix_log_rotation> does not read the clock with date '+%Y-%m-%d %H:%M'",
+    )
+
+    for name, doc in (("wiki_import", import_text), ("wiki_wrapup", wrapup_text)):
+        step = _log_entry_step(doc)
+        require(
+            CLOCK_READ_COMMAND in step or CLOCK_READ_POINTER_RE.search(step) is not None,
+            f"{name} log-entry step neither reads the clock with date '+%Y-%m-%d %H:%M' "
+            "nor points at the hub timestamp rule",
+        )
+
+
+def check_log_heading_clock_read(text: str) -> None:
+    """Run the clock-read contract and prove its fail branch per writer site."""
+
+    check_log_heading_clock_read_contract(text)
+    repo_root = AGENT.parents[3]
+    hub_text = (repo_root / "plugins/knowledge_management/skills/wiki/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    template_text = (
+        repo_root / "plugins/knowledge_management/skills/wiki/references/template_log.md"
+    ).read_text(encoding="utf-8")
+    import_text = (
+        repo_root / "plugins/knowledge_management/skills/wiki_import/SKILL.md"
+    ).read_text(encoding="utf-8")
+    wrapup_text = (
+        repo_root / "plugins/knowledge_management/skills/wiki_wrapup/SKILL.md"
+    ).read_text(encoding="utf-8")
+
+    hub_prior = hub_text.replace(
+        " in local 24-hour time, reading the\n"
+        "timestamp from `date '+%Y-%m-%d %H:%M'` where the heading is written instead\n"
+        "of guessing it. The time\n",
+        " in local 24-hour time. The time\n",
+    )
+    require(hub_prior != hub_text, "self-test fixture did not reconstruct prior hub text")
+
+    template_prior = template_text.replace(
+        "> 24-hour wall-clock time, read from `date '+%Y-%m-%d %H:%M'` where the heading\n"
+        "> is written, and it is what keeps every new heading unique.",
+        "> 24-hour wall-clock time, and it is what keeps every new heading unique.",
+    )
+    require(template_prior != template_text,
+            "self-test fixture did not reconstruct prior template text")
+
+    agent_prior = text.replace(
+        "      entries moved to. Read its timestamp from\n"
+        "      `date '+%Y-%m-%d %H:%M'` where the heading is written instead of\n"
+        "      guessing it. `rotate` is a member",
+        "      entries moved to. `rotate` is a member",
+    ).replace(
+        "    Read the heading timestamp from `date '+%Y-%m-%d %H:%M'` where you write\n"
+        "    the heading instead of guessing it.\n\n",
+        "",
+    )
+    require(agent_prior != text, "self-test fixture did not reconstruct prior agent text")
+
+    import_prior = import_text.replace(
+        " Take the heading timestamp from `date '+%Y-%m-%d %H:%M'` where the heading "
+        "is written, per the hub's timestamp rule.",
+        "",
+    )
+    require(import_prior != import_text,
+            "self-test fixture did not reconstruct prior wiki_import text")
+
+    wrapup_prior = wrapup_text.replace(
+        " Take the heading timestamp from `date '+%Y-%m-%d %H:%M'` where the heading "
+        "is written, per the hub's timestamp rule.",
+        "",
+    )
+    require(wrapup_prior != wrapup_text,
+            "self-test fixture did not reconstruct prior wiki_wrapup text")
+
+    prior_cases = [
+        ("hub timestamp paragraph", dict(hub_text=hub_prior)),
+        ("template_log Format unit", dict(template_text=template_prior)),
+        ("auto_shaper_wiki", dict(agent_text=agent_prior)),
+        ("wiki_import log-entry step", dict(import_text=import_prior)),
+        ("wiki_wrapup log-entry step", dict(wrapup_text=wrapup_prior)),
+    ]
+    for label, overrides in prior_cases:
+        agent = overrides.pop("agent_text", text)
+        try:
+            check_log_heading_clock_read_contract(agent, **overrides)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError(
+                f"self-test: clock-read check accepted prior text at {label}"
+            )
+
+
 def main() -> int:
     text = AGENT.read_text(encoding="utf-8")
 
@@ -853,6 +1051,8 @@ def main() -> int:
                 lambda: check_wiki_tree_only(text),
             "audit_heading_literal_template":
                 lambda: check_audit_heading_literal_template(text),
+            "log_heading_clock_read":
+                lambda: check_log_heading_clock_read(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -1091,6 +1291,7 @@ def main() -> int:
     check_narration_untouched(text)
     check_wiki_tree_only(text)
     check_audit_heading_literal_template(text)
+    check_log_heading_clock_read(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")
