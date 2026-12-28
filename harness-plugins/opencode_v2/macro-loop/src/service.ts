@@ -339,12 +339,14 @@ export function createService(
       // A filter runs over the whole log file before the tail applies, so a
       // matching line older than the last 50 raw lines is still returned.
       const matched = readLog(found.runDir, 0).filter((line) => {
-        let entry: { step?: unknown; event?: unknown }
+        let parsed: unknown
         try {
-          entry = JSON.parse(line) as { step?: unknown; event?: unknown }
+          parsed = JSON.parse(line)
         } catch {
           return false
         }
+        if (typeof parsed !== "object" || parsed === null) return false
+        const entry = parsed as { step?: unknown; event?: unknown }
         if (input.step !== undefined && entry.step !== input.step) return false
         if (input.event !== undefined && entry.event !== input.event) return false
         return true

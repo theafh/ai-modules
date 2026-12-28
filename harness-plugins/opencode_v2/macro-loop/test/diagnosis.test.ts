@@ -213,6 +213,20 @@ describe("filtered logs", () => {
     expect(filtered[0]).toContain("early-match")
   })
 
+  test("a non-object or malformed line is skipped by the filter without throwing", async () => {
+    const match = JSON.stringify({ event: "return", step: "s1", marker: "kept" })
+    const { repo, deps, runId } = await logFixture([
+      "null",
+      "42",
+      "{not json",
+      match,
+      "null",
+    ])
+    const service = makeService(deps, repo)
+    const filtered = service.logs({ run: runId, step: "s1", event: "return", repo })
+    expect(filtered).toEqual([match])
+  })
+
   test("--tail limits the matching lines after the filter", async () => {
     const matches = [1, 2, 3].map((index) =>
       JSON.stringify({ event: "return", step: "s1", index }),

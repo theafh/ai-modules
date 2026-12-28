@@ -62,13 +62,16 @@ function parseLines(lines: readonly string[]): LogEntry[] {
 
 /**
  * Aggregate one run's whole log. A verb appears when it has a completed return,
- * a `bound_overrun` entry, or a `command_failed` entry, in the order the log
- * first names it. `bound_overrun` durations are reported separately so a
- * censored overrun informs the bound without entering the percentiles; a
- * recovered overrun contributes both one `lost` entry and, once its retry
- * returns, one completed duration. A `command_failed` entry registers a row
- * even when no command ever started, counting the failure and keeping its
- * latest reason string.
+ * a failed return (`status: "failed"`), a `return_missing`, a `command_failed`,
+ * a `command_kill_failed`, a `command_result`, or a `bound_overrun` entry, in
+ * the order the log first names it. A failed return counts one failure and
+ * contributes no completed duration. `bound_overrun` durations are reported
+ * separately so a censored overrun informs the bound without entering the
+ * percentiles; a recovered overrun contributes both one `lost` entry and, once
+ * its retry returns, one completed duration. A `command_failed` entry registers
+ * a row even when no command ever started, counting the failure and keeping its
+ * latest reason string; `return_missing` and `command_kill_failed` each count
+ * one failure and add no reason.
  */
 export function aggregateStats(lines: readonly string[]): VerbStats[] {
   const entries = parseLines(lines)
