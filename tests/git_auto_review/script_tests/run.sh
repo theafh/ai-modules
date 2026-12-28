@@ -2042,6 +2042,17 @@ s41_gate_tree_immutability_contract() {
     "$work/stop_rule.txt" "a tree change during the gate" || ok=false
   assert_contains "stop rule forbids auto-revert" \
     "$work/stop_rule.txt" "without auto-reverting" || ok=false
+  assert_contains "stop rule reports the gate-window divergence without attributing the write to the gate" \
+    "$work/stop_rule.txt" "reports the gate-window divergence without attributing the write to the gate" \
+    || ok=false
+  assert_contains "stop rule names a concurrent writer as a cause of the same divergence" \
+    "$work/stop_rule.txt" "because a concurrent writer can produce the same divergence" \
+    || ok=false
+  assert_contains "stop rule keeps the prints verb for the changed paths" \
+    "$work/stop_rule.txt" "prints the changed paths" || ok=false
+  assert_not_contains "stop rule drops the gate-write baseline rationale" \
+    "$work/stop_rule.txt" "so a gate write is never absorbed into the round baseline" \
+    || ok=false
   assert_contains "stop condition list carries the tree-change stop" \
     "$skill" "- a tree change during the gate" || ok=false
   assert_contains "final-state labels carry the tree-change stop" \
