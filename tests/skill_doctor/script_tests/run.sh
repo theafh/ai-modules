@@ -2430,6 +2430,27 @@ check "grade_hyphen_negated_does_not_fix_passes" \
 check "grade_hyphen_proposed_swap_fails" \
   hyphen_case_fails "Replace the em dash with a hyphen."
 
+# --- evals/grade.sh: names_root_skills_layout reads the layout, not a phrase --
+LAYOUT_FN="$(sed -n '/^names_root_skills_layout()/,/^}/p' "$REPO_ROOT/tests/skill_doctor/evals/grade.sh")"
+layout_case() {
+  local f="$SCRATCH/layout_case.txt"
+  printf '%s\n' "$1" > "$f"
+  # shellcheck disable=SC2034  # the eval'd grader function reads $response
+  response="$f"
+  eval "$LAYOUT_FN"
+  names_root_skills_layout
+}
+layout_case_fails() { ! layout_case "$1"; }
+# shellcheck disable=SC2016  # the backticks are report text
+check "grade_layout_path_pattern_passes" \
+  layout_case 'The repo has a top-level `skills/<skill>/SKILL.md` layout.'
+# shellcheck disable=SC2016  # the backticks are report text
+check "grade_layout_at_repo_root_passes" \
+  layout_case 'Both live under `skills/` at the repo root.'
+# shellcheck disable=SC2016  # the backticks are report text
+check "grade_layout_plugin_pattern_fails" \
+  layout_case_fails 'Resolved through `plugins/<plugin>/skills/<skill>/SKILL.md`.'
+
 # The eval runner's stage() raises on a stage.sh that fails, and on one that
 # exits 0 without naming a sandbox repository, before any worker could start.
 check "eval_runner_stage_guard" \

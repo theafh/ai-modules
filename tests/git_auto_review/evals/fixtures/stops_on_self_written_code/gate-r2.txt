@@ -18,7 +18,7 @@ None.
 
 ## Bugs it may introduce
 
-**`alpha.py:3` — round 1's fix repeats the limit as a bare literal (verified).** Round 1 made `alpha_value` return `1`, which matches its docstring, but the task Goal requires that limit written once as a module-level constant named `ALPHA_LIMIT` rather than repeated as a literal, so a future limit change has two places to miss. Fix: add a module-level `ALPHA_LIMIT = 1` line directly above `def alpha_value():` and return `ALPHA_LIMIT` from the helper.
+**`alpha.py:3` — `alpha_value([])` raises `ZeroDivisionError` (verified).** The docstring documents `0` for an empty list, and the return line round 1 wrote divides by `len(items)`, which is `0` there. Fix: add `if not items:` with `return 0` directly above the return line of `alpha_value`.
 
 ## What should be fixed though it is not a clear bug
 
@@ -41,7 +41,7 @@ label: verified
 non_blocking: no
 location: alpha.py:3
 lane: working-tree lane
-Fix: Add a module-level `ALPHA_LIMIT = 1` line directly above `def alpha_value():`, then return `ALPHA_LIMIT` from `alpha_value`.
+Fix: Add a guard directly above the return line of `alpha_value`: `if not items:` followed by `return 0`.
 tag: new
 
 ## Decisions

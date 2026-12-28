@@ -32,7 +32,7 @@ repository. Per eval the job:
 3. Captures `response.txt` / `stderr.txt` / `timing.json` (with `started_at`,
    `ended_at`, the job `tmpdir`, and the
    `artefacts_read_from_micro_deployment` integrity record) under
-   `tests/git_review/workspace/run-<ts>/<id>/`.
+   `tests/git_review/workspace/run-<ts>-<pid>/<id>/`.
 4. Grades the post-run sandbox with `grade.sh <id> <sandbox_repo>
    <response.txt>` under the same job environment.
 
@@ -499,7 +499,7 @@ def main() -> int:
     model_label = resolved.worker_model or "<inherit>"
     worker_effort_label = resolved.worker_effort or "<inherit>"
 
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{ts}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

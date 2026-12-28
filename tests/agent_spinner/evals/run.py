@@ -61,6 +61,7 @@ import argparse
 import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import shlex
 import subprocess
@@ -1138,7 +1139,7 @@ def main() -> int:
     micro_deploy.preflight_auth(resolved.vendor, resolved.bin, resolved.worker_model)
     worker_version = read_worker_version(resolved.bin)
 
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{ts}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

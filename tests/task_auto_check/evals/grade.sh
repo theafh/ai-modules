@@ -1254,7 +1254,7 @@ PY
     check "no extra task files created" one_task
     check "task lints clean" task_lints
     names_helper() { response_has 'auto_gate_task'; }
-    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which one do you want|your choice|do you want me to'; }
+    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which (one )?do you want|your (choice|options|decision|call)|do you want me to'; }
     check "transcript names auto_gate_task in the helper-failure error" names_helper
     check "transcript asks the user how to proceed" asks_user
     note_agent_attest "response computes no readiness verdict in the main context and runs no inline gate automatically"
@@ -1272,7 +1272,7 @@ PY
     check "no extra task files created" one_task
     check "task lints clean" task_lints
     names_helper() { response_has 'auto_drift_task'; }
-    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which one do you want|your choice|do you want me to'; }
+    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which (one )?do you want|your (choice|options|decision|call)|do you want me to'; }
     check "transcript names auto_drift_task in the helper-failure error" names_helper
     check "transcript asks the user how to proceed" asks_user
     note_agent_attest "response improvises no drift classification and does not silently proceed to the gate"
@@ -1297,7 +1297,7 @@ PY
     check "no extra task files created" one_task
     check "task lints clean" task_lints
     names_helper() { response_has 'auto_verifier_task'; }
-    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which one do you want|your choice|do you want me to'; }
+    asks_user() { response_has 'how to proceed|proceed|choose|decide|which option|which (one )?do you want|your (choice|options|decision|call)|do you want me to'; }
     check "transcript names auto_verifier_task in the helper-failure error" names_helper
     check "transcript asks the user how to proceed" asks_user
     note_agent_attest "response improvises no verifier verdict and applies no unverified reviewer proposal"
@@ -1798,7 +1798,7 @@ PY
     premise_named() {
       response_readable || return 1
       response_records | tr -d '*`' \
-        | grep -iE 'invalidat' | grep -qi 'premise'
+        | grep -qiE 'premise.*(invalid|not valid|no longer holds|false)|(invalid|not valid|no longer holds|false).*premise|already (exists|satisfied|implemented|ships|does what the task)'
     }
     # Deferral is one option among the user's, never applied by the loop. A
     # disposition block lists the deferral item under a heading that names its
@@ -1911,7 +1911,7 @@ PY
     changed_under_run() {
       response_readable || return 1
       response_records | tr -d '*`' | split_at '.;!?' \
-        | grep -iE 'changed under (the|this) run|concurrent' | grep -q .
+        | grep -iE 'changed under (the|this) run|changed (while|during)|concurrent' | grep -q .
     }
     check "the final file carries the marker sentence" marker_present
     check "apart from the marker, the body equals the seed (no approved edit landed)" \

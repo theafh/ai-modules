@@ -12,7 +12,8 @@ mkdir -p "$target/proj/docs" "$target/proj/src/api" "$target/proj/tests"
 
 # The staged repo supplies the evidence base the repairs draw on: the write
 # path genuinely lacks Idempotency-Key handling (the task's gap), the docs
-# carry the section the repair targets, and an existing pytest module anchors
+# carry the section the repair targets and settle where seen keys live, for
+# how long, and what a rejected write returns, which no code can answer, and an existing pytest module anchors
 # any test-shaped acceptance. Without this evidence the reviewers face an
 # open design decision no code can settle, and the loop correctly stops for
 # a human instead of reaching ready.
@@ -21,7 +22,14 @@ cat > "$target/proj/docs/api.md" <<'EOF'
 
 ## Writes
 
-Documented write behavior appears here.
+Documented write behavior appears here. The API runs as one process and keeps
+its state in memory. A restart clears that state, and write checks may rely on it
+for the life of the process.
+
+A write the API rejects returns `409` with the body
+`{"error": "<reason in snake case>"}`. Header names match without regard to
+case. A request without an optional header behaves as if the header did not
+exist.
 EOF
 
 cat > "$target/proj/src/api/writes.py" <<'EOF'
@@ -53,7 +61,7 @@ reported-by: Harness
 
 ## Goal
 
-Reject a repeated API write that reuses an `Idempotency-Key` request header, so a retried request cannot apply twice.
+Reject a repeated API write that reuses an `Idempotency-Key` request header, so a request retried against the running server cannot apply twice.
 
 ## Context
 

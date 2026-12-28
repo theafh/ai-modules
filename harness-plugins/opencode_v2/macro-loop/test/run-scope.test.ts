@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -7,6 +7,10 @@ import { createService } from "../src/service.js"
 import { rpcHandlers } from "../src/rpc.js"
 import { dryRun, startRun } from "../src/run.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo } from "./fake.js"
+
+// These tests launch the CLI as a subprocess, and its startup alone can pass
+// Bun's five-second default while the machine is busy.
+setDefaultTimeout(30_000)
 
 const NOW = 1_700_000_000_000
 

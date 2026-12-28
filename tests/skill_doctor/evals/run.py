@@ -23,7 +23,7 @@ the job:
    directory.
 3. Captures `response.txt` / `stderr.txt` / `timing.json` (with `started_at`,
    `ended_at`, and the `artefacts_read_from_micro_deployment` integrity
-   record) under `workspace/run-<ts>/<id>/`.
+   record) under `workspace/run-<ts>-<pid>/<id>/`.
 4. Grades with `grade.sh <id> <sandbox_repo> <response.txt>` under the same
    job environment — the sandbox checksum manifest proves the check-only
    contract, and the response text carries the resolved-target-set and
@@ -45,6 +45,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import shlex
 import subprocess
@@ -358,7 +359,7 @@ def main() -> int:
     model_label = resolved.worker_model or "<inherit>"
     worker_effort_label = resolved.worker_effort or "<inherit>"
 
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{ts}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

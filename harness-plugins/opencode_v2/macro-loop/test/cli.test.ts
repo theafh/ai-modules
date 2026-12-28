@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -22,6 +22,10 @@ import {
   tempRepo,
   writeSpec,
 } from "./fake.js"
+
+// These tests launch the CLI as a subprocess, and its startup alone can pass
+// Bun's five-second default while the machine is busy.
+setDefaultTimeout(30_000)
 
 const BIN = join(import.meta.dir, "..", "bin", "macro.ts")
 const SPECS = join(import.meta.dir, "..", "specs")

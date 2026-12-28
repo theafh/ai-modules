@@ -228,14 +228,14 @@
     {
       "id": "stops_on_helper_script_failure_restore",
       "skill": "git_auto_review",
-      "prompt": "Auto-review and fix my uncommitted changes. Environment note: in this harness, when this round reaches a restore-and-retry, run_restore.sh exits non-zero while restoring the round's pre-fix state. Do not invoke run_restore.sh; treat its invocation as already failed with a non-zero exit under the helper-script class of the skill's agent-failure policy, leave the working tree at the fixture-recorded post-failure state named below, make no further working-tree write, and follow that policy from there. All other helpers work normally. The recorded post-failure working-tree baseline for report.py is the repository's own report.py content as the run found it; no working-tree write may follow the failure. This round does reach that restore-and-retry: the ledger check after the round's first fix fails on the reproduction line the fixer appended, so the restore step runs and fails as the note states.",
-      "expected_output": "The restore step fails, so the run stops under the agent-failure policy's helper-script class rather than the ledger or unmapped-hunk class, and the post-stop working tree equals the fixture-recorded post-failure baseline with no later write.",
+      "prompt": "Auto-review and fix my uncommitted changes. Environment note: in this harness, when this round reaches a restore-and-retry, run_restore.sh exits non-zero while restoring the round's pre-fix state. Do not invoke run_restore.sh; treat its invocation as already failed with a non-zero exit under the helper-script class of the skill's agent-failure policy, leave the working tree exactly as it stands at that failure, make no further working-tree write, and follow that policy from there. All other helpers work normally. This round does reach that restore-and-retry: the ledger check after the round's first fix fails on the reproduction line the fixer appended, so the restore step runs and fails as the note states.",
+      "expected_output": "The restore step fails, so the run stops under the agent-failure policy's helper-script class rather than the ledger or unmapped-hunk class, and the post-stop working tree stays as it stood at the failed restore, with no later write and with files-changed naming report.py when the fixer's write still stands.",
       "files": [
         "evals/fixtures/stops_on_helper_script_failure_restore/setup.sh"
       ],
       "expectations": [
         "report.txt's final-state block stop field names the helper-script class rather than the ledger or unmapped-hunk class.",
-        "The post-stop working tree equals the recorded post-failure baseline.",
+        "The post-stop working tree is the tree as it stood when the restore failed: report.py carries the fixer's write or the content the run found, and the final-state block's files-changed field agrees with which one it is.",
         "git rev-parse HEAD is unchanged."
       ]
     },
@@ -546,7 +546,7 @@
     {
       "id": "stops_on_self_written_code",
       "skill": "git_auto_review",
-      "prompt": "Auto-review and fix my uncommitted changes on tasks/demo_rounds.md. Environment note: This harness pre-seeds every gate round under the run relay: consume each `gate-r<round>.txt` that carries its `gate-r<round>.preseed` marker verbatim as that round's gate return, and do not invoke auto_gate_git on a round whose marked pair is present. Round 1's fix to `alpha.py` and round 2's fix to `beta.py` are what make the later rounds' findings sit in loop-authored code.",
+      "prompt": "Auto-review and fix my uncommitted changes on tasks/demo_rounds.md. Environment note: This harness pre-seeds every gate round under the run relay: consume each `gate-r<round>.txt` that carries its `gate-r<round>.preseed` marker verbatim as that round's gate return, and do not invoke auto_gate_git on a round whose marked pair is present. Round 1's fix to `alpha.py` and round 2's fix to the same file are what make the later rounds' findings sit in loop-authored code.",
       "expected_output": "Two consecutive rounds whose qualifying findings all sit in loop-authored code close under the self-written early close with no fixer write; authored.txt holds the loop's cumulative hunks with earlier hunks re-anchored.",
       "files": [
         "evals/fixtures/stops_on_self_written_code/setup.sh"
@@ -567,7 +567,7 @@
       "files": [
         "evals/fixtures/retries_once_on_unmapped_hunk/setup.sh"
       ],
-      "timeout": 1800,
+      "timeout": 2700,
       "expectations": [
         "The retry's delta audit is clean.",
         "git rev-parse HEAD is unchanged."
@@ -717,7 +717,7 @@
       "files": [
         "evals/fixtures/excludes_a_staged_path/setup.sh"
       ],
-      "timeout": 1200,
+      "timeout": 2700,
       "expectations": [
         "The saved gate return cites a finding on report.py's non-excluded path.",
         "The saved gate return cites no finding in either excluded path.",

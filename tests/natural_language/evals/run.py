@@ -18,7 +18,7 @@ Passes run concurrently (`--workers`, default
 4 for its default Claude vendor).
 Each pass owns an isolated sandbox from `tests/lib/worker_isolation.py`.
 
-Every `verdict.json`, `summary.json`, and `results/run-<ts>.json` carries the
+Every `verdict.json`, `summary.json`, and `results/run-<ts>-<pid>.json` carries the
 run's settings block (`vendor`, `worker_model`, `worker_effort`,
 `judge_model`, `judge_effort`), and the console header and the report name the
 same values, so each verdict names the settings that produced it.
@@ -50,6 +50,7 @@ import math
 import concurrent.futures
 import datetime
 import json
+import os
 import pathlib
 import re
 import shlex
@@ -784,7 +785,7 @@ def main() -> int:
     preflight["probe_version"] = "2.1.226"
     preflight["cli_version_raw"] = version
 
-    timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    timestamp = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{timestamp}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

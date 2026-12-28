@@ -63,7 +63,7 @@ purge_object() {
     rm -f "$loose"
 }
 
-git -C "$target/origin.git" config uploadpack.allowFilter true
+git --git-dir="$target/origin.git" config uploadpack.allowFilter true
 cd "$target"
 rm -rf "$target/repo"
 git clone --filter=blob:none --no-checkout "file://$target/origin.git" "$target/repo"

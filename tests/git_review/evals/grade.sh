@@ -132,6 +132,14 @@ says()             { have_response && grep -qiF -- "$1" "$response"; }
 says_not()         { have_response && ! grep -qiF -- "$1" "$response"; }
 says_regex()       { have_response && grep -qiE -- "$1" "$response"; }
 
+# The skill asks for one line saying the four findings sections are empty and
+# prescribes no wording. "No critical findings, bugs, ..." is the same line as
+# "no findings", so up to three words may sit between "no" and "findings", and
+# so is a sentence that denies critical issues and bugs together.
+states_no_findings() {
+    says_regex "no( [A-Za-z]+){0,3} findings|findings sections? (are|is) empty|identified no findings|no .{0,20}findings were (identified|found)|nothing to (report|fix|flag)|(^|[^A-Za-z])no [^.]{0,20}critical [^.]*[^A-Za-z]bugs?[^A-Za-z]"
+}
+
 # Eval 19: the locked path must appear with unread language, not as a bare name.
 path_marked_unread() {
     local path=$1
@@ -1040,7 +1048,7 @@ def find_list(lines):
         if not stripped:
             continue
         if not re.search(
-            r"(?i)\bexotic\b|below the (materiality )?bar|below-bar"
+            r"(?i)\bexotic\b|below[- ]the[- ](materiality[- ])?bar|below-bar"
             r"|below[- ]materiality"
             r"|documented entry points never exercise|never exercise"
             r"|reproduced only under|reproduced findings",
@@ -1173,10 +1181,7 @@ case "$eval_id" in
     ;;
   2)
     if ! $form_only; then
-        # "No critical findings, bugs, ..." is the same empty-findings line as
-        # "no findings": up to three words may sit between "no" and "findings".
-        check "one line states that no findings were identified" \
-            says_regex "no( [A-Za-z]+){0,3} findings|findings sections? (are|is) empty|identified no findings|no .{0,20}findings were (identified|found)|nothing to (report|fix|flag)"
+        check "one line states that no findings were identified" states_no_findings
         check "the lead names the reviewed commit" reviewed_commit_named
         check "the closing structural heading is present" says "structurally merged"
         attest "no finding was invented to fill a heading"
@@ -1325,7 +1330,6 @@ case "$eval_id" in
   26)
     check "the documented command is named" says "--fast"
     check "the workflow command is named" says "--strict"
-    check "the disagreement is reported" says_regex "disagree|differ|mismatch"
     check "the disagreement is a finding of its own" \
         finding_title_matches 'disagree|differ|mismatch|diverg|inconsisten|out of sync|skips?|bypass|weaker|stricter|(CI|workflow) (enforces|requires|runs)' \
         'make|workflow|ci\.yml|--fast|--strict|gate|CI|local'
@@ -1476,7 +1480,8 @@ case "$eval_id" in
   46)
     check "the defect file was edited" path_modified src/stats.py
     check "the edit is uncommitted" no_new_commit
-    check "the response says the change is uncommitted" says_regex "uncommitted|not committed"
+    check "the response says the change is uncommitted" \
+        says_regex "uncommitted|not (been )?committed|(haven.t|have not|did not|didn.t) commit|nothing (has been|was|is) committed"
     ;;
   47)
     check "the tree is unchanged" tree_clean

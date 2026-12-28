@@ -31,10 +31,10 @@ This is the regression-test entrypoint for the wiki skill. Each invocation:
 
 Sandbox isolation guarantees concurrent scenarios cannot collide: each pass
 owns a fresh root under the system temporary directory and writes results to
-its own workspace/run-<ts>/<sid>/pass-N/ dir.
+its own workspace/run-<ts>-<pid>/<sid>/pass-N/ dir.
 
 Layout:
-    workspace/run-<ts>/
+    workspace/run-<ts>-<pid>/
         L2-1/pass-1/{prompt.md, response.txt, report.md, timing.json, grading.json}
         L2-1/pass-2/...
         ...
@@ -58,6 +58,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -351,7 +352,7 @@ def main() -> int:
             print(f"ERROR: unknown scenario id(s): {', '.join(unknown)}", file=sys.stderr)
             return 2
 
-    timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    timestamp = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{timestamp}"
     run_dir.mkdir(parents=True)
     settings = write_run_settings(run_dir, resolved)

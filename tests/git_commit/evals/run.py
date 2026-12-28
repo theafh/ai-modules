@@ -28,7 +28,7 @@ the job:
 3. Captures `response.txt` / `stderr.txt` / `timing.json` (with
    `started_at`, `ended_at`, the `fixture_overlay` file list, and the
    `artefacts_read_from_micro_deployment` integrity record) under
-   `tests/git_commit/workspace/run-<ts>/<id>/`.
+   `tests/git_commit/workspace/run-<ts>-<pid>/<id>/`.
 4. Grades the post-run sandbox with `grade.sh <id> <sandbox_repo>` under the
    same job environment, so its straggler scan reads the job's TMPDIR.
 
@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import os
 import pathlib
 import shlex
 import subprocess
@@ -332,7 +333,7 @@ def main() -> int:
     model_label = resolved.worker_model or "<inherit>"
     worker_effort_label = resolved.worker_effort or "<inherit>"
 
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{ts}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

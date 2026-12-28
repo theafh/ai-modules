@@ -10,6 +10,8 @@ copying a ThreadPoolExecutor loop. The helper:
   ``on_error`` builds, in that job's own slot, and keeps queued jobs from
   starting after a Ctrl-C,
 - gives every job a fresh ``TMPDIR`` / ``TEMP`` / ``TMP`` and removes it after,
+- clears git settings inherited through the environment before the first job,
+  so a fixture stages the same way from every shell,
 - optionally runs before/after hooks around each job, one call at a time and
   with the job's index, so escape-guard snapshots never interleave and a guard
   claims only the names its own job owns (see ``run_jobs``),
@@ -47,6 +49,23 @@ JobFn = Callable[[Mapping[str, str]], Any]
 BeforeHook = Callable[[int], Any]
 AfterHook = Callable[[int, Any], Any]
 ErrorFn = Callable[[int, Exception], Any]
+
+
+def clear_ambient_git_config() -> None:
+    """Drop git settings inherited from the shell that started the runner.
+
+    Git reads ``GIT_CONFIG_PARAMETERS`` and the ``GIT_CONFIG_COUNT`` block ahead
+    of every repository config, so a host terminal that exports one, such as
+    ``safe.bareRepository=explicit``, changes what a fixture's stager, a worker,
+    and a grader see. Clearing them here gives a run the same git behaviour from
+    every shell.
+    """
+
+    for name in list(os.environ):
+        if name in ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT") or name.startswith(
+            ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+        ):
+            del os.environ[name]
 
 
 def add_workers_argument(parser, *, help_text: str | None = None) -> None:
@@ -282,6 +301,7 @@ def run_jobs(
     if not jobs:
         return []
 
+    clear_ambient_git_config()
     workers = max(1, int(workers))
     hook_lock = threading.Lock()
 

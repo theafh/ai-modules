@@ -208,7 +208,9 @@ def source_stances(approved_items, rejection_items):
 def stances_accounted(reviewer, sources):
     norms = [normalize_stance(s) for s in sources if normalize_stance(s)]
     for stance in reviewer:
-        want = normalize_stance(stance)
+        # A reviewer may explain its stance in a parenthesis after the name. The
+        # verifier has to carry the name, not the explanation.
+        want = normalize_stance(re.sub(r"\(.*", "", stance))
         if not want:
             continue
         if not any(want in have for have in norms):

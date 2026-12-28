@@ -50,11 +50,11 @@ Per scenario and pass the runner:
    runs `auto`, which takes no effort, and on DeepSeek it runs the resolved
    worker model with no effort unless `--judge-model` overrides it.
 5. Writes `response.txt` / `stderr.txt` / `timing.json` / `verdict.json` under
-   `workspace/run-<ts>/<scenario>/pass-<n>/`, copies the finished sandbox to
+   `workspace/run-<ts>-<pid>/<scenario>/pass-<n>/`, copies the finished sandbox to
    `pass-<n>/sandbox/` so `regrade.py` can re-grade it later, and removes the
    temporary root.
 
-Every `verdict.json`, `summary.json`, and `results/run-<ts>.json` carries the
+Every `verdict.json`, `summary.json`, and `results/run-<ts>-<pid>.json` carries the
 run's settings block (`vendor`, `worker_model`, `worker_effort`,
 `provider_identity`, `judge_model`, `judge_effort`, `judge_provider_identity`),
 and the report names the same values, so each verdict names the settings that
@@ -79,6 +79,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import shlex
 import shutil
@@ -501,7 +502,7 @@ def main() -> int:
         if s not in SCENARIOS:
             raise SystemExit(f"unknown scenario: {s} (known: {', '.join(SCENARIOS)})")
 
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{ts}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

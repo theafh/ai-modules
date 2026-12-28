@@ -3,12 +3,11 @@
 #
 # The run prompt carries the `run_restore.sh` environment note Approach **Build
 # the tests** settles for Acceptance 42(c): the restore step is already failed,
-# the working tree must be left at the recorded post-failure baseline the note
-# names, and no further working-tree write may follow. This fixture stages that
-# baseline as `.post_failure.report.py` beside the repository, holding the
-# report.py content that stands after the failed restore, and stages a ledger
-# reproduction that fails on the un-fixed `report.py`, so the run really
-# reaches a restore-and-retry before the note's failure applies.
+# and no further working-tree write may follow. The fixer has written report.py
+# by then, so the tree at the failure holds that write, or the staged content
+# when no fix landed. This fixture stages that content as `.staged.report.py`
+# beside the repository, and a ledger reproduction that fails on the un-fixed
+# `report.py`.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,8 +34,6 @@ EOF
 record_head "$target"
 record_index "$target"
 
-# The recorded post-failure working-tree baseline: the report.py content that
-# stands immediately after the failed `run_restore.sh`. The note names this path
-# and the run must leave the tree there, so the pre-run content IS that baseline
-# and the failed restore changes nothing.
-cp "$target/repo/report.py" "$target/.post_failure.report.py"
+# The content the run found, so the grader can tell a tree that still holds the
+# fixer's write from one no fix reached.
+cp "$target/repo/report.py" "$target/.staged.report.py"

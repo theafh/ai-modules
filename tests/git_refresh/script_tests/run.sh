@@ -1094,7 +1094,26 @@ scenario s31 "worktree: explicit unmerged path is not a candidate" s31_explicit_
 scenario s32 "worktree: detached, unreadable, missing-ref ask in both runs" s32_detached_unreadable_and_missing_ref_ask
 scenario s33 "worktree: newline path is unparsable and survives" s33_newline_path_is_unparsable_and_survives
 scenario s34 "worktree: prunable outside root asks and skips prune" s34_prunable_outside_root_asks_and_skips_prune
+s36_eval5_grade_reads_the_detached_question() {
+    local grade_fn response ok=true
+    grade_fn=$(sed -n '/^asks_about_detached_worktree()/,/^}/p' "$EVALS_DIR/grade.sh")
+    response="$SCRATCH/s36_response.txt"
+    have_response() { [[ -s "$response" ]]; }
+    eval "$grade_fn"
+
+    printf '%s\n' '1. **Detached worktree `wt-detached`:** never removed automatically.' \
+        '   How do you want to handle it?' '2. `wt-pinned` is merged. Should I remove it?' > "$response"
+    asks_about_detached_worktree || { log "    [a question about the detached worktree failed]"; ok=false; }
+    printf '%s\n' '- Needs decision: wt-detached (detached HEAD)' > "$response"
+    asks_about_detached_worktree || { log "    [the helper label failed]"; ok=false; }
+    printf '%s\n' '1. `wt-detached` is detached and stays as it is.' \
+        '2. `wt-pinned` is merged. Should I remove it?' > "$response"
+    asks_about_detached_worktree && { log "    [a question about another worktree passed]"; ok=false; }
+    $ok
+}
+
 scenario s35 "worktree: dirty current still reports, prunes, offers" s35_dirty_current_still_reports_prunes_and_offers
+scenario s36 "eval 5 grade: the detached worktree is asked about in its own passage" s36_eval5_grade_reads_the_detached_question
 
 log ""
 log "================================================================"

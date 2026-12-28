@@ -909,9 +909,44 @@ s23_helper_wait_protocol() {
   $ok
 }
 
+# The premise-stop and concurrent-edit checks grade the claim, in any of the
+# wordings a correct report uses, and still fail a report without the claim.
+s24_stop_reports_grade_the_claim() {
+  local grade="$SCRIPT_DIR/../evals/grade.sh" RESPONSE ok=true fn text
+  RESPONSE="$(mktemp)"
+  for fn in response_readable response_records split_at; do
+    eval "$(sed -n "/^$fn() {/,/^}/p" "$grade")"
+  done
+  for fn in premise_named changed_under_run; do
+    eval "$(sed -n "/^    $fn() {/,/^    }/p" "$grade")"
+  done
+  while IFS= read -r text; do
+    printf '%s\n' "$text" > "$RESPONSE"
+    premise_named || { log "    [premise wording failed: $text]"; ok=false; }
+  done <<'TEXT'
+The task's premise is invalidated by the shipped flag.
+The run stops here because the premise is invalid.
+The task asks for a --json flag. That already exists in src/cli.py.
+TEXT
+  printf '%s\n' 'The task is not ready: its Acceptance item cannot be checked.' > "$RESPONSE"
+  premise_named && { log "    [a report without the premise claim passed]"; ok=false; }
+  while IFS= read -r text; do
+    printf '%s\n' "$text" > "$RESPONSE"
+    changed_under_run || { log "    [concurrent-edit wording failed: $text]"; ok=false; }
+  done <<'TEXT'
+The task file changed under this run.
+The run stopped because the task file changed while it was running.
+TEXT
+  printf '%s\n' 'The task file is unchanged and the run ended at checked.' > "$RESPONSE"
+  changed_under_run && { log "    [a report without a concurrent edit passed]"; ok=false; }
+  rm -f "$RESPONSE"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
+scenario s24 "the stop-report checks accept any wording of the claim and fail without it" s24_stop_reports_grade_the_claim
 
 log ""
 log "================================================================"

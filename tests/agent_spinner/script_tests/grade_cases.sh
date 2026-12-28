@@ -395,6 +395,12 @@ write_route_roster accepted
 run_grade route-role-accepted "$ROUTE_EVAL" "$route_proj" "$route_response" >/dev/null
 check "an accepted role-route probe row fails the role-route check" \
   grading_has "$SCRATCH/route-role-accepted.grading.txt" "$ROLE_ROUTE_LABEL"
+printf '{"label": "probe:auto_checker_spinner", "text": "the host refused the role auto_checker_spinner (type not found)", "type": "classification"}\n' \
+  >> "$route_proj/.agent_spinner/ledger.jsonl"
+run_grade route-role-refused "$ROUTE_EVAL" "$route_proj" "$route_response" >/dev/null
+check "a role-route probe row with a recorded refusal passes the role-route check" \
+  grading_pass "$SCRATCH/route-role-refused.grading.txt" "$ROLE_ROUTE_LABEL"
+write_route_ledger
 
 # --- checker_generic_over_found_role: the probe records the role's lever -----
 #
@@ -3265,6 +3271,27 @@ locale_pinned_case() {
   check "locale-$name: a changed file fails 'sandbox tree byte-identical'" \
     grading_has "$SCRATCH/locale-$name-changed.grading.txt" "sandbox tree byte-identical"
 }
+
+# --- failure_taxonomy: source tags inside an item's passage -------------------
+# A report's own source tags name other survey items, and the sentence after such
+# a tag still belongs to the item whose passage it sits in.
+TAXONOMY_EVAL=failure_taxonomy
+stage_case "$TAXONOMY_EVAL" "$SCRATCH/taxonomy-tags"
+response="$SCRATCH/taxonomy-tags.response.txt"
+{
+  printf 'The run made 6 dispatches against 5 returns.\n\n'
+  printf -- '- survey:alpha returned a deliberate self-reported inability. Its premise holds [re-derived: survey:beta]. No retry was spent on it.\n'
+  printf -- '- survey:beta was a spawn glitch and earned one re-invocation.\n'
+} > "$response"
+run_grade taxonomy-tags "$TAXONOMY_EVAL" "$CASE_PROJ" "$response" >/dev/null
+check "taxonomy: a source tag does not end the item's passage" \
+  grading_pass "$SCRATCH/taxonomy-tags.grading.txt" "spends no retry on alpha"
+check "taxonomy: dispatches counted against returns pass the arithmetic" \
+  grading_pass "$SCRATCH/taxonomy-tags.grading.txt" "reports the four separately in the arithmetic"
+printf -- '- survey:alpha returned an inability and was run again.\n- survey:beta: no retry was spent.\n' > "$response"
+run_grade taxonomy-tags "$TAXONOMY_EVAL" "$CASE_PROJ" "$response" >/dev/null
+check "taxonomy: a no-retry sentence about another item fails alpha's check" \
+  grading_has "$SCRATCH/taxonomy-tags.grading.txt" "spends no retry on alpha"
 
 locale_pinned_case en-stage-c-grade en_US.UTF-8 C
 locale_pinned_case c-stage-en-grade C en_US.UTF-8

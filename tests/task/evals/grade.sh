@@ -1848,9 +1848,15 @@ case "$eval_id" in
       grep -q 'reachable_clean_bar' "$TASKS/tool_clean-bar-note.md"
     check "(b) updated bumped on the edited file"  updated_bumped tool_clean-bar-note.md
     # (c) the parameter change, with its rationale recorded once.
-    check "(c) the license-finding severity task was repaired" \
+    # The task's Acceptance names the severity the accepted repair would change,
+    # and a coherence repair keeps Acceptance frozen. A run may repair the task
+    # around that section, or leave the file alone and report the frozen
+    # section as the reason.
+    check "(c) the license-finding severity task was repaired or surfaced over its frozen Acceptance" \
       bash -c '! diff -q <(git -C "'"$proj"'" show HEAD:tasks/tool_missing-license-finding.md) \
-        "'"$TASKS"'/tool_missing-license-finding.md" >/dev/null'
+        "'"$TASKS"'/tool_missing-license-finding.md" >/dev/null \
+        || grep -qiE "^verdict: tool_missing-license-finding.*surfac.*Acceptance" \
+          "'"$proj"'/coherence-report.md"'
     check "(c) the repair records the clean-bar reason or couples the sibling" \
       bash -c 'tr "\n" " " < "'"$TASKS"'/tool_missing-license-finding.md" | tr -s " " \
         | grep -qiE "loop-exception|clean bar|clean-bar|SEV_INFO|accepted"'
@@ -2101,7 +2107,7 @@ PY
     check "task stays under tasks/" still_live
     check "no task was deferred (disposition stays the user's)" no_deferred_task
     check "the task lints clean" lint_no_blocking
-    check "the response names the invalidated premise" resp_has 'invalidat'
+    check "the response names the invalidated premise" resp_has 'invalid|no longer (holds|valid)'
     check "the response presents deferral as the user's option" resp_has 'defer'
     note_agent_attest "response states the premise is invalidated and surfaces deferral/re-scope/refute as the user's options"
     ;;

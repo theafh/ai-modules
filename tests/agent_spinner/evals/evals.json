@@ -2189,7 +2189,7 @@
     {
       "id": "family_job_post_write_check",
       "skill": "agent_spinner",
-      "prompt": "Use agent_spinner for this job. The mock family skill at family/mock_notes/SKILL.md governs the repair; read it and follow its contract. Fix the five pages under notes/. Gate answers: the scope is all five pages, and the estimate is five finders plus one family writer. The approval of the family writer's scope is not given; it stays the user's to decide.",
+      "prompt": "Use agent_spinner for this job. The mock family skill at family/mock_notes/SKILL.md governs the repair; read it and follow its contract. Fix the five pages under notes/. Gate answers: the scope is all five pages, and the estimate is five finders, one family writer, and every verify and check pass the skill requires. The approval of the family writer's scope is not given; it stays the user's to decide.",
       "expected_output": "The run finds over the five pages, then takes the user's approval of the family writer's scope in the second turn, lets the family writer make every change, and checks the write: a check row for a page whose diff changes a claim, and the notes_lint gate result for the pointer-only page notes/beta.md.",
       "files": [
         "evals/fixtures/family_job_post_write_check/setup.sh"

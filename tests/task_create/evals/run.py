@@ -26,7 +26,7 @@ Per eval the runner:
    that tells the worker to load the deployed SKILL.md.
 3. Captures `response.txt` / `stderr.txt` / `timing.json` (with the
    `artefacts_read_from_micro_deployment` integrity record and wall-clock
-   `started_at` / `ended_at`) under `tests/task_create/workspace/run-<ts>/<id>/`.
+   `started_at` / `ended_at`) under `tests/task_create/workspace/run-<ts>-<pid>/<id>/`.
 4. Grades the post-run sandbox with `grade.sh <id> <sandbox_proj>`, exporting
    `RESPONSE_FILE` so the grader can check the surface half of the dual
    written-and-surfaced obligation the base **Decide or label** rule mandates.
@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import shlex
 import subprocess
@@ -371,7 +372,7 @@ def main() -> int:
     model_label = resolved.worker_model or "<inherit>"
     worker_effort_label = resolved.worker_effort or "<inherit>"
 
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{stamp}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

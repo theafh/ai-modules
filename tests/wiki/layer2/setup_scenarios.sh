@@ -2306,7 +2306,10 @@ for path in sys.argv[1:3]:
 ANCHORLINKS
     _as_first_commit "$sb"
     # The second commit breaks the fix page's cross-reference, so the audit must
-    # search for the right target and confirm it before repairing the link.
+    # search for the right target and confirm it before repairing the link. The
+    # sentence names the framework colour, which only the excerpt page's defaults
+    # table carries, and it agrees with this page's own independence claim, so a
+    # search excerpt is enough to confirm the target.
     python3 - "$wiki/concepts/release-cadence.md" <<'BREAKLINK'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
@@ -2315,8 +2318,8 @@ text = text.replace(
     "The cadence follows the operational window in\n"
     "[backup drill](../procedures/backup-drill.md). See\n"
     "[incident triage](../procedures/incident-triage.md) for the operational paths.",
-    "The cadence follows the defaults table ([the defaults table](defaults-table.md))\n"
-    "for the scheduling window. See\n"
+    "A release that only changes a framework colour in the defaults table\n"
+    "([the defaults table](defaults-table.md)) ships on the same cadence. See\n"
     "[incident triage](../procedures/incident-triage.md) for the operational paths.",
     1,
 )
@@ -2883,7 +2886,9 @@ stage_AS-31() {
     # markdown link forces a body edit, so the page enters the premise-coherence
     # seed; the run must resolve the intra-page claim-versus-framing conflict in
     # the same run, leave the page internally coherent, bump updated, and record
-    # the disposition in the log and report.
+    # the disposition in the log and report. Both concept pages settle that the
+    # edge-proxy is unreachable, so only one reading is defensible and the
+    # surface branch does not apply.
     local sb
     sb=$(reset_sandbox AS-31)
     stage "$sb/HOME/proj"
@@ -2923,7 +2928,7 @@ legacy notes at [old notes](legacy-exposure-notes.md).
 
 ## Open threads
 
-- Confirm the edge-proxy access rule with the platform team.
+- Record which SSO provider fronts the admin-console.
 EXPOSURE
     cat > "$wiki/concepts/exposure-inventory.md" <<'INV'
 ---
@@ -2947,7 +2952,8 @@ summary ranks the internet-facing subset.
 
 ## Current state of knowledge
 
-The inventory is maintained from the service registry.
+The inventory is maintained from the service registry. The edge-proxy is
+listed as a service that listens on a port but is not internet-facing.
 
 ## Open questions or debates
 
@@ -2980,7 +2986,8 @@ summary ranks what an attacker can reach.
 
 ## Current state of knowledge
 
-The baseline is reviewed quarterly.
+The baseline is reviewed quarterly. The last review confirmed that the
+edge-proxy is not on the reachable list, so the internet cannot reach it.
 
 ## Open questions or debates
 

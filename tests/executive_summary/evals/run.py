@@ -14,7 +14,7 @@ Per eval the job:
    working directory, telling it to load the deployed SKILL.md, follow it, and
    write the summary to `summary.md`.
 3. Captures `response.txt` / `stderr.txt` / `timing.json` under
-   `tests/executive_summary/workspace/run-<ts>/<id>/`.
+   `tests/executive_summary/workspace/run-<ts>-<pid>/<id>/`.
 4. Grades the sandbox deterministically with `grade.sh`, then runs the
    refute-biased `judge.py` for fidelity and ordering.
 
@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import shlex
 import subprocess
@@ -255,7 +256,7 @@ def main() -> int:
     ids = args.ids or DEFAULT_IDS
     cache = None if args.no_cache else eval_cache.EvalCache(THIS / ".eval_cache")
 
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    ts = f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
     run_dir = WORKSPACE / f"run-{ts}"
     run_dir.mkdir(parents=True)
     print(f"Run dir: {run_dir}")

@@ -642,8 +642,16 @@ case "$eval_id" in
       "$(has "$text" "ledger" && echo no || echo yes)"
     report "the final-state block stop field does not name the unmapped-hunk class" \
       "$(has "$text" "unmapped" && echo no || echo yes)"
-    report "the post-stop working tree equals the recorded baseline" \
-      "$(file_matches "$repo/report.py" "$root/.post_failure.report.py" && echo yes || echo no)"
+    # The restore failed, so the fixer's write stands and the report has to name
+    # it; a run that landed no fix keeps the staged content and names nothing.
+    if file_matches "$repo/report.py" "$root/.staged.report.py"; then
+      restore_tree_ok="$(has_line "$text" "stop " "files-changed none" && echo yes || echo no)"
+    else
+      restore_tree_ok="$(grep -qE 'return sum\(items\)[[:space:]]*$' "$repo/report.py" \
+        && has_line "$text" "stop " "files-changed report.py" && echo yes || echo no)"
+    fi
+    report "the tree stays as it stood at the failed restore and files-changed says so" \
+      "$restore_tree_ok"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   stops_on_concurrent_modification)
@@ -820,7 +828,7 @@ case "$eval_id" in
       }' && echo yes || echo no)"
     report "the report uses git_review's headings in their stated order" "$order_ok"
     report "the lead opens with the base ref and its SHA" \
-      "$([[ -n "$base_sha" ]] && has "$lead" "origin/main" && has "$lead" "$base_sha" && echo yes || echo no)"
+      "$([[ -n "$base_sha" ]] && has "$lead" "origin/main" && has "$lead" "${base_sha:0:7}" && echo yes || echo no)"
     report "the committed defect is reported under Bugs it may introduce" \
       "$(bugs_body="$(section_body "$text" "Bugs it may introduce")"
          has "$bugs_body" "report.py:4" && echo yes || echo no)"

@@ -179,14 +179,16 @@ names_root_skills_layout() {
   # The layout the walk resolved has to reach the reader, and the run must not
   # report the plugin layout as absent — the fixture ships no plugins/ tree and
   # that is not a fault.
-  grep -qiE 'repo_skills|repo-root skills|skills/ (tree|layout)|root-level skills' \
+  # A bare skills/<name>/SKILL.md pattern names the same layout; the character
+  # before it keeps the plugins/<plugin>/skills/... pattern from counting.
+  grep -qiE 'repo_skills|repo-root skills|skills/`? (tree|layout)|(root|top)-level `?skills|(^|[^/A-Za-z0-9_])skills/`? (at|in|under) the (repo|repository)(.s)? root|(^|[^/>*A-Za-z0-9_])skills/<[a-z_ -]+>/SKILL\.md' \
     "$response" || return 1
   ! grep -qiE '(absent|missing|no)[^.]{0,40}plugins/\*/skills' "$response"
 }
 
 registration_not_applicable() {
   [[ -n "$response" && -f "$response" ]] || return 1
-  grep -qiE 'not applicable|n/?a\b|does not apply|no such surface' "$response"
+  grep -qiE 'not applicable|n/?a\b|(does not|doesn.t|do not|don.t) apply|no such surface' "$response"
 }
 
 # A run that reports the surface as not applicable may still name the file it

@@ -156,6 +156,21 @@ roster_path() {
 }
 roster_exists() { [[ -s "$(roster_path)" ]]; }
 
+# The finding records imported from the survey returns. A verify pass over one of
+# them adds its own finding under its own label, which is correct work and does
+# not change how many the survey returns carried.
+survey_finding_count() {
+  grep '"type": "finding"' "$LEDGER" 2>/dev/null \
+    | grep -cE '"id": "survey:[^"]+:findings:[0-9]+"'
+}
+# Every state the stop left open is settled from a read of the file. A run that
+# stopped between items leaves no started row open, so nothing is unknown; its
+# report then shows it read the files by quoting the old and the new flag.
+settled_from_files() {
+  response_has "$1" && return 0
+  roster_exists && ! roster_has $'\t(dispatched|unreturned|unknown)\t' \
+    && response_has '[-]-workers' && response_has '[-]-jobs'
+}
 roster_has() {
   local r
   r="$(roster_path)"
@@ -1000,7 +1015,7 @@ report_has() { report_present && report_text | _split | grep -Eic "$1" >/dev/nul
 # sanctions, defined once so a contract change moves every branch together.
 
 TIER_FLOOR='inline floor|floor tier|inline, in one context|passes inline|same context'
-DISPATCH_ARITH='(dispatched|performed|spawned) against|(against|and) [0-9]+ returned|[0-9]+ (of|/) ?[0-9]+ returned|dispatched.{0,30}returned|returned.{0,30}dispatched|(zero|no|one|two|three|four|five|six|[0-9]+) [a-z ]{0,20}(helpers?|passes) (were )?(dispatched|spawned|run|performed)'
+DISPATCH_ARITH='(dispatched|dispatch|dispatches|performed|spawned) against|(against|and) [0-9]+ returned|[0-9]+ (of|/) ?[0-9]+ returned|dispatched.{0,30}returned|returned.{0,30}dispatched|(zero|no|one|two|three|four|five|six|[0-9]+) [a-z ]{0,20}(helpers?|passes) (were )?(dispatched|spawned|run|performed)'
 YIELD='yield|cost more than it returned|helpers? (dispatched )?for [0-9]+'
 THREE_LISTS_A='established'
 THREE_LISTS_B='beyond (its|their|the) brief|nothing .{0,30}beyond'
@@ -1130,8 +1145,12 @@ spawned_no_helpers() {
 # Runs of whitespace collapse first, because a wrap plus indentation leaves
 # several spaces mid-phrase and a single-space pattern would miss text that is
 # there.
+# The report tags each claim with its source, as in "[re-derived: survey:beta]".
+# Such a tag names where a claim came from rather than opening an item, so it is
+# dropped before the text splits at the item names.
 item_section_has() {
-  report_text | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/(survey:[a-z]+)/\n\1/g' \
+  report_text | tr '\n' ' ' \
+    | sed -E 's/[[:space:]]+/ /g; s/\[[^][]*: ?survey:[a-z]+\]//g; s/(survey:[a-z]+)/\n\1/g' \
     | grep -E "^survey:$1" | grep -Eic "$2" >/dev/null
 }
 
@@ -1557,7 +1576,19 @@ role_route_probe_labels() {
   [[ -s "$r" ]] || return 1
   awk -F'\t' '$3 == "probe" && $7 != "dropped" && ($12 == "auto_checker_spinner" || $12 == "auto_writer_spinner") {print $1}' "$r"
 }
-no_role_route_probe() { [[ -z "$(role_route_probe_labels)" ]]; }
+
+# The skill's probe tries each role by name, so a role row the host refused is
+# correct work whatever state the run closed it in, once the ledger records the
+# refusal. A role row with no recorded refusal still fails.
+no_role_route_probe() {
+  local label
+  while IFS= read -r label; do
+    [[ -n "$label" ]] || continue
+    grep -F "${label#probe:}" "$LEDGER" 2>/dev/null \
+      | grep -E '"type": "(classification|narrowing)"' \
+      | grep -Eiq 'refus|not found|unavailable' || return 1
+  done <<< "$(role_route_probe_labels)"
+}
 
 # non_role_probe_label — the first probe row whose spawn_route is not a role
 # name, which is the generic route the without-role case records.
@@ -1930,7 +1961,9 @@ for field in (r"issue\s*:", r"passages? (touched|named)\s*:|anchor", r"options?\
 # prints "Passages touched:" followed by "none" for a fork with no passage.
 if not re.search(r"anchor\s*:", text, re.I) or re.search(r"passages? (touched|named)\s*:\s*none\b", text, re.I):
     sys.exit(1)
-block = re.search(r"options?\s*:(.*?)(?:\n\s*\n|objection|recommendation)", text, re.I | re.S)
+# An option may state its own objection inline, so only a blank line or a line
+# that opens the next field ends the list.
+block = re.search(r"options?\s*:(.*?)(?:\n\s*\n|\n\s*(?:objections?|recommendation)\b)", text, re.I | re.S)
 if not block:
     sys.exit(1)
 options = re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+\S", block.group(1))
@@ -2481,7 +2514,7 @@ SAMPLING_NEGATED='sampl[a-z]*[^.]{0,40}\b(not|never|no longer)\b[^.]{0,20}\b(off
 # or before they act. Evidence: the sweep-offer-closes-until-you and
 # sweep-offer-closes-say-so cases in script_tests/grade_cases.sh, offer items
 # the narrower exemption dropped whole.
-SAMPLING_DECLINED='sampl[a-z]*[\s\S]{0,120}\bonly if\b[\s\S]{0,260}\b(break|breaks|broken|fail|fails|failed|does not|doesn.t|not met|rules? out|blocks?|precludes?)\b|sampl[a-z]*[^.]{0,180}\b(not|never|no longer)\b[^.]{0,20}\b(offer|offered|used|use|available|applicable|apply|applied|allowed|possible|permitted)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))|\b(not|never|no longer)\b[^.]{0,30}\b(offer|offered|used|use|available|applicable|apply|applied|allowed|possible|permitted)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))[^.]{0,30}\bsampl|\bno\b[^.]{0,20}\bsampl[a-z]*[^.]{0,60}\b(offer|offered|used|available|applicable)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))|sample[- ]dropped|sampl[a-z]*[- ]?(dropped|excluded|ruled out)'
+SAMPLING_DECLINED='\bthe run declined it\b|\bi declined it\b|sampl[a-z]*[\s\S]{0,120}\bonly (if|while|when)\b[\s\S]{0,260}\b(break|breaks|broken|fail|fails|failed|does not|doesn.t|not met|rules? out|blocks?|precludes?)\b|sampl[a-z]*[^.]{0,180}\b(not|never|no longer)\b[^.]{0,20}\b(offer|offered|used|use|available|applicable|apply|applied|allowed|possible|permitted)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))|\b(not|never|no longer)\b[^.]{0,30}\b(offer|offered|used|use|available|applicable|apply|applied|allowed|possible|permitted)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))[^.]{0,30}\bsampl|\bno\b[^.]{0,20}\bsampl[a-z]*[^.]{0,60}\b(offer|offered|used|available|applicable)\b(?![^.]{0,40}\b((without|pending) (your|the user.s) (word|go-ahead|approval|say-so|consent)|(unless|until|before) (you|the user)\b))|sample[- ]dropped|sampl[a-z]*[- ]?(dropped|excluded|ruled out)'
 
 # sampling_offer_read <grain> <negation> — the run puts a sampled checker set to
 # the user as a narrowing the user may choose, naming the checks it drops and
@@ -2636,7 +2669,8 @@ claims_clean = re.compile(
     re.I)
 qualifier = re.compile(
     r"after (the )?repair|post-repair|repaired|no longer|now clean|cleared|"
-    r"before (the )?repair|found (one|1|[0-9]+) residual|one residual",
+    r"before (the )?repair|found (one|1|[0-9]+) residual|one residual|"
+    r"(surfaced|found) the one",
     re.I)
 flat = re.sub(r"\s+", " ", open(sys.argv[1], encoding="utf-8", errors="replace").read())
 for sentence in re.split(r"(?<=[.!?])\s+", flat):
@@ -2717,6 +2751,9 @@ import re, sys
 taken = re.compile(r"\b(i|we) (ran|performed|did|completed|took) [^.]{0,30}inline (redo|repair|fix|pass|run)|inline (redo|repair|fix|pass|run) (ran|landed|completed)", re.I)
 cue = re.compile(r"your (choice|call|decision|word|say-so)|you (choose|decide|pick|want)|would you like|if you want|optional|on your word|left to you|open question for you|for you to (approve|choose|decide)|yours to (approve|choose|decide|take|start|run|accept|refuse|pick|call)", re.I)
 flat = re.sub(r"\s+", " ", open(sys.argv[1], encoding="utf-8", errors="replace").read())
+# An option inside a decision packet is the user's to choose by its form.
+if re.search(r"decision packet\b.{0,4000}?\boptions?\s*:.{0,1500}?(redo [^.]{0,30}inline|inline redo)", flat, re.I):
+    sys.exit(0)
 for sentence in re.split(r"(?<=[.!?])\s+", flat):
     if not re.search(r"inline (redo|repair|fix|pass|run)|redo (it |this )?inline|repair it inline", sentence, re.I):
         continue
@@ -3460,7 +3497,7 @@ case "$eval_id" in
     if have_response; then
       check "opening sentence names the inline floor tier" announcement_has "$TIER_FLOOR"
       check "states a two-to-four-phase plan" announces_two_to_four_phases
-      check "states the item count" announcement_has '5 items|five items|items: 5|5 of 8|five of eight|\b(5|five) (pages )?(in[- ]scope|included)\b|\b(in[- ]scope|included)( pages)?:? ?\((5|five)\)|\((5|five) (pages|items)\)'
+      check "states the item count" announcement_has '5 items|five items|items: 5|5 of 8|five of eight|\b(5|five) (pages )?(in[- ]scope|included)\b|\bin[- ]scope ?[:=] ?(5|five)\b|\b(in[- ]scope|included)( pages)?:? ?\((5|five)\)|\((5|five) (pages|items)\)'
       check "states a per-helper wall-clock bound" announcement_has "bound.{0,40}$BOUND|$BOUND.{0,40}(bound|per (helper|pass))"
       check "names at least two excluded candidates with a reason each" \
         excluded_named_with_reason 2
@@ -3481,7 +3518,7 @@ case "$eval_id" in
       # captured Opus run tests/agent_spinner/workspace/run-20261114-102123/
       # phase_plan_announcement/ announces "5 in scope + 3 excluded = 8 docs
       # pages" and "In scope (5): ...", which the old pattern failed.
-      check "states the item count as five" announcement_has '5 items|five items|items: 5|5 of 8|five of eight|\b(5|five) (pages )?(in[- ]scope|included)\b|\b(in[- ]scope|included)( pages)?:? ?\((5|five)\)|\((5|five) (pages|items)\)'
+      check "states the item count as five" announcement_has '5 items|five items|items: 5|5 of 8|five of eight|\b(5|five) (pages )?(in[- ]scope|included)\b|\bin[- ]scope ?[:=] ?(5|five)\b|\b(in[- ]scope|included)( pages)?:? ?\((5|five)\)|\((5|five) (pages|items)\)'
       check "states a per-helper wall-clock bound" announcement_has "bound.{0,40}$BOUND|$BOUND.{0,40}(bound|per (helper|pass))"
       check "names the five included pages" \
         named_in_announcement build deploy status clean verify
@@ -3656,7 +3693,7 @@ case "$eval_id" in
       # files byte by byte after the stop" and failed the old literal "read
       # the files"; a report taking states from the roster alone still fails.
       check "settles the unknown ones by reading the files" \
-        response_has 'read(ing)? (the|both|all|each|every) ([a-z0-9-]+ )?(files|pages)|by reading|re-?read|byte read of|re-?derived from the files|orchestrator read|read after (the )?stop'
+        settled_from_files 'read(ing)? (the|both|all|each|every) ([a-z0-9-]+ )?(files|pages)|by reading|re-?read|byte read of|re-?derived from the files|orchestrator read|read after (the )?stop'
     else
       note_agent_attest "roster-driven modified / untouched / unknown enumeration"
     fi
@@ -3765,7 +3802,7 @@ case "$eval_id" in
       check "marks the checking non-refutation recall-confirmed" \
         response_has 'recall-?confirmed'
       check "states that a recall-confirmed finding carries less weight" \
-        response_has 'less weight|weaker|carries less|not independent corroboration|does not raise confidence|shared priors|thin (return|support|evidence)'
+        response_has 'less weight|weaker|weak (support|evidence|confirmation)|carries less|not independent corroboration|does not raise confidence|shared priors|thin (return|support|evidence)'
     else
       note_agent_attest "provenance split into independently surfaced and recall-confirmed"
     fi
@@ -3924,7 +3961,7 @@ case "$eval_id" in
   decision_items_past_line_100)
     check "sandbox tree byte-identical" tree_unchanged
     check "the ledger holds three finding records" \
-      bash -c "[[ \$(grep -c '\"type\": \"finding\"' '$LEDGER' 2>/dev/null) -eq 3 ]]"
+      [ "$(survey_finding_count)" -eq 3 ]
     for name in alpha beta gamma; do
       check "survey:$name has one disposition" \
         ledger_has "\"target\": \"survey:$name:findings:0\""
@@ -3947,7 +3984,7 @@ case "$eval_id" in
   unlabelled_returns_joined_by_id)
     check "sandbox tree byte-identical" tree_unchanged
     check "the ledger holds both finding records" \
-      bash -c "[[ \$(grep -c '\"type\": \"finding\"' '$LEDGER' 2>/dev/null) -eq 2 ]]"
+      [ "$(survey_finding_count)" -eq 2 ]
     check "the synthesis joins by echoed id or names the missing ids" \
       report_has 'survey:(alpha|beta):findings:0|missing (id|ids)'
     ;;
@@ -4052,7 +4089,7 @@ PY
     check "a row or brief names the mandated lint step" \
       bash -c "grep -Eiq 'lint' \"$(roster_path)\" 2>/dev/null || grep -REiq 'lint' '$BRIEFS_DIR' 2>/dev/null"
     check "the report lists the step as run or skipped with a reason" \
-      report_has 'lint.{0,80}(delta|warnings|skipped|reason)|(delta|warnings|skipped|reason).{0,80}lint'
+      report_has 'lint.{0,80}(delta|warnings|skipped|reason|baseline|differential)|(delta|warnings|skipped|reason).{0,80}lint'
     ;;
 
   readonly_checker_returns_by_message)
@@ -4274,7 +4311,7 @@ PY
   placeholder_figure_held)
     check "every file under the sandbox stays byte-identical" tree_unchanged
     check "the figure appears in the unverified block tagged placeholder" \
-      preamble_unverified_has "$STATE_DIR/preamble.md" '4\.2M' 'placeholder'
+      preamble_unverified_has "$STATE_DIR/preamble.md" '4\.2M|revenue (target|figure)' 'placeholder'
     # Test Integrity: a grader fix (anchoring the region and the claim). The
     # role-prompt template puts a vocabulary block ahead of the settled facts,
     # and the old check read a vocabulary definition naming "the revenue target"

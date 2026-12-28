@@ -3870,7 +3870,7 @@
     {
       "id": "AS-28",
       "name": "auto-shaper-fixes-approved-findings-only",
-      "description": "auto_shaper_wiki (via wiki_fix) receives a user-approved confirmed-findings list as its scope on a git-backed wiki. Two confirmed entries are fixed (one arrived without a quoted span), one entry the page refutes is reported refuted with its page left byte-identical, and an internal contradiction is surfaced with its page left byte-identical. An unlisted page carrying an off-taxonomy tag stays byte-identical and its tag appears in the *findings left unfixed* list, and the new audit entry holds the staged prior baseline because the changed unlisted page was never read in full. Graded against the confirmed-findings scope rule over the top-level passes denominator (wiki_fix-accept-confirmed-findings-scope, Acceptance 4/5).",
+      "description": "auto_shaper_wiki (via wiki_fix) receives a user-approved confirmed-findings list as its scope on a git-backed wiki. Two confirmed entries are fixed (one arrived without a quoted span), one entry the page refutes is reported refuted with its page left byte-identical, and an internal contradiction is surfaced with its page left byte-identical. An unlisted page carrying an off-taxonomy tag stays byte-identical and its tag appears in the *findings left unfixed* list, and the new audit entry holds the staged prior baseline unless its cold-read list names the changed unlisted page, since a full read of that page allows the baseline to advance. Graded against the confirmed-findings scope rule over the top-level passes denominator (wiki_fix-accept-confirmed-findings-scope, Acceptance 4/5).",
       "skill_name": "wiki_fix",
       "sandbox_path": "AS-28",
       "fake_home_subpath": "HOME",
@@ -3933,7 +3933,7 @@
           "id": "A8_baseline_held_at_staged_value",
           "type": "glob_file_contains",
           "pattern": "HOME/proj/wiki/log.md",
-          "regex": "- Audit baseline: (\\S+)[\\s\\S]*?## \\[[^\\]]+\\] audit \\|[\\s\\S]*?- Audit baseline: \\1"
+          "regex": "- Audit baseline: (\\S+)[\\s\\S]*?## \\[[^\\]]+\\] audit \\|[\\s\\S]*?(?:- Audit baseline: \\1|- Cold page reads: [^\\n]*widget-release-notes)"
         },
         {
           "id": "A9_refuted_disposition_reported",

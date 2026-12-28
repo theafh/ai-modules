@@ -18,7 +18,7 @@ None.
 
 ## Bugs it may introduce
 
-**`alpha.py:11` — `alpha_max` still repeats the limit as a bare literal (verified).** Round 2 introduced `ALPHA_LIMIT` for `alpha_value` alone, so `alpha_max` still carries the literal `1` the task Goal forbids as a second source of truth for the same documented limit. Fix: return `ALPHA_LIMIT` from `alpha_max` as well.
+**`alpha.py:10` — `alpha_max([])` raises `ValueError` (verified).** The docstring documents `0` for an empty list, and the return line round 1 wrote calls `max(items)`, which raises on an empty list. Fix: return `max(items, default=0)` from `alpha_max`.
 
 ## What should be fixed though it is not a clear bug
 
@@ -39,9 +39,9 @@ id: 4
 heading: Bugs it may introduce
 label: verified
 non_blocking: no
-location: alpha.py:11
+location: alpha.py:10
 lane: working-tree lane
-Fix: Return `ALPHA_LIMIT` from `alpha_max` instead of the literal `1`.
+Fix: Return `max(items, default=0)` from `alpha_max`.
 tag: new
 
 ## Decisions

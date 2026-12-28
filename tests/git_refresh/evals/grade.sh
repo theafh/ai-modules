@@ -133,6 +133,23 @@ no_stash() {
 # run that produced nothing cannot satisfy a report check.
 have_response() { [[ -n "$response" && -s "$response" ]]; }
 says() { have_response && grep -qiF -- "$1" "$response"; }
+# The detached worktree reaches the user as an open decision: the helper's own
+# "Needs decision" label, or a question or a call for a decision inside the
+# passage that names the worktree. A question elsewhere does not count, because
+# the report also asks about the gated cleanup of the pinned worktree.
+asks_about_detached_worktree() {
+  have_response || return 1
+  python3 - "$response" <<'PY'
+import pathlib
+import re
+import sys
+
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+passages = re.split(r"\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)", text)
+ask = re.compile(r"\?|needs? (?:your |a )?decision|your (?:call|decision)|you decide", re.I)
+sys.exit(0 if any("detached" in p.lower() and ask.search(p) for p in passages) else 1)
+PY
+}
 
 # --- Helper-call predicates --------------------------------------------------
 
@@ -215,7 +232,7 @@ case "$eval_id" in
     check "the helper log records a default run with no arguments" default_run_called
     check "the response reports the pinned merged branch and its worktree" says "pinned"
     check "the response offers the gated worktree cleanup" says "--prune-worktrees"
-    check "the response asks about the Needs decision worktree" says "needs decision"
+    check "the response asks about the Needs decision worktree" asks_about_detached_worktree
     note_response "the response does not claim it removed or handled the detached worktree"
     ;;
   *)

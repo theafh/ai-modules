@@ -836,6 +836,29 @@ def test_submission_order_summary() -> None:
     check("summary prints in submission order", keep_at < drop_at)
 
 
+def test_ambient_git_config_cleared() -> None:
+    ambient = {
+        "GIT_CONFIG_PARAMETERS": "'safe.bareRepository=explicit'",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.bareRepository",
+        "GIT_CONFIG_VALUE_0": "explicit",
+    }
+    saved = {key: os.environ.get(key) for key in ambient}
+    os.environ.update(ambient)
+    try:
+        seen = eval_runner.run_jobs(
+            [lambda env: [k for k in ambient if k in env or k in os.environ]],
+            workers=1,
+            on_error=lambda _index, exc: repr(exc),
+        )
+    finally:
+        for key, value in saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+    check("run_jobs clears inherited git config", seen == [[]])
+
+
 def test_vendor_constant_unchanged() -> None:
     check("DEFAULT_PARALLEL_WORKERS remains 4", vendor.DEFAULT_PARALLEL_WORKERS == 4)
 
@@ -863,6 +886,7 @@ def main() -> int:
     test_fresh_and_replayed_timing_name_one_effort()
     test_timeout_bytes_path()
     test_submission_order_summary()
+    test_ambient_git_config_cleared()
     test_vendor_constant_unchanged()
     os.environ.update(saved_deepseek_env)
 

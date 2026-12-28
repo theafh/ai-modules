@@ -3440,12 +3440,28 @@ scenario s42 "the class-sweep rule names the class and measures a single-instanc
     s42_class_sweep_rule
 scenario s43 "the class-sweep graders read the class Fix, the selector, and the hit count" \
     s43_class_sweep_graders
+# Eval 2's empty-findings check accepts any wording of the one line the skill
+# asks for, and still fails a report that lists a finding.
+s47_no_findings_line_grader() {
+    local grade_fn response="$SCRATCH/s47_response.txt" ok=true
+    grade_fn=$(sed -n '/^states_no_findings()/,/^}/p' "$HERE/../evals/grade.sh")
+    says_regex() { grep -qiE -- "$1" "$response"; }
+    eval "$grade_fn"
+    printf '%s\n' 'The review found no critical issues, bugs, things worth fixing, or open decisions.' > "$response"
+    states_no_findings || { log "    [a sentence denying critical issues and bugs failed]"; ok=false; }
+    printf '%s\n' 'There is no critical issue. One bug needs a fix before the merge.' > "$response"
+    states_no_findings && { log "    [a report naming a bug passed]"; ok=false; }
+    $ok
+}
+
 scenario s44 "the materiality rule names the bar, the labelled list, and the exotic test" \
     s44_materiality_rule
 scenario s45 "the materiality placement has one home in finding_shape" \
     s45_materiality_placement_one_home
 scenario s46 "path_without_gh keeps sibling binaries while hiding gh" \
     s46_path_without_gh_keeps_sibling_binaries
+scenario s47 "eval 2 grade: any wording of the empty-findings line passes" \
+    s47_no_findings_line_grader
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the
