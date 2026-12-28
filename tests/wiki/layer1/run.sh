@@ -5069,6 +5069,14 @@ a8_wiki_tree_only_write_authority_contract() {
     python3 "$AGENT_CONTRACT" --only wiki_tree_only
 }
 
+# a9: a conflict-free changed page takes the `no conflict` premise-coherence
+# disposition with its checked evidence span, beside the four conflict
+# branches, in <premise_coherence> and every reporting surface; the prior
+# forced four-branch requirement for every changed page is gone.
+a9_premise_no_conflict_disposition_contract() {
+    python3 "$AGENT_CONTRACT" --only premise_no_conflict_disposition
+}
+
 # c1: the hub's page-update and log-entry rules stay stated, the durable
 # behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
@@ -6251,6 +6259,7 @@ scenario a5  "heading-label H1 disposition stays review-only" a5_heading_label_h
 scenario a6  "wiki propagation-closure wiring contract"       a6_wiki_propagation_wiring_contract
 scenario a7  "wiki proposal-gate authorization contract"     a7_wiki_proposal_gate_authorization_contract
 scenario a8  "auto_shaper write-authority boundary contract" a8_wiki_tree_only_write_authority_contract
+scenario a9  "auto_shaper no-conflict premise-coherence disposition" a9_premise_no_conflict_disposition_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract

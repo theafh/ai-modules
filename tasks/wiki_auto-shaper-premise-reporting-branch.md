@@ -2,9 +2,11 @@
 description: "Give auto_shaper_wiki a no-conflict premise-coherence disposition so logs stop forcing mislabels."
 scope: plugins/knowledge_management/agents
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-28T22:34:39Z
-status: ready
+updated: 2026-12-28T23:45:00Z
+status: implemented
 reported-by: "Andreas Hoffmann"
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Fix the premise-coherence reporting branch for conflict-free pages

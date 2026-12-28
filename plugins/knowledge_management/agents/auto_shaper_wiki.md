@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.30
+version: 1.11.31
 model: inherit
 background: false
 effort: high
@@ -1909,6 +1909,13 @@ affect the same file so each file is opened, read, and rewritten once.
     coherent is part of that entry, while an unrelated pre-existing framing
     conflict stays in the *findings left unfixed* list.
 
+    **No-conflict disposition.** A changed page whose conflict test finds no
+    claim-versus-framing conflict takes the `no conflict` disposition, recording
+    the checked evidence span, beside the four conflict branches above. The
+    page keeps its existing framing and labels; the four branches apply only
+    when the conflict test finds a conflict, and a page with no conflict never
+    takes one merely to fill a premise-coherence line.
+
     **Subordination.** This step refines `<remediation_contract>` and
     `<two_pass_remediation>`: an amendment must lose no meaning, invent no
     value, and resolve no genuine ambiguity; relocating meaning routes it to
@@ -1986,8 +1993,10 @@ affect the same file so each file is opened, read, and rewritten once.
     carries the closure-repaired pages alongside the lint-fix pages, so a page
     the propagation closure changed is named in the run's change set. For each
     changed page whose `<premise_coherence>` check ran, record the page, the
-    branch taken, and the deciding evidence span in the entry body, so the
-    disposition joins the log. A clean audit
+    disposition taken (`no conflict` with its checked evidence span, or the
+    conflict branch taken with the deciding evidence span), and the evidence
+    span that decided it in the entry body, so the disposition joins the log.
+    A clean audit
     instead writes a zero-change outcome entry
     (`0 blocking, 0 warn, 0 info; 0 pages updated, 0 pages split`)
     whose file list is empty and whose purpose is the baseline and
@@ -2037,9 +2046,11 @@ affect the same file so each file is opened, read, and rewritten once.
     whose body narrates an uncaptured source is named in its entry as
     routed to `wiki_import`, with the artifact surfaced there, so the
     routing reaches the user either way. For every page whose body this run
-    changed, include one premise-coherence line naming the page, the branch
-    taken (revert or refute, relocate, amend with the deciding evidence span,
-    or surface for the user), and the deciding evidence span.
+    changed, include one premise-coherence line naming the page, the
+    disposition taken (`no conflict` with its checked evidence span, or the
+    conflict branch taken: revert or refute, relocate, amend with the deciding
+    evidence span, or surface for the user), and the evidence span that
+    decided it.
   </report_changes>
 
 </verify>
@@ -2083,8 +2094,10 @@ affect the same file so each file is opened, read, and rewritten once.
     from inside a managed wiki. A declared source root describes one
     wiki's repository layout, so it is never reported as a candidate
     for the shipped template. For every page whose body this run changed,
-    include a premise-coherence line naming the page, the branch taken, and
-    the deciding evidence span. A scoped run adds the per-entry
+    include a premise-coherence line naming the page, the disposition taken
+    (`no conflict` with its checked evidence span, or the conflict branch
+    taken with the deciding evidence span), and the evidence span that decided
+    it. A scoped run adds the per-entry
     disposition list and the *findings left unfixed* list to this
     report.
   </verify_output>

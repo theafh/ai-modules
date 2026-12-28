@@ -506,6 +506,127 @@ def check_premise_coherence_completeness(text: str) -> None:
         )
 
 
+def check_premise_no_conflict_disposition_contract(text: str) -> None:
+    """Pin the no-conflict premise-coherence disposition for conflict-free pages.
+
+    A changed page whose conflict test finds no claim-versus-framing conflict
+    takes a `no conflict` disposition with its checked evidence span, beside
+    the four conflict branches; the prior contract that forced one of the four
+    conflict branches for every changed page is gone.
+    """
+
+    premise = flat(section(text, "premise_coherence"))
+    for phrase in [
+        "**No-conflict disposition.**",
+        "conflict test finds no claim-versus-framing conflict",
+        "takes the `no conflict` disposition",
+        "recording the checked evidence span",
+        "beside the four conflict branches",
+        "the four branches apply only when the conflict test finds a conflict",
+        "never takes one merely to fill a premise-coherence line",
+    ]:
+        require(phrase in premise,
+                f"premise_coherence no-conflict disposition missing phrase: {phrase}")
+
+    report_changes = flat(section(text, "report_changes"))
+    require("premise-coherence line" in report_changes
+            and "`no conflict`" in report_changes
+            and "checked evidence span" in report_changes
+            and "conflict branch taken" in report_changes
+            and "deciding evidence span" in report_changes,
+            "<report_changes> does not name the no-conflict disposition beside the four conflict branches")
+    require("the branch taken (revert or refute, relocate, amend with the deciding evidence span, or surface for the user)"
+            not in report_changes,
+            "<report_changes> still forces a conflict branch for every changed page")
+
+    verify_output = flat(section(text, "verify_output"))
+    require("premise-coherence line" in verify_output
+            and "`no conflict`" in verify_output
+            and "checked evidence span" in verify_output
+            and "conflict branch taken" in verify_output
+            and "deciding evidence span" in verify_output,
+            "<verify_output> does not name the no-conflict disposition beside the four conflict branches")
+    require("include a premise-coherence line naming the page, the branch taken, and the deciding evidence span."
+            not in verify_output,
+            "<verify_output> still forces a conflict branch for every changed page")
+
+    audit_log = flat(section(text, "append_audit_log_entry"))
+    require("`no conflict`" in audit_log
+            and "checked evidence span" in audit_log
+            and "conflict branch taken" in audit_log
+            and "deciding evidence span" in audit_log,
+            "<append_audit_log_entry> does not name the no-conflict disposition beside the four conflict branches")
+    require("the branch taken, and the deciding evidence span in the entry body"
+            not in audit_log,
+            "<append_audit_log_entry> still forces a conflict branch for every changed page")
+
+
+def premise_no_conflict_prior(text: str) -> str:
+    """Rebuild the prior wording that forced a conflict branch on every page."""
+
+    prior = text.replace(
+        "    **No-conflict disposition.** A changed page whose conflict test finds no\n"
+        "    claim-versus-framing conflict takes the `no conflict` disposition, recording\n"
+        "    the checked evidence span, beside the four conflict branches above. The\n"
+        "    page keeps its existing framing and labels; the four branches apply only\n"
+        "    when the conflict test finds a conflict, and a page with no conflict never\n"
+        "    takes one merely to fill a premise-coherence line.\n\n",
+        "",
+    )
+    prior = prior.replace(
+        "    changed page whose `<premise_coherence>` check ran, record the page, the\n"
+        "    disposition taken (`no conflict` with its checked evidence span, or the\n"
+        "    conflict branch taken with the deciding evidence span), and the evidence\n"
+        "    span that decided it in the entry body, so the disposition joins the log.\n"
+        "    A clean audit",
+        "    changed page whose `<premise_coherence>` check ran, record the page, the\n"
+        "    branch taken, and the deciding evidence span in the entry body, so the\n"
+        "    disposition joins the log. A clean audit",
+    )
+    prior = prior.replace(
+        "    routing reaches the user either way. For every page whose body this run\n"
+        "    changed, include one premise-coherence line naming the page, the\n"
+        "    disposition taken (`no conflict` with its checked evidence span, or the\n"
+        "    conflict branch taken: revert or refute, relocate, amend with the deciding\n"
+        "    evidence span, or surface for the user), and the evidence span that\n"
+        "    decided it.\n"
+        "  </report_changes>",
+        "    routing reaches the user either way. For every page whose body this run\n"
+        "    changed, include one premise-coherence line naming the page, the branch\n"
+        "    taken (revert or refute, relocate, amend with the deciding evidence span,\n"
+        "    or surface for the user), and the deciding evidence span.\n"
+        "  </report_changes>",
+    )
+    prior = prior.replace(
+        "    for the shipped template. For every page whose body this run changed,\n"
+        "    include a premise-coherence line naming the page, the disposition taken\n"
+        "    (`no conflict` with its checked evidence span, or the conflict branch\n"
+        "    taken with the deciding evidence span), and the evidence span that decided\n"
+        "    it. A scoped run adds the per-entry",
+        "    for the shipped template. For every page whose body this run changed,\n"
+        "    include a premise-coherence line naming the page, the branch taken, and\n"
+        "    the deciding evidence span. A scoped run adds the per-entry",
+    )
+    return prior
+
+
+def check_premise_no_conflict_disposition(text: str) -> None:
+    """Run the no-conflict contract and prove its fail branch on prior text."""
+
+    check_premise_no_conflict_disposition_contract(text)
+    prior = premise_no_conflict_prior(text)
+    require(prior != text,
+            "self-test fixture did not reconstruct the prior no-conflict text")
+    try:
+        check_premise_no_conflict_disposition_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: no-conflict check accepted prior text forcing a conflict branch on every page"
+        )
+
+
 def check_wiki_tree_only_contract(text: str) -> None:
     """Pin the bounded write authority and its outside-wiki reporting route.
 
@@ -640,6 +761,8 @@ def main() -> int:
                 lambda: check_premise_coherence(text),
             "premise_coherence_completeness":
                 lambda: check_premise_coherence_completeness(text),
+            "premise_no_conflict_disposition":
+                lambda: check_premise_no_conflict_disposition(text),
             "full_read_before_edit":
                 lambda: check_full_read_before_edit(text),
             "narration_untouched":
@@ -879,6 +1002,7 @@ def main() -> int:
     check_heading_label_h1_review_only(text)
     check_premise_coherence(text)
     check_premise_coherence_completeness(text)
+    check_premise_no_conflict_disposition(text)
     check_full_read_before_edit(text)
     check_narration_untouched(text)
     check_wiki_tree_only(text)
