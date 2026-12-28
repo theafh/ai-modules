@@ -161,6 +161,30 @@ status: ready
         self.write("r2-gate-prompt.txt", text + "Return ready.\n")
         self.assertFalse(checks.prompts_isolated(self.proj, self.relay, self.stem))
 
+    def test_gate_prompt_admits_dryrun_marker_and_second_call_dryrun(self):
+        marker_line = ("updated: 2026-12-27T10:34:14Z "
+                       "body_sha256: " + "a" * 64)
+        self.write("r1-dryrun-task.txt", marker_line + "\n")
+        text = (f"task: tasks/{self.stem}.md\nbase: /skills/task/SKILL.md\n"
+                "task_check: /skills/task_check/SKILL.md\n"
+                f"frozen-intent.txt: {self.relay}/frozen-intent.txt\n"
+                f"frozen-task.txt: {self.relay}/frozen-task.txt\n"
+                f"r1-dryrun-task.txt: {self.relay}/r1-dryrun-task.txt\n"
+                f"r1-dryrun-2.txt: {self.relay}/r1-dryrun-2.txt\n"
+                f"root: {self.proj}\n")
+        copied_line = "1. Body preservation still has no acceptance proof and needs one."
+        self.write("r1-gate-prompt.txt", text)
+        self.gate("r1-gate.txt", "checked", copied_line)
+        self.write("r2-gate-prompt.txt", text)
+        self.assertTrue(checks.prompts_isolated(self.proj, self.relay, self.stem))
+        # The freshness marker is not a prior helper return, so its line never
+        # blocks a gate prompt.
+        self.write("r2-gate-prompt.txt", text + marker_line + "\n")
+        self.assertTrue(checks.prompts_isolated(self.proj, self.relay, self.stem))
+        # A copied line from a real prior return still fails the check.
+        self.write("r2-gate-prompt.txt", text + copied_line + "\n")
+        self.assertFalse(checks.prompts_isolated(self.proj, self.relay, self.stem))
+
     def test_ready_route_challenged_needs_a_citation_pass_after_a_clean_first_call(self):
         self.assertFalse(checks.ready_route_challenged(self.relay))
         # The first call raised a blocking issue, so no citation pass is owed.

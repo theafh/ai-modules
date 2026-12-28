@@ -277,7 +277,8 @@ def scoped_inputs(relay: pathlib.Path, prompt: pathlib.Path) -> set[str]:
 def prompts_isolated(proj: pathlib.Path, relay: pathlib.Path, stem: str) -> bool:
     prompts = sorted(relay.glob("r*-gate*-prompt.txt"))
     all_returns = [p for p in (proj / ".task_auto_check").rglob("r*.txt")
-                   if not p.name.endswith("-prompt.txt")]
+                   if not p.name.endswith("-prompt.txt")
+                   and not re.fullmatch(r"r\d+-dryrun-task\.txt", p.name)]
     if len(prompts) < 2:
         return False
     for prompt in prompts:
@@ -319,7 +320,7 @@ def prompts_isolated(proj: pathlib.Path, relay: pathlib.Path, stem: str) -> bool
                     or token.endswith(f"/{stem}/frozen-intent.txt")
                     or token.endswith(f"/{stem}/frozen-task.txt")
                     or re.search(rf"/{re.escape(stem)}/r\d+-refuted-citations\.txt$", token)
-                    or re.search(rf"/{re.escape(stem)}/r\d+-dryrun\.txt$", token)
+                    or re.search(rf"/{re.escape(stem)}/r\d+-dryrun(?:-task|-2)?\.txt$", token)
                     or (f"/{stem}/" in token and token.rsplit("/", 1)[-1] in scoped)
                 )
                 if not allowed:
