@@ -13,6 +13,7 @@ import {
   runRootOf,
   type RunState,
 } from "./state.js"
+import { classify } from "./error-policy.js"
 import { readQuestion } from "./inbox.js"
 import { ownLaneKey } from "./lanes.js"
 import type { RegistryLiveness } from "./registry.js"
@@ -59,6 +60,26 @@ export interface RetainedWorktreeView {
   readonly reason: string
 }
 
+/** One failed step's bounded diagnosis, safe to publish in status output. */
+export interface FailedStepView {
+  readonly id: string
+  readonly verb: string
+  /** The failed `StepRecord.summary`. */
+  readonly summary: string
+  /** The bounded response class from `classify`, never free text. */
+  readonly reason: string
+}
+
+/** One parked step's question payload, rendered by status and step diagnosis. */
+export interface QuestionView {
+  readonly id: string
+  readonly step: string
+  readonly text: string
+  readonly options?: readonly string[]
+  readonly default?: string
+  readonly context: string
+}
+
 export interface RunSnapshot {
   readonly id: string
   readonly status: string
@@ -99,6 +120,10 @@ export interface RunSnapshot {
     loopIteration?: number
   } | null
   readonly openQuestions: string[]
+  /** The parked questions' full payloads, so status names what is being asked. */
+  readonly questions?: readonly QuestionView[]
+  /** Up to three recent failed steps, newest instance first, for status diagnosis. */
+  readonly failedSteps?: readonly FailedStepView[]
   /** The progress of every live `do` loop, so a growing total is not the only read. */
   readonly loops?: readonly DoLoopView[]
   /** Fold-conflict resolvers this run dispatched, with their outcome. */
@@ -137,11 +162,34 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
   // pending, or never-dispatched step as `current`.
   const suppressCurrent = state.run.status === "paused" || state.run.status === "stopped"
   const openQuestions: string[] = []
+  const questions: QuestionView[] = []
   for (const step of Object.values(state.steps)) {
     if (step.status !== "parked") continue
     const question = readQuestion(runDir, step.id)
-    if (question) openQuestions.push(question.id)
+    if (!question) continue
+    openQuestions.push(question.id)
+    questions.push({
+      id: question.id,
+      step: question.step,
+      text: question.question,
+      ...(question.options !== undefined ? { options: question.options } : {}),
+      ...(question.default !== undefined ? { default: question.default } : {}),
+      context: question.context,
+    })
   }
+  // The recent-failed-steps list follows the highest-instance-index selection
+  // the progress surface uses, so both surfaces name the same failed record.
+  const failedSteps: FailedStepView[] = state.instances
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(({ candidate }) => state.steps[candidate.id]?.status === "failed")
+    .sort((a, b) => b.index - a.index)
+    .slice(0, 3)
+    .map(({ candidate }) => {
+      const failed = state.steps[candidate.id]
+      const summary = failed?.summary ?? ""
+      const reason = classify(failed?.classifierInput ?? failed?.summary ?? "").response
+      return { id: candidate.id, verb: candidate.verb, summary, reason }
+    })
   const loops: DoLoopView[] = Object.values(state.doLoops ?? {}).map((loop) => ({
     nodeId: loop.nodeId,
     iterations: loop.iterations,
@@ -241,6 +289,8 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
         }
       : null,
     openQuestions,
+    ...(questions.length > 0 ? { questions } : {}),
+    ...(failedSteps.length > 0 ? { failedSteps } : {}),
     ...(loops.length > 0 ? { loops } : {}),
     ...(resolvers.length > 0 ? { resolvers } : {}),
     ...(folds.length > 0 ? { folds } : {}),
@@ -423,7 +473,28 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   for (const worktree of snapshot.retainedWorktrees ?? []) {
     lines.push(`worktree ${worktree.path} ${worktree.branch} ${worktree.reason}`)
   }
-  for (const question of snapshot.openQuestions) lines.push(`question ${question}`)
+  const detailedQuestions = new Set<string>()
+  for (const question of snapshot.questions ?? []) {
+    detailedQuestions.add(question.id)
+    lines.push(`question ${question.id} ${question.text}`)
+    if (question.options !== undefined && question.options.length > 0) {
+      lines.push(`question ${question.id} options ${question.options.join(", ")}`)
+    }
+    if (question.default !== undefined) {
+      lines.push(`question ${question.id} default ${question.default}`)
+    }
+    if (question.context.length > 0) {
+      lines.push(`question ${question.id} context ${question.context}`)
+    }
+  }
+  for (const question of snapshot.openQuestions) {
+    if (!detailedQuestions.has(question)) lines.push(`question ${question}`)
+  }
+  for (const failed of snapshot.failedSteps ?? []) {
+    lines.push(
+      `failed ${failed.id} ${failed.verb} summary ${failed.summary} reason ${failed.reason}`,
+    )
+  }
   return lines.join("\n")
 }
 

@@ -43,6 +43,7 @@ interface Overrides {
   requeue?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
+  steps?: () => { text: string } | { error: string }
   stats?: () => { text: string; summary: string } | { error: string }
   registry?: () => RegistryReport
 }
@@ -58,6 +59,7 @@ function fakeService(overrides: Overrides = {}) {
     requeue: [],
     answer: [],
     logs: [],
+    steps: [],
     stats: [],
     registry: [],
   }
@@ -97,6 +99,14 @@ function fakeService(overrides: Overrides = {}) {
     logs(input) {
       calls.logs.push(input)
       return overrides.logs ? overrides.logs() : ["line one"]
+    },
+    steps(input) {
+      calls.steps.push(input)
+      return (
+        overrides.steps?.() ?? {
+          text: `run ${input.run}\nstep s1 implement pending attempts 0 retries 0`,
+        }
+      )
     },
     stats(input) {
       calls.stats.push(input)
@@ -322,9 +332,25 @@ describe("macro command run verbs", () => {
     expect(found.calls.logs[0]).toMatchObject({ run: "run-abc", tail: 5 })
     expect(found.response.text).toBe("a\nb")
 
+    const filtered = await run("logs run-abc --step s1 --event return", {
+      logs: () => ["matched"],
+    })
+    expect(filtered.calls.logs[0]).toMatchObject({
+      run: "run-abc",
+      step: "s1",
+      event: "return",
+    })
+    expect(filtered.response.text).toBe("matched")
+
     const unknown = await run("logs missing", { status: () => ({ error: "no run matches 'missing'" }) })
     expect(unknown.response.text).toBe("no run matches 'missing'")
     expect(unknown.calls.logs).toHaveLength(0)
+  })
+
+  test("steps reads the bounded diagnosis for one run and optionally one step", async () => {
+    const found = await run("steps run-abc s1")
+    expect(found.calls.steps[0]).toMatchObject({ run: "run-abc", step: "s1" })
+    expect(found.response.text).toContain("run run-abc")
   })
 
   test("a run-scope rejection surfaces as one line and creates no run", async () => {

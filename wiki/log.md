@@ -3076,6 +3076,12 @@ The agent-delegated automation page now records that the readiness loop saves ea
 
 - concepts/agent-delegated-automation.md: the verifier refutes-by-default passage states the content-faithful capture rule, its post-save verification step, and the relay round-number rule; `updated:` becomes 2026-12-28
 
+## [2026-12-28 23:30] update | Macro-loop exposes bounded step diagnosis and log filters
+
+The registry page's Surfaces section now records the `macro_steps` tool, command verb, and CLI subcommand, the parked-question payload and recent failed steps rendered by `macro_status` without entering the registry entry, the `macro_logs` `--step`/`--event` filters, and the honest `macro_stats` failure counts.
+
+- concepts/macro-loop-run-registry.md: the Surfaces section names `macro_steps`, the status question and failure rendering, the logs filters, and the stats failure counting; `updated:` becomes 2026-12-28
+
 ## [2026-12-29 06:48] update | git_auto_review early-close wording matches Close and the per-round record
 
 The git_auto_review run-identity page now states that a round-1 early close skips Snapshot and writes no `authored.txt` at Close while still reaching Close, so it keeps its per-round record line and leaves the baseline pair and `authored.txt` absent.

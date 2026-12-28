@@ -43,6 +43,7 @@ interface Behaviour {
   requeue?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
+  steps?: () => { text: string } | { error: string }
   stats?: () => { text: string; summary: string } | { error: string }
 }
 
@@ -57,6 +58,7 @@ function fakeService(overrides: Behaviour = {}) {
     requeue: [],
     answer: [],
     logs: [],
+    steps: [],
     stats: [],
     registry: [],
   }
@@ -96,6 +98,14 @@ function fakeService(overrides: Behaviour = {}) {
     logs(input) {
       calls.logs.push(input)
       return overrides.logs ? overrides.logs() : ["line one", "line two"]
+    },
+    steps(input) {
+      calls.steps.push(input)
+      return (
+        overrides.steps?.() ?? {
+          text: `run ${input.run}\nstep s1 implement pending attempts 0 retries 0`,
+        }
+      )
     },
     stats(input) {
       calls.stats.push(input)
@@ -303,12 +313,19 @@ describe("macro tools happy paths", () => {
     expect(text).toContain("live")
   })
 
-  test("macro_logs returns the tail", async () => {
+  test("macro_logs returns the tail and passes step and event filters", async () => {
     const f = fixture()
     const { service, calls } = fakeService()
     const text = await tools(service, f)("macro_logs").execute({ run: "run-abc", tail: 2 })
     expect(text).toBe("line one\nline two")
     expect(calls.logs[0]).toMatchObject({ run: "run-abc", tail: 2 })
+
+    await tools(service, f)("macro_logs").execute({
+      run: "run-abc",
+      step: "s1",
+      event: "return",
+    })
+    expect(calls.logs[1]).toMatchObject({ run: "run-abc", step: "s1", event: "return" })
   })
 
   test("macro_stop writes the stop control", async () => {
@@ -469,6 +486,7 @@ describe("macro tools reach a run in another checkout", () => {
   const REPO_SCOPED_RUN_TOOLS = [
     "macro_run",
     "macro_status",
+    "macro_steps",
     "macro_logs",
     "macro_stats",
     "macro_stop",
@@ -481,6 +499,7 @@ describe("macro tools reach a run in another checkout", () => {
   /** The subset that addresses a run by a caller-supplied id. */
   const RUN_BY_ID_TOOLS = [
     "macro_status",
+    "macro_steps",
     "macro_logs",
     "macro_stats",
     "macro_stop",
@@ -493,6 +512,7 @@ describe("macro tools reach a run in another checkout", () => {
   /** The id-addressing tools the one-run drive test covers; pause and resume drive their own fresh runs below. */
   const RUN_BY_ID_DRIVE_ROWS = [
     "macro_status",
+    "macro_steps",
     "macro_logs",
     "macro_stats",
     "macro_stop",
@@ -557,6 +577,7 @@ describe("macro tools reach a run in another checkout", () => {
 
     const rows: Array<{ tool: string; text: string }> = [
       { tool: "macro_status", text: await tool("macro_status").execute(withRepo) },
+      { tool: "macro_steps", text: await tool("macro_steps").execute(withRepo) },
       { tool: "macro_logs", text: await tool("macro_logs").execute(withRepo) },
       { tool: "macro_stats", text: await tool("macro_stats").execute(withRepo) },
       { tool: "macro_stop", text: await tool("macro_stop").execute(withRepo) },
@@ -573,6 +594,7 @@ describe("macro tools reach a run in another checkout", () => {
     const text = Object.fromEntries(rows.map((row) => [row.tool, row.text]))
 
     expect(text.macro_status).toContain(`run ${runId} status`)
+    expect(text.macro_steps).toContain(`run ${runId}`)
     expect(text.macro_logs).toContain("run_start")
     expect(text.macro_stats).toContain(`run ${runId}`)
     expect(text.macro_stop).toBe(`stop requested for ${runId}; the next tick applies it`)
@@ -772,7 +794,10 @@ const pairs: Array<{ tool: string; input: Record<string, unknown>; command: stri
   { tool: "macro_run", input: { macro: "alpha", agent: "build" }, command: "run alpha --agent build", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
   { tool: "macro_status", input: { run: "run-abc" }, command: "status run-abc" },
   { tool: "macro_status", input: {}, command: "status" },
+  { tool: "macro_steps", input: { run: "run-abc" }, command: "steps run-abc" },
+  { tool: "macro_steps", input: { run: "run-abc", step: "s1" }, command: "steps run-abc s1" },
   { tool: "macro_logs", input: { run: "run-abc", tail: 2 }, command: "logs run-abc --tail 2" },
+  { tool: "macro_logs", input: { run: "run-abc", step: "s1", event: "return" }, command: "logs run-abc --step s1 --event return" },
   { tool: "macro_stats", input: { run: "run-abc" }, command: "stats run-abc" },
   { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
   { tool: "macro_pause", input: { run: "run-abc" }, command: "pause run-abc" },

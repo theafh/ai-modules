@@ -30,13 +30,14 @@ const USAGE = `macro <command> [options]
 Commands:
   run <spec> --agent NAME [--repo DIR] [--server URL|local] [--dry-run] [--param key=value ...]
   status [<run>] [--repo DIR] [--json]
+  steps <run> [<step>] [--repo DIR]
   list [--repo DIR] [--json]
   resume <run> [--repo DIR] [--server URL|local]   (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart)
   pause <run> [--repo DIR]
   stop <run> [--repo DIR]
   requeue <run> <step> [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
-  logs <run> [--repo DIR] [--tail N]
+  logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
   stats <run> [--repo DIR]
   registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 `
@@ -238,6 +239,26 @@ export async function runCli(argv: string[]): Promise<number> {
       return result.status === "failed" ? 1 : 0
     }
 
+    case "steps": {
+      const run = parsed.positionals[1]
+      if (!run) {
+        console.error("macro steps: a run id is required")
+        return 2
+      }
+      const step = parsed.positionals[2]
+      const result = localService(repo).steps({
+        run,
+        repo,
+        ...(step !== undefined ? { step } : {}),
+      })
+      if ("error" in result) {
+        console.error(result.error)
+        return 1
+      }
+      console.log(result.text)
+      return 0
+    }
+
     case "list": {
       const runs = localService(repo).list({ repo })
       if (parsed.flags.has("json")) {
@@ -347,7 +368,15 @@ export async function runCli(argv: string[]): Promise<number> {
         return 1
       }
       const tail = Number(flagString(parsed, "tail") ?? "50")
-      const lines = service.logs({ run, repo, tail })
+      const step = flagString(parsed, "step")
+      const event = flagString(parsed, "event")
+      const lines = service.logs({
+        run,
+        repo,
+        tail,
+        ...(step !== undefined ? { step } : {}),
+        ...(event !== undefined ? { event } : {}),
+      })
       console.log(lines.length === 0 ? "no log lines" : lines.join("\n"))
       return 0
     }

@@ -44,7 +44,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
-Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | answer <run> <step> TEXT | logs <run> [--tail N] | stats <run>
+Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | steps <run> [<step>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | answer <run> <step> TEXT | logs <run> [--tail N] [--step STEP] [--event EVENT] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
 const VALUELESS_FLAGS = new Set(["local", "help", "dry-run"])
@@ -224,6 +224,18 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       return answer(`answered ${run}`)
     }
 
+    case "steps": {
+      const run = parsed.positionals[1]
+      if (!run) return answer("macro steps: a run id is required")
+      const step = parsed.positionals[2]
+      const result = ctx.service.steps({
+        run,
+        repo,
+        ...(step !== undefined ? { step } : {}),
+      })
+      return answer("error" in result ? result.error : result.text)
+    }
+
     case "logs": {
       const run = parsed.positionals[1]
       if (!run) return answer("macro logs: a run id is required")
@@ -231,7 +243,15 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       const status = ctx.service.status({ run, repo })
       if ("error" in status) return answer(status.error)
       const tail = Number(flagString(parsed, "tail") ?? "50")
-      const lines = ctx.service.logs({ run, repo, tail })
+      const step = flagString(parsed, "step")
+      const event = flagString(parsed, "event")
+      const lines = ctx.service.logs({
+        run,
+        repo,
+        tail,
+        ...(step !== undefined ? { step } : {}),
+        ...(event !== undefined ? { event } : {}),
+      })
       return answer(lines.length === 0 ? "no log lines" : lines.join("\n"))
     }
 
@@ -340,6 +360,7 @@ export const AUTHORING = new Set(["new", "show", "validate", "specs", "update"])
 export const RUN_VERBS = new Set([
   "run",
   "status",
+  "steps",
   "list",
   "pause",
   "stop",

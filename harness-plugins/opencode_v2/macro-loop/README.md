@@ -54,13 +54,14 @@ committed with it.
 
 /macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
+/macro steps <run> [<step>] [--repo DIR]
 /macro list [--repo DIR]
 /macro resume <run> [--repo DIR]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro requeue <run> <step> [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
-/macro logs <run> [--repo DIR] [--tail N]
+/macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
 /macro stats <run> [--repo DIR]
 /macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]
 ```
@@ -75,13 +76,14 @@ The CLI keeps its terminal surface:
 ```text
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
+macro steps <run> [<step>] [--repo DIR]
 macro list [--repo DIR] [--json]
 macro resume <run> [--repo DIR] [--server URL]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro requeue <run> <step> [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
-macro logs <run> [--repo DIR] [--tail N]
+macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
 macro stats <run> [--repo DIR]
 macro registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>] [--json]
 ```
@@ -143,9 +145,10 @@ child's return and answers with its own confirmation or error text.
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_validate` | `{ macro }` | Validate a macro, answering `valid` or each error as `line N: message`. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `agent` is one of the harness agent list (the host's configured agent ids), `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
-| `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration; `repo` widens the lookup to another checkout or worktree. |
+| `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration, the parked questions' text, options, default, and context, and up to three recent failed steps with their summary and bounded response class; `repo` widens the lookup to another checkout or worktree. |
+| `macro_steps` | `{ run, step?, repo? }` | Report one run's bounded per-step diagnosis, optionally narrowed to one `step`: status, attempts/retries, summary, capped findings, child session, and parked question payload; `repo` reads a run in another checkout. |
 | `macro_registry` | `{ repo?, search?, status?, run? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
-| `macro_logs` | `{ run, tail?, repo? }` | Return a run's log tail; `repo` reads a run in another checkout. |
+| `macro_logs` | `{ run, tail?, step?, event?, repo? }` | Return a run's raw log tail, optionally limited to the last `tail` lines; `step` and `event` filter the whole log before `tail` applies; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
@@ -680,11 +683,20 @@ carries an ISO 8601 UTC `at`
 stamped from the run's clock, and each duration-bearing event also carries `step`,
 `attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
 `macro status` prints the run's elapsed time and the current step's elapsed time
-against its bound, and `macro stats <run>` reports each verb's completed step
+against its bound, renders each parked question's text, options, default, and
+context, and lists at most three recent failed steps with their summary and
+bounded response class. `macro steps <run> [<step>]` prints the bounded
+per-step diagnosis: status, attempts/retries, summary, findings capped at 500
+characters with a trailing `…`, child session, and parked question payload.
+`macro logs <run>` keeps the raw JSONL tail by default and with `--step` or
+`--event` filters the whole log before `--tail` (default 50) limits the
+matching lines. `macro stats <run>` reports each verb's completed step
 durations as count, p50, p95, and max in minutes, with a `lost` count and the
 censored `lostDurations` of every `bound_overrun` beside the percentiles, and a
-`failed` count with the latest failure `reason` on a verb whose command failed,
-so a `bound=` comes from measured runs rather than a hand sample. Those durations are
+`failed` count for each verb's failed `return`, `return_missing`,
+`command_failed`, and `command_kill_failed` entry, with the latest
+`command_failed` `reason` string, so a `bound=` comes from measured runs rather
+than a hand sample. Those durations are
 wall-clock dispatch-to-return deltas, so they include any operator wait the
 sampled step absorbed, while a `bound=` set from the p95 over-sets the
 active-work bound by the average wait of the sampled steps. The bound measures

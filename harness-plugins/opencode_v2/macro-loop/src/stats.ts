@@ -22,7 +22,10 @@ export interface VerbStats {
   readonly lost: number
   /** The censored overrun durations in minutes, kept beside the percentiles. */
   readonly lostDurations: number[]
-  /** Every `command_failed` entry for the verb, including pre-spawn failures. */
+  /**
+   * Every failure entry for the verb: a `return` with `status: "failed"`,
+   * `return_missing`, `command_failed`, and `command_kill_failed`, one each.
+   */
   readonly failed: number
   /** The latest `command_failed` reason string, or null when none failed. */
   readonly reason: string | null
@@ -35,6 +38,7 @@ interface LogEntry {
   verb?: string
   durationMs?: number
   reason?: string
+  status?: string
 }
 
 /** Nearest-rank percentile: the value at `ceil(p/100 * n)` in the sorted list. */
@@ -104,9 +108,29 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
       const verb = dispatches.get(key) ?? entry.verb
       if (verb === undefined) continue
       touch(verb)
+      if (entry.status === "failed") {
+        // A failed return is a failure, never a completed step duration.
+        failed.set(verb, (failed.get(verb) ?? 0) + 1)
+        continue
+      }
       if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
       continue
     }
+    if (entry.event === "return_missing") {
+      if (entry.verb === undefined) continue
+      touch(entry.verb)
+      failed.set(entry.verb, (failed.get(entry.verb) ?? 0) + 1)
+      continue
+    }
+    if (entry.event === "command_kill_failed") {
+      if (entry.verb === undefined) continue
+      touch(entry.verb)
+      failed.set(entry.verb, (failed.get(entry.verb) ?? 0) + 1)
+      continue
+    }
+    // Verb-less step- and lane-scoped failure events (`dispatch_failed`,
+    // `lane_failed`, `fold_failed`, `lane_fold_failed`, `fold_resolver_failed`,
+    // `fail_fast`) carry no `verb` field, so they add no per-verb row.
     if (entry.event === "command_result") {
       if (entry.step === undefined || entry.attempt === undefined) continue
       const key = `${entry.step}:${entry.attempt}`

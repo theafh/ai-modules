@@ -616,3 +616,29 @@ suite("the README, wiki, and code state the running-shell hold", () => {
     expect(source).not.toContain("because the runtime cannot see a shell whose idle event it missed")
   })
 })
+
+suite("the docs state the bounded step diagnosis and log filters", () => {
+  test("the README usage lines, tool table, and stats passage name macro_steps, the logs filters, and the honest failure counts", () => {
+    const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
+    expect(readme).toContain("/macro steps <run> [<step>] [--repo DIR]")
+    expect(readme).toContain("macro steps <run> [<step>] [--repo DIR]")
+    expect(readme).toContain("/macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]")
+    expect(readme).toContain("macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]")
+    expect(readme).toContain("| `macro_steps` |")
+    expect(readme).toContain("| `macro_logs` | `{ run, tail?, step?, event?, repo? }` |")
+    expect(readme).toContain("`failed` count for each verb's failed `return`, `return_missing`, `command_failed`, and `command_kill_failed` entry")
+  })
+
+  test("the registry wiki page names the step-diagnosis surface, status payload, log filters, and stats failure counting", () => {
+    const text = page("macro-loop-run-registry.md")
+    expect(text).toContain("`macro_steps <run> [<step>]`")
+    expect(text).toContain("`macro_logs` accepts `--step` and `--event` flags")
+    expect(text).toContain("`macro_stats` counts one failed entry per verb")
+    expect(text).toContain("no prompt text reaches the store")
+    const updated = text.match(/updated: (\d{4}-\d{2}-\d{2})/)?.[1] ?? ""
+    expect(Date.parse(updated)).toBeGreaterThanOrEqual(Date.parse("2026-12-28"))
+    const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
+    expect(log).toContain("Macro-loop exposes bounded step diagnosis and log filters")
+    expect(log).toContain("concepts/macro-loop-run-registry.md")
+  })
+})

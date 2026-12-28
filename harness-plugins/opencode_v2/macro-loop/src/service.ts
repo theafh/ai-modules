@@ -31,6 +31,7 @@ import {
   type RegistryStatusFilter,
 } from "./registry.js"
 import { aggregateStats, formatStats, summaryLine } from "./stats.js"
+import { stepsReport } from "./steps.js"
 import { writeControl, type ControlVerb } from "./control.js"
 import type { Supervision } from "./supervision.js"
 
@@ -61,7 +62,19 @@ export interface MacroService {
    */
   requeue(input: { run: string; step: string; repo?: string }): ServiceResult
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
-  logs(input: { run: string; repo?: string; tail?: number }): string[]
+  logs(input: {
+    run: string
+    repo?: string
+    tail?: number
+    step?: string
+    event?: string
+  }): string[]
+  /**
+   * Per-step bounded diagnosis for one run, optionally narrowed to one step:
+   * status, attempts/retries, summary, capped findings, child session, and the
+   * parked question payload.
+   */
+  steps(input: { run: string; step?: string; repo?: string }): { text: string } | { error: string }
   /**
    * Per-verb step-duration statistics for one run: the full multi-line report,
    * its one-line summary for a narrow cell, or an error for an unknown run.
@@ -319,7 +332,30 @@ export function createService(
     logs(input) {
       const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return []
-      return readLog(found.runDir, input.tail ?? 50)
+      const tail = input.tail ?? 50
+      if (input.step === undefined && input.event === undefined) {
+        return readLog(found.runDir, tail)
+      }
+      // A filter runs over the whole log file before the tail applies, so a
+      // matching line older than the last 50 raw lines is still returned.
+      const matched = readLog(found.runDir, 0).filter((line) => {
+        let entry: { step?: unknown; event?: unknown }
+        try {
+          entry = JSON.parse(line) as { step?: unknown; event?: unknown }
+        } catch {
+          return false
+        }
+        if (input.step !== undefined && entry.step !== input.step) return false
+        if (input.event !== undefined && entry.event !== input.event) return false
+        return true
+      })
+      return tail > 0 ? matched.slice(-tail) : matched
+    },
+
+    steps(input) {
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+      if (!found.ok) return { error: found.error }
+      return stepsReport(found.runId, found.runDir, input.step)
     },
 
     stats(input) {

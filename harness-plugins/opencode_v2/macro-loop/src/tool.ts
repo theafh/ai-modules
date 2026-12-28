@@ -283,6 +283,20 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       },
     },
     {
+      name: "macro_steps",
+      description:
+        "Report one run's bounded per-step diagnosis, optionally narrowed to one `step`: each step's status, attempts/retries, summary, capped findings, child session, and parked question payload. `repo` reads a run in another checkout.",
+      input: object({ run: string, step: string, repo: string }, ["run"]),
+      execute: (input) => {
+        const run = text(input, "run")
+        if (run === undefined) return Promise.resolve("macro steps: a run id is required")
+        const step = text(input, "step")
+        return viaCommand(ctx, step === undefined ? `steps ${run}` : `steps ${run} ${step}`, {
+          repo: repoOf(ctx, input),
+        })
+      },
+    },
+    {
       name: "macro_registry",
       description:
         "Answer what macro runs exist: list runs across every repository and worktree, live first, each line labeled live, stalled, unregistered, or terminal. `repo` scopes the answer to one repository and its worktrees. With no filter it prints the all-runs overview; a `repo` path, `search` term, or `run` id prints the detailed block for each match. `status: \"active\"` narrows to non-terminal runs.",
@@ -326,14 +340,29 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_logs",
       description:
-        "Return a run's log tail, optionally limited to the last `tail` lines. `repo` reads a run in another checkout.",
-      input: object({ run: string, tail: { type: "integer", minimum: 1 }, repo: string }, ["run"]),
+        "Return a run's raw log tail, optionally limited to the last `tail` lines; `step` and `event` filter the whole log before `tail` applies. `repo` reads a run in another checkout.",
+      input: object(
+        {
+          run: string,
+          tail: { type: "integer", minimum: 1 },
+          step: string,
+          event: string,
+          repo: string,
+        },
+        ["run"],
+      ),
       execute: (input) => {
         const run = text(input, "run")
         if (run === undefined) return Promise.resolve("macro logs: a run id is required")
         const tail = input.tail
-        const flag = typeof tail === "number" ? ` --tail ${tail}` : ""
-        return viaCommand(ctx, `logs ${run}${flag}`, { repo: repoOf(ctx, input) })
+        const step = text(input, "step")
+        const event = text(input, "event")
+        const tailFlag = typeof tail === "number" ? ` --tail ${tail}` : ""
+        const stepFlag = step !== undefined ? ` --step ${step}` : ""
+        const eventFlag = event !== undefined ? ` --event ${event}` : ""
+        return viaCommand(ctx, `logs ${run}${tailFlag}${stepFlag}${eventFlag}`, {
+          repo: repoOf(ctx, input),
+        })
       },
     },
     {

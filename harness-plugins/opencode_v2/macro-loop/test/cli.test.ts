@@ -110,7 +110,7 @@ describe("macro CLI", () => {
     const result = cli(["--help"], repo)
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("macro <command>")
-    for (const command of ["run", "status", "list", "resume", "pause", "stop", "answer", "logs", "stats"]) {
+    for (const command of ["run", "status", "steps", "list", "resume", "pause", "stop", "answer", "logs", "stats"]) {
       expect(result.stdout).toContain(command)
     }
   })
