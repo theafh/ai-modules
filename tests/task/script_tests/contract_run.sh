@@ -431,6 +431,16 @@ assert_contains "$auto_shaper_agent" 'a strip-only edit that converts a link to 
 assert_contains "$auto_shaper_agent" 'any rejected or surfaced strip-only `repeated-link` proposal' \
   "auto_shaper_task report contract lists a strip-only proposal in Rejected or surfaced"
 
+# Per-finding repeated-link disposition lines: each regrouped finding and each
+# surfaced finding gets its own line in the base <lint> shape, printed verbatim
+# on its own line rather than summarized in one sentence.
+assert_contains "$auto_shaper_agent" 'Report each repeated-link regroup with one disposition line in the base `<lint>` **Repeated-link disposition line** shape, one line per regrouped finding, printed verbatim on a line of its own even when the entry also describes the change in prose.' \
+  "auto_shaper_task Applied fixes requires one disposition line per regrouped finding in the base shape"
+assert_contains "$auto_shaper_agent" 'Report each surfaced repeated-link finding with one disposition line in the base `<lint>` **Repeated-link disposition line** shape, one line per surfaced finding, printed verbatim on a line of its own even when the entry also describes the finding in prose.' \
+  "auto_shaper_task Rejected or surfaced requires one disposition line per surfaced finding in the base shape"
+assert_not_contains "$auto_shaper_agent" 'Report each repeated-link regroup in the base `<lint>` **Repeated-link disposition line** shape.' \
+  "auto_shaper_task no longer summarizes repeated-link regroups in one sentence"
+
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/task-standing-docs.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 
