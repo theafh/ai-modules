@@ -307,11 +307,14 @@ read-receipt mismatch.
 3. Enumerate every instance of a confirmed finding class, or of a class the
    user ruled borderline, across the scope, each with a disposition.
 4. Take a read receipt of its path and one verbatim line for every mandated
-   input. `accept` checks each receipt against the input version its row
-   recorded, never against the live file. That version is the baseline copy for
-   a writer's target and the snapshot for a reader. A grouped check row's
-   checker reads every covered path's diff against the baseline and takes a
-   read receipt for each covered path.
+   input. `accept` normalizes every `examined` path with `norm_path` relative to
+   the working root before resolving it, so an absolute in-root path resolves to
+   its root-relative form and a path that resolves outside the working root is
+   refused as outside the recorded input tree; it then checks each receipt
+   against the input version its row recorded, never against the live file. That
+   version is the baseline copy for a writer's target and the snapshot for a
+   reader. A grouped check row's checker reads every covered path's diff against
+   the baseline and takes a read receipt for each covered path.
 5. Treat a mismatched receipt as a contract violation under `SKILL.md`'s
    `<helper_failure>`, which sets the retry policy: `accept` records the
    rejection and leaves the row `violation` while the row's single re-dispatch

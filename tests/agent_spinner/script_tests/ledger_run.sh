@@ -7595,6 +7595,139 @@ PY
     assert_group_refused "$dir" "a group that changes an existing grouped row's covered paths" diff --add-checks --group pair=a.txt,b.txt,c.txt
 }
 
+scenario_examined_absolute_paths() {
+    base="$1"
+
+    # A live in-root file outside the snapshot and baseline trees: an absolute
+    # examined path normalizes to a root-relative path with no recorded copy and
+    # is refused for having no recorded input version, not accepted from the
+    # live file.
+    dir="$base/live-absolute"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read live.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    printf 'live bytes\n' > "$dir/live.txt"
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"$dir/live.txt\",\"how\":\"full\",\"receipt\":\"live bytes\"}]}"
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "an absolute live in-root examined path with no recorded copy is refused for having no recorded input version"
+    else
+        bad "an absolute live in-root examined path with no recorded copy is refused for having no recorded input version (rc=$rc)"
+    fi
+    check "the live-file refusal names the examined path" grep -Fq "live.txt" <<< "$out"
+
+    # An absolute examined path outside the working root normalizes to a ../
+    # path and is refused as outside the recorded input tree, naming the path.
+    sandbox="$(mktemp -d "${TMPDIR:-/tmp}/ledger-examined-outside.XXXXXX")"
+    dir="$sandbox/a/b/c/repo"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read outside.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    outside="$sandbox/outside.txt"
+    printf 'outside bytes\n' > "$outside"
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"$outside\",\"how\":\"full\",\"receipt\":\"outside bytes\"}]}"
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "outside the recorded input tree"; then
+        ok "an absolute examined path outside the working root is refused as outside the recorded input tree"
+    else
+        bad "an absolute examined path outside the working root is refused as outside the recorded input tree (rc=$rc)"
+    fi
+    check "the outside-tree refusal names the examined path" grep -Fq "outside.txt" <<< "$out"
+    rm -rf "$sandbox"
+
+    # A relative examined path backed by a snapshot copy is accepted.
+    dir="$base/relative-snapshot"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "a relative examined path backed by a snapshot copy is accepted"
+    else
+        bad "a relative examined path backed by a snapshot copy is accepted"
+    fi
+
+    # An absolute in-root examined path normalizes to its root-relative form and
+    # is accepted when a snapshot copy exists.
+    dir="$base/absolute-snapshot"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"$dir/a.txt\",\"how\":\"full\",\"receipt\":\"alpha\"}]}"
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "an absolute in-root examined path with a snapshot copy normalizes and is accepted"
+    else
+        bad "an absolute in-root examined path with a snapshot copy normalizes and is accepted"
+    fi
+
+    # An absolute in-root examined path with no recorded copy is refused rather
+    # than falling back to the live working-tree file.
+    dir="$base/absolute-no-copy"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"$dir/a.txt\",\"how\":\"full\",\"receipt\":\"alpha\"}]}"
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "an absolute in-root examined path with no recorded copy is refused rather than read from the live file"
+    else
+        bad "an absolute in-root examined path with no recorded copy is refused rather than read from the live file (rc=$rc)"
+    fi
+
+    checks_doc="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/checks.md"
+    proto="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/run-protocol.md"
+    if "$PY" - "$checks_doc" "$proto" <<'PY'
+import re
+import sys
+
+def collapse(text):
+    return re.sub(r"\s+", " ", text)
+
+checks_text = open(sys.argv[1]).read()
+proto_text = open(sys.argv[2]).read()
+c8 = re.search(r"## C8\..*?(?=\n## C9\.)", checks_text, re.S)
+examined = re.search(r"^- `examined` is a list.*?(?=\n- |\n\n)", proto_text, re.M | re.S)
+rejections = re.search(
+    r"`accept` applies every rejection rule.*?A blind row returning the withheld text it must not see\.",
+    proto_text,
+    re.S,
+)
+c8_text = collapse(c8.group(0)) if c8 else ""
+examined_text = collapse(examined.group(0)) if examined else ""
+rejections_text = collapse(rejections.group(0)) if rejections else ""
+ok = (
+    "norm_path" in c8_text
+    and "outside the recorded input tree" in c8_text
+    and "never against the live file" in c8_text
+    and "norm_path" in examined_text
+    and "recorded input copy" in examined_text
+    and "outside the recorded input tree" in examined_text
+    and "outside the working root's recorded input tree" in rejections_text
+)
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "checks.md C8 and run-protocol document the normalized examined-path rule and the outside-tree refusal"
+    else
+        bad "checks.md C8 and run-protocol document the normalized examined-path rule and the outside-tree refusal"
+    fi
+}
+
 # --- runner -----------------------------------------------------------------
 
 run_all_scenarios() {
@@ -7635,6 +7768,7 @@ run_all_scenarios() {
     scenario_show_search "$root/show-search"
     scenario_snapshot "$root/snapshot"
     scenario_snapshot_outside_root "$root/snapshot-outside-root"
+    scenario_examined_absolute_paths "$root/examined-absolute-paths"
     scenario_brief_contract "$root/brief-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
     scenario_brief_materializes_inputs "$root/brief-materializes-inputs"

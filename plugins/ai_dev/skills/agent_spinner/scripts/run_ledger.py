@@ -2096,6 +2096,11 @@ def validate_return(led, row, text, source):
             errors.append("examined receipt is a placeholder for %s" % path)
             continue
         snapshot_rel = norm_path(led.root, path)
+        if os.path.isabs(snapshot_rel) or snapshot_rel == ".." or snapshot_rel.startswith("../"):
+            errors.append(
+                "examined %s resolves outside the recorded input tree" % path
+            )
+            continue
         snapshot_stamp = snapshot_path_times.get(snapshot_rel, fallback_snapshot_time)
         snapshot_time = parse_utc(snapshot_stamp)
         if (
@@ -2109,7 +2114,7 @@ def validate_return(led, row, text, source):
                 % (path, snapshot_stamp, row.get("dispatched_at"))
             )
             continue
-        recorded = recorded_input_path(led, label, path)
+        recorded = recorded_input_path(led, label, snapshot_rel)
         if not recorded:
             if is_placeholder(receipt):
                 errors.append("examined receipt is a placeholder for %s" % path)

@@ -251,6 +251,8 @@ a completed result with no retry.
   with no recorded-input exemption.
 - An examined path with no recorded input version, or a receipt missing from
   that recorded version.
+- An examined path that resolves outside the working root's recorded input
+  tree, naming the path.
 - An examined path whose recorded snapshot was taken after the row was
   dispatched: a row's input snapshot must be made before dispatch, and a
   snapshot taken after `dispatched_at` is refused at `accept`.
@@ -810,7 +812,11 @@ A return is optional prose, exactly one fenced JSON block, and the line
 `notes`.
 
 - `examined` is a list of objects with `path`, `how` (`full`, `searched`, or
-  `unreachable`), and `receipt`.
+  `unreachable`), and `receipt`. `accept` resolves each `path` relative to the
+  working root with `norm_path`: an absolute in-root path normalizes to its
+  root-relative form, a path resolving outside the working root is refused as
+  outside the recorded input tree, and the normalized path must name a recorded
+  input copy (snapshot, baseline input, or baseline copy), never the live file.
 - `checklist` is a list of objects with `verdict` (`pass` or `fail`) and `span`.
 - `findings` is a list of objects with `claim`, `severity` (on the ladder),
   `quote`, `anchor`, `verdict` (confirmed, narrowed, refuted, or right diagnosis
