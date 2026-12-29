@@ -1069,6 +1069,70 @@ scenario_brief_reserved_inputs() {
     fi
 }
 
+scenario_brief_reserved_nested_labels() {
+    dir="$1"
+    setup_repo "$dir"
+    printf 'The request body.\n' > "$dir/request-src.txt"
+    printf 'The intent body.\n' > "$dir/intent-src.txt"
+    ledger "$dir" init --unit produce:a --unit 'produce:a/b' --unit check:c --unit check:r --unit 'check:sub/dir' --unit-path produce:a=a.txt --unit-path 'produce:a/b=a.txt' --request "$dir/request-src.txt" --intent "$dir/intent-src.txt" >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" brief 'produce:a/b' --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch 'produce:a/b' >/dev/null 2>&1
+    token=$(token_of "$dir" 'produce:a/b')
+    mkdir -p "$dir/.agent_spinner/returns/produce:a"
+    emit_return "$dir" 'produce:a/b' "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept 'produce:a/b' >/dev/null 2>&1
+    ledger "$dir" brief 'check:sub/dir' --body "Check." --target a.txt --kind reader --relay produce:a >/dev/null 2>&1
+    nested_copy="$dir/.agent_spinner/snapshots/inputs/check:sub/dir/returns/produce:a.md"
+    check "a label containing a slash materializes its relayed return" test -f "$nested_copy"
+    cp "$nested_copy" "$dir/nested-before.txt"
+    mkdir -p "$dir/returns"
+    printf 'SOURCE OVERWRITE\n' > "$dir/returns/produce:a.md"
+    out=$(ledger "$dir" snapshot 'check:sub/dir' returns/produce:a.md 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/check:sub/dir/returns/produce:a.md"; then
+        ok "snapshot refuses a reserved path for a label containing a slash"
+    else
+        bad "snapshot refuses a reserved path for a label containing a slash (rc=$rc)"
+    fi
+    check "the slash-label materialized copy keeps its bytes" cmp -s "$nested_copy" "$dir/nested-before.txt"
+    ledger "$dir" brief check:c --body "Check." --target a.txt --kind reader --relay 'produce:a/b' >/dev/null 2>&1
+    relay_nested="$dir/.agent_spinner/snapshots/inputs/check:c/returns/produce:a/b.md"
+    check "a relay label containing a slash materializes under returns" test -f "$relay_nested"
+    cp "$relay_nested" "$dir/relay-nested-before.txt"
+    out=$(ledger "$dir" snapshot check:c returns/produce:a/b.md 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/check:c/returns/produce:a/b.md"; then
+        ok "snapshot refuses a reserved path for a slash-containing relay label"
+    else
+        bad "snapshot refuses a reserved path for a slash-containing relay label (rc=$rc)"
+    fi
+    check "the nested relayed return keeps its bytes after the snapshot refusal" cmp -s "$relay_nested" "$dir/relay-nested-before.txt"
+    out=$(ledger "$dir" snapshot check:c returns/PRODUCE:A/B.MD 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "reserved snapshot input"; then
+        ok "snapshot refuses a case-variant reserved nested return path"
+    else
+        bad "snapshot refuses a case-variant reserved nested return path (rc=$rc)"
+    fi
+    check "the nested relayed return keeps its bytes after the case-variant snapshot refusal" cmp -s "$relay_nested" "$dir/relay-nested-before.txt"
+    ledger "$dir" brief check:r --body "Read." --target a.txt --kind reader >/dev/null 2>&1
+    out=$(ledger "$dir" brief check:r --body "Check again." --target returns/PRODUCE:A/B.MD --kind reader --relay 'produce:a/b' 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "reserved snapshot input"; then
+        ok "a re-brief --target refuses a case-variant reserved nested return path"
+    else
+        bad "a re-brief --target refuses a case-variant reserved nested return path (rc=$rc)"
+    fi
+    check "the nested relayed return keeps its bytes after the brief refusal" cmp -s "$relay_nested" "$dir/relay-nested-before.txt"
+    printf 'the withheld hypothesis\n' | ledger "$dir" brief check:c --body "Blind." --kind reader --relay 'produce:a/b' --withheld >/dev/null 2>&1
+    check "a withheld re-brief clears a nested relayed return copy" test ! -e "$relay_nested"
+}
+
 scenario_reader_two_inputs() {
     dir="$1"
     setup_repo "$dir"
@@ -7275,6 +7339,7 @@ run_all_scenarios() {
     scenario_brief_materializes_inputs "$root/brief-materializes-inputs"
     scenario_brief_withheld_inputs "$root/brief-withheld-inputs"
     scenario_brief_reserved_inputs "$root/brief-reserved-inputs"
+    scenario_brief_reserved_nested_labels "$root/brief-reserved-nested-labels"
     scenario_findings_schema "$root/findings-schema"
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"

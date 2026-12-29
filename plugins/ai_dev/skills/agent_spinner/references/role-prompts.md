@@ -55,7 +55,7 @@ forgoes.
 Open only the paths this brief names, and read each one in full.
 
 Read: [the input paths; `brief` materializes each relayed return,
-`request.txt`, `intent.md`, and snapshot copy under
+`request.txt`, and `intent.md` as a snapshot copy under
 `snapshots/inputs/<label>/` and renders the absolute path of each, so read
 those rendered paths].
 

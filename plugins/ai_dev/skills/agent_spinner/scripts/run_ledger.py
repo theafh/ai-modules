@@ -1292,27 +1292,45 @@ STEERING_WORDS = (
 )
 
 
-def is_reserved_input_rel(rel):
-    """True when ``rel`` names an input path ``brief`` materializes for a row."""
-    rel = str(rel).replace(os.sep, "/")
-    if rel in ("request.txt", "intent.md"):
-        return True
-    return bool(re.match(r"^returns/[^/]+\.md$", rel))
-
-
-def clear_reserved_snapshot_inputs(snapshot_base):
-    """Remove brief-materialized reserved copies under one label's inputs."""
-    for name in ("request.txt", "intent.md"):
-        path = os.path.join(snapshot_base, name)
-        if os.path.isfile(path) or os.path.islink(path):
-            os.unlink(path)
-    returns_dir = os.path.join(snapshot_base, "returns")
-    if not os.path.isdir(returns_dir):
-        return
-    for entry in os.listdir(returns_dir):
-        if not is_reserved_input_rel("returns/%s" % entry):
+def reserved_snapshot_input_paths(led):
+    """Return normalized relative reserved input paths under snapshots/inputs."""
+    reserved = set()
+    relays = [row.get("label") for row in led.rows if row.get("label")]
+    for row in led.rows:
+        label = row.get("label")
+        if not label:
             continue
-        path = os.path.join(returns_dir, entry)
+        base = norm_path(led.root, led.path("snapshots", "inputs", label))
+        reserved.add(base + "/request.txt")
+        reserved.add(base + "/intent.md")
+        for relay in relays:
+            reserved.add(
+                norm_path(
+                    led.root,
+                    os.path.join(base, "returns", "%s.md" % relay),
+                )
+            )
+    return reserved
+
+
+def clear_reserved_snapshot_inputs(led, label):
+    """Remove brief-materialized reserved copies under one label's inputs."""
+    base = norm_path(led.root, led.path("snapshots", "inputs", label))
+    reserved = reserved_snapshot_input_paths(led)
+    candidates = [base + "/request.txt", base + "/intent.md"]
+    for row in led.rows:
+        relay = row.get("label")
+        if relay:
+            candidates.append(
+                norm_path(
+                    led.root,
+                    os.path.join(base, "returns", "%s.md" % relay),
+                )
+            )
+    for rel in candidates:
+        if rel not in reserved:
+            continue
+        path = os.path.join(led.root, rel)
         if os.path.isfile(path) or os.path.islink(path):
             os.unlink(path)
 
@@ -1490,12 +1508,25 @@ def cmd_brief(args):
                 "brief target %s resolves outside the project; refusing row %s"
                 % (target, args.label)
             )
-        if row.get("kind") == "reader" and is_reserved_input_rel(target):
-            die(
-                "brief target %s resolves to reserved snapshot input "
-                "snapshots/inputs/%s/%s; refusing row %s"
-                % (target, args.label, target, args.label)
-            )
+        if row.get("kind") == "reader":
+            reserved_keys = {
+                rel.casefold() for rel in reserved_snapshot_input_paths(led)
+            }
+            candidates = [target]
+            if args.target:
+                extra = norm_path(led.root, args.target)
+                if extra != target:
+                    candidates.append(extra)
+            for candidate in candidates:
+                dest_rel = norm_path(
+                    led.root,
+                    led.path("snapshots", "inputs", args.label, candidate),
+                )
+                if dest_rel.casefold() in reserved_keys:
+                    die(
+                        "brief target %s resolves to reserved snapshot input %s; "
+                        "refusing row %s" % (candidate, dest_rel, args.label)
+                    )
         row["path"] = target
         recorded_dir = "snapshots" if row.get("kind") == "reader" else "baseline"
         src = os.path.join(led.root, target)
@@ -1550,7 +1581,7 @@ def cmd_brief(args):
         led.run.setdefault("depths", {})[args.label] = int(args.depth)
 
     snapshot_base = led.path("snapshots", "inputs", args.label)
-    clear_reserved_snapshot_inputs(snapshot_base)
+    clear_reserved_snapshot_inputs(led, args.label)
     materialized = []
     if relays and not args.withheld:
         for relay in relays:
@@ -3583,21 +3614,19 @@ def cmd_gate(args):
 def cmd_snapshot(args):
     led = Ledger()
     rels = []
-    prefix = "%s/snapshots/inputs/" % RUN_NAME
+    reserved_keys = {
+        rel.casefold() for rel in reserved_snapshot_input_paths(led)
+    }
     for rel in args.paths:
         rel = norm_path(led.root, rel)
         dest_rel = norm_path(
             led.root, led.path("snapshots", "inputs", args.label, rel)
         )
-        if dest_rel.startswith(prefix):
-            rest = dest_rel[len(prefix):]
-            dest_label, sep, subpath = rest.partition("/")
-            if sep and is_reserved_input_rel(subpath):
-                die(
-                    "snapshot path %s resolves to reserved snapshot input "
-                    "snapshots/inputs/%s/%s; refusing"
-                    % (rel, dest_label, subpath)
-                )
+        if dest_rel.casefold() in reserved_keys:
+            die(
+                "snapshot path %s resolves to reserved snapshot input %s; refusing"
+                % (rel, dest_rel)
+            )
         rels.append(rel)
     copied = 0
     for rel in rels:
