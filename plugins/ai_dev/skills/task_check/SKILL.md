@@ -1,7 +1,7 @@
 ---
 name: task_check
 description: Check one task before implementation. Use when the user asks if a task is ready to build or still valid. Assess structure, scope, focus, complexity, contradictions, and ambiguity, verify the task's premise and described current state against the codebase, surface a stale invalidated task with deferral as the user's option, then stamp ready or checked and report readiness issues.
-version: 1.1.21
+version: 1.1.22
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -50,7 +50,7 @@ When the base checklist's **Interaction scan** lens confirms a contradiction or 
 
 Read the task's `status` before assessing. A task at `implemented`, `audited`, `finished`, or `deferred` is past the readiness gate, and the base skill's `<backward_move_guard>` refuses a `ready` or `checked` stamp over it, so stop there with the file unchanged: name the status, and point completed work at `task_audit` and other new work at the base `<status_discipline>` follow-up rule.
 
-After assessing, stamp the outcome only: `status: ready` when `## Issues` holds no blocking issue, otherwise `status: checked`, and bump `updated`. Notes never affect the stamp, and a `## Routed` entry is neither blocking nor a note and never affects the stamp. Preserve the task body, all other frontmatter fields, and the file path.
+After assessing, stamp the outcome only: `status: ready` when `## Issues` holds no blocking issue and no human-routed open decision lacks a recorded user attestation in `.task_auto_check/<task-file-stem>/attested-decision.txt`, otherwise `status: checked`, and bump `updated`. Notes never affect the stamp, and a `## Routed` entry that is a human-routed open decision blocks a `ready` stamp unless `.task_auto_check/<task-file-stem>/attested-decision.txt` exists; it is otherwise neither blocking nor a note. Preserve the task body, all other frontmatter fields, and the file path.
 </assessment>
 
 <output_contract>
@@ -59,7 +59,7 @@ Structure the report in exactly this shape:
 - Lead with a `# General assessment` paragraph: one short paragraph stating whether the task is ready to build and why.
 - Then a `## Issues` section carrying verified blocking issues exclusively. When none remains, output exactly `No issues found.` Otherwise list every verified blocking issue as a single ordered list, ranked by how likely each is to cause a wrong or divergent one-shot implementation, most problematic first. Each entry: `**[short title]**: where it sits, what is wrong, the wrong result a literal implementer would produce for a blocking issue outside a by-definition class, and the minimum fix.` Locate each issue by label or unambiguous description, such as the section heading, the pseudo-XML tag, or a quoted phrase, per the base skill's soft-pointer rule. On a scoped re-check, list the prior blocking issues still open first, then the new ones the diff introduced, and add one line naming the prior issues the current text resolved.
 - Then a `## Notes` section listing each note in one line with its location and suggested fix, wording polish included; omit the section when there are none.
-- Then a `## Routed` section, beside `## Notes`, listing each routed finding with its `predicate:` (always `frozen-text-change`), its `affected_passages:` quoting each affected frozen passage verbatim, its `gate_fix:`, and its `options:` naming the prove, narrow-with-disposition, and delete choices, beside the quote and anchor that show it fired; omit the section when there are none. A `## Routed` entry is neither blocking nor a note and never affects the stamp.
+- Then a `## Routed` section, beside `## Notes`, listing each routed finding with its `predicate:` (always `frozen-text-change`), its `affected_passages:` quoting each affected frozen passage verbatim, its `gate_fix:`, and its `options:` naming the prove, narrow-with-disposition, and delete choices, beside the quote and anchor that show it fired; omit the section when there are none. A `## Routed` entry is neither blocking nor a note, except that a `## Routed` entry that is a human-routed open decision blocks a `ready` stamp unless `.task_auto_check/<task-file-stem>/attested-decision.txt` exists.
 
 Include every verified blocking issue regardless of the size of its fix. Make only the status/`updated` stamp and move no file, because acting on the findings is `task_create`/editing, and building is `task_implement`.
 </output_contract>

@@ -374,8 +374,8 @@ s14_dryrun_round_wiring() {
   assert_contains "fresh second dry-run rewrites the marker before the gate call" "$SKILL" "That fresh second call rewrites \`r<N>-dryrun-task.txt\` with the live task's \`updated\` stamp and body hash before the gate call." || ok=false
   assert_contains "matching marker proceeds to the gate call" "$SKILL" "A matching marker proceeds to the gate call" || ok=false
   assert_contains "reused dry-run still assesses after the gate's stamp write" "$SKILL" "an isolation replacement and a refuted-citation re-invocation still assess with the reused ordinary round's \`r<M>-dryrun.txt\` after the gate's own \`task_check\` \`updated\` stamp write" || ok=false
-  assert_contains "gate agent admits the dry-run marker and second-call dry-run" "$gate" "receive the target task path, the resolved \`task_check\` skill path, the resolved base \`task\` skill path, the project root, \`frozen-intent.txt\`, \`frozen-task.txt\`, the \`r<N>-dryrun-task.txt\` dry-run freshness marker, and that round's \`r<N>-dryrun.txt\` as paths to read; a call whose pre-gate freshness check ran the fresh second dry-run call receives \`r<N>-dryrun-2.txt\` as that round's dry-run return on the same terms." || ok=false
-  assert_contains "gate agent admits the marker in its closed relay list" "$gate" "the explicitly supplied \`frozen-intent.txt\`, dry-run freshness marker, dry-run return, refuted-citation file, prior gate return, and diff are admitted inputs" || ok=false
+  assert_contains "gate agent admits the dry-run marker and second-call dry-run" "$gate" "receive the target task path, the resolved \`task_check\` skill path, the resolved base \`task\` skill path, the project root, \`frozen-intent.txt\`, \`frozen-task.txt\`, \`.task_auto_check/<task-file-stem>/attested-decision.txt\` as the recorded user attestation for any human-routed open decision (the relay path the gate passes to its \`task_check\` invocation; absent when the invoking user's request supplied no answer), the \`r<N>-dryrun-task.txt\` dry-run freshness marker, and that round's \`r<N>-dryrun.txt\` as paths to read; a call whose pre-gate freshness check ran the fresh second dry-run call receives \`r<N>-dryrun-2.txt\` as that round's dry-run return on the same terms." || ok=false
+  assert_contains "gate agent admits the marker in its closed relay list" "$gate" "the explicitly supplied \`frozen-intent.txt\`, \`frozen-task.txt\`, \`.task_auto_check/<task-file-stem>/attested-decision.txt\` (which the gate passes to its \`task_check\` invocation), dry-run freshness marker, dry-run return, refuted-citation file, prior gate return, and diff are admitted inputs, not permission to list, search, or read other relay contents" || ok=false
   assert_contains "gate agent returns unassessable on a stale or absent marker" "$gate" "When a \`task_auto_check\` call's named \`r<N>-dryrun-task.txt\` marker's recorded \`body_sha256\` differs from the live task's body hash, or when that marker is absent or unreadable, return \`status: unassessable\` with \`ready: false\` and \`stamp: none\`" || ok=false
   assert_contains "gate agent records the stale dryrun path on its evidence line" "$gate" "recording \`dryrun: stale <path>\` naming that round's \`r<N>-dryrun.txt\` path on the \`## Evidence\` line." || ok=false
   assert_contains "gate agent scopes the stale enum value to its path" "$gate" "\`stale <path>\` naming that round's \`r<N>-dryrun.txt\` path when the dry-run freshness marker is absent or unreadable or its recorded body hash differs from the live task's body hash" || ok=false
@@ -636,7 +636,7 @@ s20_frozen_acceptance_replacement_and_route_scope() {
   assert_not_contains_re "the bare reviewer-for-every-other-issue sentence is gone" "$SKILL" \
     "For every other issue, invoke \`auto_reviewer_task\` for each applicable stance through the reviewer path set in \`<relay>\`\." || ok=false
   assert_contains "output_contract points a ready routed task at its decision first" "$SKILL" \
-    "on a \`ready\` task carrying an open routed decision, the user's decision on that decision first" || ok=false
+    "on a \`ready\` task carrying an open routed decision without a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`, the user's decision on that decision first" || ok=false
   assert_not_contains_re "the bare task_implement-ready clause is gone" "$SKILL" \
     "Close with the natural next step: \`task_implement\` when the task is \`ready\`;" || ok=false
   $ok
@@ -1205,6 +1205,95 @@ s30_reviewer_concurrency_bound() {
   $ok
 }
 
+# Human-routed open decisions stay open in the report and gate a `ready` stamp
+# behind a recorded user attestation. The assertions pin the report rule, the
+# attestation record, every stamp site that must consult it, and the removal of
+# the stale "a `## Routed` entry never affects the stamp" passages.
+s31_human_routed_decision_attestation() {
+  local ok=true tmp mutated
+  local check="$REPO_ROOT/plugins/ai_dev/skills/task_check/SKILL.md"
+  local gate="$AGENTS_DIR/auto_gate_task.md"
+  local report_rule="An orchestrator that settles a human-routed open decision without a user answer must not report the task as \`ready\`"
+  local stamp_rule="a \`## Routed\` entry that is a human-routed open decision blocks a \`ready\` stamp unless \`.task_auto_check/<task-file-stem>/attested-decision.txt\` exists"
+
+  # Report rule and attestation record in task_auto_check <output_contract>.
+  assert_contains "output contract reports a human-routed decision as open with its options and answer" "$SKILL" \
+    "reported as open with its options and the required user answer" || ok=false
+  assert_contains "output contract forbids reporting ready after self-settling" "$SKILL" \
+    "$report_rule" || ok=false
+  assert_contains "output contract requires recorded user attestation for a ready stamp" "$SKILL" \
+    "a \`ready\` stamp on a task carrying an open decision requires that recorded user attestation" || ok=false
+  assert_contains "output contract names the attestation record beside attested-intent" "$SKILL" \
+    "the relay file \`.task_auto_check/<task-file-stem>/attested-decision.txt\`, beside \`attested-intent.txt\` in \`<relay>\`, is written only when the invoking user's request supplies the decision's answer" || ok=false
+  assert_contains "output contract covers the unresolved-choice issue carrier" "$SKILL" \
+    "a blocking \`unresolved-choice\` entry in \`## Issues\` surfaced through the human-routed stuck channel" || ok=false
+  assert_contains "output contract covers the Routed and routed-set carriers" "$SKILL" \
+    "a \`## Routed\` entry, and the run's routed set" || ok=false
+
+  # Relay artifact list and gate-prompt input list.
+  assert_contains "relay artifact list includes attested-decision" "$SKILL" \
+    "attested-decision.txt" || ok=false
+  assert_contains "relay writes attested-decision only on a user-supplied answer" "$SKILL" \
+    "Write \`attested-decision.txt\` only when the invoking user's request supplies the answer to a human-routed open decision, and name it in the report" || ok=false
+  assert_contains "gate prompt names attested-decision for the task_check invocation" "$SKILL" \
+    "\`.task_auto_check/<task-file-stem>/attested-decision.txt\` (the recorded user attestation the gate passes to its \`task_check\` invocation; absent when the invoking user's request supplied no decision answer)" || ok=false
+
+  # Rewritten permissive passages in task_auto_check.
+  assert_contains "verification standard permits ready only with recorded attestation" "$SKILL" \
+    "when the verdict no longer counts it, the run may reach \`ready\` only with a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`" || ok=false
+  assert_not_contains_re "the permissive ready-without-attestation clause is gone" "$SKILL" \
+    "the run may reach \`ready\`; either way the report carries each routed decision as the user's call" || ok=false
+  assert_contains "output contract closing clause requires the attestation" "$SKILL" \
+    "on a \`ready\` task carrying an open routed decision without a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`, the user's decision on that decision first" || ok=false
+  assert_not_contains_re "the old ready closing clause is gone" "$SKILL" \
+    "on a \`ready\` task carrying an open routed decision, the user's decision on that decision first" || ok=false
+
+  # task_check stamp sites consult attested-decision and drop the stale claim.
+  assert_contains "task_check stamp sentence requires attestation for a ready stamp" "$check" \
+    "no human-routed open decision lacks a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`" || ok=false
+  assert_contains "task_check stamp sentence blocks ready on an unattested routed decision" "$check" \
+    "$stamp_rule" || ok=false
+  assert_contains "task_check output contract Routed bullet blocks ready on an unattested routed decision" "$check" \
+    "A \`## Routed\` entry is neither blocking nor a note, except that $stamp_rule." || ok=false
+  assert_not_contains_re "task_check no longer says a Routed entry never affects the stamp" "$check" \
+    "never affects the stamp" || ok=false
+
+  # auto_gate_task admission and stamp sites.
+  assert_contains "gate inputs admit attested-decision for the task_check invocation" "$gate" \
+    "\`.task_auto_check/<task-file-stem>/attested-decision.txt\` as the recorded user attestation for any human-routed open decision (the relay path the gate passes to its \`task_check\` invocation; absent when the invoking user's request supplied no answer)" || ok=false
+  assert_contains "gate policy admits attested-decision while excluding other relay files" "$gate" \
+    "the explicitly supplied \`frozen-intent.txt\`, \`frozen-task.txt\`, \`.task_auto_check/<task-file-stem>/attested-decision.txt\` (which the gate passes to its \`task_check\` invocation), dry-run freshness marker, dry-run return, refuted-citation file, prior gate return, and diff are admitted inputs, not permission to list, search, or read other relay contents" || ok=false
+  assert_contains "gate policy enforces the Routed attestation rule before stamping" "$gate" \
+    "A \`## Routed\` entry that is a human-routed open decision blocks a \`ready\` stamp unless \`.task_auto_check/<task-file-stem>/attested-decision.txt\` exists, and the gate passes that admitted relay path to its \`task_check\` invocation so the stamp enforces the rule" || ok=false
+  assert_contains "gate output contract Routed template line consults attested-decision" "$gate" \
+    "A \`## Routed\` entry is neither blocking nor a note, except that $stamp_rule, and \`blocking_count\` counts \`## Issues\` entries only" || ok=false
+  assert_contains "gate output contract stamp sentence consults attested-decision" "$gate" \
+    "a \`## Routed\` entry that is a human-routed open decision still blocks a \`ready\` stamp unless \`.task_auto_check/<task-file-stem>/attested-decision.txt\` exists" || ok=false
+  assert_not_contains_re "gate no longer says a Routed entry neither blocks the stamp nor moves the count" "$gate" \
+    "neither blocks the stamp nor moves the convergence count" || ok=false
+  assert_not_contains_re "gate Routed template no longer states the bare exclusion" "$gate" \
+    "A \`## Routed\` entry is neither blocking nor a note, and \`blocking_count\` counts \`## Issues\` entries only" || ok=false
+
+  # Fail branch: removing either rule sentence turns its assertion red.
+  tmp="$(mktemp -d)"
+  mutated="$tmp/skill.txt"
+  sed "s|$report_rule||" "$SKILL" > "$mutated"
+  if assert_contains "fail branch: removed report rule is detected" "$mutated" \
+    "$report_rule" >/dev/null 2>&1; then
+    log "    fail branch: report-rule removal went undetected"
+    ok=false
+  fi
+  mutated="$tmp/check.txt"
+  sed "s|$stamp_rule||" "$check" > "$mutated"
+  if assert_contains "fail branch: removed stamp rule is detected" "$mutated" \
+    "$stamp_rule" >/dev/null 2>&1; then
+    log "    fail branch: stamp-rule removal went undetected"
+    ok=false
+  fi
+  rm -rf "$tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
@@ -1215,6 +1304,7 @@ scenario s27 "relay cleanup uses the guardrail-safe sequence and forbids find -e
 scenario s28 "every read-side task agent carries the secret-handling rule" s28_read_side_secret_handling
 scenario s29 "verifier re-reads the combined approved edit set and rejects interaction defects" s29_verifier_combined_set_check
 scenario s30 "reviewer fan-out is capped at three in flight with wave-based waits" s30_reviewer_concurrency_bound
+scenario s31 "human-routed open decisions stay open and gate ready behind attested-decision.txt" s31_human_routed_decision_attestation
 
 log ""
 log "================================================================"
