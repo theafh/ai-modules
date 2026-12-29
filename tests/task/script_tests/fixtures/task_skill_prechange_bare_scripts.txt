@@ -1,0 +1,7 @@
+Run `python3 scripts/lint.py --quiet` and fix blocking findings.
+
+```bash
+if TASKS=$(scripts/discover_tasks.sh); then
+    scripts/init_tasks.sh "$TASKS"
+fi
+```

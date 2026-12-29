@@ -479,6 +479,26 @@ assert_not_contains "$task_skill" 'When they choose to proceed anyway, cross-lin
 assert_contains "$task_skill" 'create as new anyway, fold the fitting delta into an open task, file a follow-up that extends and cross-links the shipped `finished` task, narrow this task to only the genuinely-new remainder, file a new task that picks up the deferred work and links the deferred task, whose archived status stays final under `<status_discipline>`, or skip creation when overlap is total.' \
   "base <prior_art> disposition list stays unchanged"
 
+# Resolved script paths: the base task skill invokes its bundled scripts through
+# the resolved TASK_SKILL_DIR absolute path, never a bare scripts/<name> path
+# that resolves against the target project's CWD. The pre-change fixture holds
+# the old bare forms so the no-bare-path assertion has a fail branch.
+bare_scripts_pattern='(^|[^/[:alnum:]_.-])scripts/[A-Za-z0-9_-]+(\.[A-Za-z0-9]+)?'
+if grep -En "$bare_scripts_pattern" "$task_skill" >/dev/null; then
+  fail "base task skill contains no bare scripts/<name> invocation"
+fi
+assert_contains "$task_skill" 'python3 "$TASK_SKILL_DIR/scripts/lint.py"' \
+  "base task skill lint workflow names the resolved linter invocation"
+assert_contains "$task_skill" '"$TASK_SKILL_DIR/scripts/discover_tasks.sh"' \
+  "base task skill discover block names the resolved discover script"
+assert_contains "$task_skill" '"$TASK_SKILL_DIR/scripts/init_tasks.sh"' \
+  "base task skill discover block names the resolved init script"
+prechange_bare_fixture="$repo_root/tests/task/script_tests/fixtures/task_skill_prechange_bare_scripts.txt"
+[ -f "$prechange_bare_fixture" ] || fail "pre-change bare-scripts fixture is staged"
+if ! grep -Eq "$bare_scripts_pattern" "$prechange_bare_fixture"; then
+  fail "no-bare-path assertion catches the pre-change bare invocation form"
+fi
+
 prior_art_gate_fixture="$repo_root/tests/task/script_tests/fixtures/task_create_prior_art_gate_prechange.txt"
 [ -f "$prior_art_gate_fixture" ] || fail "pre-change Prior-art gate fixture is staged"
 assert_not_contains "$prior_art_gate_fixture" 'prior_art_scan.py' \

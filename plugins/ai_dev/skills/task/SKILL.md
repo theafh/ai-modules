@@ -1,7 +1,7 @@
 ---
 name: task
 description: Manage the project task backlog as plain markdown files in tasks/. Use when the user asks to list, query, update, or expand tasks, break a design doc into trackable tasks, ask what is left to do, or triage or split backlog items; load before reading a design doc, exploring the repository, or editing task files. The fallback for any tasks, todos, or backlog request naming no single lifecycle step; one named step belongs to a sibling (create, check, explain, select, implement, audit, finish).
-version: 1.3.62
+version: 1.3.63
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -314,13 +314,16 @@ Expensive or stochastic surfaces need one more provision. For costly or sampling
 <discover>
 Run the bundled discovery before touching any task file. The script finds the project root (git toplevel first, then project markers like `.git`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `CLAUDE.md`, `AGENTS.md`, `Makefile`; fall back to CWD), prints `<root>/tasks`, and exits 0 if it exists, 1 if not.
 
+Set `TASK_SKILL_DIR` to this skill's directory resolved per `<path_resolution>`, so each example runs as copied:
+
 ```bash
-if TASKS=$(scripts/discover_tasks.sh); then
+TASK_SKILL_DIR="<resolved skill directory>"
+if TASKS=$("$TASK_SKILL_DIR/scripts/discover_tasks.sh"); then
     :                                          # tasks/ already scaffolded
 else
     rc=$?
     if [[ $rc -eq 1 ]]; then
-        scripts/init_tasks.sh "$TASKS"         # scaffold tasks/ + tasks/archive/
+        "$TASK_SKILL_DIR/scripts/init_tasks.sh" "$TASKS"         # scaffold tasks/ + tasks/archive/
     else
         exit "$rc"
     fi
@@ -377,7 +380,7 @@ Move the staged draft from its transient path into `<tasks>/<scope>_<name>.md`, 
 </write>
 
 <lint_after_create>
-Run `python3 scripts/lint.py --quiet`, fix every blocking finding, and answer each `repeated-link` warn on the new file through the `<lint>` **Repeated-link react protocol** before declaring the task created.
+Run `python3 "$TASK_SKILL_DIR/scripts/lint.py" --quiet`, fix every blocking finding, and answer each `repeated-link` warn on the new file through the `<lint>` **Repeated-link react protocol** before declaring the task created.
 </lint_after_create>
 
 <batch_creation>
@@ -400,7 +403,7 @@ List with `ls "$TASKS"` for open tasks, `ls "$TASKS/archive"` for closed. Filter
 </query>
 
 <update>
-Edit the body or frontmatter as needed, then bump `updated` to the current datetime in the same edit, and write `status` in that edit as `<status_discipline>` directs for a body rewrite. Re-run `python3 scripts/lint.py --quiet` after the edit, and answer each `repeated-link` warn it reports on the edited file through the `<lint>` **Repeated-link react protocol** in the same round, under the one `updated` bump that round already makes. When an update materially changes the scope or adds expandable new work, split into a follow-up task rather than letting the file grow past 300 lines.
+Edit the body or frontmatter as needed, then bump `updated` to the current datetime in the same edit, and write `status` in that edit as `<status_discipline>` directs for a body rewrite. Re-run `python3 "$TASK_SKILL_DIR/scripts/lint.py" --quiet` after the edit, and answer each `repeated-link` warn it reports on the edited file through the `<lint>` **Repeated-link react protocol** in the same round, under the one `updated` bump that round already makes. When an update materially changes the scope or adds expandable new work, split into a follow-up task rather than letting the file grow past 300 lines.
 
 **Applying check findings** is a first-class update flow: when the user replies with issue numbers and per-number decisions (accept, reject, or modify), apply each accepted finding's minimum fix to the task file, leave each rejected finding's passage as it is, and fold a user-modified instruction in over the report's suggestion. Numbers index the most recent `task_check` report in the conversation; when no report is in context, ask for the issue list instead of guessing. When the user declares the task ready over remaining findings, stamp `status: ready`. The whole round is one update: bump `updated` once in the same edit round and re-run the linter once at the end.
 </update>
@@ -413,18 +416,19 @@ When a task is finished or being dropped, run all six steps:
 3. Move the file from `<tasks>/` to `<tasks>/archive/` as a rename git records, probing the live path once with `git ls-files --error-unmatch <path>` and then moving the file with `git mv` when that probe exits 0 or with plain `mv` when it exits non-zero. One probe settles both fallback conditions, because `git ls-files --error-unmatch` exits non-zero on an untracked path and outside a git repository alike. Report which of the two branches the move took. The filename does not change. Recreating the file at the archive path with a file-writing tool and then deleting the original is the superseded pattern here, because git records that as a delete plus an unrelated add, which drops rename detection and breaks the `git log --follow` walk `auto_drift_task` runs on the archived path to recover the task's last-commit baseline.
 4. Update cross-references. Re-point every relative link inside the moved task so it still resolves from the file's new home under `archive/`, covering all three outbound classes: a live sibling still at `<tasks>/` (`foo.md` becomes `../foo.md`), an already-archived sibling (`archive/foo.md` becomes `foo.md`), and a target outside the tasks tree, now one `../` deeper (`../plugins/…` becomes `../../plugins/…`). Then scan the whole repository for inbound links to the moving file (every markdown file under the project root, e.g. `rg` the moving filename across the repo), and rewrite every hit to either point at the archived location or convert to plain text plus `(archived)` when the link is no longer load-bearing. These link rewrites are mechanical and change no task's status, so a linking task keeps its status, `ready` included, and an archived linker keeps `finished` or `deferred`. The close-out's own move in step 1 is the only status this workflow writes.
 5. When closing as `finished`, use this trigger test for whether the completed work extended the system's design: refresh `ARCHITECTURE.md` when the finished work changes goals, stack, or design decisions that the doc narrates; decline when the change is operational or procedural, belongs in the `FEATURES.md` behaviour ledger, or is status-board / stage-index / build-order material. `task_implement` detects this and records the verdict as `design-extended: true|false`, `task_audit` verifies that signal when it runs, and `task_finish` consumes it at close-out. When `ARCHITECTURE.md` exists at the project root and `design-extended` is `true`, update `ARCHITECTURE.md` in the same archive pass. When the doc is absent, or the signal is `false` or carried by absence, continue unchanged, and report which of those held, so a decline stays distinguishable from an assessment nobody made.
-6. Run `python3 scripts/lint.py --file tasks/archive/<name>.md --quiet` so the just-moved file is checked in its new location under file scope, naming the moved file's archived path. The file-scoped run reports only findings whose path is the moved file, so resolve every blocking finding for that file before declaring the archive complete.
+6. Run `python3 "$TASK_SKILL_DIR/scripts/lint.py" --file tasks/archive/<name>.md --quiet` so the just-moved file is checked in its new location under file scope, naming the moved file's archived path. The file-scoped run reports only findings whose path is the moved file, so resolve every blocking finding for that file before declaring the archive complete.
 </archive>
 
 <lint>
 The linter checks naming, frontmatter completeness, an unquoted value YAML would misread, provenance, status validity, datetime format, status/location consistency, page size (>300 lines), and filename collisions across live + archive. Those per-file checks iterate live files in `tasks/*.md` by default. On a default or `--include-archive` run the link check covers the links written in the task files the run covers, live files by default and the archive as well under `--include-archive` (any in-repo target; silence outside the repo), and it reads no markdown file outside the tasks tree, while still resolving task-body links into `archive/` and checking filename collisions across both roots. `--include-archive` is the full-tree maintenance flag, and `task_fix` is its sole owner: it passes the flag to extend the mechanical per-file checks and the link check across the whole archive, surface legacy provenance retrofit hints, and migrate non-terminal archived statuses to `finished`. `--file <path>` is the file-scoped mode: it restricts the per-file checks and the link check to one named task file, live or archived, so the `<archive>` close-out verifies the single file it just moved and no other. The two flags are mutually exclusive; dual-root collision detection still runs under `--file`, and only the named file's collision finding is emitted.
 
 ```bash
-python3 scripts/lint.py              # auto-discover via discover_tasks.sh
-python3 scripts/lint.py /custom/path # explicit tasks directory
-python3 scripts/lint.py --quiet      # blocking + warn only
-python3 scripts/lint.py --include-archive       # full-tree maintenance (task_fix)
-python3 scripts/lint.py --file tasks/archive/<name>.md --quiet  # file-scoped close-out verify
+TASK_SKILL_DIR="<resolved skill directory>"  # the skill directory resolved per <path_resolution>
+python3 "$TASK_SKILL_DIR/scripts/lint.py"              # auto-discover via discover_tasks.sh
+python3 "$TASK_SKILL_DIR/scripts/lint.py" /custom/path # explicit tasks directory
+python3 "$TASK_SKILL_DIR/scripts/lint.py" --quiet      # blocking + warn only
+python3 "$TASK_SKILL_DIR/scripts/lint.py" --include-archive       # full-tree maintenance (task_fix)
+python3 "$TASK_SKILL_DIR/scripts/lint.py" --file tasks/archive/<name>.md --quiet  # file-scoped close-out verify
 ```
 
 Findings come in three buckets:
