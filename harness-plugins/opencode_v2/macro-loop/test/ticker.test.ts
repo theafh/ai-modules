@@ -497,6 +497,7 @@ describe("macro command registration", () => {
       "macro_pause",
       "macro_resume",
       "macro_requeue",
+      "macro_message",
       "macro_answer",
       "macro_return",
     ]

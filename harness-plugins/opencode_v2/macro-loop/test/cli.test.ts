@@ -445,6 +445,24 @@ step implement tasks/alpha.md
     expect(stopped.stdout.trim()).toBe(`stop requested for ${runId}; the next tick applies it`)
   })
 
+  test("message queues a message control for a named dispatched child and refuses an unknown session", async () => {
+    const repo = tempRepo()
+    const { runId, runDir, deps, child } = await makeRun(repo, TWO)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const session = (readState(runDir) as RunState).steps.s1.sessionID as string
+
+    const sent = cli(["message", runId, session, "focus on", "the test", "--repo", repo], repo)
+    expect(sent.code).toBe(0)
+    expect(sent.stdout.trim()).toBe(`message requested for ${runId} ${session}; the next tick applies it`)
+    const control = JSON.parse(readFileSync(join(runDir, "control"), "utf8")) as Record<string, unknown>
+    expect(control).toMatchObject({ verb: "message", session, text: "focus on the test" })
+
+    const unknown = cli(["message", runId, "no-such-session", "hello", "--repo", repo], repo)
+    expect(unknown.code).toBe(1)
+    expect(unknown.stderr).toContain("unknown session")
+  })
+
   test("logs answers an unknown run with one line and a non-zero exit", () => {
     const repo = tempRepo()
     const result = cli(["logs", "absent", "--repo", repo], repo)

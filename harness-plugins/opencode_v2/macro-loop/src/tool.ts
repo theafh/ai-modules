@@ -39,15 +39,9 @@ import {
   writeMailboxCurrent,
   writeState,
 } from "./state.js"
+import type { ReturnTarget } from "./targets.js"
 
-/** The dispatched step a child's `macro_return` call resolves to. */
-export interface ReturnTarget {
-  readonly runDir: string
-  readonly step: string
-  readonly returnPath: string
-  /** The active attempt for a step-record target; absent for a fold resolver. */
-  readonly attempt?: number
-}
+export type { ReturnTarget } from "./targets.js"
 
 export interface MacroToolContext {
   readonly service: MacroService
@@ -507,6 +501,29 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           return Promise.resolve("macro requeue: usage is `macro requeue <run> <step>`")
         }
         return viaCommand(ctx, `requeue ${run} ${step}`, { repo: repoOf(ctx, input) })
+      },
+    },
+    {
+      name: "macro_message",
+      description:
+        "Send an on-demand message to a named live child session through a `message` control the next tick applies; refuse an unknown, foreign, or non-dispatched session, and refuse while another control is pending, naming the pending verb. `repo` messages a run in another checkout.",
+      input: object({ run: string, session: string, text: string, repo: string }, [
+        "run",
+        "session",
+        "text",
+      ]),
+      execute: (input) => {
+        const run = text(input, "run")
+        const session = text(input, "session")
+        const message = text(input, "text")
+        if (run === undefined || session === undefined || message === undefined) {
+          return Promise.resolve(
+            "macro message: usage is `macro message <run> <session> TEXT`",
+          )
+        }
+        return viaCommand(ctx, `message ${run} ${session} ${message}`, {
+          repo: repoOf(ctx, input),
+        })
       },
     },
     {

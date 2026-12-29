@@ -54,7 +54,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] [--repo DIR] | show <ref> | validate <ref> [--run <run>] | specs | update <ref> <instruction> | describe <ref> | search <term> | delete <ref> | rename <ref> <new-name>
-Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | steps <run> [<step>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | answer <run> <step> TEXT | logs <run> [--tail N] [--step STEP] [--event EVENT] | stats <run>
+Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | steps <run> [<step>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | message <run> <session> TEXT | answer <run> <step> TEXT | logs <run> [--tail N] [--step STEP] [--event EVENT] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
 const VALUELESS_FLAGS = new Set(["local", "help", "dry-run"])
@@ -222,6 +222,21 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       const result = ctx.service.requeue({ run, step, repo })
       if (!result.ok) return answer(result.error ?? "requeue refused")
       return answer(`requeued ${run} ${step}`)
+    }
+
+    case "message": {
+      const [run, session, ...rest] = parsed.positionals.slice(1)
+      if (!run || !session || rest.length === 0) {
+        return answer("macro message: usage is `macro message <run> <session> TEXT`")
+      }
+      const result = ctx.service.message({
+        run,
+        session,
+        text: rest.join(" "),
+        repo,
+      })
+      if (!result.ok) return answer(result.error ?? "message refused")
+      return answer(`message requested for ${run} ${session}; the next tick applies it`)
     }
 
     case "answer": {
@@ -553,6 +568,7 @@ export const RUN_VERBS = new Set([
   "stop",
   "resume",
   "requeue",
+  "message",
   "answer",
   "logs",
   "stats",

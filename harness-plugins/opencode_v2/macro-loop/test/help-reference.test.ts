@@ -238,6 +238,7 @@ describe("the rendered help carries the CLI verbs and tool catalogue", () => {
       "pause",
       "stop",
       "requeue",
+      "message",
       "answer",
       "logs",
       "stats",

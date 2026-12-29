@@ -51,6 +51,7 @@ interface Overrides {
   stop?: () => { ok: boolean; error?: string }
   resume?: () => Promise<{ ok: boolean; error?: string }>
   requeue?: () => { ok: boolean; error?: string }
+  message?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
   steps?: () => { text: string } | { error: string }
@@ -67,6 +68,7 @@ function fakeService(overrides: Overrides = {}) {
     stop: [],
     resume: [],
     requeue: [],
+    message: [],
     answer: [],
     answerAndWake: [],
     logs: [],
@@ -102,6 +104,10 @@ function fakeService(overrides: Overrides = {}) {
     requeue(input) {
       calls.requeue.push(input)
       return overrides.requeue ? overrides.requeue() : { ok: true }
+    },
+    message(input) {
+      calls.message.push(input)
+      return overrides.message ? overrides.message() : { ok: true }
     },
     answer(input) {
       calls.answer.push(input)

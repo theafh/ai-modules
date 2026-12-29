@@ -48,6 +48,7 @@ Runs:
   pause <run> [--repo DIR]
   stop <run> [--repo DIR]
   requeue <run> <step> [--repo DIR]
+  message <run> <session> TEXT [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
   logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
   stats <run> [--repo DIR]
@@ -360,6 +361,26 @@ export async function runCli(argv: string[]): Promise<number> {
         return 1
       }
       console.log(`requeued ${run} ${step}`)
+      return 0
+    }
+
+    case "message": {
+      const [run, session, ...rest] = parsed.positionals.slice(1)
+      if (!run || !session || rest.length === 0) {
+        console.error('macro message: usage is `macro message <run> <session> "TEXT"`')
+        return 2
+      }
+      const result = localService(repo).message({
+        run,
+        session,
+        text: rest.join(" "),
+        repo,
+      })
+      if (!result.ok) {
+        console.error(result.error)
+        return 1
+      }
+      console.log(`message requested for ${run} ${session}; the next tick applies it`)
       return 0
     }
 

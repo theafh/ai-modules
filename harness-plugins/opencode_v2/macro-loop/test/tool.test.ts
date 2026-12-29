@@ -51,6 +51,7 @@ interface Behaviour {
   list?: () => RunSnapshot[]
   stop?: () => { ok: boolean; error?: string }
   requeue?: () => { ok: boolean; error?: string }
+  message?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
   steps?: () => { text: string } | { error: string }
@@ -66,6 +67,7 @@ function fakeService(overrides: Behaviour = {}) {
     stop: [],
     resume: [],
     requeue: [],
+    message: [],
     answer: [],
     answerAndWake: [],
     logs: [],
@@ -101,6 +103,10 @@ function fakeService(overrides: Behaviour = {}) {
     requeue(input) {
       calls.requeue.push(input)
       return overrides.requeue ? overrides.requeue() : { ok: true }
+    },
+    message(input) {
+      calls.message.push(input)
+      return overrides.message ? overrides.message() : { ok: true }
     },
     answer(input) {
       calls.answer.push(input)
@@ -553,6 +559,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_pause",
     "macro_resume",
     "macro_requeue",
+    "macro_message",
     "macro_answer",
   ] as const
 
@@ -566,6 +573,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_pause",
     "macro_resume",
     "macro_requeue",
+    "macro_message",
     "macro_answer",
   ] as const
 
@@ -881,6 +889,7 @@ const pairs: Array<{ tool: string; input: Record<string, unknown>; command: stri
   { tool: "macro_pause", input: { run: "run-abc" }, command: "pause run-abc" },
   { tool: "macro_resume", input: { run: "run-abc" }, command: "resume run-abc" },
   { tool: "macro_requeue", input: { run: "run-abc", step: "s1" }, command: "requeue run-abc s1" },
+  { tool: "macro_message", input: { run: "run-abc", session: "sess-1", text: "focus now" }, command: "message run-abc sess-1 focus now" },
   { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
 ]
 

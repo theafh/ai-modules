@@ -3158,3 +3158,9 @@ The bounds page now records the `activity` summary `childStateFrom` derives from
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the idle-child liveness passage names the activity summary, its derivation, persistence, clearing, and rendering; `## Derived from` adds `child-state.ts` and the `activity` field; `updated:` stays 2026-12-29
 - concepts/macro-loop-run-registry.md: the Surfaces diagnosis paragraph names the `macro_status` activity line and the registry omission; `updated:` stays 2026-12-29
+
+## [2026-12-29 16:55] update | Macro-loop on-demand child message verb
+
+The bounds page now records the on-demand `message` control verb beside the tick-owned nudge and bound warning: its `macro message` CLI, `macro_message` tool, and `message` RPC surfaces; its dispatched-step or pending-resolver target set; its refusal of unknown, foreign, non-dispatched, and pending-control cases; and its `child_message`, `child_message_failed`, and `child_message_ignored` log events.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the On-demand child message section records the verb, target set, refusals, and log events; `updated:` stays 2026-12-29

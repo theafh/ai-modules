@@ -66,6 +66,7 @@ committed with it.
 /macro pause <run> [--repo DIR]
 /macro stop <run> [--repo DIR]
 /macro requeue <run> <step> [--repo DIR]
+/macro message <run> <session> TEXT [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
 /macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
 /macro stats <run> [--repo DIR]
@@ -107,6 +108,7 @@ macro resume <run> [--repo DIR] [--server URL]   resume a paused, stopped, or fa
 macro pause <run> [--repo DIR]
 macro stop <run> [--repo DIR]
 macro requeue <run> <step> [--repo DIR]
+macro message <run> <session> TEXT [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
 macro stats <run> [--repo DIR]
@@ -150,6 +152,21 @@ running untouched, so a parallel-lane run is not interrupted run-wide the way a
 `stop` followed by `resume` would interrupt it. No recovery path requires editing
 `state.json` by hand.
 
+`message <run> <session> TEXT` sends an on-demand message to one named live child.
+The service resolves the run and accepts only a session recorded on a `dispatched`
+step or a pending fold-conflict or lane-fold resolver, the same target set
+`findReturnTarget` accepts. It refuses an unknown session, a session recorded on a
+step in any other status (`returned`, `verified`, `done`, `failed`, `skipped`,
+`abandoned`, or `parked`) unless a pending resolver accepts it, and a session that
+belongs to a different run, naming the owning run. It also refuses to overwrite a
+control file that already holds a pending verb, naming that verb, so a message
+never displaces a queued `pause`, `stop`, `resume`, `requeue`, or `budget`. On
+success it writes a `message` control carrying the session and text; the next tick
+re-validates the session against its own state with the same target set and sends
+one prompt, logging `child_message` with the step and session. A prompt that throws
+logs `child_message_failed` with the step and session and lets the tick continue,
+and a target that is no longer live is refused with `child_message_ignored`.
+
 ### Tools
 
 The plugin also registers agent-callable tools, so a user can ask in prose and the
@@ -183,6 +200,7 @@ child's return and answers with its own confirmation or error text.
 | `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
 | `macro_resume` | `{ run, repo? }` | Resume a paused, stopped, or failed run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
 | `macro_requeue` | `{ run, step, repo? }` | Reset one stuck `dispatched` step to `pending` through a step-scoped control, interrupting only that step's child, and refuse any other record status; `repo` requeues a step in another checkout. |
+| `macro_message` | `{ run, session, text, repo? }` | Send an on-demand message to a named live child session through a `message` control the next tick applies; refuse an unknown, foreign, or non-dispatched session, and refuse while another control is pending, naming the pending verb; `repo` messages a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 

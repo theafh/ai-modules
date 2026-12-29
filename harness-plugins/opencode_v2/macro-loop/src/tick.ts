@@ -127,6 +127,7 @@ import {
   type StepRecord,
   type StepStatus,
 } from "./state.js"
+import { messageTargetInState, sessionRecordInState } from "./targets.js"
 
 /**
  * How long a dispatched child may sit idle with no return before its step is
@@ -1390,10 +1391,19 @@ async function applyControl(
   if (raw === null) return false
   let verb: string | null = null
   let step: string | null = null
+  let session: string | null = null
+  let text: string | null = null
   try {
-    const parsed = JSON.parse(raw) as { verb?: string; step?: unknown }
+    const parsed = JSON.parse(raw) as {
+      verb?: string
+      step?: unknown
+      session?: unknown
+      text?: unknown
+    }
     verb = parsed.verb ?? null
     step = typeof parsed.step === "string" && parsed.step.length > 0 ? parsed.step : null
+    session = typeof parsed.session === "string" && parsed.session.length > 0 ? parsed.session : null
+    text = typeof parsed.text === "string" ? parsed.text : null
   } catch {
     verb = null
   }
@@ -1481,6 +1491,36 @@ async function applyControl(
       now,
     )
     return true
+  }
+
+  if (verb === "message") {
+    if (session === null || text === null || text.length === 0) {
+      appendLog(runDir, { event: "child_message_ignored", reason: "missing session or text" }, now)
+      return false
+    }
+    const target = messageTargetInState(state, session)
+    if (target === null) {
+      const recorded = sessionRecordInState(state, session)
+      appendLog(
+        runDir,
+        {
+          event: "child_message_ignored",
+          session,
+          ...(recorded !== null
+            ? { step: recorded.step, status: recorded.status, reason: "not_dispatched" }
+            : { reason: "unknown_session" }),
+        },
+        now,
+      )
+      return false
+    }
+    try {
+      await deps.spawner.prompt({ sessionID: session, text })
+      appendLog(runDir, { event: "child_message", step: target.step, session }, now)
+    } catch {
+      appendLog(runDir, { event: "child_message_failed", step: target.step, session }, now)
+    }
+    return false
   }
 
   if (verb === "pause") {

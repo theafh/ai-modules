@@ -4,7 +4,7 @@
  * client and the terminal cannot drift.
  */
 
-import { join } from "node:path"
+import { basename, join, resolve as resolvePath } from "node:path"
 import { countVerified } from "./budget.js"
 import type { RuntimeDeps } from "./deps.js"
 import { grantDoResumeRound } from "./do-loop.js"
@@ -34,7 +34,12 @@ import {
 } from "./registry.js"
 import { aggregateStats, formatStats, summaryLine } from "./stats.js"
 import { stepsReport } from "./steps.js"
-import { writeControl, type ControlVerb } from "./control.js"
+import { pendingControlVerb, writeControl, type ControlVerb } from "./control.js"
+import {
+  findReturnTarget,
+  messageTargetInState,
+  sessionRecordInState,
+} from "./targets.js"
 import type { Supervision } from "./supervision.js"
 
 export interface ServiceResult {
@@ -63,6 +68,14 @@ export interface MacroService {
    * other record status and writes no control.
    */
   requeue(input: { run: string; step: string; repo?: string }): ServiceResult
+  /**
+   * Queue an on-demand message for one named live child session through a
+   * `message` control the next tick applies. Accepts only a dispatched step
+   * record or pending fold/lane-fold resolver in the named run; refuses an
+   * unknown or foreign session and any other record status, and refuses while
+   * another control is already pending, naming the pending verb.
+   */
+  message(input: { run: string; session: string; text: string; repo?: string }): ServiceResult
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
   /**
    * Record an operator answer through an in-process surface, then adopt a
@@ -234,7 +247,7 @@ export function createService(
     }
   }
 
-  return {
+  const service: MacroService = {
     async run(input) {
       const repo = repoOf(input.repo)
       const started = await startRun({
@@ -374,6 +387,49 @@ export function createService(
       return { ok: true }
     },
 
+    message(input) {
+      const repo = repoOf(input.repo)
+      const now = deps.clock.now()
+      const found = resolve(repo, input.run, now)
+      if (!found.ok) return { ok: false, error: found.error }
+      const state = readState(found.runDir)
+      if (!state) return { ok: false, error: "run state is unreadable" }
+      if (input.text.length === 0) {
+        return { ok: false, error: "message text is required" }
+      }
+      const target = messageTargetInState(state, input.session)
+      if (target === null) {
+        const recorded = sessionRecordInState(state, input.session)
+        if (recorded !== null) {
+          return {
+            ok: false,
+            error: `session '${input.session}' is on ${recorded.kind} '${recorded.step}' with status '${recorded.status}', not dispatched`,
+          }
+        }
+        const owning = findReturnTarget(repo, service, input.session)
+        if (owning !== null && resolvePath(owning.runDir) !== resolvePath(found.runDir)) {
+          const owner = readState(owning.runDir)?.run.id ?? basename(owning.runDir)
+          return {
+            ok: false,
+            error: `session '${input.session}' belongs to run '${owner}', not '${state.run.id}'`,
+          }
+        }
+        return { ok: false, error: `unknown session '${input.session}' in run '${state.run.id}'` }
+      }
+      const pending = pendingControlVerb(found.runDir)
+      if (pending !== null) {
+        return {
+          ok: false,
+          error: `control '${pending}' is already pending; wait for the next tick`,
+        }
+      }
+      writeControl(found.runDir, "message", now, undefined, {
+        session: input.session,
+        text: input.text,
+      })
+      return { ok: true }
+    },
+
     answer(input) {
       return answerRun(input)
     },
@@ -489,6 +545,7 @@ export function createService(
       trackedRunDirs.add(runDir)
     },
   }
+  return service
 }
 
 /** The `.macro-loop` root a repo owns. */
