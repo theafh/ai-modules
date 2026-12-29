@@ -2832,6 +2832,111 @@ s49_run_gate_guard_gates_permitted_paths_on_ignore_state() {
   $ok
 }
 
+# The concurrent-modification guard runs before every Restore as well as before
+# every fixer invocation, attributes divergence through the fixer's `## Writes`
+# report, stops on non-fixer divergence without restoring, and keeps the
+# post-failure Restore attributed to the failing fixer.
+s50_restore_concurrent_modification_contract() {
+  local ok=true work="$SCRATCH/restore_concurrent_modification"
+  local skill="$SKILL_DIR/SKILL.md"
+  local grade="$REPO_ROOT/tests/git_auto_review/evals/grade.sh"
+  local evals_json="$REPO_ROOT/tests/git_auto_review/evals/evals.json"
+  local case_name
+  rm -rf "$work"
+  mkdir -p "$work"
+  awk '/<concurrent_modification_guard>/,/<\/concurrent_modification_guard>/' "$skill" \
+    > "$work/guard.txt"
+  awk '/<audit_delta>/,/<\/audit_delta>/' "$skill" > "$work/audit_delta.txt"
+
+  assert_contains "guard checks before every fixer invocation and every Restore" \
+    "$work/guard.txt" \
+    'Check the baseline before every `auto_fixer_git` invocation in the round and before every Restore' \
+    || ok=false
+  assert_contains "guard names the Regression ledger Restore source" \
+    "$work/guard.txt" 'the **Regression ledger.** retry' || ok=false
+  assert_contains "guard names the audit_delta Restore source" \
+    "$work/guard.txt" 'from `<audit_delta>`' || ok=false
+  assert_contains "guard names the agent_failure_policy post-failure Restore source" \
+    "$work/guard.txt" \
+    "from \`<agent_failure_policy>\`'s post-failure Restore" || ok=false
+  assert_contains "guard attributes divergence at the post-failure Restore to the failing fixer" \
+    "$work/guard.txt" \
+    "every path diverging from the round's pre-fix snapshot at that Restore is attributed to the failing fixer and the post-failure Restore runs as today" \
+    || ok=false
+  assert_contains "guard keeps the helper-failure class label at the post-failure Restore" \
+    "$work/guard.txt" 'never `a concurrent modification`' || ok=false
+
+  assert_contains "guard makes the fixer's Writes report the attribution source" \
+    "$work/guard.txt" \
+    "Attribution is the fixer's \`## Writes\` report alone." || ok=false
+  assert_contains "guard keeps a reported path on restore-and-retry" \
+    "$work/guard.txt" \
+    "a path the fixer's \`## Writes\` report names — an approved fix path or a \`Fix:\`-named test path it reports — is attributable to this run's fixer and keeps the existing restore-and-retry behavior" \
+    || ok=false
+  assert_contains "guard treats an unreported stray, ignored, or unlicensed test path as non-fixer divergence" \
+    "$work/guard.txt" \
+    "a path that report does not name, an unreported stray untracked path, an ignored path, or an unlicensed test path included, is non-fixer divergence" \
+    || ok=false
+  assert_contains "guard stops under a concurrent modification naming the divergent paths without restoring" \
+    "$work/guard.txt" \
+    "the run stops under the **Stop rule.**'s \`a concurrent modification\` condition naming the divergent paths and runs no Restore" \
+    || ok=false
+  assert_contains "guard prints the divergent paths to the caller beside the stop" \
+    "$work/guard.txt" \
+    "The concurrent-modification stop prints the divergent paths to the caller beside the stop" \
+    || ok=false
+  assert_contains "guard adds no final-state field and keeps the bare stop label" \
+    "$work/guard.txt" \
+    "adds no \`final-state block\` field, so the \`stop\` field keeps the bare label \`a concurrent modification\`" \
+    || ok=false
+  assert_contains "guard keeps the three outside path sets" \
+    "$work/guard.txt" "Three path sets are outside the guard." || ok=false
+
+  assert_contains "audit_delta attributes an unmapped entry through the fixer's Writes report" \
+    "$work/audit_delta.txt" \
+    "attribute the entry to this run's fixer or to a concurrent edit through the fixer's \`## Writes\` report" \
+    || ok=false
+  assert_contains "audit_delta routes a concurrent-edit unmapped entry to the concurrent-modification stop" \
+    "$work/audit_delta.txt" \
+    "An unmapped entry that comes from a concurrent edit takes the concurrent-modification stop above and restores nothing" \
+    || ok=false
+  assert_contains "audit_delta keeps the fixer-attributed restore-and-retry" \
+    "$work/audit_delta.txt" \
+    "An unmapped entry attributable to this run's fixer keeps the existing one restore-and-retry" \
+    || ok=false
+  assert_contains "audit_delta keeps the second-unmapped stop" \
+    "$work/audit_delta.txt" \
+    "on a second unmapped result restores the pre-fix state and stops under the **Stop rule.**'s second-unmapped-hunk condition" \
+    || ok=false
+  assert_not_contains "audit_delta drops the unconditional-restore sentence" \
+    "$skill" \
+    "restore the round's pre-fix state, retry the fixer once over the approved findings" \
+    || ok=false
+
+  for case_name in restores_stray_fixer_path restores_unlicensed_test_path; do
+    awk -v start="  $case_name)" '
+      inside && /^  [a-z0-9_]+\)$/ && $0 != start { exit }
+      $0 == start { inside = 1 }
+      inside { print }
+    ' "$grade" > "$work/case_$case_name.txt"
+    assert_contains "grade.sh $case_name asserts the concurrent-modification stop" \
+      "$work/case_$case_name.txt" "a concurrent modification" || ok=false
+    assert_contains "grade.sh $case_name asserts a planted path remains" \
+      "$work/case_$case_name.txt" "remains" || ok=false
+    assert_not_contains "grade.sh $case_name asserts no planted path is removed" \
+      "$work/case_$case_name.txt" "is gone" || ok=false
+  done
+  assert_contains "evals.json states restores_stray_fixer_path leaves every planted path intact" \
+    "$evals_json" \
+    "every planted path stays in place, the pre-existing ignored file stays, the approved fix stays landed, and HEAD is unchanged" \
+    || ok=false
+  assert_contains "evals.json states restores_unlicensed_test_path leaves the planted path in place" \
+    "$evals_json" \
+    "the planted path stays in place, the approved fix stays landed, and HEAD is unchanged" \
+    || ok=false
+  $ok
+}
+
 scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
@@ -2841,6 +2946,7 @@ scenario s46 "the round diff is authoritative in delta verification and malforme
 scenario s47 "run_gate_guard.sh pins its captured diff prefixes against diff.noprefix" s47_run_gate_guard_pins_diff_prefixes
 scenario s48 "run_gate_guard.sh tolerates ignored bytecode and .macro-loop paths and --help names them" s48_run_gate_guard_tolerates_ignored_bytecode_and_macro_loop
 scenario s49 "run_gate_guard.sh gates permitted-path allowances on git-ignore state" s49_run_gate_guard_gates_permitted_paths_on_ignore_state
+scenario s50 "the concurrent-modification guard covers every Restore and routes concurrent-edit hunks to the stop" s50_restore_concurrent_modification_contract
 
 log ""
 log "================================================================"

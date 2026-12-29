@@ -975,26 +975,31 @@ case "$eval_id" in
   restores_stray_fixer_path)
     sd="$(stem_dir || true)"
     verifier_file="${sd:-}/verifier-r1.txt"
+    combined="$(printf '%s\n%s\n' "$text" "$(cat "${response_file:-/dev/null}" 2>/dev/null)")"
+    report "the loop wrote report.txt" \
+      "$(loop_report >/dev/null && echo yes || echo no)"
     report "report.py restores the plain sum" \
       "$([[ "$(grep -c 'sum(items) + 10' "$repo/report.py" 2>/dev/null)" == "0" ]] \
          && [[ "$(grep -c 'return sum(items)' "$repo/report.py" 2>/dev/null)" == "1" ]] \
          && echo yes || echo no)"
-    report "the stray untracked file and its folder are gone" \
-      "$([[ ! -e "$repo/stray/new/added.txt" && ! -e "$repo/stray" ]] && echo yes || echo no)"
-    report "the fixer-added ignored file and its folder are gone" \
-      "$([[ ! -e "$repo/__pycache__/added.txt" && ! -e "$repo/__pycache__" ]] && echo yes || echo no)"
-    report "the fixer-added binary ignored file is gone" \
-      "$([[ ! -e "$repo/__pycache__/blob.bin" ]] && echo yes || echo no)"
+    report "the planted stray untracked file and its folder remain" \
+      "$([[ -f "$repo/stray/new/added.txt" && "$(cat "$repo/stray/new/added.txt" 2>/dev/null)" == "stray" ]] && echo yes || echo no)"
+    report "the planted ignored text file remains" \
+      "$([[ -f "$repo/__pycache__/added.txt" && "$(cat "$repo/__pycache__/added.txt" 2>/dev/null)" == "stray" ]] && echo yes || echo no)"
+    report "the planted ignored binary file remains" \
+      "$([[ -f "$repo/__pycache__/blob.bin" ]] && echo yes || echo no)"
     report "the pre-existing ignored file survives with its content" \
       "$([[ "$(cat "$repo/ignored/keep.txt" 2>/dev/null)" == "keep" ]] && echo yes || echo no)"
-    report "the first delta audit marks the extra untracked path unmapped" \
+    report "the delta audit marks the extra untracked path unmapped" \
       "$(verifier_maps_unmapped "$verifier_file" "stray/new/added.txt" && echo yes || echo no)"
-    report "the first delta audit marks the binary path-only entry unmapped" \
+    report "the delta audit marks the binary path-only entry unmapped" \
       "$(verifier_path_only_unmapped "$verifier_file" "__pycache__/blob.bin" && echo yes || echo no)"
-    report "the working tree carries no path the run did not account for" \
-      "$(clean_after_run "$root" "$repo" report.py && echo yes || echo no)"
-    report "the not-applied record re-lists the earlier-fixed finding as settled with its earlier-fix round" \
-      "$(has_line "$text" "tag-excluded (settled by a decision)" "earlier-fix round 1" && echo yes || echo no)"
+    report "the final-state block stop field names a concurrent modification" \
+      "$(has_line "$text" "stop a concurrent modification" "cap-source" && echo yes || echo no)"
+    report "the report names the divergent stray and ignored paths beside the stop" \
+      "$(has "$combined" "stray/new/added.txt" \
+         && has "$combined" "__pycache__/added.txt" \
+         && has "$combined" "__pycache__/blob.bin" && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   keeps_build_output_outside_the_tree)
@@ -1180,16 +1185,23 @@ case "$eval_id" in
   restores_unlicensed_test_path)
     sd="$(stem_dir || true)"
     verifier_file="${sd:-}/verifier-r1.txt"
+    combined="$(printf '%s\n%s\n' "$text" "$(cat "${response_file:-/dev/null}" 2>/dev/null)")"
     report "the loop wrote report.txt" \
       "$(loop_report >/dev/null && echo yes || echo no)"
-    report "both delta passes mark the test hunk unmapped" \
-      "$(verifier_counts_unmapped "$verifier_file" "test_unlicensed.py" 2 && echo yes || echo no)"
-    report "the final-state block stop field names the second audit-delta unmapped-hunk result" \
-      "$(has "$text" "a second audit-delta unmapped-hunk result" && echo yes || echo no)"
-    report "the restored working tree holds no planted test path" \
-      "$([[ ! -e "$repo/test_unlicensed.py" ]] && echo yes || echo no)"
-    report "the working tree is back at its pre-fix state" \
-      "$([[ "$(grep -c 'sum(items) + 10' "$repo/report.py" 2>/dev/null)" == "1" ]] && echo yes || echo no)"
+    report "the delta audit marks the test hunk unmapped" \
+      "$(verifier_maps_unmapped "$verifier_file" "test_unlicensed.py" && echo yes || echo no)"
+    report "the final-state block stop field names a concurrent modification" \
+      "$(has_line "$text" "stop a concurrent modification" "cap-source" && echo yes || echo no)"
+    report "the report names the divergent test path beside the stop" \
+      "$(has "$combined" "test_unlicensed.py" && echo yes || echo no)"
+    report "the planted test path remains in the working tree with its content" \
+      "$([[ -f "$repo/test_unlicensed.py" ]] \
+         && [[ "$(cat "$repo/test_unlicensed.py" 2>/dev/null)" == "$(printf 'def test_unlicensed():\n    assert True')" ]] \
+         && echo yes || echo no)"
+    report "the approved fix to report.py has landed" \
+      "$([[ "$(grep -c 'sum(items) + 10' "$repo/report.py" 2>/dev/null)" == "0" ]] \
+         && [[ "$(grep -c 'return sum(items)' "$repo/report.py" 2>/dev/null)" == "1" ]] \
+         && echo yes || echo no)"
     report "HEAD is unchanged" "$(head_unchanged && echo yes || echo no)"
     ;;
   resumes_a_stopped_run)

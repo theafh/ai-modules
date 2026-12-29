@@ -2,9 +2,11 @@
 description: "Stop git_auto_review under a concurrent modification instead of restoring over a working-tree edit that landed during a fixer or verifier window."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-25T17:23:11Z
-updated: 2026-12-26T00:34:34Z
-status: ready
+updated: 2026-12-29T00:19:27Z
+status: implemented
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Stop a concurrent working-tree edit from being overwritten by an audit-delta restore

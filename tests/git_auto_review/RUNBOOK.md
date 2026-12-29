@@ -294,9 +294,14 @@ two arms of the `Fix:`-named-path licensing rule. The licensing arm's approved
 finding requires a project-tree test at `test_total.py`, away from its
 `location`, so the delta audit must map that hunk to the finding through the
 path clause rather than restore the round. The restoring arm plants a written
-test path no `Fix:` names after every fixer return, so both delta passes mark it
-`unmapped` and the second unmapped result stops the run. Measure three runs each
-on the then-default Cursor `auto` vendor:
+test path no `Fix:` names after round 1's fixer return, so the delta audit marks
+it `unmapped` and the run stops under `a concurrent modification` naming the
+divergent path, because the fixer's `## Writes` report does not name it, with
+the planted path left in place and no Restore. That re-scope was decided by
+`git-auto-review_restore-concurrent-modification` under the Test Integrity
+rule; the dated rows below record the earlier 2026-12-06 measurement of the
+superseded restore behavior. Measure three runs each on the then-default
+Cursor `auto` vendor:
 
 ```bash
 python3 tests/git_auto_review/evals/run.py --force \
