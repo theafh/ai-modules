@@ -1027,6 +1027,18 @@ scenario_brief_reserved_inputs() {
         bad "snapshot refuses a path reserved for the materialized relayed return (rc=$rc)"
     fi
     check "the materialized relayed return keeps its bytes" cmp -s "$relay_copy" "$dir/relay-before.txt"
+    escape_dir="$(dirname "$dir")/check:c"
+    mkdir -p "$escape_dir"
+    printf 'EVIL OVERWRITE\n' > "$escape_dir/request.txt"
+    out=$(ledger "$dir" snapshot check:c ../check:c/request.txt 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/check:c/request.txt"; then
+        ok "snapshot refuses a traversal path resolving to a reserved materialized input"
+    else
+        bad "snapshot refuses a traversal path resolving to a reserved materialized input (rc=$rc)"
+    fi
+    check "the materialized request.txt keeps its bytes after the traversal refusal" cmp -s "$request_copy" "$dir/request-before.txt"
+    rm -rf "$escape_dir"
     out=$(ledger "$dir" brief check:r --body "Check again." --target request.txt --kind reader --relay produce:a 2>&1)
     rc=$?
     if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/check:r/request.txt"; then

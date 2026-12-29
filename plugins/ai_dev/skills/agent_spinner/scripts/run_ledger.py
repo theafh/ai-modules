@@ -3562,14 +3562,21 @@ def cmd_gate(args):
 def cmd_snapshot(args):
     led = Ledger()
     rels = []
+    prefix = "%s/snapshots/inputs/" % RUN_NAME
     for rel in args.paths:
         rel = norm_path(led.root, rel)
-        if is_reserved_input_rel(rel):
-            die(
-                "snapshot path %s resolves to reserved snapshot input "
-                "snapshots/inputs/%s/%s; refusing"
-                % (rel, args.label, rel)
-            )
+        dest_rel = norm_path(
+            led.root, led.path("snapshots", "inputs", args.label, rel)
+        )
+        if dest_rel.startswith(prefix):
+            rest = dest_rel[len(prefix):]
+            dest_label, sep, subpath = rest.partition("/")
+            if sep and is_reserved_input_rel(subpath):
+                die(
+                    "snapshot path %s resolves to reserved snapshot input "
+                    "snapshots/inputs/%s/%s; refusing"
+                    % (rel, dest_label, subpath)
+                )
         rels.append(rel)
     copied = 0
     for rel in rels:
