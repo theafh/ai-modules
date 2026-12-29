@@ -3081,3 +3081,9 @@ The agent-delegated automation page now records that the readiness loop saves ea
 The git_auto_review run-identity page now states that a round-1 early close skips Snapshot and writes no `authored.txt` at Close while still reaching Close, so it keeps its per-round record line and leaves the baseline pair and `authored.txt` absent.
 
 - concepts/git-auto-review-run-identity-and-resume.md: the resume record states that an early close skips Snapshot and the authored.txt rewrite at Close, leaving the baseline pair and authored.txt absent and the stem not resumable; `updated:` becomes 2026-12-29
+
+## [2026-12-29 09:15] update | Repository orientation names the task linter in make lint
+
+The repository orientation page now names the task linter (`plugins/ai_dev/skills/task/scripts/lint.py --quiet`) beside markdownlint, jq, shellcheck, and the Python 3 frontmatter gate, matching the fifth surface `make lint` runs after `lint-tasks` joined the aggregate target.
+
+- summaries/ai-modules-repository.md: the `make lint` passage names the task linter; `updated:` becomes 2026-12-29

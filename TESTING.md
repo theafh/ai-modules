@@ -212,7 +212,7 @@ eval file without a declaration fails the gate by name. The per-harness forms
 below are the scoped subset for one harness.
 
 ```bash
-make lint                                              # markdown, JSON, shell, frontmatter (Python 3), repo-wide
+make lint                                              # markdown, JSON, shell, frontmatter (Python 3), tasks (`plugins/ai_dev/skills/task/scripts/lint.py --quiet`), repo-wide
 make test                                              # changed-only harness surfaces, matching package gate, lint
 make test-full                                         # every harness surface and every package, then lint
 make test-packages                                     # Bun package unit tests and tsc (PKG=<name> scopes one)

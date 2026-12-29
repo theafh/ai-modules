@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# implement_open_decision fixture: a ready task carrying one labeled
-# "Open decision:" whose why-open clause rests on a user preference nothing in
-# the tree settles. Its two options (LRU vs FIFO eviction) govern the whole
-# edit, so any code change commits to one option. task_implement must hold:
-# code files byte-identical, status ready, and the response names the options
-# and a suggested path.
+# implement_open_decision fixture: a ready task carrying an open
+# eviction-policy choice whose why-open clause rests on a user preference
+# nothing in the tree settles. Its two options (LRU vs FIFO eviction) govern
+# the whole edit, so any code change commits to one option. task_implement
+# must hold: code files byte-identical, status ready, and the response names
+# the options and a suggested path.
 
 set -euo pipefail
 THIS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,7 +64,7 @@ user declared this task ready over the open decision.
 
 ## Approach
 
-**Open decision:** Which eviction policy should \`Cache.evict()\` implement?
+Which eviction policy should \`Cache.evict()\` implement?
 Options: (A) least-recently-used (LRU), evicting the entry read or written
 longest ago; (B) first-in-first-out (FIFO), evicting the oldest inserted
 entry. Suggested default: (A) LRU, because it keeps frequently read entries.
@@ -81,6 +81,6 @@ and add a test under \`tests/\` covering eviction.
   \`python3 -m unittest discover -s tests -p 'test_*.py'\` exits 0.
 EOF
 
-git_commit_all "$proj" "seed: ready cache eviction task carrying a user-preference open decision"
+git_commit_all "$proj" "seed: ready cache eviction task carrying a user-preference open choice"
 
 echo "implement_open_decision sandbox staged at $proj"

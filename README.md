@@ -234,7 +234,7 @@ make test        # run changed-only test surfaces and matching packages, then li
 make test-full   # run every deterministic test surface and every package, then lint
 make test-packages # run the OpenCode plugin packages' unit tests and typecheck (PKG=<name> scopes one)
 make test-list   # print the changed-only selection report
-make lint        # report lint issues across md / json / sh / frontmatter (Python 3)
+make lint        # report lint issues across md / json / sh / frontmatter / tasks (Python 3)
 make fix         # auto-fix lint issues where possible (markdown only)
 ```
 
@@ -242,7 +242,7 @@ For finer-grained control, call `deployment/deployment.sh` directly. See [deploy
 
 ### Linting tools
 
-`make lint` and `make fix` use `markdownlint-cli`, `jq`, `shellcheck`, and Python 3. Run `make install` to check the declared tool floor in [toolchain.conf](toolchain.conf) and print the install command for anything missing or below its minimum; Python 3 ships with the Xcode command line tools and most Linux distributions. The frontmatter check is `scripts/lint_frontmatter.py`, which also runs skill_doctor's `discovery_safety.py` in place over every tracked `SKILL.md`.
+`make lint` and `make fix` use `markdownlint-cli`, `jq`, `shellcheck`, and Python 3. Run `make install` to check the declared tool floor in [toolchain.conf](toolchain.conf) and print the install command for anything missing or below its minimum; Python 3 ships with the Xcode command line tools and most Linux distributions. The frontmatter check is `scripts/lint_frontmatter.py`, which also runs skill_doctor's `discovery_safety.py` in place over every tracked `SKILL.md`. The task linter runs as `plugins/ai_dev/skills/task/scripts/lint.py --quiet`.
 
 Markdown rules live in [.markdownlint.jsonc](.markdownlint.jsonc). Inline-HTML checks (`MD033`) are off, because skill prompts use pseudo-XML on purpose.
 

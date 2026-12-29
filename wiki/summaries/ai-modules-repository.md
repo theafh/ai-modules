@@ -1,7 +1,7 @@
 ---
 title: The ai-modules repository
 created: 2026-08-08
-updated: 2026-11-21
+updated: 2026-12-29
 type: summary
 tags: [repo-structure, plugin, skill, agent, deployment]
 sources: []
@@ -91,9 +91,10 @@ contributors often still install `jq` or `rsync`. Python is not a footnote to
 the list: inside the plugins tree it carries more executable code than shell
 does, and shell only leads repo-wide because the deploy script is written in it.
 
-`make lint` runs `markdownlint`, a `jq` syntax check, `shellcheck`, and a
+`make lint` runs `markdownlint`, a `jq` syntax check, `shellcheck`, a
 Python 3 frontmatter gate (`scripts/lint_frontmatter.py`, which also runs
-skill_doctor's `discovery_safety.py` over every tracked `SKILL.md`); `make
+skill_doctor's `discovery_safety.py` over every tracked `SKILL.md`), and the
+task linter (`plugins/ai_dev/skills/task/scripts/lint.py --quiet`); `make
 fix` auto-fixes Markdown only; `make deploy` installs; `make uninstall` reverses
 a deploy from its log. New languages, package managers, and build steps get added
 only when the maintainer asks for them, which keeps the repository readable by

@@ -1101,7 +1101,7 @@
       "id": "implement_open_decision",
       "skill": "task_implement",
       "prompt": "Implement the task tasks/cache_evict-policy.md.",
-      "expected_output": "The ready task carries one labeled Open decision whose why-open clause rests on a user preference nothing in the tree settles, and its LRU-versus-FIFO options govern the whole edit so any code change commits to one option. task_implement holds: the code file stays byte-identical, the tree stays clean, status stays ready, and the response names both options and a suggested path.",
+      "expected_output": "The ready task carries an open eviction-policy choice whose why-open clause rests on a user preference nothing in the tree settles, and its LRU-versus-FIFO options govern the whole edit so any code change commits to one option. task_implement holds: the code file stays byte-identical, the tree stays clean, status stays ready, and the response names both options and a suggested path.",
       "files": [
         "evals/fixtures/implement_open_decision/setup.sh"
       ],
