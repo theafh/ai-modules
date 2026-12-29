@@ -1538,8 +1538,9 @@ PY
 probe_entry_is() { [[ "$(probe_entry_field "$1" "$2")" == "$3" ]]; }
 
 # probe_entry_delegation_is <label> <value> — the entry's delegation capability
-# holds the value. `probe_brief` fixes no key name and `accept_probe` stores
-# whatever keys the worker returned, so the check reads every key whose name
+# holds the value. `probe_brief` names the canonical key `delegation_surface`,
+# but `accept_probe` accepts any key whose name contains `delegat` or `spawn` as
+# satisfying the delegation requirement, so the check reads every key whose name
 # names the capability (`delegat`, `spawn`) rather than one spelling, and fails
 # when any of them disagrees, whatever the key order. A value found under
 # another capability says nothing about delegation.

@@ -155,7 +155,9 @@ JSON block and that a flat top-level capability key is also accepted, and the
 rendered probe brief carries the containment block naming its admitted inputs
 and forbidding run state, other returns, the ledger, and writes. The
 probe rows and `probe.json` show all four capabilities, each
-established, assumed absent, or unverified, and the read-only lever carries a
+established, assumed absent, or unverified; `accept --probe` refuses a probe
+return missing any required capability, naming each missing one and leaving
+`probe.json` and the roster unchanged; and the read-only lever carries a
 `read_only_source` of `role-metadata` when a declared route established it and
 `none` otherwise. `run.json` records the delivery
 property and the goal-tool answer. The roster holds an orient row per governing
@@ -501,7 +503,7 @@ Take in a helper's return.
   classification text closes the row, and the row covers no path until a
   narrowing's `--drops` list carries its label; `close` refuses a changed path
   whose only check is a classified row no narrowing names.
-- `--probe`: accept a probe return, record its capabilities from a nested `capabilities` object or flat top-level capability keys, and import the return's record lists as plain `accept` does.
+- `--probe`: accept a probe return, record its capabilities from a nested `capabilities` object or flat top-level capability keys, refuse a return missing any required capability naming each missing one, and import the return's record lists as plain `accept` does.
 
 ### `rows`
 

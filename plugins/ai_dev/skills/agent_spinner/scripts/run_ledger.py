@@ -2120,6 +2120,19 @@ def accept_probe(led, args):
                 "probe capability %s has value %r outside %s"
                 % (key, value, " | ".join(allowed))
             )
+    missing = []
+    if not any(
+        "delegat" in key.lower() or "spawn" in key.lower() for key in caps
+    ):
+        missing.append("delegation_surface")
+    for required in ("depth_control", "concurrency"):
+        if required not in caps:
+            missing.append(required)
+    if missing:
+        die(
+            "probe return %s is missing required capabilities: %s"
+            % (label, ", ".join(missing))
+        )
     import_records(led, row, data)
     probe_path = led.path("probe.json")
     store = {}

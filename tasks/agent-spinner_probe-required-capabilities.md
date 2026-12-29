@@ -2,9 +2,11 @@
 description: "Make accept --probe require a delegation result, concurrency, and depth_control so probe.json cannot record a partial capability set."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T12:48:36Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-29T05:20:08Z
+status: implemented
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Require the four probe capabilities in accept --probe

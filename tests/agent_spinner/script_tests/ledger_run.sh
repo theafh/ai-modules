@@ -367,13 +367,13 @@ scenario_probe() {
     if ledger_has "$dir" -i 'init' dispatch probe:cheap; then ok "probe dispatch before init names init"; else bad "probe dispatch before init names init"; fi
 
     token=$(token_of "$dir" probe:cheap)
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     touch "$dir/.agent_spinner/returns/probe:cheap.start"
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then ok "an undeclared route records the read-only lever unverified"; else bad "an undeclared route records the read-only lever unverified"; fi
 
     rm -f "$dir/.agent_spinner/returns/probe:cheap.start"
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if grep -q '"read_only": "unverified"' "$dir/.agent_spinner/probe.json"; then ok "a helper write never settles the read-only lever"; else bad "a helper write never settles the read-only lever"; fi
 
@@ -387,7 +387,7 @@ scenario_probe() {
     else
         bad "accept --probe reads a relayed return from stdin"
     fi
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"assumed absent"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"assumed absent","concurrency":"unverified","depth_control":"unverified"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
         ok "probe accepts the spaced capability form"
@@ -409,13 +409,13 @@ scenario_probe() {
     else
         bad "the probe brief names the capability vocabulary and the established delegation key"
     fi
-    printf 'Return.\n\n```json\n{"brief":"%s","capabilities":{"delegation_surface":"established"}}\n```\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
+    printf 'Return.\n\n```json\n{"brief":"%s","capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}\n```\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
         bad "a probe return with no END line is refused"
     else
         ok "a probe return with no END line is refused"
     fi
-    emit_return "$dir" probe:cheap "wrong-token" '{"capabilities":{"delegation_surface":"established"}}'
+    emit_return "$dir" probe:cheap "wrong-token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1; then
         bad "a probe return with the wrong brief token is refused"
     else
@@ -459,14 +459,14 @@ PY
         bad "a flat probe return records all returned capabilities beside the ledger-derived keys"
     fi
 
-    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"assumed_absent","notes":"do not store this"}'
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"assumed_absent","concurrency":"unverified","depth_control":"unverified","notes":"do not store this"}'
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json" && ! grep -q '"notes"' "$dir/.agent_spinner/probe.json"; then
         ok "a flat return accepts capabilities and never stores an envelope key as a capability"
     else
         bad "a flat return accepts capabilities and never stores an envelope key as a capability"
     fi
 
-    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"Assumed Absent"}'
+    emit_return "$dir" probe:cheap "$token" '{"delegation_surface":"Assumed Absent","concurrency":"unverified","depth_control":"unverified"}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
         ok "a flat capability value is normalised before storage"
@@ -474,21 +474,21 @@ PY
         bad "a flat capability value is normalised before storage"
     fi
 
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"Assumed Absent"},"delegation_surface":"assumed_absent"}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"Assumed Absent","concurrency":"unverified","depth_control":"unverified"},"delegation_surface":"assumed_absent"}'
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && [ "$(grep -c '"delegation_surface"' "$dir/.agent_spinner/probe.json")" = 1 ] && grep -q '"delegation_surface": "assumed_absent"' "$dir/.agent_spinner/probe.json"; then
         ok "equal normalised nested and flat capability values are accepted and recorded once"
     else
         bad "equal normalised nested and flat capability values are accepted and recorded once"
     fi
 
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"},"delegation_surface":"assumed_absent"}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"},"delegation_surface":"assumed_absent"}'
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && [ "$(grep -c '"delegation_surface"' "$dir/.agent_spinner/probe.json")" = 1 ] && grep -q '"delegation_surface": "established"' "$dir/.agent_spinner/probe.json"; then
         ok "a return with a capabilities object and a top-level delegation key records the object value once"
     else
         bad "a return with a capabilities object and a top-level delegation key records the object value once"
     fi
 
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"},"observations":{"depth_control":"effort parameter seen"},"files_written":0,"route":"general-purpose"}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"},"observations":{"depth_control":"effort parameter seen"},"files_written":0,"route":"general-purpose"}'
     if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && "$PY" - "$dir/.agent_spinner/probe.json" <<'PY'
 import json
 import sys
@@ -531,6 +531,7 @@ PY
     fi
 
     cp "$dir/.agent_spinner/probe.json" "$dir/.agent_spinner/probe.before.json"
+    cp "$dir/.agent_spinner/roster.tsv" "$dir/.agent_spinner/roster.before.tsv"
 
     emit_return "$dir" probe:cheap "$token" '{"capabilities":["delegation_surface"]}'
     if ledger_has "$dir" -i 'capabilities' accept --probe probe:cheap; then
@@ -570,6 +571,75 @@ PY
         bad "a flat capability value outside the accepted set is refused naming the key"
     fi
 
+    probe_refusal() {
+        local json="$1" desc="$2"
+        shift 2
+        emit_return "$dir" probe:cheap "$token" "$json"
+        local out rc
+        out=$(ledger "$dir" accept --probe probe:cheap 2>&1)
+        rc=$?
+        local named=1 word
+        for word in "$@"; do
+            if ! printf '%s' "$out" | grep -Fq "$word"; then
+                named=0
+            fi
+        done
+        if [ "$rc" -ne 0 ] && [ "$named" -eq 1 ]; then
+            ok "$desc"
+        else
+            bad "$desc (rc=$rc out=$out)"
+        fi
+        if cmp -s "$dir/.agent_spinner/probe.json" "$dir/.agent_spinner/probe.before.json" && cmp -s "$dir/.agent_spinner/roster.tsv" "$dir/.agent_spinner/roster.before.tsv"; then
+            ok "$desc leaves probe.json and the roster unchanged"
+        else
+            bad "$desc leaves probe.json and the roster unchanged"
+        fi
+    }
+    probe_refusal '{"capabilities":{}}' "an empty capabilities object is refused naming every missing capability" delegation_surface concurrency depth_control
+    probe_refusal '{"capabilities":{"delegation_surface":"established"}}' "a return carrying delegation_surface alone is refused naming concurrency and depth_control" concurrency depth_control
+    probe_refusal '{"capabilities":{"concurrency":"unverified","depth_control":"unverified"}}' "a return missing the delegation capability is refused naming it" delegation_surface
+    probe_refusal '{"capabilities":{"delegation_surface":"established","depth_control":"unverified"}}' "a return missing concurrency is refused naming it" concurrency
+    probe_refusal '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}' "a return missing depth_control is refused naming it" depth_control
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"spawn_surface":"established","depth_control":"unverified","concurrency":"unverified"}}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && grep -q '"spawn_surface": "established"' "$dir/.agent_spinner/probe.json"; then
+        ok "a delegation key containing spawn satisfies the delegation requirement"
+    else
+        bad "a delegation key containing spawn satisfies the delegation requirement"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegat_cap":"established","depth_control":"unverified","concurrency":"unverified"}}'
+    if ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1 && grep -q '"delegat_cap": "established"' "$dir/.agent_spinner/probe.json"; then
+        ok "a delegation key containing delegat satisfies the delegation requirement"
+    else
+        bad "a delegation key containing delegat satisfies the delegation requirement"
+    fi
+
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","depth_control":"assumed_absent","concurrency":"established"}}'
+    if ledger "$dir" accept --probe probe:cheap --observed-model M --observed-effort E >/dev/null 2>&1 && "$PY" - "$dir/.agent_spinner/probe.json" <<'PY'
+import json
+import sys
+
+store = json.load(open(sys.argv[1]))
+caps = store.get("probe:cheap", {})
+expected = {
+    "delegation_surface": "established",
+    "depth_control": "assumed_absent",
+    "concurrency": "established",
+    "read_only": "unverified",
+    "read_only_source": "none",
+    "model": "observed",
+    "depth": "observed",
+}
+if any(caps.get(k) != v for k, v in expected.items()):
+    sys.exit(1)
+PY
+    then
+        ok "a return with the three helper keys records them beside the derived read-only lever and observed flags"
+    else
+        bad "a return with the three helper keys records them beside the derived read-only lever and observed flags"
+    fi
+
     if ledger "$dir" init --unit produce:doc --unit-path produce:doc=a.txt >/dev/null 2>&1; then ok "init opens a run after probe"; else bad "init opens a run after probe"; fi
     if grep -q '^probe:cheap' "$dir/.agent_spinner/roster.tsv"; then ok "init keeps probe rows"; else bad "init keeps probe rows"; fi
 }
@@ -601,7 +671,7 @@ scenario_probe_accept_contract() {
             grep -Fq 'accept <label> --stdin' "$skill/$file"
     done
 
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     # shellcheck disable=SC2086  # the invocation parsed from the brief splits into argv on purpose
     if ledger "$dir" $invocation < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1; then
         ok "the invocation parsed from the brief accepts a relayed probe return"
@@ -2217,7 +2287,7 @@ SH
     run_audited "$dir" "$LEDGER" "$log" "$allowed" init --probe --cheapest cheap --role r1 --role r2
     run_audited "$dir" "$LEDGER" "$log" "$allowed" dispatch probe:cheap >/dev/null 2>&1
     token=$(token_of "$dir" probe:cheap)
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     run_audited "$dir" "$LEDGER" "$log" "$allowed" accept --probe probe:cheap >/dev/null 2>&1
 
     run_audited "$dir" "$LEDGER" "$log" "$allowed" init --unit produce:doc --unit-path produce:doc=a.txt --gate "md=$stub/gate {controls}" --bound 60 --wave 2
@@ -4679,7 +4749,7 @@ scenario_probe_readonly_metadata() {
     fi
 
     token=$(token_of "$dir" probe:cheap)
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if "$PY" - "$dir" probe:cheap <<'PY'
 import json
@@ -4699,7 +4769,7 @@ PY
     fi
 
     token=$(token_of "$dir" probe:r1)
-    emit_return "$dir" probe:r1 "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    emit_return "$dir" probe:r1 "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     ledger "$dir" accept --probe probe:r1 >/dev/null 2>&1
     if "$PY" - "$dir" probe:r1 <<'PY'
 import json
@@ -4720,7 +4790,7 @@ PY
 
     printf 'stray\n' > "$dir/.agent_spinner/returns/stray.md"
     token=$(token_of "$dir" probe:cheap)
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     ledger "$dir" accept --probe probe:cheap >/dev/null 2>&1
     if "$PY" - "$dir" probe:cheap <<'PY'
 import json
@@ -4740,7 +4810,7 @@ PY
     fi
 
     token=$(token_of "$dir" probe:r2)
-    emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"none"}}'
+    emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"none","concurrency":"unverified","depth_control":"unverified"}}'
     if ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1; then
         bad "a fixed key's value outside its own set is rejected"
     else
@@ -4754,7 +4824,7 @@ PY
     fi
 
     token=$(token_of "$dir" probe:r2)
-    emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"established"}}'
+    emit_return "$dir" probe:r2 "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}'
     ledger "$dir" accept --probe probe:r2 >/dev/null 2>&1
     if "$PY" - "$dir" probe:r2 <<'PY'
 import json
@@ -5751,7 +5821,7 @@ scenario_incident_surfacing() {
     setup_repo "$dir"
     ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
     token=$(token_of "$dir" probe:cheap)
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified"},"incidents":[{"incident":"a command printed a live provider key into its transcript"}]}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"},"incidents":[{"incident":"a command printed a live provider key into its transcript"}]}'
     ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1
     if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
 import json
@@ -5793,7 +5863,7 @@ PY
     setup_repo "$dir"
     ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
     token=$(token_of "$dir" probe:cheap)
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"not_a_real_value"},"incidents":[{"incident":"reported before refusal"}]}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"not_a_real_value","concurrency":"unverified","depth_control":"unverified"},"incidents":[{"incident":"reported before refusal"}]}'
     if ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1; then
         bad "a probe return with an out-of-range capability is refused"
     else
@@ -5804,7 +5874,7 @@ PY
     else
         bad "a refused probe return imports no incident record"
     fi
-    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established"},"incidents":[{"incident":"reported before refusal"}]}'
+    emit_return "$dir" probe:cheap "$token" '{"capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"},"incidents":[{"incident":"reported before refusal"}]}'
     ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1
     count=$(grep -c '"type": "incident"' "$dir/.agent_spinner/ledger.jsonl" 2>/dev/null || true)
     if [ "$count" = "1" ] && grep -q '"id": "probe:cheap:incidents:0"' "$dir/.agent_spinner/ledger.jsonl"; then
@@ -5817,7 +5887,7 @@ PY
     setup_repo "$dir"
     ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
     token=$(token_of "$dir" probe:cheap)
-    printf 'Return.\n\n```json\n{"label":"probe:cheap","brief":"%s","capabilities":{"delegation_surface":"established"}}\n```\n\nEND probe:cheap\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
+    printf 'Return.\n\n```json\n{"label":"probe:cheap","brief":"%s","capabilities":{"delegation_surface":"established","concurrency":"unverified","depth_control":"unverified"}}\n```\n\nEND probe:cheap\n' "$token" > "$dir/.agent_spinner/returns/probe:cheap.md"
     if ledger "$dir" accept --probe probe:cheap --stdin < "$dir/.agent_spinner/returns/probe:cheap.md" >/dev/null 2>&1 && ! grep -q '"type": "incident"' "$dir/.agent_spinner/ledger.jsonl" 2>/dev/null && grep -q '"delegation_surface": "established"' "$dir/.agent_spinner/probe.json"; then
         ok "a probe return with no incidents key is accepted as before"
     else
