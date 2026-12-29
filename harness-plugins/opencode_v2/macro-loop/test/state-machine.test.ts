@@ -12,6 +12,8 @@ import {
 import { writeControl } from "../src/control.js"
 import { writeAnswer } from "../src/inbox.js"
 import {
+  mailboxAsidePath,
+  mailboxCurrentPath,
   mailboxPath,
   readLog,
   readState,
@@ -24,7 +26,7 @@ import {
 } from "../src/state.js"
 import { STALE_MS } from "../src/registry.js"
 import { startRun } from "../src/run.js"
-import { tick } from "../src/tick.js"
+import { isRecordMailboxName, tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
 /** The log's `bound_overrun` events, which a bound kill appends. */
@@ -480,7 +482,9 @@ step implement tasks/alpha.md bound=8h
       expect(child.prompts).toHaveLength(2)
       const nudge = child.prompts[1].text
       expect(nudge).toContain("Step id: s1")
-      expect(nudge).toContain(sessionMailboxPath(runDir, "s1", child.dispatches[0].sessionID))
+      expect(nudge).toContain(
+        sessionMailboxPath(runDir, "s1", child.dispatches[0].sessionID, 1),
+      )
       expect(nudge).not.toContain(mailboxPath(runDir, "s1"))
       expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
     })
@@ -859,7 +863,7 @@ step implement tasks/alpha.md on_error retry(1) stop
 
     test("adopts attempt 1's late return instead of re-dispatching", async () => {
       const { runDir, deps, child, clock, dispatch } = await failFirstAttempt()
-      expect(dispatch.mailboxPath).toBe(sessionMailboxPath(runDir, "s1", dispatch.sessionID))
+      expect(dispatch.mailboxPath).toBe(sessionMailboxPath(runDir, "s1", dispatch.sessionID, 1))
       writeJsonAtomic(dispatch.mailboxPath, {
         step: "s1",
         session: dispatch.sessionID,
@@ -908,7 +912,7 @@ step implement tasks/alpha.md on_error retry(1) stop
       expect(state.steps.s1.sessionID).not.toBe(dispatch.sessionID)
       expect(state.steps.s1.summary).toBeUndefined()
       expect(child.dispatches).toHaveLength(2)
-      expect(existsSync(join(runDir, "mailbox", "s1.2.json"))).toBe(true)
+      expect(existsSync(join(runDir, "mailbox", "s1.aside-attempt-1.json"))).toBe(true)
     })
   })
 
@@ -970,7 +974,7 @@ step commit
     expect(first.text).toContain("Verb: select")
     expect(first.text).toContain("skill: task_select")
     expect(first.text).toContain("needs_operator_decision")
-    expect(first.text).toContain(sessionMailboxPath(runDir, "s1", first.sessionID))
+    expect(first.text).toContain(sessionMailboxPath(runDir, "s1", first.sessionID, 1))
     expect(first.text).not.toContain(mailboxPath(runDir, "s1"))
     expect(first.text).toContain("Return contract")
     expect(second.text).toContain("nothing to commit")
@@ -2720,7 +2724,7 @@ describe("misnamed mailbox returns", () => {
   }
 
   function canonical(runDir: string, stepId = "s1"): string {
-    return join(runDir, "mailbox", `${stepId}.json`)
+    return mailboxPath(runDir, stepId, 1)
   }
 
   function misnamed(mailboxPath: string, name: string): string {
@@ -3331,5 +3335,182 @@ step prompt "ask if needed"
     expect(state.steps.s1.status).toBe("dispatched")
     expect(child.dispatches).toHaveLength(2)
     expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+})
+
+describe("attempt-scoped mailbox naming", () => {
+  function readPointer(runDir: string, stepId = "s1"): Record<string, unknown> | null {
+    const path = mailboxCurrentPath(runDir, stepId)
+    if (!existsSync(path)) return null
+    return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
+  }
+
+  test("dispatch writes the current pointer and settle removes it", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(readPointer(runDir)).toEqual({
+      attempt: 1,
+      path: "mailbox/s1.attempt-1.json",
+    })
+    expect(existsSync(mailboxPath(runDir, "s1", 1))).toBe(false)
+
+    const dispatched = child.last()
+    if (!dispatched) throw new Error("no dispatch")
+    // The brief's attempt-scoped fallback path is adopted to the canonical
+    // path, and settling the step removes the pointer.
+    writeJsonAtomic(dispatched.mailboxPath, {
+      step: "s1",
+      session: dispatched.sessionID,
+      status: "ok",
+      summary: "ok",
+      artifacts: [],
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(readPointer(runDir)).toBeNull()
+  })
+
+  test("a failed dispatch leaves no current pointer", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.failPrompt = "some unrelated provider failure"
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("failed")
+    expect(readPointer(runDir)).toBeNull()
+  })
+
+  test("a bound-overrun retry left pending removes the current pointer", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+budget iterations=1
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(readPointer(runDir)).toEqual({ attempt: 1, path: "mailbox/s1.attempt-1.json" })
+
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.retries).toBe(1)
+    expect(state.run.status).toBe("paused")
+    expect(readPointer(runDir)).toBeNull()
+  })
+
+  test("a stop removes the current pointer", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(readPointer(runDir)).not.toBeNull()
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("abandoned")
+    expect(readPointer(runDir)).toBeNull()
+  })
+
+  test("a resume tick rewrites a missing current pointer for a still-dispatched step", async () => {
+    const { runDir, deps, child, clock } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    writeControl(runDir, "pause", clock.now())
+    await tick(runDir, deps)
+    rmSync(mailboxCurrentPath(runDir, "s1"))
+    expect(readPointer(runDir)).toBeNull()
+
+    writeControl(runDir, "resume", clock.now())
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(readPointer(runDir)).toEqual({ attempt: 1, path: "mailbox/s1.attempt-1.json" })
+  })
+
+  test("a retry moves prior attempt files aside under the writer's attempt name", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const stale = {
+      step: "s1",
+      session: "stale-session",
+      status: "ok",
+      summary: "stale",
+      artifacts: [],
+    }
+    writeJsonAtomic(mailboxPath(runDir, "s1", 1), stale)
+    writeJsonAtomic(sessionMailboxPath(runDir, "s1", "child-1", 1), stale)
+
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(2)
+    expect(existsSync(mailboxPath(runDir, "s1", 1))).toBe(false)
+    expect(existsSync(sessionMailboxPath(runDir, "s1", "child-1", 1))).toBe(false)
+    const canonicalAside = mailboxAsidePath(runDir, "s1", 1)
+    const sessionAside = mailboxAsidePath(runDir, "s1", 1, "child-1")
+    expect(existsSync(canonicalAside)).toBe(true)
+    expect(existsSync(sessionAside)).toBe(true)
+    expect(JSON.parse(readFileSync(canonicalAside, "utf8"))).toEqual(stale)
+    expect(JSON.parse(readFileSync(sessionAside, "utf8"))).toEqual(stale)
+    expect(readPointer(runDir)).toEqual({ attempt: 2, path: "mailbox/s1.attempt-2.json" })
+  })
+
+  test("a legacy attemptless canonical file still adopts", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    writeJsonAtomic(mailboxPath(runDir, "s1"), {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "legacy return",
+      artifacts: [],
+      tokens: 9,
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s1.summary).toBe("legacy return")
+  })
+
+  test("an attempt-scoped aside file is skipped by adoption and never settles the step", async () => {
+    const { runDir, deps, child } = await boot(SINGLE)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatch = child.last()
+    if (!dispatch) throw new Error("no dispatch")
+    const aside = mailboxAsidePath(runDir, "s1", 1)
+    writeJsonAtomic(aside, {
+      step: "s1",
+      session: dispatch.sessionID,
+      status: "ok",
+      summary: "prior attempt aside",
+      artifacts: [],
+      tokens: 5,
+    })
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(existsSync(aside)).toBe(true)
+    expect(state.spentTokens).toBe(0)
+  })
+
+  test("the read-side mailbox name check recognizes attempt, pointer, aside, and resolver names", () => {
+    expect(isRecordMailboxName("s1.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.1.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.attempt-2.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.current.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.aside-attempt-1.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.aside-attempt-1.2.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.aside-attempt-1.session-child-1.json", "s1")).toBe(true)
+    expect(isRecordMailboxName("s1.fold-resolver.json", "s1.fold-resolver")).toBe(true)
+    expect(isRecordMailboxName("s1.aside-fold-resolver.json", "s1.fold-resolver")).toBe(true)
+    expect(isRecordMailboxName("s1.aside-fold-resolver.2.json", "s1.fold-resolver")).toBe(true)
+    expect(isRecordMailboxName("s1.attempt-1.session-child-1.json", "s1")).toBe(false)
   })
 })

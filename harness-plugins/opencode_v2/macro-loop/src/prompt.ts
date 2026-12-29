@@ -209,13 +209,15 @@ export function renderPrompt(input: {
   /** The worktree this child runs in: the run repo or the instance's lane. */
   repo: string
   childSessionID: string
+  /** The active attempt whose fallback mailbox path the brief names. */
+  attempt?: number
   answer?: string
   compacted?: boolean
   /** The figures a bound-killed prior attempt left, for the retry it names. */
   priorAttempt?: PriorAttempt
 }): string {
-  const { instance, state, runDir, repo, childSessionID } = input
-  const path = sessionMailboxPath(runDir, instance.id, childSessionID)
+  const { instance, state, runDir, repo, childSessionID, attempt } = input
+  const path = sessionMailboxPath(runDir, instance.id, childSessionID, attempt)
   const item = instance.workItem
   const recordedTaskPath = item ? recordedTaskPathOf(item) : undefined
   const movedTaskPath = archivedTaskPath(repo, recordedTaskPath)

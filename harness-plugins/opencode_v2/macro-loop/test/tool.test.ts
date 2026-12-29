@@ -1187,7 +1187,7 @@ function returnTargetOf(runDir: string): (sessionID: string) => ReturnTarget | n
     if (!state) return null
     for (const record of Object.values(state.steps)) {
       if (record.status === "dispatched" && record.sessionID === sessionID) {
-        return { runDir, step: record.id, returnPath: record.returnPath }
+        return { runDir, step: record.id, returnPath: record.returnPath, attempt: record.attempts }
       }
     }
     return null
@@ -1214,6 +1214,65 @@ async function dispatchedRun() {
   const state = readState(runDir) as RunState
   const record = state.steps.s1
   return { f, clock, child, deps, runDir, state, record, sessionID: record.sessionID as string }
+}
+
+/** Build a run paused on a genuine fold conflict with a pending resolver child. */
+async function conflictResolverRun() {
+  const f = fixture()
+  const clock = new FakeClock()
+  const child = new FakeChild()
+  const deps = makeDeps(clock, child)
+  writeFileSync(join(f.repo, "conflict.txt"), "base\n")
+  execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
+  execFileSync("git", ["commit", "-qm", "base conflict"], { cwd: f.repo })
+  const specPath = writeSpec(
+    f.repo,
+    `macro conflict
+foreach tasks(status=open) as task
+  step implement $task
+  step commit $task on_error stop
+end
+`,
+  )
+  child.reply = (context) => {
+    if (context.stepId.endsWith(".fold-resolver")) return null
+    const verb = /Verb: (\w+)/.exec(context.text)?.[1]
+    if (verb === "implement") {
+      writeFileSync(join(context.directory, "conflict.txt"), "lane\n")
+      execFileSync("git", ["add", "conflict.txt"], { cwd: context.directory })
+      execFileSync("git", ["commit", "-qm", "add conflict"], { cwd: context.directory })
+    }
+    if (verb === "commit") {
+      writeFileSync(join(f.repo, "conflict.txt"), "target\n")
+      execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
+      execFileSync("git", ["commit", "-qm", "target conflict"], { cwd: f.repo })
+    }
+    return { status: "ok", summary: "ok" }
+  }
+  const { runDir } = await startRun({
+    specPath,
+    repo: f.repo,
+    agent: "build",
+    originSessionID: "origin-1",
+    deps,
+  })
+  let state = readState(runDir) as RunState
+  for (let i = 0; i < 40; i++) {
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    if (Object.values(state.steps).some((record) => record.foldResolver !== undefined)) break
+  }
+  const resolver = state.steps["s3@t1"]?.foldResolver
+  expect(resolver?.status).toBe("pending")
+  const sessionID = resolver!.sessionID as string
+  const service = makeService(deps, f.repo)
+  const target = findReturnTarget(f.repo, service, sessionID)
+  expect(target).toEqual({
+    runDir,
+    step: "s3@t1.fold-resolver",
+    returnPath: mailboxPath(runDir, "s3@t1.fold-resolver"),
+  })
+  return { f, clock, child, deps, runDir, state, resolver, sessionID, service, target }
 }
 
 describe("macro_return", () => {
@@ -1299,7 +1358,7 @@ describe("macro_return", () => {
 
   test("a stale session with no dispatched step is refused and leaves a canonical mailbox unchanged", async () => {
     const { f, runDir, record, sessionID } = await dispatchedRun()
-    const canonical = mailboxPath(runDir, "s1")
+    const canonical = record.returnPath
     writeJsonAtomic(canonical, {
       step: "s1",
       session: sessionID,
@@ -1316,12 +1375,11 @@ describe("macro_return", () => {
 
     expect(text).toContain("no dispatched macro step belongs to that session")
     expect(readFileSync(canonical, "utf8")).toBe(before)
-    expect(readFileSync(record.returnPath, "utf8")).toBe(before)
   })
 
   test("a stale canonical mailbox from another session is moved aside and its tokens counted once", async () => {
     const { f, deps, runDir, record, sessionID } = await dispatchedRun()
-    const canonical = mailboxPath(runDir, "s1")
+    const canonical = record.returnPath
     const stale = {
       step: "s1",
       session: "stale-session",
@@ -1341,9 +1399,13 @@ describe("macro_return", () => {
     const current = JSON.parse(readFileSync(canonical, "utf8")) as Record<string, unknown>
     expect(current.session).toBe(sessionID)
     expect(current.summary).toBe("current attempt")
-    const aside = mailboxAsidePath(runDir, "s1", 1)
+    const aside = mailboxAsidePath(runDir, "s1", 1, "stale-session")
     expect(existsSync(aside)).toBe(true)
     expect(JSON.parse(readFileSync(aside, "utf8"))).toEqual(stale)
+    const pointer = JSON.parse(
+      readFileSync(join(runDir, "mailbox", "s1.current.json"), "utf8"),
+    ) as Record<string, unknown>
+    expect(pointer).toEqual({ attempt: 1, path: "mailbox/s1.attempt-1.json" })
     let state = readState(runDir) as RunState
     expect(state.spentTokens).toBe(7)
     expect(state.consumed.tokens).toBe(7)
@@ -1354,6 +1416,7 @@ describe("macro_return", () => {
     expect(state.consumed.tokens).toBe(7)
     expect(state.steps.s1.status).toBe("done")
     expect(state.steps.s1.summary).toBe("current attempt")
+    expect(existsSync(join(runDir, "mailbox", "s1.current.json"))).toBe(false)
   })
 
   test("a stale attempt's session-scoped file write leaves the accepted canonical return intact and is ignored", async () => {
@@ -1364,91 +1427,74 @@ describe("macro_return", () => {
     await tool.execute({ status: "ok", summary: "current attempt" }, sessionID)
     const canonicalBefore = readFileSync(record.returnPath, "utf8")
     const stalePath = sessionMailboxPath(runDir, "s1", "stale-attempt")
-    writeJsonAtomic(stalePath, {
+    const attemptStalePath = sessionMailboxPath(runDir, "s1", "stale-attempt", 1)
+    const stale = {
       step: "s1",
       session: "stale-attempt",
       status: "failed",
       summary: "stale attempt",
       artifacts: [],
-    })
+    }
+    writeJsonAtomic(stalePath, stale)
+    writeJsonAtomic(attemptStalePath, stale)
 
     expect(readFileSync(record.returnPath, "utf8")).toBe(canonicalBefore)
     expect(existsSync(stalePath)).toBe(true)
+    expect(existsSync(attemptStalePath)).toBe(true)
     await tick(runDir, deps)
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("done")
     expect(state.steps.s1.summary).toBe("current attempt")
     expect(readFileSync(record.returnPath, "utf8")).toBe(canonicalBefore)
     expect(existsSync(stalePath)).toBe(true)
+    expect(existsSync(attemptStalePath)).toBe(true)
 
-    // With no canonical return yet, the stale session-scoped file alone is ignored.
+    // With no canonical return yet, the stale session-scoped files alone are ignored.
     const fresh = await dispatchedRun()
     const freshStale = sessionMailboxPath(fresh.runDir, "s1", "stale-attempt")
-    writeJsonAtomic(freshStale, {
-      step: "s1",
-      session: "stale-attempt",
-      status: "ok",
-      summary: "stale attempt",
-      artifacts: [],
-    })
+    const freshAttemptStale = sessionMailboxPath(fresh.runDir, "s1", "stale-attempt", 1)
+    for (const path of [freshStale, freshAttemptStale]) {
+      writeJsonAtomic(path, {
+        step: "s1",
+        session: "stale-attempt",
+        status: "ok",
+        summary: "stale attempt",
+        artifacts: [],
+      })
+    }
     await tick(fresh.runDir, fresh.deps)
     expect((readState(fresh.runDir) as RunState).steps.s1.status).toBe("dispatched")
+    expect(existsSync(fresh.record.returnPath)).toBe(false)
   })
 
-  test("a settle-time fold resolver's macro_return is accepted from the resolver mailbox and completes the fold", async () => {
-    const f = fixture()
-    const clock = new FakeClock()
-    const child = new FakeChild()
-    const deps = makeDeps(clock, child)
-    writeFileSync(join(f.repo, "conflict.txt"), "base\n")
-    execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
-    execFileSync("git", ["commit", "-qm", "base conflict"], { cwd: f.repo })
-    const specPath = writeSpec(
-      f.repo,
-      `macro conflict
-foreach tasks(status=open) as task
-  step implement $task
-  step commit $task on_error stop
-end
-`,
-    )
-    child.reply = (context) => {
-      if (context.stepId.endsWith(".fold-resolver")) return null
-      const verb = /Verb: (\w+)/.exec(context.text)?.[1]
-      if (verb === "implement") {
-        writeFileSync(join(context.directory, "conflict.txt"), "lane\n")
-        execFileSync("git", ["add", "conflict.txt"], { cwd: context.directory })
-        execFileSync("git", ["commit", "-qm", "add conflict"], { cwd: context.directory })
-      }
-      if (verb === "commit") {
-        writeFileSync(join(f.repo, "conflict.txt"), "target\n")
-        execFileSync("git", ["add", "conflict.txt"], { cwd: f.repo })
-        execFileSync("git", ["commit", "-qm", "target conflict"], { cwd: f.repo })
-      }
-      return { status: "ok", summary: "ok" }
-    }
-    const { runDir } = await startRun({
-      specPath,
-      repo: f.repo,
-      agent: "build",
-      originSessionID: "origin-1",
-      deps,
+  test("a return written to the brief-named attempt-scoped fallback path is adopted for its attempt", async () => {
+    const { runDir, deps, record, sessionID } = await dispatchedRun()
+    const briefPath = sessionMailboxPath(runDir, "s1", sessionID, 1)
+    expect(briefPath).not.toBe(record.returnPath)
+    writeJsonAtomic(briefPath, {
+      step: "s1",
+      session: sessionID,
+      status: "ok",
+      summary: "from the fallback path",
+      artifacts: [],
     })
-    let state = readState(runDir) as RunState
-    for (let i = 0; i < 40; i++) {
-      await tick(runDir, deps)
-      state = readState(runDir) as RunState
-      if (Object.values(state.steps).some((record) => record.foldResolver !== undefined)) break
-    }
-    const resolver = state.steps["s3@t1"]?.foldResolver
-    expect(resolver?.status).toBe("pending")
-    const sessionID = resolver!.sessionID as string
-    const service = makeService(deps, f.repo)
-    const target = findReturnTarget(f.repo, service, sessionID)
-    expect(target).toEqual({
-      runDir,
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("done")
+    expect(state.steps.s1.summary).toBe("from the fallback path")
+    const saved = JSON.parse(readFileSync(record.returnPath, "utf8")) as Record<string, unknown>
+    expect(saved.summary).toBe("from the fallback path")
+  })
+
+  test("a stale file on a fold resolver's mailbox moves aside under the attemptless aside name", async () => {
+    const { f, runDir, sessionID, service } = await conflictResolverRun()
+    const resolverMailbox = mailboxPath(runDir, "s3@t1.fold-resolver")
+    writeJsonAtomic(resolverMailbox, {
       step: "s3@t1.fold-resolver",
-      returnPath: mailboxPath(runDir, "s3@t1.fold-resolver"),
+      session: "stale-resolver",
+      status: "ok",
+      summary: "stale resolver return",
+      artifacts: [],
     })
     const tool = tools(service, f, {
       findReturnTarget: (id) => findReturnTarget(f.repo, service, id),
@@ -1457,6 +1503,46 @@ end
     const text = await tool.execute({ status: "ok", summary: "resolved the conflict" }, sessionID)
 
     expect(text).toBe("recorded the return for s3@t1.fold-resolver")
+    const aside = join(runDir, "mailbox", "s3@t1.aside-fold-resolver.json")
+    expect(existsSync(aside)).toBe(true)
+    expect(JSON.parse(readFileSync(aside, "utf8"))).toMatchObject({
+      session: "stale-resolver",
+      summary: "stale resolver return",
+    })
+    expect(existsSync(join(runDir, "mailbox", "s3@t1.fold-resolver.current.json"))).toBe(false)
+  })
+
+  test("a settle-time fold resolver's macro_return is accepted from the resolver mailbox and completes the fold", async () => {
+    const { f, deps, runDir, sessionID, service, target } = await conflictResolverRun()
+    const tool = tools(service, f, {
+      findReturnTarget: (id) => findReturnTarget(f.repo, service, id),
+    })("macro_return")
+
+    // A stale file on the resolver's attemptless mailbox moves aside under the
+    // attemptless aside name, taking the collision suffix when already taken,
+    // and writes no current pointer for the resolver.
+    const resolverMailbox = mailboxPath(runDir, "s3@t1.fold-resolver")
+    const takenAside = join(runDir, "mailbox", "s3@t1.aside-fold-resolver.json")
+    writeJsonAtomic(resolverMailbox, {
+      step: "s3@t1.fold-resolver",
+      session: "stale-resolver",
+      status: "ok",
+      summary: "stale resolver return",
+      artifacts: [],
+    })
+    writeJsonAtomic(takenAside, { taken: true })
+
+    const text = await tool.execute({ status: "ok", summary: "resolved the conflict" }, sessionID)
+
+    expect(text).toBe("recorded the return for s3@t1.fold-resolver")
+    expect(existsSync(takenAside)).toBe(true)
+    const collidedAside = join(runDir, "mailbox", "s3@t1.aside-fold-resolver.2.json")
+    expect(existsSync(collidedAside)).toBe(true)
+    expect(JSON.parse(readFileSync(collidedAside, "utf8"))).toMatchObject({
+      session: "stale-resolver",
+      summary: "stale resolver return",
+    })
+    expect(existsSync(join(runDir, "mailbox", "s3@t1.fold-resolver.current.json"))).toBe(false)
     const returned = JSON.parse(readFileSync(target!.returnPath, "utf8")) as Record<string, unknown>
     expect(returned).toMatchObject({
       step: "s3@t1.fold-resolver",
@@ -1471,6 +1557,7 @@ end
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     })
+    let state = readState(runDir) as RunState
     for (let i = 0; i < 100; i++) {
       await tick(runDir, deps)
       state = readState(runDir) as RunState
@@ -1495,7 +1582,7 @@ end
     expect(at).toBeGreaterThan(0)
     const toolParagraph = brief.slice(0, at)
     const fallback = brief.slice(at)
-    const scoped = sessionMailboxPath(runDir, "s1", sessionID)
+    const scoped = sessionMailboxPath(runDir, "s1", sessionID, 1)
 
     expect(toolParagraph).not.toContain(record.returnPath)
     expect(toolParagraph).not.toContain(scoped)

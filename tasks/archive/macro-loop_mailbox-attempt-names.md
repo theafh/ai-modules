@@ -2,9 +2,11 @@
 description: "Make macro-loop mailbox filenames attempt-scoped with a current pointer, so an aside file identifies which attempt wrote it while old run files still adopt."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-29T10:48:33Z
-status: ready
+updated: 2026-12-29T12:41:29Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: true
 ---
 
 # Name macro-loop mailbox files by attempt
@@ -19,7 +21,7 @@ Macro-loop mailbox filenames identify the attempt that wrote them, with a curren
 - Real files show the ambiguity: `s5@w2.r1.2.json` held attempt-1's session while `s5@w2.r1.json` held attempt-2's, and `s5@w129.r2` had only `.2.json`.
 - `sessionMailboxPath` already includes a `session-` infix to keep a stale attempt's write out of the canonical path; the aside naming is the remaining attempt-ambiguous surface.
 - Archived `macro-loop_return-adoption.md` and `macro-loop_return-tool-stale-session.md` established return adoption and session-scoped returns; neither addresses attempt-scoped aside names.
-- Coordinate with [the state-scale lazy-lookups task](archive/macro-loop_state-scale-lazy-lookups.md), which stores long summary/findings payloads under `<runDir>/payloads/` outside `mailbox/` so adoption and aside renaming never touch them; keep the mailbox naming contract and that payload path separate.
+- Coordinate with [the state-scale lazy-lookups task](macro-loop_state-scale-lazy-lookups.md), which stores long summary/findings payloads under `<runDir>/payloads/` outside `mailbox/` so adoption and aside renaming never touch them; keep the mailbox naming contract and that payload path separate.
 
 ## Approach
 

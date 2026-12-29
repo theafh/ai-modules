@@ -33,7 +33,10 @@ import {
   appendLog,
   countSessionTokens,
   mailboxAsidePath,
+  mailboxPath,
+  mailboxResolverAsidePath,
   readState,
+  writeMailboxCurrent,
   writeState,
 } from "./state.js"
 
@@ -42,6 +45,8 @@ export interface ReturnTarget {
   readonly runDir: string
   readonly step: string
   readonly returnPath: string
+  /** The active attempt for a step-record target; absent for a fold resolver. */
+  readonly attempt?: number
 }
 
 export interface MacroToolContext {
@@ -559,12 +564,28 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         if (target === null) {
           return Promise.resolve("macro_return: no dispatched macro step belongs to that session")
         }
+        // A fold-resolver target has no StepRecord and no attempt counter, so its
+        // mailbox stays attemptless and no current pointer exists for it.
+        const isResolver = target.attempt === undefined && target.step.endsWith(".fold-resolver")
+        let attempt = target.attempt
+        if (!isResolver && attempt === undefined) {
+          attempt = readState(target.runDir)?.steps[target.step]?.attempts
+        }
+        if (!isResolver && attempt === undefined) {
+          const match = /\.attempt-(\d+)\.json$/.exec(target.returnPath)
+          if (match !== null) attempt = Number(match[1])
+        }
+        const returnPath =
+          attempt === undefined
+            ? target.returnPath
+            : mailboxPath(target.runDir, target.step, attempt)
         // First-wins for the calling session: a later call must never overwrite a
         // return already recorded for it. A canonical file from another session is
-        // a stale attempt's, so move it aside (counting its self-reported tokens
-        // once) and let the current dispatched session write its own return.
-        if (existsSync(target.returnPath)) {
-          const existing = readJson<{ session?: unknown; tokens?: unknown }>(target.returnPath)
+        // a stale attempt's, so move it aside under the current attempt's aside
+        // name (counting its self-reported tokens once) and let the current
+        // dispatched session write its own return.
+        if (existsSync(returnPath)) {
+          const existing = readJson<{ session?: unknown; tokens?: unknown }>(returnPath)
           const prior =
             existing !== null && typeof existing === "object" ? existing : undefined
           if (prior !== undefined && prior.session === callerSession) {
@@ -586,9 +607,19 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
                 writeState(target.runDir, state)
               }
             }
-            let aside = 1
-            while (existsSync(mailboxAsidePath(target.runDir, target.step, aside))) aside += 1
-            renameSync(target.returnPath, mailboxAsidePath(target.runDir, target.step, aside))
+            const asideBase = isResolver
+              ? mailboxResolverAsidePath(target.runDir, target.step)
+              : attempt !== undefined
+                ? mailboxAsidePath(target.runDir, target.step, attempt, priorSession)
+                : mailboxResolverAsidePath(target.runDir, target.step)
+            let aside = asideBase
+            let collision = 2
+            const stem = asideBase.slice(0, -".json".length)
+            while (existsSync(aside)) {
+              aside = `${stem}.${collision}.json`
+              collision += 1
+            }
+            renameSync(returnPath, aside)
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)
             return Promise.resolve(
@@ -618,11 +649,12 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         const question = questionOf(input.question)
         if (question !== undefined) payload.question = question
         try {
-          writeJsonAtomic(target.returnPath, {
+          writeJsonAtomic(returnPath, {
             step: target.step,
             session: sessionID,
             ...payload,
           })
+          if (attempt !== undefined) writeMailboxCurrent(target.runDir, target.step, attempt)
           appendLog(
             target.runDir,
             { event: "return_recorded", step: target.step, session: sessionID, source: "tool" },

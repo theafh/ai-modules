@@ -3140,6 +3140,12 @@ The bounds page's lost-return passage now names the backgrounded shell tool part
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the background-work passage names the backgrounded shell metadata shape and its completion match; `updated:` becomes 2026-12-29
 
+## [2026-12-29 13:44] update | Macro-loop mailbox names carry the writing attempt
+
+The bounds page now records the attempt-scoped canonical, aside, and session-fallback mailbox paths and the current-attempt pointer, replacing the session-only fallback path statement.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: nudge, bound warning, retry adoption, and `macro_return` passages name the attempt-scoped paths and current pointer; `updated:` becomes 2026-12-29
+
 ## [2026-12-29 13:50] update | Idle-failed macro-loop children skip the lost-return nudge
 
 The bounds page now records that a dispatched child already idle with `outcome: "failed"` whose idle error classifies to a non-policy response such as `run_backoff` gets no lost-return nudge and takes the missing-return failure path on that tick, while a child with no idle error or a policy-classified failure still gets its single nudge.

@@ -1033,20 +1033,44 @@ function validReturn(value: unknown, record: StepRecord): MailboxReturn | null {
 }
 
 function readReturn(runDir: string, record: StepRecord): MailboxReturn | null {
+  if (record.attempts > 0) {
+    const current = validReturn(
+      readJson<unknown>(mailboxPath(runDir, record.id, record.attempts)),
+      record,
+    )
+    if (current) return current
+  }
+  // An attemptless canonical file from an earlier run still adopts.
   return validReturn(readJson<unknown>(mailboxPath(runDir, record.id)), record)
 }
 
 /**
- * Whether a mailbox file name is this record's canonical name or one of its
- * `${record.id}.<n>.json` aside names. Aside files carry a prior attempt's
- * self-reported tokens and belong to `moveMailboxAside`, so neither is a
- * candidate for adoption.
+ * Whether a mailbox file name belongs to `stepId`: its legacy or attempt-scoped
+ * canonical name, its current pointer, its legacy `${step}.<n>.json` aside, or
+ * one of its attempt-scoped aside names (including a resolver's attemptless
+ * aside and any collision suffix). Aside and pointer files belong to
+ * `moveMailboxAside` or the pointer contract, so `adoptMisnamedReturn` skips
+ * them instead of adopting them.
  */
-function isRecordMailboxName(name: string, record: StepRecord): boolean {
-  if (name === `${record.id}.json`) return true
-  if (!name.startsWith(`${record.id}.`) || !name.endsWith(".json")) return false
-  const middle = name.slice(record.id.length + 1, -".json".length)
-  return middle.length > 0 && /^\d+$/.test(middle)
+export function isRecordMailboxName(name: string, stepId: string): boolean {
+  if (name === `${stepId}.json`) return true
+  if (stepId.endsWith(".fold-resolver")) {
+    const base = stepId.slice(0, -".fold-resolver".length)
+    if (name === `${base}.aside-fold-resolver.json`) return true
+    const prefix = `${base}.aside-fold-resolver.`
+    if (name.startsWith(prefix) && name.endsWith(".json")) {
+      const suffix = name.slice(prefix.length, -".json".length)
+      if (/^\d+$/.test(suffix)) return true
+    }
+  }
+  if (!name.startsWith(`${stepId}.`) || !name.endsWith(".json")) return false
+  const middle = name.slice(stepId.length + 1, -".json".length)
+  if (middle.length === 0) return false
+  if (middle === "current") return true
+  if (/^\d+$/.test(middle)) return true
+  if (/^attempt-\d+$/.test(middle)) return true
+  if (/^aside-attempt-\d+(?:\.session-.+?)?(?:\.\d+)?$/.test(middle)) return true
+  return /^aside-fold-resolver(?:\.\d+)?$/.test(middle)
 }
 
 /**
@@ -1070,7 +1094,7 @@ function adoptMisnamedReturn(
     return null
   }
   for (const name of names) {
-    if (!name.endsWith(".json") || isRecordMailboxName(name, record)) continue
+    if (!name.endsWith(".json") || isRecordMailboxName(name, record.id)) continue
     const source = join(runDir, "mailbox", name)
     const candidate = validReturn(readJson<unknown>(source), record)
     if (!candidate) continue
@@ -1082,12 +1106,23 @@ function adoptMisnamedReturn(
     // When it carries a prior attempt's session, its self-report is that
     // attempt's only token source, so count it before the rename discards it. A
     // rejected file from the current session needs no count: the adopted return
-    // records that session's tokens below.
-    const rejected = readJson<MailboxReturn>(mailboxPath(runDir, record.id))
-    if (rejected && typeof rejected.session === "string" && rejected.session !== record.sessionID) {
-      countAttempt(state, rejected.session, selfReported(rejected.tokens), "self_report")
+    // records that session's tokens below. Both the attempt-scoped path and a
+    // legacy attemptless file are read, because an earlier run wrote the latter.
+    const rejectedPaths = [
+      ...(record.attempts > 0 ? [mailboxPath(runDir, record.id, record.attempts)] : []),
+      mailboxPath(runDir, record.id),
+    ]
+    for (const path of new Set(rejectedPaths)) {
+      const rejected = readJson<MailboxReturn>(path)
+      if (rejected && typeof rejected.session === "string" && rejected.session !== record.sessionID) {
+        countAttempt(state, rejected.session, selfReported(rejected.tokens), "self_report")
+      }
     }
-    renameSync(source, mailboxPath(runDir, record.id))
+    const target =
+      record.attempts > 0
+        ? mailboxPath(runDir, record.id, record.attempts)
+        : mailboxPath(runDir, record.id)
+    renameSync(source, target)
     appendLog(
       runDir,
       { event: "return_adopted", step: record.id, session: candidate.session, source: name },
@@ -1938,7 +1973,7 @@ function nudgeText(runDir: string, record: StepRecord): string {
     `Nothing is running for session ${record.sessionID ?? "unknown"} as far as the runtime's liveness read shows: ` +
     `no live subagent and no background work held. Your wait is over, so do not redo any work. ` +
     `Write your return now for Step id: ${record.id} with the macro_return tool, ` +
-    `or write the file ${sessionMailboxPath(runDir, record.id, record.sessionID ?? "unknown")}`
+    `or write the file ${sessionMailboxPath(runDir, record.id, record.sessionID ?? "unknown", record.attempts)}`
   )
 }
 
@@ -1960,7 +1995,7 @@ function boundWarningText(
     `${(boundMs / 60_000).toFixed(1)} minute bound with no return. Stop waiting or sleeping, write a ` +
     `checkpoint of what you have established, and return now: call the macro_return tool with ` +
     `status "ok" and the partial result plus what remains, or status "failed" and a question naming ` +
-    `the blocker, or write the file ${sessionMailboxPath(runDir, record.id, record.sessionID ?? "unknown")}. Do not poll or wait for a clock ` +
+    `the blocker, or write the file ${sessionMailboxPath(runDir, record.id, record.sessionID ?? "unknown", record.attempts)}. Do not poll or wait for a clock ` +
     `time; the bound kills the step when it runs out.`
   )
 }
@@ -3351,21 +3386,48 @@ function moveMailboxAside(
   state: RunState,
   runDir: string,
   stepId: string,
-  n: number,
+  newAttempt: number,
   sessionID?: string,
 ): void {
-  const paths = [mailboxPath(runDir, stepId)]
-  if (sessionID !== undefined) paths.push(sessionMailboxPath(runDir, stepId, sessionID))
-  let aside = n
-  for (const path of paths) {
+  // `dispatch` increments `record.attempts` before calling here, so the files
+  // on disk were written by the previous attempt.
+  const writerAttempt = newAttempt - 1
+  const candidates: Array<{ readonly path: string; readonly aside: string }> = [
+    {
+      path: mailboxPath(runDir, stepId, writerAttempt),
+      aside: mailboxAsidePath(runDir, stepId, writerAttempt),
+    },
+    {
+      path: mailboxPath(runDir, stepId),
+      aside: mailboxAsidePath(runDir, stepId, writerAttempt),
+    },
+  ]
+  if (sessionID !== undefined) {
+    candidates.push(
+      {
+        path: sessionMailboxPath(runDir, stepId, sessionID, writerAttempt),
+        aside: mailboxAsidePath(runDir, stepId, writerAttempt, sessionID),
+      },
+      {
+        path: sessionMailboxPath(runDir, stepId, sessionID),
+        aside: mailboxAsidePath(runDir, stepId, writerAttempt, sessionID),
+      },
+    )
+  }
+  for (const { path, aside } of candidates) {
     if (!existsSync(path)) continue
     const prior = readJson<MailboxReturn>(path)
     if (prior && typeof prior.session === "string") {
       countAttempt(state, prior.session, selfReported(prior.tokens), "self_report")
     }
-    while (existsSync(mailboxAsidePath(runDir, stepId, aside))) aside += 1
-    renameSync(path, mailboxAsidePath(runDir, stepId, aside))
-    aside += 1
+    let target = aside
+    let collision = 2
+    const stem = aside.slice(0, -".json".length)
+    while (existsSync(target)) {
+      target = `${stem}.${collision}.json`
+      collision += 1
+    }
+    renameSync(path, target)
   }
 }
 
@@ -3475,6 +3537,7 @@ async function dispatch(
   }
 
   record.attempts += 1
+  record.returnPath = mailboxPath(runDir, instance.id, record.attempts)
   state.consumed = countDispatch(state.consumed)
   clearBackgroundMarker(runDir, sessionID)
   moveMailboxAside(state, runDir, instance.id, record.attempts, record.sessionID)
@@ -3484,6 +3547,7 @@ async function dispatch(
     runDir,
     repo,
     childSessionID: sessionID,
+    attempt: record.attempts,
     ...(record.pendingAnswer !== undefined ? { answer: record.pendingAnswer } : {}),
     ...(record.recoverFresh ? { compacted: true } : {}),
     // A bound overrun checkpoints the attempt it killed and names the retry

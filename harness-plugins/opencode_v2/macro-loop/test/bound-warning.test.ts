@@ -69,7 +69,7 @@ describe("bound_warning at the bound fraction", () => {
     const sent = warningPrompts(child)
     expect(sent).toHaveLength(1)
     expect(sent[0].sessionID).toBe(child.dispatches[0].sessionID)
-    expect(sent[0].text).toContain(sessionMailboxPath(runDir, "s1", sent[0].sessionID))
+    expect(sent[0].text).toContain(sessionMailboxPath(runDir, "s1", sent[0].sessionID, 1))
     expect(sent[0].text).not.toContain(mailboxPath(runDir, "s1"))
 
     const state = readState(runDir) as RunState

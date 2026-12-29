@@ -478,7 +478,8 @@ step implement tasks/alpha.md
     expect(findReturnTarget(tempRepo(), service, "sess-2")).toEqual({
       runDir,
       step: "s1",
-      returnPath: mailboxPath(runDir, "s1"),
+      returnPath: mailboxPath(runDir, "s1", 1),
+      attempt: 1,
     })
   })
 
@@ -497,7 +498,8 @@ step implement tasks/alpha.md
     expect(findReturnTarget(tempRepo(), service, "sess-3")).toEqual({
       runDir,
       step: "s2",
-      returnPath: mailboxPath(runDir, "s2"),
+      returnPath: mailboxPath(runDir, "s2", 1),
+      attempt: 1,
     })
   })
 

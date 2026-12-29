@@ -297,7 +297,7 @@ function returnTargetInState(
 ): ReturnTarget | null {
   for (const record of Object.values(state.steps)) {
     if (record.status === "dispatched" && record.sessionID === sessionID) {
-      return { runDir, step: record.id, returnPath: record.returnPath }
+      return { runDir, step: record.id, returnPath: record.returnPath, attempt: record.attempts }
     }
     const resolver = record.foldResolver
     if (
@@ -358,7 +358,7 @@ export function findReturnTarget(
       if (kind === "step") {
         const record = state.steps[indexed.step]
         if (record !== undefined) {
-          return { runDir, step: record.id, returnPath: record.returnPath }
+          return { runDir, step: record.id, returnPath: record.returnPath, attempt: record.attempts }
         }
       } else if (kind === "resolver") {
         return {

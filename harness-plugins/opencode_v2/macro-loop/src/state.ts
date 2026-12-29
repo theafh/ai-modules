@@ -3,7 +3,7 @@
  * of truth; the ticker keeps no cursor of its own.
  */
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { countTokens, type BudgetCounters } from "./budget.js"
 import { readJson, writeJsonAtomic, writeJsonAtomicCompact } from "./atomic.js"
@@ -693,22 +693,84 @@ export function controlPath(runDir: string): string {
   return join(runDir, "control")
 }
 
-export function mailboxPath(runDir: string, stepId: string): string {
-  return join(runDir, "mailbox", `${stepId}.json`)
+/**
+ * The canonical mailbox path for a step. With an attempt it is the active
+ * attempt's file `mailbox/<step>.attempt-<n>.json`; omitting the attempt keeps
+ * the attemptless form `mailbox/<step>.json`, used by fold-resolver mailboxes
+ * and legacy files from earlier runs.
+ */
+export function mailboxPath(runDir: string, stepId: string, attempt?: number): string {
+  const name = attempt === undefined ? `${stepId}.json` : `${stepId}.attempt-${attempt}.json`
+  return join(runDir, "mailbox", name)
 }
 
-export function mailboxAsidePath(runDir: string, stepId: string, n: number): string {
-  return join(runDir, "mailbox", `${stepId}.${n}.json`)
+/** The pointer naming a step's currently dispatched attempt. */
+export function mailboxCurrentPath(runDir: string, stepId: string): string {
+  return join(runDir, "mailbox", `${stepId}.current.json`)
+}
+
+/** Write the current-attempt pointer for one dispatched step. */
+export function writeMailboxCurrent(runDir: string, stepId: string, attempt: number): void {
+  writeJsonAtomic(mailboxCurrentPath(runDir, stepId), {
+    attempt,
+    path: join("mailbox", `${stepId}.attempt-${attempt}.json`),
+  })
+}
+
+/** Remove a step's current-attempt pointer when it has no active attempt. */
+export function clearMailboxCurrent(runDir: string, stepId: string): void {
+  const path = mailboxCurrentPath(runDir, stepId)
+  if (!existsSync(path)) return
+  try {
+    unlinkSync(path)
+  } catch {
+    // A pointer already gone is already cleared.
+  }
 }
 
 /**
- * The session-scoped file-fallback path a child's brief names. The `session-`
- * infix keeps it outside `isRecordMailboxName`'s canonical and `${step}.${n}`
- * aside patterns, so a stale attempt's write lands at its own path and is
- * ignored by the read-side session check instead of being adopted.
+ * The aside path for a file written by `attempt`. A session-scoped aside adds
+ * the `session-<session>` infix so a canonical and a session file moved in one
+ * call never collide, and the `aside-` prefix keeps neither on an active
+ * canonical path.
  */
-export function sessionMailboxPath(runDir: string, stepId: string, sessionID: string): string {
-  return join(runDir, "mailbox", `${stepId}.session-${sessionID}.json`)
+export function mailboxAsidePath(
+  runDir: string,
+  stepId: string,
+  attempt: number,
+  sessionID?: string,
+): string {
+  const session = sessionID === undefined ? "" : `.session-${sessionID}`
+  return join(runDir, "mailbox", `${stepId}.aside-attempt-${attempt}${session}.json`)
+}
+
+/**
+ * The attemptless aside path for a stale fold-resolver mailbox. The resolver's
+ * synthetic `${stepId}.fold-resolver` id has no attempt counter, so its aside
+ * drops the suffix and carries the base step id.
+ */
+export function mailboxResolverAsidePath(runDir: string, resolverStep: string): string {
+  const base = resolverStep.endsWith(".fold-resolver")
+    ? resolverStep.slice(0, -".fold-resolver".length)
+    : resolverStep
+  return join(runDir, "mailbox", `${base}.aside-fold-resolver.json`)
+}
+
+/**
+ * The session-scoped file-fallback path a child's brief names. With an attempt
+ * it is attempt-scoped (`mailbox/<step>.attempt-<n>.session-<session>.json`);
+ * omitting it keeps the legacy `mailbox/<step>.session-<session>.json` form.
+ * The `session-` infix keeps a stale attempt's write outside the canonical path
+ * and ignored by the read-side session check instead of being adopted.
+ */
+export function sessionMailboxPath(
+  runDir: string,
+  stepId: string,
+  sessionID: string,
+  attempt?: number,
+): string {
+  const middle = attempt === undefined ? "" : `.attempt-${attempt}`
+  return join(runDir, "mailbox", `${stepId}${middle}.session-${sessionID}.json`)
 }
 
 export function checkpointPath(runDir: string, stepId: string): string {
@@ -1109,6 +1171,10 @@ function hydrateResolver(runDir: string, resolver: FoldResolverRecord): FoldReso
 /** Restore a record's full summary/findings from its payload files when referenced. */
 function hydrateRecord(runDir: string, record: StepRecord): StepRecord {
   let next = record
+  if (next.attempts > 0) {
+    const attemptPath = mailboxPath(runDir, next.id, next.attempts)
+    if (next.returnPath !== attemptPath) next = { ...next, returnPath: attemptPath }
+  }
   if (next.summaryPayload !== undefined) {
     const full = readPayloadField(runDir, next.summaryPayload, "summary")
     if (full !== null) next = { ...next, summary: full }
@@ -1488,9 +1554,23 @@ export function readState(runDir: string): RunState | null {
   return state === null ? null : migrateState(state, runDir)
 }
 
-/** Write the run state atomically in its compact form. */
+/**
+ * Write the run state atomically in its compact form, then keep each step's
+ * current-attempt pointer in step with it: a dispatched child step names its
+ * active attempt, and every other status removes the pointer.
+ */
 export function writeState(runDir: string, state: RunState): void {
   writeJsonAtomicCompact(statePath(runDir), compactState(runDir, state))
+  const commandSteps = new Set(
+    (state.instances ?? []).filter((instance) => instance.verb === "command").map((instance) => instance.id),
+  )
+  for (const record of Object.values(state.steps)) {
+    if (record.status === "dispatched" && record.attempts > 0 && !commandSteps.has(record.id)) {
+      writeMailboxCurrent(runDir, record.id, record.attempts)
+    } else {
+      clearMailboxCurrent(runDir, record.id)
+    }
+  }
 }
 
 /** Read the spec document, or null when there is none. */
