@@ -22,6 +22,7 @@ FAMILY_INHERITANCE_CONTRACT="$SCRIPT_DIR/family_inheritance_contract.py"
 PROPAGATION_WIRING_CONTRACT="$SCRIPT_DIR/propagation_wiring_contract.py"
 PROPOSAL_GATE_CONTRACT="$SCRIPT_DIR/proposal_gate_contract.py"
 WIKI_FIX_REPORT_CONTRACT="$SCRIPT_DIR/wiki_fix_report_contract.py"
+WIKI_FIX_FOLLOWUP_CONTRACT="$SCRIPT_DIR/wiki_fix_followup_contract.py"
 HUB_SIZE_CONTRACT="$SCRIPT_DIR/hub_size_contract.py"
 
 SCRATCH="$SCRIPT_DIR/scratch"
@@ -5209,6 +5210,13 @@ a13_wiki_fix_report_propagation_contract() {
     python3 "$WIKI_FIX_REPORT_CONTRACT"
 }
 
+# a15: a follow-up wiki edit or lint after wiki_fix's delegated report loads the
+# wiki hub's rules and uses `$WIKI_SKILL/scripts/lint.py`; the prior steps and
+# the non-existent `$WIKI_SKILL/lint.py` path fail the check.
+a15_wiki_fix_followup_hub_rules_contract() {
+    python3 "$WIKI_FIX_FOLLOWUP_CONTRACT"
+}
+
 # a14: <diff_block_classification> names the superseded SCHEMA convention that
 # tells import/update work to skip the wiki_import proposal gate as a
 # contradicting-canonical-semantics example to surface, not preserve; the prior
@@ -6413,6 +6421,7 @@ scenario a11 "wiki log heading clock-read contract"              a11_log_heading
 scenario a12 "auto_shaper lint outcome command form"             a12_lint_outcome_command_form_contract
 scenario a13 "wiki_fix report propagation contract"              a13_wiki_fix_report_propagation_contract
 scenario a14 "auto_shaper stale SCHEMA convention surfaced"   a14_stale_schema_convention_contract
+scenario a15 "wiki_fix follow-up loads hub rules and scripts/lint.py" a15_wiki_fix_followup_hub_rules_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract

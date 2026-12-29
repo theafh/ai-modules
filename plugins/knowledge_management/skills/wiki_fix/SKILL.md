@@ -1,7 +1,7 @@
 ---
 name: wiki_fix
 description: Audit and autonomously fix every issue in the wiki by invoking the `auto_shaper_wiki` agent. The issues it covers are structure, content, splits, links, tags, scaffold drift, and cross-page contradictions. Use when the user asks to audit, fix, repair, lint, health-check, clean up, or auto-repair their wiki or knowledge base; when the wiki has broken links, orphans, missing index entries, broken index entries, a drifted SCHEMA.md scaffold, messy pages after manual moves, or anatomy issues; when the wiki is full of orphans after archiving a hub page; or when asked to fix broken links or go through every page against the canonical templates. Owns all audit-and-repair of the wiki. Direct page writes and lookups belong to wiki, external-resource import to wiki_import, and session wrap-up to wiki_wrapup.
-version: 1.1.11
+version: 1.1.12
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -22,6 +22,7 @@ license: MIT
   <steps>
     <step>Invoke the `auto_shaper_wiki` agent, forwarding any narrower scope the user supplied.</step>
     <step>Relay the agent's complete report in the final response as `<surface_report>` requires.</step>
+    <step>For any follow-up wiki edit or lint after the delegated report returns, load the `wiki` hub's rules (`SKILL.md` and its `references/`) and resolve `$WIKI_SKILL` through the hub's `<resolve_wiki_skill_bundle>` block, then run the lint path the hub's linter rule names: `python3 "$WIKI_SKILL/scripts/lint.py"`. Point at the hub's rules rather than restating them, and never call a lint path outside `scripts/`.</step>
   </steps>
   <output_contract>
     <final>The agent's complete report relayed as `<surface_report>` requires: assess output, per-file change list, final lint outcome, the `audit complete — N issues resolved, K contested pages flagged` line, and the propagation report (closure depth, pages visited, pages read in full, pages searched or unreachable, stale artifacts repaired by class `updated`, `narrowed`, `removed`, `contested`, artifacts proven `not-stale`, the second-pass result, the change event, and any declared user narrowing).</final>

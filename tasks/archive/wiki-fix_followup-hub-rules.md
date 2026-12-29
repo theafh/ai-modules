@@ -2,9 +2,11 @@
 description: "Give wiki_fix a follow-up rule: a later wiki edit or lint after the delegated report loads the wiki hub rules and uses the bundled scripts/lint.py path."
 scope: plugins/knowledge_management/skills/wiki_fix
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-26T03:26:06Z
-status: ready
+updated: 2026-12-29T05:50:50Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Tell wiki_fix to load the hub rules for a follow-up wiki edit or lint
