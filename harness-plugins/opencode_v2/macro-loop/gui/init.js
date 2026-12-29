@@ -45,11 +45,21 @@ function positionOf(stepIndex, totalSteps) {
   return `${Math.min(stepIndex + 1, totalSteps)}/${totalSteps}`
 }
 
-/** `iteration K · N/M` inside a live `do` iteration, else the bare count. */
+/** `iteration K · step N/M` inside a loop, else `step N/M` over the instance list. */
 function positionCellOf(entry) {
-  const count = positionOf(entry.stepIndex, entry.totalSteps)
-  const iteration = entry.currentStep && entry.currentStep.loopIteration
-  return iteration === undefined || iteration === null ? count : `iteration ${iteration} · ${count}`
+  const iteration =
+    entry.loopIteration !== undefined && entry.loopIteration !== null
+      ? entry.loopIteration
+      : entry.currentStep && entry.currentStep.loopIteration
+  if (iteration === undefined || iteration === null) {
+    return `step ${positionOf(entry.stepIndex, entry.totalSteps)}`
+  }
+  const range = entry.loopRange
+  const count =
+    range && typeof range.start === "number" && typeof range.size === "number"
+      ? positionOf(entry.stepIndex - range.start, range.size)
+      : positionOf(entry.stepIndex, entry.totalSteps)
+  return `iteration ${iteration} · step ${count}`
 }
 
 /** A duration as the registry's overview renders a heartbeat age. */

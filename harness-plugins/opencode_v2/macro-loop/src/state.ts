@@ -712,11 +712,115 @@ function lowestNonTerminalIteration(state: RunState, placeholderId: string): num
   return -1
 }
 
-/** The instance index and live `do` iteration a display should name. */
+/** The contiguous instance range one loop iteration or round occupies. */
+export interface LoopRange {
+  /** Zero-based index of the range's first instance in `state.instances`. */
+  readonly start: number
+  /** The range's instance count. */
+  readonly size: number
+}
+
+/** The instance index and loop position a display should name. */
 export interface DisplayPosition {
   readonly index: number
-  /** The innermost live iteration the walk landed in, or absent outside a loop. */
+  /**
+   * The innermost enclosing loop index of the displayed instance: the `do`
+   * iteration or the `repeat` round, so the label reads `iteration K · step
+   * N/M` over `loopRange`. Absent outside a loop.
+   */
   readonly loopIteration?: number
+  /**
+   * The instance range of the loop the label names, present exactly when
+   * `loopIteration` is present so `N/M` is the position within that iteration
+   * or round rather than over the growing flat total.
+   */
+  readonly loopRange?: LoopRange
+}
+
+/** The repeat frames an instance sits inside, outermost first. */
+function repeatFramesOfInstance(instance: StepInstance): readonly EnclosingRepeat[] {
+  if (instance.enclosing !== undefined && instance.enclosing.length > 0) return instance.enclosing
+  if (instance.repeat === null) return []
+  return [
+    {
+      repeat: instance.repeat,
+      roundStartIndex: instance.roundStartIndex,
+      roundEndIndex: instance.roundEndIndex,
+      repeatEndIndex: instance.repeatEndIndex,
+    },
+  ]
+}
+
+/** The instance range of the `do` iteration a marker names, or null. */
+function doIterationRangeOf(state: RunState, marker: DoIteration): LoopRange | null {
+  let start = -1
+  let size = 0
+  state.instances.forEach((candidate, index) => {
+    const current = candidate.doIteration
+    if (current === undefined) return
+    if (current.placeholderId !== marker.placeholderId || current.iteration !== marker.iteration) {
+      return
+    }
+    if (start < 0) start = index
+    size += 1
+  })
+  return start < 0 ? null : { start, size }
+}
+
+/** The instance range of one repeat round, counted across nested blocks. */
+function repeatRoundRangeOf(
+  state: RunState,
+  repeat: RepeatFrameInfo,
+  round: number,
+): LoopRange | null {
+  let start = -1
+  let size = 0
+  state.instances.forEach((candidate, index) => {
+    const inside = repeatFramesOfInstance(candidate).some(
+      (frame) => frame.repeat.key === repeat.key && frame.repeat.round === round,
+    )
+    if (!inside) return
+    if (start < 0) start = index
+    size += 1
+  })
+  return start < 0 ? null : { start, size }
+}
+
+/** The loop label and its instance range for the displayed instance. */
+function loopLabelOf(
+  state: RunState,
+  instance: StepInstance,
+): { loopIteration: number; loopRange: LoopRange } | null {
+  let kind: "do" | "repeat" | null = null
+  let parsed = 0
+  for (const frame of instance.frames) {
+    const doMatch = /^w(\d+)$/.exec(frame)
+    if (doMatch !== null) {
+      kind = "do"
+      parsed = Number(doMatch[1])
+      continue
+    }
+    const repeatMatch = /^r(\d+)$/.exec(frame)
+    if (repeatMatch !== null) {
+      kind = "repeat"
+      parsed = Number(repeatMatch[1])
+    }
+  }
+  if (kind === "do") {
+    const iteration = instance.doIteration?.iteration ?? parsed
+    const marker = instance.doIteration
+    const range = marker !== undefined ? doIterationRangeOf(state, marker) : null
+    return range !== null ? { loopIteration: iteration, loopRange: range } : null
+  }
+  if (kind === "repeat") {
+    const innermost = repeatFramesOfInstance(instance).at(-1)
+    const repeat = instance.repeat ?? innermost?.repeat
+    if (repeat === undefined) return null
+    const round = repeat.round
+    const range = repeatRoundRangeOf(state, repeat, round)
+    return range !== null ? { loopIteration: round, loopRange: range } : null
+  }
+  return null
 }
 
 /**
@@ -727,11 +831,16 @@ export interface DisplayPosition {
  * `iterations > 0`; the walk recurses past a nested `do` placeholder to the
  * innermost executing step, and a `foreach … parallel N` body reports its
  * lowest-index non-terminal instance, the same convention `positionOf` uses.
- * `positionOf` itself still drives scheduling; this is display only.
+ * The displayed instance's later loop frame decides whether the label names a
+ * `do` iteration or a `repeat` round (so a repeat nested inside a `do` labels
+ * its round and a `do` nested inside a repeat labels its iteration), and the
+ * walk publishes that index as `loopIteration` beside the range's instance
+ * bounds as `loopRange` so the label reads `iteration K · step N/M` over the
+ * range rather than over the growing flat total. `positionOf` itself still
+ * drives scheduling; this is display only.
  */
 export function displayStepOf(state: RunState): DisplayPosition {
   let index = positionOf(state)
-  let loopIteration: number | undefined
   const visited = new Set<number>()
   while (index < state.instances.length && !visited.has(index)) {
     visited.add(index)
@@ -740,9 +849,11 @@ export function displayStepOf(state: RunState): DisplayPosition {
     const inner = lowestNonTerminalIteration(state, instance.id)
     if (inner === -1) break
     index = inner
-    loopIteration = state.instances[inner].doIteration?.iteration
   }
-  return loopIteration !== undefined ? { index, loopIteration } : { index }
+  const displayed = state.instances[index]
+  if (displayed === undefined) return { index }
+  const label = loopLabelOf(state, displayed)
+  return label !== null ? { index, loopIteration: label.loopIteration, loopRange: label.loopRange } : { index }
 }
 
 /** The display index alone, for a caller that needs no iteration label. */

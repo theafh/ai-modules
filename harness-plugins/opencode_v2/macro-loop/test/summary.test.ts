@@ -15,7 +15,7 @@ const MINUTE = 60_000
 
 /** A complete registry entry, so a test controls liveness directly. */
 function entry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry {
-  const { runId, ...rest } = over
+  const { runId, currentWorkItem, ...rest } = over
   return {
     version: 1,
     runId,
@@ -36,6 +36,7 @@ function entry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry 
     stepIndex: 0,
     totalSteps: 2,
     currentStep: null,
+    currentWorkItem: currentWorkItem ?? null,
     openQuestions: [],
     budgets: {
       iterations: { used: 0, total: 10 },

@@ -45,7 +45,7 @@ step implement tasks/beta.md
 
 /** A registry entry a test controls completely, so liveness is explicit. */
 function fakeEntry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry {
-  const { runId, ...rest } = over
+  const { runId, currentWorkItem, ...rest } = over
   return {
     version: 1,
     runId,
@@ -66,6 +66,7 @@ function fakeEntry(over: Partial<RegistryEntry> & { runId: string }): RegistryEn
     stepIndex: 0,
     totalSteps: 2,
     currentStep: null,
+    currentWorkItem: currentWorkItem ?? null,
     openQuestions: [],
     budgets: {
       iterations: { used: 0, total: 10 },
@@ -264,6 +265,16 @@ describe("recovery hints", () => {
       tokens: { used: 0, total: null },
       consecutiveErrors: { used: 0, total: 3 },
       currentStep: null,
+      currentWorkItem: null,
+      progress: {
+        completed: 0,
+        skipped: 0,
+        failed: 0,
+        currentVerb: null,
+        elapsedMs: null,
+        boundMs: null,
+        lastFailure: null,
+      },
       openQuestions: ["s2"],
       liveness: "stalled",
       recoveryHint: hint,
@@ -353,6 +364,16 @@ describe("recovery hints", () => {
       tokens: { used: 0, total: null },
       consecutiveErrors: { used: 0, total: 3 },
       currentStep: null,
+      currentWorkItem: null,
+      progress: {
+        completed: 0,
+        skipped: 0,
+        failed: 0,
+        currentVerb: null,
+        elapsedMs: null,
+        boundMs: null,
+        lastFailure: null,
+      },
       openQuestions: [],
       liveness: "live",
     }

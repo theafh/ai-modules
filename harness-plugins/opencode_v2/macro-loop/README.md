@@ -147,7 +147,7 @@ child's return and answers with its own confirmation or error text.
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_validate` | `{ macro }` | Validate a macro, answering `valid` or each error as `line N: message`. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `agent` is one of the harness agent list (the host's configured agent ids), `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
-| `macro_status` | `{ run?, repo?, json? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration, the parked questions' text, options, default, and context, and up to three recent failed steps with their summary and bounded response class; `repo` widens the lookup to another checkout or worktree, and `json: true` returns the structured report the CLI's `status --json` prints. |
+| `macro_status` | `{ run?, repo?, json? }` | Report one run's snapshot, or the latest, with its position as `step N/M` for a linear run or `iteration K · step N/M` inside a `do` iteration or `repeat` round (where `N/M` is the position within that iteration or round's instance range), its `progress` counts of completed, skipped, and failed step records, current verb with elapsed and bound, bound work item or `none`, and last failure, the parked questions' text, options, default, and context, and up to three recent failed steps with their summary and bounded response class; `repo` widens the lookup to another checkout or worktree, and `json: true` returns the structured report the CLI's `status --json` prints. |
 | `macro_steps` | `{ run, step?, repo? }` | Report one run's bounded per-step diagnosis, optionally narrowed to one `step`: status, attempts/retries, summary, capped findings, child session, and parked question payload; `repo` reads a run in another checkout. |
 | `macro_registry` | `{ repo?, search?, status?, run?, json? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs; `json: true` returns the structured report the CLI's `registry --json` prints. |
 | `macro_logs` | `{ run, tail?, step?, event?, repo? }` | Return a run's raw log tail, optionally limited to the last `tail` lines; `step` and `event` filter the whole log before `tail` applies; `repo` reads a run in another checkout. |
@@ -382,9 +382,11 @@ stored instance as width 1.
 
 The pool keeps the run deterministic and resumable: every instance has a record
 at start, the position is derived from the lowest non-terminal record rather
-than stored (a printed position then steps into a live `do` iteration while
-`positionOf` keeps driving scheduling), a repeat's exit marks its not-run
-remainder `skipped`, and a `do` loop still splices one iteration at a time. A
+than stored (a printed position then steps into a live `do` iteration and
+labels it `iteration K · step N/M` over that iteration's instance range, or
+names the `repeat` round, while `positionOf` keeps driving scheduling), a
+repeat's exit marks its not-run remainder `skipped`, and a `do` loop still
+splices one iteration at a time. A
 repeat round's successor dispatches only once that round is decided, so a round
 that already met its `until` never runs an extra round behind another lane's
 pending work, and the next round's brief carries the prior round's deciding
@@ -415,8 +417,10 @@ line.
 
 The position a status or registry line prints is display-only: while the flat
 index lands on a pending `do` placeholder with a live iteration, it steps into the
-innermost executing instance and reads `iteration K` instead of `step N/M`, while
-`positionOf` keeps driving scheduling.
+innermost executing instance, and the label names the innermost enclosing loop as
+`iteration K · step N/M` (the `do` iteration or `repeat` round, with `N/M` the
+position within that loop's instance range) while a linear run keeps `step N/M`
+and `positionOf` keeps driving scheduling.
 
 ### Picked loops
 
@@ -926,17 +930,20 @@ never sees a torn entry; a corrupt, missing, or unknown-version file is skipped.
 With no filter, `macro_registry` prints the all-runs **overview**: one line per
 run across every repository and worktree, live runs first, each line labeled
 `live`, `stalled`, `unregistered`, or `terminal`, with its repository root, its
-worktree path when it differs, `step N/M` (or `iteration K` while the run
-executes a live `do` iteration), the current verb, the step's elapsed
-time against its bound, and the age of its heartbeat. `status: "active"` narrows
+worktree path when it differs, `step N/M` for a linear run or
+`iteration K · step N/M` inside a `do` iteration or `repeat` round (with `N/M`
+the position within that loop's instance range), the current verb, the step's
+elapsed time against its bound, and the age of its heartbeat. `status: "active"` narrows
 to the non-terminal runs; `status: "all"` is the default.
 
 A repository path (`repo` / `--repo-filter`), a search term, or a run id switches
 to the **detail** form and prints the full block for each match: spec, agent,
 start time, heartbeat age, pid, current step with its status, child session, each
 dispatched step's id, verb, elapsed time, bound, dispatch instant, and child
-session, work item, the stop reason and its persisted budget dimension, budgets,
-and open questions. A repository filter matches the main checkout and each of its
+session, work item, the stop reason and its persisted budget dimension, the
+`progress` counts of completed, skipped, and failed step records with the current
+verb's elapsed and bound and the last failure's bounded response class and step
+id, budgets, and open questions. A repository filter matches the main checkout and each of its
 worktrees, so a run started in a worktree appears under that repository even
 though its run directory lives in the worktree. `search` is a case-insensitive
 substring over the repository, spec path and name, run id, agent, status, stop

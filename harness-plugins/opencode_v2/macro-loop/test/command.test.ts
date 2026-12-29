@@ -28,6 +28,16 @@ const SNAPSHOT: RunSnapshot = {
   tokens: { used: 0, total: null },
   consecutiveErrors: { used: 0, total: 5 },
   currentStep: { id: "s1", verb: "implement", attempts: 0, elapsedMs: 0, boundMs: 1_800_000 },
+  currentWorkItem: null,
+  progress: {
+    completed: 0,
+    skipped: 0,
+    failed: 0,
+    currentVerb: "implement",
+    elapsedMs: 0,
+    boundMs: 1_800_000,
+    lastFailure: null,
+  },
   openQuestions: [],
 }
 

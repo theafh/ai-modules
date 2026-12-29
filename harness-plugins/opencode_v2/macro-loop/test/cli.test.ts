@@ -300,6 +300,16 @@ describe("macro CLI", () => {
       tokens: { used: 0, total: null },
       consecutiveErrors: { used: 0, total: 3 },
       currentStep: null,
+      currentWorkItem: null,
+      progress: {
+        completed: 0,
+        skipped: 0,
+        failed: 0,
+        currentVerb: null,
+        elapsedMs: null,
+        boundMs: null,
+        lastFailure: null,
+      },
       openQuestions: [],
     }
     const earlier = base

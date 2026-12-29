@@ -12,14 +12,17 @@ import { existsSync, readdirSync, realpathSync, statSync, unlinkSync } from "nod
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { readJson, writeJsonAtomic } from "./atomic.js"
+import { classify } from "./error-policy.js"
 import {
   boundText,
   elapsedText,
+  lastFailedInstanceOf,
   positionLabel,
   searchedRepo,
   snapshotOf,
   type BudgetView,
   type LaneFoldView,
+  type RunSnapshot,
 } from "./snapshot.js"
 import {
   boundElapsedMs,
@@ -28,6 +31,7 @@ import {
   readState,
   runRootOf,
   statePath,
+  type LoopRange,
   type RunState,
 } from "./state.js"
 
@@ -66,7 +70,11 @@ export interface RegistryStep {
   readonly dispatchedAt: string | null
   readonly elapsedMs: number
   readonly boundMs: number
-  /** The live `do` iteration the step runs in, absent outside a loop. */
+  /**
+   * The innermost enclosing loop index the step runs in (the `do` iteration or
+   * `repeat` round), absent outside a loop so the label reads `iteration K ·
+   * step N/M` inside a loop and `step N/M` outside one.
+   */
   readonly loopIteration?: number
   /** The child session id once the step dispatches. */
   readonly session?: string
@@ -87,6 +95,21 @@ export interface RegistryDispatchedStep {
   readonly elapsedMs: number
   readonly boundMs: number
   readonly session?: string
+}
+
+/**
+ * The registry's progress block: the snapshot's counts and current verb with
+ * elapsed/bound, plus the last failure's bounded response class and failing
+ * step id instead of message text.
+ */
+export interface RegistryProgress {
+  readonly completed: number
+  readonly skipped: number
+  readonly failed: number
+  readonly currentVerb: string | null
+  readonly elapsedMs: number | null
+  readonly boundMs: number | null
+  readonly lastFailure: { readonly stepId: string; readonly errorClass: string } | null
 }
 
 /** One published run. */
@@ -127,11 +150,18 @@ export interface RegistryEntry {
   readonly stepIndex: number
   readonly totalSteps: number
   /**
-   * The innermost live `do` iteration at the displayed position, independent of
-   * `currentStep` so a paused or stopped run keeps its iteration label while
-   * `currentStep` is null. Absent outside a live loop.
+   * The innermost enclosing loop index at the displayed position (the `do`
+   * iteration or `repeat` round), independent of `currentStep` so a paused or
+   * stopped run keeps its `iteration K · step N/M` label while `currentStep` is
+   * null. Absent outside a loop.
    */
   readonly loopIteration?: number
+  /**
+   * The instance range of the loop the label names, present exactly when
+   * `loopIteration` is present in newly written entries so `N/M` is the position
+   * within that iteration or round. Absent on entries written before it existed.
+   */
+  readonly loopRange?: LoopRange
   readonly currentStep: RegistryStep | null
   /**
    * Every record in `dispatched` status, optional so entries stored before the
@@ -139,7 +169,14 @@ export interface RegistryEntry {
    * bound-excluded elapsed time, bound, and child session.
    */
   readonly dispatchedSteps?: readonly RegistryDispatchedStep[]
-  readonly currentWorkItem?: string
+  /** The displayed step's work-item id, or null when the macro binds no work item. */
+  readonly currentWorkItem: string | null
+  /**
+   * Counts over terminal step records, current verb with elapsed/bound, and the
+   * last failure's bounded class. Optional only so entries stored before the
+   * field existed still load.
+   */
+  readonly progress?: RegistryProgress
   readonly openQuestions: readonly string[]
   /** Failed or stuck lane folds, with bounded error classes only. */
   readonly folds?: readonly LaneFoldView[]
@@ -250,6 +287,35 @@ function dispatchedStepsOf(state: RunState, now: number): RegistryDispatchedStep
   return steps
 }
 
+/**
+ * Build the registry progress block from the snapshot's counts and current
+ * fields, replacing the snapshot's failure summary with the bounded response
+ * class so no message text reaches the store.
+ */
+function registryProgressOf(state: RunState, snapshot: RunSnapshot): RegistryProgress {
+  const progress = snapshot.progress
+  let lastFailure: RegistryProgress["lastFailure"] = null
+  if (progress.failed > 0) {
+    const failed = lastFailedInstanceOf(state)
+    if (failed !== undefined) {
+      const record = state.steps[failed.id]
+      lastFailure = {
+        stepId: failed.id,
+        errorClass: classify(record?.classifierInput ?? record?.summary ?? "").response,
+      }
+    }
+  }
+  return {
+    completed: progress.completed,
+    skipped: progress.skipped,
+    failed: progress.failed,
+    currentVerb: progress.currentVerb,
+    elapsedMs: progress.elapsedMs,
+    boundMs: progress.boundMs,
+    lastFailure,
+  }
+}
+
 /** Build one entry from a run state, naming each field's single source. */
 export function entryOf(input: {
   readonly runDir: string
@@ -307,9 +373,11 @@ export function entryOf(input: {
     stepIndex: snapshot.stepIndex,
     totalSteps: snapshot.totalSteps,
     ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
+    ...(snapshot.loopRange !== undefined ? { loopRange: snapshot.loopRange } : {}),
     currentStep,
     ...(dispatchedSteps.length > 0 ? { dispatchedSteps } : {}),
-    ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
+    currentWorkItem: snapshot.currentWorkItem,
+    progress: registryProgressOf(state, snapshot),
     openQuestions: snapshot.openQuestions,
     ...(snapshot.folds !== undefined ? { folds: snapshot.folds } : {}),
     budgets: {
@@ -359,9 +427,10 @@ export function overlaySnapshot(
   const {
     stopReason: _priorStop,
     stopDimension: _priorDimension,
-    currentWorkItem: _priorItem,
     folds: _priorFolds,
     loopIteration: _priorIteration,
+    loopRange: _priorLoopRange,
+    progress: _priorProgress,
     dispatchedSteps: _priorDispatched,
     ...base
   } = entry
@@ -375,9 +444,11 @@ export function overlaySnapshot(
     stepIndex: snapshot.stepIndex,
     totalSteps: snapshot.totalSteps,
     ...(snapshot.loopIteration !== undefined ? { loopIteration: snapshot.loopIteration } : {}),
+    ...(snapshot.loopRange !== undefined ? { loopRange: snapshot.loopRange } : {}),
     currentStep,
     ...(dispatchedSteps.length > 0 ? { dispatchedSteps } : {}),
-    ...(instance?.workItem?.id !== undefined ? { currentWorkItem: instance.workItem.id } : {}),
+    currentWorkItem: snapshot.currentWorkItem,
+    progress: registryProgressOf(state, snapshot),
     openQuestions: snapshot.openQuestions,
     ...(snapshot.folds !== undefined ? { folds: snapshot.folds } : {}),
     budgets: {
@@ -426,7 +497,9 @@ export function createRegistry(dir: string): Registry {
           continue
         }
         const parsed = readJson<unknown>(path)
-        if (isEntry(parsed)) entries.push(parsed)
+        if (isEntry(parsed)) {
+          entries.push({ ...parsed, currentWorkItem: parsed.currentWorkItem ?? null })
+        }
       }
       return entries
     },
@@ -798,11 +871,12 @@ function overBound(step: RegistryStep): boolean {
 function overviewLine(entry: RegistryReportEntry, now: number): string {
   const where = entry.worktree ? `${entry.repoRoot} (worktree ${entry.repo})` : entry.repoRoot
   const iteration = entry.loopIteration ?? entry.currentStep?.loopIteration
+  const position = positionLabel(entry.stepIndex, entry.totalSteps, iteration, entry.loopRange)
   const step = entry.currentStep
-    ? `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} ${entry.currentStep.verb} ${elapsedText(
+    ? `${position} ${entry.currentStep.verb} ${elapsedText(
         entry.currentStep.elapsedMs,
       )}/${boundText(entry.currentStep.boundMs)}${overBound(entry.currentStep) ? " over bound" : ""}`
-    : `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} none`
+    : `${position} none`
   const hint = recoveryHintOf(entry, now)
   const folds = (entry.folds ?? [])
     .map(
@@ -835,10 +909,11 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     }`,
   ]
   const iteration = entry.loopIteration ?? entry.currentStep?.loopIteration
+  const position = positionLabel(entry.stepIndex, entry.totalSteps, iteration, entry.loopRange)
   if (entry.currentStep !== null) {
     const step = entry.currentStep
     lines.push(
-      `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} ${step.id} ${step.verb}${
+      `${position} ${step.id} ${step.verb}${
         step.status !== undefined ? ` status ${step.status}` : ""
       } attempts ${step.attempts} elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(
         step.boundMs,
@@ -846,7 +921,7 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
     )
     lines.push(`child session ${step.session ?? "none"}`)
   } else {
-    lines.push(`${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} none`)
+    lines.push(`${position} none`)
   }
   for (const step of entry.dispatchedSteps ?? []) {
     lines.push(
@@ -855,7 +930,17 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
       } session ${step.session ?? "none"}`,
     )
   }
-  if (entry.currentWorkItem !== undefined) lines.push(`work item ${entry.currentWorkItem}`)
+  lines.push(`work item ${entry.currentWorkItem ?? "none"}`)
+  if (entry.progress !== undefined) {
+    lines.push(
+      `progress completed ${entry.progress.completed} skipped ${entry.progress.skipped} failed ${entry.progress.failed}`,
+    )
+    if (entry.progress.lastFailure !== null) {
+      lines.push(
+        `last failure ${entry.progress.lastFailure.stepId} ${entry.progress.lastFailure.errorClass}`,
+      )
+    }
+  }
   for (const fold of entry.folds ?? []) {
     lines.push(
       `fold ${fold.lane}${fold.step !== undefined ? ` ${fold.step}` : ""} ${fold.errorClass} retries ${

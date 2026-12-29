@@ -11,7 +11,9 @@ import {
   isActiveRun,
   readState,
   runRootOf,
+  type LoopRange,
   type RunState,
+  type StepInstance,
 } from "./state.js"
 import { classify } from "./error-policy.js"
 import { readQuestion } from "./inbox.js"
@@ -80,6 +82,27 @@ export interface QuestionView {
   readonly context: string
 }
 
+/** Honest progress over terminal step records, current work, and the last failure. */
+export interface RunProgress {
+  /** Step records with status `done`. */
+  readonly completed: number
+  /** Step records with status `skipped`. */
+  readonly skipped: number
+  /** Step records with status `failed`; `abandoned` and non-terminal records count in none. */
+  readonly failed: number
+  /** The displayed current step's verb, or null when there is no current step. */
+  readonly currentVerb: string | null
+  /** The displayed current step's elapsed bound-clock milliseconds, or null. */
+  readonly elapsedMs: number | null
+  /** The displayed current step's bound milliseconds, or null. */
+  readonly boundMs: number | null
+  /**
+   * The failed record at the highest instance index in `state.instances`, with
+   * its one-line summary capped at 200 characters, or null when nothing failed.
+   */
+  readonly lastFailure: { readonly stepId: string; readonly summary: string } | null
+}
+
 export interface RunSnapshot {
   readonly id: string
   readonly status: string
@@ -91,16 +114,24 @@ export interface RunSnapshot {
   /**
    * Zero-based index into the expanded instance list. It names the displayed
    * step, which steps into a live `do` iteration rather than resting on its
-   * pending placeholder.
+   * pending placeholder; it is display-only and never a progress count.
    */
   readonly stepIndex: number
   readonly totalSteps: number
   /**
-   * The innermost live `do` iteration at the displayed position, carried apart
-   * from `currentStep` so a paused or stopped run keeps its `iteration K` label
-   * while `currentStep` is null. Absent outside a live loop.
+   * The innermost enclosing loop index at the displayed position: the `do`
+   * iteration or the `repeat` round, carried apart from `currentStep` so a
+   * paused or stopped run keeps its `iteration K · step N/M` label while
+   * `currentStep` is null. Absent outside a loop.
    */
   readonly loopIteration?: number
+  /**
+   * The instance range of the loop the label names, present exactly when
+   * `loopIteration` is present so `N/M` is the position within that iteration
+   * or round rather than over the flat total. Absent on entries written before
+   * it existed.
+   */
+  readonly loopRange?: LoopRange
   readonly iterations: BudgetView
   readonly wallclock: BudgetView
   readonly tokens: BudgetView
@@ -114,11 +145,19 @@ export interface RunSnapshot {
     /** The instance's hard bound in milliseconds, so remaining time is derivable. */
     boundMs: number
     /**
-     * The live `do` iteration this step runs in, so a display can name it.
-     * Absent for a step outside a loop, keeping the `step N/M` count.
+     * The innermost enclosing loop index this step runs in (the `do` iteration
+     * or `repeat` round), so a display can name it as `iteration K · step N/M`.
+     * Absent for a step outside a loop, keeping the flat `step N/M` count.
      */
     loopIteration?: number
   } | null
+  /**
+   * The displayed step's work-item id, or null when the macro binds no work
+   * item. Never extracted from step arguments.
+   */
+  readonly currentWorkItem: string | null
+  /** Counts over terminal step records, current verb with elapsed/bound, and last failure. */
+  readonly progress: RunProgress
   readonly openQuestions: string[]
   /** The parked questions' full payloads, so status names what is being asked. */
   readonly questions?: readonly QuestionView[]
@@ -146,6 +185,34 @@ export interface RunSnapshot {
 function elapsedFrom(startedAt: string, now: number): number {
   const started = Date.parse(startedAt)
   return Number.isNaN(started) ? 0 : Math.max(0, now - started)
+}
+
+/** The failed instance at the highest index in `state.instances`, if any. */
+export function lastFailedInstanceOf(state: RunState): StepInstance | undefined {
+  for (let index = state.instances.length - 1; index >= 0; index -= 1) {
+    const candidate = state.instances[index]
+    if (state.steps[candidate.id]?.status === "failed") return candidate
+  }
+  return undefined
+}
+
+/** Terminal step counts over `state.steps`: `done`, `skipped`, and `failed` only. */
+function terminalCountsOf(state: RunState): { completed: number; skipped: number; failed: number } {
+  let completed = 0
+  let skipped = 0
+  let failed = 0
+  for (const record of Object.values(state.steps)) {
+    if (record.status === "done") completed += 1
+    else if (record.status === "skipped") skipped += 1
+    else if (record.status === "failed") failed += 1
+  }
+  return { completed, skipped, failed }
+}
+
+/** A failure summary on one line, capped at 200 characters with a trailing ellipsis. */
+function failureSummaryText(summary: string): string {
+  const collapsed = collapseText(summary)
+  return collapsed.length > 200 ? `${collapsed.slice(0, 199)}…` : collapsed
 }
 
 /** Build the snapshot for one loaded run state at the given clock time. */
@@ -259,6 +326,25 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     branch: worktree.branch,
     reason: worktree.reason,
   }))
+  const currentStep = !suppressCurrent && instance
+    ? {
+        id: instance.id,
+        verb: instance.verb,
+        attempts: record?.attempts ?? 0,
+        // The bound clock's own read: paused, awaiting-operator, and
+        // child-question time are excluded, and an undispatched step is zero.
+        elapsedMs: boundElapsedMs(record, now),
+        boundMs: instance.boundMs,
+        ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
+      }
+    : null
+  const counts = terminalCountsOf(state)
+  const lastFailed = counts.failed > 0 ? lastFailedInstanceOf(state) : undefined
+  const lastFailedRecord = lastFailed ? state.steps[lastFailed.id] : undefined
+  const lastFailure =
+    lastFailed !== undefined
+      ? { stepId: lastFailed.id, summary: failureSummaryText(lastFailedRecord?.summary ?? "") }
+      : null
   return {
     id: state.run.id,
     status: state.run.status,
@@ -269,6 +355,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
     stepIndex,
     totalSteps: state.instances.length,
     ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
+    ...(display.loopRange !== undefined ? { loopRange: display.loopRange } : {}),
     iterations: { used: state.consumed.iterations, total: state.budget.iterations },
     wallclock: { used: Math.max(0, clock - state.budgetOrigin), total: state.budget.wallclock },
     tokens: { used: state.consumed.tokens, total: state.budget.tokens },
@@ -276,18 +363,15 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
       used: state.consumed.consecutive_errors,
       total: state.budget.consecutive_errors,
     },
-    currentStep: !suppressCurrent && instance
-      ? {
-          id: instance.id,
-          verb: instance.verb,
-          attempts: record?.attempts ?? 0,
-          // The bound clock's own read: paused, awaiting-operator, and
-          // child-question time are excluded, and an undispatched step is zero.
-          elapsedMs: boundElapsedMs(record, now),
-          boundMs: instance.boundMs,
-          ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
-        }
-      : null,
+    currentStep,
+    currentWorkItem: instance?.workItem?.id ?? null,
+    progress: {
+      ...counts,
+      currentVerb: currentStep?.verb ?? null,
+      elapsedMs: currentStep?.elapsedMs ?? null,
+      boundMs: currentStep?.boundMs ?? null,
+      lastFailure,
+    },
     openQuestions,
     ...(questions.length > 0 ? { questions } : {}),
     ...(failedSteps.length > 0 ? { failedSteps } : {}),
@@ -375,18 +459,25 @@ export function positionOf(stepIndex: number, totalSteps: number): string {
 }
 
 /**
- * The position token a status or registry line prints: `iteration K` for a step
- * inside a live `do` iteration, else the `step N/M` count. The run list keeps
- * the count alone through `positionOf`.
+ * The position token a status, registry, or run-list line prints: `iteration K
+ * · step N/M` inside a `do` iteration or `repeat` round, where `N/M` is the
+ * position within that loop's `loopRange` when present, else over the flat
+ * `stepIndex`/`totalSteps` count for a legacy entry with no `loopRange`; a
+ * linear run keeps `step N/M` over the instance list. A `loopIteration` without
+ * `loopRange` still keeps its `iteration K` rather than dropping the loop name.
  */
 export function positionLabel(
   stepIndex: number,
   totalSteps: number,
   loopIteration?: number,
+  loopRange?: LoopRange,
 ): string {
-  return loopIteration !== undefined
-    ? `iteration ${loopIteration}`
-    : `step ${positionOf(stepIndex, totalSteps)}`
+  if (loopIteration === undefined) return `step ${positionOf(stepIndex, totalSteps)}`
+  const count =
+    loopRange !== undefined
+      ? positionOf(stepIndex - loopRange.start, loopRange.size)
+      : positionOf(stepIndex, totalSteps)
+  return `iteration ${loopIteration} · step ${count}`
 }
 
 /**
@@ -440,6 +531,7 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
       snapshot.stepIndex,
       snapshot.totalSteps,
       snapshot.loopIteration ?? snapshot.currentStep?.loopIteration,
+      snapshot.loopRange,
     )} elapsed ${elapsedText(snapshot.elapsedMs)}`,
     `budget ${budget("iterations", snapshot.iterations.used, snapshot.iterations.total)} wallclock ${elapsedText(
       snapshot.wallclock.used,
@@ -460,6 +552,15 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
       } elapsed ${elapsedText(snapshot.currentStep.elapsedMs)} bound ${boundText(
         snapshot.currentStep.boundMs,
       )}`,
+    )
+  }
+  lines.push(`work item ${snapshot.currentWorkItem ?? "none"}`)
+  lines.push(
+    `progress completed ${snapshot.progress.completed} skipped ${snapshot.progress.skipped} failed ${snapshot.progress.failed}`,
+  )
+  if (snapshot.progress.lastFailure !== null) {
+    lines.push(
+      `last failure ${snapshot.progress.lastFailure.stepId} ${snapshot.progress.lastFailure.summary}`,
     )
   }
   for (const loop of snapshot.loops ?? []) {
@@ -524,7 +625,13 @@ export function formatRunList(runs: readonly RunSnapshot[], repo: string): strin
     .map((run) => {
       const next = run.currentStep ? `${run.currentStep.verb} ${run.currentStep.id}` : "none"
       const elapsed = run.currentStep ? ` ${elapsedText(run.currentStep.elapsedMs)}` : ""
-      return `${run.id} ${run.status} step ${positionOf(run.stepIndex, run.totalSteps)} ${next}${elapsed}`
+      const position = positionLabel(
+        run.stepIndex,
+        run.totalSteps,
+        run.loopIteration ?? run.currentStep?.loopIteration,
+        run.loopRange,
+      )
+      return `${run.id} ${run.status} ${position} ${next}${elapsed}`
     })
     .join("\n")
 }

@@ -220,29 +220,37 @@ describe("the shipped pause contract names the running-only acceptance and refus
 })
 
 describe("the README states the display position", () => {
-  test("the macro_status row, the pool passage, and the registry overview name the do-iteration label", () => {
+  test("the macro_status row, the pool passage, the Parallel blocks paragraph, and the registry overview name the loop-aware label", () => {
     const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8").replace(/\s+/g, " ")
-    expect(readme).toContain("or `iteration K` while the run executes a live `do` iteration")
     expect(readme).toContain(
-      "the position is derived from the lowest non-terminal record rather than stored (a printed position then steps into a live `do` iteration while `positionOf` keeps driving scheduling)",
+      "its position as `step N/M` for a linear run or `iteration K · step N/M` inside a `do` iteration or `repeat` round (where `N/M` is the position within that iteration or round's instance range)",
     )
-    expect(readme).toContain("while `positionOf` keeps driving scheduling")
-    expect(readme).toContain("`step N/M` (or `iteration K` while the run executes a live `do` iteration)")
+    expect(readme).toContain(
+      "a printed position then steps into a live `do` iteration and labels it `iteration K · step N/M` over that iteration's instance range, or names the `repeat` round, while `positionOf` keeps driving scheduling",
+    )
+    expect(readme).toContain(
+      "the label names the innermost enclosing loop as `iteration K · step N/M` (the `do` iteration or `repeat` round, with `N/M` the position within that loop's instance range) while a linear run keeps `step N/M` and `positionOf` keeps driving scheduling",
+    )
+    expect(readme).toContain(
+      "`step N/M` for a linear run or `iteration K · step N/M` inside a `do` iteration or `repeat` round (with `N/M` the position within that loop's instance range)",
+    )
   })
 })
 
 suite("the wiki records the display position", () => {
-  test("the registry page names the display walk and the surfaces that render the iteration", () => {
+  test("the registry page names the loop-aware label, loopRange, and the legacy fallback", () => {
     const text = page("macro-loop-run-registry.md")
     expect(text).toContain("## The published position is display-only")
     expect(text).toContain("`displayStepOf` walks from that index into the lowest-index non-terminal instance")
     expect(text).toContain("`currentStep.loopIteration`")
-    expect(text).toContain("render `iteration K` when the field is present")
+    expect(text).toContain("`iteration K · step N/M` when a loop iteration is present")
+    expect(text).toContain("when a legacy entry carries `loopIteration` without `loopRange`")
   })
 
   test("the log carries one entry naming the display-position page", () => {
     const log = readFileSync(join(WIKI, "log.md"), "utf8").replace(/\s+/g, " ")
     expect(log).toContain("A live do iteration is the published position")
+    expect(log).toContain("Macro-loop progress semantics report honest counts and loop-aware position")
     expect(log).toContain("concepts/macro-loop-run-registry.md")
   })
 })

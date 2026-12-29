@@ -36,6 +36,10 @@ describe("snapshot wallclock", () => {
 
 /** A snapshot at a chosen position, with a current step only while one is in flight. */
 function snapshotAt(stepIndex: number, totalSteps: number): RunSnapshot {
+  const currentStep =
+    stepIndex < totalSteps
+      ? { id: "s1", verb: "implement", attempts: 1, elapsedMs: 0, boundMs: 1_800_000 }
+      : null
   return {
     id: "run-x",
     status: "running",
@@ -47,10 +51,17 @@ function snapshotAt(stepIndex: number, totalSteps: number): RunSnapshot {
     wallclock: { used: 0, total: null },
     tokens: { used: 0, total: null },
     consecutiveErrors: { used: 0, total: 3 },
-    currentStep:
-      stepIndex < totalSteps
-        ? { id: "s1", verb: "implement", attempts: 1, elapsedMs: 0, boundMs: 1_800_000 }
-        : null,
+    currentStep,
+    currentWorkItem: null,
+    progress: {
+      completed: 0,
+      skipped: 0,
+      failed: 0,
+      currentVerb: currentStep?.verb ?? null,
+      elapsedMs: currentStep?.elapsedMs ?? null,
+      boundMs: currentStep?.boundMs ?? null,
+      lastFailure: null,
+    },
     openQuestions: [],
   }
 }

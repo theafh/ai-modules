@@ -51,7 +51,7 @@ function depsWith(clock: FakeClock, child: FakeChild, dir: string): RuntimeDeps 
 
 /** A complete registry entry, so a test can control liveness directly. */
 function fakeEntry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry {
-  const { runId, ...rest } = over
+  const { runId, currentWorkItem, ...rest } = over
   return {
     version: 1,
     runId,
@@ -72,6 +72,7 @@ function fakeEntry(over: Partial<RegistryEntry> & { runId: string }): RegistryEn
     stepIndex: 0,
     totalSteps: 2,
     currentStep: null,
+    currentWorkItem: currentWorkItem ?? null,
     openQuestions: [],
     budgets: {
       iterations: { used: 0, total: 10 },

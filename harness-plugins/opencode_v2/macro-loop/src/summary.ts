@@ -8,7 +8,7 @@
  */
 
 import type { RegistryLiveness, RegistryReport } from "./registry.js"
-import { elapsedText, positionOf } from "./snapshot.js"
+import { elapsedText, positionLabel } from "./snapshot.js"
 import { NO_STATS } from "./stats.js"
 
 /** The bar's health state. `green` is all live, `amber` a stalled run, `red` an outage. */
@@ -106,7 +106,11 @@ export interface StatusFlyoutRow {
   /** The run's checkout, which may be a worktree. */
   readonly repo: string
   readonly liveness: RegistryLiveness
-  /** The position cell: `iteration K · N/total` inside a live loop, else `N/total`. */
+  /**
+   * The position cell: `iteration K · step N/M` inside a `do` iteration or
+   * `repeat` round (over that loop's range), else `step N/M` over the instance
+   * list.
+   */
   readonly position: string
   /** The heartbeat age, or `none`/`unknown` when it cannot be read. */
   readonly heartbeatAge: string
@@ -117,15 +121,15 @@ export interface StatusFlyoutRow {
 }
 
 /**
- * The flyout's position cell. A step inside a live `do` iteration reads
- * `iteration K · N/M`, so the loop round sits beside the step count; a step
- * outside a loop keeps the bare `N/M` count. `formatRunList` keeps the count
- * alone through `positionOf`, which this leaves unchanged.
+ * The flyout's position cell. A step inside a `do` iteration or `repeat` round
+ * reads `iteration K · step N/M`, with `N/M` the position within that loop's
+ * `loopRange` when present and the flat `stepIndex` over `totalSteps` for a
+ * legacy entry with no `loopRange`; a step outside a loop reads `step N/M`.
+ * `formatRunList` renders the same label through `positionLabel`.
  */
 function positionCellOf(entry: RegistryReport["entries"][number]): string {
-  const count = positionOf(entry.stepIndex, entry.totalSteps)
   const iteration = entry.loopIteration ?? entry.currentStep?.loopIteration
-  return iteration === undefined ? count : `iteration ${iteration} · ${count}`
+  return positionLabel(entry.stepIndex, entry.totalSteps, iteration, entry.loopRange)
 }
 
 /** One duration as the registry's overview renders a heartbeat age. */
@@ -144,8 +148,9 @@ function heartbeatAgeOf(entry: RegistryReport["entries"][number], now: number): 
  * completed step, both render the neutral `—` placeholder rather than a resolver
  * error or a duplicated run id. Each row takes its hint from the `runs`
  * payload's `hints` map, so a `stalled` run carries its builder's text and a
- * `live` run carries null. The position cell names a `do` run's iteration beside
- * its step count through `positionCellOf`.
+ * `live` run carries null. The position cell names the innermost `do` iteration
+ * or `repeat` round beside the step count within that loop's range through
+ * `positionCellOf`, and a linear run keeps `step N/M`.
  */
 export async function flyoutRows(
   client: StatsClient,

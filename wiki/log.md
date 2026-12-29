@@ -3101,6 +3101,12 @@ The git_auto_review run-identity page now states that a round-1 early close skip
 
 - concepts/git-auto-review-run-identity-and-resume.md: the resume record states that an early close skips Snapshot and the authored.txt rewrite at Close, leaving the baseline pair and authored.txt absent and the stem not resumable; `updated:` becomes 2026-12-29
 
+## [2026-12-29 07:10] update | Macro-loop progress semantics report honest counts and loop-aware position
+
+The registry page now records the loop-aware `iteration K · step N/M` position label over each iteration or round's `loopRange` (with the legacy `loopIteration`-only fallback), the `progress` block of completed, skipped, and failed step records with the current verb's elapsed and bound and the last failure's bounded response class or summary, and the explicit `null` work-item field.
+
+- concepts/macro-loop-run-registry.md: the store and display-position sections name the progress block, `loopRange`, and the loop-aware label; `updated:` stays 2026-12-29
+
 ## [2026-12-29 09:15] update | Repository orientation names the task linter in make lint
 
 The repository orientation page now names the task linter (`plugins/ai_dev/skills/task/scripts/lint.py --quiet`) beside markdownlint, jq, shellcheck, and the Python 3 frontmatter gate, matching the fifth surface `make lint` runs after `lint-tasks` joined the aggregate target.

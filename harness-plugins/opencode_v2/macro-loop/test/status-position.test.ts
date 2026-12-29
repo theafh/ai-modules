@@ -7,8 +7,19 @@ import {
   type RegistryReport,
 } from "../src/registry.js"
 import { startRun } from "../src/run.js"
-import { formatSnapshot, positionOf as positionText, snapshotOf } from "../src/snapshot.js"
-import { displayPositionOf, positionOf, readState, type RunState } from "../src/state.js"
+import {
+  formatRunList,
+  formatSnapshot,
+  positionOf as positionText,
+  snapshotOf,
+} from "../src/snapshot.js"
+import {
+  displayPositionOf,
+  displayStepOf,
+  positionOf,
+  readState,
+  type RunState,
+} from "../src/state.js"
 import { flyoutRows } from "../src/summary.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
@@ -100,6 +111,9 @@ describe("a live do iteration is the displayed position", () => {
     expect(snapshot.stepIndex).toBe(innerIndex)
     expect(snapshot.currentStep?.id).toBe("s2@w2")
     expect(snapshot.currentStep?.loopIteration).toBe(2)
+    expect(snapshot.loopIteration).toBe(2)
+    expect(snapshot.loopRange).toEqual({ start: innerIndex, size: 1 })
+    expect(snapshot.currentWorkItem).toBe("b")
 
     // `status --json` prints this snapshot, so the published index and the
     // published current step name the same instance and carry the iteration.
@@ -107,37 +121,38 @@ describe("a live do iteration is the displayed position", () => {
     expect(json.stepIndex).toBe(innerIndex)
     expect(json.currentStep.id).toBe("s2@w2")
     expect(json.currentStep.loopIteration).toBe(2)
+    expect(json.loopRange).toEqual({ start: innerIndex, size: 1 })
 
     const statusText = formatSnapshot(snapshot)
-    expect(statusText).toContain("iteration 2")
-    expect(statusText).not.toContain("step 1/")
-    expect(statusText).not.toContain("step 2/")
+    expect(statusText).toContain("iteration 2 · step 1/1")
+    expect(statusText).toContain("work item b")
+    expect(statusText).not.toContain("step 2/3")
+    expect(statusText).not.toContain("step 3/3")
 
     const report = reportOf(state, runDir, clock.now())
     const entry = report.entries[0]
     expect(entry.stepIndex).toBe(innerIndex)
     expect(entry.currentStep?.loopIteration).toBe(2)
+    expect(entry.loopRange).toEqual({ start: innerIndex, size: 1 })
+    expect(entry.currentWorkItem).toBe("b")
 
     const overview = formatRegistryReport(report)
-    expect(overview).toContain("iteration 2")
-    expect(overview).not.toContain("step 1/")
-    expect(overview).not.toContain("step 2/")
+    expect(overview).toContain("iteration 2 · step 1/1")
+    expect(overview).not.toContain("step 2/3")
+    expect(overview).not.toContain("step 3/3")
 
     const detail = formatRegistryDetail(entry, clock.now())
-    expect(detail).toContain("iteration 2")
+    expect(detail).toContain("iteration 2 · step 1/1")
+    expect(detail).toContain("work item b")
     expect(detail).toContain("s2@w2")
-    expect(detail).not.toContain("step 1/")
-    expect(detail).not.toContain("step 2/")
+    expect(detail).not.toContain("step 2/3")
+    expect(detail).not.toContain("step 3/3")
 
-    // The flyout's position cell names the loop round beside the step count, so
-    // it reads the inner iteration's position rather than the pending
-    // placeholder's without losing the `N/M` count.
+    // The flyout's position cell names the loop round beside the position within
+    // that iteration's range, never the flat index over the growing total.
     const rows = await flyoutRows({ stats: async () => ({ text: "ok", summary: "ok" }) }, report, {})
-    expect(rows[0].position).toBe(
-      `iteration 2 · ${positionText(innerIndex, state.instances.length)}`,
-    )
-    expect(rows[0].position).toContain(`/${state.instances.length}`)
-    expect(rows[0].position).not.toBe(positionText(0, state.instances.length))
+    expect(rows[0].position).toBe("iteration 2 · step 1/1")
+    expect(rows[0].position).not.toBe(positionText(innerIndex, state.instances.length))
   })
 
   test("positionOf still returns the placeholder index for scheduling", async () => {
@@ -171,25 +186,26 @@ describe("a paused or stopped run keeps the live do iteration label", () => {
     const snapshot = snapshotOf(state, runDir, clock.now())
     expect(snapshot.currentStep).toBeNull()
     expect(snapshot.loopIteration).toBe(2)
+    expect(snapshot.loopRange).toEqual({ start: innerIndex, size: 1 })
+    expect(snapshot.currentWorkItem).toBe("b")
     const statusText = formatSnapshot(snapshot)
-    expect(statusText).toContain("iteration 2")
-    expect(statusText).not.toContain("step 1/")
-    expect(statusText).not.toContain("step 2/")
+    expect(statusText).toContain("iteration 2 · step 1/1")
+    expect(statusText).not.toContain("step 2/3")
+    expect(statusText).not.toContain("step 3/3")
 
     const report = reportOf(state, runDir, clock.now())
     const entry = report.entries[0]
     expect(entry.currentStep).toBeNull()
     expect(entry.loopIteration).toBe(2)
-    expect(formatRegistryReport(report)).toContain("iteration 2")
-    expect(formatRegistryDetail(entry, clock.now())).toContain("iteration 2")
+    expect(entry.loopRange).toEqual({ start: innerIndex, size: 1 })
+    expect(formatRegistryReport(report)).toContain("iteration 2 · step 1/1")
+    expect(formatRegistryDetail(entry, clock.now())).toContain("iteration 2 · step 1/1")
     const rows = await flyoutRows(
       { stats: async () => ({ text: "ok", summary: "ok" }) },
       report,
       {},
     )
-    expect(rows[0].position).toBe(
-      `iteration 2 · ${positionText(innerIndex, state.instances.length)}`,
-    )
+    expect(rows[0].position).toBe("iteration 2 · step 1/1")
   })
 
   test("a stopped run inside a live do iteration shows no current step but keeps iteration K", async () => {
@@ -207,7 +223,8 @@ describe("a paused or stopped run keeps the live do iteration label", () => {
     const snapshot = snapshotOf(state, run.runDir, run.clock.now())
     expect(snapshot.currentStep).toBeNull()
     expect(snapshot.loopIteration).toBe(1)
-    expect(formatSnapshot(snapshot)).toContain("iteration 1")
+    expect(snapshot.loopRange).toEqual({ start: 1, size: 2 })
+    expect(formatSnapshot(snapshot)).toContain("iteration 1 · step 2/2")
 
     const entry = {
       ...entryOf({
@@ -222,7 +239,7 @@ describe("a paused or stopped run keeps the live do iteration label", () => {
     }
     expect(entry.currentStep).toBeNull()
     expect(entry.loopIteration).toBe(1)
-    expect(formatRegistryDetail(entry, run.clock.now())).toContain("iteration 1")
+    expect(formatRegistryDetail(entry, run.clock.now())).toContain("iteration 1 · step 2/2")
   })
 })
 
@@ -238,6 +255,8 @@ describe("a position outside a live do iteration keeps the step count", () => {
     const snapshot = snapshotOf(state, runDir, clock.now())
     expect(snapshot.stepIndex).toBe(0)
     expect(snapshot.currentStep?.loopIteration).toBeUndefined()
+    expect(snapshot.loopIteration).toBeUndefined()
+    expect(snapshot.loopRange).toBeUndefined()
     expect(formatSnapshot(snapshot)).toContain("step 1/1")
 
     const entry = entryOf({
@@ -257,7 +276,7 @@ describe("a position outside a live do iteration keeps the step count", () => {
       reportOf(state, runDir, clock.now()),
       {},
     )
-    expect(rows[0].position).toBe(positionText(0, state.instances.length))
+    expect(rows[0].position).toBe(`step ${positionText(0, state.instances.length)}`)
     expect(rows[0].position).not.toContain("iteration")
   })
 })
@@ -315,5 +334,157 @@ describe("the display walk reaches the innermost executing step", () => {
     expect(snapshot.stepIndex).toBe(lowest.index)
     expect(snapshot.currentStep?.id).toBe(lowest.instance.id)
     expect(snapshot.currentStep?.loopIteration).toBe(1)
+  })
+})
+
+describe("a repeat-block run and nested loops keep the loop-aware label", () => {
+  test("a repeat-block run labels the repeat round and its round range", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, clock } = await boot(
+      `macro rep
+repeat max_rounds=2 on_unmet stop
+  step implement tasks/alpha.md
+  step audit tasks/alpha.md
+until audit_stamped
+`,
+      repo,
+    )
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    const snapshot = snapshotOf(state, runDir, clock.now())
+    expect(snapshot.loopIteration).toBe(1)
+    expect(snapshot.loopRange).toEqual({ start: 0, size: 2 })
+    expect(formatSnapshot(snapshot)).toContain("iteration 1 · step 1/2")
+    expect(formatRunList([snapshot], repo)).toContain("iteration 1 · step 1/2")
+  })
+
+  test("the innermost loop frame decides between a repeat round and a do iteration", () => {
+    const repeat = {
+      id: "rep",
+      key: "rep|",
+      round: 2,
+      maxRounds: 2,
+      until: "audit_stamped",
+      onUnmet: "stop",
+    }
+    const base = {
+      verb: "step",
+      skill: null,
+      args: [],
+      onError: "stop",
+      boundMs: 1_800_000,
+      lane: "s1",
+      workItem: null,
+      foreachVar: null,
+      repeat: null,
+      roundStartIndex: -1,
+      roundEndIndex: -1,
+      repeatEndIndex: -1,
+    }
+    const doIteration = { placeholderId: "p", nodeId: "d", iteration: 1 }
+    const doInsideRepeat = {
+      instances: [
+        {
+          ...base,
+          id: "a",
+          nodeId: "s1",
+          frames: ["r2", "w1"],
+          doIteration,
+          repeat: { ...repeat, round: 2 },
+        },
+        {
+          ...base,
+          id: "b",
+          nodeId: "s2",
+          frames: ["r2", "w1"],
+          doIteration,
+          repeat: { ...repeat, round: 2 },
+        },
+      ],
+      steps: {
+        a: { id: "a", status: "pending" },
+        b: { id: "b", status: "pending" },
+      },
+      doLoops: {},
+    } as unknown as RunState
+    const doLabel = displayStepOf(doInsideRepeat)
+    expect(doLabel.loopIteration).toBe(1)
+    expect(doLabel.loopRange).toEqual({ start: 0, size: 2 })
+
+    const repeatFrame = {
+      repeat: { ...repeat, round: 1 },
+      roundStartIndex: 0,
+      roundEndIndex: 1,
+      repeatEndIndex: 1,
+    }
+    const repeatInsideDo = {
+      instances: [
+        {
+          ...base,
+          id: "c",
+          nodeId: "s3",
+          frames: ["w2", "r1"],
+          doIteration: { placeholderId: "p", nodeId: "d", iteration: 2 },
+          repeat: { ...repeat, round: 1 },
+          enclosing: [repeatFrame],
+        },
+        {
+          ...base,
+          id: "d",
+          nodeId: "s4",
+          frames: ["w2", "r1"],
+          doIteration: { placeholderId: "p", nodeId: "d", iteration: 2 },
+          repeat: { ...repeat, round: 1 },
+          enclosing: [repeatFrame],
+        },
+      ],
+      steps: {
+        c: { id: "c", status: "pending" },
+        d: { id: "d", status: "pending" },
+      },
+      doLoops: {},
+    } as unknown as RunState
+    const repeatLabel = displayStepOf(repeatInsideDo)
+    expect(repeatLabel.loopIteration).toBe(1)
+    expect(repeatLabel.loopRange).toEqual({ start: 0, size: 2 })
+  })
+
+  test("a legacy entry carrying loopIteration without loopRange keeps iteration K and counts the flat stepIndex", async () => {
+    const { runDir, state, clock } = await secondIterationLive()
+    const entry = entryOf({
+      runDir,
+      state,
+      now: clock.now(),
+      source: "registry",
+      heartbeatAt: null,
+      pid: null,
+    })
+    const legacy = {
+      ...entry,
+      stepIndex: 1,
+      totalSteps: 3,
+      loopIteration: 2,
+      loopRange: undefined,
+      currentStep:
+        entry.currentStep !== null ? { ...entry.currentStep, loopIteration: 2 } : null,
+    }
+    const report: RegistryReport = {
+      now: clock.now(),
+      mode: "overview",
+      total: 1,
+      active: 1,
+      stalled: 0,
+      entries: [{ ...legacy, liveness: "live" }],
+    }
+    expect(formatRegistryReport(report)).toContain("iteration 2 · step 2/3")
+    expect(formatRegistryDetail(report.entries[0], clock.now())).toContain(
+      "iteration 2 · step 2/3",
+    )
+    const rows = await flyoutRows(
+      { stats: async () => ({ text: "ok", summary: "ok" }) },
+      report,
+      {},
+    )
+    expect(rows[0].position).toBe("iteration 2 · step 2/3")
   })
 })

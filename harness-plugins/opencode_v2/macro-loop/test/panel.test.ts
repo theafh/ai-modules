@@ -77,7 +77,7 @@ function findNodes(node: unknown, predicate: (node: UiNode) => boolean): UiNode[
 }
 
 function entry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry {
-  const { runId, ...rest } = over
+  const { runId, currentWorkItem, ...rest } = over
   return {
     version: 1,
     runId,
@@ -98,6 +98,7 @@ function entry(over: Partial<RegistryEntry> & { runId: string }): RegistryEntry 
     stepIndex: 0,
     totalSteps: 2,
     currentStep: null,
+    currentWorkItem: currentWorkItem ?? null,
     openQuestions: [],
     budgets: {
       iterations: { used: 0, total: 10 },
@@ -402,7 +403,7 @@ describe("the flyout dialog", () => {
     expect(text).toContain("1/2")
     expect(text).toContain("run-stalled")
     expect(text).toContain("stalled")
-    expect(text).toContain("iteration 2 · 2/3")
+    expect(text).toContain("iteration 2 · step 2/3")
     expect(text).toContain("macro_resume <run>")
     expect(text).toContain(statsText)
     const statsCalls = gui.calls.filter((call) => call.method === "stats")
