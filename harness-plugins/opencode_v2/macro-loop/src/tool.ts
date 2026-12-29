@@ -1,11 +1,11 @@
 /**
- * The agent-callable `macro_*` tools. The `create`, `answer`, `show`, `validate`,
- * and `run` verbs call the same handlers the `/macro` command calls —
- * `createMacro`, `service.answer`, `resolveMacro`/`readMacro`,
+ * The agent-callable `macro_*` tools. The `create`, `answer`, `message`, `show`,
+ * `validate`, and `run` verbs call the same handlers the `/macro` command calls —
+ * `createMacro`, `service.answer`, `service.message`, `resolveMacro`/`readMacro`,
  * `validate`/`readMacro`, and `service.run` — so a macro path containing
- * whitespace survives, and every other command-mirroring tool
- * delegates to `/macro` through `executeCommand`, so a tool and its command
- * return one text. Two divergences are deliberate. `macro_return` writes the
+ * whitespace or message text containing flag-shaped words survives, and every
+ * other command-mirroring tool delegates to `/macro` through `executeCommand`,
+ * so a tool and its command return one text. Two divergences are deliberate. `macro_return` writes the
  * child's return to the run's mailbox and answers with its own confirmation or
  * error text, and the run answer's continuation sentence names the `macro_status`
  * tool and the run's repository where the command names the CLI hint, because the
@@ -512,18 +512,21 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         "session",
         "text",
       ]),
-      execute: (input) => {
+      execute: async (input) => {
         const run = text(input, "run")
         const session = text(input, "session")
         const message = text(input, "text")
         if (run === undefined || session === undefined || message === undefined) {
-          return Promise.resolve(
-            "macro message: usage is `macro message <run> <session> TEXT`",
-          )
+          return "macro message: usage is `macro message <run> <session> TEXT`"
         }
-        return viaCommand(ctx, `message ${run} ${session} ${message}`, {
+        const result = ctx.service.message({
+          run,
+          session,
+          text: message,
           repo: repoOf(ctx, input),
         })
+        if (!result.ok) return result.error ?? "message refused"
+        return `message requested for ${run} ${session}; the next tick applies it`
       },
     },
     {

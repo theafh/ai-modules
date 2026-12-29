@@ -3164,3 +3164,9 @@ The bounds page now records the `activity` summary `childStateFrom` derives from
 The bounds page now records the on-demand `message` control verb beside the tick-owned nudge and bound warning: its `macro message` CLI, `macro_message` tool, and `message` RPC surfaces; its dispatched-step or pending-resolver target set; its refusal of unknown, foreign, non-dispatched, and pending-control cases; and its `child_message`, `child_message_failed`, and `child_message_ignored` log events.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the On-demand child message section records the verb, target set, refusals, and log events; `updated:` stays 2026-12-29
+
+## [2026-12-29 18:46] update | Macro-loop registry surface list includes requeue and message
+
+The registry page's repository-scoped run-tool list now names `macro_requeue` and the new `macro_message` tool beside the other `repo`-carrying tools.
+
+- concepts/macro-loop-run-registry.md: the Surfaces paragraph adds `macro_requeue` and `macro_message` to the `repo`-carrying tool list; `updated:` stays 2026-12-29

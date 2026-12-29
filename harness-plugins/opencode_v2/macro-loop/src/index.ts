@@ -42,8 +42,8 @@ export const TICK_INTERVAL_MS = 30_000
 
 /**
  * The RPC methods that only read state, so invoking them cannot change the run
- * summary. Every other handler is a mutator (including `message` and `budget`
- * when a sibling task adds them) and runs the change check after it settles.
+ * summary. Every other handler is a mutator (including `message`, and `budget`
+ * once a sibling task adds it) and runs the change check after it settles.
  */
 const READ_ONLY_RPC_METHODS = new Set([
   "status",

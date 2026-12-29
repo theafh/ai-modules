@@ -509,6 +509,22 @@ describe("macro tools happy paths", () => {
     expect(calls.answer[0]).toMatchObject({ run: "run-abc", step: "s1", text: "use the small plan" })
     expect(calls.answerAndWake).toHaveLength(1)
   })
+
+  test("macro_message passes its text through verbatim", async () => {
+    const f = fixture()
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_message").execute({
+      run: "run-abc",
+      session: "sess-1",
+      text: "-- fix the --repo flag and  keep spacing",
+    })
+    expect(text).toBe("message requested for run-abc sess-1; the next tick applies it")
+    expect(calls.message[0]).toMatchObject({
+      run: "run-abc",
+      session: "sess-1",
+      text: "-- fix the --repo flag and  keep spacing",
+    })
+  })
 })
 
 describe("the run-list tool surface", () => {

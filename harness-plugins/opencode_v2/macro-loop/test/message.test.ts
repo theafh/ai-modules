@@ -93,6 +93,71 @@ describe("the on-demand child message verb", () => {
     expect(existsSync(controlPath(first.runDir))).toBe(false)
   })
 
+  test("accepts a pending fold-conflict resolver and a pending lane-fold resolver as message targets", async () => {
+    const first = await boot()
+    const state = readState(first.runDir) as RunState
+    state.steps.s1.status = "returned"
+    state.steps.s1.foldResolver = {
+      status: "pending",
+      step: "s1",
+      lane: "",
+      resolverStep: "s1.fold-resolver",
+      target: state.run.repo,
+      branch: "main",
+      commits: [],
+      paths: [],
+      preHead: "0000000000000000000000000000000000000000",
+      error: "conflict",
+      sessionID: "resolver-step-1",
+      dispatchedAt: first.clock.now(),
+      boundMs: 60_000,
+    }
+    writeState(first.runDir, state)
+    expect(
+      first.service.message({ run: first.runId, session: "resolver-step-1", text: "resolve it" }),
+    ).toEqual({ ok: true })
+    expect(
+      JSON.parse(readFileSync(controlPath(first.runDir), "utf8")) as Record<string, unknown>,
+    ).toMatchObject({ verb: "message", session: "resolver-step-1", text: "resolve it" })
+
+    const second = await boot()
+    const laneState = readState(second.runDir) as RunState
+    laneState.steps.s1.status = "returned"
+    laneState.laneFolds = {
+      "s1/t1": {
+        lane: "s1/t1",
+        failures: 0,
+        errorClass: "conflict",
+        resolver: {
+          status: "pending",
+          step: "s1",
+          lane: "s1/t1",
+          resolverStep: "s1/t1.fold-resolver",
+          target: laneState.run.repo,
+          branch: "main",
+          commits: [],
+          paths: [],
+          preHead: "0000000000000000000000000000000000000000",
+          error: "conflict",
+          sessionID: "resolver-lane-1",
+          dispatchedAt: second.clock.now(),
+          boundMs: 60_000,
+        },
+      },
+    }
+    writeState(second.runDir, laneState)
+    expect(
+      second.service.message({
+        run: second.runId,
+        session: "resolver-lane-1",
+        text: "resolve lane",
+      }),
+    ).toEqual({ ok: true })
+    expect(
+      JSON.parse(readFileSync(controlPath(second.runDir), "utf8")) as Record<string, unknown>,
+    ).toMatchObject({ verb: "message", session: "resolver-lane-1", text: "resolve lane" })
+  })
+
   test("refuses a session recorded on a non-dispatched step without prompting or logging child_message", async () => {
     for (const status of ["returned", "failed", "parked"] as const) {
       const { runId, runDir, child, deps, service } = await boot()
