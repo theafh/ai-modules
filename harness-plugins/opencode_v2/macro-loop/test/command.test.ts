@@ -68,6 +68,7 @@ function fakeService(overrides: Overrides = {}) {
     resume: [],
     requeue: [],
     answer: [],
+    answerAndWake: [],
     logs: [],
     steps: [],
     stats: [],
@@ -103,6 +104,11 @@ function fakeService(overrides: Overrides = {}) {
       return overrides.requeue ? overrides.requeue() : { ok: true }
     },
     answer(input) {
+      calls.answer.push(input)
+      return overrides.answer ? overrides.answer() : { ok: true }
+    },
+    async answerAndWake(input) {
+      calls.answerAndWake.push(input)
       calls.answer.push(input)
       return overrides.answer ? overrides.answer() : { ok: true }
     },
@@ -335,6 +341,7 @@ describe("macro command run verbs", () => {
       by: "tester",
     })
     expect(response.text).toBe("answered run-abc")
+    expect(calls.answerAndWake).toHaveLength(1)
   })
 
   test("logs resolves the run first, honours --tail, and answers an unknown run", async () => {

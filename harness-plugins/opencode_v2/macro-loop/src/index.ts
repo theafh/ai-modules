@@ -30,7 +30,7 @@ import { questionPendingFrom, usageTokens, type RuntimeDeps } from "./deps.js"
 import { hasLiveDescendant } from "./liveness.js"
 import { defaultMacroRoots } from "./macros.js"
 import { createRegistry, defaultRegistryDir, STALE_MS } from "./registry.js"
-import { createSupervision, type Supervision } from "./supervision.js"
+import { createSupervision, leaseHeldByOther, type Supervision } from "./supervision.js"
 import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { repoIdentity } from "./run.js"
@@ -392,6 +392,9 @@ export default Plugin.define({
     // One lease token per plugin instance, so two instances in one host process
     // cannot both claim a stranded run. `setup` adopts stranded runs below.
     const supervision = createSupervision()
+    // The idle hook is registered before the ticker exists, so it reaches the
+    // ticker's debounced wake through this handle once setup has built it.
+    let wake: ((runDir: string) => void) | undefined
     const idleHook = await ctx.session.hook("experimental.idle", (event) => {
       const sessionID = String(event.sessionID)
       backgroundObserved.add(sessionID)
@@ -407,6 +410,9 @@ export default Plugin.define({
         background.delete(sessionID)
         if (runDir !== null) clearBackgroundMarker(runDir, sessionID)
       }
+      // A lane instance's wake is refused by the tracked-set and lease guards,
+      // leaving the run to the owning instance's next interval tick.
+      if (runDir !== null) wake?.(runDir)
     })
     const deps: RuntimeDeps = {
       clock: { now: () => Date.now() },
@@ -546,8 +552,15 @@ export default Plugin.define({
     const gated = createTicker(() => tickableRuns(service), deps, {
       beforeTick: (runDir) => supervision.refresh(runDir, deps.clock.now()),
       afterTick: (runDir) => supervision.settle(runDir),
+      // The tracked-set guard lives in `tickableRuns`; this adds the lease guard
+      // so a foreign instance's wake leaves a run owned by another holder alone.
+      canWake: (runDir) => !leaseHeldByOther(runDir, supervision.token, deps.clock.now()),
     })
-    service = createService(deps, repo, gated.tickOne, { supervision })
+    wake = gated.wake
+    service = createService(deps, repo, gated.tickOne, {
+      supervision,
+      wake: gated.wake,
+    })
     // Re-adopt stranded runs now, before the first interval tick, so a recorded
     // return sitting unread is processed on the next tick instead of waiting
     // for a manual `macro resume`. This first pass stays scoped to this
@@ -645,6 +658,7 @@ export default Plugin.define({
         by: operatorName(),
         findReturnTarget: (sessionID) => findReturnTarget(commandRepo.repo, service, sessionID),
         now: () => Date.now(),
+        wake: gated.wake,
       })
       for (const tool of tools) {
         editor.add({
@@ -688,6 +702,7 @@ export default Plugin.define({
 
     return async () => {
       clearInterval(timer)
+      gated.dispose()
       supervision.releaseAll()
       await idleHook.dispose()
       await promptHook.dispose()

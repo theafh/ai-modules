@@ -18,6 +18,8 @@ import {
   resetStoppedRecord,
   runRootOf,
   writeState,
+  type RunState,
+  type StepRecord,
 } from "./state.js"
 import { latestRun, listRuns, resolveRun, searchedRepo, snapshotOf, type RunSnapshot } from "./snapshot.js"
 import {
@@ -62,6 +64,18 @@ export interface MacroService {
    */
   requeue(input: { run: string; step: string; repo?: string }): ServiceResult
   answer(input: { run: string; step: string; text: string; repo?: string; by?: string }): ServiceResult
+  /**
+   * Record an operator answer through an in-process surface, then adopt a
+   * tracked answered parked run and request its debounced wake. An untracked
+   * run stays on the `macro resume` adoption recipe.
+   */
+  answerAndWake(input: {
+    run: string
+    step: string
+    text: string
+    repo?: string
+    by?: string
+  }): Promise<ServiceResult>
   logs(input: {
     run: string
     repo?: string
@@ -118,6 +132,50 @@ function isTerminal(state: import("./state.js").RunState): boolean {
 }
 
 /**
+ * Apply the answered-parked-run adoption shared by `resume` and the in-process
+ * answer wrapper: clear each parked record's `preParkStatus` and undo the
+ * operator-stop reset when the stop adopted a question-bearing return. Returns
+ * false when no parked record carries a fresh answer, so the caller leaves the
+ * run untouched.
+ */
+function adoptAnsweredParkedRun(
+  state: RunState,
+  runDir: string,
+  parked: readonly StepRecord[],
+  deps: RuntimeDeps,
+): boolean {
+  if (!parked.some((step) => hasFreshAnswer(runDir, step.id))) return false
+  // An operator stop that adopted a question-bearing return parks the record
+  // with `preParkStatus: "stopped"`, so the answered resume must undo the rest
+  // of the stop exactly as the resume control path does.
+  const operatorStop =
+    state.run.stopReason === "operator" && parked.some((step) => step.preParkStatus === "stopped")
+  // The park recorded the status it interrupted. Clearing it makes the adoption
+  // tick restore `running`, so that same tick re-dispatches the answered step
+  // instead of stopping at a restored `paused`.
+  for (const step of parked) step.preParkStatus = undefined
+  if (operatorStop) {
+    delete state.run.stopReason
+    delete state.run.stopDimension
+    for (const step of Object.values(state.steps)) {
+      if (step.status === "abandoned") resetStoppedRecord(step)
+    }
+    // A stopped resume clears the consecutive-error streak so the answered tick
+    // does not re-pause at the budget gate.
+    state.consumed = countVerified(state.consumed)
+    // A `do` loop already at its `max_rounds` gets one more round on the
+    // stopped resume path too, so the answered tick dispatches it.
+    for (const instance of state.instances) {
+      if (instance.verb !== "do") continue
+      if (state.steps[instance.id]?.status === "pending") {
+        grantDoResumeRound(state, runDir, instance, deps.clock.now())
+      }
+    }
+  }
+  return true
+}
+
+/**
  * Build the service over a default repository, the runtime dependencies, and the
  * per-run gated tick. Every `run` and `resume` goes through `tickOne` rather than
  * calling `tick` directly, so no service entry point ticks outside the gate.
@@ -126,10 +184,41 @@ export function createService(
   deps: RuntimeDeps,
   defaultRepo: string,
   tickOne: (runDir: string) => Promise<boolean>,
-  options: { readonly supervision?: Supervision } = {},
+  options: {
+    readonly supervision?: Supervision
+    readonly wake?: (runDir: string) => void
+  } = {},
 ): MacroService {
   const repoOf = (repo?: string) => repo ?? defaultRepo
   const trackedRunDirs = new Set<string>()
+
+  const answerRun = (input: {
+    run: string
+    step: string
+    text: string
+    repo?: string
+    by?: string
+  }): ServiceResult => {
+    const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+    if (!found.ok) return { ok: false, error: found.error }
+    const state = readState(found.runDir)
+    if (!state) return { ok: false, error: "run state is unreadable" }
+    // Accept an answer for any parked record, so an operator can answer a
+    // later lane's question before whichever parked record comes first.
+    const parked = Object.values(state.steps).find(
+      (step) => step.status === "parked" && step.id === input.step,
+    )
+    if (!parked) {
+      return { ok: false, error: `no open question '${input.step}'` }
+    }
+    writeAnswer(found.runDir, {
+      id: input.step,
+      answer: input.text,
+      by: input.by ?? "operator",
+      at: new Date(deps.clock.now()).toISOString(),
+    })
+    return { ok: true }
+  }
 
   // Attach the registry's read-time label and recovery hint to a snapshot. A
   // service with no registry, or one holding no entry for the run, returns the
@@ -212,35 +301,7 @@ export function createService(
         // accepts a question for any of them, and it tests answer freshness
         // rather than the record's `answered` flag, which a re-park resets while
         // the consumed answer file stays on disk.
-        if (parked.some((step) => hasFreshAnswer(found.runDir, step.id))) {
-          // An operator stop that adopted a question-bearing return parks the
-          // record with `preParkStatus: "stopped"`, so the answered resume must
-          // undo the rest of the stop exactly as the resume control path does.
-          const operatorStop =
-            state.run.stopReason === "operator" &&
-            parked.some((step) => step.preParkStatus === "stopped")
-          // The park recorded the status it interrupted. Clearing it makes the
-          // adoption tick restore `running`, so that same tick re-dispatches the
-          // answered step instead of stopping at a restored `paused`.
-          for (const step of parked) step.preParkStatus = undefined
-          if (operatorStop) {
-            delete state.run.stopReason
-            delete state.run.stopDimension
-            for (const step of Object.values(state.steps)) {
-              if (step.status === "abandoned") resetStoppedRecord(step)
-            }
-            // A stopped resume clears the consecutive-error streak so the
-            // answered tick does not re-pause at the budget gate.
-            state.consumed = countVerified(state.consumed)
-            // A `do` loop already at its `max_rounds` gets one more round on
-            // the stopped resume path too, so the answered tick dispatches it.
-            for (const instance of state.instances) {
-              if (instance.verb !== "do") continue
-              if (state.steps[instance.id]?.status === "pending") {
-                grantDoResumeRound(state, found.runDir, instance, deps.clock.now())
-              }
-            }
-          }
+        if (adoptAnsweredParkedRun(state, found.runDir, parked, deps)) {
           writeState(found.runDir, state)
           trackedRunDirs.add(found.runDir)
           await tickOne(found.runDir)
@@ -314,25 +375,26 @@ export function createService(
     },
 
     answer(input) {
+      return answerRun(input)
+    },
+
+    async answerAndWake(input) {
+      const result = answerRun(input)
+      if (!result.ok) return result
       const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
-      if (!found.ok) return { ok: false, error: found.error }
+      if (!found.ok) return result
+      // An untracked run has no ticker ownership here, so it stays on the
+      // explicit `macro resume` adoption recipe.
+      if (!trackedRunDirs.has(found.runDir)) return result
       const state = readState(found.runDir)
-      if (!state) return { ok: false, error: "run state is unreadable" }
-      // Accept an answer for any parked record, so an operator can answer a
-      // later lane's question before whichever parked record comes first.
-      const parked = Object.values(state.steps).find(
-        (step) => step.status === "parked" && step.id === input.step,
-      )
-      if (!parked) {
-        return { ok: false, error: `no open question '${input.step}'` }
+      if (state !== null && state.run.status === "awaiting_operator") {
+        const parked = Object.values(state.steps).filter((step) => step.status === "parked")
+        if (adoptAnsweredParkedRun(state, found.runDir, parked, deps)) {
+          writeState(found.runDir, state)
+        }
       }
-      writeAnswer(found.runDir, {
-        id: input.step,
-        answer: input.text,
-        by: input.by ?? "operator",
-        at: new Date(deps.clock.now()).toISOString(),
-      })
-      return { ok: true }
+      options.wake?.(found.runDir)
+      return result
     },
 
     logs(input) {

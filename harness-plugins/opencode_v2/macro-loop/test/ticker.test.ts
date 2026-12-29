@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -30,7 +31,9 @@ import { defaultRegistryDir } from "../src/registry.js"
 import { startRun } from "../src/run.js"
 import { createService } from "../src/service.js"
 import { readState, mailboxPath, readLog, runRootOf, statePath, type RunState } from "../src/state.js"
-import { createTicker } from "../src/ticker.js"
+import { rpcHandlers } from "../src/rpc.js"
+import { createSupervision, acquireLease, leaseHeldByOther } from "../src/supervision.js"
+import { createTicker, WAKE_DEBOUNCE_MS } from "../src/ticker.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
@@ -1469,5 +1472,388 @@ end
       setSpy.mockRestore()
       clearSpy.mockRestore()
     }
+  })
+})
+
+/** Wait past the debounce window so a scheduled wake has fired and ticked. */
+function afterWake(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, WAKE_DEBOUNCE_MS + 60))
+}
+
+/**
+ * A plugin setup fake whose session methods let a real run dispatch and whose
+ * hooks expose the idle handler, registered commands, and registered tools.
+ */
+function wakePluginContext(repo: string) {
+  type IdleEvent = { sessionID: string; background: unknown[] }
+  const state = {
+    idle: undefined as ((event: IdleEvent) => void) | undefined,
+    created: [] as Array<{ agent?: string; location?: { directory?: string } }>,
+    commands: [] as Array<{ name: string; execute: (input: unknown) => Promise<void> }>,
+    tools: [] as Array<{
+      name: string
+      execute: (
+        input: unknown,
+        context: { sessionID: string },
+      ) => Promise<{ content: string }>
+    }>,
+    intervals: [] as Array<{ ms: number }>,
+  }
+  let next = 0
+  const ctx = {
+    location: { directory: repo },
+    session: {
+      create: async (input: { agent?: string; location?: { directory?: string } }) => {
+        state.created.push(input)
+        next += 1
+        return { id: `child-${next}` }
+      },
+      prompt: async () => {},
+      synthetic: async () => ({ data: {} }),
+      interrupt: async () => {},
+      get: async () => ({
+        outcome: null,
+        tokens: { input: 0, output: 0 },
+        time: { busy: null, idle: null },
+      }),
+      list: async () => ({ data: [] }),
+      context: async () => [],
+      update: async () => {},
+      remove: async () => {},
+      hook: async (name: string, handler: (event: IdleEvent) => void) => {
+        if (name === "experimental.idle") state.idle = handler
+        return { dispose: async () => {} }
+      },
+    },
+    agent: { get: async () => ({ data: { id: "build" } }) },
+    command: {
+      list: async () => ({ location: {}, data: [] }),
+      transform: async (callback: (editor: { add: (def: never) => void }) => void) => {
+        callback({ add: (def) => state.commands.push(def as never) })
+        return { dispose: async () => {} }
+      },
+    },
+    tool: {
+      transform: async (callback: (editor: { add: (def: never) => void }) => void) => {
+        callback({ add: (def) => state.tools.push(def as never) })
+        return { dispose: async () => {} }
+      },
+    },
+    rpc: {
+      register: async () => ({ events: { emit: async () => {} }, dispose: async () => {} }),
+    },
+  }
+  return { ctx, state }
+}
+
+describe("debounced per-run wake", () => {
+  test("a wake ticks only its tracked run and leaves a sibling run alone", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, SINGLE)
+    const service = makeService(deps, repo)
+    const first = await service.run({ spec: specPath, agent: "build" })
+    const second = await service.run({ spec: specPath, agent: "build" })
+    const firstDir = join(runRootOf(repo), first.runId)
+    const secondDir = join(runRootOf(repo), second.runId)
+    const gated = createTicker(() => tickableRuns(service), deps)
+
+    gated.wake(firstDir)
+    await afterWake()
+    gated.dispose()
+
+    expect((readState(firstDir) as RunState).steps.s1.status).toBe("done")
+    expect((readState(secondDir) as RunState).steps.s1.status).toBe("dispatched")
+  })
+
+  test("a wake for a run outside the tracked set is refused", async () => {
+    const { runDir, deps } = await boot()
+    const gated = createTicker(() => [], deps)
+    gated.wake(runDir)
+    await afterWake()
+    gated.dispose()
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("pending")
+  })
+
+  test("a wake during an in-flight tick coalesces into one follow-up tick without overlap", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(
+      repo,
+      `macro two
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`,
+    )
+    const service = makeService(deps, repo)
+    const { runId } = await service.run({ spec: specPath, agent: "build" })
+    const runDir = join(runRootOf(repo), runId)
+
+    // Hold step two's dispatch open so the first wake's tick is in flight while
+    // a second wake arrives.
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const originalCreate = child.create.bind(child)
+    let blocked = false
+    child.create = async (input) => {
+      if (!blocked) {
+        blocked = true
+        await gate
+      }
+      return originalCreate(input)
+    }
+    let active = 0
+    let maxActive = 0
+    let ticks = 0
+    const gated = createTicker(() => tickableRuns(service), deps, {
+      beforeTick: () => {
+        active += 1
+        ticks += 1
+        maxActive = Math.max(maxActive, active)
+      },
+      afterTick: () => {
+        active -= 1
+      },
+    })
+
+    gated.wake(runDir)
+    await afterWake()
+    expect(active).toBe(1)
+    gated.wake(runDir)
+    await afterWake()
+    expect(active).toBe(1)
+    release()
+    await afterWake()
+    gated.dispose()
+
+    expect(maxActive).toBe(1)
+    expect(ticks).toBe(2)
+  })
+
+  test("a run whose lease another live holder owns is not ticked by a wake", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, SINGLE)
+    const service = makeService(deps, repo)
+    const { runId } = await service.run({ spec: specPath, agent: "build" })
+    const runDir = join(runRootOf(repo), runId)
+    const supervision = createSupervision()
+    expect(acquireLease(runDir, "foreign-token", clock.now())).toBe(true)
+    const gated = createTicker(() => tickableRuns(service), deps, {
+      canWake: (dir) => !leaseHeldByOther(dir, supervision.token, clock.now()),
+    })
+
+    gated.wake(runDir)
+    await afterWake()
+    gated.dispose()
+
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+  })
+})
+
+describe("in-process wake callers", () => {
+  test("an idle observation in the owning instance wakes its run while the interval stays registered", async () => {
+    const repo = tempRepo({ "alpha.md": taskFile("alpha") })
+    const { ctx, state } = wakePluginContext(realpathSync(repo))
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation(((fn: unknown, ms: number) => {
+      state.intervals.push({ ms })
+      return 1
+    }) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+    const cleanup = await plugin.setup(ctx as never)
+    try {
+      const macros = join(repo, ".opencode", "macros")
+      mkdirSync(macros, { recursive: true })
+      writeFileSync(join(macros, "one.macro"), "macro one\nstep implement tasks/alpha.md\n")
+      const command = state.commands[0]
+      await command.execute({
+        sessionID: "origin",
+        prompt: { text: "run one --agent build" },
+        delivery: "steer",
+      })
+      const runRoot = runRootOf(realpathSync(repo))
+      const entries = readdirSync(runRoot).filter((entry) =>
+        existsSync(join(runRoot, entry, "state.json")),
+      )
+      expect(entries).toHaveLength(1)
+      const runDir = join(runRoot, entries[0])
+      const record = (readState(runDir) as RunState).steps.s1
+      expect(record.status).toBe("dispatched")
+      const sessionID = record.sessionID as string
+      writeJsonAtomic(record.returnPath, {
+        step: "s1",
+        session: sessionID,
+        status: "ok",
+        summary: "done",
+        artifacts: [],
+      })
+
+      if (!state.idle) throw new Error("no idle hook")
+      state.idle({ sessionID, background: [] })
+      await afterWake()
+
+      expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
+      expect(state.intervals).toEqual([{ ms: 30_000 }])
+    } finally {
+      if (typeof cleanup === "function") await cleanup()
+      setSpy.mockRestore()
+      clearSpy.mockRestore()
+    }
+  })
+
+  test("a lane instance's idle and macro_return wake is refused and the owning tick consumes the return", async () => {
+    const repo = tempRepo()
+    // Stamp the owning tick's heartbeat at real now so the lane instance's
+    // setup sees a fresh live owner and does not adopt the stranded run.
+    const clock = new FakeClock(Date.now())
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, SINGLE)
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const runDir = started.runDir
+    await tick(runDir, deps)
+    const record = (readState(runDir) as RunState).steps.s1
+    const sessionID = record.sessionID as string
+    const lane = laneWorktreePath(runDir, "s1/t1")
+    mkdirSync(dirname(lane), { recursive: true })
+    execFileSync("git", ["worktree", "add", "-q", "-b", "macro-lane/wake/s1-t1", lane], {
+      cwd: repo,
+    })
+    const { ctx, state } = wakePluginContext(lane)
+    const setSpy = spyOn(globalThis, "setInterval").mockImplementation((() => 1) as never)
+    const clearSpy = spyOn(globalThis, "clearInterval").mockImplementation((() => {}) as never)
+    const cleanup = await plugin.setup(ctx as never)
+    try {
+      if (!state.idle) throw new Error("no idle hook")
+      // The lane instance sees the idle event, writes the marker under the
+      // owning run directory, clears it on an empty event, and its wake is
+      // refused because this instance tracks no run.
+      state.idle({ sessionID, background: [{ type: "shell" }] })
+      expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(true)
+      state.idle({ sessionID, background: [] })
+      expect(existsSync(backgroundMarkerPath(runDir, sessionID))).toBe(false)
+      await afterWake()
+      expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+
+      // The lane child's macro_return lands in the owning run's mailbox, and
+      // its wake is refused, so only the owning instance's next tick advances it.
+      const macroReturn = state.tools.find((tool) => tool.name === "macro_return")
+      if (!macroReturn) throw new Error("no macro_return tool")
+      const written = await macroReturn.execute(
+        { status: "ok", summary: "done" },
+        { sessionID },
+      )
+      expect(written.content).toContain("recorded")
+      expect(existsSync(record.returnPath)).toBe(true)
+      await afterWake()
+      expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+
+      await tick(runDir, deps)
+      expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
+    } finally {
+      if (typeof cleanup === "function") await cleanup()
+      setSpy.mockRestore()
+      clearSpy.mockRestore()
+    }
+  })
+
+  test("answer stays record-only, while the rpc answer handler adopts and wakes a tracked parked run", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, SINGLE)
+    const wakeCalls: string[] = []
+    let service: ReturnType<typeof createService>
+    const gated = createTicker(() => tickableRuns(service), deps)
+    service = createService(deps, repo, gated.tickOne, {
+      wake: (dir) => {
+        wakeCalls.push(dir)
+        gated.wake(dir)
+      },
+    })
+    const { runId } = await service.run({ spec: specPath, agent: "build" })
+    const runDir = join(runRootOf(repo), runId)
+    await gated.tickOne(runDir)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+
+    clock.advance(1_000)
+    expect(service.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({ ok: true })
+    expect(wakeCalls).toEqual([])
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+
+    const handlers = rpcHandlers(service)
+    expect(await handlers.answer({ run: runId, step: "s1", text: "path b", repo })).toEqual({
+      ok: true,
+    })
+    expect(wakeCalls).toEqual([runDir])
+    await afterWake()
+    gated.dispose()
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("Operator answer to your earlier question: path b")
+  })
+
+  test("answerAndWake leaves an untracked run on the macro resume adoption recipe", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const child = new FakeChild()
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one" },
+    })
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, SINGLE)
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    await tick(started.runDir, deps)
+    await tick(started.runDir, deps)
+    const wakeCalls: string[] = []
+    const service = createService(deps, repo, createTicker(() => [], deps).tickOne, {
+      wake: (dir) => wakeCalls.push(dir),
+    })
+    clock.advance(1_000)
+    expect(
+      await service.answerAndWake({ run: started.runId, step: "s1", text: "path b", repo }),
+    ).toEqual({ ok: true })
+    expect(wakeCalls).toEqual([])
+    let state = readState(started.runDir) as RunState
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(state.steps.s1.status).toBe("parked")
+
+    expect(await service.resume({ run: started.runId, repo })).toEqual({ ok: true })
+    state = readState(started.runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
   })
 })

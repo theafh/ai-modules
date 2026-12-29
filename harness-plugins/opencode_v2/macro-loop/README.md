@@ -74,6 +74,8 @@ committed with it.
 
 Run verbs answer inline with the CLI's text; `update` is the one authoring verb that
 hands the edit to the agent, because a slash command cannot edit text interactively.
+In-process `/macro answer` adopts a tracked answered parked run and requests the
+debounced wake, while the CLI `macro answer` stays record-only.
 `new` refuses a name outside `^[a-z0-9][a-z0-9-]*$`, an existing file, and a repo
 target outside a git checkout; `--repo DIR` writes `<DIR>/.opencode/macros/<name>.macro`
 and wins when `--local` is also given, while `--local` selects the server's own repo

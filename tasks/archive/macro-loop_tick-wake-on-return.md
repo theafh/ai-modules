@@ -2,9 +2,11 @@
 description: "Wake a macro-loop run as soon as a return, answer, or idle event arrives instead of waiting for the 30-second interval tick."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T07:02:17Z
-status: ready
+updated: 2026-12-29T13:59:29Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Wake a macro run when a return or answer is written

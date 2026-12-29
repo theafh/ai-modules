@@ -229,7 +229,13 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       if (!run || !step || rest.length === 0) {
         return answer('macro answer: usage is `macro answer <run> <step> TEXT`')
       }
-      const result = ctx.service.answer({ run, step, text: rest.join(" "), repo, by: ctx.by })
+      const result = await ctx.service.answerAndWake({
+        run,
+        step,
+        text: rest.join(" "),
+        repo,
+        by: ctx.by,
+      })
       if (!result.ok) return answer(result.error ?? "answer refused")
       return answer(`answered ${run}`)
     }

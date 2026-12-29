@@ -67,6 +67,7 @@ function fakeService(overrides: Behaviour = {}) {
     resume: [],
     requeue: [],
     answer: [],
+    answerAndWake: [],
     logs: [],
     steps: [],
     stats: [],
@@ -102,6 +103,11 @@ function fakeService(overrides: Behaviour = {}) {
       return overrides.requeue ? overrides.requeue() : { ok: true }
     },
     answer(input) {
+      calls.answer.push(input)
+      return overrides.answer ? overrides.answer() : { ok: true }
+    },
+    async answerAndWake(input) {
+      calls.answerAndWake.push(input)
       calls.answer.push(input)
       return overrides.answer ? overrides.answer() : { ok: true }
     },
@@ -495,6 +501,7 @@ describe("macro tools happy paths", () => {
     })
     expect(text).toBe("answered run-abc")
     expect(calls.answer[0]).toMatchObject({ run: "run-abc", step: "s1", text: "use the small plan" })
+    expect(calls.answerAndWake).toHaveLength(1)
   })
 })
 
@@ -1311,6 +1318,19 @@ describe("macro_return", () => {
 
     await tick(runDir, deps)
     expect((readState(runDir) as RunState).steps.s1.status).toBe("done")
+  })
+
+  test("a recorded return requests the debounced wake for its run", async () => {
+    const { f, runDir, sessionID } = await dispatchedRun()
+    const wakes: string[] = []
+    const tool = tools(fakeService().service, f, {
+      findReturnTarget: returnTargetOf(runDir),
+      wake: (dir) => wakes.push(dir),
+    })("macro_return")
+
+    await tool.execute({ status: "ok", summary: "done" }, sessionID)
+
+    expect(wakes).toEqual([runDir])
   })
 
   test("a findings list is recorded on the mailbox and the step record", async () => {

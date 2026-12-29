@@ -83,7 +83,7 @@ export function rpcHandlers(service: MacroService) {
     stop: async (input: unknown) => service.stop(input as StopInput),
     resume: async (input: unknown) => service.resume(input as ResumeInput),
     requeue: async (input: unknown) => service.requeue(input as RequeueInput),
-    answer: async (input: unknown) => service.answer(input as AnswerInput),
+    answer: async (input: unknown) => service.answerAndWake(input as AnswerInput),
     logs: async (input: unknown) => ({ lines: service.logs(input as LogsInput) }),
     // The success result already carries `{ text, summary }`, and the `{ error }`
     // result is an object too, so the declared object output needs no wrapping.

@@ -60,6 +60,8 @@ export interface MacroToolContext {
   readonly findReturnTarget: (sessionID: string) => ReturnTarget | null
   /** The clock the return log line stamps from. */
   readonly now: () => number
+  /** Request a debounced per-run tick after an in-process write; absent in tests. */
+  readonly wake?: (runDir: string) => void
 }
 
 export interface MacroTool {
@@ -516,22 +518,22 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         "step",
         "text",
       ]),
-      execute: (input) => {
+      execute: async (input) => {
         const run = text(input, "run")
         const step = text(input, "step")
         const answer = text(input, "text")
         if (run === undefined || step === undefined || answer === undefined) {
-          return Promise.resolve('macro answer: usage is `macro answer <run> <step> TEXT`')
+          return 'macro answer: usage is `macro answer <run> <step> TEXT`'
         }
-        const result = ctx.service.answer({
+        const result = await ctx.service.answerAndWake({
           run,
           step,
           text: answer,
           repo: repoOf(ctx, input),
           by: ctx.by,
         })
-        if (!result.ok) return Promise.resolve(result.error ?? "answer refused")
-        return Promise.resolve(`answered ${run}`)
+        if (!result.ok) return result.error ?? "answer refused"
+        return `answered ${run}`
       },
     },
     {
@@ -664,6 +666,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           const message = error instanceof Error ? error.message : String(error)
           return Promise.resolve(`macro_return: could not record the return for ${target.step}: ${message}`)
         }
+        ctx.wake?.(target.runDir)
         return Promise.resolve(`recorded the return for ${target.step}`)
       },
     },
