@@ -459,8 +459,10 @@ assert_contains "$auto_shaper_agent" 'Make no edit, split, relocation, or final 
   "auto_shaper_task forbids any edit, split, relocation, or report before the verifier verdict"
 assert_contains "$auto_shaper_agent" "use the host's native wait tool first when the host exposes one" \
   "auto_shaper_task wait rule uses the native wait tool first"
-assert_contains "$auto_shaper_agent" 'otherwise follow the delivery shape the host is recorded to have' \
-  "auto_shaper_task wait rule follows the recorded host delivery shape"
+assert_contains "$auto_shaper_agent" 'otherwise follow the delivery shape the host is recorded to have in `../skills/harness_portability/references/delegation-surfaces.md`' \
+  "auto_shaper_task wait rule follows the recorded host delivery shape at a path resolved from the agent directory"
+assert_contains "$auto_shaper_agent" '`../skills/task_auto_check/SKILL.md` and `../skills/git_auto_review/SKILL.md`' \
+  "auto_shaper_task names both canonical helper_wait skills by paths resolved from the agent directory"
 assert_contains "$auto_shaper_agent" 'where the host'"'"'s delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice' \
   "auto_shaper_task wait rule names the verification gap and uses foreground/batch delivery on an unrecorded host"
 assert_contains "$auto_shaper_agent" 'End the turn only on a result-bearing completion notice, and never busy-poll' \
