@@ -1813,8 +1813,13 @@ def is_placeholder(value):
         return True
     if text in ("...", "\u2026"):
         return True
-    if re.match(r"^<[^>]+>$", text):
-        return True
+    tag = re.match(r"^<([^>]+)>$", text)
+    if tag:
+        interior = tag.group(1)
+        if interior in ("...", "\u2026"):
+            return True
+        if re.match(r"^[a-z][a-z0-9_-]*$", interior):
+            return True
     lowered = text.lower()
     tokens = [token for token in re.split(r"[^a-z0-9]+", lowered) if token]
     return any(marker in tokens for marker in PLACEHOLDER_MARKERS)

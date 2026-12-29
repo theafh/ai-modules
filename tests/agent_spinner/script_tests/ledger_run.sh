@@ -928,6 +928,46 @@ scenario_snapshot_receipt() {
     fi
 }
 
+scenario_placeholder_tag_receipt() {
+    dir="$1"
+    setup_repo "$dir"
+    printf '<div id="confirm-overlay">\n</div>\n<path>\n<label>\n' > "$dir/a.txt"
+    ledger "$dir" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+
+    if "$PY" - <<'PY'
+import re
+
+raise SystemExit(0 if re.match(r"^<[^>]+>$", '<div id="confirm-overlay">') else 1)
+PY
+    then
+        ok "the pre-fix angle-bracket predicate rejects the HTML element receipt"
+    else
+        bad "the pre-fix angle-bracket predicate rejects the HTML element receipt"
+    fi
+
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"<div id=\"confirm-overlay\">"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "a verbatim HTML element receipt from the recorded input is accepted"
+    else
+        bad "a verbatim HTML element receipt from the recorded input is accepted"
+    fi
+
+    for slot in '<path>' '<label>'; do
+        emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"a.txt\",\"how\":\"full\",\"receipt\":\"$slot\"}]}"
+        out=$(ledger "$dir" accept check:r 2>&1)
+        rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq 'examined receipt is a placeholder'; then
+            ok "a $slot examined receipt is refused by the placeholder guard"
+        else
+            bad "a $slot examined receipt is refused by the placeholder guard (rc=$rc out=$out)"
+        fi
+    done
+}
+
 scenario_rebrief() {
     dir="$1"
     setup_repo "$dir"
@@ -6799,6 +6839,7 @@ run_all_scenarios() {
     scenario_findings_schema "$root/findings-schema"
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"
+    scenario_placeholder_tag_receipt "$root/placeholder-tag-receipt"
     scenario_rebrief "$root/rebrief"
     scenario_status "$root/status"
     scenario_status_fresh_and_record "$root/status-fresh"
