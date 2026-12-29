@@ -248,6 +248,9 @@ a completed result with no retry.
   with no recorded-input exemption.
 - An examined path with no recorded input version, or a receipt missing from
   that recorded version.
+- An examined path whose recorded snapshot was taken after the row was
+  dispatched: a row's input snapshot must be made before dispatch, and a
+  snapshot taken after `dispatched_at` is refused at `accept`.
 - An examined list that does not cover an obligation.
 - A checklist entry that is not an object, a verdict outside `pass` and `fail`,
   a placeholder span, or a passing line with no span.
@@ -497,7 +500,11 @@ the same terms as `brief`, so no dispatch follows a brief the refusal held.
 
 ### `accept`
 
-Take in a helper's return.
+Take in a helper's return. A row's input snapshot must be made before
+dispatch: `accept` refuses an examined path whose recorded snapshot was taken
+after the row's `dispatched_at`, while an equal or earlier snapshot time, a
+brief-written copy with no recorded snapshot time, and a row with no
+`dispatched_at` stay accepted.
 
 - `label` (positional): the roster row.
 - `--stdin [LABEL]`: read the verbatim final message or a piped host log from
@@ -666,7 +673,12 @@ gate's recorded `baseline_rc`.
 Make read copies for one row. Each copy lands at
 `snapshots/inputs/<label>/<path>`, the location `recorded_input_path` reads and
 `brief --target` writes, so one call records every mandated input of a reading
-row and `accept` finds a recorded version for each examined path. A path
+row and `accept` finds a recorded version for each examined path. A row's
+input snapshot must be made before dispatch: each call records a UTC ISO 8601
+`snapshotted_at` timestamp with microseconds under
+`run["snapshots"][<label>]` and appends a ledger event carrying the same time,
+and `accept` refuses an examined path whose recorded snapshot time is later
+than the row's `dispatched_at`. A path
 resolving to a reserved brief input copy (`request.txt`, `intent.md`, or
 `returns/<relay>.md` under the same label) is refused with a named error before
 anything is copied. A path resolving outside the project is refused with a named

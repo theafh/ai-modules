@@ -1428,6 +1428,71 @@ scenario_quoted_placeholder_words() {
     done
 }
 
+scenario_snapshot_after_dispatch() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --unit-path check:r=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "a snapshot taken before dispatch is accepted"
+    else
+        bad "a snapshot taken before dispatch is accepted"
+    fi
+
+    dir2="$dir/after"
+    setup_repo "$dir2"
+    ledger "$dir2" init --unit check:r --unit-path check:r=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir2" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir2" dispatch check:r >/dev/null 2>&1
+    ledger "$dir2" snapshot check:r a.txt >/dev/null 2>&1
+    if "$PY" - "$dir2/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+entry = (run.get("snapshots") or {}).get("check:r") or {}
+stamp = entry.get("snapshotted_at", "")
+if "." not in stamp:
+    raise SystemExit("snapshot timestamp lacks a fractional-second component: %r" % stamp)
+PY
+    then
+        ok "run.json records a fractional-second snapshot timestamp for the label"
+    else
+        bad "run.json records a fractional-second snapshot timestamp for the label"
+    fi
+    token=$(token_of "$dir2" check:r)
+    emit_return "$dir2" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    out=$(ledger "$dir2" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "post-dispatch snapshot"; then
+        ok "a snapshot taken after dispatch is refused at accept"
+    else
+        bad "a snapshot taken after dispatch is refused at accept (rc=$rc)"
+    fi
+    if printf '%s\n' "$out" | grep -Fq "a.txt"; then
+        ok "the post-dispatch snapshot refusal names the examined path"
+    else
+        bad "the post-dispatch snapshot refusal names the examined path"
+    fi
+
+    dir3="$dir/pending"
+    setup_repo "$dir3"
+    ledger "$dir3" init --unit check:r --unit-path check:r=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir3" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir3" snapshot check:r a.txt >/dev/null 2>&1
+    token=$(token_of "$dir3" check:r)
+    emit_return "$dir3" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir3" accept check:r >/dev/null 2>&1; then
+        ok "a snapshot on a pending row that was never dispatched stays accepted"
+    else
+        bad "a snapshot on a pending row that was never dispatched stays accepted"
+    fi
+}
+
 scenario_rebrief() {
     dir="$1"
     setup_repo "$dir"
@@ -6653,8 +6718,8 @@ PY
     git -C "$dir" commit -qm "pages"
     ledger "$dir" init --unit writer:family --bound 60 --wave 3 >/dev/null 2>&1
     ledger "$dir" brief writer:family --body "Repair the family pages." >/dev/null 2>&1
-    ledger "$dir" dispatch writer:family >/dev/null 2>&1
     ledger "$dir" snapshot writer:family p1.md p2.md p3.md >/dev/null 2>&1
+    ledger "$dir" dispatch writer:family >/dev/null 2>&1
     token=$(token_of "$dir" writer:family)
     emit_return "$dir" writer:family "$token" '{"examined":[{"path":"p1.md","how":"full","receipt":"one"},{"path":"p2.md","how":"full","receipt":"two"},{"path":"p3.md","how":"full","receipt":"three"}]}'
     printf 'one changed\n' > "$dir/p1.md"
@@ -6693,8 +6758,8 @@ PY
     git -C "$dir" commit -qm "pages"
     ledger "$dir" init --unit writer:family --bound 60 --wave 3 >/dev/null 2>&1
     ledger "$dir" brief writer:family --body "Repair the family pages." >/dev/null 2>&1
-    ledger "$dir" dispatch writer:family >/dev/null 2>&1
     ledger "$dir" snapshot writer:family p1.md p2.md >/dev/null 2>&1
+    ledger "$dir" dispatch writer:family >/dev/null 2>&1
     token=$(token_of "$dir" writer:family)
     emit_return "$dir" writer:family "$token" '{"examined":[{"path":"p1.md","how":"full","receipt":"one"},{"path":"p2.md","how":"full","receipt":"two"}],"own_authority":[{"text":"Repaired p3.md under the family authority","page":"p3.md"}]}'
     printf 'one changed\n' > "$dir/p1.md"
@@ -7402,6 +7467,7 @@ run_all_scenarios() {
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_placeholder_tag_receipt "$root/placeholder-tag-receipt"
     scenario_quoted_placeholder_words "$root/quoted-placeholder-words"
+    scenario_snapshot_after_dispatch "$root/snapshot-after-dispatch"
     scenario_rebrief "$root/rebrief"
     scenario_status "$root/status"
     scenario_status_fresh_and_record "$root/status-fresh"

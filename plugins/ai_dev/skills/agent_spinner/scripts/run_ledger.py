@@ -191,6 +191,13 @@ def now_utc():
     ).isoformat()
 
 
+def now_utc_precise():
+    """Return a UTC ISO 8601 timestamp that keeps microseconds."""
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(
+        timespec="microseconds"
+    )
+
+
 def die(message, code=2):
     sys.stderr.write("run_ledger.py: %s\n" % message)
     raise SystemExit(code)
@@ -884,8 +891,16 @@ class Ledger(object):
             if os.path.exists(brief):
                 lower = datetime.datetime.fromtimestamp(
                     os.path.getmtime(brief), datetime.timezone.utc
-                ).replace(microsecond=0)
-        return lower, parse_utc(row.get("returned_at"))
+                )
+        upper = parse_utc(row.get("returned_at"))
+        # Log records and returned_at stay second-granular, so truncate both
+        # bounds to whole seconds before comparing; a microsecond-precise
+        # dispatched_at must not push the lower bound past a same-second read.
+        if lower is not None:
+            lower = lower.replace(microsecond=0)
+        if upper is not None:
+            upper = upper.replace(microsecond=0)
+        return lower, upper
 
 
 def parse_key_value(items, what):
@@ -1892,7 +1907,7 @@ def cmd_dispatch(args):
 
     row["state"] = "dispatched"
     row["attempts"] = str(int(row.get("attempts") or 0) + 1)
-    row["dispatched_at"] = now_utc()
+    row["dispatched_at"] = now_utc_precise()
     row["spawn_route"] = args.route or row.get("spawn_route") or "generic"
     row["helper_id"] = args.helper_id or row.get("helper_id", "")
     row["model_req"] = args.model if args.model is not None else row.get("model_req", "")
@@ -2012,6 +2027,12 @@ def validate_return(led, row, text, source):
         errors.append("examined is not a list")
         examined = []
     examined_paths = []
+    snapshot_entry = (led.run.get("snapshots") or {}).get(label) or {}
+    if not isinstance(snapshot_entry, dict):
+        snapshot_entry = {}
+    snapshot_paths = set(snapshot_entry.get("paths") or [])
+    snapshot_time = parse_utc(snapshot_entry.get("snapshotted_at"))
+    dispatched_time = parse_utc(row.get("dispatched_at"))
     for entry in examined:
         if not isinstance(entry, dict):
             errors.append("examined entry is not an object")
@@ -2026,6 +2047,17 @@ def validate_return(led, row, text, source):
             errors.append("examined how %r is outside full|searched|unreachable" % how)
         if is_empty_html_comment(receipt):
             errors.append("examined receipt is a placeholder for %s" % path)
+            continue
+        if (
+            snapshot_time is not None
+            and dispatched_time is not None
+            and norm_path(led.root, path) in snapshot_paths
+            and snapshot_time > dispatched_time
+        ):
+            errors.append(
+                "examined %s has a post-dispatch snapshot: snapshotted_at %s is later than dispatched_at %s"
+                % (path, snapshot_entry.get("snapshotted_at"), row.get("dispatched_at"))
+            )
             continue
         recorded = recorded_input_path(led, label, path)
         if not recorded:
@@ -3650,10 +3682,22 @@ def cmd_snapshot(args):
                 die("snapshot source %s does not exist" % rel)
             shutil.copyfile(src, dest)
         copied += 1
+    stamp = now_utc_precise()
     led.run.setdefault("snapshots", {})[args.label] = {
         "base": bool(args.base),
         "paths": list(rels),
+        "snapshotted_at": stamp,
     }
+    led.append(
+        {
+            "type": "snapshot",
+            "label": args.label,
+            "base": bool(args.base),
+            "paths": list(rels),
+            "snapshotted_at": stamp,
+            "at": stamp,
+        }
+    )
     led.save()
     print("snapshotted: %d file(s) for %s" % (copied, args.label))
     return 0
