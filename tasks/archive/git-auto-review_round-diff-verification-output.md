@@ -2,9 +2,11 @@
 description: "Keep git_auto_review orchestrator and fixer verification commands from writing ignored build output into the tree between Snapshot and the round diff."
 scope: plugins/ai_dev/skills/git_auto_review
 created: 2026-12-25T17:23:11Z
-updated: 2026-12-26T00:41:07Z
-status: ready
+updated: 2026-12-29T04:03:53Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Keep verification build output out of the git_auto_review round diff
@@ -19,7 +21,7 @@ Every command `auto_fixer_git` runs, including a test or build it runs to verify
 - `plugins/ai_dev/agents/auto_fixer_git.md` scopes its byproduct rule to "Run each reproduction you write or extend with its byproducts kept out of the repository", so a test or build command the fixer runs to verify a fix, outside a reproduction, is not covered.
 - `plugins/ai_dev/skills/git_auto_review/SKILL.md` `<round_driver>` and the **Stop rule.**'s Snapshot and Fix steps place no constraint on the orchestrator's own verification commands between Snapshot and `run_round_diff.sh`; the `pre-fix.ignored.manifest` entry in `<snapshots>` leaves out the run's own `.git_auto_review/` folder and the harness run-output trees, not build output.
 - Recorded incident: in OpenCode session `ses_d8c89e2e2ffe` (2026-12-14), `run_snapshot.sh` ran at 08:16:49, the orchestrator ran `cargo test` at 08:40:00, and `run_round_diff.sh --round 1` at 08:40:33 wrote `target/` artefacts into the round diff; the orchestrator reported the pollution at 08:41:23 and hand-rebuilt `pre-fix.ignored.manifest` to recover. A second instance (`ses_d8820121fffe`) carried `__pycache__` hunks from the fixer side in a round-1 diff.
-- Prior art: archived [git auto fixer build byproducts task](archive/git-auto-review_git-auto-fixer-build-byproducts.md) generalised the byproduct rule for reproductions and explicitly left round-diff ignored-path handling out of scope; archived [gate guard ignored paths task](archive/git-auto-review_gate-guard-ignored-paths.md) out-of-scoped extending the bytecode exclusion into `run_round_diff.sh`. No live task covers the orchestrator's verification commands or the fixer's non-reproduction test commands.
+- Prior art: archived [git auto fixer build byproducts task](git-auto-review_git-auto-fixer-build-byproducts.md) generalised the byproduct rule for reproductions and explicitly left round-diff ignored-path handling out of scope; archived [gate guard ignored paths task](git-auto-review_gate-guard-ignored-paths.md) out-of-scoped extending the bytecode exclusion into `run_round_diff.sh`. No live task covers the orchestrator's verification commands or the fixer's non-reproduction test commands.
 
 ## Approach
 

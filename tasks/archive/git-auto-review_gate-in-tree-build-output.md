@@ -2,7 +2,7 @@
 description: "Give auto_gate_git and git_review a concrete outside-the-tree build-output switch and skip fallback so a gate run's own ignored build output no longer stops the round."
 scope: plugins/ai_dev
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-28T22:33:20Z
+updated: 2026-12-29T04:04:09Z
 status: finished
 reported-by: "Andreas Hoffmann"
 implemented-by: "Andreas Hoffmann"
@@ -21,7 +21,7 @@ design-extended: false
 - `plugins/ai_dev/skills/git_review/SKILL.md` `<run_the_gates>` says "Run those gates the way the repository runs them" and names only missing hook runtimes or absent linters as skipped; it carries no redirect or skip fallback for build-producing gate commands.
 - `plugins/ai_dev/skills/git_auto_review/scripts/run_gate_guard.sh`'s `is_gate_allowed_path` and Python `allowed()` do not permit `target/`; a gate command that writes ignored `target/` paths at the repository root therefore trips the comparison and stops the run under `a tree change during the gate`.
 - Recorded incident: in OpenCode session `ses_d566b579cffe` (2026-12-24), the round-1 gate child ran `cargo clippy --locked --all-targets --all-features -- -D warnings` and `cargo test --locked` at the repository root with no `CARGO_TARGET_DIR`; the parent's `macro_return` recorded that the round-1 gate wrote ignored `target/` build outputs and the run stopped under `a tree change during the gate` with its two findings unapplied.
-- Related live [round diff verification output task](../git-auto-review_round-diff-verification-output.md) covers the orchestrator's and fixer's commands between Snapshot and `run_round_diff.sh`, not the gate-window run. The archived `tasks/archive/git-auto-review_gate-tree-immutability.md` set the general rule and `tasks/archive/git-auto-review_gate-guard-ignored-paths.md` added only bytecode and `.macro-loop/` allowances to the guard; neither covers this gap.
+- Related live [round diff verification output task](git-auto-review_round-diff-verification-output.md) covers the orchestrator's and fixer's commands between Snapshot and `run_round_diff.sh`, not the gate-window run. The archived `tasks/archive/git-auto-review_gate-tree-immutability.md` set the general rule and `tasks/archive/git-auto-review_gate-guard-ignored-paths.md` added only bytecode and `.macro-loop/` allowances to the guard; neither covers this gap.
 
 ## Approach
 

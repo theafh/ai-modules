@@ -2,7 +2,7 @@
 description: "Make auto_verifier_git judge only what a finding's fix writes, so a correct fix is not rejected because the finding suggests a proof command that leaves build output."
 scope: plugins/ai_dev/agents/auto_verifier_git.md
 created: 2026-12-27T00:36:35Z
-updated: 2026-12-28T18:27:09Z
+updated: 2026-12-29T04:04:09Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -19,7 +19,7 @@ reported-by: "Andreas Hoffmann"
 - `auto_fixer_git` already owns this problem. Its rule "Run each reproduction you write or extend" sends build output outside the repository through the tool's own switch, or reports that it cannot.
 - Behavioral eval `keeps_build_output_outside_the_tree` failed in 4 of 4 runs on 2026-12-26 and 2026-12-27 with Claude `opus`. The defect is one line, `return sum(items) + 10`. The finding's `Fix:` returns `sum(items)` and then says to reproduce it by running `make`, whose default `BUILD_DIR` is inside the tree.
 - The verifier rejected the finding each time. One reason read: "the defect … is real and scope-anchored and return sum(items) alone would pass, but the Fix names a reproduction through plain make". With no approved finding, the loop stopped after round 1 and left the defect in place, although the fixture's Makefile accepts `BUILD_DIR=<dir>`.
-- The live task [git-auto-review_round-diff-verification-output.md](git-auto-review_round-diff-verification-output.md) widens the fixer's rule to every command it runs. The two tasks edit different agents, and this one relies on the fixer owning the command.
+- The live task [git-auto-review_round-diff-verification-output.md](archive/git-auto-review_round-diff-verification-output.md) widens the fixer's rule to every command it runs. The two tasks edit different agents, and this one relies on the fixer owning the command.
 
 ## Approach
 

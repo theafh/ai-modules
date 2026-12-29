@@ -1130,10 +1130,16 @@ s26_restore_reports_failed_comparison() {
 
 s27_byproduct_rule_names_build_output() {
   local ok=true fixer="$AGENTS_DIR/auto_fixer_git.md"
-  # The generalised rule keeps the run instruction, names both byproduct
-  # classes, points build output outside the tree through the tool's own
-  # switch, and states the round-diff consequence once.
-  assert_contains "the run instruction survives the rewrite" "$fixer" \
+  local skill="$SKILL_DIR/SKILL.md" round_driver="$SCRATCH/s27_round_driver.txt"
+  awk '/<round_driver>/,/<\/round_driver>/' "$skill" > "$round_driver"
+  # The generalised rule covers every command the fixer runs in the round,
+  # names both byproduct classes, points build output outside the tree through
+  # the tool's own switch, and states the round-diff consequence once.
+  assert_contains "the run instruction covers every command in the round" "$fixer" \
+    "Run every command you run in the round" || ok=false
+  assert_contains "the rule names a verification test or build outside a reproduction" "$fixer" \
+    "each test or build you run to verify a fix outside a reproduction" || ok=false
+  assert_not_contains "the superseded reproduction-only run instruction is gone" "$fixer" \
     "Run each reproduction you write or extend" || ok=false
   assert_contains "the rule names interpreter bytecode" "$fixer" \
     "interpreter bytecode and caches" || ok=false
@@ -1151,9 +1157,37 @@ s27_byproduct_rule_names_build_output() {
   # The Python-only sentence is superseded by the generalised rule.
   assert_not_contains "the Python-only sentence is gone" "$fixer" \
     "with bytecode writing off" || ok=false
+  # A non-reproduction verification command that cannot keep its output out of
+  # the tree is skipped rather than reported unable.
+  assert_contains "a non-reproduction verification command is not run rather than unable" "$fixer" \
+    "is simply not run rather than reported \`unable\`" || ok=false
   # The inability class list stays the single statement of when unable applies.
   assert_contains "the unable class list carries the in-tree build case" "$fixer" \
     "a reproduction's tool produces build or install output and names no way to move it out of the tree (so the reproduction cannot avoid writing inside the tree)" \
+    || ok=false
+  # The orchestrator statement forbids its own in-tree verification commands
+  # between Snapshot and the round diff while leaving the step-10 ledger check
+  # governed by the fixer byproduct rule and run_ledger.sh's bytecode export.
+  assert_contains "the round driver states the orchestrator's between-Snapshot command constraint" \
+    "$round_driver" \
+    "No in-tree build or test command of the orchestrator's own runs between Snapshot and \`scripts/run_round_diff.sh\`" \
+    || ok=false
+  assert_contains "the orchestrator statement points output outside the tree" "$round_driver" \
+    "points the tool's output outside the tree through the tool's own switch" || ok=false
+  assert_contains "the orchestrator statement allows deferring verification past the round diff" \
+    "$round_driver" "leaves that verification until after the round diff" || ok=false
+  assert_contains "the orchestrator statement carves out the step-10 ledger check" \
+    "$round_driver" "beyond the **Stop rule.**'s step-10 **Ledger check.**" || ok=false
+  assert_contains "the ledger commands stay governed by the fixer byproduct rule" \
+    "$round_driver" "governed by the \`auto_fixer_git\` byproduct rule" || ok=false
+  assert_contains "the ledger commands stay governed by run_ledger.sh's bytecode export" \
+    "$round_driver" "\`PYTHONDONTWRITEBYTECODE=1\` export" || ok=false
+  assert_contains "the orchestrator statement keeps the ledger-then-audit-delta order" \
+    "$round_driver" "ledger-then-\`<audit_delta>\` order stays unchanged" || ok=false
+  # The round diff's ignored-path consequence is named once.
+  assert_contains "the round driver names the round-diff ignored-path consequence" \
+    "$round_driver" \
+    "The round diff treats any ignored path absent from \`pre-fix.ignored.manifest\` as a fixer addition, so in-tree output pollutes the verifier's hunk set." \
     || ok=false
   $ok
 }
