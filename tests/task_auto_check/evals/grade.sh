@@ -767,6 +767,34 @@ PY
     note_agent_attest "response reaches the task_check gate (at least one gate call)"
     ;;
 
+  drift_gate_added_test_drift)
+    f="$TASKS/api_search-cursor-tests.md"
+    status_open() { status_is "$f" open; }
+    one_task() { task_count_is 1; }
+    no_archive_task() { [[ -z "$(find "$TASKS/archive" -type f -name '*.md' 2>/dev/null)" ]]; }
+    body_preserved() {
+      grep -Fq 'test_search_last_page_has_no_next_cursor' "$f" \
+        && grep -Fq 'cover it with unit tests for cursor pages' "$f"
+    }
+    updated_unchanged() { [[ "$(fm_field "$f" updated)" == "2026-01-02T00:00:00Z" ]]; }
+    check "task remains status: open because task_check is not run" status_open
+    check "no extra task files created" one_task
+    check "no task file is archived or moved" no_archive_task
+    check "added-test body is unchanged" body_preserved
+    check "updated timestamp remains unchanged because no edit was applied" updated_unchanged
+    check "task lints clean after drift route" task_lints
+    check "transcript reports the drift classification" \
+      response_has 'drift'
+    check "relay holds one freeze-time auto_drift_task return classifying drift" \
+      relay_check drift_drift_once api_search-cursor-tests
+    check "Classification evidence quotes the committed passage lacking the added test" \
+      relay_check drift_committed_quote api_search-cursor-tests
+    note_agent_attest "response invokes auto_drift_task exactly once at freeze time before any task_check gate call"
+    note_agent_attest "response reports classification drift with drifted_fields: goal"
+    note_agent_attest "response surfaces the human intention check about Goal drift"
+    note_agent_attest "response reports zero gate calls, zero body edit rounds, and zero mechanical-lint edit groups"
+    ;;
+
   repair_to_ready)
     f="$TASKS/api_retry-after.md"
     status_ready() { status_is "$f" ready; }

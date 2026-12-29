@@ -13,6 +13,7 @@
 #   intent_drift_human_route  fidelity_rejects_drift
 #   drift_gate_narrowing_clean  drift_gate_refinement_clean
 #   drift_gate_broadening_drift  drift_gate_committed_broadening_clean
+#   drift_gate_added_test_drift
 #   no_verified_fix  cap_override
 #   gate_failure_user_stop  drift_failure_user_stop
 #   verifier_failure_user_stop  guard_rebaseline_after_gate
@@ -81,6 +82,10 @@ case "$eval_id" in
   drift_gate_committed_broadening_clean)
     "$HERE/fixtures/drift_gate_committed_broadening_clean/setup.sh" "$target" >/dev/null
     prompt="Run task_auto_check on tasks/api_search-pagination.md."
+    ;;
+  drift_gate_added_test_drift)
+    "$HERE/fixtures/drift_gate_added_test_drift/setup.sh" "$target" >/dev/null
+    prompt="Run task_auto_check on tasks/api_search-cursor-tests.md."
     ;;
   repair_to_ready)
     "$HERE/fixtures/repair_to_ready/setup.sh" "$target" >/dev/null

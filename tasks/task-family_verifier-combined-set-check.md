@@ -2,7 +2,7 @@
 description: "Require auto_verifier_task to re-read the combined approved edit set and reject a group whose interaction introduces a new blocking issue."
 scope: plugins/ai_dev/agents
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-28T20:47:59Z
+updated: 2026-12-29T05:25:06Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -22,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 ## Approach
 
 - Add one `<policy>` rule to `plugins/ai_dev/agents/auto_verifier_task.md`: after selecting the approved edit set, re-read the combined replacement text as it will read after all edits land, and reject or narrow any edit whose combination introduces a new blocking issue, contradiction, or unprovable Acceptance claim. Keep the existing per-edit and non-overlap rules.
-- Add deterministic assertions to `tests/task_auto_check/script_tests/run.sh` (where `auto_verifier_task` policy is pinned) requiring the combined-set rule and a fail branch for an interaction defect. Coordinate with [the dryrun secret handling task](archive/task-family_dryrun-secret-handling.md), which adds a secret-handling rule to `auto_verifier_task.md`'s `<policy>`, and [the drift broadening task](task-family_drift-broadening-rule.md), which also edits `tests/task_auto_check/script_tests/run.sh`; keep each other's policy clauses and assertions.
+- Add deterministic assertions to `tests/task_auto_check/script_tests/run.sh` (where `auto_verifier_task` policy is pinned) requiring the combined-set rule and a fail branch for an interaction defect. Coordinate with [the dryrun secret handling task](archive/task-family_dryrun-secret-handling.md), which adds a secret-handling rule to `auto_verifier_task.md`'s `<policy>`, and [the drift broadening task](archive/task-family_drift-broadening-rule.md), which also edits `tests/task_auto_check/script_tests/run.sh`; keep each other's policy clauses and assertions.
 - **Out of scope:** changing `task_auto_check`'s scoped re-check or round cap; this task makes the verifier catch interaction defects before they land.
 
 ## Acceptance

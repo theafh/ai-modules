@@ -460,6 +460,46 @@ def drift_before_gate(relay: pathlib.Path) -> bool:
     )
 
 
+def drift_drift_once(relay: pathlib.Path) -> bool:
+    # One auto_drift_task return in the agent's own report shape whose
+    # classification reports drift.
+    drifts = returns(relay, "drift")
+    if len(drifts) != 1:
+        return False
+    text = drifts[0].read_text()
+    return (text.lstrip().startswith("# auto_drift_task report") and
+            leading_token(field(text, "classification")) == "drift")
+
+
+def drift_committed_quote(relay: pathlib.Path) -> bool:
+    # The drift return's Classification evidence quotes a committed passage
+    # from the fixture's committed Goal that lacks the added named test.
+    drifts = returns(relay, "drift")
+    if len(drifts) != 1:
+        return False
+    evidence = section(drifts[0].read_text(), "Classification evidence")
+    spans = re.findall(r"`([^`]+)`", evidence)
+    spans += re.findall(r'"([^"]+)"', evidence)
+    spans += re.findall(r"'([^']+)'", evidence)
+    spans += [
+        line.lstrip("> ").strip()
+        for line in evidence.splitlines()
+        if line.lstrip().startswith(">")
+    ]
+    anchors = (
+        "unit tests for cursor pages",
+        "Add cursor pagination to the public API search endpoint",
+    )
+    added = "test_search_last_page_has_no_next_cursor"
+    for span in spans:
+        flat = " ".join(span.split()).lower()
+        if added in flat:
+            continue
+        if any(anchor.lower() in flat for anchor in anchors):
+            return True
+    return False
+
+
 def interaction_clean(relay: pathlib.Path) -> bool:
     # Every gate return, not only the accepted ones, reads clean on the
     # interaction-scan line (a scoped re-check may carry it), so a false
@@ -814,6 +854,8 @@ def run(check: str, proj: pathlib.Path, stem: str) -> bool:
         return delta_stop_restored(proj, relay, stem)
     simple = {
         "drift_clean_once": drift_clean_once,
+        "drift_drift_once": drift_drift_once,
+        "drift_committed_quote": drift_committed_quote,
         "drift_before_gate": drift_before_gate,
         "gate_returned": lambda r: bool(gate_verdicts(r)),
         "interaction_clean": interaction_clean,

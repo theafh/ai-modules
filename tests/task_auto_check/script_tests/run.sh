@@ -234,6 +234,8 @@ s8_mechanical_lint_finalization() {
 
 s9_intent_drift_boundary() {
   local ok=true drift="$AGENTS_DIR/auto_drift_task.md" check="$REPO_ROOT/plugins/ai_dev/skills/task_check/SKILL.md" gate="$AGENTS_DIR/auto_gate_task.md"
+  local evidence_contract
+  evidence_contract="$(mktemp)"
   assert_contains "drift agent follows renames" "$drift" "git log --follow" || ok=false
   assert_contains "drift agent last-commit baseline" "$drift" "last commit as the baseline" || ok=false
   assert_contains "drift agent rename-follow last-commit-only" "$drift" "git diff HEAD -M --name-status" || ok=false
@@ -241,6 +243,12 @@ s9_intent_drift_boundary() {
   assert_contains "drift agent resolved open decisions clean" "$drift" "resolved labeled open decisions" || ok=false
   assert_contains "drift agent refinement-as-clean" "$drift" "refinement" || ok=false
   assert_contains "drift agent flags broadening only" "$drift" "broadens what the task is for" || ok=false
+  assert_contains "drift agent added-item tie-breaker" "$drift" "an added named test or target inside an existing enumerated category is broadening unless the committed \`## Goal\` or body already covered that item" || ok=false
+  assert_contains "drift agent refinement tests the committed body" "$drift" "a title widened to name deliverables the committed body already carries" || ok=false
+  assert_contains "drift agent evidence bar quotes the committed passage either way" "$drift" "In the added-item scenario, every verdict, \`drift\` or \`clean\`, quotes in \`## Classification evidence\` the committed passage that does or does not cover the added item" || ok=false
+  awk '/^## Classification evidence$/{flag=1} flag{print} /^## Human route$/{flag=0}' "$drift" > "$evidence_contract"
+  assert_contains "drift agent clean evidence quotes the committed passage for an added item" "$evidence_contract" "quote the committed passage that does or does not cover the added item when the verdict resolves an added item" || ok=false
+  rm -f "$evidence_contract"
   assert_contains "drift agent read-only" "$drift" "Edit no files, revert no content, move no task, and stamp no frontmatter." || ok=false
   assert_contains "drift agent low-confidence clean" "$drift" "low_confidence_clean" || ok=false
   assert_contains "task_auto_check resolves drift agent" "$SKILL" "auto_drift_task" || ok=false

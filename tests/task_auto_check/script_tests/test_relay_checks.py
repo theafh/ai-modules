@@ -580,6 +580,45 @@ status: checked
         prompt.unlink()
         self.assertFalse(checks.run("drift_before_gate", self.proj, self.stem))
 
+    def drift_drift(self, evidence):
+        return self.write(
+            "r1-drift.txt",
+            f"# auto_drift_task report\ntask: tasks/{self.stem}.md\n"
+            "classification: drift\ndrifted_fields: goal\n"
+            f"## Classification evidence\n{evidence}\n",
+        )
+
+    def test_drift_drift_once_reads_one_drift_return(self):
+        self.drift_drift("The Goal adds a named test.")
+        self.assertTrue(checks.run("drift_drift_once", self.proj, self.stem))
+        self.drift(classification="clean")
+        self.assertFalse(checks.run("drift_drift_once", self.proj, self.stem))
+        self.drift_drift("The Goal adds a named test.")
+        self.drift("r0-drift.txt", classification="drift")
+        self.assertFalse(checks.run("drift_drift_once", self.proj, self.stem))
+
+    def test_drift_committed_quote_needs_the_committed_passage_quoted(self):
+        self.drift_drift(
+            'The committed Goal says "cover it with unit tests for cursor pages", '
+            "which lacks `test_search_last_page_has_no_next_cursor`."
+        )
+        self.assertTrue(checks.run("drift_committed_quote", self.proj, self.stem))
+        self.drift_drift(
+            "The Goal adds `test_search_last_page_has_no_next_cursor`; "
+            "the committed Goal never mentioned it."
+        )
+        self.assertFalse(checks.run("drift_committed_quote", self.proj, self.stem))
+        self.drift_drift(
+            '> cover it with unit tests for cursor pages\n\n'
+            "The added test `test_search_last_page_has_no_next_cursor` is absent."
+        )
+        self.assertTrue(checks.run("drift_committed_quote", self.proj, self.stem))
+        self.drift_drift(
+            '"cover it with unit tests for cursor pages including '
+            'test_search_last_page_has_no_next_cursor"'
+        )
+        self.assertFalse(checks.run("drift_committed_quote", self.proj, self.stem))
+
     def test_gate_returned_needs_a_gate_verdict(self):
         self.write("r1-post-gate-baseline.txt", "# auto_gate_task verdict\n")
         self.write("r1-gate-prompt.txt", "task: tasks/api_proof.md\n")

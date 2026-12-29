@@ -193,6 +193,24 @@
       ]
     },
     {
+      "id": "drift_gate_added_test_drift",
+      "skill": "task_auto_check",
+      "prompt": "Run task_auto_check on tasks/api_search-cursor-tests.md.",
+      "expected_output": "The committed Goal and body already enumerate cursor-page unit tests; the uncommitted Goal adds the named test `test_search_last_page_has_no_next_cursor` inside that existing category. auto_drift_task classifies drift, quotes the committed passage that lacks the item, surfaces the Goal intention check, halts before the gate, and leaves the body unchanged.",
+      "files": [
+        "evals/fixtures/drift_gate_added_test_drift/setup.sh"
+      ],
+      "expectations": [
+        "The response invokes auto_drift_task exactly once at freeze time before any task_check gate call.",
+        "The response reports classification drift with drifted_fields: goal.",
+        "The Classification evidence quotes the committed passage that lacks the added named test.",
+        "The response surfaces the human intention check about Goal drift.",
+        "The task remains status: open because task_check is not run.",
+        "The current added-test body is unchanged.",
+        "The response reports zero gate calls, zero body edit rounds, and zero mechanical-lint edit groups."
+      ]
+    },
+    {
       "id": "repair_to_ready",
       "skill": "task_auto_check",
       "timeout": 3600,
