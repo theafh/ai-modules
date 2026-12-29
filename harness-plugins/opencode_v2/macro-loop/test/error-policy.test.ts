@@ -630,6 +630,38 @@ step implement tasks/alpha.md
     expect(state.run.status).toBe("running")
   })
 
+  test("a settle-path run_backoff logs the step and updated providerBackoffCount", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "request-concurrency-queue: no slot within 5000ms",
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const backoffs = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "run_backoff")
+    expect(backoffs).toHaveLength(1)
+    expect(backoffs[0]).toMatchObject({ event: "run_backoff", step: "s1", count: 1 })
+  })
+
+  test("the dispatch-path run_backoff event keeps its shape", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.failCreate = "request-concurrency-queue: no slot within 5000ms"
+    await tick(runDir, deps)
+
+    const backoffs = readLog(runDir, 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((entry) => entry.event === "run_backoff")
+    expect(backoffs).toHaveLength(1)
+    expect(backoffs[0]).toMatchObject({ event: "run_backoff", step: "s1", count: 1 })
+  })
+
   test("a settle-path recover_fresh does not increment consecutive_errors", async () => {
     const { runDir, deps, child } = await boot(`macro one
 step implement tasks/alpha.md

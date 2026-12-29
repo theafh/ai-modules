@@ -4044,6 +4044,11 @@ async function applyFailure(
     record.status = "pending"
     record.backoffUntil = now + jitteredBackoff(state.providerBackoffCount)
     record.settledActionApplied = true
+    appendLog(
+      runDir,
+      { event: "run_backoff", step: record.id, count: state.providerBackoffCount },
+      now,
+    )
     return "wait"
   }
 
