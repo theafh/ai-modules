@@ -2,9 +2,11 @@
 description: "Forbid piping propagation.py through tail/head/awk and require reading every printed dependent in full plus reporting the closure fields."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-29T01:06:56Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Run the propagation closure without filtering its output
@@ -23,7 +25,7 @@ A propagation closure runs `propagation.py` unfiltered, reads every dependent th
 ## Approach
 
 1. In `plugins/knowledge_management/skills/wiki/SKILL.md` `<evidence_change_propagation>` and `references/propagation.md` **Closure algorithm**, state that `propagation.py` output is never piped through `tail`, `head`, `awk`, or another filter that drops lines or masks its exit code; read every printed dependent in full, re-seed each dependent, and run the second pass. A truncated or non-empty frontier is reported as an open frontier, not silently narrowed.
-2. Tie the completion requirement to `<propagation_report>` fields (closure depth, pages visited/read in full, searched or unreachable, repaired classes, not-stale artifacts, second-pass result, change event, declared gap) so a filtered run cannot claim completion. Coordinate with [the report-contract task](archive/wiki_fix-report-includes-propagation-report.md) rather than duplicating its front-end edits, and with [the hub split task](wiki_skill-loaded-content-truncation.md), which moves `<evidence_change_propagation>` into a reference and re-points its contract check; land before it, so its split carries this rule and the check into the moved reference.
+2. Tie the completion requirement to `<propagation_report>` fields (closure depth, pages visited/read in full, searched or unreachable, repaired classes, not-stale artifacts, second-pass result, change event, declared gap) so a filtered run cannot claim completion. Coordinate with [the report-contract task](wiki_fix-report-includes-propagation-report.md) rather than duplicating its front-end edits, and with [the hub split task](../wiki_skill-loaded-content-truncation.md), which moves `<evidence_change_propagation>` into a reference and re-points its contract check; land before it, so its split carries this rule and the check into the moved reference.
 3. Extend `tests/wiki/layer1/propagation_wiring_contract.py` (scenario `a6` in `tests/wiki/layer1/run.sh`) to pin the no-filter rule and the full-read/second-pass requirement, with a negative fixture failing on the prior text. A new sibling contract script must be registered as a `scenario` in `tests/wiki/layer1/run.sh`, which registers each contract script explicitly and does not auto-discover siblings.
 
 ## Acceptance

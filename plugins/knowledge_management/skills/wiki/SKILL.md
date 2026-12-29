@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, set up, or initialize a wiki or knowledge base, such as "start a wiki for the repo"; add, create, or write a page directly to their wiki, such as "add a page to my wiki about ..." or "add a page about ... to my wiki"; look up, search, or query existing wiki pages or notes, such as "look up ... in my notes" or "search my wiki for ..."; compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; ask what concepts, pages, or comparisons their wiki covers or where to add new material; create a procedure page; archive or reorganize wiki pages. Owns direct page writes and lookups only. When the user asks to add a page based on a pasted transcript, meeting notes, URL, file, or paper, use wiki_import instead. Saving chat thoughts and session wrap-up belong to wiki_wrapup, and audit-and-repair belongs to wiki_fix.
-version: 1.25.9
+version: 1.25.10
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -573,7 +573,7 @@ already covers steps 1 to 3 (run discovery, present candidates, offer
 <core_operations>
 
 <evidence_change_propagation>
-**A source or claim change closes over the wiki before it is done.** A change is complete when the dependency frontier inside the same wiki is empty, not when the page that was edited is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale. `references/propagation.md` is the canonical protocol: the change events, dependency edges, closure algorithm, coverage contract, completion contract, and agent-fleet rules. Seed the frontier mechanically with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), which prints each dependent's depth, path, edge, and evidence span; then read every dependent in full and diff it.
+**A source or claim change closes over the wiki before it is done.** A change is complete when the dependency frontier inside the same wiki is empty, not when the page that was edited is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale. `references/propagation.md` is the canonical protocol: the change events, dependency edges, closure algorithm, coverage contract, completion contract, and agent-fleet rules. Seed the frontier mechanically with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), which prints each dependent's depth, path, edge, and evidence span; then read every dependent in full and diff it. Never pipe `propagation.py` output through `tail`, `head`, `awk`, or another filter that drops lines or masks its exit code (exit 3 signals a truncated non-empty frontier): run it unfiltered, read every printed dependent in full, re-seed each dependent, expand the frontier to a fixed point, and run the second pass. A truncated or non-empty frontier is reported as an open frontier, not silently narrowed.
 
 Run the closure on every change event:
 
@@ -582,7 +582,7 @@ Run the closure on every change event:
 - A declared-root source changes.
 - A page claim is corrected, or a page is split, merged, renamed, or archived; record the old path and slug of the page that moved, merged away, or was archived.
 
-`<ingest>`, the ordinary-update path and the split path in `<write_or_update_pages>`, and `<archive>` each run it as their closing step. Report the closure through `<propagation_report>` in `<output_contract>`: the depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, and the second pass. A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope, recorded as a declared gap in the report.
+`<ingest>`, the ordinary-update path and the split path in `<write_or_update_pages>`, and `<archive>` each run it as their closing step. The run is complete only when `<propagation_report>` in `<output_contract>` reports every closure field — the change event, the closure depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, the artifacts proven `not-stale`, the second-pass result, and any declared gap — produced from an unfiltered read of every printed dependent; a filtered run cannot claim completion. A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope, recorded as a declared gap in the report.
 </evidence_change_propagation>
 
 <ingest>

@@ -19,6 +19,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[2]
 SKILLS = REPO_ROOT / "plugins/knowledge_management/skills"
 AGENT = REPO_ROOT / "plugins/knowledge_management/agents/auto_shaper_wiki.md"
+PROPAGATION_REF = SKILLS / "wiki/references/propagation.md"
 
 
 def block(text: str, name: str) -> str:
@@ -30,6 +31,16 @@ def block(text: str, name: str) -> str:
     if inline:
         return inline.group(1)
     raise AssertionError(f"missing <{name}> block")
+
+
+def section(text: str, heading: str) -> str:
+    """Return the content under a Markdown '## <heading>' section."""
+    match = re.search(
+        rf"(?ms)^## {re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text
+    )
+    if not match:
+        raise AssertionError(f"missing ## {heading} section")
+    return match.group(1)
 
 
 def require(condition: bool, message: str) -> None:
@@ -188,6 +199,48 @@ def check_hub(text: str) -> None:
     )
 
 
+def _check_unfiltered_rule(text: str, label: str) -> None:
+    """Pin the unfiltered propagation.py run and the full-read/second-pass rule."""
+    body = flat(text)
+    require(
+        re.search(
+            r"\b(never|not|forbid\w*)\b.{0,160}?\b(tail|head|awk)\b",
+            body,
+            re.IGNORECASE,
+        )
+        is not None
+        and "filter" in body.lower(),
+        f"{label} does not forbid filtering propagation.py through tail/head/awk",
+    )
+    require(
+        re.search(r"read every (printed )?dependent in full", body) is not None,
+        f"{label} does not require reading every printed dependent in full",
+    )
+    require(
+        "fixed point" in body,
+        f"{label} does not require expanding the frontier to a fixed point",
+    )
+    require(
+        "second pass" in body,
+        f"{label} does not require the second pass",
+    )
+    require(
+        "<propagation_report>" in body,
+        f"{label} does not require reporting through <propagation_report>",
+    )
+
+
+def check_unfiltered_propagation(hub_text: str, ref_text: str) -> None:
+    _check_unfiltered_rule(
+        block(hub_text, "evidence_change_propagation"),
+        "hub <evidence_change_propagation>",
+    )
+    _check_unfiltered_rule(
+        section(ref_text, "Closure algorithm"),
+        "references/propagation.md **Closure algorithm**",
+    )
+
+
 def check_inline_closure(text: str) -> None:
     for name in ("write_or_update_pages", "narrow_inline_checks", "inline_iteration_loop"):
         body = flat(block(text, name))
@@ -273,6 +326,34 @@ Fix every blocking finding before declaring complete.
 """
 
 
+# Prior propagation text before the unfiltered-run rule: the hub and the
+# reference Closure algorithm allow a filtered propagation.py run and never tie
+# completion to <propagation_report>.
+PRIOR_HUB_PROPAGATION = """\
+<evidence_change_propagation>
+Seed the frontier mechanically with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), which prints each dependent's depth, path, edge, and evidence span; then read every dependent in full and diff it.
+Report the closure through `<propagation_report>` in `<output_contract>`: the depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, and the second pass.
+</evidence_change_propagation>
+"""
+
+PRIOR_CLOSURE_ALGORITHM = """\
+## Closure algorithm
+
+1. Record the change evidence.
+2. Seed the frontier mechanically; `scripts/propagation.py` prints each dependent's depth, path, edge, and evidence span. The script exits 3 when `--max-depth` truncates a non-empty frontier.
+3. Expand to a fixed point. For each dependent, re-seed its own distinctive phrases. Repeat until no dependent adds a new artifact.
+4. Read every dependent in full and diff it against the change.
+5. Dispose each stale artifact as `updated`, `narrowed`, `removed`, `contested`, or `not-stale`.
+6. Run a second pass over every page visited.
+
+The run reaches an empty frontier when step 3 adds no new artifact.
+
+## Coverage
+
+- `full`: the page was read end to end.
+"""
+
+
 def expect_fail(check, text: str, label: str) -> None:
     try:
         check(text)
@@ -305,6 +386,32 @@ def self_test() -> None:
         ),
         "a hub without the typo/link-repair exemption",
     )
+    expect_fail(
+        lambda _: check_unfiltered_propagation(
+            PRIOR_HUB_PROPAGATION, PRIOR_CLOSURE_ALGORITHM
+        ),
+        "",
+        "the pre-fix hub and reference propagation text",
+    )
+    # A hub that states the rule must still fail when the reference keeps the
+    # prior Closure algorithm, and vice versa, so each block is pinned.
+    current_hub = block((SKILLS / "wiki/SKILL.md").read_text(encoding="utf-8"),
+                        "evidence_change_propagation")
+    expect_fail(
+        lambda _: check_unfiltered_propagation(
+            current_hub, PRIOR_CLOSURE_ALGORITHM
+        ),
+        "",
+        "the pre-fix reference Closure algorithm beside the fixed hub",
+    )
+    current_ref = (PROPAGATION_REF).read_text(encoding="utf-8")
+    expect_fail(
+        lambda _: check_unfiltered_propagation(
+            PRIOR_HUB_PROPAGATION, current_ref
+        ),
+        "",
+        "the pre-fix hub block beside the fixed reference",
+    )
 
 
 def main() -> int:
@@ -317,6 +424,9 @@ def main() -> int:
     check_typo_exemption(hub)
     check_inline_report(hub)
     check_run_linter(hub)
+    check_unfiltered_propagation(
+        hub, PROPAGATION_REF.read_text(encoding="utf-8")
+    )
     check_agent(AGENT.read_text(encoding="utf-8"))
     print("wiki propagation-wiring contract: PASS")
     return 0
