@@ -87,6 +87,7 @@ import {
   boundElapsedMs,
   checkpointPath,
   clearAbandonedSession,
+  clearMailboxCurrent,
   closeBoundPause,
   commandMarkerPath,
   commandOutputPath,
@@ -3492,6 +3493,10 @@ async function dispatch(
   now: number,
   deps: RuntimeDeps,
 ): Promise<"dispatched" | "wait" | "failed"> {
+  // A pending record has no active attempt, so clear any prior pointer before
+  // this dispatch creates a child or moves the prior attempt's mailbox aside:
+  // the pointer is written again only once the record reaches `dispatched`.
+  clearMailboxCurrent(runDir, instance.id)
   let sessionID: string
   const repo = repoOf(state, runDir, instance)
   // A fresh attempt starts with no cross-location background marker, and a

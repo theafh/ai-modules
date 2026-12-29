@@ -3459,6 +3459,42 @@ step implement tasks/alpha.md bound=1s
     expect(readPointer(runDir)).toEqual({ attempt: 2, path: "mailbox/s1.attempt-2.json" })
   })
 
+  test("a same-tick retry clears the prior pointer before moving its files aside", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=1s
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    expect(readPointer(runDir)).toEqual({ attempt: 1, path: "mailbox/s1.attempt-1.json" })
+    writeJsonAtomic(mailboxPath(runDir, "s1", 1), {
+      step: "s1",
+      session: "someone-else",
+      status: "ok",
+      summary: "not this attempt",
+      artifacts: [],
+    })
+
+    let pointerDuringRetryPrompt = true
+    let asideDuringRetryPrompt = false
+    const originalPrompt = child.prompt.bind(child)
+    child.prompt = async (input) => {
+      if (child.dispatches.length === 2) {
+        pointerDuringRetryPrompt = existsSync(mailboxCurrentPath(runDir, "s1"))
+        asideDuringRetryPrompt = existsSync(mailboxAsidePath(runDir, "s1", 1))
+      }
+      return originalPrompt(input)
+    }
+
+    clock.advance(1_500)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(2)
+    expect(pointerDuringRetryPrompt).toBe(false)
+    expect(asideDuringRetryPrompt).toBe(true)
+    expect(readPointer(runDir)).toEqual({ attempt: 2, path: "mailbox/s1.attempt-2.json" })
+  })
+
   test("a legacy attemptless canonical file still adopts", async () => {
     const { runDir, deps, child } = await boot(SINGLE)
     await tick(runDir, deps)
