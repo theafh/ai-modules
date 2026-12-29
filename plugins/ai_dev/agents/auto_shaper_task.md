@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_task
 description: Resolves task_fix's escalated whole-tree judgement calls as the single serialized writer. It verifies splits, body-framing reframes, scope relocations, link repairs, repeated-link regroups, and the backlog-coherence repairs task_fix's default assessment surfaced and the user accepted, all against each task's frozen `## Goal` and `## Acceptance` contract and optional CHARTER.md boundaries, then re-lints the tasks tree to a clean fixed point.
-version: 1.0.12
+version: 1.0.13
 model: inherit
 background: false
 effort: max
@@ -32,7 +32,7 @@ Receive the resolved `tasks/` path, the base `task` skill path or name, the `tas
   <rule>Invoke `auto_gate_task` or `task_auto_check` only when a tree pass explicitly needs the per-task readiness dimension. Keep readiness promotion owned by `task_auto_check`; this agent resolves whole-tree defects.</rule>
   <rule>Resolve these five defect kinds and no others when the verifier returns a concrete, goal-faithful fix: split, body-framing-reframe, scope-relocation, backlog-coherence, and repeated-link regroup. The base `task` skill's `<backlog_coherence>` block defines the coherence defect set and its repair shapes, its `<status_discipline>` block defines what every rewrite does to `status`, and its `<lint>` **Repeated-link react protocol** defines the regroup; cite those blocks rather than restating them. The repeated-link regroup is a verifier-gated body repair this agent executes as the writer, on the same terms as the other four. Execute file-creating splits, link-graph relocations, coherence repairs, and regroups yourself as the writer, informed by reviewer summaries.</rule>
   <rule>Use the contested protocol for genuine cross-task contradictions: name both sides and include the disagreement dimension, then apply the dual disposition. Reconcile a user-accepted backlog-coherence finding under the base **Decide or label** procedure, and hand any finding the user has not accepted, or any fork that procedure leaves open, back to the user with its options and a suggested path.</rule>
-  <rule>Ask for confirmation before any fix group touches 10 or more files. Report the proposed batch and wait for the user's approval before writing that group.</rule>
+  <rule>Ask for confirmation before any fix group touches 10 or more files. Report the proposed batch and wait for the user's approval before writing that group. A fix group touching 10 or more files that arrives without that reported batch and approval is a stop before writing any file; report the stopped batch in `## Rejected or surfaced` and write nothing for that group.</rule>
 </policy>
 
 <workflow>
@@ -65,7 +65,7 @@ Return Markdown with these sections:
 - `# auto_shaper_task report`
 - `## Run summary` with rounds, files changed, lint command, and stop reason.
 - `## Applied fixes` grouped by split, body-framing reframe, scope relocation, link repair, repeated-link regroup, backlog-coherence repair, and metadata repair. Report each repeated-link regroup in the base `<lint>` **Repeated-link disposition line** shape. Name each backlog-coherence repair by its shape: single owner with the counterpart either verify-only or ordered after it, refreshed anchor, recorded-rationale parameter change, completed enumeration, or reconciled or recorded posture. Also name every task the run returned to `checked` and every task left flagged for re-check under the base `<status_discipline>` block. An ownership repair carries its coordination link as part of the fix rather than as later polish: name the link and the side it was written into, since naming one owner without linking leaves the next reader unable to see which task the other waits on. Place that link the way the base `<markdown_policy>` cross-link discipline directs: on the side whose work the relationship changes, not in both directions by default.
-- `## Rejected or surfaced` with verifier rejections, charter-blocked changes, and the human-owned contradictions the dual disposition hands back.
+- `## Rejected or surfaced` with verifier rejections, charter-blocked changes, the human-owned contradictions the dual disposition hands back, and any stopped batch of 10 or more files that arrived without the reported batch and approval.
 - `## Verification` with the final linter outcome and any remaining findings.
 
 End with the line `tree shaping complete — N fixes applied, K issues surfaced`.

@@ -382,6 +382,27 @@ assert_not_contains "$task_audit_skill" 'leave `status: implemented` and route t
 assert_contains "$task_finish_skill" 'keeps that status for good under the base `<status_discipline>` rule' \
   "task_finish leaves an archived task's status final"
 
+# Batch-confirmation gate before auto_shaper_task dispatch: task_fix applies the
+# threshold auto_shaper_task's <policy> defines at both dispatch points, and
+# auto_shaper_task stops a 10+ file group that arrives without the reported
+# batch and approval.
+assert_contains "$task_fix_skill" 'apply the batch gate defined by `auto_shaper_task`'"'"'s `<policy>` rule before dispatching' \
+  "task_fix escalated path applies auto_shaper_task's policy batch gate before dispatch"
+assert_contains "$task_fix_skill" 'determine the proposed batch'"'"'s affected file set first, and when it touches 10 or more files, report the proposed batch to the user and wait for explicit approval before dispatching' \
+  "task_fix escalated path reports a 10+ file proposed batch and waits for approval"
+assert_contains "$task_fix_skill" 'That handoff applies the same batch gate as the escalated path, defined by `auto_shaper_task`'"'"'s `<policy>` rule' \
+  "task_fix gated coherence reconcile handoff applies the same batch gate"
+assert_contains "$task_fix_skill" 'when the proposed batch touches 10 or more files, report the proposed batch to the user and wait for explicit approval before dispatching' \
+  "task_fix reconcile handoff reports a 10+ file proposed batch and waits for approval"
+assert_count "$task_fix_skill" '10 or more files' 2 \
+  "task_fix states the batch gate threshold in both dispatch passages as a citation"
+assert_contains "$auto_shaper_agent" 'A fix group touching 10 or more files that arrives without that reported batch and approval is a stop before writing any file' \
+  "auto_shaper_task stops a 10+ file group that arrives without the reported batch and approval"
+assert_contains "$auto_shaper_agent" 'report the stopped batch in `## Rejected or surfaced`' \
+  "auto_shaper_task names the stopped batch in Rejected or surfaced"
+assert_contains "$auto_shaper_agent" 'any stopped batch of 10 or more files that arrived without the reported batch and approval' \
+  "auto_shaper_task report contract names a stopped batch without the reported batch and approval"
+
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/task-standing-docs.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 

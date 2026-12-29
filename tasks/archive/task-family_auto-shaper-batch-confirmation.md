@@ -2,9 +2,11 @@
 description: "Make task_fix report a proposed auto_shaper_task batch and wait for approval before dispatching any 10+ file fix group, and make a missing batch report a stop in auto_shaper_task."
 scope: plugins/ai_dev
 created: 2026-12-25T11:02:32Z
-updated: 2026-12-26T01:08:59Z
-status: ready
+updated: 2026-12-29T06:03:22Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Gate auto_shaper_task on the 10+ file batch confirmation
