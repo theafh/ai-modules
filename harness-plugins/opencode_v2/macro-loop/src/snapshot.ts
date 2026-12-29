@@ -409,9 +409,14 @@ export function boundText(ms: number): string {
   return Number.isInteger(minutes) ? `${minutes}m` : `${minutes.toFixed(1)}m`
 }
 
+/** Free text on one line, whitespace runs collapsed and trimmed. */
+export function collapseText(text: string): string {
+  return text.replace(/\s+/g, " ").trim()
+}
+
 /** A resolver summary on one line, whitespace runs collapsed and capped at 80 characters. */
 function summaryText(summary: string): string {
-  const collapsed = summary.replace(/\s+/g, " ").trim()
+  const collapsed = collapseText(summary)
   return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed
 }
 
@@ -484,15 +489,18 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   const detailedQuestions = new Set<string>()
   for (const question of snapshot.questions ?? []) {
     detailedQuestions.add(question.id)
-    lines.push(`question ${question.id} ${question.text}`)
+    lines.push(`question ${question.id} ${collapseText(question.text)}`)
     if (question.options !== undefined && question.options.length > 0) {
-      lines.push(`question ${question.id} options ${question.options.join(", ")}`)
+      lines.push(
+        `question ${question.id} options ${collapseText(question.options.join(", "))}`,
+      )
     }
     if (question.default !== undefined) {
-      lines.push(`question ${question.id} default ${question.default}`)
+      lines.push(`question ${question.id} default ${collapseText(question.default)}`)
     }
-    if (question.context.length > 0) {
-      lines.push(`question ${question.id} context ${question.context}`)
+    const context = collapseText(question.context)
+    if (context.length > 0) {
+      lines.push(`question ${question.id} context ${context}`)
     }
   }
   for (const question of snapshot.openQuestions) {
@@ -500,7 +508,7 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
   }
   for (const failed of snapshot.failedSteps ?? []) {
     lines.push(
-      `failed ${failed.id} ${failed.verb} summary ${failed.summary} reason ${failed.reason}`,
+      `failed ${failed.id} ${failed.verb} summary ${collapseText(failed.summary)} reason ${failed.reason}`,
     )
   }
   return lines.join("\n")

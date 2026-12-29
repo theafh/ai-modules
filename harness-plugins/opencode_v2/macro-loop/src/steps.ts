@@ -8,6 +8,7 @@
 
 import { classify } from "./error-policy.js"
 import { readQuestion } from "./inbox.js"
+import { collapseText } from "./snapshot.js"
 import { readState, type RunState } from "./state.js"
 
 /** The maximum length of a rendered findings field, including the ellipsis. */
@@ -94,22 +95,28 @@ export function formatSteps(runId: string, steps: readonly StepDiagnosis[]): str
     lines.push(
       `step ${step.id} ${step.verb} ${step.status} attempts ${step.attempts} retries ${step.retries}`,
     )
-    if (step.summary !== undefined) lines.push(`step ${step.id} summary ${step.summary}`)
+    if (step.summary !== undefined) {
+      lines.push(`step ${step.id} summary ${collapseText(step.summary)}`)
+    }
     if (step.reason !== undefined) lines.push(`step ${step.id} reason ${step.reason}`)
     if (step.findings !== undefined) {
-      lines.push(`step ${step.id} findings ${capFindings(step.findings)}`)
+      lines.push(`step ${step.id} findings ${capFindings(collapseText(step.findings))}`)
     }
     if (step.sessionID !== undefined) lines.push(`step ${step.id} session ${step.sessionID}`)
     if (step.question !== undefined) {
-      lines.push(`step ${step.id} question ${step.question.text}`)
+      lines.push(`step ${step.id} question ${collapseText(step.question.text)}`)
       if (step.question.options !== undefined && step.question.options.length > 0) {
-        lines.push(`step ${step.id} options ${step.question.options.join(", ")}`)
+        lines.push(
+          `step ${step.id} options ${collapseText(step.question.options.join(", "))}`,
+        )
       }
       if (step.question.default !== undefined) {
-        lines.push(`step ${step.id} default ${step.question.default}`)
+        lines.push(`step ${step.id} default ${collapseText(step.question.default)}`)
       }
-      if (step.question.context !== undefined && step.question.context.length > 0) {
-        lines.push(`step ${step.id} context ${step.question.context}`)
+      const context =
+        step.question.context !== undefined ? collapseText(step.question.context) : ""
+      if (context.length > 0) {
+        lines.push(`step ${step.id} context ${context}`)
       }
     }
   }

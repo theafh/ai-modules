@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { writeFileSync } from "node:fs"
+import { writeQuestion } from "../src/inbox.js"
 import { entryOf } from "../src/registry.js"
 import { startRun } from "../src/run.js"
 import { formatSnapshot, snapshotOf } from "../src/snapshot.js"
 import { aggregateStats, summaryLine } from "../src/stats.js"
 import { logPath, readState, type RunState } from "../src/state.js"
+import { formatSteps } from "../src/steps.js"
 import { tick } from "../src/tick.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
@@ -176,6 +178,101 @@ step implement tasks/e.md on_error stop
     expect(text).toContain("failed s5 implement summary failure s5")
     expect(text).not.toContain("failed s1 ")
     expect(text).not.toContain("failed s2 ")
+  })
+})
+
+describe("collapsed free text", () => {
+  test("status and step diagnosis keep multi-line free text on one line", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const deps = makeDeps(clock, new FakeChild())
+    const specPath = writeSpec(repo, SINGLE)
+    const { runDir } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "parked"
+    writeQuestion(runDir, {
+      id: "s1",
+      step: "s1",
+      question: "Pick\none",
+      context: "two\npaths",
+      created: new Date(clock.now()).toISOString(),
+    })
+    const statusText = formatSnapshot(snapshotOf(state, runDir, clock.now()))
+    expect(statusText).toContain("question s1 Pick one")
+    expect(statusText).toContain("question s1 context two paths")
+    expect(statusText.split("\n").some((line) => line === "one" || line === "paths")).toBe(false)
+
+    state.steps.s1.status = "failed"
+    state.steps.s1.summary = "line one\nline two"
+    const failedText = formatSnapshot(snapshotOf(state, runDir, clock.now()))
+    expect(failedText).toContain("failed s1 implement summary line one line two reason")
+
+    const stepsText = formatSteps("run-x", [
+      {
+        id: "s1",
+        verb: "implement",
+        status: "failed",
+        attempts: 1,
+        retries: 0,
+        summary: "line one\nline two",
+        findings: "gap one\ngap two",
+        question: { text: "Pick\none", context: "two\npaths" },
+      },
+    ])
+    expect(stepsText).toContain("step s1 summary line one line two")
+    expect(stepsText).toContain("step s1 findings gap one gap two")
+    expect(stepsText).toContain("step s1 question Pick one")
+    expect(stepsText).toContain("step s1 context two paths")
+    expect(stepsText.split("\n").slice(1).every((line) => line.startsWith("step s1 "))).toBe(true)
+  })
+
+  test("multi-line question options and default collapse onto one line", async () => {
+    const repo = tempRepo()
+    const clock = new FakeClock()
+    const deps = makeDeps(clock, new FakeChild())
+    const specPath = writeSpec(repo, SINGLE)
+    const { runDir } = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "parked"
+    writeQuestion(runDir, {
+      id: "s1",
+      step: "s1",
+      question: "Pick",
+      options: ["a\nb", "c"],
+      default: "x\ny",
+      context: "ctx",
+      created: new Date(clock.now()).toISOString(),
+    })
+    const statusText = formatSnapshot(snapshotOf(state, runDir, clock.now()))
+    expect(statusText).toContain("question s1 options a b, c")
+    expect(statusText).toContain("question s1 default x y")
+    expect(statusText.split("\n").some((line) => line === "b, c" || line === "y")).toBe(false)
+
+    const stepsText = formatSteps("run-x", [
+      {
+        id: "s1",
+        verb: "implement",
+        status: "parked",
+        attempts: 1,
+        retries: 0,
+        question: { text: "Pick", options: ["a\nb", "c"], default: "x\ny", context: "ctx" },
+      },
+    ])
+    expect(stepsText).toContain("step s1 options a b, c")
+    expect(stepsText).toContain("step s1 default x y")
+    expect(stepsText.split("\n").slice(1).every((line) => line.startsWith("step s1 "))).toBe(true)
   })
 })
 
