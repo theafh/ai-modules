@@ -2495,6 +2495,39 @@ scenario_readonly_root_reader() {
     rm -rf "$tempdir"
 }
 
+scenario_root_relative_inputs() {
+    repo="$1/repo"
+    setup_repo "$repo"
+    tempdir=$(mktemp -d "${TMPDIR:-/tmp}/ledger-root-relative.XXXXXX")
+    printf 'TEMP REQUEST\n' > "$tempdir/request.txt"
+    printf 'REPO REQUEST\n' > "$repo/request.txt"
+    if ledger "$repo" init --root "$tempdir" --unit produce:a --request request.txt >/dev/null 2>&1; then
+        ok "init --root resolves a relative --request against the temp root"
+    else
+        bad "init --root resolves a relative --request against the temp root"
+    fi
+    if grep -q 'TEMP REQUEST' "$tempdir/.agent_spinner/request.txt" 2>/dev/null; then
+        ok "init --root records the temp root's request, not the repository's"
+    else
+        bad "init --root records the temp root's request, not the repository's"
+    fi
+    printf 'TEMP BODY\n' > "$tempdir/body.txt"
+    printf 'TEMP SHARED\n' > "$tempdir/shared.txt"
+    if ledger "$repo" brief produce:a --root "$tempdir" --body-file body.txt --shared-file shared.txt >/dev/null 2>&1; then
+        ok "brief --root resolves relative --body-file and --shared-file against the temp root"
+    else
+        bad "brief --root resolves relative --body-file and --shared-file against the temp root"
+    fi
+    if grep -q 'TEMP BODY' "$tempdir/.agent_spinner/briefs/produce:a.txt" 2>/dev/null && grep -q 'TEMP SHARED' "$tempdir/.agent_spinner/briefs/produce:a.txt" 2>/dev/null; then
+        ok "brief --root renders the temp root's body and shared files"
+    else
+        bad "brief --root renders the temp root's body and shared files"
+    fi
+    check "root-relative inputs leave no run directory in the repository" \
+        test ! -e "$repo/.agent_spinner"
+    rm -rf "$tempdir"
+}
+
 scenario_root_every_verb() {
     if "$PY" - "$LEDGER" <<'PY'
 import argparse
@@ -8923,6 +8956,7 @@ run_all_scenarios() {
     scenario_nonrepo_walk "$root/nonrepo"
     scenario_readonly_root "$root/readonly-root"
     scenario_readonly_root_reader "$root/readonly-root-reader"
+    scenario_root_relative_inputs "$root/root-relative-inputs"
     scenario_root_every_verb "$root/root-every-verb"
     scenario_input_contracts "$root/input-contracts"
     scenario_small_return "$root/small-return"

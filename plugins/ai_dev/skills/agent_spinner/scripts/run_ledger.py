@@ -2,9 +2,10 @@
 """run_ledger.py - keep one helper run's records on disk.
 
 The ledger works through verbs, its subcommands. Every verb works on
-``.agent_spinner/`` under its current directory, the working root. The ledger
-records the spawns the orchestrator makes and launches no helper itself. It
-imports only the standard library and needs Python 3.9 or newer.
+``.agent_spinner/`` under the working root, which defaults to the current
+directory and is selected explicitly with ``--root DIR``. The ledger records
+the spawns the orchestrator makes and launches no helper itself. It imports
+only the standard library and needs Python 3.9 or newer.
 
 The files are the contract. Their layout and formats define the ledger's
 behaviour, so an orchestrator on a host that cannot run python3 can keep the
@@ -300,6 +301,14 @@ def norm_path(root, path):
     except ValueError:
         rel = target
     return rel.replace(os.sep, "/")
+
+
+def resolve_input_path(led, path):
+    if not path:
+        return path
+    if os.path.isabs(path):
+        return path
+    return os.path.join(led.root, path)
 
 
 def git(args, root, check=False):
@@ -1286,8 +1295,8 @@ def cmd_init(args):
 
     unit_paths = parse_key_value(args.unit_path, "unit-path")
 
-    request = read_text(args.request) if args.request else ""
-    intent = read_text(args.intent) if args.intent else request
+    request = read_text(resolve_input_path(led, args.request)) if args.request else ""
+    intent = read_text(resolve_input_path(led, args.intent)) if args.intent else request
     atomic_write(led.path("request.txt"), request)
     atomic_write(led.path("intent.md"), intent)
     atomic_write(led.path("preamble.md"), "# Preamble\n\nHold every hard rule in this run.\n")
@@ -1619,8 +1628,16 @@ def cmd_brief(args):
     if phase not in led.run.get("phase_order", []):
         led.run.setdefault("phase_order", []).append(phase)
 
-    body = read_text(args.body_file) if args.body_file else (args.body or "")
-    shared = read_text(args.shared_file) if args.shared_file else read_text(led.path("preamble.md"))
+    body = (
+        read_text(resolve_input_path(led, args.body_file))
+        if args.body_file
+        else (args.body or "")
+    )
+    shared = (
+        read_text(resolve_input_path(led, args.shared_file))
+        if args.shared_file
+        else read_text(led.path("preamble.md"))
+    )
     shared_hash = sha256_text(shared)
     recorded = led.run.setdefault("shared_blocks", {}).get(phase)
     if recorded and recorded != shared_hash:
@@ -2681,7 +2698,7 @@ def read_accept_text(led, args):
         atomic_write(dest, text)
         return text, source
     if args.log:
-        raw = read_text(args.log)
+        raw = read_text(resolve_input_path(led, args.log))
         text = extract_log_message(raw) or raw
         atomic_write(dest, text)
         return text, "log"
@@ -2794,10 +2811,11 @@ def audit_helper_log(led, row, args):
     label = row.get("label", "")
     if not args.log:
         die("--log-format needs --log PATH naming the helper's log")
-    fmt = load_log_format(args.log_format)
-    if not os.path.isfile(args.log):
+    log_path = resolve_input_path(led, args.log)
+    fmt = load_log_format(resolve_input_path(led, args.log_format))
+    if not os.path.isfile(log_path):
         die("log %s is unreadable" % args.log)
-    raw = read_text(args.log)
+    raw = read_text(log_path)
     records = []
     for line in raw.splitlines():
         line = line.strip()
@@ -3881,7 +3899,9 @@ def cmd_diff(args):
             led.append({"type": "check", "label": label, "path": rel, "state": "open"})
 
     if args.approved_edits:
-        approved = json.loads(read_text(args.approved_edits))
+        approved = json.loads(
+            read_text(resolve_input_path(led, args.approved_edits))
+        )
         if isinstance(approved, dict):
             approved = approved.get("edits", [])
         for change in changes:
