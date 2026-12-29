@@ -2,9 +2,11 @@
 description: "Stop charter_guardrail.sh rejecting find -delete and -exec commands whose path operands cannot reach the repo-root CHARTER.md."
 scope: plugins/ai_dev/hooks
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-28T20:47:59Z
-status: ready
+updated: 2026-12-29T00:54:58Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Stop the charter guardrail blocking find commands on unrelated paths
@@ -17,7 +19,7 @@ reported-by: "Andreas Hoffmann"
 
 - `plugins/ai_dev/hooks/charter_guardrail.sh` `find_matches_charter` / `find_predicate_matches_charter` treat `-mindepth` as an unknown predicate and `-delete` as reachable; when `find_matches_charter` returns true and no word names a charter path, the `-delete` branch calls `emit_target("CHARTER.md")`, which resolves to the repo-root `CHARTER.md` and blocks.
 - Reproduced on the current tree: sending `find .task_auto_check/foo -mindepth 1 -delete` or `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +` to the hook exits 2 with `CHARTER.md is protected. Switch to a guardrail/charter-* branch for human-reviewed charter changes.` even though neither command references `CHARTER.md`. In session `ses_d60143c08ffe00Gcy6ToRVVXeT` the same `-delete` command was rejected three times before the agent switched to a separate write path.
-- Archive [the shell-command false-positive task](archive/charter-guardrail_shell-command-false-positive.md) fixed a different compound-command class; live [the relay cleanup task](task-family_relay-cleanup-guardrail-safe.md) keeps the explicit `rm -rf … && mkdir -p …` sequence as canonical cleanup without claiming the guardrail rejects the `find` form, and this task fixes the hook's find path-reachability check itself. Land before or with that task so the hook accepts the `find` form once this task's fix lands.
+- Archive [the shell-command false-positive task](charter-guardrail_shell-command-false-positive.md) fixed a different compound-command class; live [the relay cleanup task](../task-family_relay-cleanup-guardrail-safe.md) keeps the explicit `rm -rf … && mkdir -p …` sequence as canonical cleanup without claiming the guardrail rejects the `find` form, and this task fixes the hook's find path-reachability check itself. Land before or with that task so the hook accepts the `find` form once this task's fix lands.
 
 ## Approach
 

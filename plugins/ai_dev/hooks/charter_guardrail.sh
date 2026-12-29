@@ -101,7 +101,7 @@ resolve_path() {
 # path inside the same simple command.
 emit_charter_shell_targets() {
   esst_cmd=$1
-  printf '%s' "$esst_cmd" | awk '
+  printf '%s' "$esst_cmd" | awk -v cwd="$cwd" -v raw_cwd="${raw_cwd:-$cwd}" -v repo_root="$repo_root" '
 BEGIN {
   sq = "\047"
   ed = sprintf("%c", 3)
@@ -2160,6 +2160,52 @@ function find_path_pattern_matches(pat, icase,    k, p, base, slash, prefix, tra
   return 0
 }
 
+# norm_abs_path resolves p against cwd and lexically folds "." and ".."
+# components, returning a normalized absolute path. The scanner only needs
+# lexical reachability, not symlink resolution.
+function norm_abs_path(p,    full, n, parts, i, comp, stack, top, out) {
+  if (substr(p, 1, 1) == "/") full = p
+  else full = cwd "/" p
+  n = split(full, parts, "/")
+  top = 0
+  for (i = 1; i <= n; i++) {
+    comp = parts[i]
+    if (comp == "" || comp == ".") continue
+    if (comp == "..") {
+      if (top > 0) top--
+      continue
+    }
+    top++
+    stack[top] = comp
+  }
+  out = ""
+  for (i = 1; i <= top; i++) out = out "/" stack[i]
+  if (out == "") out = "/"
+  return out
+}
+
+# find_path_reaches_charter reports whether the find path operand p can reach
+# the repo-root CHARTER.md, i.e. whether p resolves to the charter itself or to
+# an ancestor directory of it. A glob-carrying operand stays conservatively
+# reachable because the shell may expand it to such a path.
+function path_reaches_base(abs, cbase) {
+  if (abs == cbase) return 1
+  if (abs == "/") return 1
+  if (substr(cbase, 1, length(abs) + 1) == abs "/") return 1
+  return 0
+}
+
+function find_path_reaches_charter(p,    abs, cbase, rbase) {
+  if (p == "") p = "."
+  if (index(p, "*") > 0 || index(p, "?") > 0 || index(p, "[") > 0) return 1
+  abs = norm_abs_path(p)
+  cbase = norm_abs_path(repo_root "/CHARTER.md")
+  if (path_reaches_base(abs, cbase)) return 1
+  rbase = norm_abs_path(raw_cwd "/CHARTER.md")
+  if (path_reaches_base(abs, rbase)) return 1
+  return 0
+}
+
 # find_predicate_matches_charter reports whether the find expression reaches its
 # target -exec/-execdir/-ok/-okdir action on a CHARTER.md match, evaluating the
 # -o/-a short-circuit, `!`/`-not` negation, and parenthesized structure with
@@ -2170,8 +2216,10 @@ function find_path_pattern_matches(pat, icase,    k, p, base, slash, prefix, tra
 # when the target action can actually run on CHARTER.md. The leading find path
 # operands and the -name/-path patterns resolve substitutions, bound variables,
 # and brace/glob forms before matching, and the carried command words of each
-# action are skipped so neither is read as a predicate.
-function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, alts, b) {
+# action are skipped so neither is read as a predicate. A find whose path
+# operands cannot reach the repo-root CHARTER.md never matches it, so a -delete
+# or -exec action under an unrelated subdirectory does not reach the charter.
+function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, alts, b, r, reach) {
   fp_uid = uid
   fp_seg = seg
   fp_end = end
@@ -2192,6 +2240,14 @@ function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, 
     fp_npaths = 1
     fp_paths[1] = "."
   }
+  reach = 0
+  for (r = 1; r <= fp_npaths; r++) {
+    if (find_path_reaches_charter(fp_paths[r])) {
+      reach = 1
+      break
+    }
+  }
+  if (!reach) return 0
   fp_target = target
   fp_hit = 0
   fp_active = 1
@@ -3897,6 +3953,7 @@ if [ "$is_antigravity" = true ]; then
 else
   cwd=$(printf '%s' "$input_json" | jq -r '.cwd // empty')
 fi
+raw_cwd=$cwd
 if [ -z "$cwd" ] || [ ! -d "$cwd" ]; then
   cwd=$(pwd -P)
 else
