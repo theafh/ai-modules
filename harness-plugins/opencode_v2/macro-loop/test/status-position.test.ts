@@ -306,6 +306,89 @@ describe("the display walk reaches the innermost executing step", () => {
     expect(formatSnapshot(snapshot)).toContain("iteration 1")
   })
 
+  test("a nested do keeps its inner spliced instances inside the outer iteration range", () => {
+    const base = {
+      verb: "step",
+      skill: null,
+      args: [],
+      onError: "stop",
+      boundMs: 1_800_000,
+      lane: "s1",
+      workItem: null,
+      foreachVar: null,
+      repeat: null,
+      roundStartIndex: -1,
+      roundEndIndex: -1,
+      repeatEndIndex: -1,
+    }
+    const outer = { placeholderId: "p0", nodeId: "s1", iteration: 1 }
+    const inner = { placeholderId: "s2@w1", nodeId: "s2", iteration: 1 }
+    const state = {
+      instances: [
+        { ...base, id: "p0", nodeId: "s1", verb: "do", frames: [] },
+        { ...base, id: "s2@w1", nodeId: "s2", verb: "do", frames: ["w1"], doIteration: outer },
+        { ...base, id: "s3@w1.w1", nodeId: "s3", frames: ["w1", "w1"], doIteration: inner },
+        { ...base, id: "s4@w1", nodeId: "s4", frames: ["w1"], doIteration: outer },
+      ],
+      steps: {
+        p0: { id: "p0", status: "pending" },
+        "s2@w1": { id: "s2@w1", status: "done" },
+        "s3@w1.w1": { id: "s3@w1.w1", status: "done" },
+        "s4@w1": { id: "s4@w1", status: "pending" },
+      },
+      doLoops: {
+        p0: { nodeId: "s1", iterations: 1, handled: [], resolved: [], selected: [] },
+      },
+    } as unknown as RunState
+
+    const position = displayStepOf(state)
+    expect(position.index).toBe(3)
+    expect(position.loopIteration).toBe(1)
+    expect(position.loopRange).toEqual({ start: 1, size: 3 })
+  })
+
+  test("two sibling top-level do loops keep their own iteration ranges", () => {
+    const base = {
+      verb: "step",
+      skill: null,
+      args: [],
+      onError: "stop",
+      boundMs: 1_800_000,
+      lane: "s1",
+      workItem: null,
+      foreachVar: null,
+      repeat: null,
+      roundStartIndex: -1,
+      roundEndIndex: -1,
+      repeatEndIndex: -1,
+    }
+    const first = { placeholderId: "p0", nodeId: "s1", iteration: 1 }
+    const second = { placeholderId: "p5", nodeId: "s6", iteration: 1 }
+    const state = {
+      instances: [
+        { ...base, id: "p0", nodeId: "s1", verb: "do", frames: [] },
+        { ...base, id: "s1@w1", nodeId: "s2", frames: ["w1"], doIteration: first },
+        { ...base, id: "p5", nodeId: "s6", verb: "do", frames: [] },
+        { ...base, id: "s6@w1", nodeId: "s7", frames: ["w1"], doIteration: second },
+      ],
+      steps: {
+        p0: { id: "p0", status: "done" },
+        "s1@w1": { id: "s1@w1", status: "done" },
+        p5: { id: "p5", status: "pending" },
+        "s6@w1": { id: "s6@w1", status: "pending" },
+      },
+      doLoops: {
+        p0: { nodeId: "s1", iterations: 1, handled: [], resolved: [], selected: [] },
+        p5: { nodeId: "s6", iterations: 1, handled: [], resolved: [], selected: [] },
+      },
+    } as unknown as RunState
+
+    const position = displayStepOf(state)
+    expect(position.index).toBe(3)
+    expect(position.loopIteration).toBe(1)
+    expect(position.loopRange).toEqual({ start: 3, size: 1 })
+  })
+
   test("a parallel foreach inside a do names the lowest-index non-terminal inner instance", async () => {
     const repo = tempRepo({
       "a.md": task("a"),

@@ -753,14 +753,30 @@ function repeatFramesOfInstance(instance: StepInstance): readonly EnclosingRepea
 
 /** The instance range of the `do` iteration a marker names, or null. */
 function doIterationRangeOf(state: RunState, marker: DoIteration): LoopRange | null {
+  const byId = new Map(state.instances.map((instance) => [instance.id, instance]))
+  const belongs = (candidate: StepInstance): boolean => {
+    const seen = new Set<string>()
+    let current: StepInstance | undefined = candidate
+    while (current !== undefined) {
+      const spliced = current.doIteration
+      if (
+        spliced !== undefined &&
+        spliced.placeholderId === marker.placeholderId &&
+        spliced.iteration === marker.iteration
+      ) {
+        return true
+      }
+      const parentId = spliced?.placeholderId
+      if (parentId === undefined || seen.has(parentId)) return false
+      seen.add(parentId)
+      current = byId.get(parentId)
+    }
+    return false
+  }
   let start = -1
   let size = 0
   state.instances.forEach((candidate, index) => {
-    const current = candidate.doIteration
-    if (current === undefined) return
-    if (current.placeholderId !== marker.placeholderId || current.iteration !== marker.iteration) {
-      return
-    }
+    if (!belongs(candidate)) return
     if (start < 0) start = index
     size += 1
   })
