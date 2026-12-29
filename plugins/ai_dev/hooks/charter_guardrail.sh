@@ -117,6 +117,8 @@ BEGIN {
   pos_owner_req = 0
   charter_prints = 0
   suppress_print = 0
+  fp_cbase_r = ""
+  fp_rbase_r = ""
 }
 
 function ends_charter(s) {
@@ -2162,7 +2164,9 @@ function find_path_pattern_matches(pat, icase,    k, p, base, slash, prefix, tra
 
 # norm_abs_path resolves p against cwd and lexically folds "." and ".."
 # components, returning a normalized absolute path. The scanner only needs
-# lexical reachability, not symlink resolution.
+# lexical reachability, not symlink resolution; find_path_reaches_charter
+# resolves the path operand symlinks and find_predicate_matches_charter keeps
+# the symlink-following forms conservative.
 function norm_abs_path(p,    full, n, parts, i, comp, stack, top, out) {
   if (substr(p, 1, 1) == "/") full = p
   else full = cwd "/" p
@@ -2188,9 +2192,11 @@ function norm_abs_path(p,    full, n, parts, i, comp, stack, top, out) {
 # the repo-root CHARTER.md, i.e. whether p resolves to the charter itself or to
 # an ancestor directory of it, comparing case-folded so a case-variant operand
 # such as `charter.md` stays reachable on a case-insensitive filesystem. A
-# glob-carrying operand or one carrying an unresolved shell expansion (a
-# variable, command substitution, or tilde) stays conservatively reachable
-# because the shell may expand it to such a path.
+# glob-carrying operand, one carrying an unresolved shell expansion (a
+# variable, command substitution, or tilde), or one ending in `/` stays
+# conservatively reachable: the shell may expand the first two to such a path,
+# and a trailing slash forces the kernel to follow a symlink at that operand
+# into the directory it names.
 function path_reaches_base(abs, cbase,    la, lc) {
   la = tolower(abs)
   lc = tolower(cbase)
@@ -2200,15 +2206,39 @@ function path_reaches_base(abs, cbase,    la, lc) {
   return 0
 }
 
+# resolve_real_path resolves every symlink in an absolute path, including an
+# intermediate directory symlink or a "." component traversed through one,
+# returning "" when no host resolver answers so the caller stays conservative.
+function resolve_real_path(abs,    cmd, line, out) {
+  out = ""
+  cmd = "python3 -c " sq "import os,sys; print(os.path.realpath(sys.argv[1]))" sq " " shell_quote_word(abs) " 2>/dev/null"
+  if ((cmd | getline line) > 0 && line != "") out = line
+  close(cmd)
+  if (out == "") {
+    cmd = "realpath -m -- " shell_quote_word(abs) " 2>/dev/null"
+    if ((cmd | getline line) > 0 && line != "") out = line
+    close(cmd)
+  }
+  return out
+}
+
 function find_path_reaches_charter(p,    abs, cbase, rbase) {
   if (p == "") p = "."
+  if (substr(p, length(p), 1) == "/") return 1
   if (index(p, "*") > 0 || index(p, "?") > 0 || index(p, "[") > 0) return 1
   if (index(p, "$") > 0 || index(p, "`") > 0 || substr(p, 1, 1) == "~") return 1
-  abs = norm_abs_path(p)
-  cbase = norm_abs_path(repo_root "/CHARTER.md")
-  if (path_reaches_base(abs, cbase)) return 1
-  rbase = norm_abs_path(raw_cwd "/CHARTER.md")
-  if (path_reaches_base(abs, rbase)) return 1
+  abs = resolve_real_path(norm_abs_path(p))
+  if (abs == "") return 1
+  if (fp_cbase_r == "") {
+    fp_cbase_r = resolve_real_path(norm_abs_path(repo_root "/CHARTER.md"))
+    if (fp_cbase_r == "") fp_cbase_r = norm_abs_path(repo_root "/CHARTER.md")
+  }
+  if (path_reaches_base(abs, fp_cbase_r)) return 1
+  if (fp_rbase_r == "") {
+    fp_rbase_r = resolve_real_path(norm_abs_path(raw_cwd "/CHARTER.md"))
+    if (fp_rbase_r == "") fp_rbase_r = norm_abs_path(raw_cwd "/CHARTER.md")
+  }
+  if (path_reaches_base(abs, fp_rbase_r)) return 1
   return 0
 }
 
@@ -2225,12 +2255,19 @@ function find_path_reaches_charter(p,    abs, cbase, rbase) {
 # action are skipped so neither is read as a predicate. A find whose path
 # operands cannot reach the repo-root CHARTER.md never matches it, so a -delete
 # or -exec action under an unrelated subdirectory does not reach the charter.
-function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, alts, b, r, reach) {
+# A find invocation carrying -L or -H may follow a symlink into the repository
+# root, so its path operands stay conservatively reachable.
+function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, alts, b, r, reach, follow) {
   fp_uid = uid
   fp_seg = seg
   fp_end = end
   fp_k = start
   fp_npaths = 0
+  follow = 0
+  for (r = start; r <= end; r++) {
+    t = W[uid, seg, r]
+    if (t == "-L" || t == "-H") { follow = 1; break }
+  }
   while (fp_k <= fp_end) {
     t = W[fp_uid, fp_seg, fp_k]
     if (t ~ /^-/ || t == "!" || t == "(") break
@@ -2246,11 +2283,13 @@ function find_predicate_matches_charter(uid, seg, start, end, target,    t, np, 
     fp_npaths = 1
     fp_paths[1] = "."
   }
-  reach = 0
-  for (r = 1; r <= fp_npaths; r++) {
-    if (find_path_reaches_charter(fp_paths[r])) {
-      reach = 1
-      break
+  reach = follow
+  if (!reach) {
+    for (r = 1; r <= fp_npaths; r++) {
+      if (find_path_reaches_charter(fp_paths[r])) {
+        reach = 1
+        break
+      }
     }
   }
   if (!reach) return 0
