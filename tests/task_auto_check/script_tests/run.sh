@@ -1142,6 +1142,29 @@ s28_read_side_secret_handling() {
   $ok
 }
 
+# The verifier re-reads the combined approved edit set before returning it and
+# rejects or narrows an edit whose combination introduces a new blocking issue,
+# contradiction, or unprovable Acceptance claim. The fail branch proves the
+# assertion goes red when the combined-set rule is removed.
+s29_verifier_combined_set_check() {
+  local ok=true verifier="$AGENTS_DIR/auto_verifier_task.md" tmp mutated
+  local rule_needle="re-read their replacement text together as it will read on disk once every approved edit lands"
+  local reject_needle="reject or narrow any edit whose combination introduces a new blocking issue, contradiction, or unprovable Acceptance claim"
+  assert_contains "verifier checks the combined approved edit set" "$verifier" "$rule_needle" || ok=false
+  assert_contains "verifier rejects or narrows an interaction defect" "$verifier" "$reject_needle" || ok=false
+  assert_contains "verifier keeps the non-overlap and anchoring rule" "$verifier" \
+    "mutually non-overlapping and anchored to the task's current on-disk text" || ok=false
+  tmp="$(mktemp -d)"
+  mutated="$tmp/auto_verifier_task.md"
+  grep -Fv -- "Check the combined approved edit set before returning it." "$verifier" > "$mutated"
+  if assert_contains "fail branch: combined-set rule removed is detected" "$mutated" "$rule_needle" >/dev/null 2>&1; then
+    log "    fail branch: combined-set rule removal went undetected"
+    ok=false
+  fi
+  rm -rf "$tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
@@ -1150,6 +1173,7 @@ scenario s25 "pre-fix lint output is preserved and post-fix lint goes to r<N>-li
 scenario s26 "concurrent-modification guard runs the bundled baseline check at every write boundary" s26_concurrent_guard_baseline_script
 scenario s27 "relay cleanup uses the guardrail-safe sequence and forbids find -exec rm" s27_relay_cleanup_guardrail_safe
 scenario s28 "every read-side task agent carries the secret-handling rule" s28_read_side_secret_handling
+scenario s29 "verifier re-reads the combined approved edit set and rejects interaction defects" s29_verifier_combined_set_check
 
 log ""
 log "================================================================"
