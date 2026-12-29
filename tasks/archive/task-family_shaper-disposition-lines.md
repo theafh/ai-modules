@@ -2,7 +2,7 @@
 description: "Make auto_shaper_task print one Repeated-link disposition line per finding, including surfaced findings, and pin the report contract."
 scope: plugins/ai_dev/agents
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-29T07:38:52Z
+updated: 2026-12-29T08:02:18Z
 status: finished
 reported-by: "Andreas Hoffmann"
 implemented-by: "Andreas Hoffmann"
@@ -31,4 +31,4 @@ design-extended: false
 
 - `plugins/ai_dev/agents/auto_shaper_task.md` `<output_contract>` requires one `repeated-link:` line per finding, including surfaced findings, in the base `<lint>` **Repeated-link disposition line** shape.
 - `bash tests/task/script_tests/contract_run.sh` passes and asserts the per-finding rule; removing it fails the assertion.
-- The existing report sections and the normal-path closing line remain intact (the helper-failure stop ending is owned by [the shaper verifier gate wait task](../task-family_shaper-verifier-gate-wait.md)).
+- The existing report sections and the normal-path closing line remain intact (the helper-failure stop ending is owned by [the shaper verifier gate wait task](task-family_shaper-verifier-gate-wait.md)).

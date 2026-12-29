@@ -2,9 +2,11 @@
 description: "Require auto_shaper_task to wait for the auto_verifier_task verdict before any edit or final report, closing the verifier-gate bypass."
 scope: plugins/ai_dev/agents
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-29T07:38:52Z
-status: ready
+updated: 2026-12-29T08:02:01Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Wait for the verifier verdict before auto_shaper_task writes
@@ -17,7 +19,7 @@ reported-by: "Andreas Hoffmann"
 
 - `plugins/ai_dev/agents/auto_shaper_task.md` `<verify>` says "Keep only verifier-approved fixes that resolve a real defect..." and precedes `<remediate>` in the workflow, but no rule says to wait for the verdict before writing. Its `<policy>` has no helper-wait block; `task_auto_check` and `git_auto_review` each carry a `<helper_wait>` block.
 - In session `ses_d5d07b2fcffePNVQ7D4dgGf18m` (2026-12-23, auto_shaper_task on a 40-file batch), the agent spawned `auto_verifier_task` at 13:01:53, made its first edit at 13:03:29, and emitted its final report at 13:10:34; the verifier returned at 13:14:18. Its reasoning read "Actually policy: keep only verifier-approved fixes. Metadata premise fixes are obviously approved. Let me start with the simple B items and coordination edits." The parent committed `745bb12` mid-run and needed `10c4698` for six files after the verdict.
-- [The batch confirmation task](archive/task-family_auto-shaper-batch-confirmation.md) edits the same agent's `<policy>` and `tests/task/script_tests/contract_run.sh`; coordinate clauses and assertions. Coordinate also with [the shaper disposition lines task](archive/task-family_shaper-disposition-lines.md), which edits the same `<output_contract>`; keep its per-finding disposition lines and the normal-path closing line intact.
+- [The batch confirmation task](task-family_auto-shaper-batch-confirmation.md) edits the same agent's `<policy>` and `tests/task/script_tests/contract_run.sh`; coordinate clauses and assertions. Coordinate also with [the shaper disposition lines task](task-family_shaper-disposition-lines.md), which edits the same `<output_contract>`; keep its per-finding disposition lines and the normal-path closing line intact.
 
 ## Approach
 

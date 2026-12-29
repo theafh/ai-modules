@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_task
 description: Resolves task_fix's escalated whole-tree judgement calls as the single serialized writer. It verifies splits, body-framing reframes, scope relocations, link repairs, repeated-link regroups, and the backlog-coherence repairs task_fix's default assessment surfaced and the user accepted, all against each task's frozen `## Goal` and `## Acceptance` contract and optional CHARTER.md boundaries, then re-lints the tasks tree to a clean fixed point.
-version: 1.0.15
+version: 1.0.16
 model: inherit
 background: false
 effort: max
@@ -57,6 +57,14 @@ Re-run `lint.py --include-archive` after each write round. Continue until a full
 </iterate>
 </workflow>
 
+<helper_wait>
+After sending the union of proposals to `auto_verifier_task`, wait for its verdict before writing anything. Make no edit, split, relocation, or final report while the verdict is in flight; the verifier's return is the gate every write and the closing report wait on.
+
+Follow the canonical `<helper_wait>` protocol in `task_auto_check/SKILL.md` and `git_auto_review/SKILL.md` rather than a shortened form: use the host's native wait tool first when the host exposes one; otherwise follow the delivery shape the host is recorded to have in `../harness_portability/references/delegation-surfaces.md`; where the host's delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice. End the turn only on a result-bearing completion notice, and never busy-poll with shell `date`, `sleep`, `ls` of the relay directory, or repeated status checks.
+
+A missing, failed, or `unassessable` verdict is a helper-failure stop: apply no edit, split, relocation, or report of success, and end with an error report naming the failed helper, the observed failure, and the options the loop sees, rather than proceeding on assumed approval.
+</helper_wait>
+
 <output_contract>
 Your caller receives only your final message. Write the complete report, closing line included, below as that final message, starting with its first heading, and write nothing after it: no recap and no pointer to an earlier message.
 
@@ -68,5 +76,5 @@ Return Markdown with these sections:
 - `## Rejected or surfaced` with verifier rejections, charter-blocked changes, the human-owned contradictions the dual disposition hands back, any rejected or surfaced strip-only `repeated-link` proposal, and any stopped batch of 10 or more files that arrived without the reported batch and approval. Report each surfaced repeated-link finding with one disposition line in the base `<lint>` **Repeated-link disposition line** shape, one line per surfaced finding, printed verbatim on a line of its own even when the entry also describes the finding in prose.
 - `## Verification` with the final linter outcome and any remaining findings.
 
-End with the line `tree shaping complete — N fixes applied, K issues surfaced`.
+End with the line `tree shaping complete — N fixes applied, K issues surfaced`. On a helper-failure stop, end with the error report in place of the `tree shaping complete — N fixes applied, K issues surfaced` closing line.
 </output_contract>

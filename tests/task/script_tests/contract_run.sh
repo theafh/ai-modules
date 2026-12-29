@@ -441,6 +441,37 @@ assert_contains "$auto_shaper_agent" 'Report each surfaced repeated-link finding
 assert_not_contains "$auto_shaper_agent" 'Report each repeated-link regroup in the base `<lint>` **Repeated-link disposition line** shape.' \
   "auto_shaper_task no longer summarizes repeated-link regroups in one sentence"
 
+# Verifier gate wait: auto_shaper_task waits for auto_verifier_task's verdict
+# before any write or final report, follows the canonical helper-wait protocol,
+# and stops on a missing, failed, or unassessable verdict instead of assuming
+# approval.
+helper_wait_count=$(grep -c '^<helper_wait>$' "$auto_shaper_agent" | tr -d ' ')
+[ "$helper_wait_count" = 1 ] || fail "auto_shaper_task opens exactly one top-level helper_wait block"
+helper_wait_line=$(grep -n '^<helper_wait>$' "$auto_shaper_agent" | cut -d: -f1)
+workflow_end_line=$(grep -n '^</workflow>$' "$auto_shaper_agent" | cut -d: -f1)
+output_contract_line=$(grep -n '^<output_contract>$' "$auto_shaper_agent" | cut -d: -f1)
+[ -n "$helper_wait_line" ] && [ -n "$workflow_end_line" ] && [ -n "$output_contract_line" ] \
+  && [ "$helper_wait_line" -gt "$workflow_end_line" ] && [ "$helper_wait_line" -lt "$output_contract_line" ] \
+  || fail "the helper_wait block sits after </workflow> and before <output_contract>"
+assert_contains "$auto_shaper_agent" 'After sending the union of proposals to `auto_verifier_task`, wait for its verdict before writing anything.' \
+  "auto_shaper_task names auto_verifier_task and waits for its verdict before writing"
+assert_contains "$auto_shaper_agent" 'Make no edit, split, relocation, or final report while the verdict is in flight' \
+  "auto_shaper_task forbids any edit, split, relocation, or report before the verifier verdict"
+assert_contains "$auto_shaper_agent" "use the host's native wait tool first when the host exposes one" \
+  "auto_shaper_task wait rule uses the native wait tool first"
+assert_contains "$auto_shaper_agent" 'otherwise follow the delivery shape the host is recorded to have' \
+  "auto_shaper_task wait rule follows the recorded host delivery shape"
+assert_contains "$auto_shaper_agent" 'where the host'"'"'s delivery is unrecorded, name the verification gap and use foreground or batch delivery rather than assuming a result-bearing notice' \
+  "auto_shaper_task wait rule names the verification gap and uses foreground/batch delivery on an unrecorded host"
+assert_contains "$auto_shaper_agent" 'End the turn only on a result-bearing completion notice, and never busy-poll' \
+  "auto_shaper_task wait rule ends the turn only on a result-bearing completion notice and never busy-polls"
+assert_contains "$auto_shaper_agent" 'A missing, failed, or `unassessable` verdict is a helper-failure stop: apply no edit, split, relocation, or report of success, and end with an error report naming the failed helper, the observed failure, and the options the loop sees, rather than proceeding on assumed approval.' \
+  "auto_shaper_task states the helper-failure stop on a missing, failed, or unassessable verdict"
+assert_contains "$auto_shaper_agent" 'On a helper-failure stop, end with the error report in place of the `tree shaping complete — N fixes applied, K issues surfaced` closing line.' \
+  "auto_shaper_task output contract replaces the closing line with the error report on a helper-failure stop"
+assert_contains "$auto_shaper_agent" 'Keep only verifier-approved fixes that resolve a real defect' \
+  "auto_shaper_task keeps the existing verify requirement to keep only verifier-approved fixes"
+
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/task-standing-docs.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 
