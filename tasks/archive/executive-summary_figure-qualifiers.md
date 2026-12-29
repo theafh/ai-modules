@@ -2,9 +2,11 @@
 description: "Make executive_summary keep what qualifies a figure (a bound, an estimate, a condition, a target) by extending claim_status and checking the draft against the source."
 scope: plugins/knowledge_management/skills/executive_summary
 created: 2026-12-26T21:01:48Z
-updated: 2026-12-28T17:53:02Z
-status: ready
+updated: 2026-12-29T08:52:17Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Keep the qualifiers on figures in executive_summary

@@ -7,6 +7,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GRADE="$(cd "$HERE/.." && pwd)/evals/grade.sh"
+SKILL="$(cd "$HERE/../../.." && pwd)/plugins/knowledge_management/skills/executive_summary/SKILL.md"
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/es_grade_cases.XXXXXX")"
 trap 'rm -rf "$SCRATCH"' EXIT
 
@@ -93,6 +94,41 @@ check "FAIL: an invented term fails the source-boundary check" bash -c "! \"$GRA
 d="$(case_dir norating)"
 printf 'The source repeats one word a hundred times and says nothing more at all here.\n' > "$d/summary.md"
 check "FAIL: a missing self-rating fails the rating check" bash -c "! \"$GRADE\" x \"$d\" \"$d/response.txt\" >/dev/null"
+
+# The skill text pins the figure-qualifier rules the harness exercises.
+skill_text_check() {
+  local tag="$1"
+  python3 - "$SKILL" "$tag" <<'PY'
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+tag = sys.argv[2]
+block = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.S)
+if not block:
+    sys.exit(f"missing <{tag}> block")
+body = " ".join(block.group(1).lower().split())
+requirements = {
+    "claim_status": [
+        ("a bound", r"\bbound\b"),
+        ("an estimate or quote marker", r"\bestimate\b.*\bquote\b|\bquote\b.*\bestimate\b"),
+        ("the condition the figure holds under", r"\bcondition\b"),
+        ("what the figure counts", r"\bwhat the figure counts\b|\bcounts\b"),
+        ("the target a figure is measured against", r"\btarget\b"),
+        ("purpose assignment only where the source assigns it", r"\bpurpose\b.*\bassign"),
+        ("drop the whole figure before its qualifier", r"drop the whole figure before dropping its qualifier"),
+    ],
+    "polish": [
+        ("compare every figure with its source sentence", r"\bfigure\b.*\bsentence\b"),
+        ("restore a missing qualifier", r"\brestore\b.*\bqualifier\b"),
+        ("check before writing the self-rating", r"only then write the self-rating"),
+    ],
+}[tag]
+missing = [label for label, pattern in requirements if not re.search(pattern, body)]
+if missing:
+    sys.exit("missing: " + "; ".join(missing))
+PY
+}
+check "PASS: claim_status names every figure qualifier and the drop order" skill_text_check claim_status
+check "PASS: polish compares figures with the source before the self-rating" skill_text_check polish
 
 # The shared stage guard must hold for this runner.
 if python3 "$HERE/../../lib/check_stage_guard.py" "$HERE/../evals" >/dev/null 2>&1; then
