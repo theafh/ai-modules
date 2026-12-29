@@ -17,7 +17,7 @@ import {
   exceedsBudget,
 } from "../src/budget.js"
 import { DEFAULT_BUDGET } from "../src/language/ast.js"
-import { readLog, readState, type RunState } from "../src/state.js"
+import { readLog, readState, writeState, type RunState } from "../src/state.js"
 import { childIdleError, childStateFrom } from "../src/child-state.js"
 import type { ChildState } from "../src/deps.js"
 import { startRun } from "../src/run.js"
@@ -540,6 +540,143 @@ until no_work_left
     const commit = state.instances.find((instance) => instance.verb === "commit")
     expect(commit).toBeDefined()
     expect(state.steps[commit?.id ?? ""].status).toBe("skipped")
+  })
+})
+
+describe("settle-path failure counting", () => {
+  test("a settle-path run_backoff backs off without incrementing consecutive_errors", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "request-concurrency-queue: no slot within 5000ms",
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.backoffUntil ?? 0).toBeGreaterThan(clock.now())
+    expect(state.providerBackoffCount).toBe(1)
+    expect(state.consumed.consecutive_errors).toBe(0)
+    expect(state.run.status).toBe("running")
+  })
+
+  test("a settle-path recover_fresh does not increment consecutive_errors", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({ status: "failed", summary: "session context limit exceeded" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    // recover_fresh has no backoff deadline, so the same tick settles it and
+    // re-dispatches with a compacted brief.
+    const state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(2)
+    expect(child.dispatches[1].text).toContain("compacted brief")
+    expect(state.consumed.consecutive_errors).toBe(0)
+    expect(state.run.status).toBe("running")
+  })
+
+  test("an ordinary settle-path failure still increments consecutive_errors", async () => {
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    const state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.consumed.consecutive_errors).toBe(1)
+  })
+
+  test("retry, escalate, and skip keep their counting", async () => {
+    const retry = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2)
+`)
+    retry.child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(retry.runDir, retry.deps)
+    await tick(retry.runDir, retry.deps)
+    expect((readState(retry.runDir) as RunState).steps.s1.status).toBe("pending")
+    expect((readState(retry.runDir) as RunState).steps.s1.retries).toBe(1)
+    expect((readState(retry.runDir) as RunState).consumed.consecutive_errors).toBe(1)
+
+    const escalate = await boot(`macro one
+step implement tasks/alpha.md on_error escalate
+`)
+    escalate.child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(escalate.runDir, escalate.deps)
+    await tick(escalate.runDir, escalate.deps)
+    expect((readState(escalate.runDir) as RunState).run.status).toBe("awaiting_operator")
+    expect((readState(escalate.runDir) as RunState).consumed.consecutive_errors).toBe(1)
+
+    const skip = await boot(`macro one
+step implement tasks/alpha.md on_error skip
+`)
+    skip.child.reply = () => ({ status: "failed", summary: "boom" })
+    await tick(skip.runDir, skip.deps)
+    await tick(skip.runDir, skip.deps)
+    expect((readState(skip.runDir) as RunState).steps.s1.status).toBe("skipped")
+    expect((readState(skip.runDir) as RunState).consumed.consecutive_errors).toBe(0)
+  })
+
+  for (const classification of [
+    "request-concurrency-queue: no slot within 5000ms",
+    "session context limit exceeded",
+  ]) {
+    test(`a fold failure still counts when classified as ${classification}`, async () => {
+      const { runDir, deps } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+      const seeded = readState(runDir) as RunState
+      const record = seeded.steps.s1
+      record.status = "failed"
+      record.returnStatus = "failed"
+      record.summary = "fold failed"
+      record.foldStatus = "failed"
+      record.classifierInput = classification
+      record.owedAction = "failure"
+      record.settledActionApplied = false
+      writeState(runDir, seeded)
+
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(state.run.status).toBe("stopped")
+      expect(state.consumed.consecutive_errors).toBe(1)
+    })
+  }
+
+  test("repeated provider backoff to the ceiling does not pause on consecutive_errors", async () => {
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({
+      status: "failed",
+      summary: "request-concurrency-queue: no slot within 5000ms",
+    })
+
+    for (let round = 1; round <= 5; round++) {
+      let state = readState(runDir) as RunState
+      if (round > 1) {
+        ;(deps.clock as FakeClock).value = (state.steps.s1.backoffUntil ?? 0) + 1
+      }
+      await tick(runDir, deps)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.providerBackoffCount).toBe(round)
+      expect(state.consumed.consecutive_errors).toBe(0)
+      expect(state.run.status).toBe("running")
+      expect(state.run.stopReason).toBeUndefined()
+    }
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect((state.steps.s1.backoffUntil ?? 0) - clock.now()).toBeLessThanOrEqual(
+      BACKOFF_CEILING_MS * 1.25,
+    )
   })
 })
 

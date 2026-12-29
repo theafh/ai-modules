@@ -3965,7 +3965,15 @@ async function applyFailure(
   }
   const message = record.summary ?? ""
   const classification = classify(record.classifierInput ?? message)
-  state.consumed = countFailure(state.consumed)
+  // Provider backpressure and a context-limit recovery are run-level waits
+  // bounded by their own backoff or fresh attempt, matching `handleDispatchError`:
+  // a settle-path `run_backoff` or `recover_fresh` does not spend the
+  // consecutive_errors budget. Every fold failure still counts regardless of its
+  // classification, and every other failure counts as before.
+  const skipCount =
+    record.foldStatus !== "failed" &&
+    (classification.response === "run_backoff" || classification.response === "recover_fresh")
+  if (!skipCount) state.consumed = countFailure(state.consumed)
 
   // A fold failure is the folding step's failure. Its `retry(n)` policy is a
   // stop, because re-running the committing child would only commit and fold
