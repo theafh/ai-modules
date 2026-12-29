@@ -195,6 +195,12 @@ list_ignored() {
 write_ignored_manifest() {
     local repo_root=$1 dest=$2 path
     : > "$dest" || return 1
+    # Re-enumerate the ignored path set now that the capture's own files,
+    # including $dest, exist, so they are recognized as ignored and left out
+    # of the manifest.
+    if [[ -n "${GATE_GUARD_IGNORED_LIST:-}" ]]; then
+        write_ignored_set "$repo_root" "$GATE_GUARD_IGNORED_LIST" || return 1
+    fi
     while IFS= read -r -d '' path; do
         printf '%s\0' "$path" >> "$dest" || return 1
     done < <(list_ignored "$repo_root")
