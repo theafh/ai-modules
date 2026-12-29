@@ -28,7 +28,7 @@
     },
     "macro-loop": {
       "name": "macro-loop",
-      "version": "5.15.1",
+      "version": "5.16.0",
       "bin": {
         "macro": "./bin/macro.ts",
       },

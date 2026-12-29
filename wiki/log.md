@@ -3151,3 +3151,10 @@ The bounds page now records the attempt-scoped canonical, aside, and session-fal
 The bounds page now records that a dispatched child already idle with `outcome: "failed"` whose idle error classifies to a non-policy response such as `run_backoff` gets no lost-return nudge and takes the missing-return failure path on that tick, while a child with no idle error or a policy-classified failure still gets its single nudge.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the last-resort paragraph, the idle-child section, and the first-grace nudge passage name the idle-failed non-policy exception; `updated:` stays 2026-12-29
+
+## [2026-12-29 15:57] update | Macro-loop persists and renders a compact child activity summary
+
+The bounds page now records the `activity` summary `childStateFrom` derives from the session history, its 200-character excerpt and 1024-byte serialized cap, the reconcile write onto `StepRecord.activity`, its clearing at fresh dispatch and `resetStoppedRecord`, and its rendering through `RunSnapshot.currentStep`. The registry page notes that `macro_status` renders the activity line while the registry entry omits the summary.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the idle-child liveness passage names the activity summary, its derivation, persistence, clearing, and rendering; `## Derived from` adds `child-state.ts` and the `activity` field; `updated:` stays 2026-12-29
+- concepts/macro-loop-run-registry.md: the Surfaces diagnosis paragraph names the `macro_status` activity line and the registry omission; `updated:` stays 2026-12-29

@@ -515,6 +515,13 @@ function summaryText(summary: string): string {
   return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed
 }
 
+/** Render an activity instant as ISO time, or the raw finite number when outside Date range. */
+function activityTimeText(at: number | null): string {
+  if (at === null) return "none"
+  const date = new Date(at)
+  return Number.isNaN(date.getTime()) ? String(at) : date.toISOString()
+}
+
 /** Render one snapshot as the text both the CLI and the command print. */
 export function formatSnapshot(snapshot: RunSnapshot): string {
   const budget = (label: string, used: number, total: number | null) =>
@@ -560,7 +567,7 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
     if (snapshot.currentStep.activity !== undefined) {
       const activity = snapshot.currentStep.activity
       lines.push(
-        `activity at ${activity.at === null ? "none" : new Date(activity.at).toISOString()} tool ${
+        `activity at ${activityTimeText(activity.at)} tool ${
           activity.tool ?? "none"
         } excerpt ${activity.excerpt === "" ? "none" : activity.excerpt}`,
       )

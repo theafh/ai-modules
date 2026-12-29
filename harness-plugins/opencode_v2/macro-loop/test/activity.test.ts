@@ -71,6 +71,24 @@ describe("childActivity summary", () => {
     expect(typeof activity.tool).toBe("string")
   })
 
+  test("trims only enough excerpt characters to fit the byte cap", () => {
+    const text = "\u0000".repeat(ACTIVITY_EXCERPT_MAX_CHARS)
+    const activity = childActivity([
+      { type: "assistant", time: { created: 1 }, content: [{ type: "text", text }] },
+    ])
+    expect(activity.excerpt.length).toBeGreaterThan(0)
+    expect(activity.excerpt).toBe("\u0000".repeat(activity.excerpt.length))
+    expect(Buffer.byteLength(JSON.stringify(activity), "utf8")).toBeLessThanOrEqual(
+      ACTIVITY_SUMMARY_LIMIT_BYTES,
+    )
+    expect(
+      Buffer.byteLength(
+        JSON.stringify({ ...activity, excerpt: `${activity.excerpt}\u0000` }),
+        "utf8",
+      ),
+    ).toBeGreaterThan(ACTIVITY_SUMMARY_LIMIT_BYTES)
+  })
+
   test("a history with no timestamp, tool, or message text yields the empty summary", () => {
     const history = [
       { type: "idle" },
@@ -143,6 +161,16 @@ step implement tasks/alpha.md bound=8h on_error skip
     expect(activityLines).toEqual([
       `activity at ${new Date(activity.at as number).toISOString()} tool read excerpt working on the task`,
     ])
+    const outOfRange = {
+      ...snapshot,
+      currentStep: {
+        ...(snapshot.currentStep as NonNullable<typeof snapshot.currentStep>),
+        activity: { ...activity, at: 1e20 },
+      },
+    }
+    expect(formatSnapshot(outOfRange)).toContain(
+      "activity at 100000000000000000000 tool read excerpt working on the task",
+    )
 
     const entry = createRegistry(registryDir)
       .read()

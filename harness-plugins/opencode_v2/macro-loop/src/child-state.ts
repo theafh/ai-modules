@@ -73,21 +73,28 @@ function entryExcerptText(entry: Record<string, unknown>): string {
 export function capActivitySummary(summary: ActivitySummary): ActivitySummary {
   let excerpt = truncateChars(summary.excerpt, ACTIVITY_EXCERPT_MAX_CHARS)
   let tool = summary.tool
-  const bytes = (): number =>
-    utf8.encode(JSON.stringify({ at: summary.at, tool, excerpt })).length
-  if (bytes() > ACTIVITY_SUMMARY_LIMIT_BYTES && excerpt.length > 0) {
+  const bytes = (candidateTool: string | null, candidateExcerpt: string): number =>
+    utf8.encode(
+      JSON.stringify({ at: summary.at, tool: candidateTool, excerpt: candidateExcerpt }),
+    ).length
+  if (bytes(tool, excerpt) > ACTIVITY_SUMMARY_LIMIT_BYTES && excerpt.length > 0) {
     const chars = Array.from(excerpt)
-    while (chars.length > 0 && bytes() > ACTIVITY_SUMMARY_LIMIT_BYTES) chars.pop()
+    while (
+      chars.length > 0 &&
+      bytes(tool, chars.join("")) > ACTIVITY_SUMMARY_LIMIT_BYTES
+    ) {
+      chars.pop()
+    }
     excerpt = chars.join("")
   }
-  if (bytes() > ACTIVITY_SUMMARY_LIMIT_BYTES && tool !== null && tool.length > 0) {
+  if (bytes(tool, excerpt) > ACTIVITY_SUMMARY_LIMIT_BYTES && tool !== null && tool.length > 0) {
     const chars = Array.from(tool)
     let low = 0
     let high = chars.length
     while (low < high) {
       const mid = Math.ceil((low + high) / 2)
-      tool = chars.slice(0, mid).join("")
-      if (bytes() <= ACTIVITY_SUMMARY_LIMIT_BYTES) low = mid
+      const candidate = chars.slice(0, mid).join("")
+      if (bytes(candidate, excerpt) <= ACTIVITY_SUMMARY_LIMIT_BYTES) low = mid
       else high = mid - 1
     }
     tool = chars.slice(0, low).join("")
