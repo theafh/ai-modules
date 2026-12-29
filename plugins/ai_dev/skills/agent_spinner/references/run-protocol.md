@@ -97,10 +97,11 @@ returns as a finding, because a helper handed it edits a generated surface or
 fans out on its own.
 
 1. Establish the four capabilities through `init --probe`, which renders the
-   fixed probe brief and opens no run. Spawn that brief through the host's own
-   sub-agent surface, once through the cheapest route it offers and once
-   through each registered role the host's spawn surface lists or accepts by
-   name, never search home or configuration directories for definition files,
+   fixed probe brief and opens no run. Spawn the probe brief once per distinct
+   route through the host's own sub-agent surface, covering the cheapest route
+   it offers plus each registered role the host's spawn surface lists or
+   accepts by name, deduplicated so a repeated route gets one row and one
+   brief; never search home or configuration directories for definition files,
    and read no environment variable, configuration file, credential file, or
    secret store, and run no command that prints one. The delegation-surface
    capability records whether the host's spawn surface accepted and spawned
@@ -462,7 +463,8 @@ opens no run; it needs `--cheapest ROUTE` or one or more `--role ROUTE`.
 - `--phase NAME`: the first phase, default `work`.
 - `--request PATH`, `--intent PATH`: the verbatim request and the intent.
 - `--severity NAME` (repeatable): the severity ladder.
-- `--role ROUTE` (repeatable), `--cheapest ROUTE`: probe routes.
+- `--role ROUTE` (repeatable), `--cheapest ROUTE`: probe routes, one probe row
+  per distinct route.
 - `--readonly-route ROUTE` (repeatable): a probe route the host's spawn surface
   declares read-only, which is the only source the read-only lever is read from.
   It applies to `--probe` alone, and `init` refuses it otherwise.

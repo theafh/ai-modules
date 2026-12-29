@@ -2,9 +2,11 @@
 description: "Deduplicate init --probe routes and track created labels so passing the same route to --cheapest and --role never writes a duplicate probe row."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-26T22:36:01Z
-status: ready
+updated: 2026-12-29T22:31:38Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Deduplicate agent_spinner init --probe routes

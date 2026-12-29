@@ -6464,6 +6464,43 @@ scenario_probe_after_close() {
     fi
 }
 
+scenario_probe_dedupe() {
+    base="$1"
+
+    dir="$base/same-route"
+    setup_repo "$dir"
+    out=$(ledger "$dir" init --probe --cheapest subagent --role subagent 2>&1)
+    rows=$(awk -F'\t' '$1=="probe:subagent"' "$dir/.agent_spinner/roster.tsv" 2>/dev/null | wc -l | tr -d ' ')
+    briefs=$(find "$dir/.agent_spinner/briefs" -type f 2>/dev/null | wc -l | tr -d ' ')
+    printed=$(printf '%s\n' "$out" | sed -n 's/^probe rows: //p')
+    check "a route passed to --cheapest and --role writes one probe row" test "$rows" = 1
+    check "a route passed to --cheapest and --role renders one probe brief" test "$briefs" = 1
+    check "the probe row count reports one created row for a repeated route" test "$printed" = 1
+    check "the repeated-route brief exists" test -f "$dir/.agent_spinner/briefs/probe:subagent.txt"
+
+    dir="$base/repeated-role"
+    setup_repo "$dir"
+    out=$(ledger "$dir" init --probe --role subagent --role subagent 2>&1)
+    rows=$(awk -F'\t' '$1=="probe:subagent"' "$dir/.agent_spinner/roster.tsv" 2>/dev/null | wc -l | tr -d ' ')
+    printed=$(printf '%s\n' "$out" | sed -n 's/^probe rows: //p')
+    check "a route repeated twice in --role writes one probe row" test "$rows" = 1
+    check "a route repeated twice in --role reports one created row" test "$printed" = 1
+    out=$(ledger "$dir" init --probe --role subagent 2>&1)
+    rows=$(awk -F'\t' '$1=="probe:subagent"' "$dir/.agent_spinner/roster.tsv" 2>/dev/null | wc -l | tr -d ' ')
+    printed=$(printf '%s\n' "$out" | sed -n 's/^probe rows: //p')
+    check "a route already in the roster is still skipped" test "$rows" = 1
+    check "a skipped roster route reports zero created rows" test "$printed" = 0
+
+    dir="$base/shared-slug"
+    setup_repo "$dir"
+    out=$(ledger "$dir" init --probe --cheapest subagent --role SUBAGENT 2>&1)
+    rows=$(awk -F'\t' '$1=="probe:subagent"' "$dir/.agent_spinner/roster.tsv" 2>/dev/null | wc -l | tr -d ' ')
+    printed=$(printf '%s\n' "$out" | sed -n 's/^probe rows: //p')
+    check "two distinct routes sharing a slug write one probe row" test "$rows" = 1
+    check "two distinct routes sharing a slug render one brief" test -f "$dir/.agent_spinner/briefs/probe:subagent.txt"
+    check "two distinct routes sharing a slug report one created row" test "$printed" = 1
+}
+
 # --- record completeness ----------------------------------------------------
 
 # The closing-report template `references/report-shapes.md` ships, so the
@@ -9035,6 +9072,7 @@ run_all_scenarios() {
     scenario_tally_check_count "$root/tally-check-count"
     scenario_probe_readonly_metadata "$root/probe-readonly"
     scenario_probe_after_close "$root/probe-after-close"
+    scenario_probe_dedupe "$root/probe-dedupe"
     scenario_log_format_docs "$root/log-format-docs"
     scenario_version_floor "$root/version-floor"
     scenario_phase_count "$root/phase-count"

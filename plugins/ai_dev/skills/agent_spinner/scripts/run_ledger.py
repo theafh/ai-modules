@@ -1425,12 +1425,19 @@ def probe_brief(route, token, bound):
 
 
 def init_probe(led, args):
-    routes = []
+    raw_routes = []
     if args.cheapest:
-        routes.append(args.cheapest)
-    routes.extend(args.role or [])
-    if not routes:
+        raw_routes.append(args.cheapest)
+    raw_routes.extend(args.role or [])
+    if not raw_routes:
         die("init --probe needs --cheapest ROUTE or --role ROUTE")
+    routes = []
+    seen_routes = set()
+    for route in raw_routes:
+        if route in seen_routes:
+            continue
+        seen_routes.add(route)
+        routes.append(route)
     atomic_write(os.path.join(led.run_dir, ".gitignore"), "*\n")
     if led.run.get("closed"):
         archive_closed_run(led)
@@ -1442,6 +1449,7 @@ def init_probe(led, args):
     labels = set(row.get("label") for row in existing)
     readonly_routes = set(args.readonly_route or [])
     bound = int(args.bound)
+    created = 0
     for route in routes:
         slug = slugify(route)
         label = "probe:%s" % slug
@@ -1464,8 +1472,10 @@ def init_probe(led, args):
                 "read_only_declared": "readonly" if route in readonly_routes else "",
             }
         )
+        labels.add(label)
+        created += 1
     write_rows(led.roster_path, led.rows)
-    print("probe rows: %d" % len(routes))
+    print("probe rows: %d" % created)
     print("run: none (init opens it)")
     return 0
 
