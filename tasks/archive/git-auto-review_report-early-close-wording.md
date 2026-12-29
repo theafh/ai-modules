@@ -2,9 +2,11 @@
 description: "Correct the git_auto_review report wording that says a round-1 early close skips Close, matching the Stop rule and per-round record."
 scope: "plugins/ai_dev/skills/git_auto_review, wiki/concepts/git-auto-review-run-identity-and-resume.md"
 created: 2026-12-27T20:15:41Z
-updated: 2026-12-28T02:39:02Z
-status: ready
+updated: 2026-12-29T05:41:53Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Fix the early-close wording in the git_auto_review report rule

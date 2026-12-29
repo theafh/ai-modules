@@ -2999,6 +2999,52 @@ s51_verifier_judges_fix_not_proof_command() {
   $ok
 }
 
+# The <report> rule and the wiki resume record agree that a round-1 early close
+# skips Snapshot and the authored.txt rewrite at Close, not Close itself, while
+# the relay per-round record and the Stop rule Close step still count it.
+s52_report_early_close_wording() {
+  local ok=true skill="$SKILL_DIR/SKILL.md"
+  local wiki="$REPO_ROOT/wiki/concepts/git-auto-review-run-identity-and-resume.md"
+  local work="$SCRATCH/report_early_close"
+  local report="$work/report.txt" relay="$work/relay_record.txt"
+  local close="$work/stop_close.txt" wiki_para="$work/wiki_resume.txt"
+  mkdir -p "$work"
+  awk '/<report>/,/<\/report>/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$report"
+  awk '/^The `per-round record` label line/,/^$/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$relay"
+  awk '/^12\. \*\*Close\.\*\*/,/^$/' "$skill" \
+    | tr '\n' ' ' | tr -s ' ' > "$close"
+  awk '/^Resumability is decided by the presence/,/^$/' "$wiki" \
+    | tr '\n' ' ' | tr -s ' ' > "$wiki_para"
+
+  assert_not_contains "superseded phrase is gone from the skill" \
+    "$skill" "skips Snapshot and Close" || ok=false
+  assert_not_contains "superseded phrase is gone from the wiki page" \
+    "$wiki" "skips Snapshot and Close" || ok=false
+  assert_not_contains "the report paragraph drops the superseded phrase" \
+    "$report" "skips Snapshot and Close" || ok=false
+  assert_contains "the report paragraph states the early-close round skips Snapshot and the authored.txt rewrite at Close" \
+    "$report" "while it skips Snapshot and writes no \`authored.txt\` at Close" \
+    || ok=false
+  assert_contains "the report paragraph keeps the both-inputs-absent resumability point" \
+    "$report" "so it leaves both inputs absent, and where no round reached Close, \`prior_gate_return\` also stays \`none\`" \
+    || ok=false
+  assert_contains "the wiki resume paragraph states the early-close round skips Snapshot and the authored.txt rewrite at Close" \
+    "$wiki_para" "while it skips Snapshot and writes no \`authored.txt\` at Close" \
+    || ok=false
+  assert_contains "the wiki resume paragraph keeps the baseline pair and authored.txt absent and the stem not resumable" \
+    "$wiki_para" "so it leaves the baseline pair and \`authored.txt\` absent and its stem is not resumable" \
+    || ok=false
+  assert_contains "the per-round record rule still includes an early-close round" \
+    "$relay" "one line per round that reaches its Close step, step 12 of the **Stop rule.**, an early-close round included" \
+    || ok=false
+  assert_contains "the Stop rule Close step still counts early-close cycles" \
+    "$close" "every completed gate cycle counts toward the cap, steps 2, 3, 5, 6, and 7 included" \
+    || ok=false
+  $ok
+}
+
 scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
@@ -3010,6 +3056,7 @@ scenario s48 "run_gate_guard.sh tolerates ignored bytecode and .macro-loop paths
 scenario s49 "run_gate_guard.sh gates permitted-path allowances on git-ignore state" s49_run_gate_guard_gates_permitted_paths_on_ignore_state
 scenario s50 "the concurrent-modification guard covers every Restore and routes concurrent-edit hunks to the stop" s50_restore_concurrent_modification_contract
 scenario s51 "the verifier judges the fix, not a suggested proof command" s51_verifier_judges_fix_not_proof_command
+scenario s52 "the report rule and wiki record state an early close skips Snapshot and the authored.txt rewrite at Close" s52_report_early_close_wording
 
 log ""
 log "================================================================"

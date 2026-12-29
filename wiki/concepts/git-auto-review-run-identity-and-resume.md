@@ -80,8 +80,9 @@ Resumability is decided by the presence of the round-1 artefacts, not by the
 completed-round count. A run needs its stem directory, `ledger.txt`, the round-1
 `baseline.patch`/`baseline.untracked.tar` pair, the cumulative `authored.txt`
 round 1's Close wrote, and the relay `.gitignore`. A round-1 early close counts as
-a completed gate cycle while it skips Snapshot and Close, so it leaves the
-baseline pair and `authored.txt` absent and its stem is not resumable.
+a completed gate cycle while it skips Snapshot and writes no `authored.txt` at
+Close, so it leaves the baseline pair and `authored.txt` absent and its stem is
+not resumable.
 
 The cap is a per-stem ceiling that spans a resume rather than a fresh budget per
 invocation: a resumed run starts with `next_round - 1` completed rounds and adds
