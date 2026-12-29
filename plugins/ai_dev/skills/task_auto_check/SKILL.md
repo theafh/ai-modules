@@ -1,7 +1,7 @@
 ---
 name: task_auto_check
 description: Autonomously drive one task from open or checked to ready through task_check, verifier-approved body repairs, and final mechanical task-lint cleanup. Use when a user asks to auto-fix readiness issues, make a task ready, refresh a stale task against the current codebase, or run an autonomous readiness loop without implementing the task. A task whose premise the code invalidates stops the loop and surfaces deferral as the user's option.
-version: 1.0.55
+version: 1.0.56
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -42,6 +42,7 @@ The user supplies one task file path or one unambiguous task name. The optional 
 - Creation-time intent context, used only when the loop runs immediately after a task is drafted.
 - An explicit request to use an available foreign-model reviewer stance. The default is single-model operation with no foreign-model stance.
 - An optional `attested_intent` statement that a change to the title or Goal is deliberate, passed through to `auto_drift_task`.
+- An optional answer to a human-routed open decision supplied in the invoking user's request, written to `attested-decision.txt` per `<relay>` and passed to the gate so a `ready` stamp on a task carrying that open decision requires the attestation.
 </inputs>
 
 <loop_policy>
@@ -107,7 +108,7 @@ The orchestrator waits for each spawned helper through the harness rather than b
 </helper_wait>
 
 <convergence>
-Done means zero blocking issues under the base `<readiness_checklist>` **Blocking bar**, which the dry run and the gate both apply: the dry run answers `implementable: yes|no` from the implementer's seat, and the gate's `ready` stamp lands only when its verdict lists no blocking issue. Notes in either return are reported and never repaired, so a task that carries only notes is done.
+Done means zero blocking issues under the base `<readiness_checklist>` **Blocking bar** and no human-routed open decision lacking a recorded user attestation in `.task_auto_check/<task-file-stem>/attested-decision.txt`, which the dry run and the gate both apply: the dry run answers `implementable: yes|no` from the implementer's seat, and the gate's `ready` stamp lands only when its verdict lists no blocking issue and every open human-routed decision has that attestation. Notes in either return are reported and never repaired, so a task that carries only notes and no unattested human-routed open decision is done.
 
 **Diff-scoped rounds.** Round 1 runs the full sweep. From round 2 on, the dry run and the gate check only whether the still-open prior blocking issues of the accepted gate verdict are resolved, whether the prior `## Routed` findings are re-listed as still open beside the prior blocking issues, and whether the last applied diff introduced new blocking issues, through `task_check`'s scoped re-check and the inputs `<relay>` names. An isolation replacement and a refuted-citation re-gate keep the scope of the gate call they follow. Each round thereby searches only what the last repair touched, so the search shrinks instead of reopening a task that every repair made longer.
 
@@ -185,7 +186,7 @@ Read the target task end to end. Read the base `task` skill and `task_check` ski
 </orient>
 
 <freeze>
-Create and initialize the relay directory through `<relay>`. Copy the complete current task file byte for byte to `frozen-task.txt` before any helper call. Write the original `# Title`, `## Goal`, and any creation-time user intent to `frozen-intent.txt`; write any run-prompt attestation to `attested-intent.txt`. Write the target file's current on-disk content byte for byte to `baseline-task.txt` as the `<concurrent_modification_guard>` baseline. Run the base task linter file-scoped over the target with `--file <path> --quiet`, save its output as `freeze-lint.txt`, and record its `repeated-link` findings, each with the sections that link the counted target, as the run's repeated-link finding set.
+Create and initialize the relay directory through `<relay>`. Copy the complete current task file byte for byte to `frozen-task.txt` before any helper call. Write the original `# Title`, `## Goal`, and any creation-time user intent to `frozen-intent.txt`; write any run-prompt attestation to `attested-intent.txt`. When the invoking user's request supplies the answer to a human-routed open decision, write it to `attested-decision.txt` per `<relay>`. Write the target file's current on-disk content byte for byte to `baseline-task.txt` as the `<concurrent_modification_guard>` baseline. Run the base task linter file-scoped over the target with `--file <path> --quiet`, save its output as `freeze-lint.txt`, and record its `repeated-link` findings, each with the sections that link the counted target, as the run's repeated-link finding set.
 
 Invoke `auto_drift_task` exactly once through the drift path set in `<relay>` as round 1's call, so its prompt and return carry round 1's `<N>` per `<relay>`, before the first `<gate>` call and any repair. The agent's four classifications are exactly `clean`, `drift`, `low_confidence_clean`, and `unassessable`. If it returns `clean` or `low_confidence_clean`, continue to `<dry_run>` without surfacing an intention check. If it returns `drift`, surface the single human intention check from `<intent_drift_boundary>`, report the recovered-versus-current evidence, leave the task body unchanged, preserve `<frozen_intent>`, and stop before `task_check`, body repair, or mechanical lint finalization. Treat a failed or `unassessable` drift invocation per `<agent_failure_policy>`.
 </freeze>

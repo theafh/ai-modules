@@ -1247,12 +1247,26 @@ s31_human_routed_decision_attestation() {
     "on a \`ready\` task carrying an open routed decision without a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`, the user's decision on that decision first" || ok=false
   assert_not_contains_re "the old ready closing clause is gone" "$SKILL" \
     "on a \`ready\` task carrying an open routed decision, the user's decision on that decision first" || ok=false
+  assert_contains "convergence definition requires the attestation" "$SKILL" \
+    "Done means zero blocking issues under the base \`<readiness_checklist>\` **Blocking bar** and no human-routed open decision lacking a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`" || ok=false
+  assert_not_contains_re "the old zero-blocking convergence definition is gone" "$SKILL" \
+    "Done means zero blocking issues under the base \`<readiness_checklist>\` \\*\\*Blocking bar\\*\\*, which the dry run and the gate both apply" || ok=false
+  assert_contains "inputs name the optional decision answer" "$SKILL" \
+    "An optional answer to a human-routed open decision supplied in the invoking user's request, written to \`attested-decision.txt\` per \`<relay>\`" || ok=false
+  assert_contains "freeze writes attested-decision when the user supplied the answer" "$SKILL" \
+    "When the invoking user's request supplies the answer to a human-routed open decision, write it to \`attested-decision.txt\` per \`<relay>\`." || ok=false
 
   # task_check stamp sites consult attested-decision and drop the stale claim.
   assert_contains "task_check stamp sentence requires attestation for a ready stamp" "$check" \
     "no human-routed open decision lacks a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`" || ok=false
   assert_contains "task_check stamp sentence blocks ready on an unattested routed decision" "$check" \
     "$stamp_rule" || ok=false
+  assert_contains "task_check role states the attestation condition for ready" "$check" \
+    "\`ready\` when no blocking issue remains under the base **Blocking bar** and no human-routed open decision lacks a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`" || ok=false
+  assert_contains "task_check scoped re-check keeps ready behind the attestation" "$check" \
+    "stamp \`ready\` when every prior blocking issue is resolved, the diff introduced none, and no human-routed open decision lacks a recorded user attestation in \`.task_auto_check/<task-file-stem>/attested-decision.txt\`" || ok=false
+  assert_not_contains_re "task_check scoped re-check no longer permits unattested ready" "$check" \
+    "stamp \`ready\` when every prior blocking issue is resolved and the diff introduced none" || ok=false
   assert_contains "task_check output contract Routed bullet blocks ready on an unattested routed decision" "$check" \
     "A \`## Routed\` entry is neither blocking nor a note, except that $stamp_rule." || ok=false
   assert_not_contains_re "task_check no longer says a Routed entry never affects the stamp" "$check" \
