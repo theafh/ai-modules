@@ -1,7 +1,7 @@
 ---
 name: task_auto_check
 description: Autonomously drive one task from open or checked to ready through task_check, verifier-approved body repairs, and final mechanical task-lint cleanup. Use when a user asks to auto-fix readiness issues, make a task ready, refresh a stale task against the current codebase, or run an autonomous readiness loop without implementing the task. A task whose premise the code invalidates stops the loop and surfaces deferral as the user's option.
-version: 1.0.50
+version: 1.0.51
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -54,7 +54,7 @@ Freeze the original task's `# Title` and `## Goal` before the first gate call. W
 </frozen_intent>
 
 <relay>
-Keep the run's helper hand-offs under `<project-root>/.task_auto_check/<task-file-stem>/`. During `<freeze>`, create that relay directory, clear everything an earlier run left there for the same task-file stem, and create `.task_auto_check/.gitignore` containing `*`. Keep the relay directory in place after the run and name it in the report. Every relay artifact uses the `.txt` extension:
+Keep the run's helper hand-offs under `<project-root>/.task_auto_check/<task-file-stem>/`. During `<freeze>`, reset the relay directory for the same task-file stem with the guardrail-safe sequence `rm -rf .task_auto_check/<task-file-stem> && mkdir -p .task_auto_check/<task-file-stem>`, and create `.task_auto_check/.gitignore` containing `*`. Relay cleanup does not use `find … -exec rm`. Keep the relay directory in place after the run and name it in the report. Every relay artifact uses the `.txt` extension:
 
 ```text
 .task_auto_check/<task-file-stem>/

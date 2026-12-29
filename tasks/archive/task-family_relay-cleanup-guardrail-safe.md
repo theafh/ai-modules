@@ -2,9 +2,11 @@
 description: "Replace task_auto_check relay cleanup wording with the guardrail-safe rm -rf and mkdir -p form and forbid find -exec rm for relay cleanup."
 scope: plugins/ai_dev/skills/task_auto_check
 created: 2026-12-25T11:02:32Z
-updated: 2026-12-29T00:55:36Z
-status: ready
+updated: 2026-12-29T04:04:24Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Use guardrail-safe relay cleanup in task_auto_check
@@ -16,7 +18,7 @@ reported-by: "Andreas Hoffmann"
 ## Context
 
 - `plugins/ai_dev/skills/task_auto_check/SKILL.md` `<relay>` says "During `<freeze>`, create that relay directory, clear everything an earlier run left there for the same task-file stem, and create `.task_auto_check/.gitignore` containing `*`." It names no command, and the natural `find .task_auto_check/<stem> -mindepth 1 -maxdepth 1 -exec rm -rf {} +` form is rejected by `plugins/ai_dev/hooks/charter_guardrail.sh`.
-- Reproduced on 2026-12-26 against the pre-fix hook: sending the exact `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +` command to `plugins/ai_dev/hooks/charter_guardrail.sh` exited 2 with `CHARTER.md is protected. Switch to a guardrail/charter-* branch for human-reviewed charter changes.` The explicit form `rm -rf .task_auto_check/foo && mkdir -p .task_auto_check/foo` exits 0. On 2026-12-20 the relay cleanup hit this rejection and cost a retry. [The charter guardrail find-path task](archive/charter-guardrail_find-path-false-positive.md) fixes that hook branch to accept the `find ... -exec rm` form on unrelated paths, so this task keeps the explicit sequence as the canonical cleanup and does not rely on the guardrail rejection as its rationale.
+- Reproduced on 2026-12-26 against the pre-fix hook: sending the exact `find .task_auto_check/foo -mindepth 1 -maxdepth 1 -exec rm -rf {} +` command to `plugins/ai_dev/hooks/charter_guardrail.sh` exited 2 with `CHARTER.md is protected. Switch to a guardrail/charter-* branch for human-reviewed charter changes.` The explicit form `rm -rf .task_auto_check/foo && mkdir -p .task_auto_check/foo` exits 0. On 2026-12-20 the relay cleanup hit this rejection and cost a retry. [The charter guardrail find-path task](charter-guardrail_find-path-false-positive.md) fixes that hook branch to accept the `find ... -exec rm` form on unrelated paths, so this task keeps the explicit sequence as the canonical cleanup and does not rely on the guardrail rejection as its rationale.
 - Archive `tasks/archive/charter-guardrail_shell-command-false-positive.md` covers a different false-positive class; no live task covers the relay cleanup form.
 
 ## Approach

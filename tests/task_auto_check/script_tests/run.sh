@@ -1090,12 +1090,32 @@ s26_concurrent_guard_baseline_script() {
   $ok
 }
 
+# Relay cleanup uses the explicit guardrail-safe sequence and forbids the
+# find -exec rm form, so cleanup is deterministic and never trips the hook.
+s27_relay_cleanup_guardrail_safe() {
+  local ok=true tmp relay_file
+  tmp="$(mktemp -d)"
+  relay_file="$tmp/relay.txt"
+  awk '/<relay>/,/<\/relay>/' "$SKILL" | tr '\n' ' ' | tr -s ' ' > "$relay_file"
+  assert_contains "relay names the guardrail-safe cleanup sequence" "$relay_file" \
+    'rm -rf .task_auto_check/<task-file-stem> && mkdir -p .task_auto_check/<task-file-stem>' || ok=false
+  assert_not_contains_re "relay drops the old vague cleanup phrase" "$relay_file" \
+    "clear everything an earlier run left there" || ok=false
+  assert_contains "relay states cleanup does not use find -exec rm" "$relay_file" \
+    "Relay cleanup does not use \`find … -exec rm\`." || ok=false
+  assert_contains "relay keeps the .task_auto_check/.gitignore creation" "$relay_file" \
+    ".task_auto_check/.gitignore" || ok=false
+  rm -rf "$tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
 scenario s24 "the stop-report checks accept any wording of the claim and fail without it" s24_stop_reports_grade_the_claim
 scenario s25 "pre-fix lint output is preserved and post-fix lint goes to r<N>-lint-after.txt" s25_lint_preservation
 scenario s26 "concurrent-modification guard runs the bundled baseline check at every write boundary" s26_concurrent_guard_baseline_script
+scenario s27 "relay cleanup uses the guardrail-safe sequence and forbids find -exec rm" s27_relay_cleanup_guardrail_safe
 
 log ""
 log "================================================================"
