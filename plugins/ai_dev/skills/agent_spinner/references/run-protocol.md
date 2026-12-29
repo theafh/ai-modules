@@ -230,7 +230,14 @@ a completed result with no retry.
 - A status outside `done` and `inability`.
 - A verdict outside `pass` and `fail`.
 - An examined entry that is not an object, a placeholder path, a `how` outside
-  `full`, `searched`, and `unreachable`, or a placeholder receipt.
+  `full`, `searched`, and `unreachable`, or a placeholder receipt. A placeholder
+  is a value that is empty, `...`, a bare identifier slot such as `<path>`, or
+  only a marker word (`TODO`, `TBD`, `FIXME`, `XXX`) with optional punctuation
+  or brackets; a sentence that contains a marker word passes. An HTML comment
+  with text is a quoted line, an empty or whitespace-only comment is a
+  placeholder, and an examined receipt found in the recorded input version skips
+  the placeholder check. Paths and option ids take the marker-only rule with no
+  recorded-input exemption.
 - An examined path with no recorded input version, or a receipt missing from
   that recorded version.
 - An examined list that does not cover an obligation.

@@ -167,6 +167,11 @@ BLOCK_OPEN_RE = re.compile(
     r"^(?:[-*+]\s|\d+\.\s|\||#{1,6}(?:\s|$)|```|~~~)"
 )
 PLACEHOLDER_MARKERS = ("todo", "tbd", "fixme", "xxx")
+# Characters that may surround a lone marker word without turning it into a
+# quoted line, such as `TBD.`, `[todo]`, or `<TODO>`. A sentence containing a
+# marker word keeps other letters and so is not stripped to a marker.
+PLACEHOLDER_EDGE_CHARS = " \t\r\n[](){}<>\"'`*_.,;:!?#-"
+HTML_COMMENT_RE = re.compile(r"^<!--(.*)-->$", re.S)
 STATE_VALUES = (
     "pending",
     "dispatched",
@@ -1803,6 +1808,13 @@ def fenced_blocks(text):
     return pattern.findall(text)
 
 
+def is_empty_html_comment(value):
+    if not isinstance(value, str):
+        return False
+    match = HTML_COMMENT_RE.match(value.strip())
+    return bool(match) and not match.group(1).strip()
+
+
 def is_placeholder(value):
     if value is None:
         return True
@@ -1813,6 +1825,11 @@ def is_placeholder(value):
         return True
     if text in ("...", "\u2026"):
         return True
+    # A non-empty HTML comment is a quoted line even when its only text is a
+    # marker word; an empty or whitespace-only comment stays a placeholder.
+    comment = HTML_COMMENT_RE.match(text)
+    if comment:
+        return not comment.group(1).strip()
     tag = re.match(r"^<([^>]+)>$", text)
     if tag:
         interior = tag.group(1)
@@ -1820,9 +1837,8 @@ def is_placeholder(value):
             return True
         if re.match(r"^[a-z][a-z0-9_-]*$", interior):
             return True
-    lowered = text.lower()
-    tokens = [token for token in re.split(r"[^a-z0-9]+", lowered) if token]
-    return any(marker in tokens for marker in PLACEHOLDER_MARKERS)
+    core = text.strip(PLACEHOLDER_EDGE_CHARS).lower()
+    return core in PLACEHOLDER_MARKERS
 
 
 def recorded_input_path(led, label, rel):
@@ -1892,16 +1908,23 @@ def validate_return(led, row, text, source):
             errors.append("examined path is a placeholder: %r" % path)
         if how not in EXAMINED_HOW_VALUES:
             errors.append("examined how %r is outside full|searched|unreachable" % how)
-        if is_placeholder(receipt):
+        if is_empty_html_comment(receipt):
             errors.append("examined receipt is a placeholder for %s" % path)
             continue
         recorded = recorded_input_path(led, label, path)
         if not recorded:
-            errors.append("examined %s has no recorded input version" % path)
+            if is_placeholder(receipt):
+                errors.append("examined receipt is a placeholder for %s" % path)
+            else:
+                errors.append("examined %s has no recorded input version" % path)
             continue
         recorded_text = read_text(recorded)
-        needle = receipt.strip()
-        if needle not in recorded_text:
+        needle = receipt.strip() if isinstance(receipt, str) else ""
+        found = bool(needle) and needle in recorded_text
+        if not found and is_placeholder(receipt):
+            errors.append("examined receipt is a placeholder for %s" % path)
+            continue
+        if not found:
             errors.append("receipt for %s is missing from the recorded input version" % path)
 
     obligations = led.run.get("obligations", {}).get(label, []) or []

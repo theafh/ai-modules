@@ -2,9 +2,11 @@
 description: "Stop agent_spinner from refusing a return that quotes a source line containing TBD, TODO, FIXME, or an HTML comment; reject only a field that is nothing but a marker."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T10:31:35Z
-updated: 2026-12-28T20:38:32Z
-status: ready
+updated: 2026-12-29T08:51:39Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Accept quoted source lines that contain a placeholder word in agent_spinner
@@ -33,7 +35,7 @@ A helper can quote any line of a file as evidence, including a line that says "T
 
 ## Approach
 
-- Change the word check so that it matches a value that consists only of a marker, with optional punctuation, brackets, or a trailing colon around it. "TODO", "TBD.", "[todo]", and "<TODO>" stay refused. A sentence that contains the word passes. The sibling task [agent-spinner_placeholder-tag-receipt.md](archive/agent-spinner_placeholder-tag-receipt.md) narrows the angle-bracket rule in the same function, accepts elements with attributes and closing tags, and does not mention HTML comments; it lands first, and this task lands on top of it. This task's word-check change replaces the tokenized `PLACEHOLDER_MARKERS` check and becomes the only word check in `is_placeholder`.
+- Change the word check so that it matches a value that consists only of a marker, with optional punctuation, brackets, or a trailing colon around it. "TODO", "TBD.", "[todo]", and "<TODO>" stay refused. A sentence that contains the word passes. The sibling task [agent-spinner_placeholder-tag-receipt.md](agent-spinner_placeholder-tag-receipt.md) narrows the angle-bracket rule in the same function, accepts elements with attributes and closing tags, and does not mention HTML comments; it lands first, and this task lands on top of it. This task's word-check change replaces the tokenized `PLACEHOLDER_MARKERS` check and becomes the only word check in `is_placeholder`.
 - For an `examined` receipt, look the text up in the recorded input version first. A receipt found there is a real quote and skips the placeholder check even when its text is marker-only, such as a recorded line that is exactly `TODO`. A receipt that is not found keeps today's checks.
 - Treat an HTML comment with non-whitespace text in it as a quoted line, not as a placeholder, even when its only text is a marker word such as `<!-- TODO -->` or `<!-- TBD -->`: the HTML-comment rule takes precedence over the marker-only word rule. An empty or whitespace-only comment (`<!---->`, `<!-- -->`) is not a quoted line and stays refused as a placeholder.
 - Apply the same marker-only word rule to `path` and to option ids, with no recorded-input exemption, because those fields hold names and not quotes: a value that is only a marker (such as `TODO` or `todo`) is refused, while a filled name that contains a marker word (such as `docs/todo-guide.md`) is accepted.

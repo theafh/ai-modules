@@ -931,7 +931,10 @@ scenario_snapshot_receipt() {
 scenario_placeholder_tag_receipt() {
     dir="$1"
     setup_repo "$dir"
-    printf '<div id="confirm-overlay">\n</div>\n<path>\n<label>\n' > "$dir/a.txt"
+    # The placeholder slots stay out of the recorded input so the refusal still
+    # comes from the angle-bracket placeholder guard, not the recorded-input
+    # lookup that now exempts a verbatim line (task agent-spinner_quoted-placeholder-words).
+    printf '<div id="confirm-overlay">\n</div>\n' > "$dir/a.txt"
     ledger "$dir" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
     ledger "$dir" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
     ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
@@ -964,6 +967,191 @@ PY
             ok "a $slot examined receipt is refused by the placeholder guard"
         else
             bad "a $slot examined receipt is refused by the placeholder guard (rc=$rc out=$out)"
+        fi
+    done
+}
+
+scenario_quoted_placeholder_words() {
+    dir="$1"
+    sentence='Target: 4.2M (TBD, to be confirmed by finance).'
+
+    d="$dir/sentence"
+    setup_repo "$d"
+    printf '%s\n' "$sentence" > "$d/a.txt"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"%s"}],"checklist":[{"n":1,"verdict":"pass","span":"%s"}],"findings":[{"claim":"the finance target is unconfirmed","severity":"major","quote":"%s","anchor":"a.txt"}]}' "$sentence" "$sentence" "$sentence")
+    emit_return "$d" check:r "$token" "$spec"
+    if ledger "$d" accept check:r >/dev/null 2>&1; then
+        ok "a receipt, span, and finding quote repeating a TBD sentence are accepted"
+    else
+        bad "a receipt, span, and finding quote repeating a TBD sentence are accepted"
+    fi
+
+    d="$dir/whole-todo"
+    setup_repo "$d"
+    printf 'TODO\n' > "$d/a.txt"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    emit_return "$d" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"TODO"}]}'
+    if ledger "$d" accept check:r >/dev/null 2>&1; then
+        ok "an examined receipt quoting a recorded TODO line is accepted"
+    else
+        bad "an examined receipt quoting a recorded TODO line is accepted"
+    fi
+
+    d="$dir/comment-quote"
+    setup_repo "$d"
+    printf '<!-- TODO -->\n<!-- a note -->\n' > "$d/a.txt"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    for receipt in '<!-- TODO -->' '<!-- a note -->'; do
+        spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"%s"}]}' "$receipt")
+        emit_return "$d" check:r "$token" "$spec"
+        if ledger "$d" accept check:r >/dev/null 2>&1; then
+            ok "an HTML comment receipt ($receipt) from the recorded input is accepted"
+        else
+            bad "an HTML comment receipt ($receipt) from the recorded input is accepted"
+        fi
+    done
+
+    d="$dir/comment-empty"
+    setup_repo "$d"
+    printf '<!---->\n<!-- -->\n' > "$d/a.txt"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    for receipt in '<!---->' '<!-- -->'; do
+        spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"%s"}]}' "$receipt")
+        emit_return "$d" check:r "$token" "$spec"
+        out=$(ledger "$d" accept check:r 2>&1)
+        rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq 'examined receipt is a placeholder'; then
+            ok "an empty HTML comment receipt ($receipt) is refused as a placeholder"
+        else
+            bad "an empty HTML comment receipt ($receipt) is refused as a placeholder (rc=$rc out=$out)"
+        fi
+    done
+
+    d="$dir/path-todo"
+    setup_repo "$d"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    emit_return "$d" check:r "$token" '{"examined":[{"path":"TODO","how":"full","receipt":"alpha"}]}'
+    out=$(ledger "$d" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq 'examined path is a placeholder'; then
+        ok "an examined path of TODO is refused as a placeholder"
+    else
+        bad "an examined path of TODO is refused as a placeholder (rc=$rc out=$out)"
+    fi
+
+    d="$dir/option-todo"
+    setup_repo "$d"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    emit_return "$d" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"forks":[{"issue":"pick one","options":[{"id":"todo","text":"first","cost":"none"},{"id":"other","text":"second","cost":"none"}],"preferred":"other","passages":[{"text":"alpha","anchor":"a.txt"}]}]}'
+    out=$(ledger "$d" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq 'fork option id is a placeholder'; then
+        ok "a fork option id of todo is refused as a placeholder"
+    else
+        bad "a fork option id of todo is refused as a placeholder (rc=$rc out=$out)"
+    fi
+
+    d="$dir/filled-names"
+    setup_repo "$d"
+    mkdir -p "$d/docs"
+    printf 'guide\n' > "$d/docs/todo-guide.md"
+    ledger "$d" init --unit check:r --unit-path check:r=docs/todo-guide.md >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target docs/todo-guide.md --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r docs/todo-guide.md >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    emit_return "$d" check:r "$token" '{"examined":[{"path":"docs/todo-guide.md","how":"full","receipt":"guide"}],"forks":[{"issue":"pick one","options":[{"id":"todo-guide","text":"first","cost":"none"},{"id":"other","text":"second","cost":"none"}],"preferred":"todo-guide","passages":[{"text":"guide","anchor":"docs/todo-guide.md"}]}]}'
+    if ledger "$d" accept check:r >/dev/null 2>&1; then
+        ok "a filled path docs/todo-guide.md and option id todo-guide are accepted"
+    else
+        bad "a filled path docs/todo-guide.md and option id todo-guide are accepted"
+    fi
+
+    d="$dir/span-markers"
+    setup_repo "$d"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    for val in TODO TBD FIXME XXX ... '<path>'; do
+        spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"%s"}]}' "$val")
+        emit_return "$d" check:r "$token" "$spec"
+        out=$(ledger "$d" accept check:r 2>&1)
+        rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq 'checklist line cites a placeholder span'; then
+            ok "a span holding only $val is refused as a placeholder"
+        else
+            bad "a span holding only $val is refused as a placeholder (rc=$rc out=$out)"
+        fi
+    done
+
+    for field in claim quote anchor; do
+        d="$dir/$field-markers"
+        setup_repo "$d"
+        ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+        ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+        ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+        ledger "$d" dispatch check:r >/dev/null 2>&1
+        token=$(token_of "$d" check:r)
+        for val in TODO TBD FIXME XXX ... '<path>'; do
+            case "$field" in
+                claim) spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"%s","severity":"major","quote":"q","anchor":"a.txt"}]}' "$val") ;;
+                quote) spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"claim","severity":"major","quote":"%s","anchor":"a.txt"}]}' "$val") ;;
+                anchor) spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"findings":[{"claim":"claim","severity":"major","quote":"q","anchor":"%s"}]}' "$val") ;;
+            esac
+            emit_return "$d" check:r "$token" "$spec"
+            out=$(ledger "$d" accept check:r 2>&1)
+            rc=$?
+            if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "finding $field is a placeholder"; then
+                ok "a $field holding only $val is refused as a placeholder"
+            else
+                bad "a $field holding only $val is refused as a placeholder (rc=$rc out=$out)"
+            fi
+        done
+    done
+
+    d="$dir/receipt-markers"
+    setup_repo "$d"
+    ledger "$d" init --unit check:r --unit-path check:r=a.txt >/dev/null 2>&1
+    ledger "$d" brief check:r --body "B" --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$d" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$d" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$d" check:r)
+    for val in TODO TBD FIXME XXX ... '<path>'; do
+        spec=$(printf '{"examined":[{"path":"a.txt","how":"full","receipt":"%s"}]}' "$val")
+        emit_return "$d" check:r "$token" "$spec"
+        out=$(ledger "$d" accept check:r 2>&1)
+        rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq 'examined receipt is a placeholder'; then
+            ok "a receipt holding only $val and absent from the recorded input is refused"
+        else
+            bad "a receipt holding only $val and absent from the recorded input is refused (rc=$rc out=$out)"
         fi
     done
 }
@@ -6840,6 +7028,7 @@ run_all_scenarios() {
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_placeholder_tag_receipt "$root/placeholder-tag-receipt"
+    scenario_quoted_placeholder_words "$root/quoted-placeholder-words"
     scenario_rebrief "$root/rebrief"
     scenario_status "$root/status"
     scenario_status_fresh_and_record "$root/status-fresh"
