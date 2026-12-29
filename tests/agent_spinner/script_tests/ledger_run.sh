@@ -3730,6 +3730,104 @@ PY
     fi
 }
 
+scenario_snapshot_only_admission() {
+    dir="$1/reader"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --unit-path check:r=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt and b.txt." --target a.txt --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r b.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{}'
+    ledger "$dir" accept check:r >/dev/null 2>&1
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": "a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": "b.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:02+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:r/a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:03+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:r/b.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:04+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/briefs/check:r.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:05+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/check:r.start"}}}
+{"kind": "call", "at": "2026-01-01T00:00:06+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/check:r.md"}}}
+LOG
+    ledger "$dir" accept check:r --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+outside = set(audit["outside_reads"])
+sys.exit(0 if outside == {"a.txt", "b.txt"} else 1)
+PY
+    then
+        ok "a log reading live brief-named files records them as outside reads while copies and own records stay admitted"
+    else
+        bad "a log reading live brief-named files records them as outside reads while copies and own records stay admitted"
+    fi
+
+    dir="$1/relayed"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit check:c --unit-path produce:a=a.txt --unit-path check:c=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" brief check:c --body "Check produce:a." --target a.txt --kind reader --relay produce:a >/dev/null 2>&1
+    ledger "$dir" dispatch check:c >/dev/null 2>&1
+    token=$(token_of "$dir" check:c)
+    emit_return "$dir" check:c "$token" '{}'
+    ledger "$dir" accept check:c >/dev/null 2>&1
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/produce:a.md"}}}
+LOG
+    ledger "$dir" accept check:c --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+sys.exit(0 if audit["outside_reads"] == [] else 1)
+PY
+    then
+        ok "a log reading a relayed return at its run-directory path records no outside read"
+    else
+        bad "a log reading a relayed return at its run-directory path records no outside read"
+    fi
+
+    dir="$1/baseline"
+    setup_repo "$dir"
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    ledger "$dir" init --unit produce:w --unit-path produce:w=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:w --body "Write a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:w >/dev/null 2>&1
+    token=$(token_of "$dir" produce:w)
+    emit_return "$dir" produce:w "$token" '{}'
+    ledger "$dir" accept produce:w >/dev/null 2>&1
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/baseline/inputs/produce:w/a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/baseline/copies/a.txt"}}}
+LOG
+    ledger "$dir" accept produce:w --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+sys.exit(0 if audit["outside_reads"] == [] else 1)
+PY
+    then
+        ok "a writer-row log reading both recorded baseline copy forms records no outside read"
+    else
+        bad "a writer-row log reading both recorded baseline copy forms records no outside read"
+    fi
+}
+
 write_format_a() {
     cat > "$1" <<'JSON'
 {
@@ -3958,7 +4056,7 @@ LOG
     ledger "$dir" accept produce:a >/dev/null 2>&1
     write_format_a "$dir/fmt-a.json"
     cat > "$dir/inside.jsonl" <<'LOG'
-{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": "a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/briefs/produce:a.txt"}}}
 LOG
     ledger "$dir" accept produce:a --log "$dir/inside.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
     if grep -q '"blind": "blind by log"' "$dir/.agent_spinner/ledger.jsonl"; then
@@ -4034,20 +4132,37 @@ PY
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
     ledger "$dir" brief produce:a --body "Read a.txt and b.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot produce:a a.txt b.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     token=$(token_of "$dir" produce:a)
     emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
     ledger "$dir" accept produce:a >/dev/null 2>&1
     write_format_a "$dir/fmt-a.json"
     cat > "$dir/log.jsonl" <<'LOG'
-{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": "a.txt"}}}
-{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": "b.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/produce:a/a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/produce:a/b.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:02+00:00", "call": {"tool": "reader", "args": {"target": "a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:03+00:00", "call": {"tool": "reader", "args": {"target": "b.txt"}}}
 LOG
     ledger "$dir" accept produce:a --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
-    if grep -q '"outside_reads": \[\]' "$dir/.agent_spinner/ledger.jsonl"; then
-        ok "a helper that reads two files its brief names records no outside read"
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+outside = set(audit["outside_reads"])
+copies = {
+    ".agent_spinner/snapshots/inputs/produce:a/a.txt",
+    ".agent_spinner/snapshots/inputs/produce:a/b.txt",
+}
+ok = {"a.txt", "b.txt"} <= outside and not (outside & copies)
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "a helper reading live brief-named paths records them as outside reads while snapshot copies stay admitted"
     else
-        bad "a helper that reads two files its brief names records no outside read"
+        bad "a helper reading live brief-named paths records them as outside reads while snapshot copies stay admitted"
     fi
 
     dir="$dir/admitted"
@@ -4064,14 +4179,15 @@ MD
     git -C "$dir" commit -qm "admitted inputs"
     ledger "$dir" init --unit check:c --bound 60 >/dev/null 2>&1
     ledger "$dir" brief check:c --checker --body "1. The item lands. Makefile." --acceptance spec.md >/dev/null 2>&1
+    ledger "$dir" snapshot check:c Makefile >/dev/null 2>&1
     ledger "$dir" dispatch check:c >/dev/null 2>&1
     token=$(token_of "$dir" check:c)
     emit_return "$dir" check:c "$token" '{}'
     ledger "$dir" accept check:c >/dev/null 2>&1
     write_format_a "$dir/fmt-a.json"
     cat > "$dir/log.jsonl" <<'LOG'
-{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": "Makefile"}}}
-{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": "spec.md"}}}
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:c/Makefile"}}}
+{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:c/spec.md"}}}
 LOG
     ledger "$dir" accept check:c --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
     if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
@@ -4080,7 +4196,11 @@ import sys
 
 records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 audit = [rec for rec in records if rec.get("type") == "audit"][-1]
-sys.exit(0 if audit["outside_reads"] == [] and set(audit["full_reads"]) == {"Makefile", "spec.md"} else 1)
+expected = {
+    ".agent_spinner/snapshots/inputs/check:c/Makefile",
+    ".agent_spinner/snapshots/inputs/check:c/spec.md",
+}
+sys.exit(0 if audit["outside_reads"] == [] and set(audit["full_reads"]) == expected else 1)
 PY
     then
         ok "the recorded acceptance source and an extensionless brief path are admitted inputs"
@@ -7498,6 +7618,7 @@ run_all_scenarios() {
     scenario_stopped_landed_write "$root/stopped-landed"
     scenario_audit "$root/audit"
     scenario_return_channel_admission "$root/return-channel-admission"
+    scenario_snapshot_only_admission "$root/snapshot-only-admission"
     scenario_repeat_audit_incidents "$root/audit-repeat"
     scenario_own_session_windows "$root/own-session-windows"
     scenario_tally_coverage "$root/tally-coverage"

@@ -818,7 +818,14 @@ class Ledger(object):
         return counts
 
     def admitted_inputs(self, row):
-        """Return the normalized paths a row's brief admits it to read."""
+        """Return the normalized recorded-copy paths a row may read.
+
+        Only copies recorded under the run directory are admitted: the row's
+        own brief, start marker, and return; the snapshot and baseline copies
+        under the run directory; and any path the row's permission block
+        explicitly permits. A live working-tree path named in the brief body
+        is never admitted.
+        """
         label = row.get("label", "")
         admitted = set(
             [
@@ -827,27 +834,18 @@ class Ledger(object):
                 norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.md" % label)),
             ]
         )
-        brief_text = read_text(self.path("briefs", "%s.txt" % label))
-        for token in re.findall(r"[A-Za-z0-9_.@/-]+\.[A-Za-z0-9]{1,8}", brief_text):
-            if token.startswith("http"):
+        copy_dirs = (
+            ("snapshots", "inputs", label),
+            ("baseline", "inputs", label),
+            ("baseline", "copies"),
+        )
+        for parts in copy_dirs:
+            base = self.path(*parts)
+            if not os.path.isdir(base):
                 continue
-            admitted.add(norm_path(self.root, token))
-        # A brief names inputs without an extension too (``Makefile``), so a
-        # token that resolves to an existing path under the root is admitted
-        # whether or not it carries a dot.
-        for token in re.findall(r"[A-Za-z0-9_.@/-]+", brief_text):
-            if token.startswith("http"):
-                continue
-            candidate = token.rstrip(".,;:!?")
-            while candidate.startswith("./"):
-                candidate = candidate[2:]
-            if candidate in ("", ".", ".."):
-                continue
-            rel = norm_path(self.root, candidate)
-            if rel.startswith("../") or os.path.isabs(rel):
-                continue
-            if os.path.exists(os.path.join(self.root, rel)):
-                admitted.add(rel)
+            for dirpath, _dirnames, filenames in os.walk(base):
+                for name in filenames:
+                    admitted.add(norm_path(self.root, os.path.join(dirpath, name)))
         permissions = self.run.get("permissions", {}).get(label, {})
         for path in permissions.get("permits", {}).get("paths", []):
             admitted.add(norm_path(self.root, path))
@@ -876,9 +874,32 @@ class Ledger(object):
             ):
                 admitted.add(norm_path(self.root, snapshot_input))
         if versions.get("target_path"):
-            admitted.add(norm_path(self.root, versions["target_path"]))
+            recorded_dir = "snapshots" if row.get("kind") == "reader" else "baseline"
+            admitted.add(
+                norm_path(
+                    self.root,
+                    os.path.join(
+                        RUN_NAME,
+                        recorded_dir,
+                        "inputs",
+                        label,
+                        versions["target_path"],
+                    ),
+                )
+            )
         if versions.get("acceptance_path"):
-            admitted.add(norm_path(self.root, versions["acceptance_path"]))
+            accepted = versions["acceptance_path"]
+            if under_run_dir(self.root, accepted):
+                admitted.add(norm_path(self.root, accepted))
+            else:
+                admitted.add(
+                    norm_path(
+                        self.root,
+                        os.path.join(
+                            RUN_NAME, "snapshots", "inputs", label, accepted
+                        ),
+                    )
+                )
         return admitted
 
     def row_window(self, row):
@@ -1583,8 +1604,14 @@ def cmd_brief(args):
             die(
                 "checklist misses acceptance items: %s" % "; ".join(unmatched)
             )
-        input_versions["acceptance"] = file_hash(full)
-        input_versions["acceptance_path"] = norm_path(led.root, full)
+        source_rel = norm_path(led.root, full)
+        accepted_dest = os.path.join(
+            led.path("snapshots", "inputs", args.label), source_rel
+        )
+        os.makedirs(os.path.dirname(accepted_dest), exist_ok=True)
+        shutil.copyfile(full, accepted_dest)
+        input_versions["acceptance"] = file_hash(accepted_dest)
+        input_versions["acceptance_path"] = norm_path(led.root, accepted_dest)
         if heading:
             input_versions["acceptance_heading"] = heading
 

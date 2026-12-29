@@ -40,8 +40,11 @@ the orchestrator's own scratch area, where the intermediate files it keeps for
 itself belong. Its own `.gitignore` hides it from git.
 
 Every brief keeps its helper out of the directory, apart from the helper's own
-brief, start marker, and return, and the inputs its brief names, snapshot
-copies included. No brief lets a helper run the ledger. Query the directory only
+brief, start marker, and return, and the recorded copies under
+`snapshots/inputs/<label>/` and the baseline copies under
+`baseline/inputs/<label>/` and `baseline/copies/`, plus any path its permission
+block permits. A brief admits no live working-tree path. No brief lets a helper
+run the ledger. Query the directory only
 through `status`, `show <label>`, and `search`, whose Python pattern search
 carries its own positive control. Host search tools may skip the directory.
 
@@ -277,8 +280,12 @@ helper's own tool calls through the description in that file, writes no
 host's log-format description from `harness_portability`'s delegation
 reference, written to a file under the run directory before the call. It
 records each path the log shows read in full as tool evidence, each read
-outside the row's admitted inputs, each shell command that invokes the ledger,
-and each spawn call. On a row already accepted, the audit adds its records and
+outside the row's admitted inputs — the recorded copies under
+`snapshots/inputs/<label>/` and `baseline/inputs/<label>/` or
+`baseline/copies/`, the row's own brief, start marker, and return, and any path
+its permission block permits, never a live working-tree path named only in the
+brief — each shell command that invokes the ledger, and each spawn call. On a
+row already accepted, the audit adds its records and
 leaves the row's state unchanged. At the inline floor, where one context runs
 every pass, `--own-session` audits the orchestrator's own session log: it skips
 the description's `match` filter, records no containment incident and no
@@ -348,7 +355,11 @@ again leaves the row's state unchanged.
 No pass runs a whole-tree version-control state command: stash, reset, clean,
 commit, bulk staging, a branch switch, or a checkout or restore of other paths.
 Every reading pass reads a snapshot, a file copy under `snapshots/inputs/<label>/`
-made by `snapshot`, and a blind pass reads `snapshot --base`. One `snapshot` call
+made by `snapshot`, and a blind pass reads `snapshot --base`. A pass's admitted
+inputs are the recorded copies under `snapshots/inputs/<label>/` and the
+baseline copies under `baseline/inputs/<label>/` and `baseline/copies/`, the
+row's own brief, start marker, and return, and any path its permission block
+permits; a brief admits no live working-tree path. One `snapshot` call
 records every path it names for the row, so a pass that reads several committed
 files carries a receipt for each. The run writes no ref, tree, commit, or object
 into the user's repository.

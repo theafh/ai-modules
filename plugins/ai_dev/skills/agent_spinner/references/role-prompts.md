@@ -52,10 +52,10 @@ One per phase. It names what the pass reads, what it writes, and the reaches it
 forgoes.
 
 ```text
-Open only the paths this brief names, and read each one in full.
+Read each path named on the `Read:` line in full, and open no other path.
 
-Read: [the input paths; `brief` materializes each relayed return,
-`request.txt`, and `intent.md` as a snapshot copy under
+Read: [the snapshot copies the run records; `brief` materializes each relayed
+return, `request.txt`, and `intent.md` as a snapshot copy under
 `snapshots/inputs/<label>/` and renders the absolute path of each, so read
 those rendered paths].
 
