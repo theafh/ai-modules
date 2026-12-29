@@ -50,6 +50,29 @@ assert_count() {
   [ "$count" = "$expected" ] || fail "$description: expected $expected, got $count"
 }
 
+# True when FILE carries a sentence matching PATTERN with no negation cue
+# governing it, so a compliant "never copy X" or "forbid copying X" statement
+# is not read as an instruction to copy X. Hard wraps are collapsed and the
+# sentence is the unit the negation governs.
+has_unnegated_match() {
+  file=$1
+  pattern=$2
+  tr '\n' ' ' < "$file" \
+    | sed -E 's/[[:space:]]+/ /g; s/([.!?]) /\1\n/g' \
+    | grep -Ei "$pattern" \
+    | grep -Eiv "(^|[^a-z])(no|not|never|nor|neither)([^a-z]|$)|without|forbid|forbids|forbidding|do not|don't|must not|cannot|can't" \
+    | grep -q .
+}
+
+assert_no_copy_instruction() {
+  file=$1
+  pattern=$2
+  description=$3
+  if has_unnegated_match "$file" "$pattern"; then
+    fail "$description"
+  fi
+}
+
 assert_contains "$task_skill" 'project-wide standing material lives at the repo root as optional `UPPERCASE.md` docs' \
   "base task skill documents the root UPPERCASE.md filing convention"
 assert_count "$task_skill" 'project-wide standing material lives at the repo root as optional `UPPERCASE.md` docs' 1 \
@@ -462,10 +485,25 @@ assert_contains "$task_implement_skill" 'the one exception is the stamp-resoluti
   "task_implement authority exempts the stamp-resolution commands"
 assert_contains "$task_implement_skill" 'quoted citation of the base `<user_name_chain>` and `<frontmatter>` rules rather than a divergent copy' \
   "task_implement authority carries the resolution commands as a quoted citation"
-assert_not_contains "$task_implement_skill" 'copy `reported-by`' \
+assert_no_copy_instruction "$task_implement_skill" 'cop(y|ies|ying) `reported-by`' \
   "task_implement never instructs copying reported-by for implemented-by"
-assert_not_contains "$task_implement_skill" 'copy an archived' \
+assert_no_copy_instruction "$task_implement_skill" 'cop(y|ies|ying) (an? )?archived' \
   "task_implement never instructs copying archived identity values"
+
+# The negation-aware check must accept compliant negated phrasings and still
+# catch an affirmative copy directive, so the fail branch is exercised.
+negated_copy_sample=$(mktemp "${TMPDIR:-/tmp}/task-copy-negated.XXXXXX")
+affirmative_copy_sample=$(mktemp "${TMPDIR:-/tmp}/task-copy-affirmative.XXXXXX")
+trap 'rm -f "$negated_copy_sample" "$affirmative_copy_sample"' EXIT HUP INT TERM
+printf '%s\n' 'Do not copy `reported-by` for `implemented-by`.' >"$negated_copy_sample"
+printf '%s\n' 'Forbid copying `reported-by` or archived identity values for `implemented-by`.' >>"$negated_copy_sample"
+printf '%s\n' 'Never copy `reported-by`.' >>"$negated_copy_sample"
+printf '%s\n' 'Copy `reported-by` into `implemented-by`.' >"$affirmative_copy_sample"
+has_unnegated_match "$negated_copy_sample" 'cop(y|ies|ying) `reported-by`' \
+  && fail "negation filter rejects a compliant negated copy instruction"
+has_unnegated_match "$affirmative_copy_sample" 'cop(y|ies|ying) `reported-by`' \
+  || fail "negation filter misses an affirmative copy instruction"
+rm -f "$negated_copy_sample" "$affirmative_copy_sample"
 
 boundary_line=$(grep -n '^task_implement does the work' "$task_implement_skill" | cut -d: -f1)
 [ -n "$boundary_line" ] || fail "task_implement boundary keeps its opening sentence"
