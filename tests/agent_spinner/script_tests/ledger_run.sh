@@ -8375,6 +8375,155 @@ LOG
     fi
 }
 
+scenario_dispatch_attach() {
+    base="$1"
+
+    dir="$base/main"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit check:c --unit repair:r --unit recheck:k --unit-path produce:a=a.txt --unit-path check:c=a.txt --unit-path repair:r=a.txt --unit-path recheck:k=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" brief repair:r --body "R" --kind repair --target a.txt >/dev/null 2>&1
+    ledger "$dir" brief recheck:k --body "K" --kind recheck --target a.txt >/dev/null 2>&1
+    if ledger "$dir" dispatch produce:a >/dev/null 2>&1; then
+        ok "a pending briefed row dispatches before its pass"
+    else
+        bad "a pending briefed row dispatches before its pass"
+    fi
+    if ledger "$dir" dispatch produce:a --helper-id abc >/dev/null 2>&1; then
+        ok "a dispatched row attaches a later helper id"
+    else
+        bad "a dispatched row attaches a later helper id"
+    fi
+    row=$(awk -F'\t' '$1=="produce:a"{print $7, $8, $11}' "$dir/.agent_spinner/roster.tsv")
+    check "attaching a helper id keeps attempts 1 and records the id" \
+        test "$row" = "dispatched 1 abc"
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+attaches = [
+    rec
+    for rec in records
+    if rec.get("type") == "dispatch_attach"
+    and rec.get("label") == "produce:a"
+    and rec.get("helper_id") == "abc"
+]
+sys.exit(0 if len(attaches) == 1 else 1)
+PY
+    then
+        ok "the ledger records the helper-id attach"
+    else
+        bad "the ledger records the helper-id attach"
+    fi
+
+    dispatched_before=$(awk -F'\t' '$1=="produce:a"{print $17}' "$dir/.agent_spinner/roster.tsv")
+    out=$(ledger "$dir" dispatch produce:a 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "dispatch LABEL --helper-id ID"; then
+        ok "a plain repeat dispatch on a dispatched row is refused naming dispatch LABEL --helper-id ID"
+    else
+        bad "a plain repeat dispatch on a dispatched row is refused naming dispatch LABEL --helper-id ID (rc=$rc)"
+    fi
+    row=$(awk -F'\t' '$1=="produce:a"{print $8, $17}' "$dir/.agent_spinner/roster.tsv")
+    check "the plain repeat refusal leaves attempts and dispatched_at unchanged" \
+        test "$row" = "1 $dispatched_before"
+
+    out=$(ledger "$dir" dispatch produce:a --helper-id abc 2>&1)
+    rc=$?
+    attempts=$(awk -F'\t' '$1=="produce:a"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    if [ "$rc" -ne 0 ] && [ "$attempts" = 1 ]; then
+        ok "a repeat helper id equal to the recorded value leaves attempts 1"
+    else
+        bad "a repeat helper id equal to the recorded value leaves attempts 1 (rc=$rc attempts=$attempts)"
+    fi
+
+    for pair in "model --model M model_req 13" "effort --effort E effort_req 14" "route --route R spawn_route 12"; do
+        # shellcheck disable=SC2086  # the tuple is split into name, flag, value, column name, and index on purpose
+        set -- $pair
+        if ledger "$dir" dispatch produce:a "$2" "$3" >/dev/null 2>&1; then
+            ok "dispatch --$1 attaches to the same attempt"
+        else
+            bad "dispatch --$1 attaches to the same attempt"
+        fi
+        fields=$(awk -F'\t' '$1=="produce:a"{print $8, $'"$5"'}' "$dir/.agent_spinner/roster.tsv")
+        check "dispatch --$1 keeps attempts 1 and records $3 on the roster" \
+            test "$fields" = "1 $3"
+    done
+
+    ledger "$dir" dispatch repair:r >/dev/null 2>&1
+    ledger "$dir" dispatch recheck:k >/dev/null 2>&1
+    for label in repair:r recheck:k; do
+        if ledger "$dir" dispatch "$label" --helper-id abc >/dev/null 2>&1; then
+            ok "a dispatched $label row with its first dispatch record attaches a helper id"
+        else
+            bad "a dispatched $label row with its first dispatch record attaches a helper id"
+        fi
+        row=$(awk -F'\t' -v l="$label" '$1==l{print $7, $8, $11}' "$dir/.agent_spinner/roster.tsv")
+        check "the $label attach keeps attempts 1 and records the id" \
+            test "$row" = "dispatched 1 abc"
+    done
+
+    dir="$base/guards"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit produce:b --unit-path produce:a=a.txt --unit-path produce:b=b.txt --wave 1 --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    ledger "$dir" brief produce:b --body "B" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    ledger "$dir" dispose --open-gate g1 --question "Proceed?" >/dev/null 2>&1
+    "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+data = json.load(open(path))
+data["owned_targets"] = [{"path": "a.txt", "family": "task", "gate": "task_audit"}]
+open(path, "w").write(json.dumps(data, indent=2, sort_keys=True) + "\n")
+PY
+    if ledger "$dir" dispatch produce:a --helper-id abc >/dev/null 2>&1; then
+        ok "a dispatched writer at the wave cap with an open gate and an owned target attaches its helper id"
+    else
+        bad "a dispatched writer at the wave cap with an open gate and an owned target attaches its helper id"
+    fi
+    row=$(awk -F'\t' '$1=="produce:a"{print $8, $11}' "$dir/.agent_spinner/roster.tsv")
+    check "the guarded writer attach keeps attempts 1 and records the id" \
+        test "$row" = "1 abc"
+    if ledger "$dir" dispatch produce:b >/dev/null 2>&1; then
+        bad "the wave cap still refuses a fresh writer after the attach"
+    else
+        ok "the wave cap still refuses a fresh writer after the attach"
+    fi
+
+    dir="$base/unreturned"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:u --bound 1 >/dev/null 2>&1
+    ledger "$dir" brief produce:u --body "U" >/dev/null 2>&1
+    ledger "$dir" dispatch produce:u >/dev/null 2>&1
+    ledger "$dir" accept produce:u --wait >/dev/null 2>&1
+    if ledger "$dir" dispatch produce:u >/dev/null 2>&1; then
+        ok "an unreturned row is re-dispatched for its second attempt"
+    else
+        bad "an unreturned row is re-dispatched for its second attempt"
+    fi
+    attempts=$(awk -F'\t' '$1=="produce:u"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    check "the second-attempt dispatch records attempts 2" test "$attempts" = 2
+    if ledger "$dir" dispatch produce:u --helper-id abc >/dev/null 2>&1; then
+        ok "a row dispatched for attempt 2 attaches a helper id"
+    else
+        bad "a row dispatched for attempt 2 attaches a helper id"
+    fi
+    row=$(awk -F'\t' '$1=="produce:u"{print $7, $8, $11}' "$dir/.agent_spinner/roster.tsv")
+    check "the attempt-2 attach keeps attempts 2 and records the id" \
+        test "$row" = "dispatched 2 abc"
+    if ledger "$dir" dispatch produce:u >/dev/null 2>&1; then
+        bad "a plain repeat dispatch on the attempt-2 row is refused"
+    else
+        ok "a plain repeat dispatch on the attempt-2 row is refused"
+    fi
+    attempts=$(awk -F'\t' '$1=="produce:u"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    check "the refused plain repeat on the attempt-2 row keeps attempts 2" test "$attempts" = 2
+}
+
 # --- runner -----------------------------------------------------------------
 
 run_all_scenarios() {
@@ -8390,6 +8539,7 @@ run_all_scenarios() {
     scenario_dispatch_brief_missing "$root/dispatch-brief-missing"
     scenario_dispatch_phase_probe_nonprobe "$root/dispatch-phase-probe-nonprobe"
     scenario_dispatch_brief_unhashed "$root/dispatch-brief-unhashed"
+    scenario_dispatch_attach "$root/dispatch-attach"
     scenario_spawn_recording "$root/spawn"
     scenario_rejection "$root/rejection"
     scenario_joins "$root/joins"

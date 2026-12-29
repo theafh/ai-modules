@@ -22,7 +22,7 @@ through the host's own sub-agent surface, the only route a helper runs on.
 | --- | --- | --- |
 | Inline floor | Run each pass from its brief file to its return file before the next brief. Label every check recall-limited, because the one context has already seen what it checks. | `brief`, `dispatch`, then `accept`; cross sessions at wave ends with `attach`. |
 | Batch delivery | Send one wave per batch. For each helper row, write the brief and dispatch it with a one-line pointer prompt, then accept its return. Follow with `diff --add-checks` and the checker wave. The batch is the barrier, so the next step waits for the whole batch, and the gates close the wave. | `brief`, `dispatch`, `accept` or `accept --stdin`, then `diff --add-checks`. |
-| Notice delivery | Dispatch in the background with `--helper-id`, and wait inside the turn in bounded `accept <label> --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch --helper-id`, `accept <label> --wait`, `accept` again on a late notice. |
+| Notice delivery | Record `dispatch LABEL` before the pass, then dispatch in the background and attach the host helper id with `dispatch LABEL --helper-id ID` without a new attempt, and wait inside the turn in bounded `accept <label> --wait` polls. A late notice re-runs `accept`, which changes nothing on an accepted row. Where the notice carries no result, send read-only helpers as a foreground batch. | `dispatch`, then `dispatch --helper-id` after spawn, `accept <label> --wait`, `accept` again on a late notice. |
 
 There is no headless-worker row. Helpers run only as sub-agents of the host the
 orchestrator runs in. `references/degradation-examples.md` works one job at the
@@ -512,15 +512,22 @@ or whose `brief_hash` is empty.
 
 Record that a helper was sent, or that an inline-floor pass is starting on the
 row. Every row's pass begins with its `dispatch` record, including a pass the
-orchestrator performs inline. A writer row on an owned target is refused on
-the same terms as `brief`, so no dispatch follows a brief the refusal held.
-`dispatch` refuses a non-probe row whose brief file `briefs/<label>.txt` is
-missing or whose `brief_hash` is empty, leaving the roster and ledger
-unchanged; only the `phase: probe`, `kind: probe` row `init --probe` writes is
-exempt.
+orchestrator performs inline. Record `dispatch LABEL` before the pass, then
+attach the host helper id afterward with `dispatch LABEL --helper-id ID`
+without starting a new attempt: on an already-`dispatched` row, a supplied
+`--helper-id`, `--model`, `--effort`, or `--route` that differs from the
+row's recorded value updates that field, keeps `attempts` and `dispatched_at`,
+and appends an attach record. A plain repeat `dispatch` on a `dispatched` row,
+including one carrying only values already recorded, is refused and leaves the
+row unchanged. A writer row on an owned target is refused on the same terms
+as `brief`, so no dispatch follows a brief the refusal held. `dispatch`
+refuses a non-probe row whose brief file `briefs/<label>.txt` is missing or
+whose `brief_hash` is empty, leaving the roster and ledger unchanged; only the
+`phase: probe`, `kind: probe` row `init --probe` writes is exempt.
 
 - `label` (positional): the roster row.
-- `--helper-id ID`: the host's identifier for the helper.
+- `--helper-id ID`: the host's identifier for the helper, attached to the
+  same attempt on an already-`dispatched` row.
 - `--model M`, `--effort E`: the requested model and effort.
 - `--route ROUTE`: the spawn route.
 

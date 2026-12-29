@@ -62,10 +62,12 @@ document. The ask: find the drift and report it, changing nothing.
    notice, with or without its result.
 2. **Announce.** The same three phases, the same nine items, the same bound,
    the same inclusions and exclusions, now naming how completion arrives.
-3. **Roster.** The same nine rows, each dispatch recording the host's
-   identifier for its spawn.
-4. **Survey.** For each row, `brief` writes the brief and `dispatch
-   --helper-id` sends the helper and records the host's id for it. Each
+3. **Roster.** The same nine rows, each row recording `dispatch LABEL`
+   before its pass and attaching the host's identifier for its spawn
+   afterward with `dispatch LABEL --helper-id ID` without a new attempt.
+4. **Survey.** For each row, `brief` writes the brief, `dispatch LABEL`
+   records the pass before the spawn, and `dispatch LABEL --helper-id ID`
+   attaches the host's id for the spawned helper without a new attempt. Each
    file-writing helper creates its `.agent_spinner/returns/<label>.start` marker first and its
    return file last, which is the file handshake. Bounded `accept <label> --wait` polls
    run inside the turn, and a late notice re-runs `accept`, which changes

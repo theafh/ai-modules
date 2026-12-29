@@ -2065,6 +2065,45 @@ def cmd_dispatch(args):
     # dispatched. The attempt cap below refuses a third dispatch.
     if row.get("state") in ("accepted", "inability", "failed", "dropped"):
         die("row %s is already terminal (%s)" % (args.label, row.get("state")))
+    # An attach updates a row already dispatched for its current pass. It
+    # consumes no attempt, re-gates nothing, and keeps dispatched_at, so it
+    # runs before the attempt cap, the writer guards, and the repair and
+    # recheck guards.
+    if row.get("state") == "dispatched":
+        changes = {}
+        if args.helper_id is not None and args.helper_id != row.get("helper_id", ""):
+            changes["helper_id"] = args.helper_id
+        if args.model is not None and args.model != row.get("model_req", ""):
+            changes["model_req"] = args.model
+        if args.effort is not None and args.effort != row.get("effort_req", ""):
+            changes["effort_req"] = args.effort
+        if args.route is not None and args.route != row.get("spawn_route", ""):
+            changes["spawn_route"] = args.route
+        if not changes:
+            die(
+                "row %s is already dispatched; a plain repeat dispatch is refused, "
+                "attach the host helper id with dispatch LABEL --helper-id ID "
+                "(for example dispatch %s --helper-id ID)"
+                % (args.label, args.label)
+            )
+        for field, value in changes.items():
+            row[field] = value
+        led.append(
+            {
+                "type": "dispatch_attach",
+                "label": args.label,
+                "kind": row.get("kind"),
+                "path": row.get("path"),
+                "item": row.get("item"),
+                "attempt": row.get("attempts"),
+                "route": row.get("spawn_route"),
+                "helper_id": row.get("helper_id"),
+                "changed": sorted(changes),
+            }
+        )
+        led.save()
+        print("attached: %s" % args.label)
+        return 0
     if int(row.get("attempts") or 0) >= 2:
         die("row %s already had two attempts; a third is refused" % args.label)
 
