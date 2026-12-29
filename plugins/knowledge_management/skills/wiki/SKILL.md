@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, set up, or initialize a wiki or knowledge base, such as "start a wiki for the repo"; add, create, or write a page directly to their wiki, such as "add a page to my wiki about ..." or "add a page about ... to my wiki"; look up, search, or query existing wiki pages or notes, such as "look up ... in my notes" or "search my wiki for ..."; compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; ask what concepts, pages, or comparisons their wiki covers or where to add new material; create a procedure page; archive or reorganize wiki pages. Owns direct page writes and lookups only. When the user asks to add a page based on a pasted transcript, meeting notes, URL, file, or paper, use wiki_import instead. Saving chat thoughts and session wrap-up belong to wiki_wrapup, and audit-and-repair belongs to wiki_fix.
-version: 1.25.10
+version: 1.25.11
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -1008,8 +1008,10 @@ Four non-overlapping structural routes settle a finding without editing the
 script, and each covers only its own finding class:
 
 - `- Accepted finding: …` in `SCHEMA.md`'s `## Lint` section for intentional
-  info-level findings only (grammar that section documents). The next run
-  drops the finding from the live report and the live counts and lists it
+  info-level findings only (grammar that section documents), except a
+  length-only `heading-label` finding, which stays live as acceptable info
+  without a bullet unless the owner asks to accept it. The next run drops an
+  accepted finding from the live report and the live counts and lists it
   under `ACKNOWLEDGED`.
 - An acknowledged insert-only locked-slot extension (no SCHEMA bullet; the
   boilerplate check classifies it and reports it on the acknowledged

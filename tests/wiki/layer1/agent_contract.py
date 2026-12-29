@@ -96,6 +96,218 @@ def check_heading_label_h1_review_only(text: str) -> None:
             "heading-label move no longer states it rewrites no H1")
 
 
+HUB = REPO_ROOT / "plugins/knowledge_management/skills/wiki/SKILL.md"
+
+
+def check_accepted_info_carveout_contract(
+    text: str, hub_text: str | None = None
+) -> None:
+    """Pin the length-only heading-label carve-out and the accepted-info rule.
+
+    The leave-standing disposition wins: a length-only `heading-label` finding
+    stays live as acceptable info without an `- Accepted finding:` bullet
+    unless the owner asks to accept it, while every other intentional
+    info-level finding (such as `size`) keeps the `- Accepted finding:` bullet
+    route. The prior every-intentional-info-is-accepted wording must not
+    return on the agent prompt or the hub.
+    """
+
+    if hub_text is None:
+        hub_text = HUB.read_text(encoding="utf-8")
+
+    lint_clean = flat(section(text, "lint_clean"))
+    require(
+        "Every other info-level finding that is intentional is recorded once as an "
+        "`- Accepted finding: …` bullet" in lint_clean,
+        "<lint_clean> no longer narrows the Accepted-finding rule to every other "
+        "intentional info-level finding",
+    )
+    require(
+        "apart from the carve-outs below that stay live by design" in lint_clean,
+        "<lint_clean> no longer accounts for the carve-outs in its live info bucket",
+    )
+    require(
+        "Every info-level finding that is intentional is recorded once"
+        not in lint_clean,
+        "<lint_clean> still carries the unconditional every-intentional-info-is-accepted rule",
+    )
+    require(
+        "live info bucket at exit holds only findings no one has reviewed yet."
+        not in lint_clean,
+        "<lint_clean> still claims the live info bucket holds only unreviewed findings",
+    )
+    require(
+        "length-only `heading-label` finding (structural text past 60 characters) is "
+        "the third carve-out" in lint_clean,
+        "<lint_clean> does not carry the length-only heading-label carve-out",
+    )
+    require(
+        "leaves it standing as acceptable info without an `- Accepted finding:` bullet"
+        in lint_clean
+        and "recorded only when the owner asks to accept it" in lint_clean,
+        "<lint_clean> does not state the leave-standing disposition without a bullet",
+    )
+
+    heading_label = flat(section(text, "fix_heading_label"))
+    require(
+        "Length-only findings." in heading_label
+        and "leave it standing without an `- Accepted finding:` bullet" in heading_label
+        and "only when the owner asks to accept it" in heading_label,
+        "<fix_heading_label> does not state the leave-standing disposition without a bullet",
+    )
+
+    relint = flat(section(text, "relint_until_clean"))
+    require(
+        "record it once as an `- Accepted finding: …` bullet" in relint,
+        "<relint_until_clean> lost the Accepted-finding route for intentional info findings",
+    )
+    require(
+        "length-only `heading-label` carve-out is the exception" in relint
+        and "leave it standing without a bullet" in relint
+        and "record a bullet only when the owner asks to accept it" in relint,
+        "<relint_until_clean> does not carry the length-only heading-label carve-out",
+    )
+
+    linter_truth = flat(section(text, "linter_is_truth_for_structure"))
+    require(
+        "except a length-only `heading-label` finding" in linter_truth
+        and "leaves standing as acceptable info without a bullet" in linter_truth
+        and "unless the owner asks to accept it" in linter_truth,
+        "<linter_is_truth_for_structure> does not scope its Accepted-finding route "
+        "to exclude the length-only heading-label carve-out",
+    )
+
+    oversized = flat(section(text, "fix_oversized_page"))
+    require(
+        "`- Accepted finding: size — <wiki-root-relative-path>`" in oversized,
+        "<fix_oversized_page> no longer names the Accepted-finding bullet route for size",
+    )
+
+    hub = flat(hub_text)
+    require(
+        "except a length-only `heading-label` finding" in hub
+        and "stays live as acceptable info without a bullet" in hub
+        and "unless the owner asks to accept it" in hub,
+        "wiki hub accepted-finding route does not carry the length-only "
+        "heading-label carve-out",
+    )
+    require(
+        "for intentional info-level findings only (grammar that section documents). "
+        "The next run" not in hub,
+        "wiki hub still carries the unconditional every-intentional-info-is-accepted rule",
+    )
+
+
+def accepted_info_carveout_prior(text: str) -> str:
+    """Rebuild the prior contradictory wording on the agent prompt."""
+
+    return text.replace(
+        "    other info-level finding that is intentional is recorded once as an\n"
+        "    `- Accepted finding: …` bullet in `$WIKI/SCHEMA.md`'s `## Lint`\n"
+        "    section, which drops it from the live report and the live\n"
+        "    counts, so the live info bucket at exit holds only findings no\n"
+        "    one has reviewed yet, apart from the carve-outs below that stay\n"
+        "    live by design. A `log` rotation finding is the first\n"
+        "    carve-out that never reaches that bucket: it is a warn past 500\n"
+        "    entries and blocking past 1000, and `<fix_log_rotation>`\n"
+        "    clears it by rotating the log rather than by accepting it. A live\n"
+        "    `filename` warn on a `raw/` sidecar is the second carve-out:\n"
+        "    `<raw_directory_read_only>` keeps `raw/` content and paths\n"
+        "    untouched, so the agent reports that sidecar path and the warn\n"
+        "    stays live while the audit still exits clean. The carve-out is\n"
+        "    scoped to `raw/` sidecars; a page's `filename` warn stays live\n"
+        "    until `<fix_non_ascii_filename>` renames the page. A length-only\n"
+        "    `heading-label` finding (structural text past 60 characters) is\n"
+        "    the third carve-out: `<fix_heading_label>` leaves it standing as\n"
+        "    acceptable info without an `- Accepted finding:` bullet, and a\n"
+        "    bullet is recorded only when the owner asks to accept it. A\n"
+        "    scoped run meets the carve-out stated in `<confirmed_findings_scope>`,\n"
+        "    which keeps every exception above.",
+        "    info-level finding that is intentional is recorded once as an\n"
+        "    `- Accepted finding: …` bullet in `$WIKI/SCHEMA.md`'s `## Lint`\n"
+        "    section, which drops it from the live report and the live\n"
+        "    counts, so the live info bucket at exit holds only findings no\n"
+        "    one has reviewed yet. A `log` rotation finding is the one\n"
+        "    exception that never reaches that bucket: it is a warn past 500\n"
+        "    entries and blocking past 1000, and `<fix_log_rotation>`\n"
+        "    clears it by rotating the log rather than by accepting it. A live\n"
+        "    `filename` warn on a `raw/` sidecar is the second carve-out:\n"
+        "    `<raw_directory_read_only>` keeps `raw/` content and paths\n"
+        "    untouched, so the agent reports that sidecar path and the warn\n"
+        "    stays live while the audit still exits clean. The carve-out is\n"
+        "    scoped to `raw/` sidecars; a page's `filename` warn stays live\n"
+        "    until `<fix_non_ascii_filename>` renames the page. A scoped run\n"
+        "    meets the carve-out stated in `<confirmed_findings_scope>`, which\n"
+        "    keeps every exception above.",
+    )
+
+
+def check_accepted_info_carveout(text: str) -> None:
+    """Run the accepted-info carve-out contract and prove its fail branches."""
+
+    check_accepted_info_carveout_contract(text)
+    prior = accepted_info_carveout_prior(text)
+    require(
+        prior != text,
+        "self-test fixture did not reconstruct the prior accepted-info text",
+    )
+    try:
+        check_accepted_info_carveout_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: accepted-info check accepted prior contradictory agent text"
+        )
+
+    hub_text = HUB.read_text(encoding="utf-8")
+    hub_prior = hub_text.replace(
+        "for intentional\n"
+        "  info-level findings only (grammar that section documents), except a\n"
+        "  length-only `heading-label` finding, which stays live as acceptable info\n"
+        "  without a bullet unless the owner asks to accept it. The next run drops an\n"
+        "  accepted finding from the live report and the live counts and lists it\n"
+        "  under `ACKNOWLEDGED`.",
+        "for intentional\n"
+        "  info-level findings only (grammar that section documents). The next run\n"
+        "  drops the finding from the live report and the live counts and lists it\n"
+        "  under `ACKNOWLEDGED`.",
+    )
+    require(
+        hub_prior != hub_text,
+        "self-test fixture did not reconstruct the prior hub accepted-finding text",
+    )
+    try:
+        check_accepted_info_carveout_contract(text, hub_text=hub_prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: accepted-info check accepted prior contradictory hub text"
+        )
+
+    no_carveout = text.replace(
+        " A length-only\n"
+        "    `heading-label` finding (structural text past 60 characters) is\n"
+        "    the third carve-out: `<fix_heading_label>` leaves it standing as\n"
+        "    acceptable info without an `- Accepted finding:` bullet, and a\n"
+        "    bullet is recorded only when the owner asks to accept it. ",
+        " ",
+    )
+    require(
+        no_carveout != text,
+        "self-test fixture did not drop the length-only carve-out from <lint_clean>",
+    )
+    try:
+        check_accepted_info_carveout_contract(no_carveout)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: accepted-info check accepted text missing the carve-out"
+        )
+
+
 def check_premise_coherence_contract(text: str) -> None:
     """Pin the premise-coherence block and its surrounding wiring."""
 
@@ -1182,6 +1394,8 @@ def main() -> int:
         checks = {
             "heading_label_h1_review_only":
                 lambda: check_heading_label_h1_review_only(text),
+            "accepted_info_carveout":
+                lambda: check_accepted_info_carveout(text),
             "premise_coherence":
                 lambda: check_premise_coherence(text),
             "premise_coherence_completeness":
@@ -1433,6 +1647,7 @@ def main() -> int:
     )
 
     check_heading_label_h1_review_only(text)
+    check_accepted_info_carveout(text)
     check_premise_coherence(text)
     check_premise_coherence_completeness(text)
     check_premise_no_conflict_disposition(text)

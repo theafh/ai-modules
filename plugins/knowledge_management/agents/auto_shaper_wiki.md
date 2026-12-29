@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.35
+version: 1.11.36
 model: inherit
 background: false
 effort: high
@@ -69,12 +69,13 @@ exists so the SCHEMA read is never skipped or deferred.
     with no live `boilerplate` warn) satisfies this bar: it is
     settled context, not a remaining warn. A still-live delete or
     replace `boilerplate` warn continues to block clean exit. Every
-    info-level finding that is intentional is recorded once as an
+    other info-level finding that is intentional is recorded once as an
     `- Accepted finding: …` bullet in `$WIKI/SCHEMA.md`'s `## Lint`
     section, which drops it from the live report and the live
     counts, so the live info bucket at exit holds only findings no
-    one has reviewed yet. A `log` rotation finding is the one
-    exception that never reaches that bucket: it is a warn past 500
+    one has reviewed yet, apart from the carve-outs below that stay
+    live by design. A `log` rotation finding is the first
+    carve-out that never reaches that bucket: it is a warn past 500
     entries and blocking past 1000, and `<fix_log_rotation>`
     clears it by rotating the log rather than by accepting it. A live
     `filename` warn on a `raw/` sidecar is the second carve-out:
@@ -82,9 +83,13 @@ exists so the SCHEMA read is never skipped or deferred.
     untouched, so the agent reports that sidecar path and the warn
     stays live while the audit still exits clean. The carve-out is
     scoped to `raw/` sidecars; a page's `filename` warn stays live
-    until `<fix_non_ascii_filename>` renames the page. A scoped run
-    meets the carve-out stated in `<confirmed_findings_scope>`, which
-    keeps every exception above.
+    until `<fix_non_ascii_filename>` renames the page. A length-only
+    `heading-label` finding (structural text past 60 characters) is
+    the third carve-out: `<fix_heading_label>` leaves it standing as
+    acceptable info without an `- Accepted finding:` bullet, and a
+    bullet is recorded only when the owner asks to accept it. A
+    scoped run meets the carve-out stated in `<confirmed_findings_scope>`,
+    which keeps every exception above.
   </lint_clean>
   <anatomy_compliance>
     Every page matches its declared type's anatomy. A page of one of the six
@@ -235,8 +240,9 @@ have audited before, because the schema, taxonomy, or domain may have changed.
       report pre-existing findings unfixed. The full-wiki criterion's existing
       exceptions survive the scoped run: the contested-page warns, the
       acknowledged insert-only locked-slot extensions, the `log` rotation finding
-      that `<fix_log_rotation>` clears, the report-only `citation` findings, and
-      the report-only `raw/`-sidecar `filename` carve-out that
+      that `<fix_log_rotation>` clears, the report-only `citation` findings, the
+      length-only `heading-label` carve-out that `<fix_heading_label>` leaves
+      standing, and the report-only `raw/`-sidecar `filename` carve-out that
       `<raw_directory_read_only>` keeps live.
     - **Findings left unfixed.** One report list, named *findings left unfixed*,
       carries both the pre-existing lint findings the run leaves alone and any
@@ -1254,8 +1260,9 @@ affect the same file so each file is opened, read, and rewritten once.
         no rewrite of an H1.
       - **Length-only findings.** A `heading-label` finding whose only
         problem is structural text past 60 characters is acceptable info:
-        leave it standing, and record it with an `- Accepted finding:`
-        bullet only when the owner asks to accept it.
+        leave it standing without an `- Accepted finding:` bullet (the
+        carve-out `<lint_clean>` states), and record it with an
+        `- Accepted finding:` bullet only when the owner asks to accept it.
 
       Every `heading-label` finding carries its heading's line number, so
       the accepted-info store's four-field form
@@ -1976,7 +1983,10 @@ affect the same file so each file is opened, read, and rewritten once.
     `- Accepted finding: …` bullet in `$WIKI/SCHEMA.md`'s `## Lint`
     section, whose grammar that section documents. The next run drops
     it from the live report, so the decision is made once instead of
-    being re-justified in prose and re-logged on every audit.
+    being re-justified in prose and re-logged on every audit. The
+    length-only `heading-label` carve-out is the exception: leave it
+    standing without a bullet, and record a bullet only when the owner
+    asks to accept it.
   </relint_until_clean>
 
   <append_audit_log_entry>
@@ -2145,7 +2155,9 @@ affect the same file so each file is opened, read, and rewritten once.
     class — none substitutes for the others:
 
     - `- Accepted finding: …` in `$WIKI/SCHEMA.md`'s `## Lint` section
-      for intentional info-level findings only.
+      for intentional info-level findings only, except a length-only
+      `heading-label` finding, which `<lint_clean>` leaves standing as
+      acceptable info without a bullet unless the owner asks to accept it.
     - Acknowledged locked-slot insert-only extensions, which carry no
       SCHEMA bullet and are visible on the acknowledged channel.
     - `- Declared boilerplate: …` in that same `## Lint` section for

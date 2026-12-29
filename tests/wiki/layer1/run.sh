@@ -5048,6 +5048,14 @@ a5_heading_label_h1_review_only() {
     python3 "$AGENT_CONTRACT" --only heading_label_h1_review_only
 }
 
+# a5b: the length-only heading-label carve-out leaves those findings standing
+# without an Accepted-finding bullet unless the owner asks to accept them,
+# while every other intentional info finding keeps the bullet route; the prior
+# contradictory text fails the check.
+a5b_accepted_info_carveout_contract() {
+    python3 "$AGENT_CONTRACT" --only accepted_info_carveout
+}
+
 # a6: the import, wrapup, and audit flows each run the propagation closure the
 # hub rule defines, re-lint the repaired pages, and record every page the
 # closure changed — the prose surface the l* lint scenarios cannot observe.
@@ -6287,6 +6295,7 @@ scenario a2  "wiki file-access guidance contract"          a2_wiki_file_access_c
 scenario a3  "wiki hub output contract"                    a3_wiki_hub_output_contract
 scenario a4  "wiki family inheritance contract"            a4_wiki_family_inheritance_contract
 scenario a5  "heading-label H1 disposition stays review-only" a5_heading_label_h1_review_only
+scenario a5b "length-only heading-label accepted-info carve-out" a5b_accepted_info_carveout_contract
 scenario a6  "wiki propagation-closure wiring contract"       a6_wiki_propagation_wiring_contract
 scenario a7  "wiki proposal-gate authorization contract"     a7_wiki_proposal_gate_authorization_contract
 scenario a8  "auto_shaper write-authority boundary contract" a8_wiki_tree_only_write_authority_contract
