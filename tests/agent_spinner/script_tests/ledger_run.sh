@@ -8144,6 +8144,54 @@ PY
         bad "the nested label refuses the parent label's nested-path copy (rc=$rc)"
     fi
 
+    # When both nested labels snapshot paths that flatten to the same copy
+    # destination, the label whose copy is on disk owns it, not the longer label.
+    dir="$base/nested-snapshot-collision"
+    setup_repo "$dir"
+    mkdir -p "$dir/sub"
+    printf 'alpha-sub\n' > "$dir/sub/a.txt"
+    printf 'alpha-root\n' > "$dir/a.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "colliding nested paths"
+    ledger "$dir" init --unit check:r --unit 'check:r/sub' --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read sub/a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" brief 'check:r/sub' --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot 'check:r/sub' a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot check:r sub/a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/sub/a.txt","how":"full","receipt":"alpha-sub"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "the parent label accepts its copy after colliding snapshot destinations"
+    else
+        bad "the parent label accepts its copy after colliding snapshot destinations"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+examined = [rec for rec in records if rec.get("type") == "examined" and rec.get("label") == "check:r"][-1]
+entries = examined.get("entries") or []
+sys.exit(0 if entries == [{"path": "sub/a.txt", "how": "full"}] else 1)
+PY
+    then
+        ok "accept records the original path after colliding snapshot destinations"
+    else
+        bad "accept records the original path after colliding snapshot destinations"
+    fi
+    ledger "$dir" dispatch 'check:r/sub' >/dev/null 2>&1
+    token=$(token_of "$dir" 'check:r/sub')
+    mkdir -p "$dir/.agent_spinner/returns/check:r"
+    emit_return "$dir" 'check:r/sub' "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/sub/a.txt","how":"full","receipt":"alpha-root"}]}'
+    out=$(ledger "$dir" accept 'check:r/sub' 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "the nested label refuses the parent label's copy after a colliding snapshot"
+    else
+        bad "the nested label refuses the parent label's copy after a colliding snapshot (rc=$rc)"
+    fi
+
     # An audit log that read the snapshot copy counts the matching examined
     # entry as full-by-tool rather than splitting it from the original path.
     dir="$base/tally"

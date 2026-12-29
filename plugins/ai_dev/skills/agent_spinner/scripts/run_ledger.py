@@ -438,13 +438,31 @@ def recorded_copy_paths(led, label):
     return copies
 
 
+def record_copy_owner(led, rel, label):
+    """Record the label that last wrote a snapshot or baseline input copy."""
+    if not label:
+        return
+    owners = led.run.get("copy_owners")
+    if not isinstance(owners, dict):
+        owners = {}
+        led.run["copy_owners"] = owners
+    owners[norm_path(led.root, rel)] = label
+
+
 def copy_owner_label(led, rel, label=""):
     """Return the roster label that recorded a snapshot or baseline input copy.
 
-    Ownership comes from the label's own recorded copies rather than a
-    longest-prefix match over the joined path, so a parent label's copy of a
-    file whose path begins with a nested label's suffix stays with the parent.
+    Ownership is the label that last wrote the flattened copy path, recorded in
+    ``run.json`` when the copy was written, so two labels whose flattened copy
+    paths collide resolve to the label whose copy is on disk rather than to the
+    longer label name. When no write record exists, a unique recorded owner
+    wins and an ambiguous path has no owner.
     """
+    owners_map = led.run.get("copy_owners")
+    if isinstance(owners_map, dict):
+        owner = owners_map.get(rel)
+        if owner:
+            return owner
     candidates = [row.get("label") or "" for row in led.rows]
     if label:
         candidates.append(label)
@@ -454,13 +472,9 @@ def copy_owner_label(led, rel, label=""):
             continue
         if rel in recorded_copy_paths(led, candidate):
             owners.append(candidate)
-    if not owners:
-        return ""
-    owner = owners[0]
-    for candidate in owners[1:]:
-        if len(candidate) > len(owner):
-            owner = candidate
-    return owner
+    if len(owners) == 1:
+        return owners[0]
+    return ""
 
 
 def snapshot_input_original(led, label, rel):
@@ -1694,6 +1708,7 @@ def cmd_brief(args):
             dest = os.path.join(led.path(recorded_dir, "inputs", args.label), target)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.copyfile(src, dest)
+            record_copy_owner(led, dest, args.label)
             input_versions["target"] = file_hash(dest)
             input_versions["target_path"] = target
 
@@ -1751,6 +1766,7 @@ def cmd_brief(args):
             )
         os.makedirs(os.path.dirname(accepted_dest), exist_ok=True)
         shutil.copyfile(full, accepted_dest)
+        record_copy_owner(led, accepted_dest, args.label)
         input_versions["acceptance"] = file_hash(accepted_dest)
         input_versions["acceptance_path"] = norm_path(led.root, accepted_dest)
         if heading:
@@ -1773,6 +1789,7 @@ def cmd_brief(args):
             dest = os.path.join(snapshot_base, rel)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             shutil.copyfile(src, dest)
+            record_copy_owner(led, dest, args.label)
             input_versions["relayed"][relay] = file_hash(dest)
             materialized.append(dest)
         for name, key in (("request.txt", "request"), ("intent.md", "intent")):
@@ -1781,6 +1798,7 @@ def cmd_brief(args):
                 dest = os.path.join(snapshot_base, name)
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 shutil.copyfile(src, dest)
+                record_copy_owner(led, dest, args.label)
                 input_versions[key] = file_hash(dest)
                 input_versions[key + "_path"] = norm_path(led.root, dest)
                 materialized.append(dest)
@@ -3910,6 +3928,7 @@ def cmd_snapshot(args):
             if not os.path.isfile(src):
                 die("snapshot source %s does not exist" % rel)
             shutil.copyfile(src, dest)
+        record_copy_owner(led, dest, args.label)
         copied += 1
     stamp = now_utc_precise()
     existing = (led.run.get("snapshots") or {}).get(args.label)
