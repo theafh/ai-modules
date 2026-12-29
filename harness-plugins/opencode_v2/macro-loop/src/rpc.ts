@@ -47,6 +47,7 @@ export const macroRpc = {
     stop: { input: objectSchema, output: objectSchema },
     resume: { input: objectSchema, output: objectSchema },
     requeue: { input: objectSchema, output: objectSchema },
+    budget: { input: objectSchema, output: objectSchema },
     message: { input: objectSchema, output: objectSchema },
     answer: { input: objectSchema, output: objectSchema },
     logs: { input: objectSchema, output: objectSchema },
@@ -71,6 +72,7 @@ export function rpcHandlers(service: MacroService) {
   type StopInput = Parameters<MacroService["stop"]>[0]
   type ResumeInput = Parameters<MacroService["resume"]>[0]
   type RequeueInput = Parameters<MacroService["requeue"]>[0]
+  type BudgetInput = Parameters<MacroService["budget"]>[0]
   type MessageInput = Parameters<MacroService["message"]>[0]
   type AnswerInput = Parameters<MacroService["answer"]>[0]
   type LogsInput = Parameters<MacroService["logs"]>[0]
@@ -85,6 +87,7 @@ export function rpcHandlers(service: MacroService) {
     stop: async (input: unknown) => service.stop(input as StopInput),
     resume: async (input: unknown) => service.resume(input as ResumeInput),
     requeue: async (input: unknown) => service.requeue(input as RequeueInput),
+    budget: async (input: unknown) => service.budget(input as BudgetInput),
     message: async (input: unknown) => service.message(input as MessageInput),
     answer: async (input: unknown) => service.answerAndWake(input as AnswerInput),
     logs: async (input: unknown) => ({ lines: service.logs(input as LogsInput) }),

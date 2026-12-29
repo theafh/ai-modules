@@ -57,7 +57,7 @@ export interface HelpLanguage {
  * sibling task that adds a CLI verb or tool adds its catalogue entry here and
  * raises this budget together with the `test/help-reference.test.ts` assertion.
  */
-export const HELP_LINE_BUDGET = 122
+export const HELP_LINE_BUDGET = 124
 
 /** One CLI verb the `macro` executable accepts, with its usage and summary. */
 export interface HelpCliVerb {
@@ -88,8 +88,9 @@ export const HELP_CLI_VERBS: readonly HelpCliVerb[] = [
   { usage: "list [--repo DIR] [--json]", summary: "list runs in one repository" },
   { usage: "resume <run> [--repo DIR]", summary: "resume a paused, stopped, failed, or restarted run" },
   { usage: "pause <run> [--repo DIR]", summary: "pause a running run at the next tick" },
-  { usage: "stop <run> [--repo DIR]", summary: "stop a run at the next tick" },
-  { usage: "requeue <run> <step> [--repo DIR]", summary: "reset one stuck dispatched step to pending" },
+  { usage: "stop <run> [<step>] [--repo DIR]", summary: "stop a run or one dispatched step at the next tick" },
+  { usage: "requeue <run> <step> [--repo DIR]", summary: "retry one dispatched, failed, abandoned, or parked step" },
+  { usage: "budget <run> iterations=N ... [--repo DIR]", summary: "top up a run's budget at the next tick" },
   { usage: "message <run> <session> TEXT [--repo DIR]", summary: "send an on-demand message to a named live child" },
   { usage: "answer <run> <step> TEXT [--repo DIR]", summary: "answer a parked question" },
   { usage: "logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]", summary: "print a run's log tail" },
@@ -114,10 +115,11 @@ export const HELP_TOOLS: readonly HelpTool[] = [
   { name: "macro_registry", summary: "list runs across every repository and worktree" },
   { name: "macro_logs", summary: "return a run's log tail" },
   { name: "macro_stats", summary: "report per-verb step durations and overruns" },
-  { name: "macro_stop", summary: "request a stop at the next tick" },
+  { name: "macro_stop", summary: "request a run or step stop at the next tick" },
   { name: "macro_pause", summary: "pause a running run" },
   { name: "macro_resume", summary: "resume or adopt a run" },
-  { name: "macro_requeue", summary: "reset one stuck dispatched step" },
+  { name: "macro_requeue", summary: "retry one dispatched, failed, abandoned, or parked step" },
+  { name: "macro_budget", summary: "top up a run's budget at the next tick" },
   { name: "macro_message", summary: "send an on-demand message to a named live child" },
   { name: "macro_answer", summary: "answer a parked question" },
   { name: "macro_return", summary: "record the calling child's step return" },

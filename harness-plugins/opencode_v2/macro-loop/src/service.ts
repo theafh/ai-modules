@@ -8,7 +8,7 @@ import { basename, join, resolve as resolvePath } from "node:path"
 import { countVerified } from "./budget.js"
 import type { RuntimeDeps } from "./deps.js"
 import { grantDoResumeRound } from "./do-loop.js"
-import { hasFreshAnswer, writeAnswer } from "./inbox.js"
+import { hasFreshAnswer, readQuestion, writeAnswer } from "./inbox.js"
 import type { ParamValues } from "./language/ast.js"
 import { startRun } from "./run.js"
 import {
@@ -34,7 +34,13 @@ import {
 } from "./registry.js"
 import { aggregateStats, formatStats, summaryLine } from "./stats.js"
 import { stepsReport } from "./steps.js"
-import { pendingControlVerb, writeControl, type ControlVerb } from "./control.js"
+import {
+  pendingControlVerb,
+  validateBudgetPatch,
+  writeControl,
+  type BudgetPatch,
+  type ControlVerb,
+} from "./control.js"
 import {
   findReturnTarget,
   messageTargetInState,
@@ -60,14 +66,26 @@ export interface MacroService {
   status(input: { run?: string; repo?: string }): RunSnapshot | { error: string }
   list(input?: { repo?: string }): RunSnapshot[]
   pause(input: { run: string; repo?: string }): ServiceResult
-  stop(input: { run: string; repo?: string }): ServiceResult
+  /**
+   * Write the stop control, optionally targeting one step id. A step-targeted
+   * stop abandons only that dispatched record and keeps the run `running`; a
+   * run-level stop abandons every dispatched record and stops the run.
+   */
+  stop(input: { run: string; step?: string; repo?: string }): ServiceResult
   resume(input: { run: string; repo?: string }): Promise<ServiceResult>
   /**
-   * Reset one stuck `dispatched` step record to `pending` through a step-scoped
-   * control the next tick applies, interrupting only that child. Refuses any
-   * other record status and writes no control.
+   * Reset one step record to `pending` through a step-scoped control the next
+   * tick applies. Accepts `dispatched`, `failed`, `abandoned`, and `parked`
+   * records; on a stopped, failed, or untracked paused run it adopts and ticks
+   * the run as `resume` does so the written control is consumed.
    */
-  requeue(input: { run: string; step: string; repo?: string }): ServiceResult
+  requeue(input: { run: string; step: string; repo?: string }): Promise<ServiceResult>
+  /**
+   * Queue a budget top-up through a `budget` control the next tick applies. The
+   * patch accepts any subset of the `Budget` fields, each replacing the stored
+   * value absolutely; `params` and `agent` are immutable and refused.
+   */
+  budget(input: { run: string; budget: unknown; repo?: string }): ServiceResult
   /**
    * Queue an on-demand message for one named live child session through a
    * `message` control the next tick applies. Accepts only a dispatched step
@@ -224,6 +242,20 @@ export function createService(
     if (!parked) {
       return { ok: false, error: `no open question '${input.step}'` }
     }
+    // A stored question carrying options constrains the answer to one of them;
+    // a question without options accepts free text. `default` stays a
+    // suggestion only and is never applied here.
+    const question = readQuestion(found.runDir, input.step)
+    const storedOptions = question?.options ?? parked.question?.options
+    const options = Array.isArray(storedOptions)
+      ? storedOptions.filter((option): option is string => typeof option === "string")
+      : []
+    if (options.length > 0 && !options.includes(input.text)) {
+      return {
+        ok: false,
+        error: `answer '${input.text}' is not one of the stored options: ${options.join(", ")}`,
+      }
+    }
     writeAnswer(found.runDir, {
       id: input.step,
       answer: input.text,
@@ -297,7 +329,7 @@ export function createService(
     stop(input) {
       const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
       if (!found.ok) return { ok: false, error: found.error }
-      writeControl(found.runDir, "stop", deps.clock.now())
+      writeControl(found.runDir, "stop", deps.clock.now(), input.step)
       return { ok: true }
     },
 
@@ -368,8 +400,9 @@ export function createService(
       return { ok: true }
     },
 
-    requeue(input) {
-      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+    async requeue(input) {
+      const now = deps.clock.now()
+      const found = resolve(repoOf(input.repo), input.run, now)
       if (!found.ok) return { ok: false, error: found.error }
       const state = readState(found.runDir)
       if (!state) return { ok: false, error: "run state is unreadable" }
@@ -377,13 +410,37 @@ export function createService(
       if (record === undefined) {
         return { ok: false, error: `no step '${input.step}'` }
       }
-      if (record.status !== "dispatched") {
+      if (
+        record.status !== "dispatched" &&
+        record.status !== "failed" &&
+        record.status !== "abandoned" &&
+        record.status !== "parked"
+      ) {
         return {
           ok: false,
-          error: `step '${input.step}' is ${record.status}, not dispatched`,
+          error: `step '${input.step}' is ${record.status}, not dispatched, failed, abandoned, or parked`,
         }
       }
-      writeControl(found.runDir, "requeue", deps.clock.now(), input.step)
+      writeControl(found.runDir, "requeue", now, input.step)
+      const status = state.run.status
+      // A stopped or failed run is inert and an untracked paused run has no
+      // owner to visit it, so requeue adopts either the way `resume` does. A
+      // tracked paused run is already visited by its ticker.
+      if (status === "stopped" || status === "failed" || (status === "paused" && !trackedRunDirs.has(found.runDir))) {
+        trackedRunDirs.add(found.runDir)
+        await tickOne(found.runDir)
+      }
+      return { ok: true }
+    },
+
+    budget(input) {
+      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+      if (!found.ok) return { ok: false, error: found.error }
+      const state = readState(found.runDir)
+      if (!state) return { ok: false, error: "run state is unreadable" }
+      const validated = validateBudgetPatch(input.budget)
+      if (!validated.ok) return { ok: false, error: validated.error.message }
+      writeControl(found.runDir, "budget", deps.clock.now(), undefined, undefined, validated.patch as BudgetPatch)
       return { ok: true }
     },
 

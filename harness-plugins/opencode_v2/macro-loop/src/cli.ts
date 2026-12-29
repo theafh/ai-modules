@@ -11,6 +11,7 @@
 import { execFileSync } from "node:child_process"
 import { resolve as resolvePath } from "node:path"
 import { AUTHORING, executeAuthoringVerb } from "./command.js"
+import { budgetFieldOf, parseBudgetString } from "./control.js"
 import { defaultMacroRoots } from "./macros.js"
 import { createService } from "./service.js"
 import type { MacroService } from "./service.js"
@@ -46,8 +47,9 @@ Runs:
   list [--repo DIR] [--json]
   resume <run> [--repo DIR] [--server URL|local]   (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart)
   pause <run> [--repo DIR]
-  stop <run> [--repo DIR]
+  stop <run> [<step>] [--repo DIR]
   requeue <run> <step> [--repo DIR]
+  budget <run> [--iterations N] [--wallclock D] [--tokens N|unbounded] [--consecutive-errors N] [--reminder-minutes N] [--repo DIR]
   message <run> <session> TEXT [--repo DIR]
   answer <run> <step> TEXT [--repo DIR]
   logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
@@ -307,8 +309,15 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error(`macro ${command}: a run id is required`)
         return 2
       }
+      const step = command === "stop" ? parsed.positionals[2] : undefined
       const result =
-        command === "pause" ? localService(repo).pause({ run, repo }) : localService(repo).stop({ run, repo })
+        command === "pause"
+          ? localService(repo).pause({ run, repo })
+          : localService(repo).stop({
+              run,
+              repo,
+              ...(step !== undefined ? { step } : {}),
+            })
       if (!result.ok) {
         console.error(result.error)
         return 1
@@ -355,12 +364,72 @@ export async function runCli(argv: string[]): Promise<number> {
         console.error("macro requeue: usage is `macro requeue <run> <step>`")
         return 2
       }
-      const result = localService(repo).requeue({ run, step, repo })
+      const result = await localService(repo).requeue({ run, step, repo })
       if (!result.ok) {
         console.error(result.error)
         return 1
       }
       console.log(`requeued ${run} ${step}`)
+      return 0
+    }
+
+    case "budget": {
+      const run = parsed.positionals[1]
+      if (!run) {
+        console.error("macro budget: a run id is required")
+        return 2
+      }
+      const patch: Record<string, unknown> = {}
+      for (const token of parsed.positionals.slice(2)) {
+        const eq = token.indexOf("=")
+        if (eq <= 0) {
+          console.error(`macro budget: '${token}' is not key=value`)
+          return 2
+        }
+        const key = token.slice(0, eq)
+        const raw = token.slice(eq + 1)
+        const field = budgetFieldOf(key)
+        if (field === null) {
+          patch[key.replace(/-/g, "_")] = raw
+          continue
+        }
+        const parsedValue = parseBudgetString(field, raw)
+        if (!parsedValue.ok) {
+          console.error(`macro budget: ${parsedValue.error}`)
+          return 2
+        }
+        patch[parsedValue.field] = parsedValue.value
+      }
+      for (const [name, value] of parsed.flags) {
+        if (name === "repo" || name === "server" || name === "json" || name === "help") continue
+        if (typeof value !== "string") {
+          console.error(`macro budget: --${name} requires a value`)
+          return 2
+        }
+        const field = budgetFieldOf(name)
+        if (field === null) {
+          patch[name.replace(/-/g, "_")] = value
+          continue
+        }
+        const parsedValue = parseBudgetString(field, value)
+        if (!parsedValue.ok) {
+          console.error(`macro budget: ${parsedValue.error}`)
+          return 2
+        }
+        patch[field] = parsedValue.value
+      }
+      if (Object.keys(patch).length === 0) {
+        console.error(
+          "macro budget: name at least one of --iterations, --wallclock, --tokens, --consecutive-errors, --reminder-minutes",
+        )
+        return 2
+      }
+      const result = localService(repo).budget({ run, budget: patch, repo })
+      if (!result.ok) {
+        console.error(result.error)
+        return 1
+      }
+      console.log(`budget requested for ${run}; the next tick applies it`)
       return 0
     }
 

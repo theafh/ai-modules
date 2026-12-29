@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -18,7 +18,7 @@ import { mailboxPath, readLog, readState, sessionMailboxPath, type RunState } fr
 import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import { tick } from "../src/tick.js"
-import { FakeChild, FakeClock, makeDeps, tempRepo, writeSpec } from "./fake.js"
+import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 import { writeJsonAtomic } from "../src/atomic.js"
 
 const now = new Date("2026-11-30T12:00:00.000Z")
@@ -554,4 +554,55 @@ step implement tasks/alpha.md on_error escalate
     expect(state.run.status).toBe("awaiting_operator")
     expect(readQuestion(runDir, "s1")).not.toBeNull()
   })
+  test("answer validates a stored question's options, names them on refusal, and keeps default a suggestion", async () => {
+    const { repo, runDir, deps, child } = await boot(`macro asker
+step implement tasks/alpha.md
+`)
+    child.reply = () => ({
+      status: "ok",
+      summary: "need a choice",
+      question: { text: "Pick one", options: ["alpha", "beta"], default: "gamma" },
+    })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+    const runId = state.run.id
+
+    // The stored default stays a suggestion: no answer file appears and the step stays parked.
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    expect(existsSync(answerPath(runDir, "s1"))).toBe(false)
+
+    const service = makeService(deps, repo)
+    // The default goes through the same validation as any other answer, so a
+    // default outside the stored options is refused and the options are named.
+    const rejected = service.answer({ run: runId, step: "s1", text: "gamma", repo })
+    expect(rejected.ok).toBe(false)
+    expect(rejected.error).toContain("alpha")
+    expect(rejected.error).toContain("beta")
+    expect(existsSync(answerPath(runDir, "s1"))).toBe(false)
+
+    const accepted = service.answer({ run: runId, step: "s1", text: "beta", repo })
+    expect(accepted).toEqual({ ok: true })
+    expect(readAnswer(runDir, "s1")?.answer).toBe("beta")
+  })
+
+  test("answer accepts free text when the stored question carries no options", async () => {
+    const { repo, runDir, deps } = await boot(`macro asker
+ask "Which task first?"
+step implement tasks/alpha.md
+`)
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("parked")
+    const service = makeService(deps, repo)
+    expect(service.answer({ run: state.run.id, step: "s1", text: "free text choice", repo })).toEqual({
+      ok: true,
+    })
+    expect(readAnswer(runDir, "s1")?.answer).toBe("free text choice")
+  })
+
 })

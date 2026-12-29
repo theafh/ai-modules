@@ -456,11 +456,15 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_stop",
       description:
-        "Write the stop control for a run; the next tick applies it. `repo` stops a run in another checkout.",
-      input: object({ run: string, repo: string }, ["run"]),
+        "Write the stop control for a run, optionally targeting one step id; the next tick applies it. A run-level stop abandons every dispatched record and stops the run; a step-targeted stop abandons only that dispatched step and keeps the run `running`, refusing an unknown or non-dispatched step with `stop_ignored`. `repo` stops a run in another checkout.",
+      input: object({ run: string, step: string, repo: string }, ["run"]),
       execute: (input) => {
         const run = text(input, "run")
-        return viaCommand(ctx, run === undefined ? "stop" : `stop ${run}`, {
+        const step = text(input, "step")
+        if (run === undefined) {
+          return viaCommand(ctx, "stop", { repo: repoOf(ctx, input) })
+        }
+        return viaCommand(ctx, step === undefined ? `stop ${run}` : `stop ${run} ${step}`, {
           repo: repoOf(ctx, input),
         })
       },
@@ -492,7 +496,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_requeue",
       description:
-        "Reset one stuck `dispatched` step to `pending` through a step-scoped control, interrupting only that step's child, and refuse any other record status. `repo` requeues a step in another checkout.",
+        "Retry one `dispatched`, `failed`, `abandoned`, or `parked` step through a step-scoped control, resetting only that record to `pending` and interrupting or abandoning only its child; a parked step clears its question and answer files, and a stopped, failed, or untracked paused run is adopted and ticked so the control is consumed. Refuse any other record status. `repo` requeues a step in another checkout.",
       input: object({ run: string, step: string, repo: string }, ["run", "step"]),
       execute: (input) => {
         const run = text(input, "run")
@@ -501,6 +505,55 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           return Promise.resolve("macro requeue: usage is `macro requeue <run> <step>`")
         }
         return viaCommand(ctx, `requeue ${run} ${step}`, { repo: repoOf(ctx, input) })
+      },
+    },
+    {
+      name: "macro_budget",
+      description:
+        "Queue a mid-run budget top-up through a `budget` control the next tick applies: `budget` accepts any subset of iterations, wallclock, tokens, consecutive_errors, reminder_minutes, each replacing the stored value absolutely while omitted fields keep theirs; refuse a `params` or `agent` key and any field outside Budget, naming the field. `repo` updates a run in another checkout.",
+      input: object(
+        {
+          run: string,
+          budget: { type: "object", additionalProperties: true },
+          iterations: { type: "integer", minimum: 1 },
+          wallclock: { type: "integer", minimum: 1 },
+          tokens: { type: ["integer", "null"] },
+          consecutive_errors: { type: "integer", minimum: 1 },
+          reminder_minutes: { type: "integer", minimum: 1 },
+          params: { type: "object" },
+          agent: string,
+          repo: string,
+        },
+        ["run"],
+      ),
+      execute: (input) => {
+        const run = text(input, "run")
+        if (run === undefined) return Promise.resolve("macro budget: a run id is required")
+        let budget: unknown
+        if (
+          typeof input.budget === "object" &&
+          input.budget !== null &&
+          !Array.isArray(input.budget)
+        ) {
+          budget = input.budget
+        } else {
+          const patch: Record<string, unknown> = {}
+          for (const key of [
+            "iterations",
+            "wallclock",
+            "tokens",
+            "consecutive_errors",
+            "reminder_minutes",
+            "params",
+            "agent",
+          ]) {
+            if (key in input) patch[key] = input[key]
+          }
+          budget = patch
+        }
+        const result = ctx.service.budget({ run, budget, repo: repoOf(ctx, input) })
+        if (!result.ok) return Promise.resolve(result.error ?? "budget refused")
+        return Promise.resolve(`budget requested for ${run}; the next tick applies it`)
       },
     },
     {

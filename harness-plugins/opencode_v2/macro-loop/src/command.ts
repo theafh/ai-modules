@@ -29,6 +29,7 @@ import { parseParamFlags } from "./params.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
 import { dryRun, formatDryRun } from "./run.js"
 import { formatRunList, formatSnapshot } from "./snapshot.js"
+import { budgetFieldOf, parseBudgetString } from "./control.js"
 
 export interface CommandContext {
   /** The text after `/macro`, with the head already stripped. */
@@ -54,7 +55,7 @@ export interface CommandResponse {
 export const COMMAND_USAGE = `macro <verb> [args]
 
 Authoring: new <name> [--from <ref>] [--local] [--repo DIR] | show <ref> | validate <ref> [--run <run>] | specs | update <ref> <instruction> | describe <ref> | search <term> | delete <ref> | rename <ref> <new-name>
-Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | steps <run> [<step>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | message <run> <session> TEXT | answer <run> <step> TEXT | logs <run> [--tail N] [--step STEP] [--event EVENT] | stats <run>
+Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | steps <run> [<step>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> [<step>] | requeue <run> <step> | budget <run> iterations=N ... | message <run> <session> TEXT | answer <run> <step> TEXT | logs <run> [--tail N] [--step STEP] [--event EVENT] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
 const VALUELESS_FLAGS = new Set(["local", "help", "dry-run"])
@@ -198,13 +199,18 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
     case "resume": {
       const run = parsed.positionals[1]
       if (!run) return answer(`macro ${verb}: a run id is required`)
+      const step = verb === "stop" ? parsed.positionals[2] : undefined
       try {
         const result =
           verb === "resume"
             ? await ctx.service.resume({ run, repo })
             : verb === "pause"
               ? ctx.service.pause({ run, repo })
-              : ctx.service.stop({ run, repo })
+              : ctx.service.stop({
+                  run,
+                  repo,
+                  ...(step !== undefined ? { step } : {}),
+                })
         if (!result.ok) return answer(result.error ?? `${verb} refused`)
       } catch (error) {
         return answer(`macro ${verb}: ${error instanceof Error ? error.message : String(error)}`)
@@ -219,9 +225,49 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
       if (!run || !step) {
         return answer("macro requeue: usage is `macro requeue <run> <step>`")
       }
-      const result = ctx.service.requeue({ run, step, repo })
+      const result = await ctx.service.requeue({ run, step, repo })
       if (!result.ok) return answer(result.error ?? "requeue refused")
       return answer(`requeued ${run} ${step}`)
+    }
+
+    case "budget": {
+      const [run, ...rest] = parsed.positionals.slice(1)
+      if (!run) return answer("macro budget: a run id is required")
+      const patch: Record<string, unknown> = {}
+      for (const token of rest) {
+        const eq = token.indexOf("=")
+        if (eq <= 0) return answer(`macro budget: '${token}' is not key=value`)
+        const key = token.slice(0, eq)
+        const raw = token.slice(eq + 1)
+        const field = budgetFieldOf(key)
+        if (field === null) {
+          patch[key.replace(/-/g, "_")] = raw
+          continue
+        }
+        const parsedValue = parseBudgetString(field, raw)
+        if (!parsedValue.ok) return answer(`macro budget: ${parsedValue.error}`)
+        patch[parsedValue.field] = parsedValue.value
+      }
+      for (const [name, value] of parsed.flags) {
+        if (name === "repo") continue
+        if (typeof value !== "string") return answer(`macro budget: --${name} requires a value`)
+        const field = budgetFieldOf(name)
+        if (field === null) {
+          patch[name.replace(/-/g, "_")] = value
+          continue
+        }
+        const parsedValue = parseBudgetString(field, value)
+        if (!parsedValue.ok) return answer(`macro budget: ${parsedValue.error}`)
+        patch[field] = parsedValue.value
+      }
+      if (Object.keys(patch).length === 0) {
+        return answer(
+          "macro budget: name at least one of iterations, wallclock, tokens, consecutive_errors, reminder_minutes",
+        )
+      }
+      const result = ctx.service.budget({ run, budget: patch, repo })
+      if (!result.ok) return answer(result.error ?? "budget refused")
+      return answer(`budget requested for ${run}; the next tick applies it`)
     }
 
     case "message": {
@@ -568,6 +614,7 @@ export const RUN_VERBS = new Set([
   "stop",
   "resume",
   "requeue",
+  "budget",
   "message",
   "answer",
   "logs",

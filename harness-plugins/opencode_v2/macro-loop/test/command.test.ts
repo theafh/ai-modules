@@ -51,6 +51,7 @@ interface Overrides {
   stop?: () => { ok: boolean; error?: string }
   resume?: () => Promise<{ ok: boolean; error?: string }>
   requeue?: () => { ok: boolean; error?: string }
+  budget?: () => { ok: boolean; error?: string }
   message?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
@@ -68,6 +69,7 @@ function fakeService(overrides: Overrides = {}) {
     stop: [],
     resume: [],
     requeue: [],
+    budget: [],
     message: [],
     answer: [],
     answerAndWake: [],
@@ -101,9 +103,13 @@ function fakeService(overrides: Overrides = {}) {
       calls.resume.push(input)
       return overrides.resume ? overrides.resume() : { ok: true }
     },
-    requeue(input) {
+    async requeue(input) {
       calls.requeue.push(input)
       return overrides.requeue ? overrides.requeue() : { ok: true }
+    },
+    budget(input) {
+      calls.budget.push(input)
+      return overrides.budget ? overrides.budget() : { ok: true }
     },
     message(input) {
       calls.message.push(input)
@@ -586,5 +592,37 @@ describe("macro command resolution", () => {
   test("the usage line lists the step-scoped requeue verb", () => {
     const line = COMMAND_USAGE.split("\n").find((entry) => entry.includes("requeue <run> <step>"))
     expect(line).toBeDefined()
+  })
+})
+
+describe("stop step target and budget control surfaces", () => {
+  test("stop forwards an optional step target and budget parses Budget fields", async () => {
+    const f = fixture()
+    const stopped = await run("stop run-abc s1", {}, f)
+    expect(stopped.calls.stop[0]).toMatchObject({ run: "run-abc", step: "s1" })
+    expect(stopped.response.text).toBe("stop requested for run-abc; the next tick applies it")
+
+    const budget = await run("budget run-abc iterations=10 wallclock=2h tokens=unbounded", {}, f)
+    expect(budget.calls.budget[0]).toMatchObject({
+      run: "run-abc",
+      budget: { iterations: 10, wallclock: 7_200_000, tokens: null },
+    })
+    expect(budget.response.text).toBe("budget requested for run-abc; the next tick applies it")
+  })
+
+  test("budget surfaces an immutable-field refusal and names the field", async () => {
+    const f = fixture()
+    const refused = await run(
+      "budget run-abc params=x",
+      {
+        budget: () => ({
+          ok: false,
+          error: "budget field 'params' is immutable: params and agent are fixed at run start",
+        }),
+      },
+      f,
+    )
+    expect(refused.response.text).toContain("params")
+    expect(refused.response.text).toContain("immutable")
   })
 })

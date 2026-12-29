@@ -51,6 +51,7 @@ interface Behaviour {
   list?: () => RunSnapshot[]
   stop?: () => { ok: boolean; error?: string }
   requeue?: () => { ok: boolean; error?: string }
+  budget?: () => { ok: boolean; error?: string }
   message?: () => { ok: boolean; error?: string }
   answer?: () => { ok: boolean; error?: string }
   logs?: () => string[]
@@ -67,6 +68,7 @@ function fakeService(overrides: Behaviour = {}) {
     stop: [],
     resume: [],
     requeue: [],
+    budget: [],
     message: [],
     answer: [],
     answerAndWake: [],
@@ -100,9 +102,13 @@ function fakeService(overrides: Behaviour = {}) {
       calls.resume.push(input)
       return { ok: true }
     },
-    requeue(input) {
+    async requeue(input) {
       calls.requeue.push(input)
       return overrides.requeue ? overrides.requeue() : { ok: true }
+    },
+    budget(input) {
+      calls.budget.push(input)
+      return overrides.budget ? overrides.budget() : { ok: true }
     },
     message(input) {
       calls.message.push(input)
@@ -575,6 +581,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_pause",
     "macro_resume",
     "macro_requeue",
+    "macro_budget",
     "macro_message",
     "macro_answer",
   ] as const
@@ -589,6 +596,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_pause",
     "macro_resume",
     "macro_requeue",
+    "macro_budget",
     "macro_message",
     "macro_answer",
   ] as const
@@ -601,6 +609,7 @@ describe("macro tools reach a run in another checkout", () => {
     "macro_stats",
     "macro_stop",
     "macro_requeue",
+    "macro_budget",
     "macro_answer",
   ] as const
 
@@ -685,6 +694,10 @@ describe("macro tools reach a run in another checkout", () => {
         text: await tool("macro_requeue").execute({ ...withRepo, step: "s1" }),
       },
       {
+        tool: "macro_budget",
+        text: await tool("macro_budget").execute({ ...withRepo, budget: { iterations: 5 } }),
+      },
+      {
         tool: "macro_answer",
         text: await tool("macro_answer").execute({ ...withRepo, step: "s1", text: "go" }),
       },
@@ -699,7 +712,10 @@ describe("macro tools reach a run in another checkout", () => {
     expect(text.macro_stop).toBe(`stop requested for ${runId}; the next tick applies it`)
     // The run is started but not ticked, so s1 is pending; the refusal names
     // that status, which proves the tool reached the run in the second repo.
-    expect(text.macro_requeue).toBe("step 's1' is pending, not dispatched")
+    expect(text.macro_requeue).toBe(
+      "step 's1' is pending, not dispatched, failed, abandoned, or parked",
+    )
+    expect(text.macro_budget).toBe(`budget requested for ${runId}; the next tick applies it`)
     // The answer reached the run: it reports the missing question, not a miss.
     expect(text.macro_answer).toBe("no open question 's1'")
   })
@@ -902,9 +918,11 @@ const pairs: Array<{ tool: string; input: Record<string, unknown>; command: stri
   { tool: "macro_logs", input: { run: "run-abc", step: "s1", event: "return" }, command: "logs run-abc --step s1 --event return" },
   { tool: "macro_stats", input: { run: "run-abc" }, command: "stats run-abc" },
   { tool: "macro_stop", input: { run: "run-abc" }, command: "stop run-abc" },
+  { tool: "macro_stop", input: { run: "run-abc", step: "s1" }, command: "stop run-abc s1" },
   { tool: "macro_pause", input: { run: "run-abc" }, command: "pause run-abc" },
   { tool: "macro_resume", input: { run: "run-abc" }, command: "resume run-abc" },
   { tool: "macro_requeue", input: { run: "run-abc", step: "s1" }, command: "requeue run-abc s1" },
+  { tool: "macro_budget", input: { run: "run-abc", budget: { iterations: 10 } }, command: "budget run-abc iterations=10" },
   { tool: "macro_message", input: { run: "run-abc", session: "sess-1", text: "focus now" }, command: "message run-abc sess-1 focus now" },
   { tool: "macro_answer", input: { run: "run-abc", step: "s1", text: "yes please" }, command: "answer run-abc s1 yes please" },
 ]
@@ -1640,5 +1658,41 @@ describe("macro_return", () => {
     expect(fallback).not.toContain(record.returnPath)
     expect(fallback).toContain('"step"')
     expect(fallback).toContain('"session"')
+  })
+})
+
+describe("macro_stop step target and macro_budget", () => {
+  test("macro_stop passes an optional step target to the service", async () => {
+    const f = fixture()
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_stop").execute({ run: "run-abc", step: "s1" })
+    expect(text).toBe("stop requested for run-abc; the next tick applies it")
+    expect(calls.stop[0]).toMatchObject({ run: "run-abc", step: "s1" })
+  })
+
+  test("macro_budget passes the budget patch and surfaces an immutable-field refusal", async () => {
+    const f = fixture()
+    const { service, calls } = fakeService()
+    const text = await tools(service, f)("macro_budget").execute({
+      run: "run-abc",
+      budget: { iterations: 10, tokens: null },
+    })
+    expect(text).toBe("budget requested for run-abc; the next tick applies it")
+    expect(calls.budget[0]).toMatchObject({
+      run: "run-abc",
+      budget: { iterations: 10, tokens: null },
+    })
+
+    const refused = await tools(
+      fakeService({
+        budget: () => ({
+          ok: false,
+          error: "budget field 'params' is immutable: params and agent are fixed at run start",
+        }),
+      }).service,
+      f,
+    )("macro_budget").execute({ run: "run-abc", budget: { params: { p: "x" } } })
+    expect(refused).toContain("params")
+    expect(refused).toContain("immutable")
   })
 })

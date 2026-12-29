@@ -3170,3 +3170,11 @@ The bounds page now records the on-demand `message` control verb beside the tick
 The registry page's repository-scoped run-tool list now names `macro_requeue` and the new `macro_message` tool beside the other `repo`-carrying tools.
 
 - concepts/macro-loop-run-registry.md: the Surfaces paragraph adds `macro_requeue` and `macro_message` to the `repo`-carrying tool list; `updated:` stays 2026-12-29
+
+## [2026-12-29 20:30] update | Macro-loop run control widens to step-scoped and mid-run actions
+
+The registry and ownership pages now record the widened control surface: `requeue` retries `dispatched`, `failed`, `abandoned`, and `parked` records and adopts a stopped, failed, or untracked paused run so the written control is consumed on its own tick; `stop` accepts an optional step target that abandons only that dispatched record while keeping the run `running`; `answer` validates against stored question `options` while `default` stays a suggestion; and a `budget` control patches `Budget` fields on the next tick while refusing `params` and `agent` as immutable. The registry page's `repo`-carrying tool list also names `macro_budget`.
+
+- concepts/macro-loop-run-registry.md: the control passage names the widened verbs, the step-scoped `stop`, validated answers, and the immutable-field budget top-up; the tool list adds `macro_budget`; `updated:` stays 2026-12-29
+- concepts/macro-loop-run-ownership.md: the control adoption passage records requeue's stopped, failed, and paused adoption, parked restoration, step-targeted stop, answer validation, and budget top-up; `updated:` becomes 2026-12-29
+- index.md: the ownership summary names the widened requeue, step-targeted stop, validated answer, and budget top-up

@@ -18,13 +18,17 @@ import { startRun } from "../src/run.js"
 import { createService, type MacroService } from "../src/service.js"
 import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import {
+  checkpointPath,
   controlPath,
+  readLog,
   readState,
   runRootOf,
   writeState,
   type RunState,
   type StepStatus,
 } from "../src/state.js"
+import { writeControl } from "../src/control.js"
+import { answerPath, questionPath, readAnswer, readQuestion } from "../src/inbox.js"
 import { tick } from "../src/tick.js"
 import { createTicker } from "../src/ticker.js"
 import { macroTools, type MacroToolContext } from "../src/tool.js"
@@ -583,7 +587,7 @@ end
     writeState(runDir, seeded)
 
     const service = makeService(deps, repo)
-    expect(service.requeue({ run: runId, step: target.id, repo })).toEqual({ ok: true })
+    expect(await service.requeue({ run: runId, step: target.id, repo })).toEqual({ ok: true })
     expect(existsSync(controlPath(runDir))).toBe(true)
     await tick(runDir, deps)
 
@@ -604,35 +608,31 @@ end
     expect(existsSync(controlPath(runDir))).toBe(false)
   })
 
-  test("requeue accepts only a dispatched record and refuses every other status", async () => {
+  test("requeue accepts dispatched, failed, abandoned, and parked records and refuses every other status", async () => {
     const { repo, deps, runId, runDir } = await makeRun()
     const service = makeService(deps, repo)
-    const others: StepStatus[] = [
-      "pending",
-      "returned",
-      "verified",
-      "done",
-      "failed",
-      "skipped",
-      "abandoned",
-      "parked",
-    ]
+    const others: StepStatus[] = ["pending", "returned", "verified", "done", "skipped"]
     for (const status of others) {
       const state = readState(runDir) as RunState
       state.steps.s1.status = status
       writeState(runDir, state)
-      const result = service.requeue({ run: runId, step: "s1", repo })
+      const result = await service.requeue({ run: runId, step: "s1", repo })
       expect({ status, result }).toEqual({
         status,
-        result: { ok: false, error: `step 's1' is ${status}, not dispatched` },
+        result: {
+          ok: false,
+          error: `step 's1' is ${status}, not dispatched, failed, abandoned, or parked`,
+        },
       })
       expect(existsSync(controlPath(runDir))).toBe(false)
     }
-    const state = readState(runDir) as RunState
-    state.steps.s1.status = "dispatched"
-    writeState(runDir, state)
-    expect(service.requeue({ run: runId, step: "s1", repo })).toEqual({ ok: true })
-    expect(existsSync(controlPath(runDir))).toBe(true)
+    for (const status of ["dispatched", "failed", "abandoned", "parked"] as const) {
+      const state = readState(runDir) as RunState
+      state.steps.s1.status = status
+      writeState(runDir, state)
+      expect(await service.requeue({ run: runId, step: "s1", repo })).toEqual({ ok: true })
+      expect(existsSync(controlPath(runDir))).toBe(true)
+    }
   })
 
   test("the hint names the stuck dispatched record's own step id when currentStep is a sibling", async () => {
@@ -663,7 +663,7 @@ end
 
     // The id the hint names is the one the step-scoped control accepts.
     const service = makeService(deps, repo)
-    expect(service.requeue({ run: runId, step: stuck.id, repo })).toEqual({ ok: true })
+    expect(await service.requeue({ run: runId, step: stuck.id, repo })).toEqual({ ok: true })
 
     // Both builders publish the dispatched-step list, and the detail formatter lists each entry.
     const overlay = overlaySnapshot(
@@ -754,5 +754,447 @@ end
       })
       expect(recoveryHintOf(entry, NOW)).toBeNull()
     }
+  })
+})
+
+describe("widened run control", () => {
+  const PARALLEL = `macro pool
+foreach tasks(status=open) as task parallel 2
+  step implement $task
+end
+`
+
+  async function parallelBoot(reply: () => unknown = () => null) {
+    const repo = tempRepo({
+      "a.md": "---\nstatus: open\ndescription: a\n---\n\n# a\n",
+      "b.md": "---\nstatus: open\ndescription: b\n---\n\n# b\n",
+    })
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    child.reply = reply as never
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, PARALLEL)
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: "origin-1",
+      deps,
+    })
+    const runDir = `${runRootOf(repo)}/${started.runId}`
+    await tick(runDir, deps)
+    return { repo, clock, child, deps, runId: started.runId, runDir }
+  }
+
+  async function parkedParallelRun() {
+    const boot = await parallelBoot(() => ({
+      status: "ok",
+      summary: "need a decision",
+      question: { text: "Pick one", options: ["x", "y"], default: "x" },
+    }))
+    await tick(boot.runDir, boot.deps)
+    const state = readState(boot.runDir) as RunState
+    const parked = state.instances
+      .map((instance) => state.steps[instance.id])
+      .filter((record) => record.status === "parked")
+    return { ...boot, state, parked }
+  }
+
+  test("requeuing a parked step clears its files and keeps a sibling parked until no parked record remains", async () => {
+    const { repo, deps, child, runId, runDir, parked } = await parkedParallelRun()
+    expect(parked).toHaveLength(2)
+    const [target, sibling] = parked
+    const service = makeService(deps, repo)
+    expect(service.answer({ run: runId, step: target.id, text: "x", repo })).toEqual({ ok: true })
+    expect(existsSync(questionPath(runDir, target.id))).toBe(true)
+    expect(readAnswer(runDir, target.id)?.answer).toBe("x")
+
+    expect(await service.requeue({ run: runId, step: target.id, repo })).toEqual({ ok: true })
+    expect(existsSync(controlPath(runDir))).toBe(true)
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.steps[target.id].status).toBe("pending")
+    expect(state.steps[target.id].answered).toBeUndefined()
+    expect(state.steps[sibling.id].status).toBe("parked")
+    expect(state.run.status).toBe("awaiting_operator")
+    expect(existsSync(questionPath(runDir, target.id))).toBe(false)
+    expect(existsSync(answerPath(runDir, target.id))).toBe(false)
+    expect(existsSync(controlPath(runDir))).toBe(false)
+    // A sibling still parked keeps the run waiting, so no dispatch happens.
+    expect(child.dispatches).toHaveLength(2)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(2)
+
+    // Requeueing the last parked record restores the recorded pre-park status;
+    // that tick ends before schedule and the next tick dispatches the reset step.
+    expect(await service.requeue({ run: runId, step: sibling.id, repo })).toEqual({ ok: true })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps[sibling.id].status).toBe("pending")
+    expect(state.steps[target.id].status).toBe("pending")
+    expect(child.dispatches).toHaveLength(2)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(4)
+    expect(state.steps[target.id].status).toBe("dispatched")
+    expect(state.steps[sibling.id].status).toBe("dispatched")
+  })
+
+  test("requeuing an abandoned step on a stopped run adopts the run, dedupes its abandoned session, and re-dispatches next tick", async () => {
+    const { repo, clock, child, deps, runId, runDir } = await makeRun()
+    child.reply = () => null
+    await tick(runDir, deps)
+    const dispatched = readState(runDir) as RunState
+    const session = dispatched.steps.s1.sessionID as string
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    const stopped = readState(runDir) as RunState
+    expect(stopped.run.status).toBe("stopped")
+    expect(stopped.steps.s1.status).toBe("abandoned")
+    expect(stopped.abandonedSessions).toContainEqual({ sessionID: session, step: "s1" })
+
+    const service = makeService(deps, repo)
+    expect(await service.requeue({ run: runId, step: "s1", repo })).toEqual({ ok: true })
+    // The requeue's own tick consumed the control and reset the run.
+    expect(existsSync(controlPath(runDir))).toBe(false)
+    const after = readState(runDir) as RunState
+    expect(after.run.status).toBe("running")
+    expect(after.run.stopReason).toBeUndefined()
+    expect(after.run.stopDimension).toBeUndefined()
+    expect(after.steps.s1.status).toBe("pending")
+    expect(after.abandonedSessions?.filter((entry) => entry.sessionID === session)).toHaveLength(1)
+    expect(child.archived).toContainEqual({ sessionID: session, archived: true })
+    expect(service.runDirs()).toContain(runDir)
+
+    await tick(runDir, deps)
+    const reDispatched = readState(runDir) as RunState
+    expect(reDispatched.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+  })
+
+  test("requeuing a failed step on a failed run resets only that record and leaves a sibling failed record untouched", async () => {
+    const { repo, child, deps, runId, runDir } = await parallelBoot()
+    const seeded = readState(runDir) as RunState
+    const [target, sibling] = seeded.instances.map((instance) => seeded.steps[instance.id])
+    const targetSession = target.sessionID as string
+    seeded.run.status = "failed"
+    seeded.run.stopReason = "on_error"
+    delete seeded.run.stopDimension
+    seeded.steps[target.id].status = "failed"
+    seeded.steps[target.id].settledActionApplied = true
+    seeded.steps[target.id].summary = "target failed"
+    seeded.steps[sibling.id].status = "failed"
+    seeded.steps[sibling.id].settledActionApplied = true
+    seeded.steps[sibling.id].summary = "sibling failed"
+    seeded.abandonedSessions = [{ sessionID: targetSession, step: target.id }]
+    writeState(runDir, seeded)
+
+    const service = makeService(deps, repo)
+    expect(await service.requeue({ run: runId, step: target.id, repo })).toEqual({ ok: true })
+    expect(existsSync(controlPath(runDir))).toBe(false)
+    const after = readState(runDir) as RunState
+    expect(after.run.status).toBe("running")
+    expect(after.run.stopReason).toBeUndefined()
+    expect(after.steps[target.id].status).toBe("pending")
+    expect(after.steps[sibling.id].status).toBe("failed")
+    expect(after.steps[sibling.id].summary).toBe("sibling failed")
+    expect(after.abandonedSessions?.filter((entry) => entry.sessionID === targetSession)).toHaveLength(1)
+    expect(child.interrupted).toContain(targetSession)
+    expect(child.archived).toContainEqual({ sessionID: targetSession, archived: true })
+    expect(service.runDirs()).toContain(runDir)
+
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).steps[target.id].status).toBe("dispatched")
+  })
+
+  async function pausedRunWithFailedStep(tracked: boolean) {
+    const repo = tempRepo()
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    child.reply = () => null
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(repo, TWO)
+    let runId: string
+    let runDir: string
+    let service: MacroService
+    if (tracked) {
+      service = makeService(deps, repo)
+      const started = await service.run({ spec: specPath, agent: "build" })
+      runId = started.runId
+      runDir = `${runRootOf(repo)}/${runId}`
+    } else {
+      const started = await startRun({
+        specPath,
+        repo,
+        agent: "build",
+        originSessionID: null,
+        deps,
+      })
+      runId = started.runId
+      runDir = `${runRootOf(repo)}/${runId}`
+      service = makeService(deps, repo)
+      await tick(runDir, deps)
+    }
+    const seeded = readState(runDir) as RunState
+    seeded.steps.s1.status = "failed"
+    seeded.steps.s1.returnStatus = "failed"
+    seeded.steps.s1.settledActionApplied = true
+    seeded.steps.s1.summary = "budget paused after a failure"
+    seeded.run.status = "paused"
+    seeded.run.stopReason = "budget"
+    seeded.run.stopDimension = "iterations"
+    seeded.budget = { ...seeded.budget, iterations: 1 }
+    seeded.consumed = { iterations: 1, tokens: 0, consecutive_errors: 0 }
+    seeded.budgetOrigin = clock.now() - 60_000
+    writeState(runDir, seeded)
+    return { repo, clock, child, deps, runId, runDir, service }
+  }
+
+  test("requeuing on a tracked paused run writes the control for the ticker, clears the budget pause, and re-dispatches next tick", async () => {
+    const { repo, clock, child, deps, runId, runDir, service } = await pausedRunWithFailedStep(true)
+    expect(await service.requeue({ run: runId, step: "s1", repo })).toEqual({ ok: true })
+    // A tracked paused run is consumed by its ticker, not by the requeue call itself.
+    expect(existsSync(controlPath(runDir))).toBe(true)
+    expect((readState(runDir) as RunState).run.status).toBe("paused")
+
+    await tick(runDir, deps)
+    expect(existsSync(controlPath(runDir))).toBe(false)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.run.stopDimension).toBeUndefined()
+    expect(state.consumed).toEqual({ iterations: 0, tokens: 0, consecutive_errors: 0 })
+    expect(state.budgetOrigin).toBe(clock.now())
+    expect(state.steps.s1.status).toBe("pending")
+    expect(child.dispatches).toHaveLength(1)
+
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
+  })
+
+  test("requeuing on an untracked paused run adopts and ticks it, re-pausing at the budget gate when the budget still excludes it", async () => {
+    const { repo, child, deps, runId, runDir, service } = await pausedRunWithFailedStep(false)
+    // Make the budget still exclude after the pause clears.
+    const seeded = readState(runDir) as RunState
+    seeded.budget = { ...seeded.budget, iterations: 0 }
+    writeState(runDir, seeded)
+
+    expect(await service.requeue({ run: runId, step: "s1", repo })).toEqual({ ok: true })
+    // The untracked paused run was adopted and ticked on the requeue call.
+    expect(existsSync(controlPath(runDir))).toBe(false)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.steps.s1.status).toBe("pending")
+    expect(service.runDirs()).toContain(runDir)
+
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(state.run.stopDimension).toBe("iterations")
+    expect(state.steps.s1.status).toBe("pending")
+    expect(child.dispatches).toHaveLength(1)
+  })
+
+  test("a step-targeted stop abandons only the named dispatched step, keeps the run running, and writes its checkpoint", async () => {
+    const { repo, child, deps, runId, runDir } = await parallelBoot()
+    const state = readState(runDir) as RunState
+    const [target, sibling] = state.instances.map((instance) => state.steps[instance.id])
+    const targetSession = target.sessionID as string
+    const siblingSession = sibling.sessionID as string
+    const service = makeService(deps, repo)
+    expect(service.stop({ run: runId, step: target.id, repo })).toEqual({ ok: true })
+    expect(existsSync(controlPath(runDir))).toBe(true)
+    await tick(runDir, deps)
+
+    const after = readState(runDir) as RunState
+    expect(after.run.status).toBe("running")
+    expect(after.steps[target.id].status).toBe("abandoned")
+    expect(after.steps[sibling.id].status).toBe("dispatched")
+    expect(child.interrupted).toContain(targetSession)
+    expect(child.interrupted).not.toContain(siblingSession)
+    expect(child.archived).toContainEqual({ sessionID: targetSession, archived: true })
+    expect(child.archived.some((entry) => entry.sessionID === siblingSession)).toBe(false)
+    expect(existsSync(checkpointPath(runDir, target.id))).toBe(true)
+    const events = readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "stop" && entry.step === target.id && entry.reason === "operator",
+      ),
+    ).toBe(true)
+  })
+
+  test("a step-targeted stop naming an unknown or non-dispatched step logs stop_ignored and changes nothing", async () => {
+    const { repo, clock, child, deps, runId, runDir } = await makeRun()
+    child.reply = () => null
+    await tick(runDir, deps)
+    // The run started with s1 pending; tick it to dispatch s1, then stop a
+    // pending sibling and an unknown id.
+    const before = readState(runDir) as RunState
+    expect(before.steps.s1.status).toBe("dispatched")
+    const service = makeService(deps, repo)
+    expect(service.stop({ run: runId, step: "s2", repo })).toEqual({ ok: true })
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s2.status).toBe("pending")
+    expect(state.run.status).toBe("running")
+    let events = readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "stop_ignored" && entry.step === "s2" && entry.status === "pending",
+      ),
+    ).toBe(true)
+
+    writeControl(runDir, "stop", clock.now(), "ghost")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps.s1.status).toBe("dispatched")
+    events = readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(
+      events.some(
+        (entry) =>
+          entry.event === "stop_ignored" && entry.step === "ghost" && entry.status === "unknown",
+      ),
+    ).toBe(true)
+  })
+
+  test("a budget control updates only the named Budget fields and leaves params and agent immutable", async () => {
+    const repo = tempRepo({
+      "alpha.md": "---\nstatus: open\ndescription: a\n---\n\n# a\n",
+      "beta.md": "---\nstatus: open\ndescription: b\n---\n\n# b\n",
+    })
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(
+      repo,
+      `macro budgeted
+param p default="v"
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`,
+    )
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+      params: { p: "x" },
+    })
+    const runDir = `${runRootOf(repo)}/${started.runId}`
+    const before = readState(runDir) as RunState
+    const service = makeService(deps, repo)
+
+    expect(
+      service.budget({
+        run: started.runId,
+        budget: { iterations: 10, wallclock: 120_000 },
+        repo,
+      }),
+    ).toEqual({ ok: true })
+    expect(existsSync(controlPath(runDir))).toBe(true)
+    await tick(runDir, deps)
+    const after = readState(runDir) as RunState
+    expect(after.budget.iterations).toBe(10)
+    expect(after.budget.wallclock).toBe(120_000)
+    expect(after.budget.tokens).toBe(before.budget.tokens)
+    expect(after.budget.consecutive_errors).toBe(before.budget.consecutive_errors)
+    expect(after.budget.reminder_minutes).toBe(before.budget.reminder_minutes)
+    expect(after.run.paramValues).toEqual(before.run.paramValues)
+    expect(after.run.childAgent).toBe(before.run.childAgent)
+
+    for (const [budget, field] of [
+      [{ params: { p: "y" } }, "params"],
+      [{ agent: "other" }, "agent"],
+      [{ iterations: 5, params: { p: "y" } }, "params"],
+      [{ flurbles: 1 }, "flurbles"],
+    ] as const) {
+      const result = service.budget({ run: started.runId, budget, repo })
+      expect(result.ok).toBe(false)
+      expect(result.error).toContain(field)
+      expect(existsSync(controlPath(runDir))).toBe(false)
+    }
+    const unchanged = readState(runDir) as RunState
+    expect(unchanged.run.paramValues).toEqual(before.run.paramValues)
+    expect(unchanged.run.childAgent).toBe(before.run.childAgent)
+  })
+
+  test("applyControl refuses a budget control carrying params, agent, or an unknown field without changing state", async () => {
+    const { repo, clock, deps, runId, runDir } = await makeRun()
+    const before = readState(runDir) as RunState
+    const service = makeService(deps, repo)
+    for (const [budget, field] of [
+      [{ params: { p: "y" } }, "params"],
+      [{ agent: "other" }, "agent"],
+      [{ flurbles: 1 }, "flurbles"],
+    ] as const) {
+      writeControl(runDir, "budget", clock.now(), undefined, undefined, budget as never)
+      await tick(runDir, deps)
+      const after = readState(runDir) as RunState
+      expect(after.budget).toEqual(before.budget)
+      expect(after.run.paramValues).toEqual(before.run.paramValues)
+      expect(after.run.childAgent).toBe(before.run.childAgent)
+      const events = readLog(runDir, 0).map((line) => JSON.parse(line) as Record<string, unknown>)
+      expect(
+        events.some((entry) => entry.event === "budget_ignored" && entry.field === field),
+      ).toBe(true)
+    }
+    // The service and the tick share the refusal, naming the immutable field.
+    const refused = service.budget({ run: runId, budget: { params: { p: "y" } }, repo })
+    expect(refused.ok).toBe(false)
+    expect(refused.error).toContain("params")
+  })
+
+  test("a budget-paused run resumes and dispatches once the widened budget no longer excludes it", async () => {
+    const repo = tempRepo({
+      "alpha.md": "---\nstatus: open\ndescription: a\n---\n\n# a\n",
+      "beta.md": "---\nstatus: open\ndescription: b\n---\n\n# b\n",
+    })
+    const clock = new FakeClock(NOW)
+    const child = new FakeChild()
+    const deps = makeDeps(clock, child)
+    const specPath = writeSpec(
+      repo,
+      `macro budgeted
+budget iterations=1
+step implement tasks/alpha.md
+step implement tasks/beta.md
+`,
+    )
+    const started = await startRun({
+      specPath,
+      repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const runDir = `${runRootOf(repo)}/${started.runId}`
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("paused")
+    expect(state.run.stopReason).toBe("budget")
+    expect(child.dispatches).toHaveLength(1)
+
+    const service = makeService(deps, repo)
+    expect(
+      service.budget({ run: started.runId, budget: { iterations: 5 }, repo }),
+    ).toEqual({ ok: true })
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.budget.iterations).toBe(5)
+    expect(state.run.status).toBe("running")
+    expect(state.run.stopReason).toBeUndefined()
+    expect(state.steps.s2.status).toBe("dispatched")
+    expect(child.dispatches).toHaveLength(2)
   })
 })

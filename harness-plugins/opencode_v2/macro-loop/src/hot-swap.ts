@@ -484,7 +484,7 @@ export function preflightHotSwap(state: RunState, source: string): PreflightHotS
  * explicit resume makes, so the widened budget reaches the next iteration on
  * this tick instead of ending the loop with `on_unmet`.
  */
-function liftBudgetPause(state: RunState, runDir: string, now: number): void {
+export function liftBudgetPause(state: RunState, runDir: string, now: number): void {
   if (state.run.status !== "paused" || state.run.stopReason !== "budget") return
   const exceeded = exceedsBudget(
     { budget: state.budget, wallclockOrigin: state.budgetOrigin, consumed: state.consumed },

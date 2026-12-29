@@ -47,7 +47,7 @@ import { doItems, grantDoResumeRound, itemKey, lanesActive, repoOf } from "./do-
 import { classify, isRetryable, jitteredBackoff, nextBackoff } from "./error-policy.js"
 import type { ChildState, RuntimeDeps } from "./deps.js"
 import { expandDoIteration, withPlaceholderFrames } from "./expander.js"
-import { hotSwap } from "./hot-swap.js"
+import { hotSwap, liftBudgetPause } from "./hot-swap.js"
 import {
   abortFold,
   completeResolvedFold,
@@ -72,7 +72,9 @@ import {
 import { taskItemAt } from "./language/selector.js"
 import { isRunningSession } from "./liveness.js"
 import {
+  answerPath,
   makeQuestionRecord,
+  questionPath,
   readQuestion,
   reminderDue,
   routeText,
@@ -127,6 +129,7 @@ import {
   type StepRecord,
   type StepStatus,
 } from "./state.js"
+import { validateBudgetPatch } from "./control.js"
 import { messageTargetInState, sessionRecordInState } from "./targets.js"
 
 /**
@@ -1377,6 +1380,134 @@ async function abandonChild(
 }
 
 /**
+ * Apply the existing per-step stop path to one dispatched record: adopt a
+ * written valid return instead of abandoning, otherwise interrupt and abandon
+ * the child (or preempt a command process group), record its token reading, log
+ * the stop, and write its checkpoint. Returns whether a stop event was logged.
+ */
+async function stopDispatchedRecord(
+  state: RunState,
+  runDir: string,
+  record: StepRecord,
+  now: number,
+  deps: RuntimeDeps,
+  adoptReturn = true,
+): Promise<boolean> {
+  const stopInstance = instanceOf(state, record.id)
+  if (stopInstance?.verb === "command") {
+    // A stop preempts settlement even when the process already exited
+    // before reconcile ran: kill the group when live, mark abandoned, and
+    // record the interruption beside the ordinary stop event.
+    const key = commandKey(runDir, record.id, record.attempts)
+    const handle = commandHandles.get(key)
+    let kill: StrandedKillResult = { outcome: "already_gone" }
+    if (handle !== undefined) {
+      if (handle.exit === null) handle.child.killGroup("SIGKILL")
+    } else {
+      kill = await killStrandedCommandGroup(runDir, record, deps)
+    }
+    commandHandles.delete(key)
+    record.status = "abandoned"
+    record.tokens = 0
+    const interrupted = interruptedCommandResult(runDir, record, stopInstance, handle, now)
+    record.command = interrupted.result
+    appendLog(
+      runDir,
+      {
+        event: "stop",
+        reason: "operator",
+        step: record.id,
+        tokens: 0,
+        tokenSource: "unreadable",
+      },
+      now,
+    )
+    appendLog(
+      runDir,
+      commandLogRecord(
+        "command_interrupted",
+        record,
+        null,
+        null,
+        interrupted.result.durationMs,
+        interrupted.output,
+      ),
+      now,
+    )
+    if (kill.outcome === "failed") {
+      appendLog(
+        runDir,
+        {
+          event: "command_kill_failed",
+          step: record.id,
+          verb: "command",
+          attempt: record.attempts,
+          reason: "operator",
+          code: kill.code,
+        },
+        now,
+      )
+    }
+    writeCheckpoint(runDir, record.id, repoOf(state, runDir, stopInstance), now)
+    return true
+  }
+  if (adoptReturn) {
+    const returned =
+      readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
+    if (returned) {
+      await acceptReturn(
+        state,
+        runDir,
+        record,
+        instanceOf(state, record.id),
+        returned,
+        now,
+        deps,
+      )
+      return false
+    }
+  }
+  let reading: TokenReading = { tokens: 0, source: "unreadable" }
+  // Mark the status before the guard's early write so the persisted state is
+  // one the prompt-hook guard accepts.
+  record.status = "abandoned"
+  if (record.sessionID) {
+    const measured = await measuredUsage(deps, record.sessionID)
+    if (measured !== null) countAttempt(state, record.sessionID, measured)
+    reading = {
+      tokens: measured ?? 0,
+      source: measured !== null ? "measured" : "unreadable",
+    }
+    // Interrupt and verify the child before archiving it, so a post-stop
+    // active session is logged rather than silently left to keep spending.
+    await interruptChild(deps, runDir, now, record.sessionID, record.id)
+    // The stop abandons this child, so the guard records and archives it in
+    // the same transition that interrupts it.
+    await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
+  }
+  record.tokens = reading.tokens
+  appendLog(
+    runDir,
+    {
+      event: "stop",
+      reason: "operator",
+      step: record.id,
+      tokens: reading.tokens,
+      tokenSource: reading.source,
+    },
+    now,
+  )
+  const stoppedInstance = instanceOf(state, record.id)
+  writeCheckpoint(
+    runDir,
+    record.id,
+    stoppedInstance ? repoOf(state, runDir, stoppedInstance) : state.run.repo,
+    now,
+  )
+  return true
+}
+
+/**
  * Apply the single verb a control file holds, then delete it. Returns true when
  * the verb was a step-scoped requeue, which ends the tick before `schedule` so
  * the requeued record stays pending until the next tick re-dispatches it.
@@ -1393,17 +1524,20 @@ async function applyControl(
   let step: string | null = null
   let session: string | null = null
   let text: string | null = null
+  let budget: unknown = null
   try {
     const parsed = JSON.parse(raw) as {
       verb?: string
       step?: unknown
       session?: unknown
       text?: unknown
+      budget?: unknown
     }
     verb = parsed.verb ?? null
     step = typeof parsed.step === "string" && parsed.step.length > 0 ? parsed.step : null
     session = typeof parsed.session === "string" && parsed.session.length > 0 ? parsed.session : null
     text = typeof parsed.text === "string" ? parsed.text : null
+    budget = parsed.budget ?? null
   } catch {
     verb = null
   }
@@ -1419,13 +1553,76 @@ async function applyControl(
       return false
     }
     const record = state.steps[step]
-    if (record === undefined || record.status !== "dispatched") {
+    const status = record?.status
+    if (
+      record === undefined ||
+      (status !== "dispatched" &&
+        status !== "failed" &&
+        status !== "abandoned" &&
+        status !== "parked")
+    ) {
       appendLog(
         runDir,
-        { event: "requeue_ignored", step, status: record?.status ?? "unknown" },
+        { event: "requeue_ignored", step, status: status ?? "unknown" },
         now,
       )
       return false
+    }
+    if (record.status === "parked") {
+      // A requeued parked step forgets its question and any recorded answer, so
+      // the next dispatch starts fresh instead of consuming a stale answer.
+      for (const path of [questionPath(runDir, record.id), answerPath(runDir, record.id)]) {
+        try {
+          unlinkSync(path)
+        } catch {
+          // The file was already absent.
+        }
+      }
+      delete record.answered
+      record.pendingAnswer = undefined
+      record.lastReminderAt = undefined
+      record.question = undefined
+      resetStoppedRecord(record)
+      // Restore the pre-park status only when no parked record remains,
+      // matching `consumeAnswers`; a sibling still parked keeps the run waiting.
+      if (!Object.values(state.steps).some((candidate) => candidate.status === "parked")) {
+        let restored: RunStatus = "running"
+        for (const candidate of Object.values(state.steps)) {
+          if (candidate.preParkStatus === undefined) continue
+          restored = candidate.preParkStatus
+          candidate.preParkStatus = undefined
+        }
+        state.run.status = restored
+        if (restored === "running") {
+          for (const candidate of Object.values(state.steps)) {
+            if (candidate.status === "dispatched") continue
+            closeBoundPause(candidate, now)
+          }
+          closeResolverWaits(state, now)
+        }
+      }
+      appendLog(
+        runDir,
+        { event: "requeue", step: record.id, verb: instanceOf(state, record.id)?.verb },
+        now,
+      )
+      return true
+    }
+    // A stopped or failed run is inert, and a paused run's pause is cleared the
+    // way `resume` clears it, so the named record can re-dispatch on the next
+    // tick when the budget allows (or the budget gate re-pauses with no dispatch).
+    if (state.run.status === "stopped" || state.run.status === "failed") {
+      delete state.run.stopReason
+      delete state.run.stopDimension
+      state.run.status = "running"
+    } else if (state.run.status === "paused") {
+      if (state.run.stopReason === "budget") {
+        state.consumed = emptyCounters()
+        state.budgetOrigin = now
+      }
+      delete state.run.stopReason
+      delete state.run.stopDimension
+      state.run.status = "running"
     }
     const instance = instanceOf(state, record.id)
     if (instance?.verb === "command") {
@@ -1493,6 +1690,27 @@ async function applyControl(
     return true
   }
 
+  if (verb === "budget") {
+    const validated = validateBudgetPatch(budget)
+    if (!validated.ok) {
+      const error = validated.error
+      appendLog(
+        runDir,
+        {
+          event: "budget_ignored",
+          ...(error.field !== undefined ? { field: error.field } : {}),
+          reason: error.reason,
+        },
+        now,
+      )
+      return false
+    }
+    state.budget = { ...state.budget, ...validated.patch }
+    appendLog(runDir, { event: "budget", fields: Object.keys(validated.patch) }, now)
+    liftBudgetPause(state, runDir, now)
+    return false
+  }
+
   if (verb === "message") {
     if (session === null || text === null || text.length === 0) {
       appendLog(runDir, { event: "child_message_ignored", reason: "missing session or text" }, now)
@@ -1538,123 +1756,26 @@ async function applyControl(
     return false
   }
   if (verb === "stop") {
+    if (step !== null) {
+      const record = state.steps[step]
+      if (record === undefined || record.status !== "dispatched") {
+        appendLog(
+          runDir,
+          { event: "stop_ignored", step, status: record?.status ?? "unknown" },
+          now,
+        )
+        return false
+      }
+      await stopDispatchedRecord(state, runDir, record, now, deps, false)
+      return false
+    }
     // Every dispatched child with a valid written return is adopted instead of
     // being abandoned and interrupted; the rest are abandoned and interrupted so
     // a pool leaves no orphan running behind a stop.
     let loggedStop = false
     for (const record of Object.values(state.steps)) {
       if (record.status !== "dispatched") continue
-      const stopInstance = instanceOf(state, record.id)
-      if (stopInstance?.verb === "command") {
-        // A stop preempts settlement even when the process already exited
-        // before reconcile ran: kill the group when live, mark abandoned, and
-        // record the interruption beside the ordinary stop event.
-        const key = commandKey(runDir, record.id, record.attempts)
-        const handle = commandHandles.get(key)
-        let kill: StrandedKillResult = { outcome: "already_gone" }
-        if (handle !== undefined) {
-          if (handle.exit === null) handle.child.killGroup("SIGKILL")
-        } else {
-          kill = await killStrandedCommandGroup(runDir, record, deps)
-        }
-        commandHandles.delete(key)
-        record.status = "abandoned"
-        record.tokens = 0
-        const interrupted = interruptedCommandResult(runDir, record, stopInstance, handle, now)
-        record.command = interrupted.result
-        appendLog(
-          runDir,
-          {
-            event: "stop",
-            reason: "operator",
-            step: record.id,
-            tokens: 0,
-            tokenSource: "unreadable",
-          },
-          now,
-        )
-        appendLog(
-          runDir,
-          commandLogRecord(
-            "command_interrupted",
-            record,
-            null,
-            null,
-            interrupted.result.durationMs,
-            interrupted.output,
-          ),
-          now,
-        )
-        if (kill.outcome === "failed") {
-          appendLog(
-            runDir,
-            {
-              event: "command_kill_failed",
-              step: record.id,
-              verb: "command",
-              attempt: record.attempts,
-              reason: "operator",
-              code: kill.code,
-            },
-            now,
-          )
-        }
-        loggedStop = true
-        writeCheckpoint(runDir, record.id, repoOf(state, runDir, stopInstance), now)
-        continue
-      }
-      const returned =
-        readReturn(runDir, record) ?? adoptMisnamedReturn(state, runDir, record, now)
-      if (returned) {
-        await acceptReturn(
-          state,
-          runDir,
-          record,
-          instanceOf(state, record.id),
-          returned,
-          now,
-          deps,
-        )
-        continue
-      }
-      let reading: TokenReading = { tokens: 0, source: "unreadable" }
-      // Mark the status before the guard's early write so the persisted state is
-      // one the prompt-hook guard accepts.
-      record.status = "abandoned"
-      if (record.sessionID) {
-        const measured = await measuredUsage(deps, record.sessionID)
-        if (measured !== null) countAttempt(state, record.sessionID, measured)
-        reading = {
-          tokens: measured ?? 0,
-          source: measured !== null ? "measured" : "unreadable",
-        }
-        // Interrupt and verify the child before archiving it, so a post-stop
-        // active session is logged rather than silently left to keep spending.
-        await interruptChild(deps, runDir, now, record.sessionID, record.id)
-        // The stop abandons this child, so the guard records and archives it in
-        // the same transition that interrupts it.
-        await abandonChild(state, runDir, now, deps, record.sessionID, record.id)
-      }
-      record.tokens = reading.tokens
-      appendLog(
-        runDir,
-        {
-          event: "stop",
-          reason: "operator",
-          step: record.id,
-          tokens: reading.tokens,
-          tokenSource: reading.source,
-        },
-        now,
-      )
-      loggedStop = true
-      const stoppedInstance = instanceOf(state, record.id)
-      writeCheckpoint(
-        runDir,
-        record.id,
-        stoppedInstance ? repoOf(state, runDir, stoppedInstance) : state.run.repo,
-        now,
-      )
+      if (await stopDispatchedRecord(state, runDir, record, now, deps)) loggedStop = true
     }
     // A pending fold-conflict resolver is a dispatched child too: adopt a
     // written return, otherwise abandon and interrupt it, restore the target to

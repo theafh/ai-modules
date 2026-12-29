@@ -64,8 +64,9 @@ committed with it.
 /macro list [--repo DIR]
 /macro resume <run> [--repo DIR]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 /macro pause <run> [--repo DIR]
-/macro stop <run> [--repo DIR]
+/macro stop <run> [<step>] [--repo DIR]
 /macro requeue <run> <step> [--repo DIR]
+/macro budget <run> [--iterations N] [--wallclock D] [--tokens N|unbounded] [--consecutive-errors N] [--reminder-minutes N] [--repo DIR]
 /macro message <run> <session> TEXT [--repo DIR]
 /macro answer <run> <step> TEXT [--repo DIR]
 /macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
@@ -106,8 +107,9 @@ macro steps <run> [<step>] [--repo DIR]
 macro list [--repo DIR] [--json]
 macro resume <run> [--repo DIR] [--server URL]   resume a paused, stopped, or failed run (a stopped run with a parked step resumes into awaiting_operator), adopt an answered parked one, or adopt one left running by a restart
 macro pause <run> [--repo DIR]
-macro stop <run> [--repo DIR]
+macro stop <run> [<step>] [--repo DIR]
 macro requeue <run> <step> [--repo DIR]
+macro budget <run> [--iterations N] [--wallclock D] [--tokens N|unbounded] [--consecutive-errors N] [--reminder-minutes N] [--repo DIR]
 macro message <run> <session> TEXT [--repo DIR]
 macro answer <run> <step> TEXT [--repo DIR]
 macro logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]
@@ -139,18 +141,56 @@ heartbeat and adopts no spec edit until `resume` takes ownership again. A resume
 applies a pending spec edit before it re-exits the repeat that stopped the run, so
 a widened `max_rounds` re-opens the rounds instead of the resume exiting them.
 
-`requeue <run> <step>` is the step-scoped recovery for a live run with a stuck
-dispatched step. It accepts only a record whose status is `dispatched` and
-refuses every other status (`pending`, `returned`, `verified`, `done`, `failed`,
-`skipped`, `abandoned`, `parked`). The next tick resets that one record to
-`pending` through `resetStoppedRecord`, clearing `retries` and `dispatchedAt`,
-after interrupting only that step's child and following the abandon path so the
-interrupted session lands in `state.abandonedSessions` and is archived at the
-host; the tick then ends before `schedule` so the record stays pending until the
-next tick re-dispatches it as a fresh attempt. Every other dispatched child keeps
-running untouched, so a parallel-lane run is not interrupted run-wide the way a
-`stop` followed by `resume` would interrupt it. No recovery path requires editing
-`state.json` by hand.
+`requeue <run> <step>` is the step-scoped retry for a live or stopped run. It
+accepts a record whose status is `dispatched`, `failed`, `abandoned`, or
+`parked` and refuses every other status (`pending`, `returned`, `verified`,
+`done`, `skipped`). The next tick resets that one record to `pending` through
+`resetStoppedRecord`, clearing `retries` and `dispatchedAt`. A requeued parked
+record removes its question and answer files, clears its `answered` flag, leaves
+sibling parked records parked, and restores the run's recorded `preParkStatus`
+only when no parked record remains, matching `consumeAnswers`. A requeued
+dispatched, failed, or abandoned child is interrupted and follows the abandon
+path, so the interrupted session lands in `state.abandonedSessions` without a
+duplicate entry and is archived at the host; the tick then ends before `schedule`
+so the record stays pending until the next tick re-dispatches it as a fresh
+attempt. On a stopped or failed run, and on a `paused` run this process does not
+track, requeue adopts the run as `resume` does, tracks its directory, and ticks
+it so the written control is consumed on that tick; that tick returns the run to
+`running` with `stopReason` and `stopDimension` cleared (a budget pause resets
+`consumed` and `budgetOrigin` as `resume` does), resets only the named record,
+and leaves every other failed or abandoned record as it is. A tracked `paused`
+run's ticker consumes the control on its next tick. Every other dispatched child
+keeps running untouched, so a parallel-lane run is not interrupted run-wide the
+way a `stop` followed by `resume` would interrupt it. No recovery path requires
+editing `state.json` by hand.
+
+`stop <run> <step>` narrows the stop to one dispatched record: it takes the same
+per-step stop path the run-level stop applies (interrupt the child, abandon and
+archive it, write its checkpoint, and mark the record `abandoned`) while
+`state.run.status` stays `running` and every other record, including the lane
+remainder, stays untouched. A step naming an unknown id or a record not currently
+`dispatched` is refused with a `stop_ignored` log event naming the step and its
+status, consuming the control without stopping anything. A `stop` with no step
+keeps the run-level stop that abandons every dispatched record and sets the run
+`stopped`.
+
+`answer` validates an explicit answer against the stored question record: when
+the question carries `options`, only an answer matching one of them is accepted,
+and any other answer is refused with an actionable error naming the stored
+options; when the question carries no `options`, free text is accepted. The
+stored `default` stays a suggestion only and is never applied by `answer`; an
+explicit answer naming the default goes through the same validation as any other
+answer.
+
+`budget <run> [--iterations N] [--wallclock D] [--tokens N|unbounded] [--consecutive-errors N] [--reminder-minutes N]`
+queues a mid-run top-up as a `budget` control carrying a patch of `Budget`
+fields. Each named field replaces the stored value absolutely while omitted
+fields keep their current value; `params` and `agent` are immutable and any
+top-up carrying either key, or any field outside `Budget`, is refused with an
+actionable error naming the field. On the next tick `applyControl` copies the
+named fields onto `state.budget` and calls `liftBudgetPause`, so a budget-paused
+run resumes once the widened budget no longer excludes it; `state.run.paramValues`
+and `state.run.childAgent` stay unchanged.
 
 `message <run> <session> TEXT` sends an on-demand message to one named live child.
 The service resolves the run and accepts only a session recorded on a `dispatched`
@@ -196,12 +236,13 @@ child's return and answers with its own confirmation or error text.
 | `macro_registry` | `{ repo?, search?, status?, run?, json? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs; `json: true` returns the structured report the CLI's `registry --json` prints. |
 | `macro_logs` | `{ run, tail?, step?, event?, repo? }` | Return a run's raw log tail, optionally limited to the last `tail` lines; `step` and `event` filter the whole log before `tail` applies; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
-| `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
+| `macro_stop` | `{ run, step?, repo? }` | Write the stop control, optionally targeting one `step` id; the next tick applies it. A run-level stop abandons every dispatched record and stops the run, while a step-targeted stop abandons only that dispatched step and keeps the run `running`, refusing an unknown or non-dispatched step with `stop_ignored`; `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
 | `macro_resume` | `{ run, repo? }` | Resume a paused, stopped, or failed run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
-| `macro_requeue` | `{ run, step, repo? }` | Reset one stuck `dispatched` step to `pending` through a step-scoped control, interrupting only that step's child, and refuse any other record status; `repo` requeues a step in another checkout. |
+| `macro_requeue` | `{ run, step, repo? }` | Retry one `dispatched`, `failed`, `abandoned`, or `parked` step through a step-scoped control, resetting only that record to `pending` and interrupting or abandoning only its child; a parked step clears its question and answer files, and a stopped, failed, or untracked paused run is adopted and ticked so the control is consumed; `repo` requeues a step in another checkout. |
+| `macro_budget` | `{ run, budget?, iterations?, wallclock?, tokens?, consecutive_errors?, reminder_minutes?, repo? }` | Queue a mid-run budget top-up through a `budget` control the next tick applies: `budget` accepts any subset of iterations, wallclock, tokens, consecutive_errors, reminder_minutes, each replacing the stored value absolutely while omitted fields keep theirs; refuse a `params` or `agent` key and any field outside Budget, naming the field; `repo` updates a run in another checkout. |
 | `macro_message` | `{ run, session, text, repo? }` | Send an on-demand message to a named live child session through a `message` control the next tick applies; refuse an unknown, foreign, or non-dispatched session, and refuse while another control is pending, naming the pending verb; `repo` messages a run in another checkout. |
-| `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question; `repo` answers a run in another checkout. |
+| `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question, validating against the stored question's `options` and refusing a non-option with the options named while accepting free text when no options are stored; `default` stays a suggestion only; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |
 
 Every repository-scoped run tool accepts `repo`, a path resolved against the
@@ -955,6 +996,15 @@ then `macro resume` also clears every abandoned record, but it interrupts every
 in-flight child, so the step-scoped requeue is the narrower recovery for one
 stuck step.
 
+The same step-scoped `macro requeue` also retries a `failed`, `abandoned`, or
+`parked` record and adopts a stopped, failed, or untracked paused run so the
+written control is consumed on the requeue's own tick; a parked record requeue
+removes its question and answer files and restores `awaiting_operator` only when
+no parked record remains. A step-targeted `macro stop <run> <step> --repo <repo>`
+stops only that dispatched record and keeps the run `running`, while a
+`macro budget <run> ... --repo <repo>` top-up updates the stored `Budget` fields
+at the next tick and leaves `params` and `agent` immutable.
+
 A policy stop, a bound overrun, and a lost return each record the child's
 session in the run's `abandonedSessions` set and archive it at the host
 (`session.update` with `archived: true`, falling back to `session.remove` when
@@ -1081,6 +1131,10 @@ An edit may:
 - widen the budget (`iterations`, `wallclock`, or `tokens`), which lifts a
   budget pause on the same tick and grants a `do` loop at its round cap the same
   one-round allowance an explicit `resume` makes.
+
+A mid-run `budget` control applies a patch of `Budget` fields to `state.budget`
+on the next tick and calls the same `liftBudgetPause`, leaving `params` and
+`agent` immutable and refusing any other field.
 
 Executed and in-flight work is frozen: every instance whose record is not
 `pending`, and a `do` placeholder whose current iteration still has live work,
