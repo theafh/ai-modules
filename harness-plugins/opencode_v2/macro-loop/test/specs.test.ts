@@ -11,6 +11,7 @@ const SPEC_FILES = [
   "stacked-task-loop.macro",
   "single-task-implement-audit.macro",
   "git-review-loop.macro",
+  "readiness-parallel.macro",
 ]
 
 function load(name: string) {
@@ -229,6 +230,53 @@ describe("canonical specs", () => {
       ["review", "retry(1)"],
       ["commit", "stop"],
     ])
+  })
+
+  test("the readiness-parallel spec runs task_auto_check then commit in one bounded foreach", () => {
+    const ast = load("readiness-parallel.macro")
+    expect(ast.body).toHaveLength(1)
+    const [foreach] = ast.body
+    expect(foreach.kind).toBe("foreach")
+    if (foreach.kind !== "foreach") return
+    expect(foreach.selector).toEqual({ kind: "tasks", args: { status: "open,checked" } })
+    expect(foreach.parallel).toBe(4)
+    expect(
+      foreach.body.map((node) => (node.kind === "step" ? node.verb : node.kind)),
+    ).toEqual(["custom", "commit"])
+
+    const [readiness, commit] = foreach.body
+    expect(readiness.kind).toBe("step")
+    expect(commit.kind).toBe("step")
+    if (readiness.kind !== "step" || commit.kind !== "step") return
+    expect(readiness.skill).toBe("task_auto_check")
+    expect(readiness.on_error).toBe("retry(2) skip")
+    expect(readiness.bound).toBe("30m")
+    expect(commit.on_error).toBe("stop")
+    expect(commit.bound).toBe("30m")
+
+    const verbs = steps(ast.body).map((step) => step.verb)
+    for (const forbidden of ["implement", "audit", "finish", "review", "push"]) {
+      expect(verbs).not.toContain(forbidden)
+    }
+    expect(stepPolicies(ast.body)).toEqual([
+      ["custom", "retry(2) skip"],
+      ["commit", "stop"],
+    ])
+  })
+
+  test("the readiness-parallel spec header states its selection, lane commit, and spawn-capable agent", () => {
+    const header = readFileSync(join(SPECS, "readiness-parallel.macro"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("#"))
+      .join(" ")
+    expect(header).toContain("readiness-only parallel loop")
+    expect(header).toContain("open or checked")
+    expect(header).toMatch(/never commits.*step commit/)
+    expect(header).toMatch(/action: subagent/)
+    expect(header).toContain("general")
+    expect(header).toContain("explore")
+    expect(header).toMatch(/parallel 4/)
+    expect(header).toMatch(/copy/)
   })
 
   test("the shipped specs directory holds only the listed specs", () => {

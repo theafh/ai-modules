@@ -935,6 +935,35 @@ end
     expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
   })
 
+  test("the readiness-parallel preview lists open and checked tasks and omits ready and implemented", () => {
+    const repo = tempRepo({
+      "a_open.md": task("open", "a"),
+      "b_checked.md": task("checked", "b"),
+      "c_ready.md": task("ready", "c"),
+      "d_implemented.md": task("implemented", "d"),
+    })
+    const result = cli(
+      [
+        "run",
+        join(SPECS, "readiness-parallel.macro"),
+        "--agent",
+        "build",
+        "--repo",
+        repo,
+        "--dry-run",
+      ],
+      repo,
+    )
+    expect(result.code).toBe(0)
+    const lines = result.stdout.split("\n")
+    expect(lines[0]).toBe("macro readiness-parallel agent build")
+    expect(lines).toContain("item a_open")
+    expect(lines).toContain("item b_checked")
+    expect(lines).not.toContain("item c_ready")
+    expect(lines).not.toContain("item d_implemented")
+    expect(existsSync(join(repo, ".macro-loop"))).toBe(false)
+  })
+
   test("a do inside a repeat contributes no item line to the outermost preview", () => {
     const repo = tempRepo({ "a_task.md": task("open", "a") })
     const spec = writeSpec(repo, REPEAT_DO)

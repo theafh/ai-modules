@@ -2,9 +2,11 @@
 description: "Ship a macro-loop readiness-only parallel preset that runs task_auto_check over open/checked tasks in bounded lanes, commits each lane so edits fold back, and documents the spawn-capable agent."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T12:31:37Z
-updated: 2026-12-28T04:37:05Z
-status: ready
+updated: 2026-12-29T07:05:10Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Ship a readiness-only parallel macro preset

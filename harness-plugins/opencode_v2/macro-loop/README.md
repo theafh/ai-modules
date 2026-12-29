@@ -1004,10 +1004,11 @@ iteration count.
 
 ## Specs
 
-The `specs/` directory ships one loop of each kind:
+The `specs/` directory ships these presets:
 
 | Kind | Spec | Shape |
 | --- | --- | --- |
+| Readiness-only parallel preset | `readiness-parallel.macro` | Select each live `open` or `checked` task in a bounded `parallel 4` pool, run `task_auto_check`, then `commit` each lane so the lane fold carries the repaired task file back to the run repository; `task_auto_check` never commits, and a lane with uncommitted changes is retained as evidence instead of folded. It selects no `ready`, `implemented`, or `audited` task and carries no implement, audit, finish, review, or push step. The `--agent` must be a primary/writer role such as `build` or `spin` whose permissions allow `action: subagent`, because `task_auto_check` spawns its own helper agents; a built-in `general` or `explore` subagent exposes no spawn tool and cannot run the step's helper fan-out. |
 | Backlog preset | `stacked-task-loop.macro` | Select each live `implemented` or `audited` task, run the commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean; the implemented path is audit-only, so a gap verdict leaves the task at its current status for the next run or an operator. Select each live `open`, `ready`, or `checked` task, auto-check it, run the implement/commit/audit repeat until audited, then `finish`, then `commit`, then the review/commit repeat until clean. The run carries no push *step* inside the `foreach`; a lane fold pushes the run branch. Abandons a task that cannot become ready, implement, or audit; the header names the four-token edit that makes it fail-fast. |
 | Single-task template | `single-task-implement-audit.macro` | Pass `--param task_file=<name>`, select that exact task with `tasks(name=$task_file)`, run the `task_auto_check` readiness step, then implement/audit until audited, commit each round, finish, and commit. It carries no review or push *step*; a lane fold still pushes the run branch, because every `foreach` item gets its own lane, not only a parallel block. A copy run without `--param task_file=<name>` selects nothing. |
 | Standalone review loop | `git-review-loop.macro` | No task: review, commit, push, repeat until clean. |

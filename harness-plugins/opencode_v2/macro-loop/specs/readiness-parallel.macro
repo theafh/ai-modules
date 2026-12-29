@@ -1,0 +1,28 @@
+# The readiness-only parallel loop.
+#
+# Runs `task_auto_check` over every live open or checked task in a bounded pool
+# of four parallel lanes, then commits each lane's task-file edit so the lane
+# fold carries it back into the run repository. It selects no ready,
+# implemented, or audited task and carries no implement, audit, finish, review,
+# or push step.
+#
+# `task_auto_check` edits the task file and never commits. A lane with
+# uncommitted changes is retained as evidence instead of folded, so each lane
+# follows the readiness step with `step commit`; that commit is what lets the
+# lane fold deliver the repaired task file back to the run repository.
+#
+# The `--agent` running a `task_auto_check` step must be a role whose permissions
+# allow `action: subagent` — a primary/writer agent such as `build` or `spin` —
+# because the skill spawns its own helper agents (`auto_drift_task`,
+# `auto_dryrun_task`, `auto_gate_task`, `auto_reviewer_task`,
+# `auto_verifier_task`). A built-in `general` or `explore` subagent exposes no
+# spawn tool and cannot run the step's helper fan-out.
+#
+# The parser accepts only a positive integer literal for the pool width, so the
+# `parallel 4` below is the literal to change in a copy when tuning the pool.
+macro readiness-parallel
+budget iterations=200 wallclock=10h consecutive_errors=3
+foreach tasks(status=open,checked) as task parallel 4
+  step custom task_auto_check on_error retry(2) skip bound=30m
+  step commit on_error stop bound=30m
+end
