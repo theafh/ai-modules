@@ -2,9 +2,11 @@
 description: "Give every macro-loop test file that spawns the Bun CLI an explicit 30-second timeout so Bun's 5-second default does not fail it under load."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T06:12:32Z
-status: ready
+updated: 2026-12-29T19:57:49Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Set an explicit timeout on macro-loop's CLI test spawns
