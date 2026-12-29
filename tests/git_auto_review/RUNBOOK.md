@@ -404,7 +404,7 @@ default-vendor run was taken on 2026-12-29:
 | Result | PASS (all behaviours: the `Fix:`-named test file is present at the stop, the delta audit maps the test hunk to the approved finding, the round-1 record reads `delta-audit pass`, and `files-changed` lists the test path) |
 
 The deterministic contract the edit could reach is also pinned and passing:
-`bash tests/git_auto_review/script_tests/run.sh` passes 51/51, including
+`bash tests/git_auto_review/script_tests/run.sh` passes 52/52, including
 `s37_fix_named_path_licensing` (the `Fix:`-named path still licenses the hunk)
 and `s51_verifier_judges_fix_not_proof_command`.
 
