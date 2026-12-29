@@ -2,9 +2,11 @@
 description: "Report unmanaged files in deployed agent directories during deploy, update, and uninstall, so files added directly to a target directory are surfaced without deleting them."
 scope: deployment
 created: 2026-12-27T11:05:38Z
-updated: 2026-12-28T02:14:24Z
-status: ready
+updated: 2026-12-29T09:52:47Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Report unmanaged files in deployed agent directories

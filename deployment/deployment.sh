@@ -358,6 +358,13 @@ SUMMARY_DEPLOY_ACTIONS=0
 SUMMARY_UNINSTALL_ACTIONS=0
 SUMMARY_RULE_UPDATES=0
 
+# Project scopes named by the deploy log entries a scopeless --uninstall
+# selects. Captured before uninstall rewrites the log, so the unmanaged-file
+# report still scans those scopes after their logged entries are removed.
+UNINSTALL_TOUCHED_PROJECT_SCOPES=()
+REPORT_LOGGED_PATHS=()
+REPORT_SCANNED_DIRS=()
+
 print_summary() {
   local summary_parts=()
   summary_parts+=("${SUMMARY_BACKUPS} backup(s)")
@@ -4288,6 +4295,81 @@ logged_path_scope() {
   return 0
 }
 
+# Base config directory a target uses inside one project directory, mirroring
+# the project-dir branch of the target directory setup above.
+project_target_base_dir() {
+  local target_id="$1"
+  local scope="$2"
+  case "$target_id" in
+    claude) printf '%s/.claude' "$scope" ;;
+    cursor) printf '%s/.cursor' "$scope" ;;
+    codex) printf '%s/.codex' "$scope" ;;
+    antigravity) printf '%s/.agents' "$scope" ;;
+    opencode) printf '%s/.opencode' "$scope" ;;
+    vscode) printf '%s/.github' "$scope" ;;
+  esac
+}
+
+# Report regular files in one managed agent directory that the deploy log does
+# not record, naming the target and path and leaving each file untouched.
+scan_agent_dir_for_unlogged() {
+  local app_id="$1"
+  local app_label="$2"
+  local agent_dir="$3"
+
+  [[ -d "$agent_dir" ]] || return 0
+  if array_has_exact "$agent_dir" ${REPORT_SCANNED_DIRS[@]+"${REPORT_SCANNED_DIRS[@]}"}; then
+    return 0
+  fi
+  REPORT_SCANNED_DIRS+=("$agent_dir")
+
+  local file=""
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    if array_has_exact "$file" ${REPORT_LOGGED_PATHS[@]+"${REPORT_LOGGED_PATHS[@]}"}; then
+      continue
+    fi
+    warn "unmanaged" "${app_label} (${app_id}): ${file} is not in the deploy log; left untouched"
+  done < <(find "$agent_dir" -type f | LC_ALL=C sort)
+}
+
+# Scan every managed agent directory the run's target filter and scope touch
+# for files the deploy log does not record. A file logged for any target or
+# scope counts as logged; an unlogged file is reported and left in place.
+report_unlogged_agent_files() {
+  REPORT_LOGGED_PATHS=()
+  REPORT_SCANNED_DIRS=()
+
+  if [[ -f "$DEPLOYED_ARTIFACTS_LOG" ]]; then
+    local logged_path=""
+    while IFS=$'\t' read -r logged_path _ || [[ -n "$logged_path" ]]; do
+      [[ -n "$logged_path" ]] || continue
+      REPORT_LOGGED_PATHS+=("$logged_path")
+    done < "$DEPLOYED_ARTIFACTS_LOG"
+  fi
+
+  local target app_id app_label base_dir
+  for target in "${APP_TARGETS[@]}"; do
+    IFS='|' read -r app_id app_label base_dir <<< "$target"
+    scan_agent_dir_for_unlogged "$app_id" "$app_label" "${base_dir}/agents"
+  done
+
+  # A scopeless --uninstall carries no PROJECT_DIR, so beside the global
+  # directories it scans every project scope the log selection named.
+  if [[ "$NO_SCOPE_UNINSTALL" == true ]]; then
+    local scope project_base
+    for scope in ${UNINSTALL_TOUCHED_PROJECT_SCOPES[@]+"${UNINSTALL_TOUCHED_PROJECT_SCOPES[@]}"}; do
+      [[ -d "$scope" ]] || continue
+      for target in "${APP_TARGETS[@]}"; do
+        IFS='|' read -r app_id app_label base_dir <<< "$target"
+        project_base="$(project_target_base_dir "$app_id" "$scope")"
+        [[ -n "$project_base" ]] || continue
+        scan_agent_dir_for_unlogged "$app_id" "$app_label" "${project_base}/agents"
+      done
+    done
+  fi
+}
+
 remove_logged_path() {
   local path="$1"
   local prior_value="${2:-}"
@@ -4414,6 +4496,17 @@ uninstall_logged_artifacts() {
     if ! logged_type_matches_filter "$logged_type"; then
       remaining_entries+=("$logged_entry")
       continue
+    fi
+
+    # Remember every project scope the selected log entries name before the
+    # log is rewritten, so a scopeless uninstall can scan those scopes after
+    # their logged paths are removed.
+    local entry_scope=""
+    entry_scope="$(logged_path_scope "$logged_path" "$logged_target_id")"
+    if [[ -n "$entry_scope" && "$entry_scope" != "global" ]]; then
+      if ! array_has_exact "$entry_scope" ${UNINSTALL_TOUCHED_PROJECT_SCOPES[@]+"${UNINSTALL_TOUCHED_PROJECT_SCOPES[@]}"}; then
+        UNINSTALL_TOUCHED_PROJECT_SCOPES+=("$entry_scope")
+      fi
     fi
 
     # A scope flag limits the run to its own scope: an entry whose deployed
@@ -5020,6 +5113,8 @@ fi
 if $UNINSTALL; then
   uninstall_logged_artifacts
   echo ""
+  report_unlogged_agent_files
+  echo ""
   print_summary
   echo ""
   echo "Done."
@@ -5098,6 +5193,8 @@ for entry in "${ARTIFACTS[@]}"; do
   echo ""
 done
 
+echo ""
+report_unlogged_agent_files
 echo ""
 print_summary
 echo ""

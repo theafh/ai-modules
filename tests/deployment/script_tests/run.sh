@@ -1267,6 +1267,155 @@ env -u DEPLOYED_ARTIFACTS_LOG HOME="$RETENTION_HOME" \
 grep -Fq "$PREEXISTING_DEST" "$RETENTION_LOG" &&
   fail "uninstall left the pre-existing entry in the home manifest"
 
+# ---------------------------------------------------------------------------
+# Unmanaged files in managed agent directories are reported and left in place.
+# ---------------------------------------------------------------------------
+UNMANAGED_HOME="${SCRATCH}/unmanaged-home"
+UNMANAGED_LOG="${SCRATCH}/unmanaged-deployed.log"
+mkdir -p "$UNMANAGED_HOME"
+
+# A clean deploy reports no unmanaged-file warning.
+clean_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target opencode --type agent --only auto_drift_task)"
+if grep -Fq 'left untouched' <<< "$clean_out"; then
+  fail "clean deploy printed an unmanaged-file warning"
+fi
+
+UNMANAGED_AGENT="${UNMANAGED_HOME}/.config/opencode/agents/auto_drift_task.md"
+UNMANAGED_STRAY="${UNMANAGED_HOME}/.config/opencode/agents/stray_agent.md"
+assert_file "$UNMANAGED_AGENT"
+printf '%s\n' 'stray agent content' > "$UNMANAGED_STRAY"
+stray_hash="$(sha256_of "$UNMANAGED_STRAY")"
+
+# Dry-run reports the unlogged path and changes neither the home nor the log.
+unmanaged_home_before="$(snapshot_tree "$UNMANAGED_HOME")"
+unmanaged_log_before="$(sha256_of "$UNMANAGED_LOG")"
+unmanaged_dry_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target opencode --type agent --only auto_drift_task --dry-run)"
+grep -Fq "$UNMANAGED_STRAY" <<< "$unmanaged_dry_out" ||
+  fail "dry-run did not report the unlogged OpenCode agent path"
+grep -Fq 'left untouched' <<< "$unmanaged_dry_out" ||
+  fail "dry-run unlogged warning did not say the file was left untouched"
+[[ "$(snapshot_tree "$UNMANAGED_HOME")" == "$unmanaged_home_before" ]] ||
+  fail "dry-run changed the scratch home"
+[[ "$(sha256_of "$UNMANAGED_LOG")" == "$unmanaged_log_before" ]] ||
+  fail "dry-run changed the deploy log"
+
+# Deploy reports the unlogged path and leaves it byte-for-byte in place.
+unmanaged_deploy_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target opencode --type agent --only auto_drift_task)"
+grep -Fq "$UNMANAGED_STRAY" <<< "$unmanaged_deploy_out" ||
+  fail "deploy did not report the unlogged OpenCode agent path"
+grep -Fq 'left untouched' <<< "$unmanaged_deploy_out" ||
+  fail "deploy unlogged warning did not say the file was left untouched"
+[[ "$(sha256_of "$UNMANAGED_STRAY")" == "$stray_hash" ]] ||
+  fail "deploy modified the unlogged OpenCode agent file"
+assert_file "$UNMANAGED_AGENT"
+
+# A run filtered to another target does not report the OpenCode directory.
+unmanaged_other_target_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target claude --type agent --only auto_drift_task)"
+if grep -Fq "$UNMANAGED_STRAY" <<< "$unmanaged_other_target_out"; then
+  fail "a deploy filtered to claude reported the OpenCode agent directory"
+fi
+
+# A file logged for another target is not reported as unlogged.
+UNMANAGED_LOGGED_ELSEWHERE="${UNMANAGED_HOME}/.config/opencode/agents/logged_elsewhere.md"
+printf '%s\n' 'logged for another target' > "$UNMANAGED_LOGGED_ELSEWHERE"
+printf '%s\t%s\t%s\t%s\n' "$UNMANAGED_LOGGED_ELSEWHERE" claude agent \
+  "${REPO_ROOT}/plugins/ai_dev/agents/auto_drift_task.md" >> "$UNMANAGED_LOG"
+unmanaged_logged_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target opencode --type agent --only auto_drift_task)"
+if grep -Fq "$UNMANAGED_LOGGED_ELSEWHERE" <<< "$unmanaged_logged_out"; then
+  fail "a file logged for another target was reported as unlogged"
+fi
+grep -Fq "$UNMANAGED_STRAY" <<< "$unmanaged_logged_out" ||
+  fail "the truly unlogged file stopped being reported beside a logged one"
+
+# --uninstall --global reports the unlogged file, keeps it, and removes the
+# logged agent.
+UNINSTALL_HOME="${SCRATCH}/unmanaged-uninstall-home"
+UNINSTALL_LOG="${SCRATCH}/unmanaged-uninstall.log"
+mkdir -p "$UNINSTALL_HOME"
+HOME="$UNINSTALL_HOME" DEPLOYED_ARTIFACTS_LOG="$UNINSTALL_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target opencode --type agent --only auto_drift_task >/dev/null
+UNINSTALL_AGENT="${UNINSTALL_HOME}/.config/opencode/agents/auto_drift_task.md"
+UNINSTALL_STRAY="${UNINSTALL_HOME}/.config/opencode/agents/stray_uninstall.md"
+assert_file "$UNINSTALL_AGENT"
+printf '%s\n' 'stray uninstall content' > "$UNINSTALL_STRAY"
+uninstall_stray_hash="$(sha256_of "$UNINSTALL_STRAY")"
+uninstall_out="$(HOME="$UNINSTALL_HOME" DEPLOYED_ARTIFACTS_LOG="$UNINSTALL_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --uninstall --global --target opencode)"
+grep -Fq "$UNINSTALL_STRAY" <<< "$uninstall_out" ||
+  fail "--uninstall --global did not report the unlogged OpenCode agent path"
+[[ "$(sha256_of "$UNINSTALL_STRAY")" == "$uninstall_stray_hash" ]] ||
+  fail "--uninstall --global modified the unlogged file"
+[[ ! -e "$UNINSTALL_AGENT" ]] ||
+  fail "--uninstall --global left the logged agent in place"
+
+# A global Claude deploy reports an unlogged file beside a logged Claude agent.
+CLAUDE_UNMANAGED_HOME="${SCRATCH}/unmanaged-claude-home"
+CLAUDE_UNMANAGED_LOG="${SCRATCH}/unmanaged-claude.log"
+mkdir -p "$CLAUDE_UNMANAGED_HOME"
+HOME="$CLAUDE_UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$CLAUDE_UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target claude --type agent --only auto_drift_task >/dev/null
+CLAUDE_UNMANAGED_AGENT="${CLAUDE_UNMANAGED_HOME}/.claude/agents/auto_drift_task.md"
+CLAUDE_UNMANAGED_STRAY="${CLAUDE_UNMANAGED_HOME}/.claude/agents/stray_claude.md"
+assert_file "$CLAUDE_UNMANAGED_AGENT"
+printf '%s\n' 'stray claude content' > "$CLAUDE_UNMANAGED_STRAY"
+claude_stray_hash="$(sha256_of "$CLAUDE_UNMANAGED_STRAY")"
+claude_unmanaged_out="$(HOME="$CLAUDE_UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$CLAUDE_UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target claude --type agent --only auto_drift_task)"
+grep -Fq "$CLAUDE_UNMANAGED_STRAY" <<< "$claude_unmanaged_out" ||
+  fail "global Claude deploy did not report the unlogged agent path"
+[[ "$(sha256_of "$CLAUDE_UNMANAGED_STRAY")" == "$claude_stray_hash" ]] ||
+  fail "global Claude deploy modified the unlogged agent file"
+assert_file "$CLAUDE_UNMANAGED_AGENT"
+
+# A project-dir Claude deploy reports an unlogged file beside a logged agent.
+CLAUDE_UNMANAGED_PROJECT="${SCRATCH}/unmanaged-claude-project"
+CLAUDE_PROJECT_LOG="${SCRATCH}/unmanaged-claude-project.log"
+mkdir -p "$CLAUDE_UNMANAGED_PROJECT"
+HOME="$HOME_DIR" DEPLOYED_ARTIFACTS_LOG="$CLAUDE_PROJECT_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --project-dir "$CLAUDE_UNMANAGED_PROJECT" \
+  --target claude --type agent --only auto_drift_task >/dev/null
+CLAUDE_PROJECT_AGENT="${CLAUDE_UNMANAGED_PROJECT}/.claude/agents/auto_drift_task.md"
+CLAUDE_PROJECT_STRAY="${CLAUDE_UNMANAGED_PROJECT}/.claude/agents/stray_project.md"
+assert_file "$CLAUDE_PROJECT_AGENT"
+printf '%s\n' 'stray project claude content' > "$CLAUDE_PROJECT_STRAY"
+project_stray_hash="$(sha256_of "$CLAUDE_PROJECT_STRAY")"
+project_unmanaged_out="$(HOME="$HOME_DIR" DEPLOYED_ARTIFACTS_LOG="$CLAUDE_PROJECT_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --project-dir "$CLAUDE_UNMANAGED_PROJECT" \
+  --target claude --type agent --only auto_drift_task)"
+grep -Fq "$CLAUDE_PROJECT_STRAY" <<< "$project_unmanaged_out" ||
+  fail "project-dir Claude deploy did not report the unlogged agent path"
+[[ "$(sha256_of "$CLAUDE_PROJECT_STRAY")" == "$project_stray_hash" ]] ||
+  fail "project-dir Claude deploy modified the unlogged agent file"
+assert_file "$CLAUDE_PROJECT_AGENT"
+
+# A scopeless --uninstall reaches a project scope named by the log, reports an
+# unlogged file in its agent directory, and removes the logged project agent.
+SCOPE_UNMANAGED_HOME="${SCRATCH}/unmanaged-scope-home"
+SCOPE_UNMANAGED_PROJECT="${SCRATCH}/unmanaged-scope-project"
+SCOPE_UNMANAGED_LOG="${SCRATCH}/unmanaged-scope.log"
+mkdir -p "$SCOPE_UNMANAGED_HOME" "$SCOPE_UNMANAGED_PROJECT"
+HOME="$SCOPE_UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$SCOPE_UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --project-dir "$SCOPE_UNMANAGED_PROJECT" \
+  --target opencode --type agent --only auto_drift_task >/dev/null
+SCOPE_UNMANAGED_AGENT="${SCOPE_UNMANAGED_PROJECT}/.opencode/agents/auto_drift_task.md"
+SCOPE_UNMANAGED_STRAY="${SCOPE_UNMANAGED_PROJECT}/.opencode/agents/stray_scope.md"
+assert_file "$SCOPE_UNMANAGED_AGENT"
+printf '%s\n' 'stray scopeless content' > "$SCOPE_UNMANAGED_STRAY"
+scope_stray_hash="$(sha256_of "$SCOPE_UNMANAGED_STRAY")"
+scope_uninstall_out="$(HOME="$SCOPE_UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$SCOPE_UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --uninstall)"
+grep -Fq "$SCOPE_UNMANAGED_STRAY" <<< "$scope_uninstall_out" ||
+  fail "scopeless --uninstall did not report the project unlogged agent path"
+[[ "$(sha256_of "$SCOPE_UNMANAGED_STRAY")" == "$scope_stray_hash" ]] ||
+  fail "scopeless --uninstall modified the unlogged project file"
+[[ ! -e "$SCOPE_UNMANAGED_AGENT" ]] ||
+  fail "scopeless --uninstall left the logged project agent in place"
+
 rm -rf "$DISALLOW_PLUGIN"
 
 printf 'OpenCode deployment regression passed\n'
@@ -1285,3 +1434,4 @@ printf 'Scoped --uninstall limits removal to the scope it names regression passe
 printf 'logged_path_scope derives a logged entry scope regression passed\n'
 printf 'Home state paths, template fallback, and home config regression passed\n'
 printf 'Unusable config line warning and home log uninstall regression passed\n'
+printf 'Unmanaged agent file report regression passed\n'

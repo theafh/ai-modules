@@ -502,4 +502,22 @@ cmp -s "${SKILL_ONE_SRC}/SKILL.md" "${ONLY_SKILL}/SKILL.md" ||
 [[ ! -e "${ONLY_PROJECT}/.claude/skills/${SKILL_TWO}" ]] ||
   fail "one-skill project update deployed a skill the log did not record"
 
+# ---------------------------------------------------------------------------
+# --update reports an unlogged agent file and leaves it in place.
+# ---------------------------------------------------------------------------
+deploy --global --target opencode --type agent --only auto_drift_task >/dev/null
+UPDATE_AGENT="${HOME_DIR}/.config/opencode/agents/auto_drift_task.md"
+UPDATE_STRAY="${HOME_DIR}/.config/opencode/agents/stray_update_agent.md"
+assert_file "$UPDATE_AGENT"
+printf '%s\n' 'stray update agent content' > "$UPDATE_STRAY"
+update_stray_hash="$(sha256_of "$UPDATE_STRAY")"
+update_unmanaged_out="$(update --global --target opencode)"
+assert_contains "$update_unmanaged_out" "$UPDATE_STRAY" \
+  "--update did not report the unlogged OpenCode agent path"
+assert_contains "$update_unmanaged_out" 'left untouched' \
+  "--update unlogged warning did not say the file was left untouched"
+assert_file "$UPDATE_AGENT"
+[[ "$(sha256_of "$UPDATE_STRAY")" == "$update_stray_hash" ]] ||
+  fail "--update modified the unlogged OpenCode agent file"
+
 printf 'Update regression passed\n'
