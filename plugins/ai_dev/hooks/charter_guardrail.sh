@@ -2186,13 +2186,17 @@ function norm_abs_path(p,    full, n, parts, i, comp, stack, top, out) {
 
 # find_path_reaches_charter reports whether the find path operand p can reach
 # the repo-root CHARTER.md, i.e. whether p resolves to the charter itself or to
-# an ancestor directory of it. A glob-carrying operand or one carrying an
-# unresolved shell expansion (a variable, command substitution, or tilde) stays
-# conservatively reachable because the shell may expand it to such a path.
-function path_reaches_base(abs, cbase) {
-  if (abs == cbase) return 1
-  if (abs == "/") return 1
-  if (substr(cbase, 1, length(abs) + 1) == abs "/") return 1
+# an ancestor directory of it, comparing case-folded so a case-variant operand
+# such as `charter.md` stays reachable on a case-insensitive filesystem. A
+# glob-carrying operand or one carrying an unresolved shell expansion (a
+# variable, command substitution, or tilde) stays conservatively reachable
+# because the shell may expand it to such a path.
+function path_reaches_base(abs, cbase,    la, lc) {
+  la = tolower(abs)
+  lc = tolower(cbase)
+  if (la == lc) return 1
+  if (la == "/") return 1
+  if (substr(lc, 1, length(la) + 1) == la "/") return 1
   return 0
 }
 
