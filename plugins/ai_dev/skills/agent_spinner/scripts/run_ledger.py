@@ -1530,7 +1530,8 @@ def render_return_block(led, label, token):
     details = {
         "examined": "`%s` resolves relative to the working root and must "
         "resolve to a recorded input version copy "
-        "(`snapshots/inputs/<label>/<path>` or the row's baseline copy), "
+        "(`.agent_spinner/snapshots/inputs/<label>/<path>` or "
+        "`.agent_spinner/baseline/inputs/<label>/<path>`), "
         "`%s` takes %s, and `%s` repeats a verbatim "
         "line from the recorded input version for `%s`, and may omit ANSI CSI "
         "and OSC escape sequences from that line; every path passed to `brief "
