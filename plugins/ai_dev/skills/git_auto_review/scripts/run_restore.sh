@@ -42,6 +42,8 @@ EXIT_ENV=2
 
 STEM=""
 ROOT=""
+IGNORED_LIST=""
+trap 'if [[ -n "$IGNORED_LIST" ]]; then rm -f "$IGNORED_LIST"; fi' EXIT
 
 usage() {
     cat <<'USAGE'
@@ -140,25 +142,46 @@ for path in sorted(remaining):
 PY
 }
 
+# Write the current git-ignored path set to $dest as NUL-delimited records.
+write_ignored_set() {
+    local repo_root=$1 dest=$2
+    (cd "$repo_root" && git ls-files --others --ignored --exclude-standard -z) \
+        > "$dest"
+}
+
+# Report success when the path is in the current git-ignored path set.
+is_git_ignored_path() {
+    local path=$1
+    [[ -n "${IGNORED_LIST:-}" ]] || return 1
+    grep -Fzqx -- "$path" "$IGNORED_LIST"
+}
+
 # Report success when the repository-root-relative path lies under the run's
 # own `.git_auto_review/` folder or under a harness run-output tree this
-# repository regenerates. The ignored manifest, the round diff, and Restore
-# all read this one exclusion.
+# repository regenerates, and git ignores it. The round diff and Restore apply
+# this same ignore-gated exclusion.
 is_run_owned_path() {
     local path=$1 rest
     case "$path" in
-        .git_auto_review/*) return 0 ;;
+        .git_auto_review/*)
+            is_git_ignored_path "$path"
+            return $?
+            ;;
         tests/*) ;;
         *) return 1 ;;
     esac
     rest="/${path#tests/}/"
     case "$rest" in
         */workspace/*|*/scratch/*|*/.eval_cache/*|*/results/*|*/.vendor_probe/*)
-            return 0 ;;
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     case "$path" in
         tests/wiki/layer2/AS-*|tests/wiki/layer2/L2-*|tests/wiki/layer2/WI-*|tests/wiki/layer2/WU-*|tests/wiki/layer2/MP-*)
-            return 0 ;;
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     return 1
 }
@@ -228,6 +251,11 @@ main() {
         || die_env "pre-fix.untracked.tar not found: $untracked_tar"
     [[ -f "$ignored_manifest" ]] \
         || die_env "pre-fix.ignored.manifest not found: $ignored_manifest"
+
+    IGNORED_LIST="$(mktemp "${TMPDIR:-/tmp}/git_auto_review.XXXXXX")" \
+        || die_env "cannot create a scratch file for the ignored path set"
+    write_ignored_set "$repo_root" "$IGNORED_LIST" \
+        || die_env "cannot enumerate ignored paths"
 
     # Step 1: reset every tracked path's working-tree content to HEAD, leaving
     # the index untouched, then remove the index-known paths HEAD does not hold.

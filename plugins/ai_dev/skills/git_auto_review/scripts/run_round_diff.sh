@@ -36,6 +36,7 @@ EXIT_ENV=2
 STEM=""
 ROUND=""
 ROOT=""
+IGNORED_LIST=""
 
 usage() {
     cat <<'USAGE'
@@ -79,25 +80,46 @@ die_env() {
     exit "$EXIT_ENV"
 }
 
+# Write the current git-ignored path set to $dest as NUL-delimited records.
+write_ignored_set() {
+    local repo_root=$1 dest=$2
+    (cd "$repo_root" && git ls-files --others --ignored --exclude-standard -z) \
+        > "$dest"
+}
+
+# Report success when the path is in the current git-ignored path set.
+is_git_ignored_path() {
+    local path=$1
+    [[ -n "${IGNORED_LIST:-}" ]] || return 1
+    grep -Fzqx -- "$path" "$IGNORED_LIST"
+}
+
 # Report success when the repository-root-relative path lies under the run's
 # own `.git_auto_review/` folder or under a harness run-output tree this
-# repository regenerates. The ignored manifest, the round diff, and Restore
-# all read this one exclusion.
+# repository regenerates, and git ignores it. The round diff and Restore apply
+# this same ignore-gated exclusion.
 is_run_owned_path() {
     local path=$1 rest
     case "$path" in
-        .git_auto_review/*) return 0 ;;
+        .git_auto_review/*)
+            is_git_ignored_path "$path"
+            return $?
+            ;;
         tests/*) ;;
         *) return 1 ;;
     esac
     rest="/${path#tests/}/"
     case "$rest" in
         */workspace/*|*/scratch/*|*/.eval_cache/*|*/results/*|*/.vendor_probe/*)
-            return 0 ;;
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     case "$path" in
         tests/wiki/layer2/AS-*|tests/wiki/layer2/L2-*|tests/wiki/layer2/WI-*|tests/wiki/layer2/WU-*|tests/wiki/layer2/MP-*)
-            return 0 ;;
+            is_git_ignored_path "$path"
+            return $?
+            ;;
     esac
     return 1
 }
@@ -342,11 +364,15 @@ main() {
     local ignored_now="$work/ignored_now"
     local untracked_pre="$work/untracked_pre"
     local manifest_paths="$work/manifest_paths"
+    local ignored_list="$work/ignored_set"
     local dest="$stem_dir/round-r$ROUND.diff.txt"
     mkdir -p "$pre" || { rm -rf "$work"; die_env "cannot create $pre"; }
     : > "$union" || { rm -rf "$work"; die_env "cannot write $union"; }
     : > "$ignored_now" || { rm -rf "$work"; die_env "cannot write $ignored_now"; }
     : > "$untracked_pre" || { rm -rf "$work"; die_env "cannot write $untracked_pre"; }
+    write_ignored_set "$repo_root" "$ignored_list" \
+        || { rm -rf "$work"; die_env "cannot enumerate ignored paths"; }
+    IGNORED_LIST="$ignored_list"
 
     build_pre_fix "$repo_root" "$pre" "$patch" "$untracked_tar" \
         || { rm -rf "$work"; die_env "cannot rebuild the round's pre-fix state"; }

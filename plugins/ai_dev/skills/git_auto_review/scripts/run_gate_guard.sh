@@ -114,8 +114,8 @@ is_git_ignored_path() {
 
 # Report success when the repository-root-relative path lies under the run's
 # own `.git_auto_review/` folder or under a harness run-output tree this
-# repository regenerates and git ignores it. The ignored manifest, the round
-# diff, and Restore all read this one exclusion.
+# repository regenerates, and git ignores it. The round diff and Restore apply
+# this same ignore-gated exclusion.
 is_run_owned_path() {
     local path=$1 rest
     case "$path" in
