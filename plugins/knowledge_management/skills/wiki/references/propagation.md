@@ -1,15 +1,30 @@
 # Evidence-Change Propagation
 
-Reference for `<evidence_change_propagation>` in the hub. It defines how a source or claim change closes over the wiki that holds it: which events start a run, which edges carry staleness, how the closure is computed, what counts as coverage, and what the run records before it reports done.
+Reference for the `<evidence_change_propagation>` rule block, moved here from the hub, and its protocol. It defines how a source or claim change closes over the wiki that holds it: which events start a run, which edges carry staleness, how the closure is computed, what counts as coverage, and what the run records before it reports done.
 
 The rule: a source or claim change is done when the dependency frontier inside the same wiki is empty, not when the page that changed is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale.
+
+## Rule block
+
+<evidence_change_propagation>
+**A source or claim change closes over the wiki before it is done.** A change is complete when the dependency frontier inside the same wiki is empty, not when the page that was edited is fixed. Every page, quote, `index.md` line, `log.md` entry, and dependent summary that reaches the changed evidence is read in full, diffed against the change, and repaired, narrowed, removed, contested, or proven not stale. `references/propagation.md` is the canonical protocol: the change events, dependency edges, closure algorithm, coverage contract, completion contract, and agent-fleet rules. Seed the frontier mechanically with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), which prints each dependent's depth, path, edge, and evidence span; then read every dependent in full and diff it. Never pipe `propagation.py` output through `tail`, `head`, `awk`, or another filter that drops lines or masks its exit code (exit 3 signals a truncated non-empty frontier): run it unfiltered, read every printed dependent in full, re-seed each dependent, expand the frontier to a fixed point, and run the second pass. A truncated or non-empty frontier is reported as an open frontier, not silently narrowed.
+
+Run the closure on every change event:
+
+- A `raw/` sidecar is created, or a re-ingest reports `update`.
+- A sidecar body is edited, including a transcript fixed, corrected, or re-captured.
+- A declared-root source changes.
+- A page claim is corrected, or a page is split, merged, renamed, or archived; record the old path and slug of the page that moved, merged away, or was archived.
+
+`<ingest>`, the ordinary-update path and the split path in `<write_or_update_pages>`, and `<archive>` each run it as their closing step. The run is complete only when `<propagation_report>` in `<output_contract>` reports every closure field — the change event, the closure depth reached, the pages visited and read in full, the pages searched or unreachable, the stale artifacts repaired by class, the artifacts proven `not-stale`, the second-pass result, and any declared gap — produced from an unfiltered read of every printed dependent; a filtered run cannot claim completion. A `searched` or `unreachable` dependent keeps the frontier non-empty and the run incomplete until the page is read in full or the user explicitly narrows the scope, recorded as a declared gap in the report.
+</evidence_change_propagation>
 
 ## Change events
 
 A run starts on any event below. Record the event, the old and new values that changed, and the wiki-relative path or page slug it touches.
 
 - A `raw/` sidecar is created.
-- A re-ingest returns `update`, as the **Re-ingest compares before it writes** rule in `<capture_raw_source>` reports.
+- A re-ingest returns `update`, as the **Re-ingest compares before it writes** rule in `<capture_raw_source>` (`references/ingest.md`) reports.
 - A sidecar body is edited, including a transcript fixed, corrected, or re-captured.
 - A declared-root source changes, where `SCHEMA.md`'s `## Lint` section declares the root with a `- Declared source root:` bullet.
 - A page claim is corrected.
@@ -26,7 +41,7 @@ An edge runs from the changed evidence to a wiki artifact that could still carry
 - A page that summarizes or links to a dependent page, which carries the staleness one hop further.
 - An `index.md` line or `log.md` entry that names the changed page or source.
 
-The `log.md` dependent is the work unit's own open entry, which the run folds or repairs under `<appending_to_log>`. A settled entry is read in full and disposed as `not-stale` with the span that shows it, never rewritten for content. The hub's structural or lint repair carve-out in `<appending_to_log>` stays the one permitted edit to a settled entry.
+The `log.md` dependent is the work unit's own open entry, which the run folds or repairs under `<appending_to_log>` (`references/operational_discipline.md`). A settled entry is read in full and disposed as `not-stale` with the span that shows it, never rewritten for content. The structural or lint repair carve-out in `<appending_to_log>` stays the one permitted edit to a settled entry.
 
 `scripts/propagation.py` prints the open-entry span for the `log.md` mention edge: it treats the newest `## [` heading absent from the last commit as open (its documented approximation of the work-unit subject match, treating every entry as open when the wiki is outside git or no commit contains `log.md`), searches open entries newest-first, and reports the first matching line in the newest open entry that names the seed. When no open entry names the seed it falls back to the first matching line, so a settled mention is still reported as `not-stale` evidence with the span that shows it. `index.md` keeps the first matching line in file order.
 
@@ -79,7 +94,7 @@ The closure covers one wiki and the declared source roots of the repository that
 
 ## Related
 
-- `<evidence_change_propagation>` in the hub states the rule and the triggers.
-- `<appending_to_log>` owns the open-entry test and the settled-entry repair carve-out.
-- `<capture_raw_source>` owns re-ingest drift detection.
-- `<write_or_update_pages>` owns fact ownership and the split, merge, rename, and archive actions.
+- `<evidence_change_propagation>` in this file states the rule and the triggers.
+- `<appending_to_log>` in `references/operational_discipline.md` owns the open-entry test and the settled-entry repair carve-out.
+- `<capture_raw_source>` in `references/ingest.md` owns re-ingest drift detection.
+- `<write_or_update_pages>` in `references/ingest.md` owns fact ownership and the split, merge, rename, and archive actions.

@@ -20,6 +20,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[2]
 SKILLS = REPO_ROOT / "plugins/knowledge_management/skills"
 HUB = SKILLS / "wiki/SKILL.md"
+OPERATIONAL_DISCIPLINE = SKILLS / "wiki/references/operational_discipline.md"
+PITFALLS = SKILLS / "wiki/references/pitfalls.md"
 PSEUDO_XML_LINT = (
     REPO_ROOT
     / "plugins/ai_dev/skills/ai_instruction_formatting/scripts/lint_pseudo_xml.py"
@@ -201,7 +203,7 @@ def main() -> int:
             "the last 20 to 30 entries" not in path.read_text(encoding="utf-8"),
             f"{path.parent.name} restates the orientation quantity",
         )
-    pitfall = section(hub, "pitfalls")
+    pitfall = section(PITFALLS.read_text(encoding="utf-8"), "pitfalls")
     require("<resuming_an_existing_wiki>" in section(pitfall, "orient_first"),
             "hub pitfall <orient_first> no longer cites the orientation block")
     for name in ["wiki_import", "wiki_wrapup"]:
@@ -210,7 +212,7 @@ def main() -> int:
                 f"{name} does not cite <resuming_an_existing_wiki>")
         require("<orient_first_top>" in inline_section(text, "orient_first_top"),
                 f"{name} <orient_first_top> does not cite the hub top-line note")
-    searching = section(hub, "searching")
+    searching = section(OPERATIONAL_DISCIPLINE.read_text(encoding="utf-8"), "searching")
     require("<resuming_an_existing_wiki>" in searching,
             "hub <searching> does not cite the orientation block")
     require("last 20 log entries" not in searching,

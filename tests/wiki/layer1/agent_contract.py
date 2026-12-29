@@ -97,6 +97,14 @@ def check_heading_label_h1_review_only(text: str) -> None:
 
 
 HUB = REPO_ROOT / "plugins/knowledge_management/skills/wiki/SKILL.md"
+LINT_AND_AUDIT = (
+    REPO_ROOT
+    / "plugins/knowledge_management/skills/wiki/references/lint_and_audit.md"
+)
+OPERATIONAL_DISCIPLINE = (
+    REPO_ROOT
+    / "plugins/knowledge_management/skills/wiki/references/operational_discipline.md"
+)
 
 
 def check_accepted_info_carveout_contract(
@@ -113,7 +121,7 @@ def check_accepted_info_carveout_contract(
     """
 
     if hub_text is None:
-        hub_text = HUB.read_text(encoding="utf-8")
+        hub_text = LINT_AND_AUDIT.read_text(encoding="utf-8")
 
     lint_clean = flat(section(text, "lint_clean"))
     require(
@@ -260,7 +268,7 @@ def check_accepted_info_carveout(text: str) -> None:
             "self-test: accepted-info check accepted prior contradictory agent text"
         )
 
-    hub_text = HUB.read_text(encoding="utf-8")
+    hub_text = LINT_AND_AUDIT.read_text(encoding="utf-8")
     hub_prior = hub_text.replace(
         "for intentional\n"
         "  info-level findings only (grammar that section documents), except a\n"
@@ -476,8 +484,8 @@ def full_read_prior(text: str) -> str:
     prior = text.replace(
         "    A page edited from a partial slice, a search excerpt, or a range read\n"
         "    that does not cover the whole file is a fix-constraint violation: the\n"
-        "    run must complete a full read of the affected file(s), as the hub's\n"
-        "    `<record_only_full_reads>` block defines a full read, before editing\n"
+        "    run must complete a full read of the affected file(s), as the `<record_only_full_reads>` block in\n"
+        "    `references/operational_discipline.md` defines a full read, before editing\n"
         "    it.\n\n",
         "",
     )
@@ -485,12 +493,13 @@ def full_read_prior(text: str) -> str:
         "    When the active `Edit` tool enforces a read-before-edit precondition,\n"
         "    use `Read` to locate the span the fix will change. That locating `Read`\n"
         "    only locates the span and stages the file for `Edit`; it does not\n"
-        "    authorize the edit. A full read covering the whole file, as the hub's\n"
-        "    `<record_only_full_reads>` block defines it, must complete before the\n"
+        "    authorize the edit. A full read covering the whole file, as the `<record_only_full_reads>` block in\n"
+        "    `references/operational_discipline.md` defines it, must complete before the\n"
         "    `Edit`; reserve Bash `grep`/`cat`/`tail` for counting, log-offset or\n"
         "    entry-anchor retrieval, the wiki skill's\n"
         "    `<too_large_to_read_in_one_shot>` locate-then-`Read` path, and its\n"
-        "    `<appending_to_log>` post-edit verification, because Bash output alone\n"
+        "    `<appending_to_log>` post-edit verification in\n"
+        "    `references/operational_discipline.md`, because Bash output alone\n"
         "    does not satisfy `Edit`'s precondition.",
         "    When the active `Edit` tool enforces a read-before-edit precondition,\n"
         "    use `Read` to locate the span the fix will change. `Read` both shows the\n"
@@ -505,8 +514,9 @@ def full_read_prior(text: str) -> str:
         "    from a partial slice, a search excerpt, or a range read that does not\n"
         "    cover the whole file is a fix-constraint violation, and the run must\n"
         "    complete a full read of the page before editing it. This check may not\n"
-        "    record a no-conflict verdict for a page not read in full; the hub's\n"
-        "    `<record_only_full_reads>` block defines what a full read is. Run this\n"
+        "    record a no-conflict verdict for a page not read in full; the\n"
+        "    `<record_only_full_reads>` block in\n"
+        "    `references/operational_discipline.md` defines what a full read is. Run this\n"
         "    step before `<verify_propagation_closure>` so any framing or claim repair",
         "    framing and labels before declaring the audit complete. Run this step\n"
         "    before `<verify_propagation_closure>` so any framing or claim repair",
@@ -533,8 +543,9 @@ def check_full_read_before_edit(text: str) -> None:
         "    from a partial slice, a search excerpt, or a range read that does not\n"
         "    cover the whole file is a fix-constraint violation, and the run must\n"
         "    complete a full read of the page before editing it. This check may not\n"
-        "    record a no-conflict verdict for a page not read in full; the hub's\n"
-        "    `<record_only_full_reads>` block defines what a full read is. Run this\n"
+        "    record a no-conflict verdict for a page not read in full; the\n"
+        "    `<record_only_full_reads>` block in\n"
+        "    `references/operational_discipline.md` defines what a full read is. Run this\n"
         "    step before `<verify_propagation_closure>` so any framing or claim repair",
         "    framing and labels before declaring the audit complete. Run this step\n"
         "    before `<verify_propagation_closure>` so any framing or claim repair",
@@ -550,8 +561,8 @@ def check_full_read_before_edit(text: str) -> None:
     no_workflow = text.replace(
         "    A page edited from a partial slice, a search excerpt, or a range read\n"
         "    that does not cover the whole file is a fix-constraint violation: the\n"
-        "    run must complete a full read of the affected file(s), as the hub's\n"
-        "    `<record_only_full_reads>` block defines a full read, before editing\n"
+        "    run must complete a full read of the affected file(s), as the `<record_only_full_reads>` block in\n"
+        "    `references/operational_discipline.md` defines a full read, before editing\n"
         "    it.\n\n",
         "",
     )
@@ -857,7 +868,7 @@ def check_wiki_tree_only_contract(text: str) -> None:
         "illustrative examples",
         "not an exhaustive blacklist",
         "agent's own `git mv` metadata inside the wiki's repository",
-        "session-local temporary files the hub explicitly permits outside the wiki tree",
+        "session-local temporary files the wiki skill explicitly permits outside the wiki tree",
         "outside-wiki findings* list with its path, the evidence span",
         "proposed remedy",
         "never a contested-page case",
@@ -949,7 +960,7 @@ def check_wiki_tree_only(text: str) -> None:
             "self-test: wiki_tree_only check accepted prior text without the boundary"
         )
     no_carveout = text.replace(
-        "and the session-local temporary files\n      the hub explicitly permits outside the wiki tree",
+        "and the session-local temporary files\n      the wiki skill explicitly permits outside the wiki tree",
         "",
     )
     try:
@@ -1046,7 +1057,9 @@ def check_audit_heading_literal_template(text: str) -> None:
 
 CLOCK_READ_COMMAND = "date '+%Y-%m-%d %H:%M'"
 CLOCK_READ_POINTER_RE = re.compile(
-    r"(?:hub'?s timestamp (?:rule|paragraph)|Every new heading carries a timestamp)"
+    r"(?:hub'?s timestamp (?:rule|paragraph)"
+    r"|Every new heading carries a timestamp"
+    r"|timestamp rule in `references/operational_discipline\.md`)"
 )
 
 
@@ -1071,9 +1084,9 @@ def _format_unit(template_text: str) -> str:
 def _hub_timestamp_paragraph(hub_text: str) -> str:
     marker = "**Every new heading carries a timestamp.**"
     start = hub_text.find(marker)
-    require(start != -1, "wiki hub has no timestamp paragraph")
+    require(start != -1, "wiki operational discipline has no timestamp paragraph")
     end = hub_text.find("\n\n", start)
-    require(end != -1, "wiki hub timestamp paragraph is not terminated")
+    require(end != -1, "wiki timestamp paragraph is not terminated")
     return flat(hub_text[start:end])
 
 
@@ -1107,9 +1120,10 @@ def check_log_heading_clock_read_contract(
     """
     repo_root = AGENT.parents[3]
     if hub_text is None:
-        hub_text = (repo_root / "plugins/knowledge_management/skills/wiki/SKILL.md").read_text(
-            encoding="utf-8"
-        )
+        hub_text = (
+            repo_root
+            / "plugins/knowledge_management/skills/wiki/references/operational_discipline.md"
+        ).read_text(encoding="utf-8")
     if template_text is None:
         template_text = (
             repo_root
@@ -1127,11 +1141,11 @@ def check_log_heading_clock_read_contract(
     hub_paragraph = _hub_timestamp_paragraph(hub_text)
     require(
         CLOCK_READ_COMMAND in hub_paragraph,
-        "wiki hub timestamp paragraph does not read the clock with date '+%Y-%m-%d %H:%M'",
+        "wiki timestamp paragraph does not read the clock with date '+%Y-%m-%d %H:%M'",
     )
     require(
         "local 24-hour" in hub_paragraph,
-        "wiki hub timestamp paragraph lost its local 24-hour wording",
+        "wiki timestamp paragraph lost its local 24-hour wording",
     )
 
     format_unit = _format_unit(template_text)
@@ -1166,9 +1180,10 @@ def check_log_heading_clock_read(text: str) -> None:
 
     check_log_heading_clock_read_contract(text)
     repo_root = AGENT.parents[3]
-    hub_text = (repo_root / "plugins/knowledge_management/skills/wiki/SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    hub_text = (
+        repo_root
+        / "plugins/knowledge_management/skills/wiki/references/operational_discipline.md"
+    ).read_text(encoding="utf-8")
     template_text = (
         repo_root / "plugins/knowledge_management/skills/wiki/references/template_log.md"
     ).read_text(encoding="utf-8")
@@ -1209,7 +1224,7 @@ def check_log_heading_clock_read(text: str) -> None:
 
     import_prior = import_text.replace(
         " Take the heading timestamp from `date '+%Y-%m-%d %H:%M'` where the heading "
-        "is written, per the hub's timestamp rule.",
+        "is written, per the timestamp rule in `references/operational_discipline.md`.",
         "",
     )
     require(import_prior != import_text,
@@ -1217,7 +1232,7 @@ def check_log_heading_clock_read(text: str) -> None:
 
     wrapup_prior = wrapup_text.replace(
         " Take the heading timestamp from `date '+%Y-%m-%d %H:%M'` where the heading "
-        "is written, per the hub's timestamp rule.",
+        "is written, per the timestamp rule in `references/operational_discipline.md`.",
         "",
     )
     require(wrapup_prior != wrapup_text,

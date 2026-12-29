@@ -19,7 +19,11 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[2]
 SKILLS = REPO_ROOT / "plugins/knowledge_management/skills"
 AGENT = REPO_ROOT / "plugins/knowledge_management/agents/auto_shaper_wiki.md"
-PROPAGATION_REF = SKILLS / "wiki/references/propagation.md"
+WIKI_DIR = SKILLS / "wiki"
+HUB = WIKI_DIR / "SKILL.md"
+INGEST_REF = WIKI_DIR / "references/ingest.md"
+LINT_AUDIT_REF = WIKI_DIR / "references/lint_and_audit.md"
+PROPAGATION_REF = WIKI_DIR / "references/propagation.md"
 
 
 def block(text: str, name: str) -> str:
@@ -178,8 +182,8 @@ def check_agent(text: str) -> None:
     )
 
 
-def check_hub(text: str) -> None:
-    write = flat(block(text, "write_or_update_pages"))
+def check_hub(ingest_text: str, propagation_text: str) -> None:
+    write = flat(block(ingest_text, "write_or_update_pages"))
     require(
         "Claim-correcting updates close over the wiki" in write,
         "hub <write_or_update_pages> has no claim-correcting update closure bullet",
@@ -188,7 +192,7 @@ def check_hub(text: str) -> None:
         "pre-edit body" in write and "changed spans" in write,
         "hub claim-correcting update bullet does not seed the closure from the changed spans",
     )
-    propagation = flat(block(text, "evidence_change_propagation"))
+    propagation = flat(block(propagation_text, "evidence_change_propagation"))
     require(
         "ordinary-update path" in propagation,
         "hub <evidence_change_propagation> does not name the ordinary-update path",
@@ -230,13 +234,13 @@ def _check_unfiltered_rule(text: str, label: str) -> None:
     )
 
 
-def check_unfiltered_propagation(hub_text: str, ref_text: str) -> None:
+def check_unfiltered_propagation(propagation_text: str) -> None:
     _check_unfiltered_rule(
-        block(hub_text, "evidence_change_propagation"),
-        "hub <evidence_change_propagation>",
+        block(propagation_text, "evidence_change_propagation"),
+        "references/propagation.md <evidence_change_propagation>",
     )
     _check_unfiltered_rule(
-        section(ref_text, "Closure algorithm"),
+        section(propagation_text, "Closure algorithm"),
         "references/propagation.md **Closure algorithm**",
     )
 
@@ -368,13 +372,19 @@ def self_test() -> None:
     require(ordered("a b c", "a", "b", "c"), "ordered accepts a correct order")
     require(not ordered("a c b", "a", "b", "c"), "ordered accepts a broken order")
     broken = "<steps>\n<step>broken</step>\n</steps>\n"
-    for check in (check_import, check_wrapup, check_hub, check_agent):
+    for check in (check_import, check_wrapup, check_agent):
         try:
             check(broken)
         except AssertionError:
             pass
         else:
             raise AssertionError(f"{check.__name__} accepts a broken text")
+    try:
+        check_hub(broken, broken)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("check_hub accepts a broken text")
     expect_fail(check_inline_closure, PRIOR_HUB, "the pre-fix hub inline path")
     expect_fail(check_inline_report, PRIOR_HUB, "the pre-fix narrow report contract")
     expect_fail(check_run_linter, PRIOR_HUB, "the pre-fix lint completion claim")
@@ -387,30 +397,24 @@ def self_test() -> None:
         "a hub without the typo/link-repair exemption",
     )
     expect_fail(
-        lambda _: check_unfiltered_propagation(
-            PRIOR_HUB_PROPAGATION, PRIOR_CLOSURE_ALGORITHM
-        ),
-        "",
-        "the pre-fix hub and reference propagation text",
+        check_unfiltered_propagation,
+        PRIOR_HUB_PROPAGATION + "\n" + PRIOR_CLOSURE_ALGORITHM,
+        "the pre-fix propagation rule block and Closure algorithm",
     )
-    # A hub that states the rule must still fail when the reference keeps the
-    # prior Closure algorithm, and vice versa, so each block is pinned.
-    current_hub = block((SKILLS / "wiki/SKILL.md").read_text(encoding="utf-8"),
-                        "evidence_change_propagation")
+    # A propagation page that states the rule must still fail when the Closure
+    # algorithm keeps the prior text, and vice versa, so each block is pinned.
+    current_ref = PROPAGATION_REF.read_text(encoding="utf-8")
     expect_fail(
-        lambda _: check_unfiltered_propagation(
-            current_hub, PRIOR_CLOSURE_ALGORITHM
+        check_unfiltered_propagation,
+        current_ref.replace(
+            section(current_ref, "Closure algorithm"), PRIOR_CLOSURE_ALGORITHM
         ),
-        "",
-        "the pre-fix reference Closure algorithm beside the fixed hub",
+        "the pre-fix reference Closure algorithm beside the fixed rule block",
     )
-    current_ref = (PROPAGATION_REF).read_text(encoding="utf-8")
     expect_fail(
-        lambda _: check_unfiltered_propagation(
-            PRIOR_HUB_PROPAGATION, current_ref
-        ),
-        "",
-        "the pre-fix hub block beside the fixed reference",
+        check_unfiltered_propagation,
+        PRIOR_HUB_PROPAGATION + "\n" + section(current_ref, "Closure algorithm"),
+        "the pre-fix rule block beside the fixed reference Closure algorithm",
     )
 
 
@@ -418,15 +422,17 @@ def main() -> int:
     self_test()
     check_import((SKILLS / "wiki_import/SKILL.md").read_text(encoding="utf-8"))
     check_wrapup((SKILLS / "wiki_wrapup/SKILL.md").read_text(encoding="utf-8"))
-    hub = (SKILLS / "wiki/SKILL.md").read_text(encoding="utf-8")
-    check_hub(hub)
-    check_inline_closure(hub)
-    check_typo_exemption(hub)
+    hub = HUB.read_text(encoding="utf-8")
+    ingest_text = INGEST_REF.read_text(encoding="utf-8")
+    lint_text = LINT_AUDIT_REF.read_text(encoding="utf-8")
+    propagation_text = PROPAGATION_REF.read_text(encoding="utf-8")
+    inline_text = ingest_text + "\n" + lint_text
+    check_hub(ingest_text, propagation_text)
+    check_inline_closure(inline_text)
+    check_typo_exemption(inline_text)
     check_inline_report(hub)
-    check_run_linter(hub)
-    check_unfiltered_propagation(
-        hub, PROPAGATION_REF.read_text(encoding="utf-8")
-    )
+    check_run_linter(ingest_text)
+    check_unfiltered_propagation(propagation_text)
     check_agent(AGENT.read_text(encoding="utf-8"))
     print("wiki propagation-wiring contract: PASS")
     return 0

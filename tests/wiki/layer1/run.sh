@@ -22,6 +22,7 @@ FAMILY_INHERITANCE_CONTRACT="$SCRIPT_DIR/family_inheritance_contract.py"
 PROPAGATION_WIRING_CONTRACT="$SCRIPT_DIR/propagation_wiring_contract.py"
 PROPOSAL_GATE_CONTRACT="$SCRIPT_DIR/proposal_gate_contract.py"
 WIKI_FIX_REPORT_CONTRACT="$SCRIPT_DIR/wiki_fix_report_contract.py"
+HUB_SIZE_CONTRACT="$SCRIPT_DIR/hub_size_contract.py"
 
 SCRATCH="$SCRIPT_DIR/scratch"
 FIXTURES="$SCRIPT_DIR/fixtures"
@@ -5216,15 +5217,22 @@ a14_stale_schema_convention_contract() {
     python3 "$AGENT_CONTRACT" --only stale_schema_convention
 }
 
-# c1: the hub's page-update and log-entry rules stay stated, the durable
-# behaviour the two retired wiki reproductions checked.
+# c1: the page-update and log-entry rules stay stated in the ingest reference,
+# the durable behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
-    local ok=true hub="$WIKI_SKILL/SKILL.md"
-    grep -Fq -- '**Updating existing pages**: always bump the `updated` date.' "$hub" \
-        || { log "    the hub no longer bumps updated on an edited page"; ok=false; }
-    grep -Fq -- 'files actually created or updated' "$hub" \
-        || { log "    the hub no longer lists the changed files in the log entry"; ok=false; }
+    local ok=true ingest="$WIKI_SKILL/references/ingest.md"
+    grep -Fq -- '**Updating existing pages**: always bump the `updated` date.' "$ingest" \
+        || { log "    the ingest reference no longer bumps updated on an edited page"; ok=false; }
+    grep -Fq -- 'files actually created or updated' "$ingest" \
+        || { log "    the ingest reference no longer lists the changed files in the log entry"; ok=false; }
     $ok
+}
+
+# c4: the hub fits under the load cap and the moved core-operation blocks live
+# in their reference files with their content intact; the pre-fix oversized
+# hub fixture fails the same check.
+c4_wiki_hub_size_and_references_contract() {
+    python3 "$HUB_SIZE_CONTRACT"
 }
 
 # c2: the auto_shaper_wiki rotation move keeps its tracked probe, its guarded
@@ -6408,6 +6416,7 @@ scenario a14 "auto_shaper stale SCHEMA convention surfaced"   a14_stale_schema_c
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract
+scenario c4  "wiki hub size and moved references contract"   c4_wiki_hub_size_and_references_contract
 
 scenario s1  "compute_sha256 inserts missing sha line"        s1_sha256_insert_missing
 scenario s2  "compute_sha256 unchanged when correct"          s2_sha256_unchanged_when_correct

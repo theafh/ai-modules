@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.37
+version: 1.11.38
 model: inherit
 background: false
 effort: high
@@ -229,9 +229,9 @@ have audited before, because the schema, taxonomy, or domain may have changed.
       kind of defect. A surfaced entry applies no edit at all: the run neither
       marks the page `contested:` nor bumps its `updated` date, and the page's
       bytes stay as they were. Surfacing is the one case where the run reports
-      the conflict instead of performing the hub's
+      the conflict instead of performing the
       `<contradictions_are_explicit>` frontmatter mark for a cross-page
-      contradiction in `$WIKI_SKILL/SKILL.md`, because the approved list is the
+      contradiction in `$WIKI_SKILL/references/pitfalls.md`, because the approved list is the
       whole fix set and a surfaced entry is not an approved fix.
     - **The approved list is the whole fix set.** A defect the run notices outside
       the list joins the *findings left unfixed* list and stays unfixed.
@@ -454,10 +454,13 @@ have audited before, because the schema, taxonomy, or domain may have changed.
 
     Read `$WIKI_SKILL/SKILL.md` by contiguous semantic block: the folder
     layout, page-type material, "Page Types: Pick by Question", and
-    "Page anatomy" table as one block; the "Capture Procedure" tests as
-    a second block; the `<record_only_full_reads>` block and the
-    **Freshness** bullet in `<write_or_update_pages>` as a third block.
-    Defer the "Page thresholds" figure until a size finding needs it.
+    "Page anatomy" table as one block. Read the "Capture Procedure" tests
+    in `$WIKI_SKILL/references/capture_procedure.md`, the
+    `<record_only_full_reads>` block in
+    `$WIKI_SKILL/references/operational_discipline.md`, and the **Freshness**
+    bullet in `$WIKI_SKILL/references/ingest.md` (`<write_or_update_pages>`)
+    as separate blocks. Defer the "Page thresholds" figure until a size
+    finding needs it.
 
     Treat `$WIKI_SKILL/references/template_schema.md`,
     `$WIKI_SKILL/references/template_index.md`,
@@ -565,7 +568,7 @@ the fix move.
     A page in `procedures/` carries proper nouns, dates, file paths,
     person names, error messages, command output, or other
     task-specific values that survived the original capture. Apply the
-    strip-the-name test from `wiki/SKILL.md` "Capture Procedure":
+    strip-the-name test from `references/capture_procedure.md` "Capture Procedure":
     replace every specific with `X`; if the page still reads as a
     rule, the rule is the carrier and the specifics are leakage. (For
     pages where stripping the names *collapses* the substance, the
@@ -634,7 +637,7 @@ the fix move.
     narration sentence unchanged under its canonical untouched-body rule.
     A mid-conversation artifact the
     wiki must re-read is not `## Derived from` material either, so the
-    `wiki` skill's `<non_canonical_raw_artifact_ingestion>` boundary sends
+    `wiki` skill's `<non_canonical_raw_artifact_ingestion>` boundary in `references/ingest.md` sends
     it to `wiki_import` rather than to a derivation pointer.
   </narrated_uncaptured_provenance>
 
@@ -971,19 +974,20 @@ affect the same file so each file is opened, read, and rewritten once.
 
     A page edited from a partial slice, a search excerpt, or a range read
     that does not cover the whole file is a fix-constraint violation: the
-    run must complete a full read of the affected file(s), as the hub's
-    `<record_only_full_reads>` block defines a full read, before editing
+    run must complete a full read of the affected file(s), as the `<record_only_full_reads>` block in
+    `references/operational_discipline.md` defines a full read, before editing
     it.
 
     When the active `Edit` tool enforces a read-before-edit precondition,
     use `Read` to locate the span the fix will change. That locating `Read`
     only locates the span and stages the file for `Edit`; it does not
-    authorize the edit. A full read covering the whole file, as the hub's
-    `<record_only_full_reads>` block defines it, must complete before the
+    authorize the edit. A full read covering the whole file, as the `<record_only_full_reads>` block in
+    `references/operational_discipline.md` defines it, must complete before the
     `Edit`; reserve Bash `grep`/`cat`/`tail` for counting, log-offset or
     entry-anchor retrieval, the wiki skill's
     `<too_large_to_read_in_one_shot>` locate-then-`Read` path, and its
-    `<appending_to_log>` post-edit verification, because Bash output alone
+    `<appending_to_log>` post-edit verification in
+    `references/operational_discipline.md`, because Bash output alone
     does not satisfy `Edit`'s precondition.
 
     Between groups, **re-Read every file you intend to Edit or Write
@@ -1348,7 +1352,7 @@ affect the same file so each file is opened, read, and rewritten once.
 
     <fix_oversized_page>
       Split into sub-topics with cross-links per the "Page
-      thresholds" section of `wiki/SKILL.md`. When the page is a
+      thresholds" section of `references/ingest.md`. When the page is a
       deliberate synthesis page that earns its size, accept its
       `size` finding instead of splitting: add
       `- Accepted finding: size — <wiki-root-relative-path>` to
@@ -1464,12 +1468,13 @@ affect the same file so each file is opened, read, and rewritten once.
       (`python3 "$WIKI_SKILL/scripts/compute_sha256.py" <raw-file>`), leave
       the page and `log.md` untouched, and report the divergence to the user
       only. Compute no hash inline and invent no value. A source that
-      materially changed reaches the wiki through the hub's **Re-ingest
-      compares before it writes** path in `<capture_raw_source>`, which
+      materially changed reaches the wiki through the **Re-ingest
+      compares before it writes** path in `<capture_raw_source>`
+      (`references/ingest.md`), which
       re-fetches the source and keeps its log entry.
-      `Redaction leaves no trace in the log.` in the hub's
-      `<session_detail_out_of_wiki>` block, inside `<operational_discipline>`,
-      owns the rule.
+      `Redaction leaves no trace in the log.` in the
+      `<session_detail_out_of_wiki>` block in
+      `references/operational_discipline.md` owns the rule.
     </fix_source_drift>
 
     <fix_contested_page>
@@ -1758,7 +1763,7 @@ affect the same file so each file is opened, read, and rewritten once.
       illustrative examples of that prohibition, not an exhaustive blacklist.
       The only carve-outs are the agent's own `git mv` metadata inside the
       wiki's repository (`<use_git_mv>`) and the session-local temporary files
-      the hub explicitly permits outside the wiki tree. An outside-wiki defect
+      the wiki skill explicitly permits outside the wiki tree. An outside-wiki defect
       is routed to the report's *outside-wiki findings* list with its path,
       the evidence span that shows the defect, and a proposed remedy; it is
       never a contested-page case and never edits a wiki page to record or
@@ -1802,7 +1807,7 @@ affect the same file so each file is opened, read, and rewritten once.
     <preserve_page_identity>
       A fix may change the body, sections, type, or location, but
       never delete a page outright. When a page truly belongs in
-      `_archive/`, follow the Archive operation in `wiki/SKILL.md`
+      `_archive/`, follow the Archive operation in `references/archive.md`
       rather than deleting.
     </preserve_page_identity>
 
@@ -1857,8 +1862,9 @@ affect the same file so each file is opened, read, and rewritten once.
     from a partial slice, a search excerpt, or a range read that does not
     cover the whole file is a fix-constraint violation, and the run must
     complete a full read of the page before editing it. This check may not
-    record a no-conflict verdict for a page not read in full; the hub's
-    `<record_only_full_reads>` block defines what a full read is. Run this
+    record a no-conflict verdict for a page not read in full; the
+    `<record_only_full_reads>` block in
+    `references/operational_discipline.md` defines what a full read is. Run this
     step before `<verify_propagation_closure>` so any framing or claim repair
     lands ahead of the checked-date, lint, log, and report steps, and so a
     dependent page quoting the old framing is re-checked.
@@ -1967,8 +1973,8 @@ affect the same file so each file is opened, read, and rewritten once.
 
   <advance_checked_dates>
     After the fixes, refresh `checked` on every page this pass read in
-    full whose claims the wiki skill's `<record_only_full_reads>` block
-    counts as checked: set `checked` to today's date in that page's
+    full whose claims the `<record_only_full_reads>` block in
+    `references/operational_discipline.md` counts as checked: set `checked` to today's date in that page's
     frontmatter when the page already carries the field. A page read in
     part, a page whose claims are not all checked, and a page that
     carries no `checked` date keep the frontmatter they already have.
@@ -2023,7 +2029,8 @@ affect the same file so each file is opened, read, and rewritten once.
     List only the files whose content this audit changed, created, or moved,
     and do not narrate inspected-but-unchanged files; a hash refresh the audit
     performs appears in no entry, as `Redaction leaves no trace in the log.` in
-    the hub's `<session_detail_out_of_wiki>` block requires. The file list
+    the `<session_detail_out_of_wiki>` block in
+    `references/operational_discipline.md` requires. The file list
     carries the closure-repaired pages alongside the lint-fix pages, so a page
     the propagation closure changed is named in the run's change set. For each
     changed page whose `<premise_coherence>` check ran, record the page, the
@@ -2053,7 +2060,8 @@ affect the same file so each file is opened, read, and rewritten once.
     means every page in the wiki. Otherwise the new entry repeats the
     previous usable baseline unchanged, or writes `unavailable` when
     there is none. `Cold page reads:` lists only the pages this run read
-    in full. The wiki skill's `<record_only_full_reads>` block defines
+    in full. The `<record_only_full_reads>` block in
+    `references/operational_discipline.md` defines
     what a full read is; a page read in part, seen as a search excerpt,
     or left unread holds the previous baseline.
   </append_audit_log_entry>
@@ -2193,8 +2201,8 @@ affect the same file so each file is opened, read, and rewritten once.
   </wiki_skill_is_truth_for_authoring>
 
   <checked_dates_follow_full_reads>
-    Set a new `checked` date only as the wiki skill's
-    `<record_only_full_reads>` block allows, and otherwise keep the date
+    Set a new `checked` date only as the `<record_only_full_reads>` block in
+    `references/operational_discipline.md` allows, and otherwise keep the date
     the page already has. `<advance_checked_dates>` is the one step that
     acts on that permission.
   </checked_dates_follow_full_reads>

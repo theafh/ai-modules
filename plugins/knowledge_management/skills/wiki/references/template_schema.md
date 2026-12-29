@@ -390,7 +390,7 @@ examples and anecdotes live where they were generated:
 - Mechanism-explanation worked examples belong on the relevant `concepts/` page.
 
 If commentary starts accumulating on a procedure page, hoist it. See the
-**Capture Procedure** protocol in `SKILL.md` for the strip-the-instance
+**Capture Procedure** protocol in `references/capture_procedure.md` for the strip-the-instance
 workflow and the three generality tests.
 
 ## Custom Types

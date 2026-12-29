@@ -18,7 +18,8 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[2]
-WIKI_SKILL = REPO_ROOT / "plugins/knowledge_management/skills/wiki/SKILL.md"
+WIKI_DIR = REPO_ROOT / "plugins/knowledge_management/skills/wiki"
+WIKI_SKILL = WIKI_DIR / "SKILL.md"
 
 # A run of this many words shared with a covered block counts as a restatement.
 RUN_LENGTH = 6
@@ -68,6 +69,14 @@ COVERED_BLOCKS = [
     "present_candidates",
     "adopt_when_user_named_the_path",
 ]
+
+
+def wiki_sources() -> str:
+    """Return the hub plus every reference page it points at."""
+    parts = [WIKI_SKILL.read_text(encoding="utf-8")]
+    for path in sorted((WIKI_DIR / "references").glob("*.md")):
+        parts.append(path.read_text(encoding="utf-8"))
+    return "\n\n".join(parts)
 
 
 def section(text: str, name: str) -> str:
@@ -195,11 +204,12 @@ def self_test() -> None:
 
 def main() -> int:
     self_test()
-    wiki = WIKI_SKILL.read_text(encoding="utf-8")
+    hub = WIKI_SKILL.read_text(encoding="utf-8")
+    wiki = wiki_sources()
 
-    problems = placement_problems(wiki)
+    problems = placement_problems(hub)
     require(not problems, "; ".join(problems))
-    contract = section(wiki, "output_contract")
+    contract = section(hub, "output_contract")
     blocks = entries(contract)
 
     for marker, spec in OPERATIONS.items():

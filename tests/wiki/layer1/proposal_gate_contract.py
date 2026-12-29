@@ -24,6 +24,7 @@ SKILLS = REPO_ROOT / "plugins/knowledge_management/skills"
 IMPORT = SKILLS / "wiki_import/SKILL.md"
 WRAPUP = SKILLS / "wiki_wrapup/SKILL.md"
 HUB = SKILLS / "wiki/SKILL.md"
+OPERATIONAL_DISCIPLINE = SKILLS / "wiki/references/operational_discipline.md"
 
 # The pre-branch unconditional gate sentences. Their presence means the
 # proposal gate lost its authorization branch.
@@ -218,12 +219,12 @@ def check_wrapup(text: str) -> None:
     check_common("wiki_wrapup", text, "no_writes_before_approval")
 
 
-def check_hub(text: str) -> None:
+def check_hub(hub_text: str, discipline_text: str) -> None:
     require(
-        "explicit apply authorization" not in text,
+        "explicit apply authorization" not in hub_text,
         "the hub grew a local authorization block instead of each front end stating its own",
     )
-    log_block = flat(block(text, "appending_to_log"))
+    log_block = flat(block(discipline_text, "appending_to_log"))
     require(
         "only the wiki" in log_block,
         "hub <appending_to_log> no longer keeps log subjects to the wiki",
@@ -331,7 +332,10 @@ def main() -> int:
     self_test()
     check_import(IMPORT.read_text(encoding="utf-8"))
     check_wrapup(WRAPUP.read_text(encoding="utf-8"))
-    check_hub(HUB.read_text(encoding="utf-8"))
+    check_hub(
+        HUB.read_text(encoding="utf-8"),
+        OPERATIONAL_DISCIPLINE.read_text(encoding="utf-8"),
+    )
     print("wiki proposal-gate authorization contract: PASS")
     return 0
 

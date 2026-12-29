@@ -10,7 +10,10 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[2]
-WIKI_SKILL = REPO_ROOT / "plugins/knowledge_management/skills/wiki/SKILL.md"
+WIKI_DIR = REPO_ROOT / "plugins/knowledge_management/skills/wiki"
+WIKI_SKILL = WIKI_DIR / "SKILL.md"
+OPERATIONAL_DISCIPLINE = WIKI_DIR / "references/operational_discipline.md"
+INGEST = WIKI_DIR / "references/ingest.md"
 AGENT = REPO_ROOT / "plugins/knowledge_management/agents/auto_shaper_wiki.md"
 
 
@@ -28,9 +31,11 @@ def require(condition: bool, message: str) -> None:
 
 def main() -> int:
     wiki = WIKI_SKILL.read_text(encoding="utf-8")
+    discipline_text = OPERATIONAL_DISCIPLINE.read_text(encoding="utf-8")
+    ingest_text = INGEST.read_text(encoding="utf-8")
     agent = AGENT.read_text(encoding="utf-8")
 
-    discipline = section(wiki, "file_handling_discipline")
+    discipline = section(discipline_text, "file_handling_discipline")
     stage_edit = section(discipline, "read_to_stage_edit")
     require("Four rules keep tool use stable" in discipline, "rule count is not four")
     require(
@@ -53,7 +58,7 @@ def main() -> int:
         "large-file locate-then-Read path changed",
     )
     require("`Read` only that range" in too_large, "large-file range Read changed")
-    append_log = section(wiki, "appending_to_log")
+    append_log = section(discipline_text, "appending_to_log")
     require("grep -n '^## \\[' \"$WIKI/log.md\" | tail -5" in append_log,
             "post-edit log verification changed")
 
@@ -64,12 +69,12 @@ def main() -> int:
     require("<too_large_to_read_in_one_shot>" in resuming,
             "hub bounded-Read caution link changed")
 
-    provenance = section(wiki, "write_or_update_pages")
+    provenance = section(ingest_text, "write_or_update_pages")
     require("Every `sources:` value resolves from the wiki root" in provenance,
             "hub sources root rule missing")
     require("`Read` as `$WIKI/<sources-value>`" in provenance,
             "hub sources open form missing")
-    capture_raw = section(wiki, "capture_raw_source")
+    capture_raw = section(ingest_text, "capture_raw_source")
     require("A raw-sidecar `source_path:` resolves from the wiki root" in capture_raw,
             "hub source_path root rule missing")
     require("`Read` as `$WIKI/<source_path-value>`" in capture_raw,

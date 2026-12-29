@@ -2,8 +2,10 @@
 description: "Split the oversized wiki hub SKILL.md into references so the loaded skill content fits under the harness output cap and the propagation, ingest, and write rules survive on load."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-27T22:43:19Z
-updated: 2026-12-29T01:07:15Z
-status: ready
+updated: 2026-12-29T05:23:28Z
+status: finished
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -26,7 +28,7 @@ The wiki hub `plugins/knowledge_management/skills/wiki/SKILL.md` loads in full u
 - Two sessions in the 2026-12-27 review window acted on the cut content: one edited a wiki page without reading the saved full output, and one created a raw sidecar and ran only lint with no propagation closure. The loaded skill content is what a session acts on.
 - The hub's `<core_operations>` block is about 31.5 KB; moving only the blocks named above leaves the hub near 54 KB, still close to the roughly 51 KB the harness retained when it truncated the 80,723-byte file. The split must move enough content into `references/` to leave real headroom under the cap.
 - Sibling docs and tests cite the moved blocks by tag name and parse them from the hub: `wiki_import/SKILL.md`, `wiki_wrapup/SKILL.md`, `agents/auto_shaper_wiki.md`, `tests/wiki/layer1/propagation_wiring_contract.py`, and `tests/wiki/layer1/file_access_contract.py`.
-- Live tasks edit blocks this task moves: [wiki_inline-update-propagation-closure.md](archive/wiki_inline-update-propagation-closure.md) adds closing-step text to `<write_or_update_pages>`, [wiki_propagation-closure-unfiltered-run.md](archive/wiki_propagation-closure-unfiltered-run.md) adds unfiltered-run rules to `<evidence_change_propagation>` and `references/propagation.md`, [wiki_auto-shaper-accepted-info-contradiction.md](archive/wiki_auto-shaper-accepted-info-contradiction.md) mirrors the accepted-finding carve-out in the hub's `<inline_iteration_loop>`, and [wiki_log-heading-clock-read.md](archive/wiki_log-heading-clock-read.md) edits the hub's timestamp paragraph and checks it in the hub. Coordinate the split with all four so their additions survive in the new location rather than landing in a block the hub no longer holds.
+- Live tasks edit blocks this task moves: [wiki_inline-update-propagation-closure.md](wiki_inline-update-propagation-closure.md) adds closing-step text to `<write_or_update_pages>`, [wiki_propagation-closure-unfiltered-run.md](wiki_propagation-closure-unfiltered-run.md) adds unfiltered-run rules to `<evidence_change_propagation>` and `references/propagation.md`, [wiki_auto-shaper-accepted-info-contradiction.md](wiki_auto-shaper-accepted-info-contradiction.md) mirrors the accepted-finding carve-out in the hub's `<inline_iteration_loop>`, and [wiki_log-heading-clock-read.md](wiki_log-heading-clock-read.md) edits the hub's timestamp paragraph and checks it in the hub. Coordinate the split with all four so their additions survive in the new location rather than landing in a block the hub no longer holds.
 - No live or archived task covered skill-load truncation or hub size before this task.
 
 ## Approach
