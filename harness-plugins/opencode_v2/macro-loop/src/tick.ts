@@ -4033,8 +4033,9 @@ async function applyFailure(
   if (classification.response === "recover_fresh") {
     record.status = "pending"
     record.recoverFresh = true
-    // The failure was counted here; the retry is a fresh dispatch that resets
-    // the marker, so a higher record's gate is not held by a pending retry.
+    // The failure is not counted toward consecutive_errors, matching
+    // handleDispatchError; the retry is a fresh dispatch that resets the marker,
+    // so a higher record's gate is not held by a pending retry.
     record.settledActionApplied = true
     return "wait"
   }

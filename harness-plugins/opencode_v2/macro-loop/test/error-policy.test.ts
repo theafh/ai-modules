@@ -659,7 +659,7 @@ step implement tasks/alpha.md
       summary: "request-concurrency-queue: no slot within 5000ms",
     })
 
-    for (let round = 1; round <= 5; round++) {
+    for (let round = 1; round <= 7; round++) {
       let state = readState(runDir) as RunState
       if (round > 1) {
         ;(deps.clock as FakeClock).value = (state.steps.s1.backoffUntil ?? 0) + 1
@@ -674,9 +674,9 @@ step implement tasks/alpha.md
     }
     const state = readState(runDir) as RunState
     expect(state.steps.s1.status).toBe("pending")
-    expect((state.steps.s1.backoffUntil ?? 0) - clock.now()).toBeLessThanOrEqual(
-      BACKOFF_CEILING_MS * 1.25,
-    )
+    const finalBackoff = (state.steps.s1.backoffUntil ?? 0) - clock.now()
+    expect(finalBackoff).toBeGreaterThanOrEqual(BACKOFF_CEILING_MS)
+    expect(finalBackoff).toBeLessThanOrEqual(BACKOFF_CEILING_MS * 1.25)
   })
 })
 
