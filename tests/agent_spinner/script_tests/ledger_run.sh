@@ -2605,6 +2605,62 @@ scenario_snapshot() {
     check "snapshot --base copies the base commit's content" cmp -s "$dir/base-a.txt" "$dir/.agent_spinner/snapshots/inputs/check:b/a.txt"
 }
 
+scenario_snapshot_outside_root() {
+    sandbox="$(mktemp -d "${TMPDIR:-/tmp}/ledger-snapshot-outside.XXXXXX")"
+    dir="$sandbox/a/b/c/repo"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:o >/dev/null 2>&1
+    outside="$sandbox/outside.txt"
+    printf 'outside bytes\n' > "$outside"
+    out=$(ledger "$dir" snapshot check:o "$outside" 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "resolves outside the project"; then
+        ok "snapshot refuses an absolute path outside the root naming the outside-root refusal"
+    else
+        bad "snapshot refuses an absolute path outside the root naming the outside-root refusal (rc=$rc)"
+    fi
+    check "the outside-root refusal names the outside path" grep -Fq "outside.txt" <<< "$out"
+    check "the refused absolute snapshot writes no copy outside the run directory" test ! -e "$dir/outside.txt"
+    check "the refused absolute snapshot leaves no label directory" test ! -e "$dir/.agent_spinner/snapshots/inputs/check:o"
+    check "the refused absolute snapshot leaves the source bytes untouched" grep -Fq "outside bytes" "$outside"
+
+    parent_file="$sandbox/a/b/c/outside.txt"
+    printf 'parent bytes\n' > "$parent_file"
+    out=$(ledger "$dir" snapshot check:o ../outside.txt 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "resolves outside the project"; then
+        ok "snapshot refuses a ../ path escaping the root naming the outside-root refusal"
+    else
+        bad "snapshot refuses a ../ path escaping the root naming the outside-root refusal (rc=$rc)"
+    fi
+    check "the traversal refusal names the outside path" grep -Fq "../outside.txt" <<< "$out"
+    check "the refused traversal leaves no label directory" test ! -e "$dir/.agent_spinner/snapshots/inputs/check:o"
+    check "the refused traversal leaves the source bytes untouched" grep -Fq "parent bytes" "$parent_file"
+
+    printf 'changed\n' > "$dir/a.txt"
+    if ledger "$dir" snapshot check:o "$dir/a.txt" >/dev/null 2>&1; then
+        ok "snapshot accepts an absolute path inside the root"
+    else
+        bad "snapshot accepts an absolute path inside the root"
+    fi
+    check "the in-root absolute snapshot lands at snapshots/inputs/<label>/<relative-path>" \
+        cmp -s "$dir/a.txt" "$dir/.agent_spinner/snapshots/inputs/check:o/a.txt"
+    if "$PY" - "$dir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+paths = run.get("snapshots", {}).get("check:o", {}).get("paths")
+sys.exit(0 if paths == ["a.txt"] else 1)
+PY
+    then
+        ok "run.json records the normalized path for an in-root absolute snapshot"
+    else
+        bad "run.json records the normalized path for an in-root absolute snapshot"
+    fi
+    rm -rf "$sandbox"
+}
+
 scenario_status() {
     dir="$1"
     setup_repo "$dir"
@@ -7334,6 +7390,7 @@ run_all_scenarios() {
     scenario_rows "$root/rows"
     scenario_show_search "$root/show-search"
     scenario_snapshot "$root/snapshot"
+    scenario_snapshot_outside_root "$root/snapshot-outside-root"
     scenario_brief_contract "$root/brief-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
     scenario_brief_materializes_inputs "$root/brief-materializes-inputs"

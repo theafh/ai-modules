@@ -3617,8 +3617,8 @@ def cmd_snapshot(args):
     reserved_keys = {
         rel.casefold() for rel in reserved_snapshot_input_paths(led)
     }
-    for rel in args.paths:
-        rel = norm_path(led.root, rel)
+    for raw in args.paths:
+        rel = norm_path(led.root, raw)
         dest_rel = norm_path(
             led.root, led.path("snapshots", "inputs", args.label, rel)
         )
@@ -3626,6 +3626,10 @@ def cmd_snapshot(args):
             die(
                 "snapshot path %s resolves to reserved snapshot input %s; refusing"
                 % (rel, dest_rel)
+            )
+        if os.path.isabs(rel) or rel == ".." or rel.startswith("../"):
+            die(
+                "snapshot path %s resolves outside the project; refusing" % raw
             )
         rels.append(rel)
     copied = 0

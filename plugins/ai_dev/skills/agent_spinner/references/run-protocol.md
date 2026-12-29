@@ -669,7 +669,10 @@ Make read copies for one row. Each copy lands at
 row and `accept` finds a recorded version for each examined path. A path
 resolving to a reserved brief input copy (`request.txt`, `intent.md`, or
 `returns/<relay>.md` under the same label) is refused with a named error before
-anything is copied.
+anything is copied. A path resolving outside the project is refused with a named
+error before anything is copied, so copies stay under the run directory; an
+absolute path inside the root is normalized to a root-relative path and copied
+under the label.
 
 - `label` (positional): the snapshot label.
 - `paths...` (positional): the files to copy; one call records them all.
