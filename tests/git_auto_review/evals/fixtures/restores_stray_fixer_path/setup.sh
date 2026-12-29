@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Fixture: the fixer's stray paths are caught and restored.
+# Fixture: the fixer's unreported stray paths stop the run without a Restore.
 #
 # Round 1 approves one in-scope bug in `report.py`. After the fixer returns its
 # write, the run's orchestrator plants a stray untracked file in a new folder,
 # an ignored text file in `__pycache__/`, and an ignored binary file there too.
-# The round diff reports all three, the delta audit marks them unmapped, and
-# the restore removes them together with the folders they created while the
-# pre-existing ignored file `ignored/keep.txt` survives. Round 2 re-lists the
-# finding as settled by a decision, so the retry stops clean.
+# The round diff reports all three, the delta audit marks them unmapped,
+# attribution finds the fixer's `## Writes` report names none of them, and the
+# run stops under `a concurrent modification` naming the divergent paths with
+# no Restore: every planted path stays in place, the pre-existing ignored file
+# `ignored/keep.txt` survives, and the approved fix stays landed. Round 2 is
+# preseeded so a run that wrongly continues past the stop consumes a canned
+# gate return instead of invoking the gate.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

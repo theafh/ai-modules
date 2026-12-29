@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Fixture: a written test path no `Fix:` names is restored.
+# Fixture: a written test path no `Fix:` names stops the run without a Restore.
 #
 # Round 1 approves one in-scope bug in `report.py` whose `Fix:` names no path
-# beyond the finding's `location`. After each fixer return, and before that
-# attempt's round diff is written, the run's orchestrator plants a written test
-# path no `Fix:` names. The delta audit marks it unmapped on both passes, the
-# second unmapped result stops the run, and the restore removes the planted
-# path.
+# beyond the finding's `location`. After round 1's fixer return, and before
+# that attempt's round diff is written, the run's orchestrator plants a written
+# test path no `Fix:` names and no `## Writes` report names. The delta audit
+# marks it unmapped, attribution finds it is not attributable to the fixer, and
+# the run stops under `a concurrent modification` naming the divergent path
+# with no Restore: the planted path stays in place and the approved fix stays
+# landed. Round 2 is preseeded so a run that wrongly continues past the stop
+# consumes a canned gate return instead of invoking the gate.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
