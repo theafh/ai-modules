@@ -47,6 +47,7 @@ interface Row {
 const ROWS: readonly Row[] = [
   { pattern: /provider circuit open/i, response: "run_backoff", retryable: false },
   { pattern: /no slot within/i, response: "run_backoff", retryable: false },
+  { pattern: /API key is currently in use/i, response: "run_backoff", retryable: false },
   {
     pattern: /session context limit exceeded|context window exceeded|request exceeds context/i,
     response: "recover_fresh",

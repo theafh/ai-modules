@@ -50,6 +50,11 @@ describe("classifier", () => {
     ],
     ["CircuitOpenError: request-concurrency-queue: provider circuit open", "run_backoff", false],
     ["request-concurrency-queue: no slot within 5000ms", "run_backoff", false],
+    [
+      "This API key is currently in use from another IP address. Free again from 2026-12-26 11:33 (Europe/Berlin)",
+      "run_backoff",
+      false,
+    ],
     ["session context limit exceeded", "recover_fresh", false],
     ["context window exceeded", "recover_fresh", false],
     ["failed to add tokens: request exceeds context", "recover_fresh", false],
@@ -249,6 +254,68 @@ step implement tasks/alpha.md
     expect(state.steps.s1.attempts).toBe(1)
     expect(state.steps.s1.retries).toBe(0)
     expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("an API-key binding failure backs off without retrying or skipping", async () => {
+    const message =
+      "This API key is currently in use from another IP address. Free again from 2026-12-26 11:33 (Europe/Berlin)"
+    const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2) skip
+`)
+    child.reply = () => ({ status: "failed", summary: message })
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("pending")
+    expect(state.steps.s1.retries).toBe(0)
+    expect(state.steps.s1.backoffUntil ?? 0).toBeGreaterThan(clock.now())
+    expect(state.run.status).toBe("running")
+    expect(state.consumed.consecutive_errors).toBe(0)
+
+    // Before the deadline no dispatch happens; past it the step re-dispatches.
+    clock.advance(1_000)
+    await tick(runDir, deps)
+    expect(child.dispatches).toHaveLength(1)
+    const until = state.steps.s1.backoffUntil ?? 0
+    ;(deps.clock as FakeClock).value = until + 1
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(2)
+    expect(state.steps.s1.status).toBe("dispatched")
+  })
+
+  test("three consecutive API-key binding failures keep the run running and re-dispatch", async () => {
+    const message =
+      "This API key is currently in use from another IP address. Free again from 2026-12-26 11:33 (Europe/Berlin)"
+    const { runDir, deps, child } = await boot(`macro one
+step implement tasks/alpha.md on_error retry(2) skip
+`)
+    child.reply = () => ({ status: "failed", summary: message })
+
+    for (let round = 1; round <= 3; round++) {
+      const before = readState(runDir) as RunState
+      if (round > 1) {
+        ;(deps.clock as FakeClock).value = (before.steps.s1.backoffUntil ?? 0) + 1
+      }
+      await tick(runDir, deps)
+      await tick(runDir, deps)
+      const state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("pending")
+      expect(state.steps.s1.retries).toBe(0)
+      expect(state.consumed.consecutive_errors).toBe(0)
+      expect(state.run.status).toBe("running")
+      expect(state.run.stopReason).toBeUndefined()
+    }
+
+    let state = readState(runDir) as RunState
+    const until = state.steps.s1.backoffUntil ?? 0
+    ;(deps.clock as FakeClock).value = until + 1
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(child.dispatches).toHaveLength(4)
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.run.status).toBe("running")
   })
 
   test("the provider backoff counter resets after a verified step", async () => {
