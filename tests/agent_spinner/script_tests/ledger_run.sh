@@ -603,7 +603,10 @@ scenario_probe_containment() {
     setup_repo "$dir"
     ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
     brief="$dir/.agent_spinner/briefs/probe:cheap.txt"
-    token=$(token_of "$dir" probe:cheap)
+    # Read the expected token from the brief's own declared-token line, not from
+    # its last line: token_of's probe branch is that same last line, so a check
+    # built on it could never go red.
+    declared_token=$(sed -n 's/.*carries this token verbatim: //p' "$brief" | head -1)
     if grep -Fq 'Read only this probe brief and the host spawn surface and tool list you observe for the capability probe. Read no `.agent_spinner` run state, no other row'"'"'s brief or return, and never the ledger; write no file and run no shell command that writes.' "$brief"; then
         ok "the probe brief carries the containment block naming its admitted inputs and forbidding run state, other returns, the ledger, and writes"
     else
@@ -620,7 +623,7 @@ scenario_probe_containment() {
         bad "the probe brief keeps its credential sentence beside the containment block"
     fi
     check "the probe brief with the containment block still ends in the bare token" \
-        test "$(tail -1 "$brief")" = "$token"
+        test "$(tail -1 "$brief")" = "$declared_token"
 }
 
 scenario_brief_lint() {
