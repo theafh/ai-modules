@@ -29,14 +29,14 @@ assert_contains() {
   file=$1
   needle=$2
   description=$3
-  grep -Fq "$needle" "$file" || fail "$description"
+  grep -Fq -e "$needle" "$file" || fail "$description"
 }
 
 assert_not_contains() {
   file=$1
   needle=$2
   description=$3
-  if grep -Fq "$needle" "$file"; then
+  if grep -Fq -e "$needle" "$file"; then
     fail "$description"
   fi
 }
@@ -46,7 +46,7 @@ assert_count() {
   needle=$2
   expected=$3
   description=$4
-  count=$(grep -F -c "$needle" "$file" | tr -d ' ')
+  count=$(grep -F -c -e "$needle" "$file" | tr -d ' ')
   [ "$count" = "$expected" ] || fail "$description: expected $expected, got $count"
 }
 
@@ -418,6 +418,85 @@ fi
 
 if find "$repo_root/plugins/ai_dev/skills/task" -type f \( -iname '*registry*' -o -iname '*banner*' \) | grep -q .; then
   fail "task skill added a registry or banner file"
+fi
+
+# Script-backed prior-art gate: task_create's Prior-art gate step and the base
+# <prior_art> section require the staged draft and decision record at transient
+# paths, the pre-call, the proceeding re-invocation, and stopping on a non-zero
+# exit; the cross-link rule is stated once; the pre-change fixture fails the
+# blocked-hit contract.
+assert_contains "$task_create_skill" 'The bundled scripts (`discover_tasks.sh`, `init_tasks.sh`, `lint.py`, `prior_art_scan.py`)' \
+  "task_create path_resolution names prior_art_scan.py alongside the existing scripts"
+assert_contains "$task_skill" 'The bundled scripts (`discover_tasks.sh`, `init_tasks.sh`, `lint.py`, `prior_art_scan.py`)' \
+  "base task path_resolution names prior_art_scan.py alongside the existing scripts"
+assert_contains "$task_create_skill" 'Tier 1 scan is the bundled `prior_art_scan.py`' \
+  "task_create Prior-art gate names the prior_art_scan.py scan"
+assert_contains "$task_create_skill" 'Write the new task as a staged draft at a transient path before this gate' \
+  "task_create Prior-art gate writes the staged draft at a transient path"
+assert_contains "$task_create_skill" 'record every hit that proceeds in a transient plain-text decision record' \
+  "task_create Prior-art gate writes the decision record at a transient path"
+assert_contains "$task_create_skill" 'pre-call with no `--decision`' \
+  "task_create Prior-art gate runs the pre-call without --decision"
+assert_contains "$task_create_skill" 'exits 1 on any Tier 1 hit' \
+  "task_create Prior-art gate treats pre-call exit 1 as the Tier 2 trigger"
+assert_contains "$task_create_skill" 'Re-invoke the script with `--decision` and `--task-file` for every hit that proceeds' \
+  "task_create Prior-art gate re-invokes with --decision and --task-file for every proceeding hit"
+assert_contains "$task_create_skill" 'after the user'"'"'s call for a non-`Novel` class and, for a `Novel` class, with no user call once its record is written' \
+  "task_create Prior-art gate runs the second call after the user's call for non-Novel and with no user call for Novel"
+assert_contains "$task_create_skill" 'stop the write on its non-zero exit' \
+  "task_create Prior-art gate stops on the script's non-zero exit"
+assert_contains "$task_create_skill" 'Move the staged draft from its transient path into `<tasks>/<scope>_<name>.md`' \
+  "task_create step 7 moves the staged draft into tasks/"
+
+assert_contains "$task_skill" 'python3 "$TASK_SKILL_DIR/scripts/prior_art_scan.py"' \
+  "base <prior_art> Tier 1 names the resolved prior_art_scan.py invocation"
+assert_contains "$task_skill" 'Write the new task as a staged draft at a transient path before this gate' \
+  "base <prior_art> writes the staged draft at a transient path"
+assert_contains "$task_skill" 'transient plain-text decision record of four `key: value` lines' \
+  "base <prior_art> records the decision at a transient path"
+assert_contains "$task_skill" 'a pre-call with no `--decision` whose `--class` is optional' \
+  "base <prior_art> defines the pre-call with optional class"
+assert_contains "$task_skill" 'reports the Tier 1 hits and exits 1 on any Tier 1 hit' \
+  "base <prior_art> pre-call reports hits and exits 1 on any hit"
+assert_contains "$task_skill" 'exits 0 only when the scan finds no hits' \
+  "base <prior_art> pre-call exits 0 only on no hits"
+assert_contains "$task_skill" 'a second call passing `--decision <record>` and `--task-file <draft>` that runs for every hit that proceeds' \
+  "base <prior_art> second call passes --decision and --task-file for every proceeding hit"
+assert_contains "$task_skill" 'after the user'"'"'s call for a non-`Novel` class and, for a `Novel` class, with no user call once its record is written' \
+  "base <prior_art> second call runs after the user's call for non-Novel and with no user call for Novel"
+assert_contains "$task_skill" 'whose non-zero exit stops the write' \
+  "base <prior_art> stops the write on a non-zero exit"
+assert_contains "$task_skill" 'Move the staged draft from its transient path into `<tasks>/<scope>_<name>.md`' \
+  "base <write> moves the staged draft into tasks/"
+assert_contains "$task_skill" 'When creation proceeds against a related archived or live task — any archived status, `finished` or `deferred` — the new file'"'"'s `## Context` links that precedent per the `<markdown_policy>` cross-link discipline.' \
+  "base <prior_art> states the canonical cross-link rule"
+assert_count "$task_skill" 'links that precedent per the `<markdown_policy>` cross-link discipline' 1 \
+  "base <prior_art> keeps one canonical cross-link statement"
+assert_not_contains "$task_skill" 'For related precedent, cross-link it in `## Context` when the `<markdown_policy>` cross-link discipline keeps the link.' \
+  "pre-change Novel cross-link sentence is superseded"
+assert_not_contains "$task_skill" 'When they choose to proceed anyway, cross-link the related task(s) in `## Context`.' \
+  "pre-change proceed cross-link sentence is superseded"
+assert_contains "$task_skill" 'create as new anyway, fold the fitting delta into an open task, file a follow-up that extends and cross-links the shipped `finished` task, narrow this task to only the genuinely-new remainder, file a new task that picks up the deferred work and links the deferred task, whose archived status stays final under `<status_discipline>`, or skip creation when overlap is total.' \
+  "base <prior_art> disposition list stays unchanged"
+
+prior_art_gate_fixture="$repo_root/tests/task/script_tests/fixtures/task_create_prior_art_gate_prechange.txt"
+[ -f "$prior_art_gate_fixture" ] || fail "pre-change Prior-art gate fixture is staged"
+assert_not_contains "$prior_art_gate_fixture" 'prior_art_scan.py' \
+  "pre-change fixture contains no script invocation"
+assert_not_contains "$prior_art_gate_fixture" '--decision' \
+  "pre-change fixture carries no decision record gate"
+blocked_hit_contract() {
+  file=$1
+  grep -Fq 'prior_art_scan.py' "$file" \
+    && grep -Fq -e '--decision' "$file" \
+    && grep -Fq -e '--task-file' "$file" \
+    && grep -Fq 'exits 1 on any Tier 1 hit' "$file" \
+    && grep -Fq 'non-zero exit' "$file"
+}
+blocked_hit_contract "$task_create_skill" \
+  || fail "live task_create Prior-art gate satisfies the blocked-hit contract"
+if blocked_hit_contract "$prior_art_gate_fixture"; then
+  fail "pre-change fixture unexpectedly satisfies the blocked-hit contract"
 fi
 
 printf 'PASS: task standing-doc conventions\n'

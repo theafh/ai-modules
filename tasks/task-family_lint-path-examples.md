@@ -2,7 +2,7 @@
 description: "Replace bare scripts/lint.py, discover_tasks.sh, and init_tasks.sh invocations in task/SKILL.md with resolved absolute-path commands."
 scope: plugins/ai_dev/skills/task
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-28T08:09:04Z
+updated: 2026-12-29T06:16:12Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -21,7 +21,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- Rewrite every bare `scripts/...` invocation in `plugins/ai_dev/skills/task/SKILL.md` to a resolved absolute-path form, naming the skill directory resolution once: in prose use the shell-valid quoted form `python3 "$TASK_SKILL_DIR/scripts/lint.py"`, and in the `<discover>` and `<lint>` bash blocks assign `TASK_SKILL_DIR` from the resolved skill directory and invoke `python3 "$TASK_SKILL_DIR/scripts/lint.py"` / `"$TASK_SKILL_DIR/scripts/discover_tasks.sh"` / `"$TASK_SKILL_DIR/scripts/init_tasks.sh"`, stating beside the first use that `TASK_SKILL_DIR` is the skill directory resolved per `<path_resolution>` so each example runs as copied. Keep the `<path_resolution>` rule as the canonical statement. Coordinate with [the prior-art gate task](task-family_create-prior-art-gate.md), which adds a script invocation to `<prior_art>`; whichever lands second keeps that invocation in the resolved form.
+- Rewrite every bare `scripts/...` invocation in `plugins/ai_dev/skills/task/SKILL.md` to a resolved absolute-path form, naming the skill directory resolution once: in prose use the shell-valid quoted form `python3 "$TASK_SKILL_DIR/scripts/lint.py"`, and in the `<discover>` and `<lint>` bash blocks assign `TASK_SKILL_DIR` from the resolved skill directory and invoke `python3 "$TASK_SKILL_DIR/scripts/lint.py"` / `"$TASK_SKILL_DIR/scripts/discover_tasks.sh"` / `"$TASK_SKILL_DIR/scripts/init_tasks.sh"`, stating beside the first use that `TASK_SKILL_DIR` is the skill directory resolved per `<path_resolution>` so each example runs as copied. Keep the `<path_resolution>` rule as the canonical statement. Coordinate with [the prior-art gate task](archive/task-family_create-prior-art-gate.md), which adds a script invocation to `<prior_art>`; whichever lands second keeps that invocation in the resolved form.
 - Add deterministic assertions in `tests/task/script_tests/contract_run.sh` that `plugins/ai_dev/skills/task/SKILL.md` contains no bare `scripts/<name>` invocation, matched with the anchored pattern `(^|[^/[:alnum:]_.-])scripts/[A-Za-z0-9_-]+(\.[A-Za-z0-9]+)?` so resolved forms such as `$TASK_SKILL_DIR/scripts/lint.py` do not match, with no carve-out for prohibition prose: `<path_resolution>` names the forbidden form as `scripts/...` and never quotes a concrete bare invocation, so the Acceptance grep exits 1 on the finished file.
 - **Out of scope:** changing the script filenames or their behavior; this task only fixes the invocation paths in the skill text.
 

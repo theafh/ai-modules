@@ -1,7 +1,7 @@
 ---
 name: task
 description: Manage the project task backlog as plain markdown files in tasks/. Use when the user asks to list, query, update, or expand tasks, break a design doc into trackable tasks, ask what is left to do, or triage or split backlog items; load before reading a design doc, exploring the repository, or editing task files. The fallback for any tasks, todos, or backlog request naming no single lifecycle step; one named step belongs to a sibling (create, check, explain, select, implement, audit, finish).
-version: 1.3.61
+version: 1.3.62
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -294,7 +294,7 @@ Every coherence repair writes `status` as the family `<status_discipline>` rule 
 <workflows>
 
 <path_resolution>
-The bundled scripts (`discover_tasks.sh`, `init_tasks.sh`, `lint.py`) live in `scripts/` next to this `SKILL.md`. Resolve each script's absolute path by combining the directory of this `SKILL.md` with `scripts/<script-name>` and invoke that absolute path, never a bare `scripts/...`, which resolves against the current working directory (the target project) rather than the skill, and so finds the project's own `scripts/` or nothing. Every agentic IDE that surfaces a skill exposes the file path it loaded the skill from, so the parent directory is always knowable. If the first invocation reports a missing file, re-resolve the absolute path once before treating the script as failed; never conclude the script is absent because of perceived path uncertainty.
+The bundled scripts (`discover_tasks.sh`, `init_tasks.sh`, `lint.py`, `prior_art_scan.py`) live in `scripts/` next to this `SKILL.md`. Resolve each script's absolute path by combining the directory of this `SKILL.md` with `scripts/<script-name>` and invoke that absolute path, never a bare `scripts/...`, which resolves against the current working directory (the target project) rather than the skill, and so finds the project's own `scripts/` or nothing. Every agentic IDE that surfaces a skill exposes the file path it loaded the skill from, so the parent directory is always knowable. If the first invocation reports a missing file, re-resolve the absolute path once before treating the script as failed; never conclude the script is absent because of perceived path uncertainty.
 </path_resolution>
 
 <verification_economy>
@@ -348,20 +348,20 @@ When a user-specific or sensitive specific might be necessary and it is unclear 
 <prior_art>
 Before naming and writing, confirm the request is not already captured or already built, a two-tier gate that stays cheap until there is a reason to dig.
 
-**Tier 1: fast scan, always.** Derive a few distinctive terms from the task's intent and `rg` them across both `tasks/` and `tasks/archive/` (the `<query>` search). This is a quick keyword pass over every existing task file, open and closed.
+**Tier 1: fast scan, always.** Derive a few distinctive terms from the task's intent and run the bundled `prior_art_scan.py` over both `tasks/` and `tasks/archive/` (the `<query>` search), resolving its absolute path per `<path_resolution>`: `python3 "$TASK_SKILL_DIR/scripts/prior_art_scan.py" --terms <term> ...`, where `TASK_SKILL_DIR` is the skill directory resolved per `<path_resolution>`. Write the new task as a staged draft at a transient path before this gate, and record every hit that proceeds in a transient plain-text decision record of four `key: value` lines: `hit` (the matched hit's path relative to the project root, the tasks root's parent), `class` (the Tier 2 class below), `relatedness` (`related` for a related precedent the `<markdown_policy>` cross-link discipline keeps, `incidental` for a keyword-overlap-only `Novel` hit), and `choice` (the user's non-empty choice, or the fixed literal `proceed` for a `Novel` class where no user call is needed). Invoke the script in two calls: a pre-call with no `--decision` whose `--class` is optional, which reports the Tier 1 hits and exits 1 on any Tier 1 hit — `Novel` or non-`Novel` — so the flow surfaces the hits and runs Tier 2 classification, and exits 0 only when the scan finds no hits; and a second call passing `--decision <record>` and `--task-file <draft>` that runs for every hit that proceeds — after the user's call for a non-`Novel` class and, for a `Novel` class, with no user call once its record is written — and whose non-zero exit stops the write. The pre-call's exit 1 is a report-and-classify signal, not a user-decision gate, so a `Novel` hit still continues to `<scope>` per this gate without a user decision.
 
 - **No hits** → the request is novel as far as the backlog records; continue to `<scope>`. Stop here; do not escalate.
 - **One or more hits** → escalate to Tier 2, scoped to the matched material.
 
 **Tier 2: in-depth analysis, only when Tier 1 hits.** Investigate whether the requested work is genuinely new, partly done, or fully done. Read each matched task file in full, and inspect the project itself (the code, modules, and docs the request would touch) to judge the real implementation state rather than trusting a task's stated status. Classify the request as one of:
 
-- **Novel**: nothing covers the requested work. That includes incidental keyword overlap, and related precedent that shares context (the same module, dependency, or a settled pattern) while covering none of the requested work. Continue to `<scope>`. For related precedent, cross-link it in `## Context` when the `<markdown_policy>` cross-link discipline keeps the link.
+- **Novel**: nothing covers the requested work. That includes incidental keyword overlap, and related precedent that shares context (the same module, dependency, or a settled pattern) while covering none of the requested work. Continue to `<scope>`.
 - **Already an open task**: an open task in `tasks/` already captures this work.
 - **Partially covered**: part of the requested work itself already exists (in a live task, in an archived `finished`/`deferred` task, or already in the codebase) and some is genuinely new. When a hit lands on archived `finished` work or code already in place, re-derive the genuinely-new delta before recommending any file write: identify what is redundant, what extends shipped work, and what remains unrelated and new.
 - **Already implemented**: the codebase or archived `finished` work already covers the full request.
 - **Already deferred**: an archived `deferred` task already weighed this and parked it.
 
-**Surface, never auto-resolve.** Report the classification with concrete evidence (the matched file paths and the specific code that already covers the work), then surface the overlap and proposed split before asking the user how to proceed: create as new anyway, fold the fitting delta into an open task, file a follow-up that extends and cross-links the shipped `finished` task, narrow this task to only the genuinely-new remainder, file a new task that picks up the deferred work and links the deferred task, whose archived status stays final under `<status_discipline>`, or skip creation when overlap is total. Write a file only after the user's call. When they choose to proceed anyway, cross-link the related task(s) in `## Context`.
+**Surface, never auto-resolve.** Report the classification with concrete evidence (the matched file paths and the specific code that already covers the work), then surface the overlap and proposed split before asking the user how to proceed: create as new anyway, fold the fitting delta into an open task, file a follow-up that extends and cross-links the shipped `finished` task, narrow this task to only the genuinely-new remainder, file a new task that picks up the deferred work and links the deferred task, whose archived status stays final under `<status_discipline>`, or skip creation when overlap is total. Write a file only after the user's call. When creation proceeds against a related archived or live task — any archived status, `finished` or `deferred` — the new file's `## Context` links that precedent per the `<markdown_policy>` cross-link discipline.
 </prior_art>
 
 <scope>
@@ -373,7 +373,7 @@ Pick a `<name>` that is compact, descriptive, and unique within `tasks/` *and* `
 </name>
 
 <write>
-Create `<tasks>/<scope>_<name>.md` with the frontmatter from `<frontmatter>` (status: `open`, `reported-by` resolved via `<user_name_chain>`, created/updated set to now) and a body that opens with `# Title` and fills the sections in `<body>`.
+Move the staged draft from its transient path into `<tasks>/<scope>_<name>.md`, carrying the frontmatter from `<frontmatter>` (status: `open`, `reported-by` resolved via `<user_name_chain>`, created/updated set to now) and a body that opens with `# Title` and fills the sections in `<body>`.
 </write>
 
 <lint_after_create>

@@ -2,13 +2,13 @@
 # Bundled-script unit tests for the task skill family.
 #
 # Scope: the shell + python programs shipped with the base `task` skill
-# (discover_tasks.sh, init_tasks.sh, lint.py) — NOT the skills'
-# agent-level behavior. Skill prose behavior (base `task` and the seven
-# siblings) is covered by tests/task/evals/ under the skill-creator
+# (discover_tasks.sh, init_tasks.sh, lint.py, prior_art_scan.py) — NOT the
+# skills' agent-level behavior. Skill prose behavior (base `task` and the
+# seven siblings) is covered by tests/task/evals/ under the skill-creator
 # convention; family routing by tests/trigger_evals/task.json.
 #
 # The seven sibling skills (task_create/_check/_select/_implement/_audit/
-# _finish/_fix) ship no scripts of their own — they lean on these three. So
+# _finish/_fix) ship no scripts of their own — they lean on these four. So
 # this file is the full mechanical surface for the whole family.
 #
 # Coverage groups:
@@ -58,6 +58,7 @@ SKILL_DIR="$REPO_ROOT/plugins/ai_dev/skills/task"
 LINT="$SKILL_DIR/scripts/lint.py"
 DISCOVER="$SKILL_DIR/scripts/discover_tasks.sh"
 INIT="$SKILL_DIR/scripts/init_tasks.sh"
+PRIOR_ART="$SKILL_DIR/scripts/prior_art_scan.py"
 
 SCRATCH="$SCRIPT_DIR/scratch"
 RESULTS="$SCRIPT_DIR/../results/script_tests.log"
@@ -3869,6 +3870,261 @@ EOF
 }
 
 scenario eg4 "proof-strength: grades the strengthened test behaviorally" eg4_proof_strength_fails_on_untouched_fixture
+
+###############################################################################
+# prior_art_scan.py scenarios.
+###############################################################################
+
+# run_prior_art [args...] -> echoes "<exit>|<combined output>".
+run_prior_art() {
+    local out rc
+    out=$(python3 "$PRIOR_ART" "$@" 2>&1) && rc=0 || rc=$?
+    printf '%s|%s' "$rc" "$out"
+}
+
+# stage_prior_hit <tasks> -> writes an archived task carrying a distinctive
+# prior-art term and echoes its project-root-relative path.
+stage_prior_hit() {
+    local tasks=$1 now rel
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    cat > "$tasks/archive/test_prior-hit.md" <<EOF
+---
+description: "prior-art fixture covering burstfloor reconciliation"
+scope: "test"
+created: $now
+updated: $now
+status: finished
+reported-by: Test User
+---
+
+# Prior-art fixture
+
+A finished task that mentions burstfloor for the prior-art scan.
+EOF
+    rel="${tasks##*/}/archive/test_prior-hit.md"
+    printf '%s' "$rel"
+}
+
+# write_prior_decision <path> <hit_rel> <class> <relatedness> <choice>
+write_prior_decision() {
+    local path=$1 hit=$2 class=$3 relatedness=$4 choice=$5
+    mkdir -p "$(dirname "$path")"
+    cat > "$path" <<EOF
+hit: $hit
+class: $class
+relatedness: $relatedness
+choice: $choice
+EOF
+}
+
+# write_prior_draft <path> <context body> -> a staged draft at a transient
+# path with a ## Context section holding the supplied content.
+write_prior_draft() {
+    local path=$1 context=$2 now
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    mkdir -p "$(dirname "$path")"
+    cat > "$path" <<EOF
+---
+description: "staged draft for the prior-art gate"
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# New task
+
+## Goal
+
+Do the new work.
+
+## Context
+
+$context
+EOF
+}
+
+pa0_help_exits_zero() {
+    local ret rc out ok=true
+    ret=$(run_prior_art --help)
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 0 (--help)" "$rc" "0" || ok=false
+    assert_contains "help names the scan and decision record" "$out" "--decision" || ok=false
+    $ok
+}
+
+pa1_blocked_hit_without_decision() {
+    local tasks hit ret rc out ok=true
+    tasks=$(fresh_tasks pa1)
+    hit=$(stage_prior_hit "$tasks")
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 1 (Tier 1 hit without a decision blocks)" "$rc" "1" || ok=false
+    assert_contains "reports the matched hit" "$out" "$hit" || ok=false
+    $ok
+}
+
+pa2_proceeding_related_with_link() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa2); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "See [the precedent](archive/test_prior-hit.md)."
+    write_prior_decision "$decision" "$hit" "Partially covered" "related" "create as new anyway"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Partially covered" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 0 (related hit with recorded decision and Context link proceeds)" "$rc" "0" || ok=false
+    assert_contains "reports the proceeding hit" "$out" "$hit" || ok=false
+    $ok
+}
+
+pa3_proceeding_related_missing_link() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa3); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "No precedent link here."
+    write_prior_decision "$decision" "$hit" "Partially covered" "related" "create as new anyway"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Partially covered" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 1 (related hit whose Context omits the link blocks)" "$rc" "1" || ok=false
+    assert_contains "names the missing Context cross-link" "$out" "## Context" || ok=false
+    $ok
+}
+
+pa4_non_novel_incidental_blocks() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa4); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "See [the precedent](archive/test_prior-hit.md)."
+    write_prior_decision "$decision" "$hit" "Already implemented" "incidental" "create as new anyway"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Already implemented" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 1 (non-Novel incidental mark blocks)" "$rc" "1" || ok=false
+    assert_contains "explains incidental is Novel-only" "$out" "incidental" || ok=false
+    $ok
+}
+
+pa5_novel_related_missing_link() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa5); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "No precedent link here."
+    write_prior_decision "$decision" "$hit" "Novel" "related" "proceed"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Novel" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 1 (Novel related hit whose Context omits the link blocks)" "$rc" "1" || ok=false
+    $ok
+}
+
+pa6_novel_related_with_link() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa6); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "See [the precedent](archive/test_prior-hit.md)."
+    write_prior_decision "$decision" "$hit" "Novel" "related" "proceed"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Novel" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 0 (Novel related hit with Context link proceeds)" "$rc" "0" || ok=false
+    $ok
+}
+
+pa7_novel_incidental_no_link() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa7); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "No precedent link here."
+    write_prior_decision "$decision" "$hit" "Novel" "incidental" "proceed"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Novel" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 0 (Novel incidental hit proceeds without a link)" "$rc" "0" || ok=false
+    $ok
+}
+
+pa8_novel_malformed_decision() {
+    local tasks root hit decision ret rc out ok=true
+    tasks=$(fresh_tasks pa8); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    decision="$root/staging/transient/decision.txt"
+    mkdir -p "$(dirname "$decision")"
+    printf 'hit: %s\nclass: Novel\nrelatedness: incidental\n' "$hit" > "$decision"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Novel" --decision "$decision")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 1 (malformed Novel decision record blocks)" "$rc" "1" || ok=false
+    assert_contains "names the malformed record" "$out" "decision record" || ok=false
+    $ok
+}
+
+pa9_transient_draft_links_final_tasks_location() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa9); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "See [the precedent](archive/test_prior-hit.md)."
+    write_prior_decision "$decision" "$hit" "Partially covered" "related" "create as new anyway"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Partially covered" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 0 (transient draft link resolved against final tasks/ location)" "$rc" "0" || ok=false
+    $ok
+}
+
+pa10_transient_relative_link_only_blocks() {
+    local tasks root hit draft decision ret rc out ok=true
+    tasks=$(fresh_tasks pa10); root=$(dirname "$tasks")
+    hit=$(stage_prior_hit "$tasks")
+    draft="$root/staging/transient/test_new-task.md"
+    decision="$root/staging/transient/decision.txt"
+    write_prior_draft "$draft" "See [the precedent](../../tasks/archive/test_prior-hit.md)."
+    write_prior_decision "$decision" "$hit" "Partially covered" "related" "create as new anyway"
+    ret=$(run_prior_art --terms burstfloor --tasks-root "$tasks" \
+        --class "Partially covered" --decision "$decision" --task-file "$draft")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 1 (transient-only relative link fails after the move)" "$rc" "1" || ok=false
+    $ok
+}
+
+pa11_no_hit_proceeds() {
+    local tasks ret rc out ok=true
+    tasks=$(fresh_tasks pa11)
+    ret=$(run_prior_art --terms nomatchterm --tasks-root "$tasks")
+    rc=${ret%%|*}; out=${ret#*|}
+    assert_eq "exit 0 (clean no-hit scan)" "$rc" "0" || ok=false
+    assert_contains "reports no hits" "$out" "No Tier 1 hits" || ok=false
+    $ok
+}
+
+scenario pa0 "prior-art: --help exits 0" pa0_help_exits_zero
+scenario pa1 "prior-art: Tier 1 hit without decision blocks" pa1_blocked_hit_without_decision
+scenario pa2 "prior-art: related hit with decision and Context link proceeds" pa2_proceeding_related_with_link
+scenario pa3 "prior-art: related hit missing Context link blocks" pa3_proceeding_related_missing_link
+scenario pa4 "prior-art: non-Novel incidental mark blocks" pa4_non_novel_incidental_blocks
+scenario pa5 "prior-art: Novel related hit missing link blocks" pa5_novel_related_missing_link
+scenario pa6 "prior-art: Novel related hit with link proceeds" pa6_novel_related_with_link
+scenario pa7 "prior-art: Novel incidental hit without link proceeds" pa7_novel_incidental_no_link
+scenario pa8 "prior-art: malformed Novel decision record blocks" pa8_novel_malformed_decision
+scenario pa9 "prior-art: transient draft link resolves at final tasks/ location" pa9_transient_draft_links_final_tasks_location
+scenario pa10 "prior-art: transient-only relative link blocks" pa10_transient_relative_link_only_blocks
+scenario pa11 "prior-art: clean no-hit scan proceeds" pa11_no_hit_proceeds
 
 ###############################################################################
 # Summary

@@ -1,8 +1,9 @@
 # tests/task_create: Decide-or-label and prior-art harness
 
 Pattern A (skill-creator-aligned). `task_create` ships no scripts of its own.
-It drives the base `task` skill's `discover_tasks.sh`, `init_tasks.sh`, and
-`lint.py`, which `tests/task/script_tests/` already covers. So
+It drives the base `task` skill's `discover_tasks.sh`, `init_tasks.sh`,
+`lint.py`, and `prior_art_scan.py`, which `tests/task/script_tests/` already
+covers. So
 `script_tests/run.sh` here tests the eval grader instead: each case stages an
 eval, installs a chosen task body under the sandbox's `tasks/`, and reads one
 `evals/grade.sh` check's verdict, which keeps the label forms recorded draws

@@ -3,7 +3,7 @@
 #
 # Drives three runners, in order:
 #   - script_tests/run.sh:          lint.py / discover_tasks.sh /
-#                                   init_tasks.sh unit tests
+#                                   init_tasks.sh / prior_art_scan.py unit tests
 #   - script_tests/contract_run.sh: family contract assertions over the
 #                                   hub, its siblings, and the family agents
 #   - evals/test_run.py:            the eval runner's artefact declarations,

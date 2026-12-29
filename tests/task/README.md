@@ -6,13 +6,14 @@ directory named for the skill it covers. It holds the whole family: the
 base `task` skill plus its siblings (`task_create`, `task_check`,
 `task_auto_check`, `task_explain`, `task_select`, `task_implement`,
 `task_audit`, `task_finish`, `task_fix`). The siblings ship no scripts of
-their own, so the bundled-script surface is the base skill's three
-programs; each sibling's *behavior* gets its own eval. `task_create/` and
+their own, so the bundled-script surface is the base skill's four
+programs (`discover_tasks.sh`, `init_tasks.sh`, `lint.py`, and
+`prior_art_scan.py`); each sibling's *behavior* gets its own eval. `task_create/` and
 `task_auto_check/` carry their own behavioral harnesses beside this one.
 
 | Surface | Where | What it covers | Runner |
 | --- | --- | --- | --- |
-| Bundled scripts | `script_tests/run.sh` | `discover_tasks.sh`, `init_tasks.sh`, and the full `lint.py` check set | `./tests/task/run_all.sh` |
+| Bundled scripts | `script_tests/run.sh` | `discover_tasks.sh`, `init_tasks.sh`, `prior_art_scan.py`, and the full `lint.py` check set | `./tests/task/run_all.sh` |
 | Family contract | `script_tests/contract_run.sh` | the prose contract across the hub, its siblings, and the family agents: one canonical rule statement per rule, siblings citing rather than copying it, and the standing-doc presence gates | `./tests/task/run_all.sh` |
 | Runner declarations and parallel surface | `evals/test_run.py` | every eval that grades the sandbox's whole `git status` declares no artefact the micro-deployment writes into the sandbox project, the agent-spawning siblings keep their agents, and the Pattern A runner's worker pool, nested-loop tail width, timing fields, and hermetic host-guard overlap proof hold | `./tests/task/run_all.sh` |
 | Skill behavior | `evals/` | a behavioral eval per family member, plus dependency evals for task_implement / task_select (stage → agent → grade) | operator-driven, see `evals/README.md` |

@@ -28,7 +28,7 @@ pool at up to 4 workers on DeepSeek and 1 on Claude/Cursor.
 ./tests/task/run_all.sh
 
 # Any one surface alone while debugging it
-bash tests/task/script_tests/run.sh           # lint.py / discover / init units
+bash tests/task/script_tests/run.sh           # lint.py / discover_tasks.sh / init_tasks.sh / prior_art_scan.py units
 bash tests/task/script_tests/contract_run.sh  # family prose-contract assertions
 python3 tests/task/evals/test_run.py          # eval-runner artefact declarations
 
