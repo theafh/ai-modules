@@ -1165,6 +1165,46 @@ s29_verifier_combined_set_check() {
   $ok
 }
 
+# Reviewer fan-out is bounded: at most three auto_reviewer_task helpers in
+# flight per run, dispatched in waves that wait for each wave's returns before
+# the next, with <plan_repairs> pointing at that bound. The old unbounded
+# "once per applicable stance" dispatch wording is gone.
+s30_reviewer_concurrency_bound() {
+  local ok=true tmp block mutated
+  tmp="$(mktemp -d)"
+  block="$tmp/stances.txt"
+  awk '/<reviewer_stances>/,/<\/reviewer_stances>/' "$SKILL" | tr '\n' ' ' | tr -s ' ' > "$block"
+  assert_contains "reviewer_stances caps in-flight helpers at three per run" "$block" \
+    "at most three \`auto_reviewer_task\` helpers in flight per run" || ok=false
+  assert_contains "reviewer_stances requires bounded waves waiting for each wave's returns" "$block" \
+    "dispatched in bounded waves that save and wait for each wave's returns through \`<helper_wait>\` before launching the next wave" || ok=false
+  assert_contains "reviewer_stances states the bound applies to each run" "$block" \
+    "This bound applies to each \`task_auto_check\` run." || ok=false
+  assert_contains "plan_repairs points at the reviewer cap" "$SKILL" \
+    "within the three-helper in-flight cap and bounded-wave wait rule in \`<reviewer_stances>\`" || ok=false
+  assert_not_contains_re "the unbounded once-per-applicable-stance wording is gone" "$SKILL" \
+    "once per applicable stance" || ok=false
+
+  # Fail branch: removing the cap sentence or restoring the old wording turns
+  # the assertions red.
+  mutated="$tmp/cap-removed.txt"
+  sed 's/at most three `auto_reviewer_task` helpers in flight per run//' "$block" > "$mutated"
+  if assert_contains "fail branch: removed cap is detected" "$mutated" \
+    "at most three \`auto_reviewer_task\` helpers in flight per run" >/dev/null 2>&1; then
+    log "    fail branch: cap removal went undetected"
+    ok=false
+  fi
+  mutated="$tmp/old-wording.txt"
+  sed 's/Spawn `auto_reviewer_task` for each applicable stance/Spawn `auto_reviewer_task` once per applicable stance/' "$block" > "$mutated"
+  if assert_not_contains_re "fail branch: restored old wording is detected" "$mutated" \
+    "once per applicable stance" >/dev/null 2>&1; then
+    log "    fail branch: restored old wording went undetected"
+    ok=false
+  fi
+  rm -rf "$tmp"
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
@@ -1174,6 +1214,7 @@ scenario s26 "concurrent-modification guard runs the bundled baseline check at e
 scenario s27 "relay cleanup uses the guardrail-safe sequence and forbids find -exec rm" s27_relay_cleanup_guardrail_safe
 scenario s28 "every read-side task agent carries the secret-handling rule" s28_read_side_secret_handling
 scenario s29 "verifier re-reads the combined approved edit set and rejects interaction defects" s29_verifier_combined_set_check
+scenario s30 "reviewer fan-out is capped at three in flight with wave-based waits" s30_reviewer_concurrency_bound
 
 log ""
 log "================================================================"
