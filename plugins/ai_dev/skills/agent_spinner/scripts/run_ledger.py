@@ -822,9 +822,9 @@ class Ledger(object):
 
         Only copies recorded under the run directory are admitted: the row's
         own brief, start marker, and return; the snapshot and baseline copies
-        under the run directory; and any path the row's permission block
-        explicitly permits. A live working-tree path named in the brief body
-        is never admitted.
+        under the run directory; the run's per-file diffs under `diffs/`; and
+        any path the row's permission block explicitly permits. A live
+        working-tree path named in the brief body is never admitted.
         """
         label = row.get("label", "")
         admitted = set(
@@ -844,6 +844,11 @@ class Ledger(object):
             if not os.path.isdir(base):
                 continue
             for dirpath, _dirnames, filenames in os.walk(base):
+                for name in filenames:
+                    admitted.add(norm_path(self.root, os.path.join(dirpath, name)))
+        diffs_base = self.path("diffs")
+        if os.path.isdir(diffs_base):
+            for dirpath, _dirnames, filenames in os.walk(diffs_base):
                 for name in filenames:
                     admitted.add(norm_path(self.root, os.path.join(dirpath, name)))
         permissions = self.run.get("permissions", {}).get(label, {})
@@ -2028,6 +2033,20 @@ def recorded_input_path(led, label, rel):
     return ""
 
 
+def recorded_copy_path(led, label, rel):
+    """Return the recorded copy at rel when rel already lies under a copy tree."""
+    bases = [
+        norm_path(led.root, led.path("snapshots", "inputs", label)),
+        norm_path(led.root, led.path("baseline", "inputs", label)),
+        norm_path(led.root, led.path("baseline", "copies")),
+    ]
+    for base in bases:
+        if rel == base or rel.startswith(base + "/"):
+            path = os.path.join(led.root, rel)
+            return path if os.path.isfile(path) else ""
+    return ""
+
+
 def validate_return(led, row, text, source):
     errors = []
     label = row.get("label", "")
@@ -2087,7 +2106,7 @@ def validate_return(led, row, text, source):
         path = entry.get(examined_fields[0], "")
         how = entry.get(examined_fields[1], "")
         receipt = entry.get(examined_fields[2], "")
-        examined_paths.append(path)
+        examined_paths.append(path if is_placeholder(path) else norm_path(led.root, path))
         if is_placeholder(path):
             errors.append("examined path is a placeholder: %r" % path)
         if how not in EXAMINED_HOW_VALUES:
@@ -2114,7 +2133,9 @@ def validate_return(led, row, text, source):
                 % (path, snapshot_stamp, row.get("dispatched_at"))
             )
             continue
-        recorded = recorded_input_path(led, label, snapshot_rel)
+        recorded = recorded_copy_path(led, label, snapshot_rel) or recorded_input_path(
+            led, label, snapshot_rel
+        )
         if not recorded:
             if is_placeholder(receipt):
                 errors.append("examined receipt is a placeholder for %s" % path)
@@ -2132,7 +2153,7 @@ def validate_return(led, row, text, source):
 
     obligations = led.run.get("obligations", {}).get(label, []) or []
     for required in obligations:
-        if required not in examined_paths:
+        if required not in examined_paths and norm_path(led.root, required) not in examined_paths:
             errors.append("examined list does not cover obligation %s" % required)
 
     checklist_fields = RETURN_LIST_KEY_FIELDS["checklist"]

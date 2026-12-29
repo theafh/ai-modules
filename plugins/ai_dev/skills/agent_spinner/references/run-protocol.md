@@ -284,9 +284,10 @@ reference, written to a file under the run directory before the call. It
 records each path the log shows read in full as tool evidence, each read
 outside the row's admitted inputs — the recorded copies under
 `snapshots/inputs/<label>/` and `baseline/inputs/<label>/` or
-`baseline/copies/`, the row's own brief, start marker, and return, and any path
-its permission block permits, never a live working-tree path named only in the
-brief — each shell command that invokes the ledger, and each spawn call. On a
+`baseline/copies/`, the run's per-file diffs under `diffs/`, the row's own
+brief, start marker, and return, and any path its permission block permits,
+never a live working-tree path named only in the brief — each shell command
+that invokes the ledger, and each spawn call. On a
 row already accepted, the audit adds its records and
 leaves the row's state unchanged. At the inline floor, where one context runs
 every pass, `--own-session` audits the orchestrator's own session log: it skips
@@ -360,8 +361,9 @@ Every reading pass reads a snapshot, a file copy under `snapshots/inputs/<label>
 made by `snapshot`, and a blind pass reads `snapshot --base`. A pass's admitted
 inputs are the recorded copies under `snapshots/inputs/<label>/` and the
 baseline copies under `baseline/inputs/<label>/` and `baseline/copies/`, the
-row's own brief, start marker, and return, and any path its permission block
-permits; a brief admits no live working-tree path. One `snapshot` call
+run's per-file diffs under `diffs/`, the row's own brief, start marker, and
+return, and any path its permission block permits; a brief admits no live
+working-tree path. One `snapshot` call
 records every path it names for the row, so a pass that reads several committed
 files carries a receipt for each. The run writes no ref, tree, commit, or object
 into the user's repository.

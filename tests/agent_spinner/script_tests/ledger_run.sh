@@ -3885,6 +3885,37 @@ PY
     else
         bad "a writer-row log reading both recorded baseline copy forms records no outside read"
     fi
+
+    dir="$1/diffs"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt --bound 60 >/dev/null 2>&1
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    ledger "$dir" diff >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/diffs/a.txt.diff"}}}
+LOG
+    ledger "$dir" accept produce:a --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+outside = set(audit["outside_reads"])
+ok = outside == set() and ".agent_spinner/diffs/a.txt.diff" in audit["full_reads"]
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "a log reading the run's per-file diff records no outside read"
+    else
+        bad "a log reading the run's per-file diff records no outside read"
+    fi
 }
 
 write_format_a() {
@@ -7689,6 +7720,21 @@ scenario_examined_absolute_paths() {
         bad "an absolute in-root examined path with no recorded copy is refused rather than read from the live file (rc=$rc)"
     fi
 
+    # An absolute in-root examined path covers its root-relative obligation.
+    dir="$base/absolute-obligation"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"$dir/a.txt\",\"how\":\"full\",\"receipt\":\"alpha\"}]}"
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "an absolute in-root examined path covers its root-relative obligation"
+    else
+        bad "an absolute in-root examined path covers its root-relative obligation"
+    fi
+
     checks_doc="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/checks.md"
     proto="$REPO_ROOT/plugins/ai_dev/skills/agent_spinner/references/run-protocol.md"
     if "$PY" - "$checks_doc" "$proto" <<'PY'
@@ -7725,6 +7771,27 @@ PY
         ok "checks.md C8 and run-protocol document the normalized examined-path rule and the outside-tree refusal"
     else
         bad "checks.md C8 and run-protocol document the normalized examined-path rule and the outside-tree refusal"
+    fi
+
+    # The rendered absolute snapshot-copy path a relayed brief names as a
+    # materialized input is accepted as the recorded copy directly.
+    dir="$base/absolute-copy-path"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit check:c --unit-path produce:a=a.txt --unit-path check:c=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" brief check:c --body "Check produce:a." --target a.txt --kind reader --relay produce:a >/dev/null 2>&1
+    ledger "$dir" dispatch check:c >/dev/null 2>&1
+    copy_path="$dir/.agent_spinner/snapshots/inputs/check:c/returns/produce:a.md"
+    token=$(token_of "$dir" check:c)
+    emit_return "$dir" check:c "$token" "{\"examined\":[{\"path\":\"$copy_path\",\"how\":\"full\",\"receipt\":\"Return for produce:a.\"}]}"
+    if ledger "$dir" accept check:c >/dev/null 2>&1; then
+        ok "an examined path at the rendered absolute snapshot-copy path is accepted as the recorded copy"
+    else
+        bad "an examined path at the rendered absolute snapshot-copy path is accepted as the recorded copy"
     fi
 }
 
