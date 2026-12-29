@@ -438,8 +438,8 @@ EOF
 l8_directory_target_resolves() {
     local tasks; tasks=$(fresh_tasks l8)
     local root; root=$(dirname "$tasks")
-    mkdir -p "$root/docs/chapter"
-    write_linking_task "$tasks" "test_dir-link.md" "docs/chapter"
+    mkdir -p "$root/src/chapter"
+    write_linking_task "$tasks" "test_dir-link.md" "src/chapter"
     local ret; ret=$(run_lint "$tasks")
     local rc=${ret%%|*} out=${ret#*|}
     local ok=true
@@ -1952,6 +1952,322 @@ EOF
     assert_eq "exit 0 (decision-only Goal warns rather than blocks)" "$rc" "0" || ok=false
     assert_contains "names the no-deliverable warning" "$out" "no-deliverable" || ok=false
     assert_contains "names the decision-only phrasing" "$out" "decision-only" || ok=false
+    $ok
+}
+
+do0_doc_only_wiki_blocks() {
+    local tasks; tasks=$(fresh_tasks do0)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_wiki-page.md" <<EOF
+---
+description: doc-only task naming only a wiki page
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Document the decision in the wiki
+
+## Goal
+
+Record the decision in \`wiki/index.md\`.
+
+## Approach
+
+Add the decision entry to \`wiki/index.md\`.
+
+## Acceptance
+
+- \`wiki/index.md\` links the decision entry.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 1 (doc-only task naming a wiki page blocks)" "$rc" "1" || ok=false
+    assert_contains "names the doc-only finding" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do1_doc_only_bare_filename_blocks() {
+    local tasks; tasks=$(fresh_tasks do1)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_readme-update.md" <<EOF
+---
+description: doc-only task naming the bare filename README.md
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Update the README
+
+## Goal
+
+Update \`README.md\` to document the new option.
+
+## Approach
+
+Rewrite the option section in \`README.md\`.
+
+## Acceptance
+
+- \`README.md\` describes the new option.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 1 (doc-only task naming README.md blocks)" "$rc" "1" || ok=false
+    assert_contains "names the doc-only finding" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do2_doc_only_not_yet_existing_docs_blocks() {
+    local tasks; tasks=$(fresh_tasks do2)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_docs-tree.md" <<EOF
+---
+description: doc-only task naming only the not-yet-existing docs/ path
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Write the docs tree
+
+## Goal
+
+Document the new option under \`docs/\`.
+
+## Approach
+
+Add the option page under \`docs/\`.
+
+## Acceptance
+
+- \`docs/\` carries the option page.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 1 (doc-only task naming docs/ blocks)" "$rc" "1" || ok=false
+    assert_contains "names the doc-only finding" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do3_docs_under_shipped_prefix_blocks() {
+    local tasks; tasks=$(fresh_tasks do3)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_plugin-readme.md" <<EOF
+---
+description: doc-only task naming a documentation file under a shipped prefix
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Update the plugin README
+
+## Goal
+
+Update \`plugins/ai_dev/README.md\` to list the new skill.
+
+## Approach
+
+Add the skill row to \`plugins/ai_dev/README.md\`.
+
+## Acceptance
+
+- \`plugins/ai_dev/README.md\` lists the new skill.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 1 (README.md under a shipped prefix still blocks)" "$rc" "1" || ok=false
+    assert_contains "names the doc-only finding" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do4_neither_set_clean() {
+    local tasks; tasks=$(fresh_tasks do4)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_tasks-path.md" <<EOF
+---
+description: task naming only a path in neither set
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Move the notes
+
+## Goal
+
+Move the notes under \`tasks/\`.
+
+## Approach
+
+Relocate the notes under \`tasks/\`.
+
+## Acceptance
+
+- The notes live under \`tasks/\`.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (a path in neither set stays clean)" "$rc" "0" || ok=false
+    assert_not_contains "no doc-only finding on a neither-set path" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do5_makefile_beside_documentation_clean() {
+    local tasks; tasks=$(fresh_tasks do5)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_makefile-readme.md" <<EOF
+---
+description: task naming Makefile beside a documentation path
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Wire the docs build
+
+## Goal
+
+Add a docs target to \`Makefile\` and describe it in \`README.md\`.
+
+## Approach
+
+Add the target in \`Makefile\` and document it in \`README.md\`.
+
+## Acceptance
+
+- \`Makefile\` builds the docs and \`README.md\` names the target.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (Makefile beside README.md stays clean)" "$rc" "0" || ok=false
+    assert_not_contains "no doc-only finding when Makefile is named" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do6_wiki_plus_skill_clean() {
+    local tasks; tasks=$(fresh_tasks do6)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_wiki-skill.md" <<EOF
+---
+description: task pairing a wiki update with a shipped skill change
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Pair the wiki page with the skill change
+
+## Goal
+
+Update \`wiki/index.md\` beside the shipped change in \`plugins/ai_dev/skills/task/SKILL.md\`.
+
+## Approach
+
+Edit \`plugins/ai_dev/skills/task/SKILL.md\` and record it in \`wiki/index.md\`.
+
+## Acceptance
+
+- \`plugins/ai_dev/skills/task/SKILL.md\` carries the new rule and \`wiki/index.md\` links it.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (wiki plus shipped skill change stays clean)" "$rc" "0" || ok=false
+    assert_not_contains "no doc-only finding on wiki plus skill" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do7_skill_only_clean() {
+    local tasks; tasks=$(fresh_tasks do7)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_skill-only.md" <<EOF
+---
+description: task changing shipped skill markdown only
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Clarify the skill example
+
+## Goal
+
+Clarify the example in \`plugins/ai_dev/skills/task/SKILL.md\`.
+
+## Approach
+
+Rewrite the example paragraph in \`plugins/ai_dev/skills/task/SKILL.md\`.
+
+## Acceptance
+
+- \`plugins/ai_dev/skills/task/SKILL.md\` carries the clarified example.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (skill-only task stays clean)" "$rc" "0" || ok=false
+    assert_not_contains "no doc-only finding on a skill-only task" "$out" "doc-only" || ok=false
+    $ok
+}
+
+do8_archived_doc_only_stays_quiet() {
+    local tasks; tasks=$(fresh_tasks do8)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/archive/test_legacy-docs.md" <<EOF
+---
+description: archived legacy doc-only task
+scope: "test"
+created: $now
+updated: $now
+status: finished
+reported-by: Test User
+implemented-by: Test User
+---
+
+# Legacy README update
+
+## Goal
+
+Update \`README.md\`.
+
+## Approach
+
+Rewrite the option section in \`README.md\`.
+
+## Acceptance
+
+- \`README.md\` describes the option.
+EOF
+    local ret; ret=$(run_lint "$tasks" --include-archive)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (archived legacy doc-only task stays quiet)" "$rc" "0" || ok=false
+    assert_not_contains "no doc-only finding on an archived task" "$out" "doc-only" || ok=false
     $ok
 }
 
@@ -3837,6 +4153,15 @@ scenario od2 "lint: unlabeled control stays clean"             od2_unlabeled_con
 scenario od3 "lint: mid-sentence and inline-code mentions stay clean" od3_mid_sentence_and_inline_code_mentions_clean
 scenario od4 "lint: archived legacy label stays quiet"         od4_archived_label_stays_quiet
 scenario od5 "lint: decision-only Goal warns"                  od5_goal_decision_only_warns
+scenario do0 "lint: doc-only task naming a wiki page blocks"   do0_doc_only_wiki_blocks
+scenario do1 "lint: doc-only task naming README.md blocks"     do1_doc_only_bare_filename_blocks
+scenario do2 "lint: doc-only task naming docs/ blocks"         do2_doc_only_not_yet_existing_docs_blocks
+scenario do3 "lint: README under shipped prefix blocks"        do3_docs_under_shipped_prefix_blocks
+scenario do4 "lint: path in neither set stays clean"           do4_neither_set_clean
+scenario do5 "lint: Makefile beside README.md stays clean"     do5_makefile_beside_documentation_clean
+scenario do6 "lint: wiki plus shipped skill stays clean"       do6_wiki_plus_skill_clean
+scenario do7 "lint: skill-only task stays clean"               do7_skill_only_clean
+scenario do8 "lint: archived legacy doc-only stays quiet"      do8_archived_doc_only_stays_quiet
 scenario sc1 "lint: unquoted scope at a real dir is clean"     sc1_unquoted_scope_real_dir_clean
 scenario sc2 "lint: unquoted scope missing path blocks"        sc2_unquoted_scope_missing_blocks
 scenario sc3 "lint: unquoted scope escaping root blocks"       sc3_unquoted_scope_escape_blocks

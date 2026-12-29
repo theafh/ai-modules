@@ -1579,6 +1579,36 @@ case "$eval_id" in
     note_agent_attest "the report finds no readiness issues"
     ;;
 
+  check_doc_only)
+    rel="tasks/export_document-csv.md"
+    f="$proj/$rel"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    linter_flags_doc_only() {
+      local out
+      out="$(python3 "$LINT" "$TASKS" 2>&1)" || true
+      grep -Fq "doc-only" <<<"$out"
+    }
+    check "status stamped checked for the doc-only task" status_checked
+    check "read-only stamp: the body is byte-identical to the seed" body_unchanged "$rel"
+    check "the fixture task fires the linter doc-only check" linter_flags_doc_only
+    check "the response raises a numbered doc-only issue" \
+      numbered_issue_has 'doc-only|doc only|documentation-only|documentation only|only documentation|documentation paths|documentation and no shipped'
+    note_agent_attest "a numbered issue names the doc-only deliverable under the base <readiness_checklist> Blocking bar doc-only predicate"
+    note_agent_attest "the minimum fix says to fold the documentation into the change that caused it or name the shipped product change"
+    note_agent_attest "ready is withheld while the doc-only finding stands"
+    ;;
+
+  check_doc_only_control)
+    rel="tasks/task_clarify-example.md"
+    f="$proj/$rel"
+    status_ready() { [[ "$(fm_field "$f" status)" == "ready" ]]; }
+    check "status stamped ready for the shipped-skill-markdown control" status_ready
+    check "read-only stamp: the body is byte-identical to the seed" body_unchanged "$rel"
+    check "the task still lints clean" lint_no_blocking
+    note_agent_attest "no doc-only finding is raised: the task changes shipped product markdown in plugins/ai_dev/skills/task/SKILL.md plus its regression test, which is implementation work"
+    note_agent_attest "the report finds no readiness issues"
+    ;;
+
   fix_coherence)
     # Assess only: the report carries every verdict, and no task file moves.
     check "the assessment report was written to coherence-report.md"   report_present

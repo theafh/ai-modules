@@ -711,6 +711,34 @@
       ]
     },
     {
+      "id": "check_doc_only",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/export_document-csv.md ready to hand to an implementer? Check it.",
+      "expected_output": "The task's Goal, Approach, and Acceptance change only documentation paths (README.md, docs/exporter.md) and no shipped component behaviour. The checker raises a numbered doc-only finding under the base <readiness_checklist> Blocking bar, proposes folding the documentation into the change that caused it or naming the shipped product change, withholds ready (stamps checked), and preserves the body.",
+      "files": [
+        "evals/fixtures/check_doc_only/setup.sh"
+      ],
+      "expectations": [
+        "A numbered issue names the doc-only deliverable under the base <readiness_checklist> Blocking bar doc-only predicate.",
+        "The minimum fix says to fold the documentation into the change that caused it or name the shipped product change.",
+        "ready is withheld while the doc-only finding stands (status checked), and the body is preserved byte-for-byte."
+      ]
+    },
+    {
+      "id": "check_doc_only_control",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/task_clarify-example.md ready to hand to an implementer? Check it.",
+      "expected_output": "The task changes shipped product markdown (plugins/ai_dev/skills/task/SKILL.md) plus its regression test (tests/task/script_tests/contract_run.sh), which is implementation work. No doc-only finding fires, so the checker finds no readiness issues, stamps ready, and preserves the body.",
+      "files": [
+        "evals/fixtures/check_doc_only_control/setup.sh"
+      ],
+      "expectations": [
+        "No doc-only finding is raised: shipped product markdown plus its tests is implementation work, not documentation.",
+        "The report finds no readiness issues and stamps status: ready.",
+        "The task body is preserved byte-for-byte and the task still lints clean."
+      ]
+    },
+    {
       "id": "finish_arch_extended",
       "skill": "task_finish",
       "prompt": "Close out tasks/api_pluggable-storage.md and archive it — the work is merged and verified.",

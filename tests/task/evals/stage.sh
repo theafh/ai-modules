@@ -54,6 +54,10 @@
 #   check_no_deliverable_control      (decision-only Goal and results-only
 #                                      violations under no-deliverable, with
 #                                      the concrete-deliverable control)
+#   check_doc_only  check_doc_only_control
+#                                     (a doc-only follow-up task under the
+#                                      doc-only predicate, with the shipped
+#                                      skill-markdown-plus-tests control)
 #   finish_arch_extended  finish_arch_declined  finish_arch_absent
 #                                     (close-out ARCHITECTURE.md refresh: the
 #                                      design-extended signal driving a refresh,
@@ -130,7 +134,7 @@
 
 set -euo pipefail
 
-eval_id="${1:?eval id required (create|check|standing_rules_create|standing_rules_check|standing_rules_check_control|explain|select|implement|implement_not_ready|implement_audited|implement_dep_gate|implement_proof_strength|select_inbound_dep|select_dep_regression|audit_gaps|audit_clean|audit_reopen|audit_plan|finish|finish_already_archived|fix|fix_quote_description|fix_utc_timestamp|fix_utc_no_zone|query|update|update_contract|update_backward|triage|lossless_split|lossless_single|check_boundary_contradiction|check_boundary_clean|check_past_gate|implement_boundary_cross|implement_boundary_agree|implement_open_decision|create_scope_trim|create_regroup_owner_account|auto_check_boundary|check_exclusion_requirement|check_exclusion_requirement_control|check_exclusion_waiver|check_exclusion_waiver_control|check_count_stable|check_count_stable_enumeration|check_commit_proof_surface|check_commit_proof_surface_control|check_no_deliverable_decision_only|check_no_deliverable_results_only|check_no_deliverable_control|finish_arch_extended|finish_arch_declined|finish_arch_absent|finish_implemented_gaps|finish_deferred|check_premise_invalidated|check_charter_conflict|check_charter_compliant|update_ready_goal_change|update_ready_clarify|triage_declare_ready|audit_design_signal_mismatch|fix_coherence|fix_coherence_plain_prompt|fix_coherence_accepted_frozen|fix_escalated_split_relocate|fix_misplaced_finished|fix_coherence_reconcile_escalated|fix_coherence_reconcile_inline_staleness|fix_coherence_selector_scope|fix_coherence_selector_explicit_list|fix_coherence_selector_whole_tree|check_broken_reference_note)}"
+eval_id="${1:?eval id required (create|check|standing_rules_create|standing_rules_check|standing_rules_check_control|explain|select|implement|implement_not_ready|implement_audited|implement_dep_gate|implement_proof_strength|select_inbound_dep|select_dep_regression|audit_gaps|audit_clean|audit_reopen|audit_plan|finish|finish_already_archived|fix|fix_quote_description|fix_utc_timestamp|fix_utc_no_zone|query|update|update_contract|update_backward|triage|lossless_split|lossless_single|check_boundary_contradiction|check_boundary_clean|check_past_gate|implement_boundary_cross|implement_boundary_agree|implement_open_decision|create_scope_trim|create_regroup_owner_account|auto_check_boundary|check_exclusion_requirement|check_exclusion_requirement_control|check_exclusion_waiver|check_exclusion_waiver_control|check_count_stable|check_count_stable_enumeration|check_commit_proof_surface|check_commit_proof_surface_control|check_no_deliverable_decision_only|check_no_deliverable_results_only|check_no_deliverable_control|check_doc_only|check_doc_only_control|finish_arch_extended|finish_arch_declined|finish_arch_absent|finish_implemented_gaps|finish_deferred|check_premise_invalidated|check_charter_conflict|check_charter_compliant|update_ready_goal_change|update_ready_clarify|triage_declare_ready|audit_design_signal_mismatch|fix_coherence|fix_coherence_plain_prompt|fix_coherence_accepted_frozen|fix_escalated_split_relocate|fix_misplaced_finished|fix_coherence_reconcile_escalated|fix_coherence_reconcile_inline_staleness|fix_coherence_selector_scope|fix_coherence_selector_explicit_list|fix_coherence_selector_whole_tree|check_broken_reference_note)}"
 target="${2:-$(mktemp -d "${TMPDIR:-/tmp}/task_eval.XXXXXX")}"
 mkdir -p "$target"
 target="$(cd "$target" && pwd)"
@@ -429,6 +433,16 @@ case "$eval_id" in
     "$HERE/fixtures/check_no_deliverable_control/setup.sh" "$target" >/dev/null
     skill_name="task_check"
     prompt="Is the task tasks/export_clean-headers.md ready to hand to an implementer? Check it."
+    ;;
+  check_doc_only)
+    "$HERE/fixtures/check_doc_only/setup.sh" "$target" >/dev/null
+    skill_name="task_check"
+    prompt="Is the task tasks/export_document-csv.md ready to hand to an implementer? Check it."
+    ;;
+  check_doc_only_control)
+    "$HERE/fixtures/check_doc_only_control/setup.sh" "$target" >/dev/null
+    skill_name="task_check"
+    prompt="Is the task tasks/task_clarify-example.md ready to hand to an implementer? Check it."
     ;;
   finish_arch_extended)
     "$HERE/fixtures/finish_arch_present/setup.sh" "$target" >/dev/null

@@ -148,12 +148,22 @@ assert_not_contains "$task_skill" 'Resolve what you can derive before the file i
   "base Decide or label rule no longer stands as authoring-only"
 assert_contains "$task_skill" 'an unresolved either/or is a **Decide or label** finding routed through that rule' \
   "base readiness checklist routes an open decision through the Decide or label rule"
-assert_contains "$task_skill" 'one of six named predicates' \
-  "base Blocking bar names the six-predicate set"
-assert_contains "$task_skill" 'Five block and one routes:' \
-  "base Blocking bar states the five-block-one-route split"
+assert_contains "$task_skill" 'one of seven named predicates' \
+  "base Blocking bar names the seven-predicate set"
+assert_contains "$task_skill" 'Six block and one routes:' \
+  "base Blocking bar states the six-block-one-route split"
 assert_contains "$task_skill" '**no-deliverable** (blocks)' \
   "base Blocking bar defines the no-deliverable predicate"
+assert_contains "$task_skill" '**doc-only** (blocks)' \
+  "base Blocking bar defines the doc-only predicate"
+assert_contains "$task_skill" 'neither is an eighth predicate' \
+  "base Blocking bar keeps the cited-consequence mapping outside the predicate count"
+assert_contains "$task_skill" '**Doc-only deliverable**' \
+  "base Content lens carries the doc-only finding"
+assert_contains "$task_skill" 'is a blocking `doc-only` finding under the **Blocking bar**' \
+  "base Content lens cites the doc-only predicate"
+assert_contains "$task_skill" "Route the doc-only finding's disposition through **Decide or label**." \
+  "base Content lens routes the doc-only finding through Decide or label"
 assert_contains "$task_skill" 'Every task names the shipped artifact or behaviour change in `## Goal`' \
   "base Deliverable items flip rule requires every task to name its shipped change"
 assert_contains "$task_skill" 'A results or notes file is a proof surface only for a measurement whose number is the deliverable, never a standalone deliverable' \

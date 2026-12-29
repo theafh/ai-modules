@@ -132,6 +132,34 @@ GOAL_DECISION_ONLY_RE = re.compile(
     r"\bdecide\s+whether\b|\bship\s+or\s+retire\b|\bwhether\s+to\s+(?:ship|retire|keep|drop)\b",
     re.IGNORECASE,
 )
+# Documentation path set and shipped path set for the doc-only predicate.
+# A named repo path is classified by its documentation file kind before its
+# shipped prefix: a README.md or CHANGELOG.md under a shipped prefix is
+# documentation, while a non-documentation file under a shipped prefix is
+# shipped product work. A token in neither set counts as non-documentation,
+# so a body naming one stays clean.
+DOC_PATH_DIRS = ("wiki/", "docs/")
+DOC_PATH_FILENAMES = frozenset({"README.md", "CHANGELOG.md"})
+STANDING_DOC_RE = re.compile(r"^[A-Z][A-Z0-9_-]*\.md$")
+SHIPPED_PATH_PREFIXES = (
+    "plugins/",
+    "deployment/",
+    "harness-plugins/",
+    "scripts/",
+    "tests/",
+    "styles/",
+)
+KNOWN_ROOT_FILENAMES = frozenset({"Makefile"})
+REPO_PATH_TOKEN_RE = re.compile(
+    r"(?<![\w@./:-])"
+    r"(?:"
+    r"\*\.md"
+    r"|(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]*"
+    r"|[A-Za-z0-9_-]{2,}\.[A-Za-z][A-Za-z0-9]*"
+    r"|Makefile"
+    r")"
+    r"(?![\w/-])"
+)
 FENCE_RE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
 LIST_ITEM_RE = re.compile(r"^( *)([-+*]|[0-9]{1,9}[.)])( +|$)")
 ENTITY_RE = re.compile(
@@ -1601,6 +1629,82 @@ def check_goal_decision_only(
     return []
 
 
+def _normalize_repo_path(token: str) -> str:
+    """Strip a leading ``./``, ``../``, or ``/`` prefix from a path token."""
+    path = token
+    while path.startswith("./"):
+        path = path[2:]
+    while path.startswith("../"):
+        path = path[3:]
+    return path.lstrip("/")
+
+
+def classify_repo_path(token: str) -> str:
+    """Classify a named repo path as ``doc``, ``shipped``, or ``other``.
+
+    Documentation file kinds win over shipped prefixes: a README.md or
+    CHANGELOG.md under ``plugins/`` or ``tests/`` is documentation, not
+    shipped work. A root-level uppercase standing doc and a root-level
+    ``*.md`` glob are documentation; non-documentation files under a shipped
+    prefix, plus the known extension-less root filename ``Makefile``, are
+    shipped. Any other token counts as non-documentation.
+    """
+    path = _normalize_repo_path(token)
+    if not path:
+        return "other"
+    if path == "*.md":
+        return "doc"
+    if path.startswith(DOC_PATH_DIRS):
+        return "doc"
+    basename = path.rstrip("/").rsplit("/", 1)[-1]
+    if basename in DOC_PATH_FILENAMES:
+        return "doc"
+    if "/" not in path and STANDING_DOC_RE.match(path):
+        return "doc"
+    if path in KNOWN_ROOT_FILENAMES:
+        return "shipped"
+    if path.startswith(SHIPPED_PATH_PREFIXES):
+        return "shipped"
+    return "other"
+
+
+def check_doc_only(
+    tasks: Path, page: Path, fm: dict | None,
+) -> list[Issue]:
+    """Block a live task whose named repo paths are all documentation paths.
+
+    The doc-only predicate rejects a follow-up task that changes only
+    documentation and no shipped component behaviour, so documentation and
+    wiki updates stay inline with the change that caused them. A named repo
+    path is recognised in prose, inline code, or a markdown link destination
+    as a directory prefix ending in ``/``, a filename carrying an extension,
+    a known extension-less root filename such as ``Makefile``, or a root-level
+    ``*.md`` glob. Matching is on spelling, so a not-yet-existing path such as
+    ``docs/`` counts. A task naming no repo path, naming any non-documentation
+    path (a shipped path or a token in neither set), or archived under
+    ``archive/`` stays clean.
+    """
+    if is_archived(tasks, page):
+        return []
+    text = page.read_text(encoding="utf-8")
+    _, body = parse_frontmatter(text)
+    paths = []
+    for match in REPO_PATH_TOKEN_RE.finditer(body):
+        token = match.group(0).rstrip(".,;:!?")
+        if token:
+            paths.append(token)
+    if not paths:
+        return []
+    if all(classify_repo_path(token) == "doc" for token in paths):
+        return [Issue(
+            SEV_BLOCKING, "doc-only", page,
+            "task names only documentation paths and no shipped component "
+            "behaviour — fold the documentation into the change that caused "
+            "it or name the shipped product change",
+        )]
+    return []
+
+
 def check_no_footnotes(page: Path) -> list[Issue]:
     text = page.read_text(encoding="utf-8")
     _, body = parse_frontmatter(text)
@@ -1942,6 +2046,7 @@ def main() -> int:
         issues.extend(check_no_position_claims(tasks, page))
         issues.extend(check_open_decision_label(tasks, page, fm))
         issues.extend(check_goal_decision_only(tasks, page, fm))
+        issues.extend(check_doc_only(tasks, page, fm))
 
     for page in link_pages:
         issues.extend(check_local_links(tasks, page))
