@@ -598,6 +598,31 @@ scenario_probe_accept_contract() {
     fi
 }
 
+scenario_probe_containment() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
+    brief="$dir/.agent_spinner/briefs/probe:cheap.txt"
+    token=$(token_of "$dir" probe:cheap)
+    if grep -Fq 'Read only this probe brief and the host spawn surface and tool list you observe for the capability probe. Read no `.agent_spinner` run state, no other row'"'"'s brief or return, and never the ledger; write no file and run no shell command that writes.' "$brief"; then
+        ok "the probe brief carries the containment block naming its admitted inputs and forbidding run state, other returns, the ledger, and writes"
+    else
+        bad "the probe brief carries the containment block naming its admitted inputs and forbidding run state, other returns, the ledger, and writes"
+    fi
+    if grep -Fq 'Report what you observed without writing a file' "$brief"; then
+        ok "the probe brief keeps its no-write-file sentence beside the containment block"
+    else
+        bad "the probe brief keeps its no-write-file sentence beside the containment block"
+    fi
+    if grep -Fq 'Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one' "$brief"; then
+        ok "the probe brief keeps its credential sentence beside the containment block"
+    else
+        bad "the probe brief keeps its credential sentence beside the containment block"
+    fi
+    check "the probe brief with the containment block still ends in the bare token" \
+        test "$(tail -1 "$brief")" = "$token"
+}
+
 scenario_brief_lint() {
     dir="$1"
     setup_repo "$dir"
@@ -6636,6 +6661,7 @@ run_all_scenarios() {
     scenario_slugs "$root/slugs"
     scenario_probe "$root/probe"
     scenario_probe_accept_contract "$root/probe-accept-contract"
+    scenario_probe_containment "$root/probe-containment"
     scenario_brief_lint "$root/brief-lint"
     scenario_dispatch "$root/dispatch"
     scenario_spawn_recording "$root/spawn"

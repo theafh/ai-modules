@@ -151,7 +151,9 @@ fans out on its own.
 13. Announce all of it.
 
 **Checks.** The probe brief names the nested `capabilities` object inside the
-JSON block and that a flat top-level capability key is also accepted. The
+JSON block and that a flat top-level capability key is also accepted, and the
+rendered probe brief carries the containment block naming its admitted inputs
+and forbidding run state, other returns, the ledger, and writes. The
 probe rows and `probe.json` show all four capabilities, each
 established, assumed absent, or unverified, and the read-only lever carries a
 `read_only_source` of `role-metadata` when a declared route established it and

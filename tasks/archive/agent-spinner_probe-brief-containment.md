@@ -2,9 +2,11 @@
 description: "Add a containment and permission block to agent_spinner's rendered probe brief naming its inputs and forbidding run state, other returns, the ledger, and writes."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T16:00:52Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-29T01:03:57Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Give the agent_spinner probe brief a containment block

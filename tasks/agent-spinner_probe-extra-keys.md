@@ -26,7 +26,7 @@ reported-by: "Andreas Hoffmann"
   - Six runs lost the probe row after two refused attempts: `clean_corpus`, `containment_one_path`, `judgement_surfaced`, `phase_plan_announcement`, `planted_defect`, and `roster_partial_stop`. They went on with "unverified" capabilities.
   - Six of the eight reports and saved returns name extra keys as the cause. The `containment_one_path` report says that the probe brief "does not forbid" them.
 - In two of these runs the orchestrator then tried the ordinary `accept`. The ledger listed every key of a full return as missing, which hides the real cause.
-- Other live `tasks/agent-spinner_*.md` tasks whose body names `accept_probe` or `probe_brief` edit the same two functions. [agent-spinner_probe-required-capabilities.md](agent-spinner_probe-required-capabilities.md) makes `accept_probe()` refuse a return that lacks a required capability and adopts this task's merge contract; land the two together. [agent-spinner_probe-brief-containment.md](agent-spinner_probe-brief-containment.md) adds a paragraph to `probe_brief()`.
+- Other live `tasks/agent-spinner_*.md` tasks whose body names `accept_probe` or `probe_brief` edit the same two functions. [agent-spinner_probe-required-capabilities.md](agent-spinner_probe-required-capabilities.md) makes `accept_probe()` refuse a return that lacks a required capability and adopts this task's merge contract; land the two together. [agent-spinner_probe-brief-containment.md](archive/agent-spinner_probe-brief-containment.md) adds a paragraph to `probe_brief()`.
 
 ## Approach
 
