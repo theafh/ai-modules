@@ -2,9 +2,11 @@
 description: "Add a ledger verb option to agent_spinner rows that creates arbitrary new-phase role:item rows through validation instead of hand-editing roster.tsv."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-25T13:05:57Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-29T20:30:04Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Add new-phase rows through the agent_spinner ledger
@@ -23,9 +25,9 @@ The ledger can create arbitrary new-phase rows through a `rows` option (for exam
 
 1. Extend the `rows` parser and `cmd_rows` with repeatable `--add ROLE:ITEM` (and an optional `--unit-path LABEL=PATH`) that builds each row through `cmd_init`'s row-creation path, writing `cmd_init`'s field set: `label` (`"%s:%s" % (role, item)`), `phase`, `role`, `item` (`slugify(item)`), `path` from `--unit-path` or `""`, `kind` `writer` for `produce`/`write`/`writer` and `reader` otherwise, `state` `pending`, and `attempts` `0`, with an empty `stamp_owner`, and appending each row to `roster.tsv`. Each `--add` parses like `init`'s `parse_unit`: it must hold a `:` with a non-blank role and item, else it dies; the label is the raw `role:item` and the row's `item` field holds `slugify(item)`, with no further label-shape rule. It refuses a label already on a roster row (`led.row_or_none(label)`) or a slug whose `slugify(item).casefold()` matches any existing roster row or an earlier `--add` in the same command, dying before any write so the roster and ledger stay unchanged; the collision scope is the whole roster plus the current batch, not only the batch. Each added row also appends one `row_added` record to `ledger.jsonl` through `Ledger.append` with fields `label`, `phase`, `role`, `item`, and `path` (with `at` set by `Ledger.append`), so the record carries the row's `label` and `Ledger.records_of(label)` finds it.
 2. Keep `--from-records`, `--from-repair-list`, and `--from-gaps` working unchanged and keep the `--add` path from creating a duplicate label. `--add` is mutually exclusive with `--from-records`, `--from-repair-list`, and `--from-gaps`: when `--add` is combined with any of those three flags, `rows` dies naming both the `--add` option and the conflicting source flag before any write, leaving the roster and ledger unchanged.
-3. Document the new option in `references/run-protocol.md`'s `### rows` entry, and add `ledger_run.sh` scenarios for adding a later-phase row, rejecting an invalid label or duplicate, and confirming the row is dispatchable once briefed (`brief LABEL` then `dispatch LABEL`); a non-probe row added by `rows --add` must be briefed before `dispatch` under [the dispatch brief-exists task](archive/agent-spinner_dispatch-brief-exists.md), so the scenario runs `brief` before `dispatch` and asserts dispatch refuses the unbriefed row.
+3. Document the new option in `references/run-protocol.md`'s `### rows` entry, and add `ledger_run.sh` scenarios for adding a later-phase row, rejecting an invalid label or duplicate, and confirming the row is dispatchable once briefed (`brief LABEL` then `dispatch LABEL`); a non-probe row added by `rows --add` must be briefed before `dispatch` under [the dispatch brief-exists task](agent-spinner_dispatch-brief-exists.md), so the scenario runs `brief` before `dispatch` and asserts dispatch refuses the unbriefed row.
 
-Both this task and [the init probe dedupe task](agent-spinner_init-probe-dedupe.md) edit `run_ledger.py` and `ledger_run.sh`. This task extracts `cmd_init`'s inline row-validation logic (`seen_slugs`/`seen_labels` over `args.unit`) into a helper that `init` and `rows --add` share; the sibling task's `init_probe` dedupe builds its own `labels` set and is independent of that helper. Each task adds its own `ledger_run.sh` scenarios, so neither drops the other's assertions. Coordinate also with [the read-only run-root task](agent-spinner_readonly-run-root.md), which adds `--root` to every verb parser including `rows`; keep each other's `rows` options and `build_parser()` edits.
+Both this task and [the init probe dedupe task](../agent-spinner_init-probe-dedupe.md) edit `run_ledger.py` and `ledger_run.sh`. This task extracts `cmd_init`'s inline row-validation logic (`seen_slugs`/`seen_labels` over `args.unit`) into a helper that `init` and `rows --add` share; the sibling task's `init_probe` dedupe builds its own `labels` set and is independent of that helper. Each task adds its own `ledger_run.sh` scenarios, so neither drops the other's assertions. Coordinate also with [the read-only run-root task](../agent-spinner_readonly-run-root.md), which adds `--root` to every verb parser including `rows`; keep each other's `rows` options and `build_parser()` edits.
 
 ## Acceptance
 

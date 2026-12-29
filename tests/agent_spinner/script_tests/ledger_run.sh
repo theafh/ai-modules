@@ -2924,6 +2924,193 @@ PY
     check "rows from gaps" grep -q 'gap-one' "$dir/.agent_spinner/roster.tsv"
 }
 
+scenario_rows_add() {
+    dir="$1"
+    setup_repo "$dir"
+    mkdir -p "$dir/docs"
+    printf '# Structure\n' > "$dir/docs/structure.md"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    cp "$dir/.agent_spinner/roster.tsv" "$dir/roster.before"
+
+    if ledger "$dir" rows --phase draft --add no-colon >/dev/null 2>&1; then
+        bad "rows --add refuses a label with no colon"
+    else
+        ok "rows --add refuses a label with no colon"
+    fi
+    if ledger "$dir" rows --phase draft --add "draft:" >/dev/null 2>&1; then
+        bad "rows --add refuses a blank item"
+    else
+        ok "rows --add refuses a blank item"
+    fi
+    check "an invalid --add leaves the roster unchanged" \
+        cmp -s "$dir/roster.before" "$dir/.agent_spinner/roster.tsv"
+    check "an invalid --add writes no ledger event" \
+        test ! -e "$dir/.agent_spinner/ledger.jsonl"
+
+    if ledger "$dir" rows --phase draft --add draft:structure \
+        --unit-path draft:structure=docs/structure.md >/dev/null 2>&1; then
+        ok "rows --add appends a new-phase row"
+    else
+        bad "rows --add appends a new-phase row"
+    fi
+    if "$PY" - "$dir/.agent_spinner/roster.tsv" <<'PY'
+import sys
+
+columns = (
+    "label phase role item path kind state attempts brief_hash "
+    "input_versions helper_id spawn_route model_req effort_req model_obs "
+    "effort_obs dispatched_at start_marker_time returned_at source stamp_owner "
+    "verdict read_only_declared"
+).split()
+rows = {}
+for line in open(sys.argv[1]):
+    parts = line.rstrip("\n").split("\t")
+    row = dict(zip(columns, parts))
+    rows[row.get("label")] = row
+row = rows.get("draft:structure")
+expected = {
+    "label": "draft:structure",
+    "phase": "draft",
+    "role": "draft",
+    "item": "structure",
+    "path": "docs/structure.md",
+    "kind": "reader",
+    "state": "pending",
+    "attempts": "0",
+    "stamp_owner": "",
+}
+ok = row is not None and all(row.get(k) == v for k, v in expected.items())
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "the added row carries init's field set and unit path"
+    else
+        bad "the added row carries init's field set and unit path"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+added = [
+    rec
+    for rec in records
+    if rec.get("type") == "row_added" and rec.get("label") == "draft:structure"
+]
+expected = {
+    "label": "draft:structure",
+    "phase": "draft",
+    "role": "draft",
+    "item": "structure",
+    "path": "docs/structure.md",
+}
+ok = (
+    len(added) == 1
+    and all(added[0].get(k) == v for k, v in expected.items())
+    and bool(added[0].get("at"))
+)
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "rows --add records one row_added ledger event"
+    else
+        bad "rows --add records one row_added ledger event"
+    fi
+    ledger "$dir" show draft:structure > "$dir/show-added.txt" 2>&1
+    check "show finds the added row's row_added record" \
+        grep -q '"type": "row_added"' "$dir/show-added.txt"
+
+    if ledger "$dir" dispatch draft:structure >/dev/null 2>&1; then
+        bad "dispatch refuses an unbriefed added row"
+    else
+        ok "dispatch refuses an unbriefed added row"
+    fi
+    ledger "$dir" brief draft:structure --body "Draft the structure." >/dev/null 2>&1
+    check "brief renders a brief for the added row" \
+        test -f "$dir/.agent_spinner/briefs/draft:structure.txt"
+    if ledger "$dir" dispatch draft:structure >/dev/null 2>&1; then
+        ok "a briefed added row is dispatchable"
+    else
+        bad "a briefed added row is dispatchable"
+    fi
+
+    assert_add_refused() {
+        name="$1"
+        shift
+        cp "$dir/.agent_spinner/roster.tsv" "$dir/roster.before"
+        cp "$dir/.agent_spinner/ledger.jsonl" "$dir/ledger.before"
+        if ledger "$dir" "$@" >/dev/null 2>&1; then
+            bad "$name"
+        else
+            ok "$name"
+        fi
+        check "$name leaves the roster unchanged" \
+            cmp -s "$dir/roster.before" "$dir/.agent_spinner/roster.tsv"
+        check "$name leaves the ledger unchanged" \
+            cmp -s "$dir/ledger.before" "$dir/.agent_spinner/ledger.jsonl"
+    }
+
+    assert_add_refused "rows --add refuses a label already on the roster" \
+        rows --phase draft --add draft:structure
+    ledger "$dir" rows --phase draft --add draft:judge >/dev/null 2>&1
+    check "a valid --add after a duplicate-label refusal lands its row" \
+        grep -q '^draft:judge' "$dir/.agent_spinner/roster.tsv"
+
+    assert_add_refused "rows --add refuses a duplicate label in one batch" \
+        rows --phase draft --add draft:beta --add draft:beta
+    ledger "$dir" rows --phase draft --add draft:alpha >/dev/null 2>&1
+    check "a valid --add after a duplicate-batch refusal lands its row" \
+        grep -q '^draft:alpha' "$dir/.agent_spinner/roster.tsv"
+
+    assert_add_refused "rows --add refuses a case-folded slug collision in one batch" \
+        rows --phase draft --add draft:x --add draft:X
+    ledger "$dir" rows --phase draft --add draft:gamma >/dev/null 2>&1
+    check "a valid --add after a case-folded batch refusal lands its row" \
+        grep -q '^draft:gamma' "$dir/.agent_spinner/roster.tsv"
+
+    assert_add_refused "rows --add refuses a case-folded slug collision with the roster" \
+        rows --phase draft --add draft:Structure
+    ledger "$dir" rows --phase draft --add draft:delta >/dev/null 2>&1
+    check "a valid --add after a case-folded roster refusal lands its row" \
+        grep -q '^draft:delta' "$dir/.agent_spinner/roster.tsv"
+
+    assert_add_refused "rows --add refuses --from-records on the same call" \
+        rows --phase draft --add draft:epsilon --from-records 'produce:a:findings:*'
+    out=$(ledger "$dir" rows --phase draft --add draft:epsilon --from-records 'produce:a:findings:*' 2>&1)
+    if printf '%s\n' "$out" | grep -Fq -- '--add' && printf '%s\n' "$out" | grep -Fq -- '--from-records'; then
+        ok "the --add conflict refusal names both --add and --from-records"
+    else
+        bad "the --add conflict refusal names both --add and --from-records"
+    fi
+    ledger "$dir" rows --phase draft --add draft:zeta >/dev/null 2>&1
+    check "a valid --add after a --from-records conflict lands its row" \
+        grep -q '^draft:zeta' "$dir/.agent_spinner/roster.tsv"
+
+    assert_add_refused "rows --add refuses --from-repair-list on the same call" \
+        rows --phase draft --add draft:eta --from-repair-list
+    out=$(ledger "$dir" rows --phase draft --add draft:eta --from-repair-list 2>&1)
+    if printf '%s\n' "$out" | grep -Fq -- '--add' && printf '%s\n' "$out" | grep -Fq -- '--from-repair-list'; then
+        ok "the --add conflict refusal names both --add and --from-repair-list"
+    else
+        bad "the --add conflict refusal names both --add and --from-repair-list"
+    fi
+    ledger "$dir" rows --phase draft --add draft:theta >/dev/null 2>&1
+    check "a valid --add after a --from-repair-list conflict lands its row" \
+        grep -q '^draft:theta' "$dir/.agent_spinner/roster.tsv"
+
+    assert_add_refused "rows --add refuses --from-gaps on the same call" \
+        rows --phase draft --add draft:iota --from-gaps produce:a
+    out=$(ledger "$dir" rows --phase draft --add draft:iota --from-gaps produce:a 2>&1)
+    if printf '%s\n' "$out" | grep -Fq -- '--add' && printf '%s\n' "$out" | grep -Fq -- '--from-gaps'; then
+        ok "the --add conflict refusal names both --add and --from-gaps"
+    else
+        bad "the --add conflict refusal names both --add and --from-gaps"
+    fi
+    ledger "$dir" rows --phase draft --add draft:kappa >/dev/null 2>&1
+    check "a valid --add after a --from-gaps conflict lands its row" \
+        grep -q '^draft:kappa' "$dir/.agent_spinner/roster.tsv"
+}
+
 scenario_show_search() {
     dir="$1"
     setup_repo "$dir"
@@ -8565,6 +8752,7 @@ run_all_scenarios() {
     scenario_accept_stdin "$root/accept-stdin"
     scenario_attach "$root/attach"
     scenario_rows "$root/rows"
+    scenario_rows_add "$root/rows-add"
     scenario_show_search "$root/show-search"
     scenario_snapshot "$root/snapshot"
     scenario_snapshot_outside_root "$root/snapshot-outside-root"

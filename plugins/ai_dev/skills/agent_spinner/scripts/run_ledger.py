@@ -1089,6 +1089,43 @@ def parse_unit(spec):
     return role.strip(), item.strip()
 
 
+def parse_unit_specs(specs):
+    """Validate role:item specs and return (role, item, slug, label) tuples."""
+    units = []
+    seen_slugs = {}
+    seen_labels = {}
+    for spec in specs or []:
+        role, item = parse_unit(spec)
+        if not item.strip():
+            die("blank slug in unit %r" % spec)
+        slug = slugify(item)
+        label = "%s:%s" % (role, item)
+        key = slug.casefold()
+        if key in seen_slugs:
+            die("slug %r collides with %r (case-folded)" % (item, seen_slugs[key]))
+        if label in seen_labels:
+            die("label %r is used by two units" % label)
+        seen_slugs[key] = item
+        seen_labels[label] = True
+        units.append((role, item, slug, label))
+    return units
+
+
+def unit_row(phase, role, item, slug, label, path):
+    """Build one roster row in the field set cmd_init writes."""
+    return {
+        "label": label,
+        "phase": phase,
+        "role": role,
+        "item": slug,
+        "path": path,
+        "kind": "writer" if role in ("produce", "write", "writer") else "reader",
+        "state": "pending",
+        "attempts": "0",
+        "stamp_owner": "",
+    }
+
+
 # ---------------------------------------------------------------------------
 # init and probe
 # ---------------------------------------------------------------------------
@@ -1238,23 +1275,7 @@ def cmd_init(args):
         name, command = item.split("=", 1)
         gates[name.strip()] = gate_spec(name.strip(), command)
 
-    labels = []
-    seen_slugs = {}
-    seen_labels = {}
-    for spec in args.unit or []:
-        role, item = parse_unit(spec)
-        if not item.strip():
-            die("blank slug in unit %r" % spec)
-        slug = slugify(item)
-        label = "%s:%s" % (role, item)
-        key = slug.casefold()
-        if key in seen_slugs:
-            die("slug %r collides with %r (case-folded)" % (item, seen_slugs[key]))
-        if label in seen_labels:
-            die("label %r is used by two units" % label)
-        seen_slugs[key] = item
-        seen_labels[label] = True
-        labels.append((role, item, slug, label))
+    labels = parse_unit_specs(args.unit)
 
     for spec in args.exclude or []:
         if ":" not in spec:
@@ -1360,16 +1381,7 @@ def cmd_init(args):
 
     for role, item, slug, label in labels:
         led.add_row(
-            {
-                "label": label,
-                "phase": args.phase,
-                "role": role,
-                "item": slug,
-                "path": unit_paths.get(label, ""),
-                "kind": "writer" if role in ("produce", "write", "writer") else "reader",
-                "state": "pending",
-                "attempts": "0",
-            }
+            unit_row(args.phase, role, item, slug, label, unit_paths.get(label, ""))
         )
 
     record_baseline(led, request, intent)
@@ -3149,7 +3161,64 @@ def cmd_rows(args):
     phase = args.phase
     role = args.role or "check"
     created = []
-    if args.from_records:
+    if args.add:
+        for flag, active in (
+            ("--from-records", args.from_records),
+            ("--from-repair-list", args.from_repair_list),
+            ("--from-gaps", args.from_gaps),
+        ):
+            if active:
+                die("--add is mutually exclusive with %s" % flag)
+        units = parse_unit_specs(args.add)
+        unit_paths = parse_key_value(args.unit_path, "unit-path")
+        existing_labels = set(
+            row.get("label") for row in led.rows if row.get("label")
+        )
+        existing_slugs = {}
+        for row in led.rows:
+            existing_item = row.get("item") or ""
+            if existing_item:
+                existing_slugs.setdefault(
+                    slugify(existing_item).casefold(), existing_item
+                )
+        planned = []
+        seen_labels = {}
+        seen_slugs = {}
+        for unit_role, item, slug, label in units:
+            if label in existing_labels or label in seen_labels:
+                die("label %r is already on the roster" % label)
+            key = slug.casefold()
+            if key in existing_slugs:
+                die(
+                    "slug %r collides with %r (case-folded)"
+                    % (item, existing_slugs[key])
+                )
+            if key in seen_slugs:
+                die(
+                    "slug %r collides with %r (case-folded)"
+                    % (item, seen_slugs[key])
+                )
+            seen_labels[label] = True
+            seen_slugs[key] = item
+            planned.append(
+                (unit_role, item, slug, label, unit_paths.get(label, ""))
+            )
+        for unit_role, item, slug, label, path in planned:
+            led.add_row(
+                unit_row(phase, unit_role, item, slug, label, path)
+            )
+            led.append(
+                {
+                    "type": "row_added",
+                    "label": label,
+                    "phase": phase,
+                    "role": unit_role,
+                    "item": slug,
+                    "path": path,
+                }
+            )
+            created.append(label)
+    elif args.from_records:
         for rec in led.records():
             if rec.get("type") in ("finding", "incident", "own_authority", "confirmation") and fnmatch.fnmatch(
                 str(rec.get("id", "")), args.from_records
@@ -3165,7 +3234,7 @@ def cmd_rows(args):
             if rec.get("type") == "gap" and rec.get("row") == source.get("label"):
                 created.append(new_row_from_record(led, rec, phase, role))
     else:
-        die("rows needs --from-records, --from-repair-list, or --from-gaps")
+        die("rows needs --from-records, --from-repair-list, --from-gaps, or --add")
     if phase not in led.run.get("phase_order", []):
         led.run.setdefault("phase_order", []).append(phase)
     led.save()
@@ -5119,6 +5188,20 @@ def build_parser():
     p.add_argument("--from-repair-list", action="store_true")
     p.add_argument("--from-gaps")
     p.add_argument("--role")
+    p.add_argument(
+        "--add",
+        action="append",
+        default=[],
+        metavar="ROLE:ITEM",
+        help="append a new-phase role:item row (repeatable)",
+    )
+    p.add_argument(
+        "--unit-path",
+        action="append",
+        default=[],
+        metavar="LABEL:PATH",
+        help="the added row's target path, given as LABEL=PATH",
+    )
     p.set_defaults(func=cmd_rows)
 
     p = sub.add_parser("dispose", help="record what became of each record")

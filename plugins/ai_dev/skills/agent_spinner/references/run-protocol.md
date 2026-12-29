@@ -580,6 +580,14 @@ every accepted finding record still gets its verify row before the run reports.
 - `--from-repair-list`: one row per repair-list entry.
 - `--from-gaps LABEL`: one row per gap record from that row.
 - `--role ROLE`: the new rows' role, default `check`.
+- `--add ROLE:ITEM` (repeatable): append a new-phase `role:item` row with the
+  field set `init` writes, recording a `row_added` ledger event. It refuses a
+  label already on the roster and a case-folded slug collision with any
+  existing or same-batch row before writing anything, and it is mutually
+  exclusive with `--from-records`, `--from-repair-list`, and `--from-gaps`.
+- `--unit-path LABEL:PATH`: the added row's target path, spelled `LABEL=PATH`
+  on the command line (for example
+  `--unit-path draft:structure=docs/structure.md`).
 
 ### `dispose`
 
