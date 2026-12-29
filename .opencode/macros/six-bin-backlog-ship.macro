@@ -26,7 +26,7 @@
 # for a later pass; a repeat that misses its cap abandons the task so an
 # unaudited or unreviewed task is never finished.
 macro six-bin-backlog-ship
-budget iterations=2000 wallclock=12h tokens=unbounded consecutive_errors=3
+budget iterations=2000 wallclock=48h tokens=unbounded consecutive_errors=3
 
 # ---- Lane 1: agent_spinner core ledger/receipt/snapshot/dispatch (15 tasks) ----
 foreach files(glob=.opencode/lanes/agent-spinner.lane) as lane_1 parallel 6
