@@ -692,16 +692,20 @@ per-step diagnosis: status, attempts/retries, summary, findings capped at 500
 characters with a trailing `…`, child session, and parked question payload.
 `macro logs <run>` keeps the raw JSONL tail by default and with `--step` or
 `--event` filters the whole log before `--tail` (default 50) limits the
-matching lines. `macro stats <run>` reports each verb's completed step
+matching lines. `macro stats <run>` reports each verb's completed active-work
 durations as count, p50, p95, and max in minutes, with a `lost` count and the
 censored `lostDurations` of every `bound_overrun` beside the percentiles, and a
 `failed` count for each verb's failed `return`, `return_missing`,
 `command_failed`, and `command_kill_failed` entry, with the latest
 `command_failed` `reason` string, so a `bound=` comes from measured runs rather
-than a hand sample. Those durations are
-wall-clock dispatch-to-return deltas, so they include any operator wait the
-sampled step absorbed, while a `bound=` set from the p95 over-sets the
-active-work bound by the average wait of the sampled steps. The bound measures
+than a hand sample. Active work is measured from the `dispatch` `at` to the
+matching `return_recorded` `at` for the same step and session, so the
+percentiles measure the child's own work rather than the ticker interval; the
+tick wait from `return_recorded` to the reading `return` is reported separately
+in the `tickWait` field as a median in minutes, and renders only on a row that
+matched a `return_recorded`. A `return` with no matching `return_recorded`
+keeps its `durationMs` as active work with tick wait unavailable, so a log
+without the event keeps its count, percentiles, and report shape. The bound measures
 active work only: time the run spends paused or awaiting an operator answer,
 time a child spends waiting on a host question prompt, and any stretch longer
 than the registry's two-minute stale window in which the runtime itself did not

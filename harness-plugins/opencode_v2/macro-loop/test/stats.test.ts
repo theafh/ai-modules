@@ -10,6 +10,7 @@ function row(over: Partial<VerbStats> & { verb: string; count: number }): VerbSt
     p50: null,
     p95: null,
     max: null,
+    tickWait: null,
     lost: 0,
     lostDurations: [],
     failed: 0,
@@ -153,6 +154,80 @@ describe("service.stats", () => {
     expect(command?.reason).toBeNull()
     expect(formatStats("run-1", rows)).toBe(
       "run run-1\ncommand count 1 p50 0.0 p95 0.0 max 0.0 lost 0 lostDurations -",
+    )
+  })
+
+  test("separates active work from tick wait when return_recorded and return are far apart", () => {
+    const lines = [
+      JSON.stringify({
+        event: "dispatch",
+        step: "s1",
+        verb: "implement",
+        session: "child-s1-1",
+        attempt: 1,
+        at: "2023-11-14T22:00:00.000Z",
+      }),
+      JSON.stringify({
+        event: "return_recorded",
+        step: "s1",
+        session: "child-s1-1",
+        source: "tool",
+        at: "2023-11-14T22:00:10.000Z",
+      }),
+      JSON.stringify({
+        event: "return",
+        step: "s1",
+        verb: "implement",
+        attempt: 1,
+        status: "ok",
+        tokens: 0,
+        durationMs: 60_000,
+        at: "2023-11-14T22:01:00.000Z",
+      }),
+    ]
+    const rows = aggregateStats(lines)
+    const implement = rows.find((row) => row.verb === "implement")
+    expect(implement?.count).toBe(1)
+    // Active work is dispatch to return_recorded: 10 seconds.
+    expect(implement?.p50).toBeCloseTo(10_000 / 60_000, 6)
+    expect(implement?.p95).toBeCloseTo(10_000 / 60_000, 6)
+    expect(implement?.max).toBeCloseTo(10_000 / 60_000, 6)
+    // Tick wait is return_recorded to return: 50 seconds.
+    expect(implement?.tickWait).toBeCloseTo(50_000 / 60_000, 6)
+    const text = formatStats("run-1", rows)
+    expect(text).toContain("implement count 1 p50 0.2 p95 0.2 max 0.2")
+    expect(text).toContain("tickWait 0.8")
+    expect(summaryLine(rows)).toContain("implement count 1 p50 0")
+  })
+
+  test("keeps durationMs as active work and tick wait unavailable without return_recorded", () => {
+    const lines = [
+      JSON.stringify({
+        event: "dispatch",
+        step: "s1",
+        verb: "implement",
+        session: "child-s1-1",
+        attempt: 1,
+        at: "2023-11-14T22:00:00.000Z",
+      }),
+      JSON.stringify({
+        event: "return",
+        step: "s1",
+        verb: "implement",
+        attempt: 1,
+        status: "ok",
+        tokens: 0,
+        durationMs: 90_000,
+        at: "2023-11-14T22:01:30.000Z",
+      }),
+    ]
+    const rows = aggregateStats(lines)
+    const implement = rows.find((row) => row.verb === "implement")
+    expect(implement?.count).toBe(1)
+    expect(implement?.p50).toBeCloseTo(1.5, 6)
+    expect(implement?.tickWait).toBeNull()
+    expect(formatStats("run-1", rows)).toBe(
+      "run run-1\nimplement count 1 p50 1.5 p95 1.5 max 1.5 lost 0 lostDurations -",
     )
   })
 

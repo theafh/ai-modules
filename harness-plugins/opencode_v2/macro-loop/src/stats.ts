@@ -2,22 +2,36 @@
  * Per-verb step-duration statistics over a whole `log.jsonl`. The aggregator
  * pairs each `return` with the `dispatch` that produced it by `step` and
  * `attempt`, so a re-dispatched step contributes one duration per attempt, and
- * reports each verb's completed durations beside the overruns a hard bound
- * censored. The operator reads it to set a `bound=` from measured runs instead
- * of a hand sample.
+ * reports each verb's completed active-work durations beside the overruns a hard
+ * bound censored. Active work runs from `dispatch.at` to the matching
+ * `return_recorded.at`, and the tick wait from there to the reading `return.at`
+ * is reported separately, so percentiles measure the child rather than the
+ * ticker interval. The operator reads it to set a `bound=` from measured runs
+ * instead of a hand sample.
  */
 
-/** One verb's measured step durations and its censored overruns. */
+/**
+ * One verb's measured active step durations, its tick wait, and its censored
+ * overruns. The percentiles measure active work only: for a return whose child
+ * wrote a `return_recorded` event, active work is the `dispatch.at` to
+ * `return_recorded.at` interval, and the tick wait from `return_recorded.at` to
+ * the reading `return.at` is reported beside it in `tickWait`.
+ */
 export interface VerbStats {
   readonly verb: string
   /** Completed returns that paired with a dispatch. */
   readonly count: number
-  /** Nearest-rank p50 in minutes, or null when the verb has no completed step. */
+  /** Nearest-rank active-work p50 in minutes, or null when the verb has no completed step. */
   readonly p50: number | null
-  /** Nearest-rank p95 in minutes, or null when the verb has no completed step. */
+  /** Nearest-rank active-work p95 in minutes, or null when the verb has no completed step. */
   readonly p95: number | null
-  /** The slowest completed duration in minutes, or null when none completed. */
+  /** The slowest active-work duration in minutes, or null when none completed. */
   readonly max: number | null
+  /**
+   * Median tick wait in minutes over the completed returns that matched a
+   * `return_recorded` event, or null when no completed return matched one.
+   */
+  readonly tickWait: number | null
   /** Every `bound_overrun` entry for the verb, so two overruns count twice. */
   readonly lost: number
   /** The censored overrun durations in minutes, kept beside the percentiles. */
@@ -36,9 +50,24 @@ interface LogEntry {
   step?: string
   attempt?: number
   verb?: string
+  session?: string
   durationMs?: number
   reason?: string
   status?: string
+  at?: string
+}
+
+/** One dispatch's identifying fields and timestamp, for pairing its return. */
+interface DispatchInfo {
+  readonly verb: string
+  readonly session?: string
+  readonly atMs?: number
+}
+
+function timestampOf(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 /** Nearest-rank percentile: the value at `ceil(p/100 * n)` in the sorted list. */
@@ -77,6 +106,7 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
   const entries = parseLines(lines)
 
   const durations = new Map<string, number[]>()
+  const tickWaits = new Map<string, number[]>()
   const lost = new Map<string, number[]>()
   const failed = new Map<string, number>()
   const reasons = new Map<string, string>()
@@ -86,20 +116,33 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
       durations.set(verb, [])
       order.push(verb)
     }
+    if (!tickWaits.has(verb)) tickWaits.set(verb, [])
     if (!lost.has(verb)) lost.set(verb, [])
     if (!failed.has(verb)) failed.set(verb, 0)
   }
 
-  const dispatches = new Map<string, string>()
+  const dispatches = new Map<string, DispatchInfo>()
+  const returnRecorded = new Map<string, number>()
   for (const entry of entries) {
     if (entry.event === "dispatch") {
       if (entry.step === undefined || entry.attempt === undefined) continue
-      dispatches.set(`${entry.step}:${entry.attempt}`, entry.verb ?? "unknown")
+      dispatches.set(`${entry.step}:${entry.attempt}`, {
+        verb: entry.verb ?? "unknown",
+        session: entry.session,
+        atMs: timestampOf(entry.at),
+      })
+      continue
+    }
+    if (entry.event === "return_recorded") {
+      if (entry.step === undefined || entry.session === undefined) continue
+      const atMs = timestampOf(entry.at)
+      if (atMs === undefined) continue
+      returnRecorded.set(`${entry.step}\u0000${entry.session}`, atMs)
       continue
     }
     if (entry.event === "command_start") {
       if (entry.step === undefined || entry.attempt === undefined) continue
-      dispatches.set(`${entry.step}:${entry.attempt}`, "command")
+      dispatches.set(`${entry.step}:${entry.attempt}`, { verb: "command" })
       touch("command")
     }
   }
@@ -108,7 +151,8 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
     if (entry.event === "return") {
       if (entry.step === undefined || entry.attempt === undefined) continue
       const key = `${entry.step}:${entry.attempt}`
-      const verb = dispatches.get(key) ?? entry.verb
+      const dispatch = dispatches.get(key)
+      const verb = dispatch?.verb ?? entry.verb
       if (verb === undefined) continue
       touch(verb)
       if (entry.status === "failed") {
@@ -116,7 +160,20 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
         failed.set(verb, (failed.get(verb) ?? 0) + 1)
         continue
       }
-      if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
+      // A return with no matching `return_recorded` keeps its recorded
+      // `durationMs` as active work and leaves tick wait unavailable, so a log
+      // written before the event keeps its count and percentiles.
+      const recordedAt =
+        dispatch?.session === undefined
+          ? undefined
+          : returnRecorded.get(`${entry.step}\u0000${dispatch.session}`)
+      if (recordedAt !== undefined && dispatch?.atMs !== undefined) {
+        durations.get(verb)?.push(Math.max(0, recordedAt - dispatch.atMs))
+        const returnAt = timestampOf(entry.at)
+        if (returnAt !== undefined) tickWaits.get(verb)?.push(Math.max(0, returnAt - recordedAt))
+      } else if (entry.durationMs !== undefined) {
+        durations.get(verb)?.push(entry.durationMs)
+      }
       continue
     }
     if (entry.event === "return_missing") {
@@ -137,7 +194,7 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
     if (entry.event === "command_result") {
       if (entry.step === undefined || entry.attempt === undefined) continue
       const key = `${entry.step}:${entry.attempt}`
-      const verb = dispatches.get(key) ?? entry.verb ?? "command"
+      const verb = dispatches.get(key)?.verb ?? entry.verb ?? "command"
       touch(verb)
       if (entry.durationMs !== undefined) durations.get(verb)?.push(entry.durationMs)
       continue
@@ -163,6 +220,7 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
 
   return order.map((verb) => {
     const completed = [...(durations.get(verb) ?? [])].sort((a, b) => a - b)
+    const waits = [...(tickWaits.get(verb) ?? [])].sort((a, b) => a - b)
     const overruns = lost.get(verb) ?? []
     return {
       verb,
@@ -170,6 +228,7 @@ export function aggregateStats(lines: readonly string[]): VerbStats[] {
       p50: completed.length > 0 ? nearestRank(completed, 50) / 60_000 : null,
       p95: completed.length > 0 ? nearestRank(completed, 95) / 60_000 : null,
       max: completed.length > 0 ? completed[completed.length - 1] / 60_000 : null,
+      tickWait: waits.length > 0 ? nearestRank(waits, 50) / 60_000 : null,
       lost: overruns.length,
       lostDurations: overruns.map((ms) => ms / 60_000),
       failed: failed.get(verb) ?? 0,
@@ -219,10 +278,11 @@ export function formatStats(runId: string, rows: readonly VerbStats[]): string {
       row.lostDurations.length === 0 ? "-" : row.lostDurations.map((value) => value.toFixed(1)).join(", ")
     const failure =
       row.failed > 0 ? ` failed ${row.failed} reason ${row.reason ?? "-"}` : ""
+    const wait = row.tickWait === null ? "" : ` tickWait ${row.tickWait.toFixed(1)}`
     lines.push(
       `${row.verb} count ${row.count} p50 ${minutes(row.p50)} p95 ${minutes(row.p95)} max ${minutes(
         row.max,
-      )} lost ${row.lost} lostDurations ${lostDurations}${failure}`,
+      )} lost ${row.lost} lostDurations ${lostDurations}${failure}${wait}`,
     )
   }
   return lines.join("\n")
