@@ -6,7 +6,7 @@
 import type { Rpc } from "@opencode/plugin"
 import { formatRegistryReport, recoveryHintOf } from "./registry.js"
 import type { MacroService } from "./service.js"
-import { summaryFrom } from "./summary.js"
+import { rowFieldsOf, summaryFrom } from "./summary.js"
 
 const objectSchema = { type: "object", additionalProperties: true } as const
 
@@ -99,16 +99,20 @@ export function rpcHandlers(service: MacroService) {
     }),
     // The bar polls only its counts and health, never the full report.
     summary: async (input: unknown) => summaryFrom(service.registry(input as RegistryInput)),
-    // The flyout reads the structured entries and one hint per run, built from
-    // the report's own `now` so the hint matches the liveness it explains. The
-    // hint is worded for the tool surface, the one a desktop user can call.
+    // The flyout reads the structured entries, one hint per run, and each run's
+    // row fields computed once here so the desktop stays a thin renderer. Both
+    // use the report's own `now` so the hint matches the liveness it explains.
+    // The hint is worded for the tool surface, the one a desktop user can call.
     runs: async (input: unknown) => {
       const report = service.registry(input as RegistryInput)
       const hints: Record<string, string | null> = {}
       for (const entry of report.entries) {
         hints[entry.runId] = recoveryHintOf(entry, report.now, "tool")
       }
-      return { report, hints }
+      const rows = report.entries.map((entry) =>
+        rowFieldsOf(entry, report.now, hints[entry.runId] ?? null),
+      )
+      return { report, hints, rows }
     },
   }
 }

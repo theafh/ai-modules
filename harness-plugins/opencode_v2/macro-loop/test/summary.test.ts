@@ -8,7 +8,13 @@ import {
   type RegistryReportEntry,
 } from "../src/registry.js"
 import { rpcHandlers } from "../src/rpc.js"
-import { STATUS_UNAVAILABLE, barStateFrom, summaryFrom } from "../src/summary.js"
+import {
+  STATUS_UNAVAILABLE,
+  barStateFrom,
+  flyoutRows,
+  rowFieldsOf,
+  summaryFrom,
+} from "../src/summary.js"
 
 const NOW = 1_700_000_000_000
 const MINUTE = 60_000
@@ -233,5 +239,154 @@ describe("the summary and runs RPC methods", () => {
     expect(hint).toContain("macro_resume")
     expect(hint).not.toContain("macro answer")
     expect(hint).not.toContain("macro resume")
+  })
+})
+
+describe("the flyout row fields", () => {
+  test("computes verb with elapsed/bound, work item, budgets, tokens, questions, and controls", () => {
+    const row = rowFieldsOf(
+      reportEntry("live", {
+        runId: "run-live",
+        repo: "/repo/live",
+        currentStep: {
+          id: "s1",
+          verb: "implement",
+          attempts: 1,
+          dispatchedAt: new Date(NOW).toISOString(),
+          elapsedMs: 5_000,
+          boundMs: 60_000,
+        },
+        currentWorkItem: "alpha",
+        spentTokens: 42,
+        openQuestions: ["s2"],
+        dispatchedSteps: [
+          {
+            id: "s3",
+            verb: "audit",
+            dispatchedAt: new Date(NOW).toISOString(),
+            elapsedMs: 120_000,
+            boundMs: 60_000,
+          },
+        ],
+      }),
+      NOW,
+      "macro_resume run-live",
+    )
+    expect(row.verb).toBe("implement 5s/1m")
+    expect(row.workItem).toBe("alpha")
+    expect(row.budget).toContain("iter 0/10")
+    expect(row.budget).toContain("wall 0s/unbounded")
+    expect(row.budget).toContain("tok 0/unbounded")
+    expect(row.budget).toContain("err 0/3")
+    expect(row.tokens).toBe("42 tokens")
+    expect(row.question).toBe("1 open question")
+    expect(row.label).toBe("running")
+    expect(row.terminal).toBe(false)
+    expect(row.controls).toEqual({
+      pause: true,
+      resume: false,
+      stop: true,
+      requeueStep: "s3",
+      answerStep: "s2",
+      openQuestions: ["s2"],
+    })
+  })
+
+  test("keeps iteration K from top-level loopIteration when currentStep is null", () => {
+    const paused = reportEntry("stalled", {
+      runId: "run-paused",
+      status: "paused",
+      stepIndex: 1,
+      totalSteps: 3,
+      loopIteration: 2,
+      loopRange: { start: 1, size: 1 },
+      currentStep: null,
+    })
+    const row = rowFieldsOf(paused, NOW, null)
+    expect(row.position).toBe("iteration 2 · step 1/1")
+    expect(row.verb).toBe("—")
+    expect(row.controls.pause).toBe(false)
+    expect(row.controls.resume).toBe(true)
+  })
+
+  test("labels done and stopped distinctly, with stopReason", () => {
+    const done = rowFieldsOf(
+      reportEntry("terminal", { runId: "run-done", status: "done", active: false }),
+      NOW,
+      null,
+    )
+    const stopped = rowFieldsOf(
+      reportEntry("terminal", {
+        runId: "run-stopped",
+        status: "stopped",
+        stopReason: "budget",
+        active: false,
+      }),
+      NOW,
+      null,
+    )
+    expect(done.label).toBe("done")
+    expect(stopped.label).toBe("stopped (budget)")
+    expect(done.terminal).toBe(true)
+    expect(stopped.controls.stop).toBe(false)
+    expect(done.controls.resume).toBe(false)
+  })
+
+  test("flyoutRows skips terminal stats unless finished runs are included", async () => {
+    const seen: string[] = []
+    const client = {
+      stats: async (input: { run: string }) => {
+        seen.push(input.run)
+        return { text: "s", summary: `stats ${input.run}` }
+      },
+    }
+    const entries = [
+      reportEntry("live", { runId: "run-live" }),
+      reportEntry("terminal", { runId: "run-done", status: "done", active: false }),
+    ]
+    const collapsed = await flyoutRows(client, report(entries), {})
+    expect(seen).toEqual(["run-live"])
+    expect(collapsed.find((row) => row.runId === "run-done")?.stats).toBe("—")
+
+    seen.length = 0
+    const shown = await flyoutRows(client, report(entries), {}, { includeTerminal: true })
+    expect(seen).toEqual(["run-live", "run-done"])
+    expect(shown.find((row) => row.runId === "run-done")?.stats).toBe("stats run-done")
+  })
+
+  test("the runs RPC returns computed row fields beside the report and hints", async () => {
+    const entry = reportEntry("live", {
+      runId: "run-live",
+      repo: "/repo/live",
+      currentWorkItem: "beta",
+      currentStep: {
+        id: "s1",
+        verb: "audit",
+        attempts: 1,
+        dispatchedAt: new Date(NOW).toISOString(),
+        elapsedMs: 2_000,
+        boundMs: 30_000,
+      },
+    })
+    const fixed = report([entry])
+    const service = { registry: () => fixed } as unknown as MacroService
+    const handlers = rpcHandlers(service)
+    const result = (await handlers.runs({})) as {
+      report: RegistryReport
+      hints: Record<string, string | null>
+      rows: Array<{
+        runId: string
+        verb: string
+        workItem: string
+        position: string
+        stats: string
+      }>
+    }
+    expect(result.rows).toHaveLength(1)
+    expect(result.rows[0].runId).toBe("run-live")
+    expect(result.rows[0].verb).toBe("audit 2s/0.5m")
+    expect(result.rows[0].workItem).toBe("beta")
+    expect(result.rows[0].position).toBe("step 1/2")
+    expect(result.rows[0].stats).toBe("—")
   })
 })

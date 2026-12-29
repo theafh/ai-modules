@@ -7,7 +7,11 @@
  * health indicator: green when every active run is live, amber when any is
  * stalled or unregistered, and red with `Status unavailable` when the fetch
  * fails. Clicking the bar opens the flyout dialog, which polls `runs` and each
- * run's own `stats` under that run's repository.
+ * visible run's own `stats` under that run's repository, renders the row fields
+ * the `runs` payload computes, and refreshes on the `rpc.macro-loop.changed`
+ * event with the poll kept as fallback. Each row expands into an inline detail
+ * view that reads the run's `status` snapshot (including parked question
+ * payloads) and offers its pause/resume/stop/answer/requeue controls.
  *
  * The visual values mirror the former `panel-style.ts` stylesheet: the bar's
  * translucent rule and fill, the health dot colors, and the flyout's column
@@ -40,46 +44,6 @@ const LIVENESS_COLORS = {
   unregistered: "#f4a825",
 }
 
-/** `N/total`, matching the server's `positionOf`. */
-function positionOf(stepIndex, totalSteps) {
-  return `${Math.min(stepIndex + 1, totalSteps)}/${totalSteps}`
-}
-
-/** `iteration K · step N/M` inside a loop, else `step N/M` over the instance list. */
-function positionCellOf(entry) {
-  const iteration =
-    entry.loopIteration !== undefined && entry.loopIteration !== null
-      ? entry.loopIteration
-      : entry.currentStep && entry.currentStep.loopIteration
-  if (iteration === undefined || iteration === null) {
-    return `step ${positionOf(entry.stepIndex, entry.totalSteps)}`
-  }
-  const range = entry.loopRange
-  const count =
-    range && typeof range.start === "number" && typeof range.size === "number"
-      ? positionOf(entry.stepIndex - range.start, range.size)
-      : positionOf(entry.stepIndex, entry.totalSteps)
-  return `iteration ${iteration} · step ${count}`
-}
-
-/** A duration as the registry's overview renders a heartbeat age. */
-function elapsedText(ms) {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000))
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-  if (hours > 0) return `${hours}h ${minutes}m`
-  if (minutes > 0) return `${minutes}m ${seconds}s`
-  return `${seconds}s`
-}
-
-function heartbeatAgeOf(entry, now) {
-  if (entry.heartbeatAt === null) return "none"
-  const at = Date.parse(entry.heartbeatAt)
-  if (Number.isNaN(at)) return "unknown"
-  return elapsedText(Math.max(0, now - at))
-}
-
 /** The compact bar state from a summary or a failed fetch, naming each active run inline. */
 function barStateFrom(summary) {
   if (summary === null) return { health: "red", text: STATUS_UNAVAILABLE }
@@ -102,25 +66,22 @@ async function callRpc(server, method, input) {
   return body
 }
 
-/** Builds the flyout rows from the `runs` payload, fetching each run's stats. */
-async function flyoutRows(server, report, hints) {
+/**
+ * Fills each row's statistics slot from its own `stats` call. A terminal row is
+ * skipped while the finished runs are collapsed, so its stats are never fetched
+ * until the operator shows them.
+ */
+async function fillFlyoutRows(server, rows, includeFinished) {
   return Promise.all(
-    report.entries.map(async (entry) => {
+    (Array.isArray(rows) ? rows : []).map(async (row) => {
+      if (row.terminal && !includeFinished) return { ...row, stats: NO_STATS }
       let result
       try {
-        result = await callRpc(server, "stats", { run: entry.runId, repo: entry.repo })
+        result = await callRpc(server, "stats", { run: row.runId, repo: row.repo })
       } catch {
         result = { error: "unavailable" }
       }
-      return {
-        runId: entry.runId,
-        repo: entry.repo,
-        liveness: entry.liveness,
-        position: positionCellOf(entry),
-        heartbeatAge: heartbeatAgeOf(entry, report.now),
-        stats: result && "text" in result ? result.summary : NO_STATS,
-        hint: (hints && hints[entry.runId]) || null,
-      }
+      return { ...row, stats: result && "text" in result ? result.summary : NO_STATS }
     }),
   )
 }
@@ -130,16 +91,34 @@ module.exports = plugin.defineWindow((ctx) => {
   const dialogs = ctx.GetService("Dialog")
   const redraw = ctx.CreateSignal()
 
+  const editors = new Map()
+  function editor(key, initial) {
+    let field = editors.get(key)
+    if (!field) {
+      field = ctx.CreateEditor(initial === undefined ? "" : String(initial))
+      editors.set(key, field)
+    }
+    return field
+  }
+
   let summary = null
   let loaded = false
   let rows = []
   let flyoutLoaded = false
   let flyoutUnavailable = false
+  let showFinished = false
+  let expandedRunId = null
+  let detail = null
+  let detailLoaded = false
+  let detailUnavailable = false
+  let detailError = null
+  let confirmStopFor = null
   let barTimer = null
   let flyoutTimer = null
   let changedTimer = null
   let latestSummary = 0
   let latestFlyout = 0
+  let latestDetail = 0
 
   const notify = () => redraw.Fire()
 
@@ -148,6 +127,7 @@ module.exports = plugin.defineWindow((ctx) => {
     changedTimer = setTimeout(() => {
       changedTimer = null
       void pollSummary()
+      if (dialogs.IsOpen("flyout")) void pollFlyout()
     }, 500)
   }
 
@@ -173,16 +153,49 @@ module.exports = plugin.defineWindow((ctx) => {
     const request = ++latestFlyout
     try {
       const payload = await callRpc(server, "runs", {})
-      const nextRows = await flyoutRows(server, payload.report, payload.hints)
+      const nextRows = await fillFlyoutRows(server, payload.rows, showFinished)
       if (request !== latestFlyout) return
       rows = nextRows
       flyoutUnavailable = false
       flyoutLoaded = true
+      detailError = null
       notify()
+      if (expandedRunId !== null) {
+        const expanded = rows.find((row) => row.runId === expandedRunId)
+        if (expanded) void loadDetail(expanded)
+      }
     } catch {
       if (request !== latestFlyout) return
       flyoutUnavailable = true
       flyoutLoaded = true
+      notify()
+    }
+  }
+
+  async function loadDetail(row) {
+    const request = ++latestDetail
+    try {
+      const result = await callRpc(server, "status", { run: row.runId, repo: row.repo })
+      if (request !== latestDetail) return
+      if (
+        result &&
+        typeof result === "object" &&
+        typeof result.error === "string" &&
+        result.id === undefined
+      ) {
+        detail = null
+        detailUnavailable = true
+      } else {
+        detail = result
+        detailUnavailable = false
+      }
+      detailLoaded = true
+      notify()
+    } catch {
+      if (request !== latestDetail) return
+      detail = null
+      detailUnavailable = true
+      detailLoaded = true
       notify()
     }
   }
@@ -203,6 +216,13 @@ module.exports = plugin.defineWindow((ctx) => {
     rows = []
     flyoutLoaded = false
     flyoutUnavailable = false
+    showFinished = false
+    expandedRunId = null
+    detail = null
+    detailLoaded = false
+    detailUnavailable = false
+    detailError = null
+    confirmStopFor = null
     notify()
     dialogs.Open("flyout")
     void pollFlyout()
@@ -211,6 +231,61 @@ module.exports = plugin.defineWindow((ctx) => {
       if (dialogs.IsOpen("flyout")) void pollFlyout()
       else stopFlyoutPolling()
     }, POLL_MS)
+  }
+
+  function toggleRow(row) {
+    if (expandedRunId === row.runId) {
+      expandedRunId = null
+      detail = null
+      detailLoaded = false
+      detailUnavailable = false
+      detailError = null
+      confirmStopFor = null
+      notify()
+      return
+    }
+    expandedRunId = row.runId
+    detail = null
+    detailLoaded = false
+    detailUnavailable = false
+    detailError = null
+    confirmStopFor = null
+    notify()
+    void loadDetail(row)
+  }
+
+  function toggleShowFinished() {
+    showFinished = !showFinished
+    notify()
+    void pollFlyout()
+  }
+
+  async function runControl(row, method, input) {
+    detailError = null
+    confirmStopFor = null
+    try {
+      const result = await callRpc(server, method, input)
+      if (result && typeof result === "object" && result.ok === false) {
+        detailError = result.error || `${method} failed`
+        notify()
+        return
+      }
+      detailError = null
+      await pollFlyout()
+      notify()
+    } catch (error) {
+      detailError = error && error.message ? error.message : String(error)
+      notify()
+    }
+  }
+
+  function answerQuestion(row, step, text) {
+    return runControl(row, "answer", {
+      run: row.runId,
+      step,
+      text,
+      repo: row.repo,
+    })
   }
 
   function renderBar() {
@@ -275,6 +350,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function renderFlyoutRow(row) {
     const accent = LIVENESS_COLORS[row.liveness] || TRANSPARENT
+    const expanded = expandedRunId === row.runId
     return ui.frame(
       {
         key: row.runId,
@@ -288,6 +364,10 @@ module.exports = plugin.defineWindow((ctx) => {
         radius: 4,
         border: accent,
         borderSides: [0, 0, 0, 2],
+        role: "button",
+        label: `Run ${row.runId}`,
+        help: expanded ? "Collapse run details" : "Expand run details",
+        onPress: () => toggleRow(row),
       },
       [
         bodyCell(row.runId, {
@@ -297,17 +377,24 @@ module.exports = plugin.defineWindow((ctx) => {
           help: row.runId,
         }),
         bodyCell(row.repo, {
-          grow: 1.4,
+          grow: 1.3,
           size: 12,
           opacity: 0.75,
           help: row.repo,
         }),
         bodyCell(row.liveness, {
-          grow: 0.8,
+          grow: 0.7,
           size: 12,
           tabular: true,
           noWrap: true,
           help: row.liveness,
+        }),
+        bodyCell(row.label, {
+          grow: 0.9,
+          size: 12,
+          tabular: true,
+          noWrap: true,
+          help: row.label,
         }),
         bodyCell(row.position, {
           grow: 1.1,
@@ -316,26 +403,290 @@ module.exports = plugin.defineWindow((ctx) => {
           noWrap: true,
           help: row.position,
         }),
-        bodyCell(row.heartbeatAge, {
+        bodyCell(row.verb, {
+          grow: 1.3,
+          size: 12,
+          tabular: true,
+          noWrap: true,
+          help: row.verb,
+        }),
+        bodyCell(row.workItem, {
+          grow: 0.8,
+          size: 12,
+          noWrap: true,
+          help: row.workItem,
+        }),
+        bodyCell(row.budget, {
+          grow: 1.5,
+          size: 11,
+          tabular: true,
+          help: row.budget,
+        }),
+        bodyCell(row.tokens, {
           grow: 0.7,
+          size: 11,
+          tabular: true,
+          noWrap: true,
+          help: row.tokens,
+        }),
+        bodyCell(row.question, {
+          grow: 0.9,
+          size: 12,
+          noWrap: true,
+          help: row.question,
+        }),
+        bodyCell(row.heartbeatAge, {
+          grow: 0.6,
           size: 12,
           tabular: true,
           noWrap: true,
           help: row.heartbeatAge,
         }),
         bodyCell(row.stats, {
-          grow: 1.6,
+          grow: 1.4,
           size: 11,
           mono: true,
           help: row.stats,
         }),
         bodyCell(row.hint || "", {
-          grow: 2,
+          grow: 1.6,
           size: 12,
           opacity: 0.75,
           help: row.hint || undefined,
         }),
       ],
+    )
+  }
+
+  function controlButton(text, key, onPress, variant) {
+    return ui.button({ key, text, variant: variant || "neutral", onPress })
+  }
+
+  function renderQuestion(row, question) {
+    const step = question.step || question.id
+    const isAnswerTarget = row.controls.answerStep === step || row.controls.answerStep === question.id
+    const options = Array.isArray(question.options) ? question.options : []
+    const children = [
+      ui.text(question.text, {
+        key: `question-text:${row.runId}:${step}`,
+        size: 12,
+        color: "text-base",
+        wrap: true,
+      }),
+    ]
+    if (options.length > 0) {
+      if (isAnswerTarget) {
+        for (const option of options) {
+          children.push(
+            controlButton(
+              option,
+              `answer-option:${row.runId}:${step}:${option}`,
+              () => void answerQuestion(row, step, option),
+              "neutral",
+            ),
+          )
+        }
+      } else {
+        children.push(
+          ui.text(`Options: ${options.join(", ")}`, {
+            key: `question-options:${row.runId}:${step}`,
+            size: 11,
+            color: "text-base",
+            opacity: 0.75,
+          }),
+        )
+      }
+    }
+    if (question.default !== undefined && question.default !== null) {
+      children.push(
+        ui.text(`Default: ${question.default}`, {
+          key: `question-default:${row.runId}:${step}`,
+          size: 11,
+          color: "text-base",
+          opacity: 0.75,
+        }),
+      )
+    }
+    if (question.context !== undefined && question.context !== "") {
+      children.push(
+        ui.text(`Context: ${question.context}`, {
+          key: `question-context:${row.runId}:${step}`,
+          size: 11,
+          color: "text-base",
+          opacity: 0.75,
+          wrap: true,
+        }),
+      )
+    }
+    if (isAnswerTarget && options.length === 0) {
+      const editorKey = `answer:${row.runId}:${step}`
+      children.push(
+        ui.field({
+          key: editorKey,
+          editor: editor(editorKey, ""),
+          w: 240,
+          size: "small",
+          onSubmit: () => notify(),
+        }),
+        controlButton(
+          "Answer",
+          `answer-submit:${row.runId}:${step}`,
+          () => void answerQuestion(row, step, editor(editorKey, "").Text()),
+          "primary",
+        ),
+      )
+    }
+    return ui.col(
+      { key: `question:${row.runId}:${step}`, w: "full", gap: 4, px: 8, py: 4 },
+      children,
+    )
+  }
+
+  function renderDetail(row) {
+    const controls = row.controls || {}
+    const buttons = []
+    if (controls.pause) {
+      buttons.push(
+        controlButton("Pause", `pause:${row.runId}`, () =>
+          void runControl(row, "pause", { run: row.runId, repo: row.repo }),
+        ),
+      )
+    }
+    if (controls.resume) {
+      buttons.push(
+        controlButton("Resume", `resume:${row.runId}`, () =>
+          void runControl(row, "resume", { run: row.runId, repo: row.repo }),
+        ),
+      )
+    }
+    if (controls.stop) {
+      if (confirmStopFor === row.runId) {
+        buttons.push(
+          ui.text(`Stop run ${row.runId}?`, {
+            key: `confirm-stop-text:${row.runId}`,
+            size: 12,
+            color: "text-base",
+          }),
+          controlButton(
+            "Confirm stop",
+            `confirm-stop:${row.runId}`,
+            () => void runControl(row, "stop", { run: row.runId, repo: row.repo }),
+            "danger",
+          ),
+          controlButton("Cancel", `cancel-stop:${row.runId}`, () => {
+            confirmStopFor = null
+            notify()
+          }),
+        )
+      } else {
+        buttons.push(
+          controlButton("Stop", `stop:${row.runId}`, () => {
+            confirmStopFor = row.runId
+            notify()
+          }),
+        )
+      }
+    }
+    if (controls.requeueStep !== null && controls.requeueStep !== undefined) {
+      buttons.push(
+        controlButton("Requeue", `requeue:${row.runId}`, () =>
+          void runControl(row, "requeue", {
+            run: row.runId,
+            step: controls.requeueStep,
+            repo: row.repo,
+          }),
+        ),
+      )
+    }
+
+    const children = [
+      ui.text(`Detail · ${row.runId}`, {
+        key: `detail-title:${row.runId}`,
+        size: 12,
+        weight: "semibold",
+        color: "text-base",
+      }),
+    ]
+    if (buttons.length > 0) {
+      children.push(ui.row({ key: `controls:${row.runId}`, w: "full", gap: 8, align: "center", px: 8 }, buttons))
+    }
+    if (detailError !== null) {
+      children.push(
+        ui.text(detailError, {
+          key: `control-error:${row.runId}`,
+          size: 11,
+          color: "#dd3c3c",
+          wrap: true,
+          px: 8,
+        }),
+      )
+    }
+    if (!detailLoaded) {
+      children.push(
+        ui.text("Loading detail…", {
+          key: `detail-loading:${row.runId}`,
+          size: 11,
+          color: "text-base",
+          opacity: 0.65,
+          px: 8,
+        }),
+      )
+    } else if (detailUnavailable || detail === null) {
+      children.push(
+        ui.text(STATUS_UNAVAILABLE, {
+          key: `detail-unavailable:${row.runId}`,
+          size: 11,
+          color: "text-base",
+          opacity: 0.65,
+          px: 8,
+        }),
+      )
+    } else {
+      const statusLine =
+        detail.stopReason !== undefined
+          ? `status ${detail.status} (${detail.stopReason})`
+          : `status ${detail.status}`
+      children.push(
+        ui.text(statusLine, {
+          key: `detail-status:${row.runId}`,
+          size: 11,
+          color: "text-base",
+          opacity: 0.75,
+          px: 8,
+        }),
+      )
+      const questions = Array.isArray(detail.questions) ? detail.questions : []
+      let answerRendered = false
+      for (const question of questions) {
+        const step = question.step || question.id
+        if (controls.answerStep === step || controls.answerStep === question.id) {
+          answerRendered = true
+        }
+        children.push(renderQuestion(row, question))
+      }
+      if (controls.answerStep !== null && controls.answerStep !== undefined && !answerRendered) {
+        children.push(
+          renderQuestion(row, {
+            id: controls.answerStep,
+            step: controls.answerStep,
+            text: `Open question ${controls.answerStep}`,
+            context: "",
+          }),
+        )
+      }
+    }
+    return ui.col(
+      {
+        key: `detail:${row.runId}`,
+        w: "full",
+        gap: 6,
+        px: 8,
+        py: 8,
+        fill: ROW_FILL,
+        radius: 4,
+        border: RULE,
+      },
+      children,
     )
   }
 
@@ -372,17 +723,49 @@ module.exports = plugin.defineWindow((ctx) => {
         }),
       ]
     } else {
+      const visible = showFinished ? rows : rows.filter((row) => !row.terminal)
+      const visibleNodes = []
+      for (const row of visible) {
+        visibleNodes.push(renderFlyoutRow(row))
+        if (expandedRunId === row.runId) visibleNodes.push(renderDetail(row))
+      }
       body = [
-        ui.row({ w: "full", gap: 10, px: 8, pb: 4, align: "center" }, [
+        ui.row({ key: "flyout-header", w: "full", gap: 10, px: 8, pb: 4, align: "center" }, [
           headerCell("Run", 1),
-          headerCell("Repository", 1.4),
-          headerCell("Liveness", 0.8),
+          headerCell("Repository", 1.3),
+          headerCell("Liveness", 0.7),
+          headerCell("Status", 0.9),
           headerCell("Position", 1.1),
-          headerCell("Heartbeat", 0.7),
-          headerCell("Statistics", 1.6),
-          headerCell("Recovery", 2),
+          headerCell("Verb", 1.3),
+          headerCell("Work item", 0.8),
+          headerCell("Budget", 1.5),
+          headerCell("Tokens", 0.7),
+          headerCell("Questions", 0.9),
+          headerCell("Heartbeat", 0.6),
+          headerCell("Statistics", 1.4),
+          headerCell("Recovery", 1.6),
         ]),
-        ...rows.map(renderFlyoutRow),
+        ...visibleNodes,
+        ...(visible.length === 0
+          ? [
+              ui.text("No active runs", {
+                key: "no-active-runs",
+                size: 12,
+                color: "text-base",
+                opacity: 0.65,
+                px: 4,
+                py: 8,
+              }),
+            ]
+          : []),
+        ui.row({ key: "flyout-toggle", w: "full", justify: "end", px: 4, py: 4 }, [
+          controlButton(
+            "Show finished",
+            "toggle-show-finished",
+            toggleShowFinished,
+            showFinished ? "primary" : "neutral",
+          ),
+        ]),
       ]
     }
     return ui.col({ w: "full", h: "full", minH: 0, gap: 10 }, [

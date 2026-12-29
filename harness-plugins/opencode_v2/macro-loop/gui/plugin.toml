@@ -2,6 +2,6 @@ id = "macro-loop"
 name = "Macro Loop"
 version = "5.0.0"
 contract = "1.21"
-description = "A window-bottom bar and flyout listing every macro run's health, position, heartbeat, statistics, and recovery hint."
+description = "A window-bottom bar and flyout listing every macro run's live progress, budgets, open questions, terminal labels, and per-run pause/resume/stop/answer/requeue controls."
 entry = "init.js"
 capabilities = ["server-write"]

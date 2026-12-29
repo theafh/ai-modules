@@ -1097,13 +1097,31 @@ is `live`, amber when any is `stalled` or `unregistered`, and red with
 `live` entries and its stalled count is the `stalled` plus `unregistered`
 entries, so a run with no live owner reads as `stalled` in the bar.
 
-Clicking the bar opens a flyout listing each run's id, repository, position,
-heartbeat age, liveness, a compact per-verb statistics line, and a recovery hint
+Clicking the bar opens a flyout listing each run's id, repository, liveness,
+status label (`done`, `stopped (reason)`, or the run status), position, current
+verb with elapsed/bound, work item, budget and token indicators, open-question
+indicator, heartbeat age, a compact per-verb statistics line, and a recovery hint
 worded for the tool surface (`macro_resume` / `macro_answer` / `macro_requeue`),
 not the shell recipe `macro status` prints. The flyout reads a `runs` method that returns the
-structured registry report plus one hint per run, and fetches each run's own
-`stats` under that run's `repo`, so a run in another repository or worktree
-resolves under its own checkout. The bar stays hidden until its first poll
+structured registry report, one hint per run, and each run's computed row fields
+(including the top-level `loopIteration` label for a paused or stopped run with
+no current step), and fetches each visible run's own `stats` under that run's
+`repo`, so a run in another repository or worktree resolves under its own
+checkout. Terminal runs stay collapsed behind a `Show finished` toggle and their
+stats are not fetched while collapsed. The flyout also refreshes on the
+`rpc.macro-loop.changed` event, with the five-second poll kept as fallback.
+
+Clicking a row expands an inline detail section inside the same dialog. It reads
+the run's `status` snapshot so a parked question's text, options, default, and
+context render from that surface rather than from the registry row, which keeps
+only question ids. The detail section offers the per-run controls wired to the
+existing RPC: pause (`running`), resume (`paused`, `stopped`, `failed`, or
+`awaiting_operator`), stop behind a confirmation step (any non-terminal run),
+requeue for the first dispatched step past its bound, and answer for the first
+open question (stored options as selectable choices, otherwise an editor field,
+with `by` omitted so the service defaults to `operator`). A refused or failed
+control renders one error line beside the controls and clears on the next
+successful control call or poll. The bar stays hidden until its first poll
 settles, success or failure; the flyout shows a `Loading…` line until its own
 first poll settles and then the `Status unavailable` message when that fetch
 fails.

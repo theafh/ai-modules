@@ -571,3 +571,46 @@ until audit_stamped
     expect(rows[0].position).toBe("iteration 2 · step 2/3")
   })
 })
+
+describe("the flyout row keeps the top-level loop iteration and terminal labels", () => {
+  test("a stopped run with no current step keeps iteration K and its stopped label", async () => {
+    const repo = tempRepo({ "a.md": task("a") })
+    const run = await boot(DO_TWO_STEPS, repo)
+    run.child.reply = () => null
+    await tick(run.runDir, run.deps)
+    writeControl(run.runDir, "stop", run.clock.now())
+    await tick(run.runDir, run.deps)
+    const state = readState(run.runDir) as RunState
+    const entry = {
+      ...entryOf({
+        runDir: run.runDir,
+        state,
+        now: run.clock.now(),
+        source: "registry",
+        heartbeatAt: null,
+        pid: null,
+      }),
+      liveness: "terminal" as const,
+    }
+    expect(entry.currentStep).toBeNull()
+    expect(entry.loopIteration).toBe(1)
+    const report: RegistryReport = {
+      now: run.clock.now(),
+      mode: "overview",
+      total: 1,
+      active: 0,
+      stalled: 0,
+      entries: [entry],
+    }
+    const rows = await flyoutRows(
+      { stats: async () => ({ text: "ok", summary: "ok" }) },
+      report,
+      {},
+      { includeTerminal: true },
+    )
+    expect(rows[0].position).toBe("iteration 1 · step 2/2")
+    expect(rows[0].label).toBe("stopped (operator)")
+    expect(rows[0].terminal).toBe(true)
+    expect(rows[0].controls.stop).toBe(false)
+  })
+})

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url"
 import {
   STATUS_UNAVAILABLE,
   flyoutRows,
+  rowFieldsOf,
   type StatsClient,
   type Summary,
 } from "../src/summary.js"
@@ -33,6 +34,7 @@ const fakeUi: Record<string, (...args: any[]) => UiNode> = {
   spacer: (props: Record<string, any> = {}) => ({ type: "spacer", props, children: [] }),
   button: (props: Record<string, any>) => ({ type: "button", props, children: [] }),
   dialogHeader: (props: Record<string, any>) => ({ type: "dialogHeader", props, children: [] }),
+  field: (props: Record<string, any>) => ({ type: "field", props, children: [] }),
   icon: (name: string, props: Record<string, any> = {}) => ({
     type: "icon",
     props: { ...props, name },
@@ -123,6 +125,16 @@ function report(entries: RegistryReportEntry[]): RegistryReport {
   return { now: 1_700_000_000_000, mode: "overview", total: entries.length, active: entries.length, stalled: 0, entries }
 }
 
+/** A `runs` RPC payload with rows computed by the server's row builder. */
+function runsPayload(entries: RegistryReportEntry[], hints: Record<string, string | null> = {}) {
+  const built = report(entries)
+  return {
+    report: built,
+    hints,
+    rows: built.entries.map((item) => rowFieldsOf(item, built.now, hints[item.runId] ?? null)),
+  }
+}
+
 function loadGui(
   rpc: (method: string, input: any) => Promise<any> | any,
   options: { onChange?: (trigger: () => void) => void } = {},
@@ -205,7 +217,7 @@ function loadGui(
 }
 
 async function settle(): Promise<void> {
-  for (let index = 0; index < 8; index += 1) await Promise.resolve()
+  for (let index = 0; index < 30; index += 1) await Promise.resolve()
 }
 
 describe("the macro-loop Psychoscript GUI part", () => {
@@ -361,29 +373,32 @@ describe("the window-bottom bar", () => {
 
 describe("the flyout dialog", () => {
   test("polls runs and each run's stats, renders the rows, and closes", async () => {
-    const reportPayload = report([
-      reportEntry({ runId: "run-live", repo: "/repo/live", liveness: "live", stepIndex: 0, totalSteps: 2 }),
-      reportEntry({
-        runId: "run-stalled",
-        repo: "/repo/stalled",
-        liveness: "stalled",
-        stepIndex: 1,
-        totalSteps: 3,
-        currentStep: {
-          id: "step",
-          verb: "implement",
-          attempts: 1,
-          dispatchedAt: new Date(1_700_000_000_000).toISOString(),
-          elapsedMs: 0,
-          boundMs: 60_000,
-          loopIteration: 2,
-        },
-      }),
-    ])
+    const reportPayload = runsPayload(
+      [
+        reportEntry({ runId: "run-live", repo: "/repo/live", liveness: "live", stepIndex: 0, totalSteps: 2 }),
+        reportEntry({
+          runId: "run-stalled",
+          repo: "/repo/stalled",
+          liveness: "stalled",
+          stepIndex: 1,
+          totalSteps: 3,
+          currentStep: {
+            id: "step",
+            verb: "implement",
+            attempts: 1,
+            dispatchedAt: new Date(1_700_000_000_000).toISOString(),
+            elapsedMs: 0,
+            boundMs: 60_000,
+            loopIteration: 2,
+          },
+        }),
+      ],
+      { "run-stalled": "macro_resume <run>" },
+    )
     const statsText = "implement count 1 p50 0.5 p95 0.5 max 0.5 lost 0"
     const gui = loadGui(async (method) => {
       if (method === "summary") return { health: "green", running: 1, stalled: 0, text: "1 running · 0 stalled" }
-      if (method === "runs") return { report: reportPayload, hints: { "run-stalled": "macro_resume <run>" } }
+      if (method === "runs") return reportPayload
       if (method === "stats") return { text: statsText, summary: statsText }
       throw new Error(`unexpected method ${method}`)
     })
@@ -492,6 +507,327 @@ describe("startPolling replacement through the host clock", () => {
     } finally {
       globalThis.setInterval = originalSetInterval
       globalThis.clearInterval = originalClearInterval
+    }
+  })
+})
+
+describe("the flyout's progress rows and controls", () => {
+  const statsText = "implement count 1 p50 0.5 p95 0.5 max 0.5 lost 0"
+
+  function openFlyout(gui: ReturnType<typeof loadGui>) {
+    const open = findNodes(gui.renderBar(), (node) => node.props.label === "Open macro loop details")[0]
+    open.props.onPress()
+  }
+
+  function rowNode(gui: ReturnType<typeof loadGui>, runId: string) {
+    return findNodes(gui.renderFlyout(), (node) => node.props.key === runId && node.props.onPress)[0]
+  }
+
+  function button(gui: ReturnType<typeof loadGui>, text: string) {
+    return findNodes(gui.renderFlyout(), (node) => node.type === "button" && node.props.text === text)[0]
+  }
+
+  test("renders verb, work item, budgets, tokens, questions, terminal labels, and collapsed finished stats", async () => {
+    const built = runsPayload([
+      reportEntry({
+        runId: "run-live",
+        repo: "/repo/live",
+        liveness: "live",
+        currentStep: {
+          id: "s1",
+          verb: "implement",
+          attempts: 1,
+          dispatchedAt: new Date(1_700_000_000_000).toISOString(),
+          elapsedMs: 5_000,
+          boundMs: 60_000,
+        },
+        currentWorkItem: "alpha",
+        spentTokens: 123,
+        openQuestions: ["s9"],
+      }),
+      reportEntry({
+        runId: "run-paused",
+        repo: "/repo/paused",
+        liveness: "stalled",
+        status: "paused",
+        stepIndex: 1,
+        totalSteps: 3,
+        loopIteration: 2,
+        loopRange: { start: 1, size: 1 },
+        currentStep: null,
+      }),
+      reportEntry({
+        runId: "run-done",
+        repo: "/repo/done",
+        liveness: "terminal",
+        status: "done",
+        active: false,
+      }),
+      reportEntry({
+        runId: "run-stopped",
+        repo: "/repo/stopped",
+        liveness: "terminal",
+        status: "stopped",
+        stopReason: "operator",
+        active: false,
+      }),
+    ])
+    const gui = loadGui(async (method, input) => {
+      if (method === "summary") return { health: "green", running: 1, stalled: 0, text: "1 running · 0 stalled" }
+      if (method === "runs") return built
+      if (method === "stats") return { text: statsText, summary: `${statsText} ${input.run}` }
+      throw new Error(`unexpected method ${method}`)
+    })
+    await settle()
+    openFlyout(gui)
+    await settle()
+
+    const text = textOf(gui.renderFlyout())
+    expect(text).toContain("implement 5s/1m")
+    expect(text).toContain("alpha")
+    expect(text).toContain("iter 0/10")
+    expect(text).toContain("123 tokens")
+    expect(text).toContain("1 open question")
+    expect(text).toContain("iteration 2 · step 1/1")
+    expect(text).not.toContain("run-done")
+    expect(text).not.toContain("run-stopped")
+    const firstStats = gui.calls.filter((call) => call.method === "stats").map((call) => call.input.run)
+    expect(firstStats).toEqual(["run-live", "run-paused"])
+
+    const toggle = button(gui, "Show finished")
+    expect(toggle).toBeDefined()
+    toggle.props.onPress()
+    await settle()
+
+    const shown = textOf(gui.renderFlyout())
+    expect(shown).toContain("run-done")
+    expect(shown).toContain("done")
+    expect(shown).toContain("run-stopped")
+    expect(shown).toContain("stopped (operator)")
+    const allStats = gui.calls.filter((call) => call.method === "stats").map((call) => call.input.run)
+    expect(allStats).toContain("run-done")
+    expect(allStats).toContain("run-stopped")
+  })
+
+  test("renders a parked question from status and answers with a stored option", async () => {
+    const built = runsPayload([
+      reportEntry({
+        runId: "run-parked",
+        repo: "/repo/parked",
+        liveness: "stalled",
+        status: "awaiting_operator",
+        openQuestions: ["s2"],
+      }),
+    ])
+    const snapshot = {
+      id: "run-parked",
+      status: "awaiting_operator",
+      questions: [
+        {
+          id: "s2",
+          step: "s2",
+          text: "Which branch should I target?",
+          options: ["main", "dev"],
+          default: "main",
+          context: "branch is unset in the checkout",
+        },
+      ],
+    }
+    const gui = loadGui(async (method, input) => {
+      if (method === "summary") return { health: "amber", running: 0, stalled: 1, text: "0 running · 1 stalled" }
+      if (method === "runs") return built
+      if (method === "stats") return { text: statsText, summary: statsText }
+      if (method === "status") {
+        expect(input).toEqual({ run: "run-parked", repo: "/repo/parked" })
+        return snapshot
+      }
+      if (method === "answer") return { ok: true }
+      throw new Error(`unexpected method ${method}`)
+    })
+    await settle()
+    openFlyout(gui)
+    await settle()
+
+    const row = rowNode(gui, "run-parked")
+    expect(row).toBeDefined()
+    row.props.onPress()
+    await settle()
+
+    const detailText = textOf(gui.renderFlyout())
+    expect(detailText).toContain("Which branch should I target?")
+    expect(detailText).toContain("Default: main")
+    expect(detailText).toContain("Context: branch is unset in the checkout")
+    expect(gui.calls.some((call) => call.method === "status")).toBe(true)
+
+    const option = button(gui, "dev")
+    expect(option).toBeDefined()
+    option.props.onPress()
+    await settle()
+
+    const answerCall = gui.calls.find((call) => call.method === "answer")
+    expect(answerCall).toEqual({
+      method: "answer",
+      input: { run: "run-parked", step: "s2", text: "dev", repo: "/repo/parked" },
+    })
+  })
+
+  test("offers pause, resume, stop confirmation, and requeue with their RPC inputs", async () => {
+    const built = runsPayload([
+      reportEntry({
+        runId: "run-live",
+        repo: "/repo/live",
+        liveness: "live",
+        status: "running",
+        dispatchedSteps: [
+          {
+            id: "s4",
+            verb: "implement",
+            dispatchedAt: new Date(1_700_000_000_000).toISOString(),
+            elapsedMs: 90_000,
+            boundMs: 60_000,
+          },
+        ],
+      }),
+      reportEntry({
+        runId: "run-paused",
+        repo: "/repo/paused",
+        liveness: "stalled",
+        status: "paused",
+      }),
+    ])
+    const gui = loadGui(async (method) => {
+      if (method === "summary") return { health: "green", running: 1, stalled: 0, text: "1 running · 0 stalled" }
+      if (method === "runs") return built
+      if (method === "stats") return { text: statsText, summary: statsText }
+      if (method === "status") return { id: "run-live", status: "running" }
+      return { ok: true }
+    })
+    await settle()
+    openFlyout(gui)
+    await settle()
+
+    rowNode(gui, "run-live").props.onPress()
+    await settle()
+
+    button(gui, "Pause").props.onPress()
+    await settle()
+    expect(gui.calls.find((call) => call.method === "pause")?.input).toEqual({
+      run: "run-live",
+      repo: "/repo/live",
+    })
+
+    button(gui, "Requeue").props.onPress()
+    await settle()
+    expect(gui.calls.find((call) => call.method === "requeue")?.input).toEqual({
+      run: "run-live",
+      step: "s4",
+      repo: "/repo/live",
+    })
+
+    button(gui, "Stop").props.onPress()
+    await settle()
+    expect(gui.calls.some((call) => call.method === "stop")).toBe(false)
+    expect(textOf(gui.renderFlyout())).toContain("Confirm stop")
+    button(gui, "Confirm stop").props.onPress()
+    await settle()
+    expect(gui.calls.find((call) => call.method === "stop")?.input).toEqual({
+      run: "run-live",
+      repo: "/repo/live",
+    })
+
+    rowNode(gui, "run-paused").props.onPress()
+    await settle()
+    button(gui, "Resume").props.onPress()
+    await settle()
+    expect(gui.calls.find((call) => call.method === "resume")?.input).toEqual({
+      run: "run-paused",
+      repo: "/repo/paused",
+    })
+  })
+
+  test("shows a control failure line for a refused result and a thrown call, and clears it", async () => {
+    const built = runsPayload([
+      reportEntry({ runId: "run-live", repo: "/repo/live", liveness: "live", status: "running" }),
+    ])
+    let pauseAttempt = 0
+    const gui = loadGui(async (method) => {
+      if (method === "summary") return { health: "green", running: 1, stalled: 0, text: "1 running · 0 stalled" }
+      if (method === "runs") return built
+      if (method === "stats") return { text: statsText, summary: statsText }
+      if (method === "status") return { id: "run-live", status: "running" }
+      if (method === "pause") {
+        pauseAttempt += 1
+        if (pauseAttempt === 1) return { ok: false, error: "run is not running" }
+        if (pauseAttempt === 2) throw new Error("RPC pause failed (500)")
+        return { ok: true }
+      }
+      return { ok: true }
+    })
+    await settle()
+    openFlyout(gui)
+    await settle()
+    rowNode(gui, "run-live").props.onPress()
+    await settle()
+
+    button(gui, "Pause").props.onPress()
+    await settle()
+    expect(textOf(gui.renderFlyout())).toContain("run is not running")
+
+    button(gui, "Pause").props.onPress()
+    await settle()
+    expect(textOf(gui.renderFlyout())).toContain("RPC pause failed (500)")
+
+    button(gui, "Pause").props.onPress()
+    await settle()
+    expect(textOf(gui.renderFlyout())).not.toContain("RPC pause failed (500)")
+  })
+
+  test("refreshes the open flyout on rpc.macro-loop.changed and keeps the poll fallback", async () => {
+    const originalSetTimeout = globalThis.setTimeout
+    const originalClearTimeout = globalThis.clearTimeout
+    const timers: Array<() => void> = []
+    globalThis.setTimeout = ((callback: () => void) => {
+      timers.push(callback)
+      return timers.length as any
+    }) as any
+    globalThis.clearTimeout = (() => {}) as any
+    try {
+      let runsPolls = 0
+      const changed: { trigger: (() => void) | null } = { trigger: null }
+      const built = runsPayload([
+        reportEntry({ runId: "run-live", repo: "/repo/live", liveness: "live", status: "running" }),
+      ])
+      const gui = loadGui(
+        async (method) => {
+          if (method === "summary") return { health: "green", running: 1, stalled: 0, text: "1 running · 0 stalled" }
+          if (method === "runs") {
+            runsPolls += 1
+            return built
+          }
+          if (method === "stats") return { text: statsText, summary: statsText }
+          throw new Error(`unexpected method ${method}`)
+        },
+        {
+          onChange: (callback) => {
+            changed.trigger = callback
+          },
+        },
+      )
+      await settle()
+      openFlyout(gui)
+      await settle()
+      expect(runsPolls).toBe(1)
+
+      const trigger = changed.trigger
+      if (!trigger) throw new Error("no event subscription")
+      trigger()
+      expect(timers).toHaveLength(1)
+      timers[0]()
+      await settle()
+      expect(runsPolls).toBe(2)
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+      globalThis.clearTimeout = originalClearTimeout
     }
   })
 })
