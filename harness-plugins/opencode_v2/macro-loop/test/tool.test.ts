@@ -12,7 +12,7 @@ import { formatSnapshot, type RunSnapshot } from "../src/snapshot.js"
 import { findReturnTarget } from "../src/index.js"
 import { controlPath, mailboxAsidePath, mailboxPath, readLog, readState, sessionMailboxPath, writeState, type RunState, type RunStatus } from "../src/state.js"
 import { tick } from "../src/tick.js"
-import { createRegistry } from "../src/registry.js"
+import { createRegistry, formatRegistryReport } from "../src/registry.js"
 import { macroTools, type MacroTool, type MacroToolContext, type ReturnTarget } from "../src/tool.js"
 import { FakeChild, FakeClock, makeDeps, makeService, tempRepo, writeSpec } from "./fake.js"
 
@@ -292,6 +292,49 @@ describe("macro tools happy paths", () => {
     const tool = tools(service, f)("macro_status")
     expect(await tool.execute({ run: "run-abc" })).toBe(formatSnapshot(SNAPSHOT))
     expect(await tool.execute({})).toBe(formatSnapshot(SNAPSHOT))
+  })
+
+  test("macro_status returns the CLI --json report when json is true and the text otherwise", async () => {
+    const f = fixture()
+    const { service } = fakeService()
+    const tool = tools(service, f)("macro_status")
+    const properties = (tool.input as { properties: Record<string, unknown> }).properties
+    expect(properties.json).toEqual({ type: "boolean" })
+    expect(await tool.execute({ run: "run-abc", json: true })).toBe(
+      JSON.stringify(SNAPSHOT, null, 2),
+    )
+    expect(await tool.execute({ json: true })).toBe(JSON.stringify(SNAPSHOT, null, 2))
+    expect(await tool.execute({ run: "run-abc", json: false })).toBe(formatSnapshot(SNAPSHOT))
+    expect(await tool.execute({ run: "run-abc" })).toBe(formatSnapshot(SNAPSHOT))
+  })
+
+  test("macro_registry returns the CLI --json report when json is true and the text otherwise", async () => {
+    const f = fixture()
+    const dir = mkdtempSync(join(tmpdir(), "macro-loop-tool-registry-json-"))
+    const clock = new FakeClock(1_700_000_000_000)
+    const deps = { ...makeDeps(clock, new FakeChild()), registry: createRegistry(dir) }
+    const service = makeService(deps, f.repo)
+    const specPath = writeSpec(f.repo, MACRO)
+    const { runId } = await startRun({
+      specPath,
+      repo: f.repo,
+      agent: "build",
+      originSessionID: null,
+      deps,
+    })
+    const tool = tools(service, f)("macro_registry")
+    const properties = (tool.input as { properties: Record<string, unknown> }).properties
+    expect(properties.json).toEqual({ type: "boolean" })
+    const report = service.registry({})
+    expect(await tool.execute({ json: true })).toBe(JSON.stringify(report, null, 2))
+    const parsed = JSON.parse(await tool.execute({ json: true })) as {
+      mode: string
+      entries: Array<{ runId: string }>
+    }
+    expect(parsed.mode).toBe("overview")
+    expect(parsed.entries.map((entry) => entry.runId)).toContain(runId)
+    expect(await tool.execute({ json: false })).toBe(formatRegistryReport(report))
+    expect(await tool.execute({})).toBe(formatRegistryReport(report))
   })
 
   test("macro_registry reads the cross-repository store", async () => {

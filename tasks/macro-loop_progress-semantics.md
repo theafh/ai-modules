@@ -2,7 +2,7 @@
 description: "Make macro-loop progress output honest: report completed/skipped/failed work counts, current verb with elapsed/bound, last failure reason, and a non-misleading position label."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T20:44:50Z
+updated: 2026-12-29T04:03:08Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -20,7 +20,7 @@ Status and registry progress output reports completed, skipped, and failed work-
 - Three live sibling tasks edit the same macro-loop surfaces; this task follows all three and consumes the fields they add rather than redefining them:
   - [the step-diagnosis task](archive/macro-loop_step-diagnosis-surface.md) owns the failing-step summary/reason text on `RunSnapshot`, which this task's `progress.lastFailure` derives from and whose highest-instance-index selection this task defines, and states the registry forbids prompt/question text; its Approach and Acceptance add no `currentWorkItem` field to `RunSnapshot` (its Context lists it only as missing), so this task owns adding `RunSnapshot.currentWorkItem` and its status and registry display.
   - [the flyout progress and controls task](macro-loop_flyout-progress-and-controls.md) owns the flyout's `currentWorkItem`, current verb/elapsed/bound, `src/summary.ts` `positionCellOf`, and `test/status-position.test.ts`; it lands its `positionCellOf` edit keeping the existing cell semantics, and this task follows it to restate `positionCellOf` and `formatRunList` to the new loop-aware label.
-  - [the registry/snapshot field-parity task](macro-loop_registry-snapshot-field-parity.md) owns structured JSON for `macro_status`/`macro_registry` and the bounded resolver `summary` in `formatSnapshot`; this task extends that JSON shape with its progress block.
+  - [the registry/snapshot field-parity task](archive/macro-loop_registry-snapshot-field-parity.md) owns structured JSON for `macro_status`/`macro_registry` and the bounded resolver `summary` in `formatSnapshot`; this task extends that JSON shape with its progress block.
 - No failed/skipped item count or last failure reason is published in snapshot or registry output.
 - `src/registry.ts` header and the repo rule forbid message, prompt, and tool-argument text in registry entries. The failure classifier `classify` in `src/error-policy.ts` already maps a step failure message to a bounded `ResponseClass`, so the registry can publish a reason without free text.
 - Archived `macro-loop_status-do-position.md` and `macro-loop_status-position-label.md` improved the do-loop position and step label; this task adds the missing progress block and failure counts.

@@ -2,9 +2,11 @@
 description: "Close macro-loop output field gaps: structured JSON for status/registry tools, currentStep.status in detail, status/stopReason in search, and resolver sessionID/summary in snapshot."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T04:53:45Z
-status: ready
+updated: 2026-12-29T04:02:51Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Close macro-loop output field parity gaps

@@ -409,6 +409,12 @@ export function boundText(ms: number): string {
   return Number.isInteger(minutes) ? `${minutes}m` : `${minutes.toFixed(1)}m`
 }
 
+/** A resolver summary on one line, whitespace runs collapsed and capped at 80 characters. */
+function summaryText(summary: string): string {
+  const collapsed = summary.replace(/\s+/g, " ").trim()
+  return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed
+}
+
 /** Render one snapshot as the text both the CLI and the command print. */
 export function formatSnapshot(snapshot: RunSnapshot): string {
   const budget = (label: string, used: number, total: number | null) =>
@@ -460,6 +466,8 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
         resolver.outcome !== undefined ? ` (${resolver.outcome})` : ""
       } commits ${resolver.commits}${
         resolver.tokens !== undefined ? ` tokens ${resolver.tokens}` : ""
+      }${resolver.sessionID !== undefined ? ` session ${resolver.sessionID}` : ""}${
+        resolver.summary !== undefined ? ` summary ${summaryText(resolver.summary)}` : ""
       }`,
     )
   }

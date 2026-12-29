@@ -3088,6 +3088,13 @@ The registry page's Surfaces section now records that the summary carries each a
 
 - concepts/macro-loop-run-registry.md: the desktop bar passage names the active run identities, the summary-change emission from tick, mutator, tool, and command paths, and the event subscription with poll fallback; `updated:` becomes 2026-12-29
 
+## [2026-12-29 02:05] update | Macro-loop read surfaces expose existing fields and JSON reports
+
+The registry page now records status and stop-reason search, the current step status in the detail block, and the `json` tool input on `macro_status` and `macro_registry`; the lane-isolation page records the resolver session id and one-line summary rendered by status.
+
+- concepts/macro-loop-run-registry.md: search fields, detail current-step status, and the tool JSON reports are recorded; `updated:` becomes 2026-12-29
+- concepts/macro-loop-lane-isolation.md: the resolver status line names session id and the collapsed, capped summary; `updated:` becomes 2026-12-29
+
 ## [2026-12-29 06:48] update | git_auto_review early-close wording matches Close and the per-round record
 
 The git_auto_review run-identity page now states that a round-1 early close skips Snapshot and writes no `authored.txt` at Close while still reaching Close, so it keeps its per-round record line and leaves the baseline pair and `authored.txt` absent.

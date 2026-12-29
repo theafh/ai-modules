@@ -273,13 +273,17 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_status",
       description:
-        "Report one run's snapshot, or the latest run's when `run` is omitted, scoped to this checkout's run root. `repo` widens the lookup to another checkout or worktree; `macro_registry` lists runs across every repository.",
-      input: object({ run: string, repo: string }),
+        "Report one run's snapshot, or the latest run's when `run` is omitted, scoped to this checkout's run root. `repo` widens the lookup to another checkout or worktree; `macro_registry` lists runs across every repository. With `json: true`, returns the structured report the CLI's `status --json` prints.",
+      input: object({ run: string, repo: string, json: { type: "boolean" } }),
       execute: (input) => {
         const run = text(input, "run")
-        return viaCommand(ctx, run === undefined ? "status" : `status ${run}`, {
-          repo: repoOf(ctx, input),
-        })
+        const repo = repoOf(ctx, input)
+        if (input.json === true) {
+          const result = ctx.service.status({ ...(run !== undefined ? { run } : {}), repo })
+          if ("error" in result) return Promise.resolve(result.error)
+          return Promise.resolve(JSON.stringify(result, null, 2))
+        }
+        return viaCommand(ctx, run === undefined ? "status" : `status ${run}`, { repo })
       },
     },
     {
@@ -299,7 +303,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_registry",
       description:
-        "Answer what macro runs exist: list runs across every repository and worktree, live first, each line labeled live, stalled, unregistered, or terminal. `repo` scopes the answer to one repository and its worktrees. With no filter it prints the all-runs overview; a `repo` path, `search` term, or `run` id prints the detailed block for each match. `status: \"active\"` narrows to non-terminal runs.",
+        "Answer what macro runs exist: list runs across every repository and worktree, live first, each line labeled live, stalled, unregistered, or terminal. `repo` scopes the answer to one repository and its worktrees. With no filter it prints the all-runs overview; a `repo` path, `search` term, or `run` id prints the detailed block for each match. `status: \"active\"` narrows to non-terminal runs. With `json: true`, returns the structured report the CLI's `registry --json` prints.",
       input: object({
         repo: string,
         search: string,
@@ -308,6 +312,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           enum: ["all", "active", "live", "stalled", "terminal"],
         },
         run: string,
+        json: { type: "boolean" },
       }),
       execute: (input) => {
         const repo = text(input, "repo")
@@ -334,6 +339,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           ...(status !== undefined ? { status: status as RegistryStatusFilter } : {}),
           ...(run !== undefined ? { run } : {}),
         })
+        if (input.json === true) return Promise.resolve(JSON.stringify(report, null, 2))
         return Promise.resolve(formatRegistryReport(report))
       },
     },

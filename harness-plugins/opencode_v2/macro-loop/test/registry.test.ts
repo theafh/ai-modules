@@ -776,6 +776,38 @@ describe("queryRegistry", () => {
     ).toContain("wallclock 5s/unbounded")
   })
 
+  test("detail renders the current step's status", () => {
+    const entry = fakeEntry({
+      runId: "run-step-status",
+      currentStep: {
+        id: "s1",
+        verb: "implement",
+        attempts: 1,
+        dispatchedAt: new Date(NOW).toISOString(),
+        elapsedMs: 1_000,
+        boundMs: 60_000,
+        status: "dispatched",
+      },
+    })
+    const detail = formatRegistryReport(queryRegistry([entry], { run: "run-step-status" }, NOW))
+    expect(detail).toContain("s1 implement status dispatched")
+  })
+
+  test("search matches an entry by status and by stopReason", () => {
+    const paused = fakeEntry({ runId: "run-alpha", status: "paused", stopReason: "budget" })
+    const done = fakeEntry({ runId: "run-beta", status: "done", active: false })
+    const entries = [paused, done]
+    expect(queryRegistry(entries, { search: "paused" }, NOW).entries.map((e) => e.runId)).toEqual([
+      "run-alpha",
+    ])
+    expect(queryRegistry(entries, { search: "budget" }, NOW).entries.map((e) => e.runId)).toEqual([
+      "run-alpha",
+    ])
+    expect(queryRegistry(entries, { search: "done" }, NOW).entries.map((e) => e.runId)).toEqual([
+      "run-beta",
+    ])
+  })
+
   test("a current step past its bound is marked over bound in both forms", () => {
     const entry = fakeEntry({
       runId: "run-over",

@@ -662,6 +662,8 @@ function matchesSearch(entry: RegistryEntry, term: string): boolean {
     entry.specName,
     entry.runId,
     entry.agent,
+    entry.status,
+    entry.stopReason ?? "",
     entry.currentWorkItem ?? "",
   ]
     .join("\n")
@@ -836,11 +838,11 @@ export function formatRegistryDetail(entry: RegistryReportEntry, now: number): s
   if (entry.currentStep !== null) {
     const step = entry.currentStep
     lines.push(
-      `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} ${step.id} ${step.verb} attempts ${
-        step.attempts
-      } elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(step.boundMs)}${
-        overBound(step) ? " over bound" : ""
-      }`,
+      `${positionLabel(entry.stepIndex, entry.totalSteps, iteration)} ${step.id} ${step.verb}${
+        step.status !== undefined ? ` status ${step.status}` : ""
+      } attempts ${step.attempts} elapsed ${elapsedText(step.elapsedMs)} bound ${boundText(
+        step.boundMs,
+      )}${overBound(step) ? " over bound" : ""}`,
     )
     lines.push(`child session ${step.session ?? "none"}`)
   } else {

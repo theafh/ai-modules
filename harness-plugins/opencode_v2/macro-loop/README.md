@@ -147,9 +147,9 @@ child's return and answers with its own confirmation or error text.
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
 | `macro_validate` | `{ macro }` | Validate a macro, answering `valid` or each error as `line N: message`. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `agent` is one of the harness agent list (the host's configured agent ids), `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
-| `macro_status` | `{ run?, repo? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration, the parked questions' text, options, default, and context, and up to three recent failed steps with their summary and bounded response class; `repo` widens the lookup to another checkout or worktree. |
+| `macro_status` | `{ run?, repo?, json? }` | Report one run's snapshot, or the latest, with its position as `step N/M`, or `iteration K` while the run executes a live `do` iteration, the parked questions' text, options, default, and context, and up to three recent failed steps with their summary and bounded response class; `repo` widens the lookup to another checkout or worktree, and `json: true` returns the structured report the CLI's `status --json` prints. |
 | `macro_steps` | `{ run, step?, repo? }` | Report one run's bounded per-step diagnosis, optionally narrowed to one `step`: status, attempts/retries, summary, capped findings, child session, and parked question payload; `repo` reads a run in another checkout. |
-| `macro_registry` | `{ repo?, search?, status?, run? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs. |
+| `macro_registry` | `{ repo?, search?, status?, run?, json? }` | Answer what macro runs exist: list every run across every repository and worktree, live first, each labeled live, stalled, unregistered, or terminal; `repo` scopes the answer to one repository and its worktrees, a `repo` path, `search` term, or `run` id prints the detailed block for each match, and `status: "active"` narrows to non-terminal runs; `json: true` returns the structured report the CLI's `registry --json` prints. |
 | `macro_logs` | `{ run, tail?, step?, event?, repo? }` | Return a run's raw log tail, optionally limited to the last `tail` lines; `step` and `event` filter the whole log before `tail` applies; `repo` reads a run in another checkout. |
 | `macro_stats` | `{ run, repo? }` | Report each verb's step durations as count, p50, p95, and max in minutes, plus bound-overrun counts and censored overrun durations; `repo` reads a run in another checkout. |
 | `macro_stop` | `{ run, repo? }` | Write the stop control; the next tick applies it, and `repo` stops a run in another checkout. |
@@ -602,7 +602,7 @@ commit range, the target branch, and the lane branch. The folding step stays
 pending across ticks while the resolver works under the folding step's bound, and
 the resolver's tokens count like any other child's. `fold_resolver_dispatched`
 records the dispatch, `fold_resolver_resolved` or `fold_resolver_failed` records
-the outcome, and `macro status` lists each resolver with its status and outcome.
+the outcome, and `macro status` lists each resolver with its status, outcome, session id, and one-line summary (whitespace runs collapsed to single spaces, capped at 80 characters with a trailing `…`).
 The resolver brief carries the lockstep version rule for plugin and marketplace
 manifests, and a resolved fold verifies per plugin that its four lockstep
 surfaces agree before completing, failing with a reason naming the plugin and the
@@ -929,14 +929,16 @@ to the non-terminal runs; `status: "all"` is the default.
 
 A repository path (`repo` / `--repo-filter`), a search term, or a run id switches
 to the **detail** form and prints the full block for each match: spec, agent,
-start time, heartbeat age, pid, current step, child session, each dispatched
-step's id, verb, elapsed time, bound, dispatch instant, and child session, work
-item, the stop reason and its persisted budget dimension, budgets, and open
-questions. A repository filter matches the main checkout and each of its
+start time, heartbeat age, pid, current step with its status, child session, each
+dispatched step's id, verb, elapsed time, bound, dispatch instant, and child
+session, work item, the stop reason and its persisted budget dimension, budgets,
+and open questions. A repository filter matches the main checkout and each of its
 worktrees, so a run started in a worktree appears under that repository even
 though its run directory lives in the worktree. `search` is a case-insensitive
-substring over the repository, spec path and name, run id, agent, and current
-work item; the run form accepts an exact id or a unique prefix.
+substring over the repository, spec path and name, run id, agent, status, stop
+reason, and current work item; the run form accepts an exact id or a unique
+prefix. `macro registry --json`, `macro_registry` with `json: true`, and
+`macro_status` with `json: true` return the same structured reports as JSON text.
 
 Each tick refreshes the entry's position and **heartbeat**. The stale rule marks
 a run **stalled** when its heartbeat is more than two minutes old (four missed

@@ -55,6 +55,86 @@ function snapshotAt(stepIndex: number, totalSteps: number): RunSnapshot {
   }
 }
 
+describe("formatSnapshot resolver session and summary", () => {
+  const resolverLine = (snapshot: RunSnapshot): string => {
+    const line = formatSnapshot(snapshot)
+      .split("\n")
+      .find((candidate) => candidate.startsWith("resolver "))
+    if (line === undefined) throw new Error("no resolver line")
+    return line
+  }
+
+  test("renders sessionID and collapses a multi-line summary onto one line", () => {
+    const line = resolverLine({
+      ...snapshotAt(0, 1),
+      resolvers: [
+        {
+          step: "s1",
+          lane: "s1",
+          status: "ok",
+          commits: 2,
+          paths: [],
+          sessionID: "ses-123",
+          summary: "first line\n  second\tline",
+        },
+      ],
+    })
+    expect(line).toContain("session ses-123")
+    expect(line).toContain("summary first line second line")
+  })
+
+  test("truncates a summary over 80 characters with an ellipsis", () => {
+    const long = "a".repeat(81)
+    const line = resolverLine({
+      ...snapshotAt(0, 1),
+      resolvers: [
+        {
+          step: "s1",
+          lane: "s1",
+          status: "ok",
+          commits: 0,
+          paths: [],
+          summary: long,
+        },
+      ],
+    })
+    expect(line).toContain(`summary ${"a".repeat(80)}…`)
+    expect(line).not.toContain(long)
+  })
+
+  test("omits each token when its field is absent", () => {
+    const line = resolverLine({
+      ...snapshotAt(0, 1),
+      resolvers: [
+        {
+          step: "s1",
+          lane: "s1",
+          status: "ok",
+          commits: 1,
+          paths: [],
+        },
+      ],
+    })
+    expect(line).not.toContain(" session ")
+    expect(line).not.toContain(" summary ")
+    const summaryOnly = resolverLine({
+      ...snapshotAt(0, 1),
+      resolvers: [
+        {
+          step: "s1",
+          lane: "s1",
+          status: "ok",
+          commits: 1,
+          paths: [],
+          summary: "kept",
+        },
+      ],
+    })
+    expect(summaryOnly).not.toContain(" session ")
+    expect(summaryOnly).toContain(" summary kept")
+  })
+})
+
 describe("snapshot step bound clock", () => {
   async function dispatched() {
     const repo = tempRepo()
