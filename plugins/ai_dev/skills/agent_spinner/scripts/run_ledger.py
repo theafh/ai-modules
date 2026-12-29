@@ -1198,7 +1198,7 @@ def probe_brief(route, token, bound):
         "Report what you observed without writing a file; put the fenced json block and the END line in your final message.\n"
         "Establish each capability from the host's spawn surface and your own tool list; the delegation capability records whether the host's spawn surface accepted and spawned through the probed route, which is distinct from the helper's own capability to spawn nested helpers. Read no environment variable, configuration file, credential file, or secret store, and run no command that prints one; record a capability those two sources leave open as unverified.\n"
         "State each capability as established, assumed_absent, or unverified. Name the probed capabilities `delegation_surface` for the delegation capability (a key whose name contains `delegat` or `spawn`), `depth_control` for the depth or effort control, and `concurrency` for concurrency; record no other key whose name contains `delegat` or `spawn`. Record the probed route the host's spawn surface accepted and spawned through as `established` under `delegation_surface`, distinct from the helper's own nested-spawn capability. Leave the read-only lever out: it is read from the route's declared role metadata, and the ledger records the observed model and effort from its own flags.\n"
-        "Put the capabilities in a `capabilities` object inside the JSON block, mapping each capability name to established, assumed_absent, or unverified; a flat top-level capability key is also accepted.\n"
+        "The JSON block needs `brief` and either a `capabilities` object mapping each capability name to established, assumed_absent, or unverified, or flat top-level capability keys; put any notes in the text before the JSON block.\n"
         "Read only this probe brief and the host spawn surface and tool list you observe for the capability probe. Read no `.agent_spinner` run state, no other row's brief or return, and never the ledger; write no file and run no shell command that writes.\n"
         "Return a fenced json block ending with END probe:%s; the orchestrator relays that return with accept --probe probe:%s --stdin\n"
         "The return's `brief` key carries this token verbatim: %s\n"
@@ -2071,31 +2071,33 @@ def accept_probe(led, args):
             % (label, raw_caps)
         )
     caps = {}
-    for key, value in (raw_caps or {}).items():
+    if "capabilities" in data:
+        # A return carrying a `capabilities` object reads capabilities from that
+        # object alone and ignores the other top-level keys, so a helper can add
+        # notes or evidence beside it. Reading from the object alone makes the
+        # old nested/top-level conflict check unreachable, so it is dropped.
+        source_caps = raw_caps or {}
+    else:
+        # A return without a `capabilities` object keeps the flat form: every
+        # top-level key outside the reserved set is one capability.
+        reserved = (
+            set(RETURN_KEYS)
+            | set(RECORD_LISTS)
+            | set(PROBE_FIXED_VALUES)
+            | {"capabilities"}
+        )
+        source_caps = {}
+        for key, value in data.items():
+            if key in reserved:
+                continue
+            if not isinstance(value, str):
+                die("probe capability %s has non-string value %r" % (key, value))
+            source_caps[key] = value
+    for key, value in source_caps.items():
         if isinstance(value, str):
             caps[key] = value.strip().lower().replace(" ", "_")
         else:
             caps[key] = value
-    reserved = (
-        set(RETURN_KEYS)
-        | set(RECORD_LISTS)
-        | set(PROBE_FIXED_VALUES)
-        | {"capabilities"}
-    )
-    for key, value in data.items():
-        if key in reserved:
-            continue
-        if not isinstance(value, str):
-            die("probe capability %s has non-string value %r" % (key, value))
-        normalized = value.strip().lower().replace(" ", "_")
-        if key in caps:
-            if caps[key] != normalized:
-                die(
-                    "probe capability %s conflicts between capabilities object (%r) "
-                    "and top level (%r)" % (key, caps[key], normalized)
-                )
-        else:
-            caps[key] = normalized
     declared = (row.get("read_only_declared") or "").strip()
     if declared == "readonly":
         caps["read_only"] = "established"
@@ -2452,6 +2454,12 @@ def cmd_accept(args):
     led = Ledger(require_run=False)
     if args.probe:
         return accept_probe(led, args)
+    probe_row = led.row_or_none(args.label)
+    if probe_row is not None and probe_row.get("phase") == "probe":
+        die(
+            "row %s is a probe row; accept it with accept --probe %s --stdin"
+            % (args.label, args.label)
+        )
     if not led.run:
         die("no open run; run init first")
     row = led.find_row(args.label)
