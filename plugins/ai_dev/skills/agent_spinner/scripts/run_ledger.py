@@ -1605,9 +1605,26 @@ def cmd_brief(args):
                 "checklist misses acceptance items: %s" % "; ".join(unmatched)
             )
         source_rel = norm_path(led.root, full)
+        if os.path.isabs(source_rel) or source_rel == ".." or source_rel.startswith("../"):
+            die(
+                "acceptance source %s resolves outside the project; refusing"
+                % source_path
+            )
         accepted_dest = os.path.join(
             led.path("snapshots", "inputs", args.label), source_rel
         )
+        dest_rel = norm_path(led.root, accepted_dest)
+        reserved_keys = {
+            rel.casefold() for rel in reserved_snapshot_input_paths(led)
+        }
+        if (
+            dest_rel.casefold() in reserved_keys
+            or source_rel.casefold() in reserved_keys
+        ):
+            die(
+                "acceptance source %s resolves to reserved snapshot input %s; refusing"
+                % (source_path, dest_rel)
+            )
         os.makedirs(os.path.dirname(accepted_dest), exist_ok=True)
         shutil.copyfile(full, accepted_dest)
         input_versions["acceptance"] = file_hash(accepted_dest)
@@ -2058,7 +2075,10 @@ def validate_return(led, row, text, source):
     if not isinstance(snapshot_entry, dict):
         snapshot_entry = {}
     snapshot_paths = set(snapshot_entry.get("paths") or [])
-    snapshot_time = parse_utc(snapshot_entry.get("snapshotted_at"))
+    snapshot_path_times = snapshot_entry.get("paths_at") or {}
+    if not isinstance(snapshot_path_times, dict):
+        snapshot_path_times = {}
+    fallback_snapshot_time = snapshot_entry.get("snapshotted_at")
     dispatched_time = parse_utc(row.get("dispatched_at"))
     for entry in examined:
         if not isinstance(entry, dict):
@@ -2075,15 +2095,18 @@ def validate_return(led, row, text, source):
         if is_empty_html_comment(receipt):
             errors.append("examined receipt is a placeholder for %s" % path)
             continue
+        snapshot_rel = norm_path(led.root, path)
+        snapshot_stamp = snapshot_path_times.get(snapshot_rel, fallback_snapshot_time)
+        snapshot_time = parse_utc(snapshot_stamp)
         if (
             snapshot_time is not None
             and dispatched_time is not None
-            and norm_path(led.root, path) in snapshot_paths
+            and snapshot_rel in snapshot_paths
             and snapshot_time > dispatched_time
         ):
             errors.append(
                 "examined %s has a post-dispatch snapshot: snapshotted_at %s is later than dispatched_at %s"
-                % (path, snapshot_entry.get("snapshotted_at"), row.get("dispatched_at"))
+                % (path, snapshot_stamp, row.get("dispatched_at"))
             )
             continue
         recorded = recorded_input_path(led, label, path)
@@ -3710,10 +3733,21 @@ def cmd_snapshot(args):
             shutil.copyfile(src, dest)
         copied += 1
     stamp = now_utc_precise()
+    existing = (led.run.get("snapshots") or {}).get(args.label)
+    if not isinstance(existing, dict):
+        existing = {}
+    merged_paths = list(existing.get("paths") or [])
+    for rel in rels:
+        if rel not in merged_paths:
+            merged_paths.append(rel)
+    path_times = dict(existing.get("paths_at") or {})
+    for rel in rels:
+        path_times[rel] = stamp
     led.run.setdefault("snapshots", {})[args.label] = {
-        "base": bool(args.base),
-        "paths": list(rels),
+        "base": bool(args.base) or bool(existing.get("base")),
+        "paths": merged_paths,
         "snapshotted_at": stamp,
+        "paths_at": path_times,
     }
     led.append(
         {

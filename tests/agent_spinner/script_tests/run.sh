@@ -1157,6 +1157,8 @@ check "role-prompts.md carries the four kept, four added, and two block headings
   role_prompt_headings_present "$REFS/role-prompts.md"
 check "role-prompts.md closing block names only the rendered checklist fields" \
   closing_block_checklist_fields "$REFS/role-prompts.md"
+check "role-prompts.md access block names the brief's rendered materialized-inputs line" \
+  heading_block_has_collapsed "$REFS/role-prompts.md" "Access block" 'Read each path named on the `Read:` line and on the brief.s rendered `Read these materialized inputs at their absolute paths:` line in full'
 check "no file under references/ cites a run-protocol step by number" \
   references_cite_no_step_number "$REFS"
 check "references/role-prompts.md exists" test -f "$REFS/role-prompts.md"

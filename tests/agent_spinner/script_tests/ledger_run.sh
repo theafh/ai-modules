@@ -1069,6 +1069,31 @@ scenario_brief_reserved_inputs() {
     fi
 }
 
+scenario_brief_acceptance_refusals() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r >/dev/null 2>&1
+    outside="$(dirname "$dir")/acceptance-outside.md"
+    printf -- '- The item lands.\n' > "$outside"
+    out=$(ledger "$dir" brief check:r --checker --body "1. The item lands." --acceptance "$outside" 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "resolves outside the project"; then
+        ok "a brief --acceptance source outside the project is refused"
+    else
+        bad "a brief --acceptance source outside the project is refused (rc=$rc)"
+    fi
+    check "the refused outside acceptance source leaves no copy in the snapshots tree" \
+        test ! -e "$dir/.agent_spinner/snapshots/inputs/acceptance-outside.md"
+    printf -- '- The item lands.\n' > "$dir/request.txt"
+    out=$(ledger "$dir" brief check:r --checker --body "1. The item lands." --acceptance request.txt 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "reserved snapshot input"; then
+        ok "a brief --acceptance source resolving to a reserved snapshot input is refused"
+    else
+        bad "a brief --acceptance source resolving to a reserved snapshot input is refused (rc=$rc)"
+    fi
+}
+
 scenario_brief_reserved_nested_labels() {
     dir="$1"
     setup_repo "$dir"
@@ -1490,6 +1515,40 @@ PY
         ok "a snapshot on a pending row that was never dispatched stays accepted"
     else
         bad "a snapshot on a pending row that was never dispatched stays accepted"
+    fi
+}
+
+scenario_snapshot_two_calls() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --unit-path check:r=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    ledger "$dir" snapshot check:r b.txt >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "a second snapshot merges paths and keeps the first path's own snapshot time"
+    else
+        bad "a second snapshot merges paths and keeps the first path's own snapshot time"
+    fi
+
+    dir2="$dir/merged"
+    setup_repo "$dir2"
+    ledger "$dir2" init --unit check:r --unit-path check:r=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir2" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir2" dispatch check:r >/dev/null 2>&1
+    ledger "$dir2" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir2" snapshot check:r b.txt >/dev/null 2>&1
+    token=$(token_of "$dir2" check:r)
+    emit_return "$dir2" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    out=$(ledger "$dir2" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "post-dispatch snapshot" && printf '%s\n' "$out" | grep -Fq "a.txt"; then
+        ok "a second snapshot keeps the first path in the post-dispatch check"
+    else
+        bad "a second snapshot keeps the first path in the post-dispatch check (rc=$rc)"
     fi
 }
 
@@ -7581,6 +7640,7 @@ run_all_scenarios() {
     scenario_brief_materializes_inputs "$root/brief-materializes-inputs"
     scenario_brief_withheld_inputs "$root/brief-withheld-inputs"
     scenario_brief_reserved_inputs "$root/brief-reserved-inputs"
+    scenario_brief_acceptance_refusals "$root/brief-acceptance-refusals"
     scenario_brief_reserved_nested_labels "$root/brief-reserved-nested-labels"
     scenario_findings_schema "$root/findings-schema"
     scenario_reader_two_inputs "$root/reader-two-inputs"
@@ -7588,6 +7648,7 @@ run_all_scenarios() {
     scenario_placeholder_tag_receipt "$root/placeholder-tag-receipt"
     scenario_quoted_placeholder_words "$root/quoted-placeholder-words"
     scenario_snapshot_after_dispatch "$root/snapshot-after-dispatch"
+    scenario_snapshot_two_calls "$root/snapshot-two-calls"
     scenario_rebrief "$root/rebrief"
     scenario_status "$root/status"
     scenario_status_fresh_and_record "$root/status-fresh"
