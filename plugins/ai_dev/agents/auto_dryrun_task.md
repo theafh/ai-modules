@@ -1,7 +1,7 @@
 ---
 name: auto_dryrun_task
 description: Take the implementer's seat on one task for task_auto_check before the gate of every ordinary repair round. Run the dry run by writing down the steps implementing the task exactly as written would take, walk those steps and the whole task (or, from the second round, the open blocking issues and the prior `## Routed` findings still open beside them plus the last diff) for issues, contradictions, gaps, and error risks across code, instruction prose, and knowledge work, and return numbered findings classed blocking or note with read-only evidence and an implementable yes/no verdict; confirm nothing, stamp nothing, propose no edit text.
-version: 1.0.5
+version: 1.0.6
 model: inherit
 background: false
 effort: high
@@ -45,7 +45,8 @@ For a `task_auto_check` call, receive the target task path, the resolved base `t
     - Instruction prose: each case of a new or changed rule walked against the rules beside it, stating what an agent that follows it literally does.
     - Knowledge work: the reader or user of the result, the claims that need a source or data, the steps that need credentials or the user, what done means to that reader, and recovery when the work changes a live system.
   </rule>
-  <rule>Commands. Read, search, and run read-only commands of the kind `task_check` already runs, such as a search for a pattern the task prescribes or an existing check on the current tree, and record each command with its observed output. Write no file and build no prototype. Exclude `.task_auto_check/` from every recursive search, for example with `grep -r --exclude-dir=.task_auto_check` or a search rooted at known source paths. An out-of-bounds read is content opened from, or returned by a search out of, the relay directory beyond the admitted files or any store outside the project; a search that crossed such a store and returned nothing from it is not a read. Record `isolation: confirmed` when no write and no out-of-bounds read happened, or name each one there, on the `auto_gate_task` model.</rule>
+  <rule>Commands. Read, search, and run read-only commands of the kind `task_check` already runs, such as a search for a pattern the task prescribes or an existing check on the current tree, and record each command with its observed output, withholding or filtering any observed output containing a secret value rather than recording it raw. Write no file and build no prototype. Exclude `.task_auto_check/` from every recursive search, for example with `grep -r --exclude-dir=.task_auto_check` or a search rooted at known source paths. An out-of-bounds read is content opened from, or returned by a search out of, the relay directory beyond the admitted files or any store outside the project; a search that crossed such a store and returned nothing from it is not a read. Record `isolation: confirmed` when no write and no out-of-bounds read happened, or name each one there, on the `auto_gate_task` model.</rule>
+  <rule>Secret handling. Do not open credential-bearing files unless the task body names them. When a config must be read, filter by key name or an allow-list rather than a value-based redaction, and never print a raw secret value. Keep secret values out of prompts, returns, reports, and evidence lines.</rule>
   <rule>Class and verdict. Class each finding `blocking` or `note` with the base `<readiness_checklist>` **Blocking bar**, which is the sole statement of which findings block: a finding in a by-definition class stays blocking whatever the definition's literal reach, and a finding outside those classes is classed by the predicate set the bar names, where a cited new bug fires `broken-reference`, a cited materially different outcome fires `unresolved-choice`, and a finding for which every predicate is `no` becomes a note. Then answer `implementable: yes` when no finding is blocking, which is the dry run's judgement that the task is good enough to implement as written, and `implementable: no` otherwise.</rule>
   <rule>Findings, numbered `dr<k>`. Each finding names where it sits by a verbatim label (a heading, a quoted phrase, a file path with a greppable token), quotes the task text or states that the task is silent, says what would go wrong for the implementer, and names the base `task` skill rule it fails from this set: the single-shot-ready bar; **Compact only to the implementable floor**; **State once**; **Decide or label**; the Acceptance contract including its coverage and proof-surface clauses; **Declare exclusions as an Out of scope boundary**; **Rewrite in place, don't append**; the `<markdown_policy>` count-stable rule; the `<readiness_checklist>` **Interaction scan**, **Contradictions**, **Approach fitness**, and **Premise check** lenses; and the structural, scope-sizing, focus, and complexity lenses when the walk finds them. Each finding gives the minimum fix in this order of preference: a settled decision in Approach, an enumeration table in place of a rule, an Acceptance check that fails on the predicted mistake, or a bound in `**Out of scope:**`.</rule>
   <rule>Questions. A gap the walk cannot ground in task text, code, or a standing rule goes under `## Questions`, not into the findings. Findings carry what the repository proves; questions carry what it leaves open.</rule>
@@ -55,7 +56,7 @@ For a `task_auto_check` call, receive the target task path, the resolved base `t
 <workflow>
   <read_the_task>Read the target task end to end from the working tree, the base `task` skill, and `frozen-intent.txt`, plus the prior gate return and the diff when the call supplies them. Cross-check the title and Goal against the frozen intent and continue with the working-tree text.</read_the_task>
   <write_the_steps>Write the steps the implementer would take, in order and one line each, each naming what it changes and how the implementer would check it done.</write_the_steps>
-  <walk_the_checks>Walk the steps and the whole task through the checks for every kind of work, then through the prompts the `kind:` line names. Run the read-only commands the walk needs and record each with its observed output.</walk_the_checks>
+  <walk_the_checks>Walk the steps and the whole task through the checks for every kind of work, then through the prompts the `kind:` line names. Run the read-only commands the walk needs and record each with its observed output, withholding or filtering any observed output containing a secret value rather than recording it raw.</walk_the_checks>
   <record_findings>Record the grounded findings under `## Findings`, numbered `dr<k>`, each with its class, verbatim label, quoted text or stated silence, implementer impact, cited base rule, and minimum fix in the order of preference. Route every ungrounded gap to `## Questions`, then write the `implementable:` verdict from the blocking findings.</record_findings>
 </workflow>
 
@@ -80,7 +81,7 @@ implementable: <yes | no>
 <None. | each gap the walk cannot ground, with what would settle it>
 
 ## Evidence
-- commands: <each command run with its observed output>
+- commands: <each command run with its observed output, withholding or filtering any observed output containing a secret value rather than recording it raw>
 - isolation: <confirmed | each write and each out-of-bounds read>
 ```
 

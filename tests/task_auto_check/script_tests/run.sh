@@ -1109,6 +1109,31 @@ s27_relay_cleanup_guardrail_safe() {
   $ok
 }
 
+# Every read-side task agent (every auto_*_task.md except the writer
+# auto_shaper_task.md) carries the identical secret-handling rule in its
+# policy, and the dry run qualifies each observed-output recording passage so a
+# raw secret value is withheld or filtered rather than recorded.
+s28_read_side_secret_handling() {
+  local ok=true f count=0
+  local rule='<rule>Secret handling. Do not open credential-bearing files unless the task body names them. When a config must be read, filter by key name or an allow-list rather than a value-based redaction, and never print a raw secret value. Keep secret values out of prompts, returns, reports, and evidence lines.</rule>'
+  for f in "$AGENTS_DIR"/auto_*_task.md; do
+    [[ "$f" == "$AGENTS_DIR/auto_shaper_task.md" ]] && continue
+    [[ -f "$f" ]] || continue
+    count=$((count + 1))
+    assert_contains "secret-handling rule in ${f##*/}" "$f" "$rule" || ok=false
+  done
+  if [[ "$count" -eq 0 ]]; then
+    log "    selector matched no read-side task agent"
+    ok=false
+  fi
+  local dryrun="$AGENTS_DIR/auto_dryrun_task.md"
+  local qual='withholding or filtering any observed output containing a secret value rather than recording it raw'
+  assert_contains "dry-run Commands rule qualifies observed output" "$dryrun" "record each command with its observed output, $qual" || ok=false
+  assert_contains "dry-run walk_the_checks qualifies observed output" "$dryrun" "record each with its observed output, $qual" || ok=false
+  assert_contains "dry-run output contract qualifies observed output" "$dryrun" "each command run with its observed output, $qual" || ok=false
+  $ok
+}
+
 scenario s21 "frozen-text routing consistency runs ahead of blocking classification on every call" s21_frozen_text_routing_consistency
 scenario s22 "gate walker excludes the VCS database and relay state" s22_gate_walker_excludes_vcs_state
 scenario s23 "the helper-wait protocol states the conditional wait paths, save-on-arrival, and poll ban" s23_helper_wait_protocol
@@ -1116,6 +1141,7 @@ scenario s24 "the stop-report checks accept any wording of the claim and fail wi
 scenario s25 "pre-fix lint output is preserved and post-fix lint goes to r<N>-lint-after.txt" s25_lint_preservation
 scenario s26 "concurrent-modification guard runs the bundled baseline check at every write boundary" s26_concurrent_guard_baseline_script
 scenario s27 "relay cleanup uses the guardrail-safe sequence and forbids find -exec rm" s27_relay_cleanup_guardrail_safe
+scenario s28 "every read-side task agent carries the secret-handling rule" s28_read_side_secret_handling
 
 log ""
 log "================================================================"

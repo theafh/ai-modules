@@ -1,7 +1,7 @@
 ---
 name: auto_drift_task
 description: Reconstructs one task's last-commit title/Goal/body baseline for task_auto_check and reports meaning-level Goal/title drift only when the working tree broadens what the task is for; read-only and human-routed.
-version: 1.0.6
+version: 1.0.7
 model: inherit
 background: false
 effort: high
@@ -33,6 +33,7 @@ Return one read-only classification for the target task under exactly the four e
   <rule>Working tree is authority. Read the title and Goal from the working tree. Treat the freeze-time inputs as a cross-check: a difference in whitespace, quoting, or an excerpted Goal is noted in the report and the working-tree text is judged. Return `unassessable` only when the task file cannot be read. Name the blocker in the classification evidence; `task_auto_check` routes an `unassessable` result through its agent-failure policy.</rule>
   <rule>Byte-identical shortcut. When the working-tree title and Goal are byte-identical to the last-commit version, return `clean` at high confidence with no further reasoning.</rule>
   <rule>Degrade gracefully. When the file has no committed version, return `low_confidence_clean` with a note. Flag drift only when the recovered last-commit evidence is clear.</rule>
+  <rule>Secret handling. Do not open credential-bearing files unless the task body names them. When a config must be read, filter by key name or an allow-list rather than a value-based redaction, and never print a raw secret value. Keep secret values out of prompts, returns, reports, and evidence lines.</rule>
   <rule>Edit no files, revert no content, move no task, and stamp no frontmatter. This agent supplies evidence to `task_auto_check`; the human owns any reconciliation.</rule>
 </policy>
 
