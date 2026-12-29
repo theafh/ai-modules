@@ -814,11 +814,13 @@ A return is optional prose, exactly one fenced JSON block, and the line
 `notes`.
 
 - `examined` is a list of objects with `path`, `how` (`full`, `searched`, or
-  `unreachable`), and `receipt`. `accept` resolves each `path` relative to the
-  working root with `norm_path`: an absolute in-root path normalizes to its
-  root-relative form, a path resolving outside the working root is refused as
-  outside the recorded input tree, and the normalized path must name a recorded
-  input copy (snapshot, baseline input, or baseline copy), never the live file.
+  `unreachable`), and `receipt`, which repeats a verbatim line from the recorded
+  input version and may omit ANSI CSI and OSC escape sequences from it. `accept`
+  resolves each `path` relative to the working root with `norm_path`: an absolute
+  in-root path normalizes to its root-relative form, a path resolving outside the
+  working root is refused as outside the recorded input tree, and the normalized
+  path must name a recorded input copy (snapshot, baseline input, or baseline
+  copy), never the live file.
 - `checklist` is a list of objects with `verdict` (`pass` or `fail`) and `span`.
 - `findings` is a list of objects with `claim`, `severity` (on the ladder),
   `quote`, `anchor`, `verdict` (confirmed, narrowed, refuted, or right diagnosis

@@ -307,7 +307,8 @@ read-receipt mismatch.
 3. Enumerate every instance of a confirmed finding class, or of a class the
    user ruled borderline, across the scope, each with a disposition.
 4. Take a read receipt of its path and one verbatim line for every mandated
-   input. `accept` normalizes every `examined` path with `norm_path` relative to
+   input, where a receipt may omit ANSI CSI and OSC escape sequences from that
+   line. `accept` normalizes every `examined` path with `norm_path` relative to
    the working root before resolving it, so an absolute in-root path resolves to
    its root-relative form and a path that resolves outside the working root is
    refused as outside the recorded input tree; it then checks each receipt

@@ -31,7 +31,7 @@ A helper that follows its rendered brief produces a return that `accept` takes t
   - [agent-spinner_return-channel-path.md](archive/agent-spinner_return-channel-path.md) changes the path in the "Return channel" line, so both edits need to land in one consistent sentence.
   - [agent-spinner_closing-block-examined-contract.md](agent-spinner_closing-block-examined-contract.md) states the path rule in the closing block. This task does not repeat that text.
   - [agent-spinner_accept-absolute-path-live.md](archive/agent-spinner_accept-absolute-path-live.md) normalizes `examined` paths and refuses those outside the recorded tree. The mapping here has to run before that refusal.
-  - [agent-spinner_ansi-receipt.md](agent-spinner_ansi-receipt.md) extends the `### Return contract` `examined` field list with the ANSI escape allowance; keep its allowance alongside this task's END-line wording.
+  - [agent-spinner_ansi-receipt.md](archive/agent-spinner_ansi-receipt.md) extends the `### Return contract` `examined` field list with the ANSI escape allowance; keep its allowance alongside this task's END-line wording.
 
 ## Approach
 

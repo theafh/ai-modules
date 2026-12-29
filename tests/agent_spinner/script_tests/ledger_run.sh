@@ -1453,6 +1453,83 @@ scenario_quoted_placeholder_words() {
     done
 }
 
+scenario_ansi_receipt() {
+    dir="$1/csi"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:a >/dev/null 2>&1
+    ledger "$dir" brief check:a --body "A" >/dev/null 2>&1
+    printf 'alpha \033[31mbeta\033[0m gamma\n' > "$dir/a.txt"
+    ledger "$dir" snapshot check:a a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a >/dev/null 2>&1
+    token=$(token_of "$dir" check:a)
+    emit_return "$dir" check:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha beta gamma"}]}'
+    if ledger "$dir" accept check:a >/dev/null 2>&1; then
+        ok "a visible receipt omitting ANSI CSI codes from a snapshot line is accepted"
+    else
+        bad "a visible receipt omitting ANSI CSI codes from a snapshot line is accepted"
+    fi
+
+    dir="$1/osc"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:a >/dev/null 2>&1
+    ledger "$dir" brief check:a --body "A" >/dev/null 2>&1
+    printf 'alpha \033]0;window title\007beta gamma\n' > "$dir/a.txt"
+    ledger "$dir" snapshot check:a a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a >/dev/null 2>&1
+    token=$(token_of "$dir" check:a)
+    emit_return "$dir" check:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha beta gamma"}]}'
+    if ledger "$dir" accept check:a >/dev/null 2>&1; then
+        ok "a visible receipt omitting an OSC sequence from a snapshot line is accepted"
+    else
+        bad "a visible receipt omitting an OSC sequence from a snapshot line is accepted"
+    fi
+
+    dir="$1/raw"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:a >/dev/null 2>&1
+    ledger "$dir" brief check:a --body "A" >/dev/null 2>&1
+    printf 'alpha \033[31mbeta\033[0m gamma\n' > "$dir/a.txt"
+    ledger "$dir" snapshot check:a a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a >/dev/null 2>&1
+    token=$(token_of "$dir" check:a)
+    emit_return "$dir" check:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha \u001b[31mbeta\u001b[0m gamma"}]}'
+    if ledger "$dir" accept check:a >/dev/null 2>&1; then
+        ok "a receipt carrying the raw ANSI escape bytes is still accepted"
+    else
+        bad "a receipt carrying the raw ANSI escape bytes is still accepted"
+    fi
+
+    dir="$1/mismatch"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:a >/dev/null 2>&1
+    ledger "$dir" brief check:a --body "A" >/dev/null 2>&1
+    printf 'alpha \033[31mbeta\033[0m gamma\n' > "$dir/a.txt"
+    ledger "$dir" snapshot check:a a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a >/dev/null 2>&1
+    token=$(token_of "$dir" check:a)
+    emit_return "$dir" check:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha delta gamma"}]}'
+    if ledger "$dir" accept check:a >/dev/null 2>&1; then
+        bad "a receipt that does not match the visible line is refused"
+    else
+        ok "a receipt that does not match the visible line is refused"
+    fi
+
+    dir="$1/escape-only"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:a >/dev/null 2>&1
+    ledger "$dir" brief check:a --body "A" >/dev/null 2>&1
+    printf 'alpha \033[31mbeta\033[0m gamma\n' > "$dir/a.txt"
+    ledger "$dir" snapshot check:a a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:a >/dev/null 2>&1
+    token=$(token_of "$dir" check:a)
+    emit_return "$dir" check:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"\u001b[0m"}]}'
+    if ledger "$dir" accept check:a >/dev/null 2>&1; then
+        bad "an escape-only examined receipt is refused"
+    else
+        ok "an escape-only examined receipt is refused"
+    fi
+}
+
 scenario_snapshot_after_dispatch() {
     dir="$1"
     setup_repo "$dir"
@@ -7848,6 +7925,7 @@ run_all_scenarios() {
     scenario_snapshot_receipt "$root/snapshot-receipt"
     scenario_placeholder_tag_receipt "$root/placeholder-tag-receipt"
     scenario_quoted_placeholder_words "$root/quoted-placeholder-words"
+    scenario_ansi_receipt "$root/ansi-receipt"
     scenario_snapshot_after_dispatch "$root/snapshot-after-dispatch"
     scenario_snapshot_two_calls "$root/snapshot-two-calls"
     scenario_rebrief "$root/rebrief"

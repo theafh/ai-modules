@@ -143,7 +143,8 @@ Return: a fenced JSON block with these keys, in this order: `label`, `brief`,
 `status`, `verdict`, `examined`, `checklist`, `findings`, `forks`, `objections`,
 `beyond_brief`, `incidents`, `own_authority`, `alternatives`,
 `brief_corrections`, `dropped_suspicions`, `notes`. Give each `examined` entry
-the `path`, `how`, and the verbatim `receipt` line C8 requires for that path.
+the `path`, `how`, and the `receipt` line C8 requires for that path, which may
+omit ANSI CSI and OSC escape sequences from the verbatim line.
 Add the item identifier [role:item] and what you changed as extra keys.
 ```
 

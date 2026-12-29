@@ -1396,7 +1396,8 @@ def render_return_block(led, label, token):
     objections = RETURN_LIST_KEY_FIELDS["objections"]
     details = {
         "examined": "`%s` takes %s, and `%s` repeats a verbatim line from "
-        "the recorded input version for `%s`"
+        "the recorded input version for `%s`, and may omit ANSI CSI and OSC "
+        "escape sequences from that line"
         % (
             examined[1],
             " | ".join(EXAMINED_HOW_VALUES),
@@ -2021,6 +2022,16 @@ def is_placeholder(value):
     return core in PLACEHOLDER_MARKERS
 
 
+ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+ANSI_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def strip_ansi(text):
+    """Remove ANSI CSI and OSC escape sequences from text."""
+    text = ANSI_CSI_RE.sub("", text)
+    return ANSI_OSC_RE.sub("", text)
+
+
 def recorded_input_path(led, label, rel):
     candidates = [
         led.path("snapshots", "inputs", label, rel),
@@ -2114,6 +2125,13 @@ def validate_return(led, row, text, source):
         if is_empty_html_comment(receipt):
             errors.append("examined receipt is a placeholder for %s" % path)
             continue
+        needle = strip_ansi(receipt).strip()
+        if not needle:
+            errors.append(
+                "examined receipt for %s has no visible text after stripping ANSI escape sequences"
+                % path
+            )
+            continue
         snapshot_rel = norm_path(led.root, path)
         if os.path.isabs(snapshot_rel) or snapshot_rel == ".." or snapshot_rel.startswith("../"):
             errors.append(
@@ -2142,8 +2160,8 @@ def validate_return(led, row, text, source):
             else:
                 errors.append("examined %s has no recorded input version" % path)
             continue
-        recorded_text = read_text(recorded)
-        needle = receipt.strip() if isinstance(receipt, str) else ""
+        recorded_text = strip_ansi(read_text(recorded))
+        needle = strip_ansi(receipt).strip() if isinstance(receipt, str) else ""
         found = bool(needle) and needle in recorded_text
         if not found and is_placeholder(receipt):
             errors.append("examined receipt is a placeholder for %s" % path)
