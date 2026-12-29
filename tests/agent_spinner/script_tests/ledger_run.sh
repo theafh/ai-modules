@@ -938,6 +938,14 @@ PY
     else
         bad "an audit of reads of the rendered absolute paths records no outside read"
     fi
+    rm "$dir/.agent_spinner/returns/produce:a.md"
+    out=$(ledger "$dir" brief check:c --body "Check again." --target a.txt --kind reader --relay produce:a 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq ".agent_spinner/returns/produce:a.md" && ! printf '%s\n' "$out" | grep -Fq "Traceback"; then
+        ok "brief --relay refuses a missing relayed return with a named error"
+    else
+        bad "brief --relay refuses a missing relayed return with a named error (rc=$rc)"
+    fi
 }
 
 scenario_brief_withheld_inputs() {
@@ -3481,6 +3489,7 @@ scenario_return_channel_admission() {
 {"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/check:c.md"}}}
 {"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/check:c.start"}}}
 {"kind": "call", "at": "2026-01-01T00:00:02+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/returns/produce:a.md"}}}
+{"kind": "call", "at": "2026-01-01T00:00:03+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/briefs/check:c.txt"}}}
 LOG
     if ledger "$dir" accept check:c --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1 && "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
 import json
@@ -3492,6 +3501,7 @@ expected = {
     ".agent_spinner/returns/check:c.md",
     ".agent_spinner/returns/check:c.start",
     ".agent_spinner/returns/produce:a.md",
+    ".agent_spinner/briefs/check:c.txt",
 }
 ok = not audit["outside_reads"] and expected <= set(audit["full_reads"])
 sys.exit(0 if ok else 1)

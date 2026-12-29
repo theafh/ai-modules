@@ -815,7 +815,7 @@ class Ledger(object):
         label = row.get("label", "")
         admitted = set(
             [
-                "briefs/%s.txt" % label,
+                norm_path(self.root, os.path.join(RUN_NAME, "briefs", "%s.txt" % label)),
                 norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.start" % label)),
                 norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.md" % label)),
             ]
@@ -1409,6 +1409,13 @@ def cmd_brief(args):
         upstream = led.row_or_none(relay)
         if not upstream or upstream.get("state") not in ("accepted", "inability"):
             die("relay %s names an upstream row that is not accepted" % relay)
+        if not args.withheld and not os.path.isfile(
+            led.path("returns", "%s.md" % relay)
+        ):
+            die(
+                "relay %s has no return file at .agent_spinner/returns/%s.md; "
+                "refusing brief %s" % (relay, relay, args.label)
+            )
         led.run.setdefault("producers", {})[args.label] = relay
 
     pasted = list(args.pasted_from or [])
