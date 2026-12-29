@@ -527,11 +527,18 @@ The shell runs as `<shell> -c <command>` with stdin ignored, piped stdout and
 stderr, and its own process group; the runtime never concatenates the shell
 name, cwd, or arguments into a command string. Each attempt streams its output
 into bounded tail buffers capped at `COMMAND_OUTPUT_LIMIT_BYTES` (10 MiB) per
-stream, keeping the last bytes and discarding the oldest, and at exit writes
-them to `<runDir>/command/<step-id>/attempt-<n>.stdout` and `.stderr`. The
+stream, keeping the newest bytes and discarding the oldest, and writes the
+retained tail to `<runDir>/command/<step-id>/attempt-<n>.stdout` and `.stderr`
+incrementally while the command runs, so each file stays at or below
+`COMMAND_OUTPUT_LIMIT_BYTES` and non-empty output survives a restart. The
 record and log carry the full captured byte counts and a truncation flag, never
 the raw output, so `state.json`, `log.jsonl`, and the registry stay free of
-command output. A marker at
+command output. On a restart or interruption with no live handle, the runtime
+preserves any existing output file, creates an absent one empty, and reports
+the retained bytes read back from each file as `stdoutBytes`/`stderrBytes`; it
+sets the truncation flag true when the read-back file size is at or above
+`COMMAND_OUTPUT_LIMIT_BYTES` and false when smaller, because a full-limit tail
+may be truncated while a shorter one never is. A marker at
 `<runDir>/command/<step-id>/attempt-<n>.marker.json` records the owning runtime
 identity, the child `{pid, startedAt}`, the shell, relative cwd, and attempt.
 

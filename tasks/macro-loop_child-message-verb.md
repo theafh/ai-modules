@@ -2,7 +2,7 @@
 description: "Add an on-demand child message/nudge control verb applied by the ticking instance, exposed as macro_message tool and macro message CLI, recording a child_message log event."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-28T13:19:07Z
-updated: 2026-12-29T14:46:06Z
+updated: 2026-12-29T15:19:19Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -16,7 +16,7 @@ An on-demand message/nudge verb can reach a named child: the ticking instance ap
 ## Context
 
 - Steering is one-shot tick-owned: one nudge and one bound warning per dispatch (`nudgeText`/`boundWarningText` in `src/tick.ts`); no on-demand message path appears.
-- This task was split from [the child introspection task](archive/macro-loop_child-introspection-steering.md). Live sibling tasks [the child activity summary task](archive/macro-loop_child-activity-summary.md) and [the command output tail task](macro-loop_command-output-tail-file.md) edit the same runtime surfaces (`src/tick.ts`, README, and tests); keep each other's edits when landing.
+- This task was split from [the child introspection task](archive/macro-loop_child-introspection-steering.md). Live sibling tasks [the child activity summary task](archive/macro-loop_child-activity-summary.md) and [the command output tail task](archive/macro-loop_command-output-tail-file.md) edit the same runtime surfaces (`src/tick.ts`, README, and tests); keep each other's edits when landing.
 - Archived `macro-loop_nudge-idle-child-before-lost-return.md` established tick-owned nudging; none covers on-demand messaging.
 
 ## Approach

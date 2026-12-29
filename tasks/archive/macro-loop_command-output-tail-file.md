@@ -2,9 +2,11 @@
 description: "Stream a running command's stdout/stderr tail to its output file incrementally so a restart preserves non-empty output and result metadata."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-28T13:19:07Z
-updated: 2026-12-29T14:46:06Z
-status: ready
+updated: 2026-12-29T15:18:52Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Stream running command output to a tail file
@@ -17,7 +19,7 @@ Running command output is written incrementally to a tail file so a restart does
 
 - Running `command` output lives in memory (`TailBuffer` in `src/command-capture.ts`) until exit; `writeCommandOutput` in `src/tick.ts` writes it at exit/interruption, and a restart's `interruptedCommandResult` overwrites the output paths with empty buffers, so a restart loses output.
 - A running command's own marker is `CommandMarker`, written via `commandMarkerPath` (`src/state.ts`) in `runCommand` (`src/tick.ts`) with the runtime and child pid/start time plus shell, cwd, and attempt; `killStrandedCommandGroup` reads it after a restart. The separate background marker in `src/background.ts` belongs to the idle-hook background decision, not to command capture.
-- This task was split from [the child introspection task](archive/macro-loop_child-introspection-steering.md). Live sibling tasks [the child activity summary task](archive/macro-loop_child-activity-summary.md) and [the child message verb task](macro-loop_child-message-verb.md) edit the same runtime surfaces (`src/tick.ts`, README, and tests); keep each other's edits when landing.
+- This task was split from [the child introspection task](macro-loop_child-introspection-steering.md). Live sibling tasks [the child activity summary task](macro-loop_child-activity-summary.md) and [the child message verb task](../macro-loop_child-message-verb.md) edit the same runtime surfaces (`src/tick.ts`, README, and tests); keep each other's edits when landing.
 - Archived `macro-loop_command-step.md` established command capture; none covers live output.
 
 ## Approach

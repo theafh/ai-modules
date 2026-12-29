@@ -25,6 +25,7 @@ import { writeControl } from "../src/control.js"
 import { startRun } from "../src/run.js"
 import {
   commandMarkerPath,
+  commandOutputPath,
   readLog,
   readState,
   writeState,
@@ -1107,5 +1108,136 @@ command "big"
     )
     expect(readFileSync(join(runDir, "state.json"), "utf8")).not.toContain("SECRET_STDERR_OUTPUT")
     expect(readFileSync(join(runDir, "log.jsonl"), "utf8")).not.toContain("SECRET_STDERR_OUTPUT")
+  })
+
+  test("output is written incrementally before exit and each running file stays bounded with the newest tail", async () => {
+    const repo = tempRepo()
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    let resolveExit: (exit: CommandExit) => void = () => {}
+    const exited = new Promise<CommandExit>((resolve) => {
+      resolveExit = resolve
+    })
+    const { runDir, deps } = await boot(
+      `macro m
+command "big"
+`,
+      repo,
+      {
+        processStartTime: async () => null,
+        spawnCommand: () =>
+          fakeChild({
+            pid: 9876,
+            stdout,
+            stderr,
+            exited,
+          }),
+      },
+    )
+    await tick(runDir, deps)
+    const stdoutPath = commandOutputPath(runDir, "s1", 1, "stdout")
+    const stderrPath = commandOutputPath(runDir, "s1", 1, "stderr")
+    expect(existsSync(stdoutPath)).toBe(true)
+    expect(existsSync(stderrPath)).toBe(true)
+    stdout.write("EARLY_STDOUT")
+    stderr.write("EARLY_STDERR")
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(readFileSync(stdoutPath, "utf8")).toBe("EARLY_STDOUT")
+    expect(readFileSync(stderrPath, "utf8")).toBe("EARLY_STDERR")
+    expect((readState(runDir) as RunState).steps.s1.status).toBe("dispatched")
+
+    const six = 6 * 1024 * 1024
+    stdout.write(Buffer.alloc(six, "A"))
+    stdout.write(Buffer.alloc(six, "B"))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(statSync(stdoutPath).size).toBe(COMMAND_OUTPUT_LIMIT_BYTES)
+    const retained = readFileSync(stdoutPath)
+    expect(retained.length).toBe(COMMAND_OUTPUT_LIMIT_BYTES)
+    expect(retained[0]).toBe("A".charCodeAt(0))
+    expect(retained.subarray(retained.length - six).equals(Buffer.alloc(six, "B"))).toBe(true)
+    expect(statSync(stderrPath).size).toBeLessThanOrEqual(COMMAND_OUTPUT_LIMIT_BYTES)
+
+    resolveExit({ code: 0, signal: null })
+    await new Promise((resolve) => setImmediate(resolve))
+    await tick(runDir, deps)
+    const record = (readState(runDir) as RunState).steps.s1
+    expect(record.status).toBe("done")
+    expect(record.command?.stdoutBytes).toBe("EARLY_STDOUT".length + 12 * 1024 * 1024)
+    expect(record.command?.stdoutTruncated).toBe(true)
+    expect(record.command?.stderrBytes).toBe("EARLY_STDERR".length)
+    expect(record.command?.stderrTruncated).toBe(false)
+    expect(statSync(stdoutPath).size).toBe(COMMAND_OUTPUT_LIMIT_BYTES)
+  })
+
+  test("a restart with no live handle preserves the tail, creates absent files empty, and reports read-back bytes and truncation", async () => {
+    const repo = tempRepo()
+    const { runDir, deps, clock } = await boot(`macro m
+command "echo hi"
+`, repo)
+    const state = readState(runDir) as RunState
+    state.steps.s1.status = "dispatched"
+    state.steps.s1.attempts = 1
+    state.steps.s1.dispatchedAt = clock.now()
+    writeState(runDir, state)
+    const stdoutPath = commandOutputPath(runDir, "s1", 1, "stdout")
+    const stderrPath = commandOutputPath(runDir, "s1", 1, "stderr")
+    mkdirSync(join(runDir, "command", "s1"), { recursive: true })
+    writeFileSync(stdoutPath, "RETAINED_TAIL")
+    await tick(runDir, deps)
+    const after = readState(runDir) as RunState
+    const command = after.steps.s1.command!
+    expect(command).toEqual(
+      expect.objectContaining({
+        stdoutPath,
+        stderrPath,
+        stdoutBytes: "RETAINED_TAIL".length,
+        stderrBytes: 0,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        exitCode: null,
+        signal: null,
+      }),
+    )
+    expect(readFileSync(stdoutPath, "utf8")).toBe("RETAINED_TAIL")
+    expect(existsSync(stderrPath)).toBe(true)
+    expect(statSync(stderrPath).size).toBe(0)
+    expect(events(runDir).find((entry) => entry.event === "command_interrupted")).toEqual(
+      expect.objectContaining({
+        step: "s1",
+        verb: "command",
+        attempt: 1,
+        exitCode: null,
+        signal: null,
+        stdoutPath,
+        stderrPath,
+        stdoutBytes: "RETAINED_TAIL".length,
+        stderrBytes: 0,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+      }),
+    )
+
+    const fullRepo = tempRepo()
+    const second = await boot(`macro m
+command "echo hi"
+`, fullRepo)
+    const fullState = readState(second.runDir) as RunState
+    fullState.steps.s1.status = "dispatched"
+    fullState.steps.s1.attempts = 1
+    fullState.steps.s1.dispatchedAt = second.clock.now()
+    writeState(second.runDir, fullState)
+    const fullOut = commandOutputPath(second.runDir, "s1", 1, "stdout")
+    const shortErr = commandOutputPath(second.runDir, "s1", 1, "stderr")
+    mkdirSync(join(second.runDir, "command", "s1"), { recursive: true })
+    writeFileSync(fullOut, Buffer.alloc(COMMAND_OUTPUT_LIMIT_BYTES, "X"))
+    writeFileSync(shortErr, "short")
+    await tick(second.runDir, second.deps)
+    const secondCommand = (readState(second.runDir) as RunState).steps.s1.command!
+    expect(secondCommand.stdoutBytes).toBe(COMMAND_OUTPUT_LIMIT_BYTES)
+    expect(secondCommand.stdoutTruncated).toBe(true)
+    expect(secondCommand.stderrBytes).toBe("short".length)
+    expect(secondCommand.stderrTruncated).toBe(false)
+    expect(statSync(fullOut).size).toBe(COMMAND_OUTPUT_LIMIT_BYTES)
+    expect(readFileSync(shortErr, "utf8")).toBe("short")
   })
 })

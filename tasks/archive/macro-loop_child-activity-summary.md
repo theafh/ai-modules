@@ -2,7 +2,7 @@
 description: "Persist a compact capped child activity summary (last activity, last tool, message excerpt) from the fetched history and surface it on RunSnapshot.currentStep and formatSnapshot."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-28T13:19:07Z
-updated: 2026-12-29T14:45:51Z
+updated: 2026-12-29T15:19:19Z
 status: finished
 reported-by: "Andreas Hoffmann"
 implemented-by: Andreas Hoffmann
@@ -19,7 +19,7 @@ A macro operator can see what a dispatched child is doing: the runtime persists 
 
 - The runtime fetches the child's full session history (`ctx.session.context` in `src/index.ts`, behind the spawner `state` seam) but keeps only the latest idle error and a running-shell flag (`childStateFrom` in `src/child-state.ts`). `childStateOf` in `src/tick.ts` calls that read in two places: `reconcile` reads it for a dispatched child only once the pause-excluded bound clock has consumed `RETURN_GRACE_MS` (60 s), to decide lost-return liveness, nudge, and background flags; `sweepCountedSessions` reads it once per tick for each counted session, for liveness and usage counting. No liveness read runs for a dispatched child during its first 60 s: the only other state-seam history reads are `interruptChild` and `guardResumedSession` in `src/abandoned.ts`, reached on stop, overrun, and abandon paths.
 - Reconcile's liveness read starts at 60 s; busy/idle instants are not persisted.
-- This task was split from [the child introspection task](macro-loop_child-introspection-steering.md). Live sibling tasks [the command output tail task](../macro-loop_command-output-tail-file.md) and [the child message verb task](../macro-loop_child-message-verb.md) edit the same runtime surfaces (`src/tick.ts`, `src/snapshot.ts`, README, and tests); keep each other's edits when landing.
+- This task was split from [the child introspection task](macro-loop_child-introspection-steering.md). Live sibling tasks [the command output tail task](macro-loop_command-output-tail-file.md) and [the child message verb task](../macro-loop_child-message-verb.md) edit the same runtime surfaces (`src/tick.ts`, `src/snapshot.ts`, README, and tests); keep each other's edits when landing.
 - Archived `macro-loop_child-liveness.md` established liveness; none covers activity persistence.
 
 ## Approach

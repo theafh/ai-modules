@@ -243,9 +243,18 @@ interface CommandOutput {
   readonly stderrTruncated: boolean
 }
 
-function pipeCommandStream(stream: NodeJS.ReadableStream | null, buffer: TailBuffer): void {
+function pipeCommandStream(
+  stream: NodeJS.ReadableStream | null,
+  buffer: TailBuffer,
+  outputPath: string,
+): void {
   if (stream === null) return
-  stream.on("data", (chunk: Buffer | string) => buffer.append(chunk))
+  stream.on("data", (chunk: Buffer | string) => {
+    buffer.append(chunk)
+    // Write the retained tail on every chunk so the file stays bounded by the
+    // limit and carries the newest bytes while the command still runs.
+    writeFileSync(outputPath, buffer.toBuffer())
+  })
   stream.on("error", () => {
     // A stream error is handled by the exit observation; the tail stays usable.
   })
@@ -268,6 +277,44 @@ function writeCommandOutput(
     stderrPath,
     stdoutBytes: stdout.totalBytes,
     stderrBytes: stderr.totalBytes,
+    stdoutTruncated: stdout.truncated,
+    stderrTruncated: stderr.truncated,
+  }
+}
+
+/**
+ * Read back the output files for an attempt whose live handle is gone (for
+ * example after a restart). An existing file is preserved; an absent one is
+ * created empty so every advertised path exists. The retained byte count is
+ * the file size, and a file at or above the limit is flagged truncated because
+ * a full-limit tail may have discarded older bytes while a shorter tail cannot.
+ */
+function readCommandOutputFromDisk(
+  runDir: string,
+  stepId: string,
+  attempt: number,
+): CommandOutput {
+  const stdoutPath = commandOutputPath(runDir, stepId, attempt, "stdout")
+  const stderrPath = commandOutputPath(runDir, stepId, attempt, "stderr")
+  mkdirSync(dirname(stdoutPath), { recursive: true })
+  const readBack = (path: string): { bytes: number; truncated: boolean } => {
+    let size: number
+    try {
+      size = statSync(path).size
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw error
+      writeFileSync(path, Buffer.alloc(0))
+      size = 0
+    }
+    return { bytes: size, truncated: size >= COMMAND_OUTPUT_LIMIT_BYTES }
+  }
+  const stdout = readBack(stdoutPath)
+  const stderr = readBack(stderrPath)
+  return {
+    stdoutPath,
+    stderrPath,
+    stdoutBytes: stdout.bytes,
+    stderrBytes: stderr.bytes,
     stdoutTruncated: stdout.truncated,
     stderrTruncated: stderr.truncated,
   }
@@ -385,9 +432,11 @@ async function killStrandedCommandGroup(
 
 /**
  * Record an interrupted command attempt's result and output. The captured tail
- * buffers are written when a live handle exists; otherwise empty output files
- * are written so every advertised path exists on disk. Shell and relative cwd
- * come from the handle, the marker, or the instance, in that order.
+ * buffers are written when a live handle exists; otherwise the output files
+ * written while the command ran are read back and preserved, with an absent
+ * file created empty so every advertised path exists on disk. Shell and
+ * relative cwd come from the handle, the marker, or the instance, in that
+ * order.
  */
 function interruptedCommandResult(
   runDir: string,
@@ -403,13 +452,7 @@ function interruptedCommandResult(
   const output =
     handle !== undefined
       ? writeCommandOutput(runDir, record.id, record.attempts, handle.stdout, handle.stderr)
-      : writeCommandOutput(
-          runDir,
-          record.id,
-          record.attempts,
-          new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES),
-          new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES),
-        )
+      : readCommandOutputFromDisk(runDir, record.id, record.attempts)
   const shell = handle?.shell ?? marker?.shell ?? instance?.commandShell ?? "sh"
   const cwd = handle?.cwd ?? marker?.cwd ?? instance?.commandCwd ?? "."
   const durationMs = now - (record.dispatchedAt ?? now)
@@ -576,8 +619,13 @@ async function runCommand(
   const pid = child.pid
   const stdout = new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES)
   const stderr = new TailBuffer(COMMAND_OUTPUT_LIMIT_BYTES)
-  pipeCommandStream(child.stdout, stdout)
-  pipeCommandStream(child.stderr, stderr)
+  const stdoutPath = commandOutputPath(runDir, instance.id, attempt, "stdout")
+  const stderrPath = commandOutputPath(runDir, instance.id, attempt, "stderr")
+  mkdirSync(dirname(stdoutPath), { recursive: true })
+  writeFileSync(stdoutPath, Buffer.alloc(0))
+  writeFileSync(stderrPath, Buffer.alloc(0))
+  pipeCommandStream(child.stdout, stdout, stdoutPath)
+  pipeCommandStream(child.stderr, stderr, stderrPath)
   const startedAt = await (deps.processStartTime ?? processStartTime)(pid)
   try {
     writeJsonAtomic(commandMarkerPath(runDir, instance.id, attempt), {
