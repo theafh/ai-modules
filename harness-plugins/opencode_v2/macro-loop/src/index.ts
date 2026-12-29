@@ -36,10 +36,48 @@ import { macroRpc, rpcHandlers } from "./rpc.js"
 import { repoIdentity } from "./run.js"
 import { createService } from "./service.js"
 import { readState, isActiveRun, mailboxPath, runRootOf } from "./state.js"
+import { summaryFrom } from "./summary.js"
 import { createTicker } from "./ticker.js"
 
 /** The tick interval; the run's own budgets bound its work. */
 export const TICK_INTERVAL_MS = 30_000
+
+/**
+ * The RPC methods that only read state, so invoking them cannot change the run
+ * summary. Every other handler is a mutator (including `message` and `budget`
+ * when a sibling task adds them) and runs the change check after it settles.
+ */
+const READ_ONLY_RPC_METHODS = new Set([
+  "status",
+  "list",
+  "logs",
+  "stats",
+  "registry",
+  "summary",
+  "runs",
+])
+
+/**
+ * Wraps every mutating RPC handler so `after` runs once the handler settles,
+ * whether it succeeded or threw. Read-only handlers pass through unchanged.
+ */
+export function withChangeDetection<T extends object>(handlers: T, after: () => void): T {
+  const wrapped: Record<string, unknown> = {}
+  for (const [name, handler] of Object.entries(handlers)) {
+    if (READ_ONLY_RPC_METHODS.has(name) || typeof handler !== "function") {
+      wrapped[name] = handler
+      continue
+    }
+    wrapped[name] = async (input: unknown) => {
+      try {
+        return await (handler as (input: unknown) => unknown)(input)
+      } finally {
+        after()
+      }
+    }
+  }
+  return wrapped as T
+}
 
 /** The git toplevel of a directory, falling back to the directory itself. */
 function repoOf(directory: string): { repo: string; isGit: boolean } {
@@ -471,7 +509,36 @@ export default Plugin.define({
       now: deps.clock.now(),
     })
     const rootsFor = (directory: string) => (deps.macroRoots ?? defaultMacroRoots)(directory)
-    const registration = await ctx.rpc.register(macroRpc, rpcHandlers(service))
+    let lastSummary: string | null = null
+    // Emit the declared `changed` event only when the fresh summary differs from
+    // the previous one, so a poll tick or a mutator that changes nothing stays
+    // silent. One emission source for both the ticker and every mutator path.
+    function checkChanged(): void {
+      let next: string
+      try {
+        next = JSON.stringify(summaryFrom(service.registry({})))
+      } catch {
+        return
+      }
+      if (lastSummary === null) {
+        lastSummary = next
+        return
+      }
+      if (next === lastSummary) return
+      lastSummary = next
+      try {
+        void Promise.resolve(registration.events?.emit("changed", {})).catch(() => {})
+      } catch {
+        // A failed event emission never breaks the ticker or an RPC call.
+      }
+    }
+    const registration = await ctx.rpc.register(
+      macroRpc,
+      withChangeDetection(rpcHandlers(service), checkChanged),
+    )
+    // Record the startup summary so the first check compares against it instead
+    // of emitting a spurious transition on boot.
+    lastSummary = JSON.stringify(summaryFrom(service.registry({})))
 
     const listed = await ctx.command.list()
     const taken = (listed as { data?: ReadonlyArray<{ name?: string }> }).data ?? []
@@ -484,29 +551,33 @@ export default Plugin.define({
           name: "macro",
           description: "Author, run, inspect, and control macro-loop macros",
           execute: async (invocation) => {
-            const response = await executeCommand({
-              text: invocation.prompt?.text ?? "",
-              sessionID: String(invocation.sessionID),
-              delivery: invocation.delivery,
-              service,
-              roots: rootsFor(commandRepo.repo),
-              baseDir: repo,
-              repo: commandRepo.repo,
-              repoIsGit: commandRepo.isGit,
-              by: operatorName(),
-            })
-            if (response.kind === "prompt") {
-              await ctx.session.prompt({
-                sessionID: invocation.sessionID,
-                text: response.text,
+            try {
+              const response = await executeCommand({
+                text: invocation.prompt?.text ?? "",
+                sessionID: String(invocation.sessionID),
                 delivery: invocation.delivery,
+                service,
+                roots: rootsFor(commandRepo.repo),
+                baseDir: repo,
+                repo: commandRepo.repo,
+                repoIsGit: commandRepo.isGit,
+                by: operatorName(),
               })
-            } else {
-              await ctx.session.synthetic({
-                sessionID: invocation.sessionID,
-                text: response.text,
-                resume: false,
-              })
+              if (response.kind === "prompt") {
+                await ctx.session.prompt({
+                  sessionID: invocation.sessionID,
+                  text: response.text,
+                  delivery: invocation.delivery,
+                })
+              } else {
+                await ctx.session.synthetic({
+                  sessionID: invocation.sessionID,
+                  text: response.text,
+                  resume: false,
+                })
+              }
+            } finally {
+              checkChanged()
             }
           },
         })
@@ -529,9 +600,15 @@ export default Plugin.define({
           name: tool.name,
           description: tool.description,
           input: tool.input,
-          execute: async (input: unknown, context: { sessionID: string }) => ({
-            content: await tool.execute(input as Record<string, unknown>, context.sessionID),
-          }),
+          execute: async (input: unknown, context: { sessionID: string }) => {
+            try {
+              return {
+                content: await tool.execute(input as Record<string, unknown>, context.sessionID),
+              }
+            } finally {
+              checkChanged()
+            }
+          },
         })
       }
     })
@@ -555,7 +632,7 @@ export default Plugin.define({
       } catch {
         // A failing registry read never stops the ticker.
       }
-      void gated.tick()
+      void gated.tick().then(checkChanged, checkChanged)
     }, TICK_INTERVAL_MS)
 
     return async () => {

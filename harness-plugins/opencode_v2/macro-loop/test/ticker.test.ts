@@ -117,7 +117,9 @@ function guardContext(repo: string, options: { busy?: boolean } = {}) {
       transform: async () => ({ dispose: async () => {} }),
     },
     tool: { transform: async () => ({ dispose: async () => {} }) },
-    rpc: { register: async () => ({ dispose: async () => {} }) },
+    rpc: {
+      register: async () => ({ events: { emit: async () => {} }, dispose: async () => {} }),
+    },
   }
   return { ctx, state }
 }
@@ -380,6 +382,7 @@ describe("plugin setup and cleanup", () => {
         register: async () => {
           registrations += 1
           return {
+            events: { emit: async () => {} },
             dispose: async () => {
               registrations -= 1
             },
@@ -458,7 +461,9 @@ describe("macro command registration", () => {
           }
         },
       },
-      rpc: { register: async () => ({ dispose: async () => {} }) },
+      rpc: {
+      register: async () => ({ events: { emit: async () => {} }, dispose: async () => {} }),
+    },
     }
     return { ctx, state }
   }
@@ -649,7 +654,9 @@ describe("return target resolution", () => {
         transform: async () => ({ dispose: async () => {} }),
       },
       tool: { transform: async () => ({ dispose: async () => {} }) },
-      rpc: { register: async () => ({ dispose: async () => {} }) },
+      rpc: {
+      register: async () => ({ events: { emit: async () => {} }, dispose: async () => {} }),
+    },
     }
 
     const cleanup = await plugin.setup(laneCtx as never)

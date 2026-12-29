@@ -122,7 +122,10 @@ function report(entries: RegistryReportEntry[]): RegistryReport {
   return { now: 1_700_000_000_000, mode: "overview", total: entries.length, active: entries.length, stalled: 0, entries }
 }
 
-function loadGui(rpc: (method: string, input: any) => Promise<any> | any) {
+function loadGui(
+  rpc: (method: string, input: any) => Promise<any> | any,
+  options: { onChange?: (trigger: () => void) => void } = {},
+) {
   const source = readFileSync(resolve(guiDir, "init.js"), "utf8")
   const module = { exports: {} as any }
   const plugin = {
@@ -149,7 +152,7 @@ function loadGui(rpc: (method: string, input: any) => Promise<any> | any) {
     },
     IsOpen: (id: string) => openDialog === id,
   }
-  const server = {
+  const server: Record<string, any> = {
     RpcAsync: async (_rpcId: string, method: string, input: any) => {
       calls.push({ method, input })
       try {
@@ -159,6 +162,24 @@ function loadGui(rpc: (method: string, input: any) => Promise<any> | any) {
         return { ok: false, status: 500, text: error instanceof Error ? error.message : String(error) }
       }
     },
+  }
+  let eventName: string | null = null
+  if (options.onChange) {
+    server.OnEvent = (name: string) => {
+      eventName = name
+      let listener: (() => void) | null = null
+      return {
+        Connect: (callback: () => void) => {
+          listener = callback
+          options.onChange!(() => listener?.())
+          return {
+            Disconnect: () => {
+              listener = null
+            },
+          }
+        },
+      }
+    }
   }
   let fires = 0
   const ctx = {
@@ -178,6 +199,7 @@ function loadGui(rpc: (method: string, input: any) => Promise<any> | any) {
     renderBar: () => (slots[0] ? slots[0].render({}, {}) : null),
     renderFlyout: () => (dialogs[0] ? dialogs[0].render({}, {}) : null),
     fires: () => fires,
+    eventName: () => eventName,
   }
 }
 
@@ -254,6 +276,85 @@ describe("the window-bottom bar", () => {
     const bar = gui.renderBar()
     expect(textOf(bar)).toContain(STATUS_UNAVAILABLE)
     expect(findNodes(bar, (node) => node.props.fill === "#dd3c3c")).toHaveLength(1)
+  })
+
+  test("names each active run by id and repository beside the counts", async () => {
+    const gui = loadGui(async () => ({
+      health: "amber",
+      running: 1,
+      stalled: 1,
+      runs: [
+        { runId: "run-alpha", repo: "/repos/alpha" },
+        { runId: "run-beta", repo: "/repos/beta" },
+      ],
+      text: "1 running · 1 stalled",
+    }))
+    await settle()
+
+    const text = textOf(gui.renderBar())
+    expect(text).toContain("1 running · 1 stalled")
+    expect(text).toContain("run-alpha @ /repos/alpha")
+    expect(text).toContain("run-beta @ /repos/beta")
+  })
+
+  test("refreshes on rpc.macro-loop.changed without waiting for the poll", async () => {
+    const originalSetTimeout = globalThis.setTimeout
+    const originalClearTimeout = globalThis.clearTimeout
+    const timers: Array<() => void> = []
+    globalThis.setTimeout = ((callback: () => void) => {
+      timers.push(callback)
+      return timers.length as any
+    }) as any
+    globalThis.clearTimeout = (() => {}) as any
+    try {
+      let polls = 0
+      const changed: { trigger: (() => void) | null } = { trigger: null }
+      const gui = loadGui(
+        async (method) => {
+          if (method === "summary") {
+            polls += 1
+            return polls === 1
+              ? {
+                  health: "green",
+                  running: 0,
+                  stalled: 0,
+                  runs: [],
+                  text: "0 running · 0 stalled",
+                }
+              : {
+                  health: "green",
+                  running: 1,
+                  stalled: 0,
+                  runs: [{ runId: "run-new", repo: "/repos/new" }],
+                  text: "1 running · 0 stalled",
+                }
+          }
+          return {}
+        },
+        {
+          onChange: (callback) => {
+            changed.trigger = callback
+          },
+        },
+      )
+      await settle()
+      expect(gui.eventName()).toBe("rpc.macro-loop.changed")
+      expect(polls).toBe(1)
+      expect(textOf(gui.renderBar())).toContain("0 running · 0 stalled")
+
+      const trigger = changed.trigger
+      if (!trigger) throw new Error("no event subscription")
+      trigger()
+      expect(timers).toHaveLength(1)
+      timers[0]()
+      await settle()
+
+      expect(polls).toBe(2)
+      expect(textOf(gui.renderBar())).toContain("run-new @ /repos/new")
+    } finally {
+      globalThis.setTimeout = originalSetTimeout
+      globalThis.clearTimeout = originalClearTimeout
+    }
   })
 })
 

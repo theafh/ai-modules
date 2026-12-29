@@ -3082,6 +3082,12 @@ The registry page's Surfaces section now records the `macro_steps` tool, command
 
 - concepts/macro-loop-run-registry.md: the Surfaces section names `macro_steps`, the status question and failure rendering, the logs filters, and the stats failure counting; `updated:` becomes 2026-12-28
 
+## [2026-12-29 00:50] update | Macro-loop bar names active runs and subscribes to changed events
+
+The registry page's Surfaces section now records that the summary carries each active run's id and repository and renders them inline in the bar, and that the plugin emits the declared `changed` RPC event on a summary transition with the bar subscribing through `server.OnEvent` and the five-second poll kept as fallback.
+
+- concepts/macro-loop-run-registry.md: the desktop bar passage names the active run identities, the summary-change emission from tick, mutator, tool, and command paths, and the event subscription with poll fallback; `updated:` becomes 2026-12-29
+
 ## [2026-12-29 06:48] update | git_auto_review early-close wording matches Close and the per-round record
 
 The git_auto_review run-identity page now states that a round-1 early close skips Snapshot and writes no `authored.txt` at Close while still reaching Close, so it keeps its per-round record line and leaves the baseline pair and `authored.txt` absent.

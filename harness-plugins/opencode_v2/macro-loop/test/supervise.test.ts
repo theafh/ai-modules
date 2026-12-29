@@ -479,6 +479,6 @@ function setupContext(repo: string) {
       transform: async () => ({ dispose: noop }),
     },
     tool: { transform: async () => ({ dispose: noop }) },
-    rpc: { register: async () => ({ dispose: noop }) },
+    rpc: { register: async () => ({ events: { emit: async () => {} }, dispose: noop }) },
   }
 }

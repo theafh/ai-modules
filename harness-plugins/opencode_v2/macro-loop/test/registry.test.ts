@@ -249,7 +249,13 @@ describe("prune", () => {
 
     const report = queryRegistry(registry.read(), {}, NOW)
     expect(report.entries[0]?.liveness).toBe("terminal")
-    expect(summaryFrom(report)).toEqual({ health: "green", running: 0, stalled: 0, text: "0 running · 0 stalled" })
+    expect(summaryFrom(report)).toEqual({
+      health: "green",
+      running: 0,
+      stalled: 0,
+      runs: [],
+      text: "0 running · 0 stalled",
+    })
   })
 })
 

@@ -70,10 +70,15 @@ function heartbeatAgeOf(entry, now) {
   return elapsedText(Math.max(0, now - at))
 }
 
-/** The compact bar state from a summary or a failed fetch. */
+/** The compact bar state from a summary or a failed fetch, naming each active run inline. */
 function barStateFrom(summary) {
   if (summary === null) return { health: "red", text: STATUS_UNAVAILABLE }
-  return { health: summary.health, text: summary.text }
+  const runs = Array.isArray(summary.runs) ? summary.runs : []
+  const identities = runs.map((run) => `${run.runId} @ ${run.repo}`).join(" · ")
+  return {
+    health: summary.health,
+    text: identities === "" ? summary.text : `${summary.text} · ${identities}`,
+  }
 }
 
 /** Calls one plugin RPC method on the app's own server. */
@@ -122,10 +127,19 @@ module.exports = plugin.defineWindow((ctx) => {
   let flyoutUnavailable = false
   let barTimer = null
   let flyoutTimer = null
+  let changedTimer = null
   let latestSummary = 0
   let latestFlyout = 0
 
   const notify = () => redraw.Fire()
+
+  function scheduleChangedRefetch() {
+    if (changedTimer !== null) return
+    changedTimer = setTimeout(() => {
+      changedTimer = null
+      void pollSummary()
+    }, 500)
+  }
 
   async function pollSummary() {
     const request = ++latestSummary
@@ -401,9 +415,21 @@ module.exports = plugin.defineWindow((ctx) => {
     void pollSummary()
   }, POLL_MS)
 
+  const changedEvents =
+    typeof server.OnEvent === "function"
+      ? server.OnEvent("rpc.macro-loop.changed", { server: "local" })
+      : null
+  const changedConnection =
+    changedEvents && typeof changedEvents.Connect === "function"
+      ? changedEvents.Connect(() => scheduleChangedRefetch())
+      : null
+
   ctx.Disposing.Connect(() => {
     if (barTimer !== null) clearInterval(barTimer)
     barTimer = null
+    if (changedTimer !== null) clearTimeout(changedTimer)
+    changedTimer = null
+    if (changedConnection) changedConnection.Disconnect()
     stopFlyoutPolling()
   })
 })

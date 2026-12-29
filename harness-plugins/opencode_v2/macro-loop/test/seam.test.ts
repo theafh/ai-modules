@@ -18,6 +18,10 @@ const EXEMPT = new Set([
   // Pins the plugin entry's `makeQuestionPending` mapping over a stub host, so
   // it reads the entry deliberately, like `ticker.test.ts`.
   "deps.test.ts",
+  // Drives the plugin entry's setup with a fake host to record the changed
+  // event's emissions, so it reads the entry and captures its interval
+  // deliberately.
+  "changed-event.test.ts",
   // Pins the entry's pure `tickableRuns` helper for an adopted parked run, so it
   // reads the entry deliberately without constructing real wiring.
   "adoption.test.ts",

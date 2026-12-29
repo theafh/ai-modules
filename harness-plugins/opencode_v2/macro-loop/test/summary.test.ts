@@ -71,6 +71,7 @@ describe("summaryFrom", () => {
       health: "green",
       running: 1,
       stalled: 0,
+      runs: [{ runId: "run-live", repo: "/repo" }],
       text: "1 running · 0 stalled",
     })
   })
@@ -80,6 +81,7 @@ describe("summaryFrom", () => {
       health: "amber",
       running: 0,
       stalled: 1,
+      runs: [{ runId: "run-stalled", repo: "/repo" }],
       text: "0 running · 1 stalled",
     })
   })
@@ -89,6 +91,7 @@ describe("summaryFrom", () => {
       health: "amber",
       running: 0,
       stalled: 1,
+      runs: [{ runId: "run-unregistered", repo: "/repo" }],
       text: "0 running · 1 stalled",
     })
   })
@@ -98,6 +101,7 @@ describe("summaryFrom", () => {
       health: "green",
       running: 0,
       stalled: 0,
+      runs: [],
       text: "0 running · 0 stalled",
     })
   })
@@ -107,8 +111,32 @@ describe("summaryFrom", () => {
       health: "amber",
       running: 1,
       stalled: 1,
+      runs: [
+        { runId: "run-live", repo: "/repo" },
+        { runId: "run-stalled", repo: "/repo" },
+      ],
       text: "1 running · 1 stalled",
     })
+  })
+
+  test("each active run keeps its id and repository, and the bar text names them beside the counts", () => {
+    const summary = summaryFrom(
+      report([
+        reportEntry("live", { runId: "run-alpha", repo: "/repos/alpha" }),
+        reportEntry("stalled", { runId: "run-beta", repo: "/repos/beta" }),
+        reportEntry("terminal", { runId: "run-done", repo: "/repos/done" }),
+      ]),
+    )
+
+    expect(summary.runs).toEqual([
+      { runId: "run-alpha", repo: "/repos/alpha" },
+      { runId: "run-beta", repo: "/repos/beta" },
+    ])
+    const state = barStateFrom(summary)
+    expect(state.text).toContain("1 running · 1 stalled")
+    expect(state.text).toContain("run-alpha @ /repos/alpha")
+    expect(state.text).toContain("run-beta @ /repos/beta")
+    expect(state.text).not.toContain("run-done")
   })
 })
 
@@ -119,7 +147,13 @@ describe("barStateFrom", () => {
   })
 
   test("a non-null summary passes its own health and text through", () => {
-    const summary = { health: "amber" as const, running: 1, stalled: 1, text: "1 running · 1 stalled" }
+    const summary = {
+      health: "amber" as const,
+      running: 1,
+      stalled: 1,
+      runs: [],
+      text: "1 running · 1 stalled",
+    }
 
     expect(barStateFrom(summary)).toEqual({ health: "amber", text: "1 running · 1 stalled" })
   })
@@ -154,6 +188,10 @@ describe("the summary and runs RPC methods", () => {
       health: "amber",
       running: 1,
       stalled: 1,
+      runs: [
+        { runId: "run-live", repo: "/repo/live" },
+        { runId: "run-stalled", repo: "/repo/stalled" },
+      ],
       text: "1 running · 1 stalled",
     })
   })

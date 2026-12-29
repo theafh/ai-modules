@@ -14,15 +14,28 @@ import { NO_STATS } from "./stats.js"
 /** The bar's health state. `green` is all live, `amber` a stalled run, `red` an outage. */
 export type Health = "green" | "amber" | "red"
 
-/** The compact payload the bar polls: its health, counts, and display text. */
+/** One active run as the bar names it: the run id and its repository. */
+export interface ActiveRunIdentity {
+  readonly runId: string
+  readonly repo: string
+}
+
+/** The compact payload the bar polls: its health, counts, active run identities, and display text. */
 export interface Summary {
   readonly health: Health
   /** Active entries whose liveness is `live`. */
   readonly running: number
   /** Active entries whose liveness is `stalled` or `unregistered`. */
   readonly stalled: number
-  /** The bar's display line, `N running · M stalled`. */
+  /** Every active run's identity, in registry order. */
+  readonly runs: readonly ActiveRunIdentity[]
+  /** The bar's count line, `N running · M stalled`. */
   readonly text: string
+}
+
+/** `runId @ repo` entries joined into one inline segment, or empty when none are active. */
+function runIdentitiesText(runs: readonly ActiveRunIdentity[]): string {
+  return runs.map((run) => `${run.runId} @ ${run.repo}`).join(" · ")
 }
 
 /** What the bar renders: the health state and the display line. */
@@ -48,18 +61,23 @@ export function summaryFrom(report: RegistryReport): Summary {
     (entry) => entry.liveness === "stalled" || entry.liveness === "unregistered",
   ).length
   const health: Health = stalled > 0 ? "amber" : "green"
-  return { health, running, stalled, text: `${running} running · ${stalled} stalled` }
+  const runs = active.map((entry) => ({ runId: entry.runId, repo: entry.repo }))
+  return { health, running, stalled, runs, text: `${running} running · ${stalled} stalled` }
 }
 
 /**
  * Decides what the bar renders from the fetched summary alone. A `null` summary
  * is a failed fetch, so the bar reports the outage in red instead of leaving
- * stale or zeroed rows on screen; otherwise the summary's own health and text
- * pass through unchanged.
+ * stale or zeroed rows on screen; otherwise the summary's health and count line
+ * pass through, with each active run's id and repository appended inline.
  */
 export function barStateFrom(summary: Summary | null): BarState {
   if (summary === null) return { health: "red", text: STATUS_UNAVAILABLE }
-  return { health: summary.health, text: summary.text }
+  const identities = runIdentitiesText(summary.runs ?? [])
+  return {
+    health: summary.health,
+    text: identities === "" ? summary.text : `${summary.text} · ${identities}`,
+  }
 }
 
 /** One run's `stats` result as the flyout reads it: text plus summary, or an error. */

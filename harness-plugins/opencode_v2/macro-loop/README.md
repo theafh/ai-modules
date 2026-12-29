@@ -15,10 +15,12 @@ The package ships these surfaces:
 
 - a server plugin that hosts the 30-second tick, the `macro` RPC surface, and the
   `/macro` slash command;
-- a desktop window-bottom bar showing the active run count and a health state
-  derived from registry liveness, whose flyout lists every run's id, repository,
-  position, heartbeat age, liveness, per-verb statistics, and recovery hint, so a
-  stranded run is visible without running `macro status`;
+- a desktop window-bottom bar showing the active run count, each active run's id
+  and repository, and a health state derived from registry liveness; it refreshes
+  on the server's `events.changed` RPC event with a five-second poll as fallback,
+  and its flyout lists every run's id, repository, position, heartbeat age,
+  liveness, per-verb statistics, and recovery hint, so a stranded run is visible
+  without running `macro status`;
 - a `macro` CLI (`bin/macro.ts`) that starts and controls a run from any terminal;
 - a `/macro` command that authors, runs, inspects, and controls macros from inside an
   OpenCode session, answering with the same text the CLI prints;

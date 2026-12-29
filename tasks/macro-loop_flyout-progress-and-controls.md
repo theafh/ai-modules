@@ -2,7 +2,7 @@
 description: "Make the macro-loop desktop flyout show live progress, budgets, open questions, and terminal labels, and wire its per-run pause/resume/stop/answer/requeue controls."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T20:44:50Z
+updated: 2026-12-29T00:42:19Z
 status: ready
 reported-by: "Andreas Hoffmann"
 ---
@@ -18,7 +18,7 @@ The desktop flyout renders each run's real progress (current verb with elapsed/b
 - `gui/init.js` renders Run, Repository, Liveness, Position, Heartbeat, Statistics, Recovery, and only a Close button. It never reads `currentStep.verb`, elapsed/bound, `currentWorkItem`, `budgets`, `spentTokens`, `openQuestions`, `stopReason`, or `currentStep.session`, though the registry publishes them.
 - `positionCellOf` in `gui/init.js` drops `loopIteration` when `currentStep` is null (it reads only `entry.currentStep.loopIteration`), diverging from the server's snapshot which keeps the top-level `loopIteration` for a paused/stopped run; the real stopped run had `loopIteration: 134` and `currentStep: null`.
 - Open questions are published but never rendered; `recoveryHintOf` in `src/registry.ts` returns the awaiting-operator answer recipe only once liveness is `stalled` (a non-stalled entry carries only the stale-dispatched-step requeue hint), so a live parked run shows no question and no answer affordance. Done and stopped both read `terminal`.
-- `src/rpc.ts` already exposes pause/stop/resume/requeue/answer and the manifest declares `server-write`; `events.changed` is declared but never emitted, and the flyout polls every 5 s and calls `stats` per entry including terminal ones. [The bar run-identity and changed-event task](macro-loop_bar-run-identity-and-changed-event.md) owns emitting `events.changed` on a summary change; this task consumes that event in the flyout and keeps the poll as fallback. Both tasks edit `src/summary.ts`, so keep each other's summary fields.
+- `src/rpc.ts` already exposes pause/stop/resume/requeue/answer and the manifest declares `server-write`; `events.changed` is declared but never emitted, and the flyout polls every 5 s and calls `stats` per entry including terminal ones. [The bar run-identity and changed-event task](archive/macro-loop_bar-run-identity-and-changed-event.md) owns emitting `events.changed` on a summary change; this task consumes that event in the flyout and keeps the poll as fallback. Both tasks edit `src/summary.ts`, so keep each other's summary fields.
 - Archived `macro-loop_status-bar-flyout.md`, `macro-loop_flyout-stats-and-hint-rendering.md`, and `macro-loop_flyout-width-and-hover-overview.md` built the current read-only flyout; this task adds the missing progress data and controls.
 
 ## Approach
