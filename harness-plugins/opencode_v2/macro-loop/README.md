@@ -727,9 +727,11 @@ carries an ISO 8601 UTC `at`
 stamped from the run's clock, and each duration-bearing event also carries `step`,
 `attempt`, and `durationMs`, so a step's dispatch-to-return time is recoverable from the log alone.
 `macro status` prints the run's elapsed time and the current step's elapsed time
-against its bound, renders each parked question's text, options, default, and
-context, and lists at most three recent failed steps with their summary and
-bounded response class. `macro steps <run> [<step>]` prints the bounded
+against its bound, renders the current step's persisted child activity summary
+as one `activity at <time> tool <tool> excerpt <text>` line when the reconcile
+liveness read has recorded one (the registry never stores the excerpt), renders
+each parked question's text, options, default, and context, and lists at most
+three recent failed steps with their summary and bounded response class. `macro steps <run> [<step>]` prints the bounded
 per-step diagnosis: status, attempts/retries, summary, findings capped at 500
 characters with a trailing `…`, child session, and parked question payload.
 `macro logs <run>` keeps the raw JSONL tail by default and with `--step` or

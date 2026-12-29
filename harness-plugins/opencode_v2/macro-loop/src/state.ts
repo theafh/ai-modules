@@ -185,6 +185,20 @@ export interface StepInstance {
   readonly argsSpecHash?: string
 }
 
+/**
+ * A compact, capped child activity summary persisted on a dispatched step:
+ * the latest readable activity instant, the last tool or shell observed, and a
+ * bounded message excerpt. Never carries tool output or arguments.
+ */
+export interface ActivitySummary {
+  /** The latest finite `time.created` in the child's history, or null. */
+  readonly at: number | null
+  /** The last tool name or `"shell"` in history order, or null. */
+  readonly tool: string | null
+  /** A whitespace-collapsed excerpt of the latest user/assistant text, at most 200 characters. */
+  readonly excerpt: string
+}
+
 /** One step instance's persisted record. */
 export interface StepRecord {
   id: string
@@ -280,6 +294,12 @@ export interface StepRecord {
    * instead of renaming it aside.
    */
   lostReturn?: boolean
+  /**
+   * The compact, capped activity summary read from the child's history at the
+   * reconcile liveness read, cleared wherever an attempt starts so a retried
+   * step never shows the previous attempt's activity.
+   */
+  activity?: ActivitySummary
   /**
    * The instant the one nudge for this dispatch was sent. Absent means no nudge
    * has gone out yet, so the next grace window sends one; present makes the
@@ -1676,6 +1696,7 @@ export function resetStoppedRecord(record: StepRecord): void {
   record.foldStatus = undefined
   record.foldErrorClass = undefined
   record.foldResolver = undefined
+  record.activity = undefined
 }
 
 /**

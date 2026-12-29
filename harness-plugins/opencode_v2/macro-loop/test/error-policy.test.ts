@@ -136,6 +136,7 @@ describe("idle error selection", () => {
       backgroundObserved: true,
       liveDescendant: false,
       idleError: "no slot within 5000ms",
+      activity: { at: null, tool: null, excerpt: "" },
     })
   })
 
@@ -158,6 +159,7 @@ describe("idle error selection", () => {
       backgroundObserved: true,
       liveDescendant: true,
       idleError: null,
+      activity: { at: null, tool: null, excerpt: "" },
     })
   })
 })

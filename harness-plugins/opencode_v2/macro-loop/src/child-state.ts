@@ -1,10 +1,11 @@
 /**
  * The pure child-state mapping the plugin's `state` seam builds over one
  * session-history read. `childIdleError` selects the child's own idle error
- * text; `childStateFrom` folds that text, the session-history shell read, the
- * hook flags, the cross-location marker, and the session-tree result into one
- * `ChildState`. Both helpers are pure, so a deterministic test drives them
- * without constructing the plugin setup closure.
+ * text; `childActivity` derives the compact activity summary; `childStateFrom`
+ * folds those, the session-history shell read, the hook flags, the
+ * cross-location marker, and the session-tree result into one `ChildState`. All
+ * helpers are pure, so a deterministic test drives them without constructing
+ * the plugin setup closure.
  */
 
 import {
@@ -13,6 +14,119 @@ import {
   type BackgroundMarkerState,
 } from "./background.js"
 import type { ChildState } from "./deps.js"
+import type { ActivitySummary } from "./state.js"
+
+/** The byte cap on a persisted activity summary's JSON serialization. */
+export const ACTIVITY_SUMMARY_LIMIT_BYTES = 1024
+
+/** The maximum code points an activity excerpt keeps before the byte cap runs. */
+export const ACTIVITY_EXCERPT_MAX_CHARS = 200
+
+const utf8 = new TextEncoder()
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null
+}
+
+function finiteTime(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+function createdOf(record: Record<string, unknown>): number | null {
+  const time = recordOf(record.time)
+  return time === null ? null : finiteTime(time.created)
+}
+
+function collapseWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim()
+}
+
+function truncateChars(text: string, max: number): string {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, max).join("")
+}
+
+/** The raw user/assistant text one entry yields, never tool output or reasoning. */
+function entryExcerptText(entry: Record<string, unknown>): string {
+  if (entry.type === "user") {
+    return typeof entry.text === "string" ? entry.text : ""
+  }
+  if (entry.type === "assistant") {
+    const content = Array.isArray(entry.content) ? entry.content : []
+    const parts: string[] = []
+    for (const rawPart of content) {
+      const part = recordOf(rawPart)
+      if (part === null || part.type !== "text") continue
+      if (typeof part.text === "string") parts.push(part.text)
+    }
+    return parts.join(" ")
+  }
+  return ""
+}
+
+/**
+ * Cap an activity summary so its JSON-serialized UTF-8 byte length stays within
+ * `ACTIVITY_SUMMARY_LIMIT_BYTES`. The excerpt's 200-character cap applies first;
+ * characters then drop from the excerpt's end and, once it is empty, from the
+ * tool's end, keeping `at` and the object keys intact.
+ */
+export function capActivitySummary(summary: ActivitySummary): ActivitySummary {
+  let excerpt = truncateChars(summary.excerpt, ACTIVITY_EXCERPT_MAX_CHARS)
+  let tool = summary.tool
+  const bytes = (): number =>
+    utf8.encode(JSON.stringify({ at: summary.at, tool, excerpt })).length
+  if (bytes() > ACTIVITY_SUMMARY_LIMIT_BYTES && excerpt.length > 0) {
+    const chars = Array.from(excerpt)
+    while (chars.length > 0 && bytes() > ACTIVITY_SUMMARY_LIMIT_BYTES) chars.pop()
+    excerpt = chars.join("")
+  }
+  if (bytes() > ACTIVITY_SUMMARY_LIMIT_BYTES && tool !== null && tool.length > 0) {
+    const chars = Array.from(tool)
+    let low = 0
+    let high = chars.length
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      tool = chars.slice(0, mid).join("")
+      if (bytes() <= ACTIVITY_SUMMARY_LIMIT_BYTES) low = mid
+      else high = mid - 1
+    }
+    tool = chars.slice(0, low).join("")
+  }
+  return { at: summary.at, tool, excerpt }
+}
+
+/**
+ * Derive the compact activity summary from a session history: the latest finite
+ * `time.created` across entries and content parts, the last tool or shell match
+ * in history order, and the latest user/assistant message text, collapsed and
+ * capped. A non-array or unreadable history yields the empty summary.
+ */
+export function childActivity(history: unknown): ActivitySummary {
+  if (!Array.isArray(history)) return { at: null, tool: null, excerpt: "" }
+  let at: number | null = null
+  let tool: string | null = null
+  let excerpt = ""
+  const bump = (value: number | null): void => {
+    if (value !== null && (at === null || value > at)) at = value
+  }
+  for (const rawEntry of history) {
+    const entry = recordOf(rawEntry)
+    if (entry === null) continue
+    const entryCreated = createdOf(entry)
+    bump(entryCreated)
+    const content = Array.isArray(entry.content) ? entry.content : []
+    for (const rawPart of content) {
+      const part = recordOf(rawPart)
+      if (part === null) continue
+      bump(createdOf(part) ?? entryCreated)
+      if (part.type === "tool" && typeof part.name === "string") tool = part.name
+    }
+    if (entry.type === "shell") tool = "shell"
+    const candidate = collapseWhitespace(entryExcerptText(entry))
+    if (candidate.length > 0) excerpt = truncateChars(candidate, ACTIVITY_EXCERPT_MAX_CHARS)
+  }
+  return capActivitySummary({ at, tool, excerpt })
+}
 
 /** The inputs `childStateFrom` reads, including the one history read. */
 export interface ChildStateInput {
@@ -74,5 +188,6 @@ export function childStateFrom(input: ChildStateInput): ChildState {
     backgroundObserved: decision.backgroundObserved,
     liveDescendant: input.live,
     idleError: childIdleError(input.history),
+    activity: childActivity(input.history),
   }
 }

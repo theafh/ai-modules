@@ -549,6 +549,7 @@ async function runCommand(
   delete record.lostReturn
   delete record.nudgedAt
   delete record.boundWarned
+  delete record.activity
 
   let child: CommandChild
   try {
@@ -2166,6 +2167,7 @@ async function reconcile(
     ) {
       const childState = await childStateOf(deps, record.sessionID, runDir)
       if (childState !== null && record.sessionID !== undefined) {
+        if (childState.activity !== undefined) record.activity = childState.activity
         if (childState.background) {
           setBackgroundFlag(state, record.sessionID, true)
         } else if (childState.backgroundObserved) {
@@ -3605,6 +3607,7 @@ async function dispatch(
   delete record.lostReturn
   delete record.nudgedAt
   delete record.boundWarned
+  delete record.activity
   appendLog(
     runDir,
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },

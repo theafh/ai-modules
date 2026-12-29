@@ -8,6 +8,7 @@
 import type { CommandChild } from "./command-capture.js"
 import type { MacroRoots } from "./macros.js"
 import type { Registry } from "./registry.js"
+import type { ActivitySummary } from "./state.js"
 
 /** The time source the tick reads. */
 export interface Clock {
@@ -69,6 +70,8 @@ export interface ChildState {
   readonly backgroundObserved: boolean
   readonly liveDescendant: boolean | null
   readonly idleError: string | null
+  /** The compact, capped activity summary read from the history, when provided. */
+  readonly activity?: ActivitySummary
 }
 
 /** The child-session operations the runtime drives. */

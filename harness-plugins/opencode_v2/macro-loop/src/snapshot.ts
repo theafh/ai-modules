@@ -11,6 +11,7 @@ import {
   isActiveRun,
   readState,
   runRootOf,
+  type ActivitySummary,
   type LoopRange,
   type RunState,
   type StepInstance,
@@ -150,6 +151,8 @@ export interface RunSnapshot {
      * Absent for a step outside a loop, keeping the flat `step N/M` count.
      */
     loopIteration?: number
+    /** The persisted compact child activity summary, when the child has been read. */
+    activity?: ActivitySummary
   } | null
   /**
    * The displayed step's work-item id, or null when the macro binds no work
@@ -336,6 +339,7 @@ export function snapshotOf(state: RunState, runDir: string, now: number): RunSna
         elapsedMs: boundElapsedMs(record, now),
         boundMs: instance.boundMs,
         ...(display.loopIteration !== undefined ? { loopIteration: display.loopIteration } : {}),
+        ...(record?.activity !== undefined ? { activity: record.activity } : {}),
       }
     : null
   const counts = terminalCountsOf(state)
@@ -553,6 +557,14 @@ export function formatSnapshot(snapshot: RunSnapshot): string {
         snapshot.currentStep.boundMs,
       )}`,
     )
+    if (snapshot.currentStep.activity !== undefined) {
+      const activity = snapshot.currentStep.activity
+      lines.push(
+        `activity at ${activity.at === null ? "none" : new Date(activity.at).toISOString()} tool ${
+          activity.tool ?? "none"
+        } excerpt ${activity.excerpt === "" ? "none" : activity.excerpt}`,
+      )
+    }
   }
   lines.push(`work item ${snapshot.currentWorkItem ?? "none"}`)
   lines.push(
