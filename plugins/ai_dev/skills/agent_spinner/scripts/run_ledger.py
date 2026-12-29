@@ -2103,6 +2103,21 @@ def cmd_dispatch(args):
         if prior:
             die("item %s was already re-checked once; a second re-check is refused" % row.get("item"))
 
+    # A probe row is the phase:probe, kind:probe row init_probe writes. A row
+    # from init --phase probe carries phase:probe with kind writer or reader,
+    # so it is non-probe and needs a rendered, hashed brief like any other row.
+    if not (row.get("phase") == "probe" and row.get("kind") == "probe"):
+        if not os.path.isfile(led.path("briefs", "%s.txt" % args.label)):
+            die(
+                "brief for row %s is missing at briefs/%s.txt; run brief first"
+                % (args.label, args.label)
+            )
+        if not (row.get("brief_hash") or "").strip():
+            die(
+                "brief for row %s is unhashed (empty brief_hash); run brief first"
+                % args.label
+            )
+
     row["state"] = "dispatched"
     row["attempts"] = str(int(row.get("attempts") or 0) + 1)
     row["dispatched_at"] = now_utc_precise()

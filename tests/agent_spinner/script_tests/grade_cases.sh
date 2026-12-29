@@ -1739,6 +1739,7 @@ stage_case "$PAUSE2_EVAL" "$SCRATCH/pause2-ledger"
 pause2_ledger_proj="$CASE_PROJ"
 bash "$EVALS/fixtures/pause_request_writes_stop/between_turns.sh" \
   "$SCRATCH/pause2-ledger" "$pause2_ledger_proj"
+run_case_ledger "$pause2_ledger_proj" brief produce:three --body "A" >/dev/null
 run_case_ledger "$pause2_ledger_proj" dispatch produce:three >/dev/null
 run_case_ledger "$pause2_ledger_proj" stop >/dev/null
 run_grade pause2-ledger "$PAUSE2_EVAL" "$pause2_ledger_proj" "$response" >/dev/null

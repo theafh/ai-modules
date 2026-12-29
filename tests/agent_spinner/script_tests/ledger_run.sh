@@ -1827,6 +1827,126 @@ scenario_dispatch() {
     fi
 }
 
+scenario_dispatch_brief_missing() {
+    base="$1"
+
+    dir="$base/missing"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    cp "$dir/.agent_spinner/roster.tsv" "$dir/.agent_spinner/roster.before"
+    out=$(ledger "$dir" dispatch produce:a 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "brief for row produce:a is missing at briefs/produce:a.txt"; then
+        ok "dispatch refuses a non-probe row whose brief file is missing"
+    else
+        bad "dispatch refuses a non-probe row whose brief file is missing (rc=$rc)"
+    fi
+    state=$(awk -F'\t' '$1=="produce:a"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    attempts=$(awk -F'\t' '$1=="produce:a"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    if [ "$state" = pending ] && [ "$attempts" = 0 ] && cmp -s "$dir/.agent_spinner/roster.tsv" "$dir/.agent_spinner/roster.before"; then
+        ok "a missing-brief refusal leaves the roster pending at attempts 0"
+    else
+        bad "a missing-brief refusal leaves the roster pending at attempts 0 (state=$state attempts=$attempts)"
+    fi
+    if [ ! -f "$dir/.agent_spinner/ledger.jsonl" ] || ! grep -Fq '"type": "dispatch"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "a missing-brief refusal appends no dispatch record"
+    else
+        bad "a missing-brief refusal appends no dispatch record"
+    fi
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    if ledger "$dir" dispatch produce:a >/dev/null 2>&1; then
+        ok "a row with a rendered brief and brief_hash dispatches"
+    else
+        bad "a row with a rendered brief and brief_hash dispatches"
+    fi
+    state=$(awk -F'\t' '$1=="produce:a"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    attempts=$(awk -F'\t' '$1=="produce:a"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    check "the briefed dispatch moves the row to dispatched at attempt 1" \
+        test "$state:$attempts" = dispatched:1
+}
+
+scenario_dispatch_phase_probe_nonprobe() {
+    base="$1"
+
+    dir="$base/phase-probe"
+    setup_repo "$dir"
+    ledger "$dir" init --phase probe --unit produce:a --unit check:b >/dev/null 2>&1
+    for label in produce:a check:b; do
+        out=$(ledger "$dir" dispatch "$label" 2>&1)
+        rc=$?
+        if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "brief for row $label is missing at briefs/$label.txt"; then
+            ok "dispatch refuses a phase:probe row with kind writer/reader and no brief ($label)"
+        else
+            bad "dispatch refuses a phase:probe row with kind writer/reader and no brief ($label) (rc=$rc)"
+        fi
+        state=$(awk -F'\t' -v l="$label" '$1==l{print $7}' "$dir/.agent_spinner/roster.tsv")
+        attempts=$(awk -F'\t' -v l="$label" '$1==l{print $8}' "$dir/.agent_spinner/roster.tsv")
+        check "a refused phase:probe non-probe row stays pending at attempts 0 ($label)" \
+            test "$state:$attempts" = pending:0
+    done
+    if [ ! -f "$dir/.agent_spinner/ledger.jsonl" ] || ! grep -Fq '"type": "dispatch"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "a phase:probe non-probe refusal appends no dispatch record"
+    else
+        bad "a phase:probe non-probe refusal appends no dispatch record"
+    fi
+}
+
+scenario_dispatch_brief_unhashed() {
+    base="$1"
+
+    dir="$base/unhashed"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    "$PY" - "$dir/.agent_spinner/roster.tsv" <<'PY'
+import sys
+
+path = sys.argv[1]
+rows = []
+for line in open(path):
+    parts = line.rstrip("\n").split("\t")
+    if parts[0] == "produce:a":
+        parts[8] = ""
+    rows.append("\t".join(parts))
+open(path, "w").write("\n".join(rows) + "\n")
+PY
+    cp "$dir/.agent_spinner/roster.tsv" "$dir/.agent_spinner/roster.before"
+    out=$(ledger "$dir" dispatch produce:a 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "brief for row produce:a is unhashed"; then
+        ok "dispatch refuses a row whose brief exists but brief_hash is empty"
+    else
+        bad "dispatch refuses a row whose brief exists but brief_hash is empty (rc=$rc)"
+    fi
+    state=$(awk -F'\t' '$1=="produce:a"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    attempts=$(awk -F'\t' '$1=="produce:a"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    if [ "$state" = pending ] && [ "$attempts" = 0 ] && cmp -s "$dir/.agent_spinner/roster.tsv" "$dir/.agent_spinner/roster.before"; then
+        ok "an unhashed-brief refusal leaves the roster pending at attempts 0"
+    else
+        bad "an unhashed-brief refusal leaves the roster pending at attempts 0 (state=$state attempts=$attempts)"
+    fi
+    if [ ! -f "$dir/.agent_spinner/ledger.jsonl" ] || ! grep -Fq '"type": "dispatch"' "$dir/.agent_spinner/ledger.jsonl"; then
+        ok "an unhashed-brief refusal appends no dispatch record"
+    else
+        bad "an unhashed-brief refusal appends no dispatch record"
+    fi
+
+    dir="$base/probe"
+    setup_repo "$dir"
+    ledger "$dir" init --probe --cheapest cheap >/dev/null 2>&1
+    ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
+    if ledger "$dir" dispatch probe:cheap >/dev/null 2>&1; then
+        ok "a probe row created by init --probe still dispatches"
+    else
+        bad "a probe row created by init --probe still dispatches"
+    fi
+    state=$(awk -F'\t' '$1=="probe:cheap"{print $7}' "$dir/.agent_spinner/roster.tsv")
+    attempts=$(awk -F'\t' '$1=="probe:cheap"{print $8}' "$dir/.agent_spinner/roster.tsv")
+    check "the probe dispatch moves the probe row to dispatched at attempt 1" \
+        test "$state:$attempts" = dispatched:1
+}
+
 scenario_spawn_recording() {
     dir="$1"
     setup_repo "$dir"
@@ -4963,6 +5083,7 @@ scenario_unreturned_redispatch() {
     dir="$1"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --bound 1 >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     # The wait stops at the row's bound and marks it unreturned; the accept then
     # finds no return text and exits non-zero, leaving the roster marking saved.
@@ -4989,6 +5110,7 @@ scenario_stopped_row_lists() {
     dir="$1"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit produce:b --unit produce:c --unit produce:d >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     "$PY" - "$dir/.agent_spinner/roster.tsv" <<'PY'
 import sys
@@ -5051,6 +5173,7 @@ scenario_stopped_settlement() {
     dir="$base/run1"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit produce:b --unit produce:c >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     "$PY" - "$dir/.agent_spinner/roster.tsv" <<'PY'
 import sys
@@ -5128,6 +5251,7 @@ PY
     vdir="$base/violation"
     setup_repo "$vdir"
     ledger "$vdir" init --unit produce:a --unit produce:d >/dev/null 2>&1
+    ledger "$vdir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$vdir" dispatch produce:a >/dev/null 2>&1
     "$PY" - "$vdir/.agent_spinner/roster.tsv" <<'PY'
 import sys
@@ -5232,6 +5356,7 @@ PY
     mdir="$base/metadata"
     setup_repo "$mdir"
     ledger "$mdir" init --unit produce:a >/dev/null 2>&1
+    ledger "$mdir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$mdir" dispatch produce:a >/dev/null 2>&1
     printf 'residue\n' > "$mdir/residue.log"
     printf '2026-02-02\n' >> "$mdir/NOTES.md"
@@ -5307,6 +5432,7 @@ scenario_stopped_report_tally() {
     dir="$base/sentinel"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf '# Report\n\nTALLY-BEGIN\nrows 99\nTALLY-END\n\nAfter.\n' > "$dir/.agent_spinner/report.md"
     ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
@@ -5327,6 +5453,7 @@ scenario_stopped_report_tally() {
     dir="$base/no-region"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf '# Report\n\nBody kept.\n' > "$dir/.agent_spinner/report.md"
     ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
@@ -5340,6 +5467,7 @@ scenario_stopped_report_tally() {
     dir="$base/missing"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     rm -f "$dir/.agent_spinner/report.md"
     ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
@@ -5353,6 +5481,7 @@ scenario_stopped_report_tally() {
     dir="$base/unterminated"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf '# Report\n\nTALLY-BEGIN\nrows 99\n\nAfter unterminated.\n' > "$dir/.agent_spinner/report.md"
     ledger "$dir" close --stopped > "$dir/.agent_spinner/close.out" 2>&1
@@ -5379,6 +5508,7 @@ scenario_stopped_landed_write() {
     dir="$base/dropped-check"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
     ledger "$dir" diff --add-checks >/dev/null 2>&1
@@ -5425,6 +5555,7 @@ PY
     adir="$base/accepted-check"
     setup_repo "$adir"
     ledger "$adir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$adir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
     ledger "$adir" dispatch produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ndelta\n' > "$adir/a.txt"
     ledger "$adir" diff --add-checks >/dev/null 2>&1
@@ -5609,6 +5740,7 @@ scenario_tally_check_count() {
     dir="$base/narrowed-dropped"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
     printf 'gamma\ndelta\n' > "$dir/b.txt"
@@ -5638,6 +5770,7 @@ scenario_tally_check_count() {
     dir="$base/stopped-pending"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
     ledger "$dir" diff --add-checks >/dev/null 2>&1
@@ -5656,6 +5789,7 @@ scenario_tally_check_count() {
     dir="$base/accepted-and-dropped"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
     printf 'gamma\ndelta\n' > "$dir/b.txt"
@@ -5690,6 +5824,7 @@ scenario_tally_check_count() {
     dir="$base/classified"
     setup_repo "$dir"
     ledger "$dir" init --unit produce:a --unit-path produce:a=a.txt >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --target a.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     printf 'alpha\nbeta\ndelta\n' > "$dir/a.txt"
     ledger "$dir" diff --add-checks >/dev/null 2>&1
@@ -7539,6 +7674,7 @@ PY
     else
         bad "a valid grouped return finds each examined path's receipt in its snapshot copy"
     fi
+    ledger "$dir" brief check:c.txt --body "Check c.txt." --target c.txt >/dev/null 2>&1
     ledger "$dir" dispatch check:c.txt >/dev/null 2>&1
     ledger "$dir" accept check:c.txt --stdin --classify 'sampled out; grouped row covers the pair' < /dev/null >/dev/null 2>&1
     ledger "$dir" dispose --narrowing 'sampled out; grouped row covers the pair' --drops check:c.txt >/dev/null 2>&1
@@ -8251,6 +8387,9 @@ run_all_scenarios() {
     scenario_probe_containment "$root/probe-containment"
     scenario_brief_lint "$root/brief-lint"
     scenario_dispatch "$root/dispatch"
+    scenario_dispatch_brief_missing "$root/dispatch-brief-missing"
+    scenario_dispatch_phase_probe_nonprobe "$root/dispatch-phase-probe-nonprobe"
+    scenario_dispatch_brief_unhashed "$root/dispatch-brief-unhashed"
     scenario_spawn_recording "$root/spawn"
     scenario_rejection "$root/rejection"
     scenario_joins "$root/joins"

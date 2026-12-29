@@ -503,12 +503,21 @@ A second `brief` call for one label keeps the earlier text at
 A corrected re-brief is therefore a recorded event, not a brief a second call
 silently overwrote.
 
+A non-probe row's brief is its dispatch prerequisite: the brief file under
+`.agent_spinner/briefs/<label>.txt` and the row's recorded `brief_hash` must
+both exist, and `dispatch` refuses a non-probe row whose brief file is missing
+or whose `brief_hash` is empty.
+
 ### `dispatch`
 
 Record that a helper was sent, or that an inline-floor pass is starting on the
 row. Every row's pass begins with its `dispatch` record, including a pass the
 orchestrator performs inline. A writer row on an owned target is refused on
 the same terms as `brief`, so no dispatch follows a brief the refusal held.
+`dispatch` refuses a non-probe row whose brief file `briefs/<label>.txt` is
+missing or whose `brief_hash` is empty, leaving the roster and ledger
+unchanged; only the `phase: probe`, `kind: probe` row `init --probe` writes is
+exempt.
 
 - `label` (positional): the roster row.
 - `--helper-id ID`: the host's identifier for the helper.
