@@ -810,6 +810,29 @@ scenario_brief_contract() {
         ledger_has "$dir" "fork option 'a' has no text" accept check:r
 }
 
+scenario_brief_obligation_contract() {
+    dir="$1"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:a --unit produce:b >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "A" --obligation a.txt --obligation NOTES.md >/dev/null 2>&1
+    text="$dir/.agent_spinner/briefs/produce:a.txt"
+    check "the closing block lists the first obligation path verbatim" \
+        grep -Fq 'Obligation paths that must appear in `examined`: a.txt, NOTES.md.' "$text"
+    check "the closing block states an examined path must resolve to a recorded input version" \
+        grep -Fq 'must resolve to a recorded input version copy' "$text"
+    check "the closing block states every obligation path must appear in examined" \
+        grep -Fq 'every path passed to `brief --obligation` must appear in `examined`' "$text"
+
+    ledger "$dir" brief produce:b --body "B" >/dev/null 2>&1
+    plain="$dir/.agent_spinner/briefs/produce:b.txt"
+    check "a brief with no obligations states the recorded-input-version rule" \
+        grep -Fq 'must resolve to a recorded input version copy' "$plain"
+    check "a brief with no obligations renders no obligation paths line" \
+        not grep -Fq 'Obligation paths that must appear' "$plain"
+    check "a brief with no obligations names no obligation path" \
+        not grep -Fq 'NOTES.md' "$plain"
+}
+
 scenario_findings_schema() {
     dir="$1"
     setup_repo "$dir"
@@ -8259,6 +8282,7 @@ run_all_scenarios() {
     scenario_examined_absolute_paths "$root/examined-absolute-paths"
     scenario_snapshot_copy_paths "$root/snapshot-copy-paths"
     scenario_brief_contract "$root/brief-contract"
+    scenario_brief_obligation_contract "$root/brief-obligation-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
     scenario_brief_materializes_inputs "$root/brief-materializes-inputs"
     scenario_brief_withheld_inputs "$root/brief-withheld-inputs"

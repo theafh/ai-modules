@@ -1526,11 +1526,17 @@ def render_return_block(led, label, token):
     findings = RETURN_LIST_KEY_FIELDS["findings"]
     forks = RETURN_LIST_KEY_FIELDS["forks"]
     objections = RETURN_LIST_KEY_FIELDS["objections"]
+    obligations = list(led.run.get("obligations", {}).get(label, []) or [])
     details = {
-        "examined": "`%s` takes %s, and `%s` repeats a verbatim line from "
-        "the recorded input version for `%s`, and may omit ANSI CSI and OSC "
-        "escape sequences from that line"
+        "examined": "`%s` resolves relative to the working root and must "
+        "resolve to a recorded input version copy "
+        "(`snapshots/inputs/<label>/<path>` or the row's baseline copy), "
+        "`%s` takes %s, and `%s` repeats a verbatim "
+        "line from the recorded input version for `%s`, and may omit ANSI CSI "
+        "and OSC escape sequences from that line; every path passed to `brief "
+        "--obligation` must appear in `examined`"
         % (
+            examined[0],
             examined[1],
             " | ".join(EXAMINED_HOW_VALUES),
             examined[2],
@@ -1583,6 +1589,11 @@ def render_return_block(led, label, token):
         lines.append(
             "- %s: objects with %s; %s."
             % (key, ", ".join("`%s`" % field for field in fields), details[key])
+        )
+    if obligations:
+        lines.append(
+            "Obligation paths that must appear in `examined`: %s."
+            % ", ".join(obligations)
         )
     return "\n".join(lines) + "\n"
 

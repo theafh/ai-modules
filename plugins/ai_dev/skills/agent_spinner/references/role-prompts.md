@@ -94,7 +94,12 @@ Accepted values: `status` is `done` or `inability`; `verdict` is `pass` or
 `fail`.
 
 Each list key holds objects: `examined` with `path`, `how` (`full`, `searched`,
-or `unreachable`), and `receipt`; `checklist` with `verdict` (`pass` or
+or `unreachable`), and `receipt`, where `path` resolves relative to the working
+root and must resolve to a recorded input version copy
+(`snapshots/inputs/<label>/<path>` or the row's baseline copy), `receipt`
+repeats a verbatim line from that recorded version, and every path passed to
+`brief --obligation` must appear in `examined` (the rendered closing block lists
+the row's obligation paths when it has them); `checklist` with `verdict` (`pass` or
 `fail`) and `span`; `findings` with `claim`, `severity` (one value from the
 run's severity ladder), `quote`, and `anchor`; `forks` with `issue`, `options`
 (two to four objects, each with `id`, `text`, and `cost`), `preferred`, and

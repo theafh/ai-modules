@@ -824,7 +824,9 @@ The block is an object with these keys: `label`, `brief`,
   in-root path normalizes to its root-relative form, a path resolving outside the
   working root is refused as outside the recorded input tree, and the normalized
   path must name a recorded input copy (snapshot, baseline input, or baseline
-  copy), never the live file. A path under the row's own
+  copy), never the live file. Every path passed to `brief --obligation` must
+  appear in `examined`; the rendered closing block lists the row's obligation
+  paths when it has them. A path under the row's own
   `snapshots/inputs/<label>/` or `baseline/inputs/<label>/` maps to the
   repo-relative file it copies, and `accept` records and counts that original
   path.

@@ -14,7 +14,7 @@ description: >
   one audit stamps the task as audited. Route a backlog-only request to task_*
   and a wiki request to wiki_fix unless the user names agent_spinner or asks
   for helpers; per-harness facts stay with harness_portability.
-version: 1.1.49
+version: 1.1.50
 author: Andreas F. Hoffmann
 license: MIT
 ---
