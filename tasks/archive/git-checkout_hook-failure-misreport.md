@@ -2,8 +2,10 @@
 description: "Make checkout_branch.sh report where HEAD really is after a failed switch, so a failing post-checkout hook is never reported as overwritten local changes."
 scope: plugins/ai_dev/skills/git_checkout
 created: 2026-12-26T20:45:45Z
-updated: 2026-12-28T18:17:22Z
-status: ready
+updated: 2026-12-29T09:19:17Z
+status: finished
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 reported-by: "Andreas Hoffmann"
 ---
 

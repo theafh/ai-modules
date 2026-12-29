@@ -17,23 +17,30 @@ branch, upstream, refs, worktree, and report text. Every fixture pushes its
 branches from a throwaway side clone, so the repository under test has never
 fetched them and the run has to fetch before resolving.
 
-The fourteen scenarios cover the remote-only checkout with an explicit
-upstream, a branch pushed to a second remote after the clone's last fetch, a
-stale remote-tracking ref surviving a successful checkout in a repository with
-`fetch.prune = true`, the already-local switch, the multi-remote ambiguity hold
-with its candidate list, the remote-qualified re-entry after that hold, a
-remote-qualified argument selecting its remote without asking, a
+The scenarios in `script_tests/run.sh` cover the remote-only checkout with an
+explicit upstream, a branch pushed to a second remote after the clone's last
+fetch, a stale remote-tracking ref surviving a successful checkout in a
+repository with `fetch.prune = true`, the already-local switch, the multi-remote
+ambiguity hold with its candidate list, the remote-qualified re-entry after that
+hold, a remote-qualified argument selecting its remote without asking, a
 remote-qualified miss that does not fall through to another remote carrying the
 name, both miss causes (a restricted fetch refspec and a branch that exists
 nowhere), both dirty-worktree branches (a conflicting change that blocks the
 switch and a compatible change that carries across), a slashed branch name that
-is not read as a remote-qualified argument, and argument handling. A
-fifteenth scenario checks the eval harness: the runner's `stage()` stops on a
-failed or empty stage before any worker runs.
+is not read as a remote-qualified argument, argument handling, the three
+`post-checkout` hook-failure outcomes (a hook that exits non-zero without moving
+HEAD on a local branch, the same on a remote-only branch, and a hook that
+restores the previous branch and leaves a new local branch behind), the exit
+code 6 and report-layer definitions in the usage text and `SKILL.md`, the eval
+runner's `stage()` stopping on a failed or empty stage before any worker runs,
+and the inert-worker grader pin. The scenario list at the bottom of
+`script_tests/run.sh` is the authoritative inventory.
 
 Exit codes carry the outcome, so the scenarios assert them directly: `0` for a
-completed switch, `3` for the ambiguity hold, `4` for a reported miss, `5` for a
-switch git refused, and `1` for a usage error.
+completed switch (including a switch that completed before a `post-checkout`
+hook exited non-zero), `3` for the ambiguity hold, `4` for a reported miss, `5`
+for a switch git refused over local changes, `6` for a switch that did not hold
+with HEAD on another branch, and `1` for a usage error.
 
 ## evals
 

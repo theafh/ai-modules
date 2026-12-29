@@ -1,7 +1,7 @@
 ---
 name: git_checkout
 description: "Put the repository onto an existing branch wherever it lives: fetch every remote without pruning, switch when the branch is already local, create a local branch with an explicit upstream when one remote carries the name, ask which remote to track when several do, and separate a nonexistent branch from one hidden by a narrow fetch refspec. Use when the user asks to check out or switch to a branch, get onto a branch somebody just pushed, track a remote branch locally, or diagnose a pathspec-did-not-match error on a branch that exists. Invoke only on that explicit request in the current turn. Every path ends on a named local branch, so restoring files from the index or a commit, creating a branch that exists on no ref, and detaching HEAD onto a commit or tag stay out, as do pruning refs and deleting branches, which git_refresh owns."
-version: 1.0.0
+version: 1.0.1
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -11,13 +11,13 @@ license: MIT
   <objective>Leave the repository checked out on a named local branch for the branch the user asked for, creating a tracking branch when the branch lives only on a remote, and holding for the user's choice when the name is ambiguous.</objective>
   <command_intent>normalize the branch argument, fetch every remote without pruning, enumerate the matching refs, then switch, create a tracking branch, ask which remote to track, or report why the name resolves nowhere</command_intent>
   <path_resolution>
-    Bundled scripts live in `scripts/` next to this `SKILL.md`. Resolve the helper path by combining the directory of this `SKILL.md` with `scripts/checkout_branch.sh` and invoke the absolute path. If the first invocation reports a missing file, re-resolve the absolute path once before treating the script as failed. Open `references/manual_fallback.md` only after the script exits non-zero for a missing-file or environment reason after that retry; the helper's own outcome codes 3, 4, and 5 are reported results rather than script failures.
+    Bundled scripts live in `scripts/` next to this `SKILL.md`. Resolve the helper path by combining the directory of this `SKILL.md` with `scripts/checkout_branch.sh` and invoke the absolute path. If the first invocation reports a missing file, re-resolve the absolute path once before treating the script as failed. Open `references/manual_fallback.md` only after the script exits non-zero for a missing-file or environment reason after that retry; the helper's own outcome codes 3, 4, 5, and 6 are reported results rather than script failures, and a code 6 run does not open `references/manual_fallback.md`.
   </path_resolution>
   <primary_workflow>
     <single_run>Invoke `scripts/checkout_branch.sh <branch>` with the branch name the user gave, passing the remote-qualified form `<remote>/<branch>` verbatim when the user named a remote. The helper performs the whole resolution in one run: argument normalization, `git fetch --all --no-prune`, ref enumeration, and the one action the resolved case calls for.</single_run>
-    <consume_report>Read the helper output as the action log. Report the branch now checked out, whether it already existed or the run created it, the upstream it tracks, and the previous branch left behind.</consume_report>
+    <consume_report>Read the helper output as the action log. Report the branch now checked out, whether it already existed or the run created it, the upstream it tracks, and the previous branch left behind. On an exit-0 run whose warning names a non-zero command run by the switch, relay that hook warning and its output verbatim. On an exit-6 run, relay git's output and state whether the run left a new local branch behind.</consume_report>
     <closing_question>When the helper exits 3 with candidate remote branches, ask the user which remote the local branch should track and name every candidate in the offer. Re-enter by invoking the helper again with the remote-qualified form for the remote the user chose.</closing_question>
-    <miss_and_block>When the helper exits 4, report the cause it named rather than a generic failure, and state that the run created nothing and switched nowhere. When it exits 5, report the blocking paths and leave the worktree untouched.</miss_and_block>
+    <miss_and_block>When the helper exits 4, report the cause it named rather than a generic failure, and state that the run created nothing and switched nowhere. When it exits 5, report the blocking paths and leave the worktree untouched. When it exits 6, report where HEAD really is and git's output as the cause rather than blaming local changes; do not open `references/manual_fallback.md`.</miss_and_block>
   </primary_workflow>
   <resolution_order>
     <normalize_argument>Accept a bare name and the remote-qualified form `origin/<name>`, and reduce the qualified form to the local branch name plus its named remote. A remote-qualified argument selects that remote: the run skips the ambiguity hold, resolves against that remote alone, and on a miss for that remote reports the miss without falling through to another remote carrying the name. A slashed name whose first segment is no configured remote, such as `feature/login`, keeps every segment as the branch name.</normalize_argument>
@@ -30,7 +30,7 @@ license: MIT
     <named_local_branch>End every successful path on a named local branch. Resolve a remote-qualified argument to the local branch name rather than checking out the remote-tracking ref, which would leave `HEAD` detached and attach later commits to no branch.</named_local_branch>
   </resolution_order>
   <safe_default_policy>
-    <dirty_worktree>Let git decide whether local changes survive the switch: it carries compatible changes across and refuses when they would be overwritten. On refusal, surface the blocking paths git named and stop with the original branch still checked out. Use no stash, reset, checkout-discard, or other command that hides or discards user changes to make the switch proceed.</dirty_worktree>
+    <dirty_worktree>Let git decide whether local changes survive the switch: it carries compatible changes across and refuses when they would be overwritten. On refusal (exit code 5), surface the blocking paths git named and stop with the original branch still checked out. Use no stash, reset, checkout-discard, or other command that hides or discards user changes to make the switch proceed.</dirty_worktree>
     <no_ref_removal>Remove no branch ref and no remote-tracking ref on any path.</no_ref_removal>
     <create_nothing_on_hold>Create no branch and switch nowhere on the ambiguity hold and on every miss.</create_nothing_on_hold>
   </safe_default_policy>
@@ -49,5 +49,6 @@ license: MIT
     <ambiguity_report>List every candidate remote branch, ask which remote the local branch should track, and state that the run created nothing and switched nowhere.</ambiguity_report>
     <miss_report>Name the cause for the miss, either a branch that exists nowhere or a remote-tracking ref a narrow refspec never delivered, and state that the run created nothing and switched nowhere.</miss_report>
     <block_report>Name the blocking paths, confirm the worktree is unchanged and no stash ran, and name the branch still checked out.</block_report>
+    <unheld_switch_report>On exit code 6, name the branch HEAD is on, git's output as the cause, and whether the run left a new local branch behind.</unheld_switch_report>
   </output_contract>
 </git_checkout_skill>

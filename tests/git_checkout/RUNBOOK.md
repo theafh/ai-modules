@@ -70,7 +70,10 @@ often the expected result rather than a broken run:
 | 3 | a bare name resolved on several remotes; the run asked which to track |
 | 4 | the name resolved nowhere; the run reported the cause |
 | 5 | git refused the switch because local changes would be overwritten |
+| 6 | git exited non-zero and HEAD is not on the requested branch; the run reported where HEAD is and whether it left a new local branch behind |
 
-Codes 3, 4, and 5 leave the repository untouched by design. Treat the
+Codes 3, 4, and 5 leave the repository untouched by design. Code 6 is a
+different case: git moved HEAD or a hook moved it elsewhere, so the run reports
+where HEAD ended up and may have left a new local branch behind. Treat the
 `references/manual_fallback.md` path as reachable only for code 1 and for a
-missing script file.
+missing script file; codes 3, 4, 5, and 6 are reported outcomes.

@@ -537,6 +537,115 @@ s14_usage_and_argument_handling() {
     $ok
 }
 
+install_post_checkout_hook() {
+    local repo=$1 body=$2 hook
+
+    hook="$repo/.git/hooks/post-checkout"
+    printf '#!/usr/bin/env bash\n%s\n' "$body" > "$hook"
+    chmod +x "$hook"
+}
+
+s17_hook_failure_on_local_branch_reports_completed_switch() {
+    local repo ret rc out
+    repo=$(fresh_repo s17) || return 1
+    (
+        cd "$repo" || exit 1
+        git checkout --quiet -b local-topic
+        printf 'local\n' > local.txt
+        git add local.txt
+        git commit --quiet -m "local work"
+        git checkout --quiet main
+    ) || return 1
+    install_post_checkout_hook "$repo" "printf 'lfs missing\\n'\nexit 1"
+
+    ret=$(run_checkout "$repo" local-topic)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_current_branch "$repo" local-topic || ok=false
+    assert_contains "branch reported" "$out" \
+        "Branch now checked out: local-topic (already present; no tracking branch created)." || ok=false
+    assert_contains "hook output relayed" "$out" "lfs missing" || ok=false
+    assert_absent "no local-changes blame" "$out" "local changes would be overwritten" || ok=false
+    assert_absent "no switched-nowhere claim" "$out" "switched nowhere" || ok=false
+    $ok
+}
+
+s18_hook_failure_on_remote_branch_reports_created_branch() {
+    local repo ret rc out
+    repo=$(fresh_repo s18) || return 1
+    push_branch "$SCRATCH/s18/origin.git" main topic topic.txt "topic" || return 1
+    install_post_checkout_hook "$repo" "printf 'lfs missing\\n'\nexit 1"
+
+    ret=$(run_checkout "$repo" topic)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    assert_current_branch "$repo" topic || ok=false
+    assert_upstream "$repo" topic "origin/topic" || ok=false
+    assert_contains "created branch reported" "$out" \
+        "Branch now checked out: topic (created by this run)." || ok=false
+    assert_contains "upstream reported" "$out" "Upstream: origin/topic." || ok=false
+    assert_contains "hook output relayed" "$out" "lfs missing" || ok=false
+    assert_absent "no local-changes blame" "$out" "local changes would be overwritten" || ok=false
+    assert_absent "no switched-nowhere claim" "$out" "switched nowhere" || ok=false
+    $ok
+}
+
+s19_hook_restoring_previous_branch_exits_6_and_reports_left_behind_branch() {
+    local repo ret rc out
+    repo=$(fresh_repo s19) || return 1
+    push_branch "$SCRATCH/s19/origin.git" main remote-only remote.txt "remote" || return 1
+    install_post_checkout_hook "$repo" \
+        "git -c core.hooksPath=/dev/null checkout --quiet main
+printf 'hook restored main\\n'
+exit 1"
+
+    ret=$(run_checkout "$repo" remote-only)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "exit" "$rc" "6" || ok=false
+    assert_current_branch "$repo" main || ok=false
+    assert_branch_exists "$repo" remote-only || ok=false
+    assert_contains "switch did not hold" "$out" "Switch did not hold" || ok=false
+    assert_contains "real branch named" "$out" "Branch now checked out: main." || ok=false
+    assert_contains "left-behind branch named" "$out" \
+        "Left a new local branch behind: remote-only." || ok=false
+    assert_contains "hook output relayed" "$out" "hook restored main" || ok=false
+    assert_absent "no local-changes blame" "$out" "local changes" || ok=false
+    $ok
+}
+
+s20_usage_and_skill_define_exit_code_6_report_layers() {
+    local repo ret rc out skill
+    repo=$(fresh_repo s20) || return 1
+    skill="$(cat "$SKILL_DIR/SKILL.md")"
+
+    ret=$(run_checkout "$repo" --help)
+    rc=${ret%%|*}
+    out=${ret#*|}
+
+    local ok=true
+    assert_eq "help exit" "$rc" "0" || ok=false
+    assert_contains "usage defines code 6" "$out" "6  git exited non-zero and HEAD is not on the requested branch" || ok=false
+    assert_contains "skill defines code 6" "$skill" "code 6" || ok=false
+    assert_contains "skill output contract has code-6 report" "$skill" \
+        "<unheld_switch_report>On exit code 6, name the branch HEAD is on" || ok=false
+    assert_contains "skill consume_report relays hook warning" "$skill" \
+        "relay that hook warning and its output" || ok=false
+    assert_contains "skill consume_report relays left-behind branch" "$skill" \
+        "state whether the run left a new local branch behind" || ok=false
+    assert_contains "code 6 skips manual fallback" "$skill" \
+        "a code 6 run does not open \`references/manual_fallback.md\`" || ok=false
+    $ok
+}
+
 # --- Eval harness ------------------------------------------------------------
 
 # The eval runner's stage() raises on a stage.sh that fails, and on one that
@@ -574,6 +683,10 @@ scenario s11 "conflicting dirty worktree: block, name paths, run no stash"      
 scenario s12 "non-conflicting dirty worktree: switch with changes intact"        s12_non_conflicting_dirty_worktree_carries_changes_across
 scenario s13 "slashed branch name is not read as a remote-qualified argument"    s13_slashed_branch_name_is_not_read_as_a_remote
 scenario s14 "flags: help, missing argument, and extra argument handling"        s14_usage_and_argument_handling
+scenario s17 "hook failure on local branch: exit 0, relay hook output"           s17_hook_failure_on_local_branch_reports_completed_switch
+scenario s18 "hook failure on remote branch: exit 0, created branch reported"    s18_hook_failure_on_remote_branch_reports_created_branch
+scenario s19 "hook restores previous branch: exit 6, names real and left-behind branch" s19_hook_restoring_previous_branch_exits_6_and_reports_left_behind_branch
+scenario s20 "usage and SKILL.md define exit code 6 and report layers"           s20_usage_and_skill_define_exit_code_6_report_layers
 scenario s15 "eval runner: a failed or empty stage raises before any worker"     s15_eval_runner_stage_failure_raises
 scenario s16 "inert worker: no eval grades PASS on an empty response"            s16_inert_worker_probe_pin
 

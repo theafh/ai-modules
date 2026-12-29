@@ -176,10 +176,14 @@ files.
   holds nine behavioral evals with fixtures, run through `evals/run.py` on
   the default DeepSeek/OpenCode worker in the shared `tests/lib/eval_runner` pool with
   a deterministic `grade.sh`. See `evals/README.md`.
-- **`git_checkout/`**: Pattern A. `script_tests/` implemented (14
-  bundled-script scenarios over staged clones with real remotes, plus one
-  proving the eval runner's `stage()` stops on a failed or empty stage and
-  one proving no eval grades PASS on an inert worker).
+- **`git_checkout/`**: Pattern A. `script_tests/` implemented (bundled-script
+  scenarios over staged clones with real remotes covering branch resolution,
+  the no-prune fetch, the ambiguity hold, both miss causes, both dirty-worktree
+  branches, the post-checkout hook-failure outcomes and exit code 6, and the
+  usage and `SKILL.md` code-6 report layers, plus scenarios proving the eval
+  runner's `stage()` stops on a failed or empty stage and no eval grades PASS on
+  an inert worker; the scenario list at the bottom of
+  `tests/git_checkout/script_tests/run.sh` is the authoritative inventory).
   `evals/` holds seven behavioral evals over five fixtures, run through
   `evals/run.py` on the default DeepSeek/OpenCode worker in the shared
   `tests/lib/eval_runner` pool with a deterministic `grade.sh`. See

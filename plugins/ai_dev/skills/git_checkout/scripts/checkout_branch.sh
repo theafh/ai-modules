@@ -12,6 +12,7 @@ EXIT_USAGE=1
 EXIT_AMBIGUOUS=3
 EXIT_MISS=4
 EXIT_BLOCKED=5
+EXIT_UNHELD=6
 
 SUPPORTS_SWITCH=unknown
 ARG_REMOTE=""
@@ -46,6 +47,8 @@ Exit codes:
   3  a bare name resolves on several remotes; the run asked which to track
   4  the name resolves nowhere; the run reported the cause
   5  git refused the switch because local changes would be overwritten
+  6  git exited non-zero and HEAD is not on the requested branch; the run
+     reported where HEAD is and whether it left a new local branch behind
 USAGE
 }
 
@@ -203,27 +206,83 @@ report_switch_blocked() {
     printf 'Created nothing and switched nowhere.\n'
 }
 
+# Git runs the post-checkout hook after moving HEAD, so a failing hook makes the
+# switch command exit non-zero even though HEAD moved. Classify the refusal from
+# git's C-locale output so a translated git still matches the same messages.
+switch_refused_for_local_changes() {
+    local output="$1" line
+
+    if [[ "$output" == *"would be overwritten"* ]]; then
+        return 0
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            $'\t'*) return 0 ;;
+        esac
+    done <<< "$output"
+    return 1
+}
+
+report_switch_hook_warning() {
+    local branch="$1" output="$2"
+
+    printf 'Warning: a command run by the switch exited non-zero; HEAD is on %s, so the switch itself completed.\n' "$branch"
+    printf 'Command output:\n'
+    printf '%s\n' "$output"
+}
+
+report_switch_unheld() {
+    local requested="$1" current="$2" output="$3" created_new="$4"
+
+    printf 'Switch did not hold: git exited non-zero and HEAD is not on %s.\n' "$requested"
+    printf 'Cause (git output):\n'
+    printf '%s\n' "$output"
+    printf 'Branch now checked out: %s.\n' "$current"
+    if [[ "$created_new" == true ]] && local_branch_exists "$requested"; then
+        printf 'Left a new local branch behind: %s.\n' "$requested"
+    else
+        printf 'Left no new local branch behind.\n'
+    fi
+}
+
 switch_existing_branch() {
-    local branch="$1" previous upstream out rc
+    local branch="$1" previous upstream current out rc
 
     previous="$(current_branch)"
     if [[ "$previous" == "$branch" ]]; then
         printf 'Switch: already on %s.\n' "$branch"
     else
         if git_supports_switch; then
-            out="$(git switch --quiet "$branch" 2>&1)" && rc=0 || rc=$?
+            out="$(LC_ALL=C git switch --quiet "$branch" 2>&1)" && rc=0 || rc=$?
         else
-            out="$(git checkout --quiet "$branch" 2>&1)" && rc=0 || rc=$?
+            out="$(LC_ALL=C git checkout --quiet "$branch" 2>&1)" && rc=0 || rc=$?
         fi
         if ((rc != 0)); then
-            report_switch_blocked "$previous" "$out"
-            return "$EXIT_BLOCKED"
+            current="$(current_branch)"
+            if [[ "$current" == "$branch" ]]; then
+                printf 'Switch: %s -> %s.\n' "$previous" "$branch"
+                print_switch_report "$branch" "$previous" "already present; no tracking branch created"
+                report_switch_hook_warning "$branch" "$out"
+                return 0
+            fi
+            if switch_refused_for_local_changes "$out"; then
+                report_switch_blocked "$previous" "$out"
+                return "$EXIT_BLOCKED"
+            fi
+            report_switch_unheld "$branch" "$current" "$out" false
+            return "$EXIT_UNHELD"
         fi
         [[ -n "$out" ]] && printf '%s\n' "$out"
         printf 'Switch: %s -> %s.\n' "$previous" "$branch"
     fi
 
-    printf 'Branch now checked out: %s (already present; no tracking branch created).\n' "$branch"
+    print_switch_report "$branch" "$previous" "already present; no tracking branch created"
+}
+
+print_switch_report() {
+    local branch="$1" previous="$2" status="$3" upstream
+
+    printf 'Branch now checked out: %s (%s).\n' "$branch" "$status"
     upstream="$(upstream_of "$branch")"
     if [[ -n "$upstream" ]]; then
         printf 'Upstream: %s.\n' "$upstream"
@@ -237,24 +296,33 @@ switch_existing_branch() {
 # relying on git's DWIM, so the result is the same under any push.default or
 # DWIM configuration.
 create_tracking_branch() {
-    local branch="$1" remote="$2" previous out rc
+    local branch="$1" remote="$2" previous current out rc
 
     previous="$(current_branch)"
     if git_supports_switch; then
-        out="$(git switch --quiet --create "$branch" --track "$remote/$branch" 2>&1)" && rc=0 || rc=$?
+        out="$(LC_ALL=C git switch --quiet --create "$branch" --track "$remote/$branch" 2>&1)" && rc=0 || rc=$?
     else
-        out="$(git checkout --quiet -b "$branch" --track "$remote/$branch" 2>&1)" && rc=0 || rc=$?
+        out="$(LC_ALL=C git checkout --quiet -b "$branch" --track "$remote/$branch" 2>&1)" && rc=0 || rc=$?
     fi
     if ((rc != 0)); then
-        report_switch_blocked "$previous" "$out"
-        return "$EXIT_BLOCKED"
+        current="$(current_branch)"
+        if [[ "$current" == "$branch" ]]; then
+            printf 'Switch: created local branch %s tracking %s/%s.\n' "$branch" "$remote" "$branch"
+            print_switch_report "$branch" "$previous" "created by this run"
+            report_switch_hook_warning "$branch" "$out"
+            return 0
+        fi
+        if switch_refused_for_local_changes "$out"; then
+            report_switch_blocked "$previous" "$out"
+            return "$EXIT_BLOCKED"
+        fi
+        report_switch_unheld "$branch" "$current" "$out" true
+        return "$EXIT_UNHELD"
     fi
     [[ -n "$out" ]] && printf '%s\n' "$out"
 
     printf 'Switch: created local branch %s tracking %s/%s.\n' "$branch" "$remote" "$branch"
-    printf 'Branch now checked out: %s (created by this run).\n' "$branch"
-    printf 'Upstream: %s.\n' "$(upstream_of "$branch")"
-    printf 'Previous branch: %s.\n' "$previous"
+    print_switch_report "$branch" "$previous" "created by this run"
 }
 
 report_ambiguous() {
