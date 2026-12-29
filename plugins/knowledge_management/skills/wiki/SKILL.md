@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, set up, or initialize a wiki or knowledge base, such as "start a wiki for the repo"; add, create, or write a page directly to their wiki, such as "add a page to my wiki about ..." or "add a page about ... to my wiki"; look up, search, or query existing wiki pages or notes, such as "look up ... in my notes" or "search my wiki for ..."; compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; ask what concepts, pages, or comparisons their wiki covers or where to add new material; create a procedure page; archive or reorganize wiki pages. Owns direct page writes and lookups only. When the user asks to add a page based on a pasted transcript, meeting notes, URL, file, or paper, use wiki_import instead. Saving chat thoughts and session wrap-up belong to wiki_wrapup, and audit-and-repair belongs to wiki_fix.
-version: 1.25.8
+version: 1.25.9
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -700,7 +700,7 @@ difference between a growing wiki and a pile of duplicates.
   - **Create** a new page when an entity/concept appears in 2+ sources OR is central to one source.
   - **Add** to an existing page when content is already covered there.
   - **Skip** passing mentions, minor details, or material outside the domain.
-  - **Split** a page that exceeds its growth threshold: a `fixed`-growth type (entity, concept, procedure) at ~200 lines, a growing type (backlog, monotonic-append, or unbounded-synthesis) at ~500 lines, where the action is to split into sub-topics with cross-links or graduate entries to their own pages. A split closes over the wiki: run the propagation closure that `<evidence_change_propagation>` defines, seeded from the old path and slug and the moved content's quote fingerprints, before reporting the split complete.
+  - **Split** a page that exceeds its growth threshold: a `fixed`-growth type (entity, concept, procedure) at ~200 lines, a growing type (backlog, monotonic-append, or unbounded-synthesis) at ~500 lines, where the action is to split into sub-topics with cross-links or graduate entries to their own pages. A split closes over the wiki: run the propagation closure that `<evidence_change_propagation>` defines, seeded with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --page <path>` from the old path and slug and the moved content's quote fingerprints, read every dependent it prints in full, and report the closure through `<propagation_report>` before reporting the split complete.
   - **Archive** a page whose content is fully superseded (see `<archive>`).
 - **Update Policy.** When new content conflicts with what's already on a page:
   1. Check the dates; newer sources generally supersede older ones.
@@ -708,7 +708,7 @@ difference between a growing wiki and a pile of duplicates.
   3. Mark the contradiction in frontmatter: `contradictions: [other-page-slug]` and `contested: true`.
   4. Rely on lint to surface contested pages for user review; leave the resolution to the human.
 - **Updating existing pages**: always bump the `updated` date.
-- **Claim-correcting updates close over the wiki.** When an update to an existing page corrects or restates a claim another page may depend on — a fact, number, quote, date, link target, or summary — snapshot the page's pre-edit body and quote fingerprints before the write, then run the closure that `<evidence_change_propagation>` defines as the update's closing step, seeded from the changed spans and those pre-edit fingerprints. A typo, link repair, or formatting fix runs no closure.
+- **Claim-correcting updates close over the wiki.** When an update to an existing page corrects or restates a claim another page may depend on — a fact, number, quote, date, link target, or summary — snapshot the page's pre-edit body and quote fingerprints before the write, then run the closure that `<evidence_change_propagation>` defines as the update's closing step: seed the frontier with `python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`) from the changed spans and those pre-edit fingerprints, read every dependent it prints in full, and report the closure through `<propagation_report>` before the update is complete. A typo, link repair, or formatting fix runs no closure.
 - **Cross-reference**: every new/updated page links to ≥2 others.
 - **Content language**: write the body, headings, and `title:` in the language of the content; keep the slug pure ASCII per `<folder_layout>`, so the readable title keeps its native characters while the filename is folded (`Künstliche Evolution` → `kuenstliche-evolution.md`).
 - **Tags**: only from `SCHEMA.md`'s taxonomy. Add new tags to `SCHEMA.md` *before* using them on a page. A tag is a content-language topic word written ASCII-folded, because the linter byte-matches it against the taxonomy: a German wiki writes `koerper`, not `körper`.
@@ -743,8 +743,10 @@ difference between a growing wiki and a pile of duplicates.
 
 <run_linter_and_iterate>
 **Run the linter and iterate.** `python3 "$WIKI_SKILL/scripts/lint.py"`.
-Fix every blocking finding before declaring complete. This is the narrow
-post-ingest check; for broad audits across the whole wiki, spawn the
+Fix every blocking finding, then close the operation over the wiki as
+`<evidence_change_propagation>` and `<close_propagation>` require: a clean lint
+run clears findings but is not the completion bar for a change event. This is
+the narrow post-ingest check; for broad audits across the whole wiki, spawn the
 `auto_shaper_wiki` agent instead. See `<lint_and_audit>` below.
 </run_linter_and_iterate>
 
@@ -974,6 +976,12 @@ Findings come in three buckets:
   verifies presence and channel consistency, not grounding: cite where the
   claim is grounded rather than adding a citation to clear the check.
 
+Lint is not completion for a change event. When this inline update carried a
+change event that `<evidence_change_propagation>` names — a created or edited
+`raw/` sidecar, a changed declared-root source, or a corrected, split, merged,
+renamed, or archived page claim — run the propagation closure seeded with
+`python3 "$WIKI_SKILL/scripts/propagation.py" --wiki "$WIKI" --source <path> --fingerprint "<text>"` (or `--page <path>`), read every dependent it prints in full, and report the closure through `<propagation_report>` before the operation is complete. A typo, link repair, or formatting fix runs no closure.
+
 Full check matrix: `references/lint_checks.md`.
 </narrow_inline_checks>
 
@@ -989,6 +997,12 @@ stays the one zero-change exception `log.md`'s `Entries:` group states:
 ```text
 ## [YYYY-MM-DD HH:MM] lint | N blocking, N warn, N info
 ```
+
+Lint is not the completion bar for a change event. When this run made a change
+event that `<evidence_change_propagation>` names, run the propagation closure
+seeded by `propagation.py` with `--wiki "$WIKI" --source <path> --fingerprint "<text>"` or `--page <path>`, read every dependent it prints in full, and
+report it through `<propagation_report>` before declaring the operation
+complete. A typo, link repair, or formatting fix runs no closure.
 
 Four non-overlapping structural routes settle a finding without editing the
 script, and each covers only its own finding class:
@@ -1329,7 +1343,8 @@ the post-archive lint run.
 <lint_and_audit_report>
 **`<lint_and_audit>`**: return the report of the path that ran. For the narrow
 inline path, return the final finding counts by severity, logged to `log.md`
-as `<inline_iteration_loop>` directs. For the broad path that `<broad_audits>`
+as `<inline_iteration_loop>` directs, plus `<propagation_report>` whenever
+that path carried a change event. For the broad path that `<broad_audits>`
 delegates, return the `auto_shaper_wiki` agent's per-file change list, the
 propagation report that `<propagation_report>` sets, and the audit-complete
 line that the agent's `<final_line>` sets.
