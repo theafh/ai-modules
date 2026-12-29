@@ -21,7 +21,12 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { readState } from "./state.js"
+import {
+  isSessionIndexEntry,
+  readSessionIndex,
+  validateSessionEntry,
+} from "./sessions.js"
+import { readState, type RunState } from "./state.js"
 
 /** The process that wrote a marker: its pid and start instant. */
 export interface ProcessIdentity {
@@ -232,10 +237,20 @@ export function sessionShellRunning(
   return false
 }
 
+/** Scan one run's state for any record carrying the session. */
+function scanStateForSession(state: RunState, sessionID: string): boolean {
+  return Object.values(state.steps).some((record) => record.sessionID === sessionID)
+}
+
 /**
  * The run directory that carries a step record for this session. A lane
  * instance scans the run roots behind `runRootsFor(repo)` so it finds the main
  * checkout's run, not a nonexistent `.macro-loop` in its own worktree.
+ *
+ * Each run's small `sessions.json` index answers first. A run whose index is
+ * absent, or whose entry for the session fails validation for its kind, is
+ * scanned through its own `state.json`; a run whose present index holds no
+ * entry for the session is not read at all.
  */
 export function findRunDirForSession(
   roots: readonly string[],
@@ -250,11 +265,23 @@ export function findRunDirForSession(
     }
     for (const entry of entries) {
       const runDir = join(root, entry)
-      const state = readState(runDir)
-      if (!state) continue
-      for (const record of Object.values(state.steps)) {
-        if (record.sessionID === sessionID) return runDir
+      const index = readSessionIndex(runDir)
+      if (index === null) {
+        const state = readState(runDir)
+        if (state !== null && scanStateForSession(state, sessionID)) return runDir
+        continue
       }
+      const indexed = index[sessionID]
+      if (indexed === undefined) continue
+      const state = readState(runDir)
+      if (state === null) continue
+      if (
+        isSessionIndexEntry(indexed) &&
+        validateSessionEntry(state, sessionID, indexed) !== "invalid"
+      ) {
+        return runDir
+      }
+      if (scanStateForSession(state, sessionID)) return runDir
     }
   }
   return null

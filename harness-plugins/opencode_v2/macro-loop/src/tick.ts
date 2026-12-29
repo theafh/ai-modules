@@ -81,6 +81,7 @@ import {
 } from "./inbox.js"
 import { promptHash, renderPrompt } from "./prompt.js"
 import { entryOf, publishSafely, STALE_MS } from "./registry.js"
+import { syncSessionIndex } from "./sessions.js"
 import {
   appendLog,
   boundElapsedMs,
@@ -91,18 +92,22 @@ import {
   commandOutputPath,
   controlPath,
   countSessionTokens as countAttempt,
+  INLINE_TEXT_LIMIT,
   isTerminalStatus,
   mailboxAsidePath,
   mailboxPath,
+  payloadRelativePath,
   sessionMailboxPath,
   newStepRecord,
   openBoundPause,
   pickedStatusFilter,
   positionOf,
+  previewText,
   readLog,
   readState,
   recordAbandonedSession,
   resetStoppedRecord,
+  textCharCount,
   writeState,
   setBackgroundFlag,
   type DoFrame,
@@ -137,6 +142,66 @@ const RETURN_GRACE_MS = 60_000
  * the bound branch stays the only terminal action.
  */
 const BOUND_WARN_FRACTION = 0.75
+
+/**
+ * Persist the run state and keep the per-run session index in step with it:
+ * every dispatched step and pending fold-conflict resolver gets an entry, and
+ * every settled, parked, abandoned, stopped, or resolved one drops its entry.
+ * The file stays present once written, so an empty index proves the run holds no
+ * session rather than triggering a fallback state scan.
+ */
+function persistState(runDir: string, state: RunState): void {
+  writeState(runDir, state)
+  syncSessionIndex(runDir, state)
+}
+
+/**
+ * Copy a return payload into an immutable per-attempt file under `<runDir>/payloads/`
+ * (outside `mailbox/`), choosing a free collision-suffixed name before `.json`.
+ * Returns the run-relative path stored on the record.
+ */
+function writeReturnPayload(
+  runDir: string,
+  stepId: string,
+  attempt: number,
+  payload: unknown,
+): string {
+  let collision = 0
+  for (;;) {
+    const relativePath = payloadRelativePath(stepId, attempt, collision)
+    const absolutePath = join(runDir, relativePath)
+    if (!existsSync(absolutePath)) {
+      writeJsonAtomic(absolutePath, payload)
+      return relativePath
+    }
+    collision += 1
+  }
+}
+
+/**
+ * Decide whether a return's summary/findings text exceeds the inline limit and,
+ * when so, copy the return payload once and return the payload reference fields.
+ * Text at or under the limit stays inline in full.
+ */
+function storeReturnPayload(
+  runDir: string,
+  stepId: string,
+  attempt: number,
+  returned: { readonly summary?: unknown; readonly findings?: unknown },
+): { summaryPayload?: string; findingsPayload?: string } {
+  const summaryLong =
+    typeof returned.summary === "string" &&
+    textCharCount(returned.summary) > INLINE_TEXT_LIMIT
+  const findingsLong =
+    typeof returned.findings === "string" &&
+    textCharCount(returned.findings) > INLINE_TEXT_LIMIT
+  if (!summaryLong && !findingsLong) return {}
+  const relativePath = writeReturnPayload(runDir, stepId, attempt, returned)
+  return {
+    ...(summaryLong ? { summaryPayload: relativePath } : {}),
+    ...(findingsLong ? { findingsPayload: relativePath } : {}),
+  }
+}
 
 /** One live command attempt's handle, kept in memory for its owning runtime. */
 interface CommandHandle {
@@ -363,6 +428,7 @@ function failCommandAttempt(
   record.status = "failed"
   record.returnStatus = "failed"
   record.summary = summary
+  delete record.summaryPayload
   record.command = undefined
   record.owedAction = "failure"
   record.settledActionApplied = false
@@ -466,8 +532,10 @@ async function runCommand(
   record.status = "dispatched"
   record.returnStatus = undefined
   record.summary = undefined
+  delete record.summaryPayload
   record.classifierInput = undefined
   record.findings = undefined
+  delete record.findingsPayload
   record.owedAction = undefined
   record.settleAs = undefined
   record.settledActionApplied = false
@@ -559,7 +627,7 @@ async function runCommand(
     },
     now,
   )
-  writeState(runDir, state)
+  persistState(runDir, state)
   return "dispatched"
 }
 
@@ -582,6 +650,7 @@ async function reconcileCommand(
     record.status = "failed"
     record.returnStatus = "failed"
     record.summary = kill.outcome === "failed" ? "command kill failed" : "command interrupted"
+    delete record.summaryPayload
     record.owedAction = "failure"
     record.settledActionApplied = false
     const interrupted = interruptedCommandResult(runDir, record, instance, undefined, now)
@@ -636,12 +705,15 @@ async function reconcileCommand(
     if (exit.code === 0) {
       record.returnStatus = "ok"
       record.summary = "command exited 0"
+      delete record.summaryPayload
     } else if (exit.signal !== null && exit.code === null) {
       record.returnStatus = "failed"
       record.summary = `command killed by ${exit.signal}`
+      delete record.summaryPayload
     } else {
       record.returnStatus = "failed"
       record.summary = `command exited ${exit.code ?? 1}`
+      delete record.summaryPayload
     }
     record.status = "returned"
     record.owedAction = undefined
@@ -682,6 +754,7 @@ async function reconcileCommand(
   record.status = "failed"
   record.returnStatus = "failed"
   record.summary = "command timed out"
+  delete record.summaryPayload
   record.owedAction = "failure"
   record.settledActionApplied = false
   appendLog(
@@ -1210,7 +1283,7 @@ async function abandonChild(
 ): Promise<void> {
   recordAbandonedSession(state, sessionID, step)
   try {
-    writeState(runDir, state)
+    persistState(runDir, state)
   } catch (error) {
     appendLog(runDir, { event: "state_write_failed", step, reason: String(error) }, now)
   }
@@ -1774,8 +1847,16 @@ async function acceptReturn(
   record.returnStatus = returned.status
   record.summary = returned.summary
   record.classifierInput = undefined
+  const payload = storeReturnPayload(runDir, record.id, record.attempts, returned)
+  if (payload.summaryPayload !== undefined) record.summaryPayload = payload.summaryPayload
+  else delete record.summaryPayload
   if (typeof returned.findings === "string" && returned.findings.trim().length > 0) {
     record.findings = returned.findings
+    if (payload.findingsPayload !== undefined) record.findingsPayload = payload.findingsPayload
+    else delete record.findingsPayload
+  } else {
+    delete record.findings
+    delete record.findingsPayload
   }
   delete record.lostReturn
   // The session's measured usage wins; the mailbox's self-report is the
@@ -1795,9 +1876,11 @@ async function acceptReturn(
       if (item === null) {
         record.returnStatus = "failed"
         record.summary = `pick returned an unknown task path: ${selected}`
+        delete record.summaryPayload
       } else if (handled.includes(item.path ?? item.id)) {
         record.returnStatus = "failed"
         record.summary = `pick returned an already handled task: ${selected}`
+        delete record.summaryPayload
       } else {
         const allowed = pickedStatusFilter(state, instance)
         const status = item.meta?.status ?? ""
@@ -1807,6 +1890,7 @@ async function acceptReturn(
           // set and ending as a success while eligible work remains.
           record.returnStatus = "failed"
           record.summary = `pick returned a task outside the loop's status filter (${allowed.join(", ")}): ${selected} has status ${status || "none"}`
+          delete record.summaryPayload
         } else {
           state.picked = item
         }
@@ -1814,6 +1898,7 @@ async function acceptReturn(
     } else {
       record.returnStatus = "failed"
       record.summary = "pick returned no selected task path"
+      delete record.summaryPayload
     }
   }
   countAttempt(state, record.sessionID, tokens, measured !== null ? "measured" : "self_report")
@@ -1904,6 +1989,7 @@ async function failMissingReturn(
   record.status = "failed"
   record.returnStatus = "failed"
   record.summary = `child ${record.sessionID ?? "unknown"} went idle with outcome ${childState.outcome ?? "unknown"} and wrote no return`
+  delete record.summaryPayload
   record.classifierInput = childState.idleError ?? undefined
   record.owedAction = "failure"
   record.lostReturn = true
@@ -2195,6 +2281,7 @@ async function reconcile(
     record.status = "failed"
     record.returnStatus = "failed"
     record.summary = "child produced no return past its bound"
+    delete record.summaryPayload
     record.owedAction = "failure"
     record.tokens = overrunTokens
     // The terminal overrun interrupts and verifies the child before recording
@@ -2386,6 +2473,7 @@ async function startFoldResolver(
     resolver.status = "failed"
     resolver.outcome = "dispatch_failed"
     resolver.summary = message
+    delete resolver.summaryPayload
     resolver.finishedAt = now
     appendLog(
       runDir,
@@ -2454,6 +2542,7 @@ async function dispatchFoldResolver(
   record.status = "returned"
   record.owedAction = undefined
   record.settledActionApplied = false
+  syncSessionIndex(runDir, state)
   return true
 }
 
@@ -2511,6 +2600,7 @@ async function dispatchCompletionFoldResolver(
     errorClass: existing?.errorClass ?? "conflict",
     resolver: started.resolver,
   }
+  syncSessionIndex(runDir, state)
   return true
 }
 
@@ -2582,6 +2672,7 @@ function recordCompletionFoldFailure(
       record.foldStatus = "failed"
       record.foldErrorClass = errorClass
       record.summary = summary
+      delete record.summaryPayload
     }
   }
 }
@@ -2595,11 +2686,14 @@ function failCompletionFoldResolver(
   outcome: string,
   message: string,
   now: number,
+  summaryPayload?: string,
 ): void {
   const abortError = abortFold({ target: resolver.target, preHead: resolver.preHead })
   resolver.status = "failed"
   resolver.outcome = outcome
   resolver.summary = message
+  if (summaryPayload !== undefined) resolver.summaryPayload = summaryPayload
+  else delete resolver.summaryPayload
   resolver.finishedAt = now
   appendLog(
     runDir,
@@ -2640,6 +2734,9 @@ function succeedCompletionFoldResolver(
   resolver.status = "resolved"
   resolver.outcome = "resolved"
   resolver.summary = returned.summary
+  const payload = storeReturnPayload(runDir, resolver.resolverStep, 1, returned)
+  if (payload.summaryPayload !== undefined) resolver.summaryPayload = payload.summaryPayload
+  else delete resolver.summaryPayload
   resolver.finishedAt = now
   const folds = state.laneFolds
   if (folds !== undefined && folds[key] !== undefined) {
@@ -2726,6 +2823,10 @@ async function adoptCompletionResolverReturn(
     )
     return
   }
+  const summaryPayload =
+    returned.summary.trim().length > 0
+      ? storeReturnPayload(runDir, resolver.resolverStep, 1, returned).summaryPayload
+      : undefined
   failCompletionFoldResolver(
     state,
     runDir,
@@ -2734,6 +2835,7 @@ async function adoptCompletionResolverReturn(
     "resolver_failed",
     returned.summary.trim().length > 0 ? returned.summary : "fold conflict resolver failed",
     now,
+    summaryPayload,
   )
 }
 
@@ -2746,11 +2848,14 @@ function failFoldResolver(
   outcome: string,
   message: string,
   now: number,
+  summaryPayload?: string,
 ): void {
   const abortError = abortFold({ target: resolver.target, preHead: resolver.preHead })
   resolver.status = "failed"
   resolver.outcome = outcome
   resolver.summary = message
+  if (summaryPayload !== undefined) resolver.summaryPayload = summaryPayload
+  else delete resolver.summaryPayload
   resolver.finishedAt = now
   record.foldStatus = "failed"
   record.foldErrorClass = "conflict"
@@ -2759,6 +2864,8 @@ function failFoldResolver(
   record.owedAction = "failure"
   record.settledActionApplied = false
   record.summary = abortError ? `${message}; ${abortError}` : message
+  if (summaryPayload !== undefined && abortError === null) record.summaryPayload = summaryPayload
+  else delete record.summaryPayload
   appendLog(
     runDir,
     {
@@ -2798,6 +2905,9 @@ function succeedFoldResolver(
   resolver.status = "resolved"
   resolver.outcome = "resolved"
   resolver.summary = returned.summary
+  const payload = storeReturnPayload(runDir, resolver.resolverStep, 1, returned)
+  if (payload.summaryPayload !== undefined) resolver.summaryPayload = payload.summaryPayload
+  else delete resolver.summaryPayload
   resolver.finishedAt = now
   record.foldStatus = "folded"
   delete record.foldErrorClass
@@ -2873,6 +2983,10 @@ async function adoptResolverReturn(
     )
     return
   }
+  const summaryPayload =
+    returned.summary.trim().length > 0
+      ? storeReturnPayload(runDir, resolver.resolverStep, 1, returned).summaryPayload
+      : undefined
   failFoldResolver(
     state,
     runDir,
@@ -2881,6 +2995,7 @@ async function adoptResolverReturn(
     "resolver_failed",
     returned.summary.trim().length > 0 ? returned.summary : "fold conflict resolver failed",
     now,
+    summaryPayload,
   )
 }
 
@@ -3070,7 +3185,7 @@ async function park(
   state.run.status = "awaiting_operator"
   appendLog(runDir, { event: "park", step: record.id }, now)
   await routeQuestion(state, runDir, saved, now, deps)
-  writeState(runDir, state)
+  persistState(runDir, state)
 }
 
 /** Whether `log.jsonl` already records a `done` event for `stepId`. */
@@ -3265,6 +3380,7 @@ function handleDispatchError(
 ): void {
   const classification = classify(message)
   record.summary = message
+  delete record.summaryPayload
   record.classifierInput = undefined
   record.settledActionApplied = false
   if (classification.response === "run_backoff") {
@@ -3409,8 +3525,10 @@ async function dispatch(
   record.question = undefined
   record.returnStatus = undefined
   record.summary = undefined
+  delete record.summaryPayload
   record.classifierInput = undefined
   record.findings = undefined
+  delete record.findingsPayload
   record.settledActionApplied = false
   record.settleAs = undefined
   record.owedAction = undefined
@@ -3423,7 +3541,7 @@ async function dispatch(
     { event: "dispatch", step: instance.id, verb: instance.verb, session: sessionID, attempt: record.attempts },
     now,
   )
-  writeState(runDir, state)
+  persistState(runDir, state)
   return "dispatched"
 }
 
@@ -3807,10 +3925,14 @@ async function runDo(
     paramValues: state.run.paramValues ?? {},
   })
 
-  spliceDoIteration(state, runDir, placeholderIndex, iterationInstances)
+  const pinnedIterationInstances =
+    instance.argsSpecHash === undefined
+      ? iterationInstances
+      : iterationInstances.map((spliced) => ({ ...spliced, argsSpecHash: instance.argsSpecHash }))
+  spliceDoIteration(state, runDir, placeholderIndex, pinnedIterationInstances)
   // Persist the iteration's resolved set and selected item before dispatching
   // its first child, so a restart mid-iteration replays the same body.
-  writeState(runDir, state)
+  persistState(runDir, state)
   appendLog(
     runDir,
     {
@@ -3818,7 +3940,7 @@ async function runDo(
       step: instance.id,
       iteration,
       item: itemKey(item),
-      size: iterationInstances.length,
+      size: pinnedIterationInstances.length,
     },
     now,
   )
@@ -4408,7 +4530,7 @@ async function completeRun(state: RunState, runDir: string, now: number): Promis
     appendLog(runDir, { event: "outcome", item, status }, now)
   }
   appendLog(runDir, { event: "done", result: state.run.result ?? "done" }, now)
-  writeState(runDir, state)
+  persistState(runDir, state)
 }
 
 /**
@@ -4694,10 +4816,12 @@ async function schedule(
       const key = ownLaneKey(instance) ?? ""
       const failure = "worktree block requires a git repository with lanes enabled"
       record.status = "failed"
+      delete record.summaryPayload
       record.returnStatus = "failed"
       record.owedAction = "failure"
       record.settledActionApplied = false
       record.summary = failure
+      delete record.summaryPayload
       appendLog(runDir, { event: "lane_failed", step: instance.id, lane: key, error: failure }, now)
       continue
     }
@@ -4710,6 +4834,7 @@ async function schedule(
         record.owedAction = "failure"
         record.settledActionApplied = false
         record.summary = laneFailure
+        delete record.summaryPayload
         appendLog(
           runDir,
           { event: "lane_failed", step: instance.id, lane: laneKey, error: laneFailure },
@@ -4923,6 +5048,11 @@ async function foldSettled(
       record.owedAction = "failure"
       record.settledActionApplied = false
       record.summary = record.foldResolver?.summary ?? result.error ?? "fold failed"
+      if (record.foldResolver?.summaryPayload !== undefined) {
+        record.summaryPayload = record.foldResolver.summaryPayload
+      } else {
+        delete record.summaryPayload
+      }
       appendLog(
         runDir,
         { event: "fold_failed", step: instance.id, lane: key, error: record.summary },
@@ -4938,6 +5068,7 @@ async function foldSettled(
       record.owedAction = "failure"
       record.settledActionApplied = false
       record.summary = result.error ?? "fold failed"
+      delete record.summaryPayload
       appendLog(
         runDir,
         { event: "fold_failed", step: instance.id, lane: key, error: result.error ?? "" },
@@ -5412,7 +5543,7 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   // then recorded so the tick never re-probes.
   if (state.run.isGit === undefined) {
     state.run.isGit = isGitRepo(state.run.repo)
-    writeState(runDir, state)
+    persistState(runDir, state)
   }
 
   // The prior tick's persisted signals decide the gap cause, so they are read
@@ -5427,7 +5558,7 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   // Mark this tick in flight and persist it early, so a crash or a hung tick
   // leaves the marker set for the next tick's stall-gap diagnosis.
   state.run.tickInFlight = true
-  writeState(runDir, state)
+  persistState(runDir, state)
   const requeued = await applyControl(state, runDir, now, deps)
   await reconcile(state, runDir, now, deps)
   // The reload point sits after `reconcile`, so an in-flight child keeps the
@@ -5467,7 +5598,7 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
   state.run.lastTickAt = now
   state.run.lastTickDurationMs = Math.max(0, deps.clock.now() - now)
   delete state.run.tickInFlight
-  writeState(runDir, state)
+  persistState(runDir, state)
   // Publish after the final write, so every tick refreshes the heartbeat and
   // the position, including the tick that makes a run terminal.
   if (deps.registry !== undefined) {
@@ -5487,5 +5618,5 @@ export async function tick(runDir: string, deps: RuntimeDeps): Promise<void> {
 
 /** Write state atomically; exported so the atomicity test can drive the path. */
 export function writeStateAtomic(runDir: string, state: RunState): void {
-  writeJsonAtomic(`${runDir}/state.json`, state)
+  writeState(runDir, state)
 }

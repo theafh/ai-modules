@@ -35,7 +35,12 @@ import { macroTools, type ReturnTarget } from "./tool.js"
 import { macroRpc, rpcHandlers } from "./rpc.js"
 import { repoIdentity } from "./run.js"
 import { createService } from "./service.js"
-import { readState, isActiveRun, mailboxPath, runRootOf } from "./state.js"
+import {
+  isSessionIndexEntry,
+  readSessionIndex,
+  validateSessionEntry,
+} from "./sessions.js"
+import { readState, isActiveRun, mailboxPath, runRootOf, type RunState } from "./state.js"
 import { summaryFrom } from "./summary.js"
 import { createTicker } from "./ticker.js"
 
@@ -124,8 +129,8 @@ export function activeRuns(repo: string): string[] {
   return activeRunsIn(runRootOf(repo))
 }
 
-/** Every run directory under one run root whose state says it should be ticked. */
-export function activeRunsIn(root: string): string[] {
+/** Every subdirectory under one run root, without reading any run's state. */
+function runDirsIn(root: string): string[] {
   let entries: string[]
   try {
     entries = readdirSync(root)
@@ -136,10 +141,18 @@ export function activeRunsIn(root: string): string[] {
   for (const entry of entries) {
     const runDir = join(root, entry)
     try {
-      if (!statSync(runDir).isDirectory()) continue
+      if (statSync(runDir).isDirectory()) runs.push(runDir)
     } catch {
       continue
     }
+  }
+  return runs
+}
+
+/** Every run directory under one run root whose state says it should be ticked. */
+export function activeRunsIn(root: string): string[] {
+  const runs: string[] = []
+  for (const runDir of runDirsIn(root)) {
     const state = readState(runDir)
     if (!state) continue
     // One definition decides "still active" everywhere, including the registry.
@@ -276,49 +289,87 @@ export function backgroundForSession(
  * never names its own step or path: the tool resolves both from the session the
  * harness reports, so a mistyped filename cannot stall a run.
  */
-export function findReturnTarget(
-  repo: string,
-  service: { runDirs(): string[] },
+/** Scan one run's state for the return target carrying this session. */
+function returnTargetInState(
+  runDir: string,
+  state: RunState,
   sessionID: string,
 ): ReturnTarget | null {
-  const dirs = new Set(service.runDirs())
+  for (const record of Object.values(state.steps)) {
+    if (record.status === "dispatched" && record.sessionID === sessionID) {
+      return { runDir, step: record.id, returnPath: record.returnPath }
+    }
+    const resolver = record.foldResolver
+    if (
+      resolver !== undefined &&
+      resolver.status === "pending" &&
+      resolver.sessionID === sessionID
+    ) {
+      return {
+        runDir,
+        step: resolver.resolverStep,
+        returnPath: mailboxPath(runDir, resolver.resolverStep),
+      }
+    }
+  }
+  for (const fold of Object.values(state.laneFolds ?? {})) {
+    const resolver = fold.resolver
+    if (
+      resolver !== undefined &&
+      resolver.status === "pending" &&
+      resolver.sessionID === sessionID
+    ) {
+      return {
+        runDir,
+        step: resolver.resolverStep,
+        returnPath: mailboxPath(runDir, resolver.resolverStep),
+      }
+    }
+  }
+  return null
+}
+
+export function findReturnTarget(
+  repo: string,
+  service: { runDirs(): string[]; candidateRunDirs?(): string[] },
+  sessionID: string,
+): ReturnTarget | null {
+  // Candidate directories are enumerated without reading any run's state; each
+  // run's session index decides whether its state needs to be read at all.
+  const dirs = new Set(service.candidateRunDirs?.() ?? service.runDirs())
   for (const root of runRootsFor(repo)) {
-    for (const runDir of activeRunsIn(root)) dirs.add(runDir)
+    for (const runDir of runDirsIn(root)) dirs.add(runDir)
   }
   for (const runDir of dirs) {
+    const index = readSessionIndex(runDir)
+    if (index === null) {
+      const state = readState(runDir)
+      if (!state) continue
+      const found = returnTargetInState(runDir, state, sessionID)
+      if (found !== null) return found
+      continue
+    }
+    const indexed = index[sessionID]
+    if (indexed === undefined) continue
     const state = readState(runDir)
     if (!state) continue
-    for (const record of Object.values(state.steps)) {
-      if (record.status === "dispatched" && record.sessionID === sessionID) {
-        return { runDir, step: record.id, returnPath: record.returnPath }
-      }
-      const resolver = record.foldResolver
-      if (
-        resolver !== undefined &&
-        resolver.status === "pending" &&
-        resolver.sessionID === sessionID
-      ) {
+    if (isSessionIndexEntry(indexed)) {
+      const kind = validateSessionEntry(state, sessionID, indexed)
+      if (kind === "step") {
+        const record = state.steps[indexed.step]
+        if (record !== undefined) {
+          return { runDir, step: record.id, returnPath: record.returnPath }
+        }
+      } else if (kind === "resolver") {
         return {
           runDir,
-          step: resolver.resolverStep,
-          returnPath: mailboxPath(runDir, resolver.resolverStep),
+          step: indexed.step,
+          returnPath: mailboxPath(runDir, indexed.step),
         }
       }
     }
-    for (const fold of Object.values(state.laneFolds ?? {})) {
-      const resolver = fold.resolver
-      if (
-        resolver !== undefined &&
-        resolver.status === "pending" &&
-        resolver.sessionID === sessionID
-      ) {
-        return {
-          runDir,
-          step: resolver.resolverStep,
-          returnPath: mailboxPath(runDir, resolver.resolverStep),
-        }
-      }
-    }
+    const found = returnTargetInState(runDir, state, sessionID)
+    if (found !== null) return found
   }
   return null
 }

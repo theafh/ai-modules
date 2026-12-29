@@ -29,6 +29,9 @@ const EXEMPT = new Set([
   // so it reads the entry deliberately rather than a test-local copy.
   "tool.test.ts",
   "lane.test.ts",
+  // Pins the entry's exported `findReturnTarget` through the session index and
+  // its fallback scans, so it reads the entry deliberately.
+  "state-scale.test.ts",
   // Loads the real source through Vite's SSR module runner and drives real
   // timers, so its polling cases read real time deliberately.
   "panel.test.ts",

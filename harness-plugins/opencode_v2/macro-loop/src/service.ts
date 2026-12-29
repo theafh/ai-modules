@@ -90,6 +90,12 @@ export interface MacroService {
   /** Every run directory this service has started or resumed, for the ticker. */
   runDirs(): string[]
   /**
+   * Every tracked run directory without reading any state, for session lookup
+   * candidate enumeration. Each run's session index decides whether its state
+   * is read.
+   */
+  candidateRunDirs?(): string[]
+  /**
    * Re-adopt a stranded run in supervise-only mode, called by `setup` after it
    * claims the run's lease. The run is tracked, so the ticker visits it, but the
    * tick never fails or re-dispatches a step whose child the host may have
@@ -411,6 +417,10 @@ export function createService(
         live.push(runDir)
       }
       return live
+    },
+
+    candidateRunDirs() {
+      return [...trackedRunDirs]
     },
 
     adoptSupervised(runDir) {

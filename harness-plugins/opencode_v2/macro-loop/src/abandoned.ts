@@ -13,6 +13,11 @@
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import type { ChildState, RuntimeDeps } from "./deps.js"
+import {
+  isSessionIndexEntry,
+  readSessionIndex,
+  validateSessionEntry,
+} from "./sessions.js"
 import { appendLog, readState, writeState, type RunState } from "./state.js"
 
 /** The run directory and step whose abandoned set holds a session. */
@@ -20,6 +25,23 @@ export interface AbandonedOwner {
   readonly runDir: string
   readonly step: string
   readonly state: RunState
+}
+
+/** The abandoned owner recorded in one run's state, or null. */
+function ownerFromState(
+  runDir: string,
+  state: RunState,
+  sessionID: string,
+): AbandonedOwner | null {
+  const abandoned = (state.abandonedSessions ?? []).find(
+    (candidate) => candidate.sessionID === sessionID,
+  )
+  if (abandoned === undefined) return null
+  const dispatched = Object.values(state.steps).some(
+    (record) => record.status === "dispatched" && record.sessionID === sessionID,
+  )
+  if (dispatched) return null
+  return { runDir, step: abandoned.step, state }
 }
 
 /**
@@ -30,6 +52,13 @@ export interface AbandonedOwner {
  * `running`, so a stopped-run key would fire zero times in the case this guard
  * exists to fix. A dispatched record that currently holds the session is live
  * work, not a resumed abandoned child, so that run is skipped.
+ *
+ * A run is scanned through its `abandonedSessions` whenever its index file is
+ * absent, its present index holds no entry for the session, or its index holds
+ * an entry that fails validation for its kind. A valid index entry proves the
+ * session is live dispatched work, so that run yields no abandoned owner and
+ * the lookup continues over the remaining runs; the entry never itself supplies
+ * the owner, whose `state` and membership still come from `state.json`.
  */
 export function findAbandonedSession(
   roots: readonly string[],
@@ -44,17 +73,22 @@ export function findAbandonedSession(
     }
     for (const entry of entries) {
       const runDir = join(root, entry)
+      const index = readSessionIndex(runDir)
+      if (index !== null) {
+        const indexed = index[sessionID]
+        if (indexed !== undefined && isSessionIndexEntry(indexed)) {
+          const state = readState(runDir)
+          if (state === null) continue
+          if (validateSessionEntry(state, sessionID, indexed) !== "invalid") continue
+          const owner = ownerFromState(runDir, state, sessionID)
+          if (owner !== null) return owner
+          continue
+        }
+      }
       const state = readState(runDir)
       if (!state) continue
-      const abandoned = (state.abandonedSessions ?? []).find(
-        (candidate) => candidate.sessionID === sessionID,
-      )
-      if (abandoned === undefined) continue
-      const dispatched = Object.values(state.steps).some(
-        (record) => record.status === "dispatched" && record.sessionID === sessionID,
-      )
-      if (dispatched) continue
-      return { runDir, step: abandoned.step, state }
+      const owner = ownerFromState(runDir, state, sessionID)
+      if (owner !== null) return owner
     }
   }
   return null

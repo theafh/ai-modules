@@ -2,7 +2,7 @@
 
 > Content catalog. Every wiki page listed under its type with a one-line summary.
 > Read this first to find relevant pages for any query.
-> Last updated: 2026-12-21 | Total pages: 50
+> Last updated: 2026-12-29 | Total pages: 51
 
 ## Entities
 
@@ -41,6 +41,7 @@
 - [Macro-loop carried findings](concepts/macro-loop-findings-relay.md): how a repeat's audit verdict reaches the next round's fixer: the `findings` return field, the deciding step the relay reads, the brief's prior-round block, and why the predicate still reads `summary` alone.
 - [Macro-loop lane isolation](concepts/macro-loop-lane-isolation.md): how each parallel lane and each top-level `worktree` block gets its own worktree and branch, the hierarchical lane key, deepest-first folding by cherry-pick, the seed commit and the lane review exclusions, the settle-time and completion-fold conflict resolver, per-lane terminal fold failure isolation, and the push retry and worktree-retention rules.
 - [Macro-loop step bounds and retry budget](concepts/macro-loop-bounds-and-retry-budget.md): how a step bound and an `on_error` retry cap share one counter for child steps, why `retry(1)` leaves the runtime bound retry as the only retry, how a `command` bound kill instead fails as `command timed out` without re-pending or touching `record.retries`, the idle-without-return grace period that fails a finished child before its bound, how a session-scoped `macro_return` and file-fallback path keep a stale attempt from blocking or overwriting the current attempt's return, the failure-policy ladder from a step-level `skip` up to `on_unmet abandon` and `stop` with its lane and top-level boundaries, how a question-bearing return follows the step's base `on_error` policy, resuming a `failed` run beside paused and stopped ones, and why a bound comes from measured runs.
+- [Macro-loop state scaling](concepts/macro-loop-state-scaling.md): compact serialization with lazily materialized instance and step defaults, prompt args pinned to immutable spec snapshots, long return text referenced through per-attempt payload files, and the per-run `sessions.json` index with per-run scan fallback for session and abandoned-session lookups.
 - [OpenCode plugin loading](concepts/opencode-plugin-loading.md): how OpenCode 2 loads a plugin from a directory or the plugins array, why options arrive only through the array, and why a deployed package needs no node_modules.
 - [Request concurrency queue](concepts/request-concurrency-queue.md): the OpenCode 2 admission scheduler: one process-wide per-provider gate over concurrency, token budget, context, and a circuit breaker, its counted-byte sizing and post-compaction accounting, its config precedence and reload registry, the live config dialog, and the status bar over a shared RPC.
 - [Plugin packaging and versioning](concepts/plugin-packaging-and-versioning.md): why two manifests, the lockstep version contract, the self-versioned harness plugin packages outside it, where a missed bump surfaces, and the two distribution options.

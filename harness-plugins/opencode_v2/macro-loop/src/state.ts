@@ -3,11 +3,11 @@
  * of truth; the ticker keeps no cursor of its own.
  */
 
-import { appendFileSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync, existsSync, readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
 import { countTokens, type BudgetCounters } from "./budget.js"
-import { readJson, writeJsonAtomic } from "./atomic.js"
-import type { Budget, MacroNode, ParamValues, Selector, Verb } from "./language/ast.js"
+import { readJson, writeJsonAtomic, writeJsonAtomicCompact } from "./atomic.js"
+import { parseDuration, type Budget, type MacroNode, type ParamValues, type Selector, type Verb } from "./language/ast.js"
 import type { QuestionPayload } from "./inbox.js"
 import type { FoldErrorClass } from "./lanes.js"
 import type { WorkItem } from "./language/selector.js"
@@ -177,6 +177,12 @@ export interface StepInstance {
   readonly do?: DoFrame
   /** The `do` iteration a spliced instance belongs to. */
   readonly doIteration?: DoIteration
+  /**
+   * The spec snapshot hash this instance was expanded against. When set, the
+   * serialized state omits `args` and resolves them from that immutable snapshot
+   * on read, so the same argument text is not copied per planned instance.
+   */
+  readonly argsSpecHash?: string
 }
 
 /** One step instance's persisted record. */
@@ -298,6 +304,15 @@ export interface StepRecord {
   priorAttempt?: PriorAttempt
   /** The persisted result of the latest command attempt, when this is a command step. */
   command?: CommandResult
+  /**
+   * Run-relative path of the immutable per-attempt payload file carrying the
+   * full return `summary`, when that text exceeded the inline limit. The
+   * serialized `summary` then holds at most a short preview; a read resolves the
+   * full text from the payload file.
+   */
+  summaryPayload?: string
+  /** Run-relative path of the immutable per-attempt payload file for `findings`. */
+  findingsPayload?: string
 }
 
 /** The captured result of one command attempt, kept on its step record. */
@@ -352,6 +367,8 @@ export interface FoldResolverRecord {
   boundPausedAt?: number
   tokens?: number
   summary?: string
+  /** Run-relative path of the immutable per-attempt payload carrying `summary`. */
+  summaryPayload?: string
   /** Why the resolver ended: resolved, failed, unresolved, bound_overrun, stopped, dispatch_failed. */
   outcome?: string
   finishedAt?: number
@@ -601,6 +618,71 @@ export function statePath(runDir: string): string {
 
 export function specPath(runDir: string): string {
   return join(runDir, "spec.json")
+}
+
+/** The immutable spec snapshot store beside the run, keyed by snapshot hash. */
+export function specSnapshotDir(runDir: string): string {
+  return join(runDir, "specs")
+}
+
+/**
+ * The short snapshot key pinned on each instance. A 64-bit prefix of the spec
+ * source hash keeps the per-instance pin compact while staying collision-safe
+ * for the handful of specs one run expands against.
+ */
+export function specSnapshotKey(sourceHash: string): string {
+  return sourceHash.slice(0, 16)
+}
+
+/** The path of one hash-keyed immutable spec snapshot. */
+export function specSnapshotPath(runDir: string, hash: string): string {
+  return join(specSnapshotDir(runDir), `${hash}.json`)
+}
+
+/**
+ * Write an expanded spec snapshot once. The snapshot is immutable: a later
+ * write for the same hash keeps the existing bytes.
+ */
+export function writeSpecSnapshot(
+  runDir: string,
+  hash: string,
+  document: Record<string, unknown>,
+): void {
+  const path = specSnapshotPath(runDir, hash)
+  if (existsSync(path)) return
+  writeJsonAtomic(path, document)
+}
+
+/** The run-relative directory holding immutable per-attempt return payloads. */
+export function payloadDir(runDir: string): string {
+  return join(runDir, "payloads")
+}
+
+/**
+ * The run-relative path of one immutable per-attempt return payload file. A
+ * free-name collision suffix is placed before `.json` when `collision` is
+ * greater than zero.
+ */
+export function payloadRelativePath(stepId: string, attempt: number, collision = 0): string {
+  const suffix = collision > 0 ? `-${collision}` : ""
+  return join("payloads", `${stepId}.attempt-${attempt}${suffix}.json`)
+}
+
+/** The characters after which summary/findings text moves to a payload file. */
+export const INLINE_TEXT_LIMIT = 1024
+
+/** The preview characters kept inline beside a payload reference. */
+export const INLINE_PREVIEW_CHARS = 256
+
+/** The number of Unicode code points in a string. */
+export function textCharCount(text: string): number {
+  return Array.from(text).length
+}
+
+/** Keep at most `max` Unicode code points, never splitting a character. */
+export function previewText(text: string, max = INLINE_PREVIEW_CHARS): string {
+  const chars = Array.from(text)
+  return chars.length <= max ? text : chars.slice(0, max).join("")
 }
 
 export function logPath(runDir: string): string {
@@ -893,7 +975,432 @@ export function displayPositionOf(state: RunState): number {
  * cursor and above backfills `pending`. The legacy key is dropped, so the next
  * write carries no stored position.
  */
+/** Find one node by id in a spec snapshot body, or null. */
+function findSnapshotNode(node: unknown, nodeId: string): Record<string, unknown> | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findSnapshotNode(child, nodeId)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (typeof node !== "object" || node === null) return null
+  const record = node as { id?: unknown; body?: unknown }
+  if (record.id === nodeId) return record as Record<string, unknown>
+  if (Array.isArray(record.body)) return findSnapshotNode(record.body, nodeId)
+  return null
+}
+
+/** The instance fields a pinned snapshot node supplies on read. */
+interface SnapshotInstanceFields {
+  readonly verb: StepInstance["verb"]
+  readonly skill: string | null
+  readonly args: readonly string[]
+  readonly onError: string
+  readonly boundMs: number
+}
+
+const DEFAULT_INSTANCE_BOUND_MS = 30 * 60 * 1000
+
+function snapshotFieldsFor(snapshot: SpecDocument, nodeId: string): SnapshotInstanceFields | null {
+  const node = findSnapshotNode(snapshot.body, nodeId)
+  if (node === null) return null
+  const kind = node.kind
+  const boundMs =
+    typeof node.bound === "string"
+      ? (parseDuration(node.bound) ?? DEFAULT_INSTANCE_BOUND_MS)
+      : DEFAULT_INSTANCE_BOUND_MS
+  if (kind === "step") {
+    if (typeof node.verb !== "string") return null
+    const args = Array.isArray(node.args)
+      ? node.args.filter((arg): arg is string => typeof arg === "string")
+      : []
+    return {
+      verb: node.verb as StepInstance["verb"],
+      skill: typeof node.skill === "string" ? node.skill : null,
+      args,
+      onError: typeof node.on_error === "string" ? node.on_error : "stop",
+      boundMs,
+    }
+  }
+  if (kind === "command" || kind === "ask" || kind === "checkpoint" || kind === "do") {
+    return {
+      verb: kind,
+      skill: null,
+      args: [],
+      onError: typeof node.on_error === "string" ? node.on_error : "stop",
+      boundMs,
+    }
+  }
+  return null
+}
+
+/** Derive an instance id from its node and frames, matching `expand`. */
+function instanceIdOf(nodeId: string, frames: readonly string[]): string {
+  return frames.length > 0 ? `${nodeId}@${frames.join(".")}` : nodeId
+}
+
+/** Compact one WorkItem for persistence: a path equal to id becomes a sentinel. */
+function compactWorkItem(item: WorkItem): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...item }
+  if (out.path === out.id) out.path = null
+  if (out.meta !== undefined && Object.keys(out.meta as object).length === 0) delete out.meta
+  return out
+}
+
+/** Restore a WorkItem from its compact persisted form. */
+function hydrateWorkItem(raw: WorkItem | (Omit<WorkItem, "path"> & { path?: string | null })): WorkItem {
+  if (raw.path === null) return { ...raw, path: raw.id }
+  return raw as WorkItem
+}
+
+/** The innermost non-worktree foreach/do frame that binds an item. */
+function innermostItemFrame(
+  frames: readonly ForeachFrame[] | undefined,
+): ForeachFrame | undefined {
+  if (frames === undefined) return undefined
+  for (let index = frames.length - 1; index >= 0; index -= 1) {
+    const frame = frames[index]
+    if (frame.kind !== "worktree" && frame.item !== undefined) return frame
+  }
+  return undefined
+}
+
+/** The innermost non-worktree foreach/do frame carrying a variable binding. */
+function innermostBindingFrame(
+  frames: readonly ForeachFrame[] | undefined,
+): ForeachFrame | undefined {
+  if (frames === undefined) return undefined
+  for (let index = frames.length - 1; index >= 0; index -= 1) {
+    const frame = frames[index]
+    if (frame.kind !== "worktree") return frame
+  }
+  return undefined
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+type SnapshotCache = Map<string, SpecDocument | null>
+
+function loadSnapshot(runDir: string, hash: string, cache: SnapshotCache): SpecDocument | null {
+  if (cache.has(hash)) return cache.get(hash) ?? null
+  const snapshot = readJson<SpecDocument>(specSnapshotPath(runDir, hash))
+  cache.set(hash, snapshot)
+  return snapshot
+}
+
+/** Resolve one payload field from a run-relative payload file, or null. */
+function readPayloadField(runDir: string, relativePath: string, field: string): string | null {
+  const value = readJson<Record<string, unknown>>(resolve(runDir, relativePath))
+  if (typeof value !== "object" || value === null) return null
+  const text = value[field]
+  return typeof text === "string" ? text : null
+}
+
+/** Restore a resolver's full summary from its payload file when referenced. */
+function hydrateResolver(runDir: string, resolver: FoldResolverRecord): FoldResolverRecord {
+  if (resolver.summaryPayload === undefined) return resolver
+  const full = readPayloadField(runDir, resolver.summaryPayload, "summary")
+  return full === null ? resolver : { ...resolver, summary: full }
+}
+
+/** Restore a record's full summary/findings from its payload files when referenced. */
+function hydrateRecord(runDir: string, record: StepRecord): StepRecord {
+  let next = record
+  if (next.summaryPayload !== undefined) {
+    const full = readPayloadField(runDir, next.summaryPayload, "summary")
+    if (full !== null) next = { ...next, summary: full }
+  }
+  if (next.findingsPayload !== undefined) {
+    const full = readPayloadField(runDir, next.findingsPayload, "findings")
+    if (full !== null) next = { ...next, findings: full }
+  }
+  if (next.foldResolver !== undefined) {
+    const hydrated = hydrateResolver(runDir, next.foldResolver)
+    if (hydrated !== next.foldResolver) next = { ...next, foldResolver: hydrated }
+  }
+  return next
+}
+
+/** Restore the in-memory defaults a compact serialized instance omitted. */
+function hydrateInstance(
+  raw: StepInstance,
+  runDir: string,
+  cache: SnapshotCache,
+  blockSets: readonly (readonly InstanceBlock[])[] | undefined,
+): StepInstance {
+  const record = raw as unknown as Record<string, unknown>
+  const id = typeof record.id === "string" ? record.id : ""
+  const at = id.indexOf("@")
+  const derivedNodeId = at >= 0 ? id.slice(0, at) : id
+  const derivedFrames = at >= 0 ? id.slice(at + 1).split(".") : []
+  const nodeId = typeof record.nodeId === "string" ? record.nodeId : derivedNodeId
+  let frames: readonly string[]
+  if (Array.isArray(record.frames)) frames = record.frames as string[]
+  else if (id === instanceIdOf(nodeId, derivedFrames)) frames = derivedFrames
+  else frames = []
+  const rawForeachVar = record.foreachVar as string | null | undefined
+  const rawWorkItem = record.workItem as WorkItem | null | undefined
+  const rawForeachNodeId = record.foreachNodeId as string | null | undefined
+  const rawForeachs = record.foreachs as ForeachFrame[] | undefined
+  const legacy = rawForeachs === undefined && rawForeachVar != null && rawWorkItem != null
+  const foreachs: ForeachFrame[] =
+    rawForeachs !== undefined
+      ? rawForeachs.map((frame) =>
+          frame.item === undefined ? frame : { ...frame, item: hydrateWorkItem(frame.item) },
+        )
+      : legacy
+        ? [
+            {
+              id: rawForeachNodeId ?? "",
+              kind: "foreach" as const,
+              varName: rawForeachVar as string,
+              item: hydrateWorkItem(rawWorkItem as WorkItem),
+            },
+          ]
+        : []
+  const bindingFrame = innermostBindingFrame(foreachs)
+  const itemFrame = innermostItemFrame(foreachs)
+  const workItem =
+    rawWorkItem !== undefined && rawWorkItem !== null
+      ? hydrateWorkItem(rawWorkItem)
+      : (itemFrame?.item ?? null)
+  const foreachVar =
+    rawForeachVar !== undefined ? rawForeachVar : (bindingFrame?.varName ?? null)
+  const foreachNodeId =
+    rawForeachNodeId !== undefined ? rawForeachNodeId : (bindingFrame?.id ?? null)
+  let snapshotFields: SnapshotInstanceFields | null = null
+  let doFrame = record.do as (Omit<DoFrame, "body"> & { body?: readonly MacroNode[] }) | undefined
+  if (typeof record.argsSpecHash === "string") {
+    const snapshot = loadSnapshot(runDir, record.argsSpecHash, cache)
+    if (snapshot !== null) {
+      snapshotFields = snapshotFieldsFor(snapshot, nodeId)
+      if (doFrame !== undefined && doFrame.body === undefined) {
+        const body = findSnapshotNode(snapshot.body, nodeId)?.body
+        doFrame = { ...doFrame, body: Array.isArray(body) ? (body as MacroNode[]) : [] }
+      }
+    }
+  }
+  const blocks =
+    Array.isArray(record.blocks)
+      ? (record.blocks as InstanceBlock[])
+      : typeof record.blocksRef === "number" && blockSets !== undefined
+        ? (blockSets[record.blocksRef] ?? [])
+        : []
+  const base: Record<string, unknown> = { ...record }
+  delete base.blocksRef
+  return {
+    ...(base as unknown as StepInstance),
+    id,
+    nodeId,
+    verb: snapshotFields?.verb ?? (record.verb as StepInstance["verb"]),
+    skill: snapshotFields?.skill ?? (record.skill as string | null | undefined) ?? null,
+    args: snapshotFields?.args ?? ((record.args as readonly string[] | undefined) ?? []),
+    onError:
+      snapshotFields?.onError ?? (typeof record.onError === "string" ? record.onError : "stop"),
+    boundMs:
+      typeof record.boundMs === "number"
+        ? record.boundMs
+        : (snapshotFields?.boundMs ?? DEFAULT_INSTANCE_BOUND_MS),
+    frames,
+    lane: typeof record.lane === "string" ? record.lane : "",
+    blocks,
+    workItem,
+    foreachVar,
+    foreachNodeId,
+    foreachs,
+    repeat: (record.repeat as RepeatFrameInfo | null | undefined) ?? null,
+    roundStartIndex: (record.roundStartIndex as number | undefined) ?? -1,
+    roundEndIndex: (record.roundEndIndex as number | undefined) ?? -1,
+    repeatEndIndex: (record.repeatEndIndex as number | undefined) ?? -1,
+    enclosing: (record.enclosing as readonly EnclosingRepeat[] | undefined) ?? [],
+    ...(doFrame !== undefined ? { do: { ...doFrame, body: doFrame.body ?? [] } } : {}),
+  }
+}
+
+/** Whether a pending record is the default fresh record, omitted when written. */
+function isEmptyPendingRecord(record: StepRecord, runDir: string): boolean {
+  if (record.status !== "pending" || record.attempts !== 0 || record.retries !== 0) return false
+  if (record.returnPath !== mailboxPath(runDir, record.id)) return false
+  for (const [key, value] of Object.entries(record)) {
+    if (value === undefined) continue
+    if (key === "id" || key === "status" || key === "attempts" || key === "retries" || key === "returnPath") {
+      continue
+    }
+    return false
+  }
+  return true
+}
+
+/** The compact persisted form of one instance: default-valued fields omitted. */
+function compactInstance(
+  instance: StepInstance,
+  blockRefs: Map<string, number>,
+  blockSets: unknown[][],
+  runDir: string,
+  snapshotCache: SnapshotCache,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...instance }
+  const derivedId = instanceIdOf(instance.nodeId, instance.frames)
+  if (out.id === derivedId) {
+    delete out.nodeId
+    delete out.frames
+  } else if (Array.isArray(out.frames) && out.frames.length === 0) {
+    delete out.frames
+  }
+  if (instance.argsSpecHash !== undefined) {
+    // The pinned snapshot supplies the node's verb, skill, args, and policy on
+    // read, so none of them is copied per planned instance. `boundMs` stays
+    // explicit because a bounds-only hot swap can override it on a carried
+    // iteration whose pin still names the older snapshot.
+    delete out.args
+    delete out.verb
+    delete out.skill
+    delete out.onError
+  } else {
+    if (out.skill === null) delete out.skill
+    if (Array.isArray(out.args) && out.args.length === 0) delete out.args
+  }
+  if (Array.isArray(out.blocks) && out.blocks.length > 0) {
+    const key = JSON.stringify(instance.blocks)
+    let index = blockRefs.get(key)
+    if (index === undefined) {
+      index = blockSets.length
+      blockSets.push(instance.blocks as unknown[])
+      blockRefs.set(key, index)
+    }
+    delete out.blocks
+    out.blocksRef = index
+  } else {
+    delete out.blocks
+  }
+  if (Array.isArray(out.foreachs) && out.foreachs.length > 0) {
+    out.foreachs = (instance.foreachs ?? []).map((frame) =>
+      frame.item === undefined ? frame : { ...frame, item: compactWorkItem(frame.item) },
+    )
+  } else {
+    delete out.foreachs
+  }
+  if (Array.isArray(out.enclosing) && out.enclosing.length === 0) delete out.enclosing
+  const bindingFrame = innermostBindingFrame(instance.foreachs)
+  const itemFrame = innermostItemFrame(instance.foreachs)
+  if (instance.workItem === null) delete out.workItem
+  else if (itemFrame !== undefined && sameJson(itemFrame.item, instance.workItem)) delete out.workItem
+  else out.workItem = compactWorkItem(instance.workItem)
+  if (instance.foreachVar === null) delete out.foreachVar
+  else if (instance.foreachVar === (bindingFrame?.varName ?? null)) delete out.foreachVar
+  if (instance.foreachNodeId === null || instance.foreachNodeId === undefined) {
+    delete out.foreachNodeId
+  } else if (instance.foreachNodeId === (bindingFrame?.id ?? null)) {
+    delete out.foreachNodeId
+  }
+  if (out.repeat === null) delete out.repeat
+  if (out.roundStartIndex === -1) delete out.roundStartIndex
+  if (out.roundEndIndex === -1) delete out.roundEndIndex
+  if (out.repeatEndIndex === -1) delete out.repeatEndIndex
+  if (instance.do !== undefined && instance.argsSpecHash !== undefined) {
+    // The `do` body is spec text shared by every planned placeholder; the pinned
+    // snapshot carries it once, so omit it per instance and hydrate on read.
+    // A hot-swap can carry a new body on a frozen placeholder whose pin still
+    // names the older snapshot, so keep the body inline whenever it differs.
+    const snapshot = loadSnapshot(runDir, instance.argsSpecHash, snapshotCache)
+    const snapshotBody =
+      snapshot === null ? undefined : findSnapshotNode(snapshot.body, instance.nodeId)?.body
+    if (Array.isArray(snapshotBody) && sameJson(snapshotBody, instance.do.body)) {
+      const frame: Record<string, unknown> = { ...instance.do }
+      delete frame.body
+      out.do = frame
+    }
+  }
+  return out
+}
+
+/** Replace referenced long text with its short inline preview in a resolver. */
+function compactResolver(resolver: FoldResolverRecord): FoldResolverRecord {
+  if (resolver.summaryPayload === undefined || typeof resolver.summary !== "string") return resolver
+  return { ...resolver, summary: previewText(resolver.summary) }
+}
+
+/** The compact persisted form of one step record. */
+function compactRecord(record: StepRecord): StepRecord {
+  let next: StepRecord = record
+  if (next.summaryPayload !== undefined && typeof next.summary === "string") {
+    next = { ...next, summary: previewText(next.summary) }
+  }
+  if (next.findingsPayload !== undefined && typeof next.findings === "string") {
+    next = { ...next, findings: previewText(next.findings) }
+  }
+  if (next.foldResolver !== undefined) {
+    const compact = compactResolver(next.foldResolver)
+    if (compact !== next.foldResolver) next = { ...next, foldResolver: compact }
+  }
+  return next
+}
+
+/** Compact the run work set and per-foreach work sets, sharing repeated items. */
+function compactRunWorkSets(run: RunState["run"]): RunState["run"] {
+  const workSetCompact = run.workSet.map(compactWorkItem)
+  const indexByKey = new Map<string, number>()
+  run.workSet.forEach((item, index) => {
+    const key = JSON.stringify(item)
+    if (!indexByKey.has(key)) indexByKey.set(key, index)
+  })
+  const workSets: Record<string, unknown> = {}
+  for (const [id, items] of Object.entries(run.workSets)) {
+    const indices = items.map((item) => indexByKey.get(JSON.stringify(item)))
+    if (indices.every((index) => index !== undefined)) workSets[id] = indices
+    else workSets[id] = items.map(compactWorkItem)
+  }
+  return {
+    ...run,
+    workSet: workSetCompact as unknown as WorkItem[],
+    workSets: workSets as unknown as RunState["run"]["workSets"],
+  }
+}
+
+/** The compact persisted document written to `state.json`. */
+function compactState(runDir: string, state: RunState): Record<string, unknown> {
+  const steps: Record<string, StepRecord> = {}
+  for (const [id, record] of Object.entries(state.steps)) {
+    if (isEmptyPendingRecord(record, runDir)) continue
+    steps[id] = compactRecord(record)
+  }
+  let laneFolds = state.laneFolds
+  if (laneFolds !== undefined) {
+    const compacted: Record<string, LaneFold> = {}
+    for (const [key, fold] of Object.entries(laneFolds)) {
+      const resolver = fold.resolver
+      if (resolver === undefined) {
+        compacted[key] = fold
+        continue
+      }
+      const compact = compactResolver(resolver)
+      compacted[key] = compact === resolver ? fold : { ...fold, resolver: compact }
+    }
+    laneFolds = compacted
+  }
+  const blockRefs = new Map<string, number>()
+  const blockSets: unknown[][] = []
+  const snapshotCache: SnapshotCache = new Map()
+  const instances = state.instances.map((instance) =>
+    compactInstance(instance, blockRefs, blockSets, runDir, snapshotCache),
+  )
+  return {
+    ...state,
+    run: compactRunWorkSets(state.run),
+    ...(laneFolds !== undefined ? { laneFolds } : {}),
+    ...(blockSets.length > 0 ? { blockSets } : {}),
+    instances,
+    steps,
+  }
+}
+
 function migrateState(state: RunState, runDir: string): RunState {
+  const cache: SnapshotCache = new Map()
+  const rawState = state as RunState & { blockSets?: InstanceBlock[][] }
+  const blockSets = rawState.blockSets
   // A frame written before `kind` and `id` carried only `foreachVar`/`workItem`,
   // so no lane can be derived from it. Record the fact so eligibility clamps the
   // run to width 1 instead of colliding two lanes on one path.
@@ -905,8 +1412,24 @@ function migrateState(state: RunState, runDir: string): RunState {
         (frame.kind !== "foreach" && frame.kind !== "do" && frame.kind !== "worktree"),
     ),
   )
+  const workSet = (state.run.workSet ?? []).map((item) =>
+    hydrateWorkItem(item as Parameters<typeof hydrateWorkItem>[0]),
+  )
+  const workSets: Record<string, WorkItem[]> = {}
+  for (const [id, items] of Object.entries(state.run.workSets ?? {})) {
+    const rawItems = items as unknown[]
+    if (rawItems.every((entry) => typeof entry === "number")) {
+      workSets[id] = (rawItems as number[]).map((index) => workSet[index]).filter((item): item is WorkItem => item !== undefined)
+    } else {
+      workSets[id] = (items as unknown[]).map((item) =>
+        hydrateWorkItem(item as Parameters<typeof hydrateWorkItem>[0]),
+      )
+    }
+  }
   const run = {
     ...state.run,
+    workSet,
+    workSets,
     paramValues: state.run.paramValues ?? {},
     ...(legacyFrames ? { lanesDisabled: true } : {}),
   }
@@ -914,18 +1437,23 @@ function migrateState(state: RunState, runDir: string): RunState {
   // binding, so rebuild the frame list from `foreachVar` and `workItem` and
   // `resolveArgs` resolves the variable instead of refusing it as undeclared.
   const instances = state.instances.map((instance) =>
-    instance.foreachs === undefined && instance.foreachVar != null && instance.workItem != null
-      ? {
-          ...instance,
-          lane: instance.lane ?? "",
-          foreachs: [
-            { id: instance.foreachNodeId ?? "", kind: "foreach" as const, varName: instance.foreachVar, item: instance.workItem },
-          ],
-        }
-      : { ...instance, lane: instance.lane ?? "" },
+    hydrateInstance(instance, runDir, cache, blockSets),
   )
   const legacyCursor = state.cursor
-  const steps: Record<string, StepRecord> = { ...state.steps }
+  const steps: Record<string, StepRecord> = {}
+  for (const [id, record] of Object.entries(state.steps)) {
+    steps[id] = hydrateRecord(runDir, record)
+  }
+  if (state.laneFolds !== undefined) {
+    const laneFolds: Record<string, LaneFold> = {}
+    for (const [key, fold] of Object.entries(state.laneFolds)) {
+      laneFolds[key] =
+        fold.resolver === undefined
+          ? fold
+          : { ...fold, resolver: hydrateResolver(runDir, fold.resolver) }
+    }
+    state = { ...state, laneFolds }
+  }
   instances.forEach((instance, index) => {
     if (steps[instance.id] !== undefined) return
     const record = newStepRecord(runDir, instance.id)
@@ -943,6 +1471,7 @@ function migrateState(state: RunState, runDir: string): RunState {
     decidedRounds: state.decidedRounds ?? [],
   }
   delete upgraded.cursor
+  delete (upgraded as RunState & { blockSets?: unknown }).blockSets
   return upgraded
 }
 
@@ -952,9 +1481,9 @@ export function readState(runDir: string): RunState | null {
   return state === null ? null : migrateState(state, runDir)
 }
 
-/** Write the run state atomically. */
+/** Write the run state atomically in its compact form. */
 export function writeState(runDir: string, state: RunState): void {
-  writeJsonAtomic(statePath(runDir), state)
+  writeJsonAtomicCompact(statePath(runDir), compactState(runDir, state))
 }
 
 /** Read the spec document, or null when there is none. */
@@ -1049,6 +1578,8 @@ export function resetStoppedRecord(record: StepRecord): void {
   record.backoffUntil = undefined
   record.dispatchedAt = undefined
   record.summary = undefined
+  record.summaryPayload = undefined
+  record.findingsPayload = undefined
   record.classifierInput = undefined
   record.returnStatus = undefined
   record.command = undefined

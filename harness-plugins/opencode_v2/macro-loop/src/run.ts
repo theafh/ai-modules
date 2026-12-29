@@ -22,10 +22,13 @@ import {
   runDirOf,
   runRootOf,
   specPath,
+  specSnapshotKey,
   statePath,
+  writeSpecSnapshot,
   writeState,
   STATE_VERSION,
   type RunState,
+  type StepInstance,
   type StepRecord,
 } from "./state.js"
 
@@ -261,15 +264,25 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     appendLog(runDir, { event: "seed_skipped" }, now)
   }
 
-  writeFileSync(
-    specPath(runDir),
-    `${JSON.stringify({ ...spec.ast, sourceHash: spec.sourceHash, paramValues }, null, 2)}\n`,
-  )
+  const specDocument = { ...spec.ast, sourceHash: spec.sourceHash, paramValues }
+  writeFileSync(specPath(runDir), `${JSON.stringify(specDocument, null, 2)}\n`)
+  const snapshotKey = specSnapshotKey(spec.sourceHash)
+  writeSpecSnapshot(runDir, snapshotKey, specDocument)
+
+  // Each instance pins the immutable spec snapshot it was expanded against, so
+  // the serialized state references prompt args by hash instead of copying them.
+  const pinnedInstances: StepInstance[] = expansionWithWidth.instances.map((instance) => ({
+    ...instance,
+    argsSpecHash: snapshotKey,
+  }))
+  const pinnedExpansion: Expansion = { ...expansionWithWidth, instances: pinnedInstances }
 
   // Every instance gets a record at start, so the derived position and
-  // `completeRun` see the whole work set instead of only a visited prefix.
+  // `completeRun` see the whole work set instead of only a visited prefix. A
+  // default pending record is omitted from the serialized document and
+  // rematerialized on read.
   const steps: Record<string, StepRecord> = {}
-  for (const instance of expansionWithWidth.instances) {
+  for (const instance of pinnedInstances) {
     steps[instance.id] = newStepRecord(runDir, instance.id)
   }
 
@@ -295,7 +308,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
     spentTokens: 0,
     providerBackoffCount: 0,
     decidedRounds: [],
-    instances: expansionWithWidth.instances,
+    instances: pinnedInstances,
     steps,
   }
 
@@ -306,7 +319,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
       event: "run_start",
       run: runId,
       agent: input.agent,
-      steps: expansionWithWidth.instances.length,
+      steps: pinnedInstances.length,
       work_items: expansion.workSet.length,
     },
     now,
@@ -326,7 +339,7 @@ export async function startRun(input: StartRunInput): Promise<StartedRun> {
       }),
     )
   }
-  return { runId, runDir, spec, expansion: expansionWithWidth, paramValues }
+  return { runId, runDir, spec, expansion: pinnedExpansion, paramValues }
 }
 
 /** The path of a run's `state.json`, for a caller that holds only its id. */

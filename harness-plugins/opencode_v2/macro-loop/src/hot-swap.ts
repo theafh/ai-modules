@@ -33,6 +33,8 @@ import {
   newStepRecord,
   readSpec,
   specPath,
+  specSnapshotKey,
+  writeSpecSnapshot,
   writeState,
   type DoLoopRecord,
   type EnclosingRepeat,
@@ -571,7 +573,10 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
     )
     return
   }
-  const expanded = state.run.isGit === false ? expansion.instances.map(clampWidth) : expansion.instances
+  const snapshotKey = specSnapshotKey(sourceHash)
+  const expanded = (
+    state.run.isGit === false ? expansion.instances.map(clampWidth) : expansion.instances
+  ).map((instance) => ({ ...instance, argsSpecHash: snapshotKey }))
   const oldById = new Map(state.instances.map((instance) => [instance.id, instance]))
   const expandedById = new Map(expanded.map((instance) => [instance.id, instance]))
 
@@ -592,7 +597,15 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
   // spliced iterations immediately after its placeholder, then re-index.
   const merged: StepInstance[] = []
   for (const instance of expanded) {
-    merged.push(instance)
+    // Frozen work keeps the snapshot pin it was originally expanded against;
+    // its structural definition matched, and only a bounds-only edit may change
+    // its bound, which the expanded instance already carries.
+    const old = oldById.get(instance.id)
+    merged.push(
+      old !== undefined && frozen.has(instance.id) && old.argsSpecHash !== undefined
+        ? { ...instance, argsSpecHash: old.argsSpecHash }
+        : instance,
+    )
     if (instance.verb !== "do") continue
     const loop = state.doLoops?.[instance.id]
     if (loop === undefined || loop.iterations <= 0) continue
@@ -752,7 +765,9 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
   // the widened budget now covers.
   state.budget = ast.budget
 
-  writeJsonAtomic(specPath(runDir), { ...ast, sourceHash, paramValues })
+  const specDocument = { ...ast, sourceHash, paramValues }
+  writeJsonAtomic(specPath(runDir), specDocument)
+  writeSpecSnapshot(runDir, snapshotKey, specDocument)
   appendLog(
     runDir,
     {

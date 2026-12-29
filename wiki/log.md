@@ -3125,6 +3125,15 @@ The agent definition portability page's read-only role passage now names the `we
 
 - concepts/agent-definition-portability.md: the read-only role rule list names the network denies; `updated:` becomes 2026-12-29
 
+## [2026-12-29 11:48] create | Macro-loop state scales with executed work
+
+The new state-scaling page records the compact persisted state with lazily materialized defaults, prompt args pinned to immutable spec snapshots and resolved in `structuralKey`, long return text referenced through per-attempt payload files outside `mailbox/`, and the per-run `sessions.json` index with per-run fallback for session, return-target, and abandoned-session lookups.
+
+- concepts/macro-loop-state-scaling.md: created
+- concepts/macro-loop-hot-swap.md: related-concepts link to the state-scaling page
+- concepts/macro-loop-lane-isolation.md: related-concepts link to the state-scaling page
+- index.md: listed the new page and updated the page count
+
 ## [2026-12-29 12:26] update | Macro-loop liveness reads backgrounded shell tool parts
 
 The bounds page's lost-return passage now names the backgrounded shell tool part shape, whose `state.metadata.status` stays `running` for its `state.metadata.shellID` until a `type: "shell"` message with that `shellID` and a terminal top-level status appears anywhere in the history, beside the running shell message and running tool part shapes.

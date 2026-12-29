@@ -3892,6 +3892,11 @@ end
       step: "s2@t2.fold-resolver",
       returnPath: mailboxPath(runDir, "s2@t2.fold-resolver"),
     })
+    const index = JSON.parse(readFileSync(join(runDir, "sessions.json"), "utf8")) as Record<
+      string,
+      { runDir: string; step: string }
+    >
+    expect(index[sessionID]).toEqual({ runDir, step: "s2@t2.fold-resolver" })
     const roots: MacroRoots = {
       user: join(repo, "macro-roots", "user"),
       repo: join(repo, ".opencode", "macros"),
@@ -3928,6 +3933,11 @@ end
     expect(final.run.result).toBe("done")
     expect(final.laneFolds).toBeUndefined()
     expect(readFileSync(join(repo, "conflict.txt"), "utf8")).toBe("resolved\n")
+    const cleared = JSON.parse(readFileSync(join(runDir, "sessions.json"), "utf8")) as Record<
+      string,
+      unknown
+    >
+    expect(cleared[sessionID]).toBeUndefined()
   })
 
   test("a no-folding-step completion fold holds its resolver on laneFolds, waits other folds, and leaves step records untouched", async () => {

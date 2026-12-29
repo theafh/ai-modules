@@ -62,6 +62,7 @@ Two deliberate mechanisms stay out of scope: the manual `macro reload` verb and 
 ## Related concepts
 
 - [Macro-loop step bounds and retry budget](macro-loop-bounds-and-retry-budget.md): the per-step retry counter a refined step resets, and the bound a bounds-only reload can change in flight.
+- [Macro-loop state scaling](macro-loop-state-scaling.md): how each instance pins the spec snapshot its args resolve from, and how `structuralKey` compares pinned arguments.
 - [Macro-loop lane isolation](macro-loop-lane-isolation.md): the lanes and worktrees a carried or appended instance keeps.
 - [Task lifecycle and status rules](task-lifecycle-and-status-rules.md): the status a loop's skip leaves behind when a reload re-decides a round.
 

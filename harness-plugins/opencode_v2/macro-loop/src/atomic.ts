@@ -8,10 +8,19 @@ import { dirname } from "node:path"
 
 /** Write JSON atomically: a temp file in the same directory, then a rename. */
 export function writeJsonAtomic(path: string, value: unknown): void {
+  writeJsonAtomicWith(path, `${JSON.stringify(value, null, 2)}\n`)
+}
+
+/** Write compact JSON atomically, with no indentation, for large documents. */
+export function writeJsonAtomicCompact(path: string, value: unknown): void {
+  writeJsonAtomicWith(path, `${JSON.stringify(value)}\n`)
+}
+
+function writeJsonAtomicWith(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const temp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
   try {
-    writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`)
+    writeFileSync(temp, text)
     renameSync(temp, path)
   } catch (error) {
     try {
