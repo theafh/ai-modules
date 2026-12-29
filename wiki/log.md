@@ -3099,3 +3099,9 @@ The agent definition portability page's read-only role passage now names the `we
 The bounds page's lost-return passage now names the backgrounded shell tool part shape, whose `state.metadata.status` stays `running` for its `state.metadata.shellID` until a `type: "shell"` message with that `shellID` and a terminal top-level status appears anywhere in the history, beside the running shell message and running tool part shapes.
 
 - concepts/macro-loop-bounds-and-retry-budget.md: the background-work passage names the backgrounded shell metadata shape and its completion match; `updated:` becomes 2026-12-29
+
+## [2026-12-29 13:50] update | Idle-failed macro-loop children skip the lost-return nudge
+
+The bounds page now records that a dispatched child already idle with `outcome: "failed"` whose idle error classifies to a non-policy response such as `run_backoff` gets no lost-return nudge and takes the missing-return failure path on that tick, while a child with no idle error or a policy-classified failure still gets its single nudge.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the last-resort paragraph, the idle-child section, and the first-grace nudge passage name the idle-failed non-policy exception; `updated:` stays 2026-12-29

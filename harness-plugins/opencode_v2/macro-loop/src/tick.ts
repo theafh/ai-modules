@@ -2065,6 +2065,14 @@ async function reconcile(
           childState.idleAt !== null &&
           (childState.busyAt === null || childState.idleAt >= childState.busyAt)
         if (!backgroundHeld && idle) {
+          // A child already idle-failed on a non-policy error (for example a
+          // `run_backoff` provider error) never ran its brief, so nudging it
+          // would only restart a turn the provider already rejected. Fail it
+          // through the missing-return path on this tick so the classified
+          // policy takes over instead.
+          const idleFailedNonPolicy =
+            childState.outcome === "failed" &&
+            classify(childState.idleError ?? "").response !== "policy"
           // One nudge per dispatch: a definite idle child with no live work and
           // no return gets one prompt asking for its return. The failure is then
           // measured from that nudge, not from `idleAt`, because `idleAt` keeps
@@ -2074,6 +2082,10 @@ async function reconcile(
             now - (childState.idleAt ?? now) >= RETURN_GRACE_MS &&
             childState.liveDescendant === false
           ) {
+            if (idleFailedNonPolicy) {
+              await failMissingReturn(state, runDir, record, instance, childState, now, deps)
+              continue
+            }
             try {
               await deps.spawner.prompt({ sessionID: record.sessionID, text: nudgeText(runDir, record) })
             } catch {

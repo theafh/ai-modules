@@ -631,6 +631,84 @@ step implement tasks/alpha.md bound=8h on_error retry(1) skip
       )
     })
 
+    test("an idle-failed child with a non-policy idle error is failed without a nudge", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error retry(1) skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), {
+        outcome: "failed",
+        idleError: "request-concurrency-queue: no slot within 5000ms",
+      })
+
+      // The first post-grace tick settles the step through failMissingReturn
+      // instead of restarting the rejected turn with a nudge.
+      clock.advance(61_000)
+      await tick(runDir, deps)
+
+      const state = readState(runDir) as RunState
+      expect(nudges(runDir)).toHaveLength(0)
+      expect(child.prompts).toHaveLength(1)
+      expect(state.steps.s1.status).toBe("pending")
+      expect(state.steps.s1.retries).toBe(0)
+      expect(state.providerBackoffCount).toBe(1)
+      expect(state.steps.s1.backoffUntil).toBeGreaterThan(clock.now())
+      expect(state.steps.s1.classifierInput).toBe(
+        "request-concurrency-queue: no slot within 5000ms",
+      )
+      const missing = events(runDir).filter((entry) => entry.event === "return_missing")
+      expect(missing).toHaveLength(1)
+      expect(missing[0].outcome).toBe("failed")
+    })
+
+    test("an idle-failed child with no idle error still gets one nudge", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), { outcome: "failed", idleError: null })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(1)
+      expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("skipped")
+      expect(events(runDir).filter((entry) => entry.event === "return_missing")).toHaveLength(1)
+    })
+
+    test("an idle-failed child with a policy-classified idle error still gets one nudge", async () => {
+      const { runDir, deps, child, clock } = await boot(`macro one
+step implement tasks/alpha.md bound=8h on_error skip
+`)
+      child.reply = () => null
+      await tick(runDir, deps)
+      child.stateOf = idle(clock.now(), {
+        outcome: "failed",
+        idleError: "an unrecognised provider failure",
+      })
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      let state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("dispatched")
+      expect(nudges(runDir)).toHaveLength(1)
+      expect(events(runDir).some((entry) => entry.event === "return_missing")).toBe(false)
+
+      clock.advance(61_000)
+      await tick(runDir, deps)
+      state = readState(runDir) as RunState
+      expect(state.steps.s1.status).toBe("skipped")
+      expect(events(runDir).filter((entry) => entry.event === "return_missing")).toHaveLength(1)
+    })
+
     test("a lost return without idle error text keeps the generic classification path", async () => {
       const { runDir, deps, child, clock } = await boot(`macro one
 step implement tasks/alpha.md bound=8h on_error retry(1) skip

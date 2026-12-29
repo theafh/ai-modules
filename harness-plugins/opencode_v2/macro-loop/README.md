@@ -703,9 +703,12 @@ calendar time from the run start, so a stall counts against it. The bound is the
 last resort: a dispatched child
 that goes idle without writing a return first gets one nudge after a 60-second
 grace period, naming the step, its session, and the mailbox path, and asking for
-its return without redoing work. If it still writes no return one more grace
-window after that nudge, the step fails and logs `return_missing` with its
-session, outcome, and idle time. A child step that reaches its bound instead is
+its return without redoing work. A child already idle with `outcome: "failed"`
+whose idle error classifies to a non-policy response such as `run_backoff` gets
+no nudge: it takes the missing-return failure path on that tick, so its
+classified policy applies instead of restarting a turn the provider rejected. If
+the child still writes no return one more grace window after its nudge, the step
+fails and logs `return_missing` with its session, outcome, and idle time. A child step that reaches its bound instead is
 killed and logs `bound_overrun` with its step, verb, attempt, retries, tokens
 with their source, and duration, and its work is checkpointed under
 `<runDir>/checkpoint/<step-id>.json`. The retry's brief carries a prior-attempt
