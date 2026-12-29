@@ -403,6 +403,34 @@ assert_contains "$auto_shaper_agent" 'report the stopped batch in `## Rejected o
 assert_contains "$auto_shaper_agent" 'any stopped batch of 10 or more files that arrived without the reported batch and approval' \
   "auto_shaper_task report contract names a stopped batch without the reported batch and approval"
 
+# Repeated-link link-strip prohibition: the base react protocol is the only
+# resolution, a strip-only edit is never a regroup, and the hub disposition
+# line reports it as surfaced because link-stripping is not a reorganization.
+assert_contains "$task_skill" 'surfaced because link-stripping is not a reorganization' \
+  "base task skill names the link-stripping surfaced reason in the react protocol"
+assert_contains "$task_skill" 'Every surfaced reason describes how the body is organized or why no reorganization happened, including a warn cleared only by stripping link syntax, and the value of a single link is never a reason.' \
+  "base task skill extends the surfaced-reason clause to link-stripping"
+assert_contains "$task_skill" 'The disposition reads `regrouped` or `surfaced because <reason>`, the only two the react protocol allows; a warn cleared only by stripping link syntax without moving any material is reported as `surfaced because link-stripping is not a reorganization` and never as `regrouped`.' \
+  "base task skill disposition line reports a strip-only clear as surfaced, never regrouped"
+assert_count "$task_skill" 'the only two the react protocol allows' 1 \
+  "base task skill keeps the two-value disposition set once"
+assert_not_contains "$task_skill" 'regrouped` or `surfaced because <reason>`, the only two the react protocol allows, or `' \
+  "base task skill adds no third disposition"
+assert_contains "$task_fix_skill" 'The base **Repeated-link react protocol** is the only resolution for a `repeated-link` warn: converting a link to plain text without moving its material is not a resolution, and a strip-only edit must not be proposed, approved, applied, or reported as `regrouped`' \
+  "task_fix forbids link-stripping as a repeated-link resolution in Remediate"
+assert_contains "$task_fix_skill" 'a warn that clears only by stripping link syntax without moving any material, reported as `surfaced because link-stripping is not a reorganization`' \
+  "task_fix surfaced-reasons list includes link-stripping is not a reorganization"
+assert_contains "$task_fix_skill" 'a strip-only edit must not be proposed, approved, applied, or reported as `regrouped`, and is reported as `surfaced because link-stripping is not a reorganization`' \
+  "task_fix output contract forbids reporting a strip-only edit as regrouped"
+assert_contains "$auto_shaper_agent" 'The base **Repeated-link react protocol** is the only resolution for a `repeated-link` warn: converting a link to plain text without moving its material is not a resolution, so a strip-only proposal is rejected or surfaced rather than applied as a regroup or reported as `regrouped`.' \
+  "auto_shaper_task policy rejects a strip-only repeated-link proposal"
+assert_contains "$auto_shaper_agent" 'The base **Repeated-link react protocol** is the only resolution for a `repeated-link` warn: converting a link to plain text without moving its material is not a resolution, so a strip-only proposal is rejected or surfaced, never applied as a regroup or reported as `regrouped`' \
+  "auto_shaper_task remediation forbids applying or reporting a strip-only edit as a regroup"
+assert_contains "$auto_shaper_agent" 'a strip-only edit that converts a link to plain text without moving its material is not a regroup: reject or surface it, report it as `surfaced because link-stripping is not a reorganization`, and never report it as `regrouped`' \
+  "auto_shaper_task output contract forbids reporting a strip-only edit as regrouped"
+assert_contains "$auto_shaper_agent" 'any rejected or surfaced strip-only `repeated-link` proposal' \
+  "auto_shaper_task report contract lists a strip-only proposal in Rejected or surfaced"
+
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/task-standing-docs.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 

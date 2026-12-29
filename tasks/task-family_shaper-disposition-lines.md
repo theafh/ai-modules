@@ -17,7 +17,7 @@ reported-by: "Andreas Hoffmann"
 
 - `plugins/ai_dev/skills/task/SKILL.md` **Repeated-link disposition line.** says "Every surface that dispositions a `repeated-link` finding reports it in this shared per-finding disposition line shape, one line per finding" and names `auto_shaper_task` among the writing owners.
 - `plugins/ai_dev/agents/auto_shaper_task.md` `<output_contract>` currently says "Report each repeated-link regroup in the base `<lint>` **Repeated-link disposition line** shape." In session `ses_d5d07b2fcffePNVQ7D4dgGf18m` (2026-12-23, no-cms), the report summarized 32 `repeated-link` findings as one sentence in its repeated-link section and Run summary and carried no `repeated-link:` line for any of them.
-- Live [the repeated-link link-strip task](task-family_repeated-link-link-strip-repair.md) edits the same agent's `<output_contract>` and `tests/task/script_tests/contract_run.sh`; coordinate clauses and assertions.
+- Finished [the repeated-link link-strip task](archive/task-family_repeated-link-link-strip-repair.md) edits the same agent's `<output_contract>` and `tests/task/script_tests/contract_run.sh`; coordinate clauses and assertions.
 
 ## Approach
 

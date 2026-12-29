@@ -2,9 +2,11 @@
 description: "Name the Repeated-link react protocol as the only resolution in task_fix and auto_shaper_task, forbid link-stripping as a regroup, and make a strip-only clear report surfaced rather than regrouped."
 scope: plugins/ai_dev
 created: 2026-12-25T11:02:32Z
-updated: 2026-12-26T01:47:54Z
-status: ready
+updated: 2026-12-29T07:02:35Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Forbid link-stripping as a repeated-link resolution
@@ -24,7 +26,7 @@ reported-by: "Andreas Hoffmann"
 - In `plugins/ai_dev/skills/task_fix/SKILL.md` **Remediate.**, `<surface_for_review>` **Repeated-link findings**, and `<output_contract>`, state that the base **Repeated-link react protocol** is the only resolution for a `repeated-link` warn, that converting a link to plain text without moving its material is not a resolution, and that a strip-only edit must not be proposed, approved, applied, or reported as `regrouped`.
 - In `plugins/ai_dev/agents/auto_shaper_task.md` `<policy>`, `<remediate>`, and `<output_contract>`, carry the same prohibition and make a strip-only proposal a rejected or surfaced item rather than an applied regroup.
 - In `plugins/ai_dev/skills/task/SKILL.md`, rewrite the **Repeated-link react protocol.** `surfaced because <reason>` definition and its "Every surfaced reason describes how the body is organized, and the value of a single link is never a reason" clause in place so both also carry a warn cleared only by stripping link syntax, and rewrite **Repeated-link disposition line.**'s existing sentence "The disposition reads `regrouped` or `surfaced because <reason>`, the only two the react protocol allows." in place to state that such a warn is reported as `surfaced because link-stripping is not a reorganization` and never as `regrouped`, preserving the two-value disposition set. Extend `plugins/ai_dev/skills/task_fix/SKILL.md` **Repeated-link findings**'s closed surfaced-reasons list in place with `link-stripping is not a reorganization`, so the list matches the hub. This settles the report's "unresolved, not `regrouped`" wording onto the existing `surfaced because <reason>` value rather than adding a third disposition.
-- Add deterministic content assertions to `tests/task/script_tests/contract_run.sh` covering the `task_fix` prohibition, the `auto_shaper_task` prohibition, and the disposition-line sentence, and run the task-family deterministic gate. Coordinate with [the batch confirmation task](archive/task-family_auto-shaper-batch-confirmation.md): both edit `plugins/ai_dev/skills/task_fix/SKILL.md`, `plugins/ai_dev/agents/auto_shaper_task.md`, and `tests/task/script_tests/contract_run.sh`, so keep each other's clauses and assertions when applying.
+- Add deterministic content assertions to `tests/task/script_tests/contract_run.sh` covering the `task_fix` prohibition, the `auto_shaper_task` prohibition, and the disposition-line sentence, and run the task-family deterministic gate. Coordinate with [the batch confirmation task](task-family_auto-shaper-batch-confirmation.md): both edit `plugins/ai_dev/skills/task_fix/SKILL.md`, `plugins/ai_dev/agents/auto_shaper_task.md`, and `tests/task/script_tests/contract_run.sh`, so keep each other's clauses and assertions when applying.
 
 ## Acceptance
 
