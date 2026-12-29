@@ -409,6 +409,52 @@ assert_contains "$task_implement_skill" 'stops at work done once every Acceptanc
   "task_implement boundary gates done on Acceptance-named checks plus cheap surfaces"
 assert_not_contains "$task_implement_skill" 'suite green' \
   "task_implement boundary drops the suite-green done-gate wording"
+
+# Stamp order: the implemented stamp lands only after tests are built and the
+# acceptance-named verifications pass, and before docs and versions are updated.
+implement_step_line=$(grep -n '^5\. \*\*Implement in order\.' "$task_implement_skill" | cut -d: -f1)
+test_step_line=$(grep -n '^6\. \*\*Build the tests\.' "$task_implement_skill" | cut -d: -f1)
+verify_step_line=$(grep -n '^7\. \*\*Cross-check, then run the verifications the acceptance names\.' "$task_implement_skill" | cut -d: -f1)
+stamp_step_line=$(grep -n -F 'stamp `status: implemented`' "$task_implement_skill" | cut -d: -f1)
+docs_step_line=$(grep -n '^9\. \*\*Update docs and versions\.' "$task_implement_skill" | cut -d: -f1)
+for line in "$implement_step_line" "$test_step_line" "$verify_step_line" "$stamp_step_line" "$docs_step_line"; do
+  [ -n "$line" ] || fail "task_implement workflow keeps its numbered implement, test, verify, stamp, and docs steps"
+done
+[ "$(printf '%s\n' "$stamp_step_line" | wc -l | tr -d ' ')" = 1 ] \
+  || fail "task_implement carries the status: implemented stamp sentence in exactly one step"
+implement_step_text=$(sed -n "${implement_step_line}p" "$task_implement_skill")
+if printf '%s\n' "$implement_step_text" | grep -Fq 'status: implemented'; then
+  fail "task_implement step 5 no longer carries the implemented stamp"
+fi
+if printf '%s\n' "$implement_step_text" | grep -Fq '`implemented-by`'; then
+  fail "task_implement step 5 no longer writes implemented-by"
+fi
+stamp_step_text=$(sed -n "${stamp_step_line}p" "$task_implement_skill")
+printf '%s\n' "$stamp_step_text" | grep -q '^[0-9][0-9]*\. ' \
+  || fail "task_implement stamp lands in a numbered workflow step"
+for field in 'status: implemented' '`implemented-by`' '`design-extended: true`' '`updated`'; do
+  printf '%s\n' "$stamp_step_text" | grep -Fq "$field" \
+    || fail "task_implement post-verification stamp step carries $field"
+done
+[ "$test_step_line" -lt "$stamp_step_line" ] \
+  || fail "task_implement stamp step follows the test-building step"
+[ "$verify_step_line" -lt "$stamp_step_line" ] \
+  || fail "task_implement stamp step follows the verification step"
+[ "$stamp_step_line" -lt "$docs_step_line" ] \
+  || fail "task_implement stamp step precedes Update docs and versions"
+[ "$implement_step_line" -lt "$test_step_line" ] && [ "$test_step_line" -lt "$verify_step_line" ] \
+  && [ "$verify_step_line" -lt "$docs_step_line" ] \
+  || fail "task_implement workflow keeps implement, test, verify, docs step order"
+assert_count "$task_implement_skill" 'status: implemented' 1 \
+  "task_implement carries status: implemented only in the post-verification stamp step"
+
+boundary_line=$(grep -n '^task_implement does the work' "$task_implement_skill" | cut -d: -f1)
+[ -n "$boundary_line" ] || fail "task_implement boundary keeps its opening sentence"
+boundary_text=$(sed -n "${boundary_line}p" "$task_implement_skill")
+stop_pos=$(printf '%s' "$boundary_text" | awk '{print index($0, "stops at work done once every Acceptance-named check plus the cheap repo surfaces have passed")}')
+stamp_pos=$(printf '%s' "$boundary_text" | awk '{print index($0, "stamps `implemented`")}')
+[ "$stop_pos" -gt 0 ] && [ "$stamp_pos" -gt 0 ] && [ "$stop_pos" -lt "$stamp_pos" ] \
+  || fail "task_implement boundary names the stop condition before the stamp mention"
 assert_contains "$task_audit_skill" 'write `status: implemented` and bump `updated`, which is the base `<status_discipline>` re-audit re-open' \
   "task_audit re-opens an audited task on a re-audit gap verdict"
 assert_contains "$task_audit_skill" 'Route gaps on an archived `finished` task, and any finding the base `<status_discipline>` follow-up rule sends to a new task, to a new task under that rule.' \

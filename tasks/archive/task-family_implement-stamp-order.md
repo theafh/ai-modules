@@ -2,8 +2,10 @@
 description: "Move task_implement's implemented stamp after tests and verification pass, so a task is never stamped done on an untested tree."
 scope: plugins/ai_dev/skills/task_implement
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-28T07:52:38Z
-status: ready
+updated: 2026-12-29T11:07:29Z
+status: finished
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 reported-by: "Andreas Hoffmann"
 ---
 
@@ -17,7 +19,7 @@ reported-by: "Andreas Hoffmann"
 
 - `plugins/ai_dev/skills/task_implement/SKILL.md` `<workflow>` opens "Run in order." Step 5 "Implement in order" contains "Honor the base skill's `<backward_move_guard>`, stamp `status: implemented`, write `implemented-by` resolved via `<user_name_chain>`, and bump `updated`." Step 6 is "Build the tests." and step 7 is "Cross-check, then run the verifications the acceptance names." The `<boundary>` says the skill "stamps `implemented` in place, and stops at work done once every Acceptance-named check plus the cheap repo surfaces have passed."
 - In session `ses_d4e0224f5ffeH7wyDSUQBucAqI` (2026-12-26), the agent stamped `implemented` at 11:32:27 before targeted tests ran; `local_error_bytes_out` failed at 11:40:43 and `reconciliation` failed at 11:44:43, test files were edited afterward, and the task was never re-stamped. A class sweep found seven further in-window instances.
-- [The implement base-skill-read task](task-family_implement-base-skill-read.md) edits the same skill and `tests/task/script_tests/contract_run.sh`; coordinate the step-5 wording and test assertions.
+- [The implement base-skill-read task](../task-family_implement-base-skill-read.md) edits the same skill and `tests/task/script_tests/contract_run.sh`; coordinate the step-5 wording and test assertions.
 
 ## Approach
 
