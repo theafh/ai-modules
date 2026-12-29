@@ -2186,8 +2186,9 @@ function norm_abs_path(p,    full, n, parts, i, comp, stack, top, out) {
 
 # find_path_reaches_charter reports whether the find path operand p can reach
 # the repo-root CHARTER.md, i.e. whether p resolves to the charter itself or to
-# an ancestor directory of it. A glob-carrying operand stays conservatively
-# reachable because the shell may expand it to such a path.
+# an ancestor directory of it. A glob-carrying operand or one carrying an
+# unresolved shell expansion (a variable, command substitution, or tilde) stays
+# conservatively reachable because the shell may expand it to such a path.
 function path_reaches_base(abs, cbase) {
   if (abs == cbase) return 1
   if (abs == "/") return 1
@@ -2198,6 +2199,7 @@ function path_reaches_base(abs, cbase) {
 function find_path_reaches_charter(p,    abs, cbase, rbase) {
   if (p == "") p = "."
   if (index(p, "*") > 0 || index(p, "?") > 0 || index(p, "[") > 0) return 1
+  if (index(p, "$") > 0 || index(p, "`") > 0 || substr(p, 1, 1) == "~") return 1
   abs = norm_abs_path(p)
   cbase = norm_abs_path(repo_root "/CHARTER.md")
   if (path_reaches_base(abs, cbase)) return 1

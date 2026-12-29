@@ -536,6 +536,8 @@ expect_pass "find delete unrelated subdir chained passes" "$(bash_json "$charter
 expect_block "find delete charter name" "$(bash_json "$charter_repo" 'find . -name CHARTER.md -delete')"
 expect_block "find delete charter operand" "$(bash_json "$charter_repo" 'find CHARTER.md -delete')"
 expect_block "find exec explicit charter argument" "$(bash_json "$charter_repo" 'find .task_auto_check/foo -exec rm CHARTER.md \;')"
+expect_block "find delete unresolved variable path" "$(bash_json "$charter_repo" 'find $HOME -name CHARTER.md -delete')"
+expect_block "find delete tilde path" "$(bash_json "$charter_repo" 'find ~ -name CHARTER.md -delete')"
 expect_pass "find delete negated charter name passes" "$(bash_json "$charter_repo" "find . ! -name CHARTER.md -delete")"
 expect_pass "find delete -not charter name passes" "$(bash_json "$charter_repo" "find . -not -name CHARTER.md -delete")"
 expect_pass "find delete OR charter then non-matching passes" "$(bash_json "$charter_repo" "find . -name CHARTER.md -o -name '*.txt' -delete")"
