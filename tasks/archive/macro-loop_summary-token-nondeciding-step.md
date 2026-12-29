@@ -2,9 +2,11 @@
 description: "Emit macro-loop's generic Summary token hint only for the repeat step whose verb the predicate reads, not for every step in a prose-token repeat."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-27T22:03:33Z
-updated: 2026-12-28T06:16:25Z
-status: ready
+updated: 2026-12-29T13:43:00Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Scope the Summary token hint to the deciding repeat step

@@ -306,18 +306,18 @@ export function renderPrompt(input: {
     const summaryHint = predicateSummaryHint(instance, state, instance.roundEndIndex)
     if (summaryHint !== null) {
       lines.push(summaryHint)
-    } else if (
-      instance.repeat !== null &&
-      (instance.repeat.until === "audit_stamped" ||
-        instance.repeat.until === "findings_zero" ||
-        instance.repeat.until === "review_clean" ||
-        instance.repeat.until === "no_bugs")
-    ) {
-      // Only the audit and review predicates read a prose token, so a
-      // `status_is(...)` round gives its non-deciding steps no summary rule.
-      lines.push(
-        'Summary token: the repeat predicate reads a one-line summary; a passing audit summary begins with "audited" and a passing review summary begins with "clean".',
-      )
+    }
+    // The generic line names only the "audited" and "clean" tokens, so it goes
+    // to the deciding audit or review step of those predicates alone. A
+    // `findings_zero` audit keeps its own "no findings" repeat rule and a
+    // `status_is(...)` repeat emits no generic line at all.
+    if (instance.repeat !== null && instance.repeat.until !== "findings_zero") {
+      const deciding = decidingVerb(instance.repeat.until)
+      if (deciding !== null && deciding === instance.verb) {
+        lines.push(
+          'Summary token: the repeat predicate reads a one-line summary; a passing audit summary begins with "audited" and a passing review summary begins with "clean".',
+        )
+      }
     }
   } else {
     lines.push("This is a compacted brief after a context-limit rejection; carry out the step and return.")
