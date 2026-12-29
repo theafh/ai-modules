@@ -1325,6 +1325,74 @@ def check_lint_outcome_command_form(text: str) -> None:
         )
 
 
+def check_stale_schema_convention_contract(text: str) -> None:
+    """Pin the stale SCHEMA import/update convention classification.
+
+    `<diff_block_classification>`'s contradicting-canonical-semantics branch
+    names the superseded convention that tells import or update work to skip
+    the `wiki_import` proposal gate as an illustration and requires an audit
+    to surface it, not preserve it.
+    """
+
+    block = flat(section(text, "diff_block_classification"))
+    require(
+        "Write the wiki changes directly when asked to import or update" in block,
+        "<diff_block_classification> lost the superseded SCHEMA import/update "
+        "convention illustration",
+    )
+    require(
+        "proposal gate" in block,
+        "<diff_block_classification> lost the wiki_import proposal gate reference",
+    )
+    require(
+        "contradicts the current mandatory three-H2 proposal gate" in block
+        and "proposal-only precedence" in block,
+        "<diff_block_classification> does not name the canonical semantics the "
+        "stale convention contradicts",
+    )
+    require(
+        "surfaced for the user, not preserved" in block,
+        "<diff_block_classification> does not require surfacing the stale "
+        "convention instead of preserving it",
+    )
+
+
+def stale_schema_convention_prior(text: str) -> str:
+    """Rebuild the prior wording that lacked the stale-convention example."""
+
+    return text.replace(
+        "        origin contract, so it is surfaced, not kept. A `SCHEMA.md`\n"
+        "        convention that tells import or update work to skip the\n"
+        "        `wiki_import` proposal gate is a second motivating\n"
+        "        illustration: a convention saying `Write the wiki changes\n"
+        "        directly when asked to import or update` and apply them\n"
+        "        instead of stopping for approval at the proposal step\n"
+        "        contradicts the current mandatory three-H2 proposal gate and\n"
+        "        proposal-only precedence, so it is surfaced for the user, not\n"
+        "        preserved. An undeclared\n",
+        "        origin contract, so it is surfaced, not kept. An undeclared\n",
+    )
+
+
+def check_stale_schema_convention(text: str) -> None:
+    """Run the stale-convention contract and prove its fail branch."""
+
+    check_stale_schema_convention_contract(text)
+    prior = stale_schema_convention_prior(text)
+    require(
+        prior != text,
+        "self-test fixture did not reconstruct the prior stale-convention text",
+    )
+    try:
+        check_stale_schema_convention_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: stale-convention check accepted prior text without the example"
+        )
+
+
 def check_propagation_report_contract(text: str) -> None:
     """Pin the propagation-report fields inside `<verify_output>`.
 
@@ -1416,6 +1484,8 @@ def main() -> int:
                 lambda: check_lint_outcome_command_form(text),
             "propagation_report":
                 lambda: check_propagation_report(text),
+            "stale_schema_convention":
+                lambda: check_stale_schema_convention(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -1658,6 +1728,7 @@ def main() -> int:
     check_log_heading_clock_read(text)
     check_lint_outcome_command_form(text)
     check_propagation_report(text)
+    check_stale_schema_convention(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")

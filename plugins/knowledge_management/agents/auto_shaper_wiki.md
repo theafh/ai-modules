@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.36
+version: 1.11.37
 model: inherit
 background: false
 effort: high
@@ -800,7 +800,15 @@ the fix move.
         uses. A `### raw/ Frontmatter` block teaching the superseded
         `source_url: file://…` form is the motivating illustration: it
         is not an extension but a contradiction of the current two-field
-        origin contract, so it is surfaced, not kept. An undeclared
+        origin contract, so it is surfaced, not kept. A `SCHEMA.md`
+        convention that tells import or update work to skip the
+        `wiki_import` proposal gate is a second motivating
+        illustration: a convention saying `Write the wiki changes
+        directly when asked to import or update` and apply them
+        instead of stopping for approval at the proposal step
+        contradicts the current mandatory three-H2 proposal gate and
+        proposal-only precedence, so it is surfaced for the user, not
+        preserved. An undeclared
         locked-slot insert-only extension the linter reports as
         acknowledged is preserved the same way: no restore move fires
         on it.

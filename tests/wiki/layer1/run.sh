@@ -5116,6 +5116,14 @@ a13_wiki_fix_report_propagation_contract() {
     python3 "$WIKI_FIX_REPORT_CONTRACT"
 }
 
+# a14: <diff_block_classification> names the superseded SCHEMA convention that
+# tells import/update work to skip the wiki_import proposal gate as a
+# contradicting-canonical-semantics example to surface, not preserve; the prior
+# text without the example fails the check.
+a14_stale_schema_convention_contract() {
+    python3 "$AGENT_CONTRACT" --only stale_schema_convention
+}
+
 # c1: the hub's page-update and log-entry rules stay stated, the durable
 # behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
@@ -6304,6 +6312,7 @@ scenario a10 "auto_shaper audit heading literal template"        a10_audit_headi
 scenario a11 "wiki log heading clock-read contract"              a11_log_heading_clock_read_contract
 scenario a12 "auto_shaper lint outcome command form"             a12_lint_outcome_command_form_contract
 scenario a13 "wiki_fix report propagation contract"              a13_wiki_fix_report_propagation_contract
+scenario a14 "auto_shaper stale SCHEMA convention surfaced"   a14_stale_schema_convention_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract

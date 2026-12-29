@@ -2,9 +2,11 @@
 description: "Make auto_shaper_wiki surface the stale SCHEMA convention that tells import/update work to skip the wiki_import proposal gate, instead of preserving it."
 scope: plugins/knowledge_management
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-26T02:41:59Z
-status: ready
+updated: 2026-12-29T04:31:58Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Surface the stale SCHEMA import/update convention in wiki audits
