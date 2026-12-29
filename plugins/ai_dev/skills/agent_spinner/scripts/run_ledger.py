@@ -959,7 +959,8 @@ class Ledger(object):
         """Return the normalized recorded-copy paths a row may read.
 
         Only copies recorded under the run directory are admitted: the row's
-        own brief, start marker, and return; the snapshot and baseline copies
+        own brief, start marker, and return; the relayed upstream return at
+        `.agent_spinner/returns/<relay>.md`; the snapshot and baseline copies
         under the run directory; the run's per-file diffs under `diffs/`; and
         any path the row's permission block explicitly permits. A live
         working-tree path named in the brief body is never admitted.
@@ -5229,7 +5230,7 @@ def build_parser():
         "--unit-path",
         action="append",
         default=[],
-        metavar="LABEL:PATH",
+        metavar="LABEL=PATH",
         help="the added row's target path, given as LABEL=PATH",
     )
     p.set_defaults(func=cmd_rows)

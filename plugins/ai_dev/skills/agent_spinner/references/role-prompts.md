@@ -56,10 +56,10 @@ Read each path named on the `Read:` line and on the brief's rendered
 `Read these materialized inputs at their absolute paths:` line in full, and
 open no other path.
 
-Read: [the snapshot copies the run records; `brief` materializes each relayed
-return, `request.txt`, and `intent.md` as a snapshot copy under
-`snapshots/inputs/<label>/` and renders the absolute path of each, so read
-those rendered paths].
+Read: [the snapshot copies the run records; for a non-withheld brief that
+carries `--relay`, `brief` materializes each relayed return, `request.txt`,
+and `intent.md` as a snapshot copy under `snapshots/inputs/<label>/` and
+renders the absolute path of each, so read those rendered paths].
 
 Write: [the one return path, and the one target path where this pass holds a
 write grant].

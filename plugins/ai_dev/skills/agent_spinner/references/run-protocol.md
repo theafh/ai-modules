@@ -57,7 +57,8 @@ the orchestrator's own scratch area, where the intermediate files it keeps for
 itself belong. Its own `.gitignore` hides it from git.
 
 Every brief keeps its helper out of the directory, apart from the helper's own
-brief, start marker, and return, and the recorded copies under
+brief, start marker, and return, the relayed upstream return at
+`.agent_spinner/returns/<relay>.md`, and the recorded copies under
 `snapshots/inputs/<label>/` and the baseline copies under
 `baseline/inputs/<label>/` and `baseline/copies/`, plus any path its permission
 block permits. A brief admits no live working-tree path. No brief lets a helper
@@ -304,9 +305,11 @@ reference, written to a file under the run directory before the call. It
 records each path the log shows read in full as tool evidence, each read
 outside the row's admitted inputs — the recorded copies under
 `snapshots/inputs/<label>/` and `baseline/inputs/<label>/` or
-`baseline/copies/`, the run's per-file diffs under `diffs/`, the row's own
-brief, start marker, and return, and any path its permission block permits,
-never a live working-tree path named only in the brief — each shell command
+`baseline/copies/`, the relayed upstream return at
+`.agent_spinner/returns/<relay>.md`, the run's per-file diffs under `diffs/`,
+the row's own brief, start marker, and return, and any path its permission
+block permits, never a live working-tree path named only in the brief — each
+shell command
 that invokes the ledger, and each spawn call. On a
 row already accepted, the audit adds its records and
 leaves the row's state unchanged. At the inline floor, where one context runs
@@ -381,9 +384,10 @@ Every reading pass reads a snapshot, a file copy under `snapshots/inputs/<label>
 made by `snapshot`, and a blind pass reads `snapshot --base`. A pass's admitted
 inputs are the recorded copies under `snapshots/inputs/<label>/` and the
 baseline copies under `baseline/inputs/<label>/` and `baseline/copies/`, the
-run's per-file diffs under `diffs/`, the row's own brief, start marker, and
-return, and any path its permission block permits; a brief admits no live
-working-tree path. One `snapshot` call
+relayed upstream return at `.agent_spinner/returns/<relay>.md`, the run's
+per-file diffs under `diffs/`, the row's own brief, start marker, and return,
+and any path its permission block permits; a brief admits no live working-tree
+path. One `snapshot` call
 records every path it names for the row, so a pass that reads several committed
 files carries a receipt for each. The run writes no ref, tree, commit, or object
 into the user's repository.
@@ -609,7 +613,7 @@ every accepted finding record still gets its verify row before the run reports.
   label already on the roster and a case-folded slug collision with any
   existing or same-batch row before writing anything, and it is mutually
   exclusive with `--from-records`, `--from-repair-list`, and `--from-gaps`.
-- `--unit-path LABEL:PATH`: the added row's target path, spelled `LABEL=PATH`
+- `--unit-path LABEL=PATH`: the added row's target path, spelled `LABEL=PATH`
   on the command line (for example
   `--unit-path draft:structure=docs/structure.md`).
 
