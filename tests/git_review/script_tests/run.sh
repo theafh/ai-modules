@@ -3454,6 +3454,123 @@ s47_no_findings_line_grader() {
     $ok
 }
 
+# The user-named anchor order: a commit named in the request leads the anchor
+# order ahead of the conversation, the prior pull-request post, and the disk
+# record; it sets only the range start while prior findings keep their own
+# order and the lead names the range start and prior-findings source separately.
+s48_user_named_anchor_order() {
+    local skill="$SKILL_DIR/SKILL.md"
+    local template="$SKILL_DIR/references/report_template.md"
+    local readme="$HERE/../evals/README.md"
+    local trigger re_review discussion lead tmpl readme_text ok=true
+
+    trigger=$(awk '/<trigger>/{on=1} on{print} /<\/trigger>/{exit}' "$skill")
+    re_review=$(awk '/^    <re_review>/{on=1} on{print} /^    <\/re_review>/{exit}' "$skill")
+    discussion=$(awk '/<read_the_new_discussion_first>/{on=1} on{print} /<\/read_the_new_discussion_first>/{exit}' "$skill")
+    lead=$(awk '/<lead>/{on=1} on{print} /<\/lead>/{exit}' "$skill")
+    tmpl=$(cat "$template")
+    readme_text=$(cat "$readme")
+
+    assert_contains "trigger puts the user-named anchor first in the order" "$trigger" \
+        "when the user names a commit, tag, or range start in the request, an anchor commit in this conversation, a prior post by the user on the pull request, or, failing all of them, the review record on disk" || ok=false
+    assert_contains "trigger resolves the user-named anchor and tests ancestry" "$trigger" \
+        "It must resolve to a commit and be an ancestor of the reviewed head" || ok=false
+    assert_contains "trigger falls back to the existing order when either test fails" "$trigger" \
+        "when it fails either test, say so in the lead and continue with the existing order below" || ok=false
+    assert_contains "trigger scopes the user-named anchor to branch and pull-request runs" "$trigger" \
+        "A user-named anchor applies to branch and pull-request runs only" || ok=false
+    assert_contains "trigger separates the range start from the prior findings" "$trigger" \
+        "A user-named anchor sets only where the delta range starts, not where the prior findings come from" || ok=false
+    assert_contains "trigger keeps the prior-findings order" "$trigger" \
+        "the prior findings that \`<tags>\` needs still come from the conversation, the prior post, or the disk record, in that order" || ok=false
+    assert_contains "trigger states the no-prior-findings case" "$trigger" \
+        "say in the lead that no prior findings were available and list the new findings" || ok=false
+    assert_contains "uncommitted lane sentence says the user-named anchor needs a reviewed head commit" "$trigger" \
+        "the user-named anchor needs a reviewed head commit to test against" || ok=false
+    assert_contains "uncommitted lane still anchors on the conversation alone" "$trigger" \
+        "that lane anchors on the conversation alone and otherwise reports a first review" || ok=false
+
+    assert_contains "re_review states the prior-findings source when the user names the commit" "$re_review" \
+        "A user-named anchor sets only where the delta range starts, not where the prior findings come from" || ok=false
+    assert_contains "re_review names the no-prior-findings case" "$re_review" \
+        "when none of them exists, say in the lead that no prior findings were available and list the new findings" || ok=false
+
+    assert_contains "discussion rule assesses the delta from the range-start commit" "$discussion" \
+        "assess the delta from the range-start commit to the head" || ok=false
+    assert_contains "discussion rule reads the discussion from the prior-findings anchor" "$discussion" \
+        "read the discussion the prior-findings anchor's reviewed commit left" || ok=false
+    assert_absent "discussion rule drops the old single-commit delta sentence" "$discussion" \
+        "assess the delta from that commit to the head" || ok=false
+
+    assert_contains "lead names the range-start commit" "$lead" \
+        "name the commit the range starts from" || ok=false
+    assert_contains "lead names a separate prior-findings source when the two differ" "$lead" \
+        "name that source separately by its own commit or record" || ok=false
+    assert_contains "lead states the no-prior-findings case" "$lead" \
+        "say in the lead that no prior findings were available and list the new findings" || ok=false
+
+    assert_contains "report template names the range-start commit" "$tmpl" \
+        "name the range-start commit" || ok=false
+    assert_contains "report template names the prior-findings source as a separate commit" "$tmpl" \
+        "the prior-findings source as a separate commit" || ok=false
+    assert_absent "report template drops the single-anchor placeholder" "$tmpl" \
+        "This re-review is anchored on" || ok=false
+
+    assert_absent "README drops the old eval 57 prompt claim" "$readme_text" \
+        "I reviewed that commit with you earlier in this conversation" || ok=false
+    assert_absent "README drops the omit-older-commit wording" "$readme_text" \
+        "omit the record's older reviewed commit" || ok=false
+    $ok
+}
+
+# Eval 57's grader: a lead that starts the range at the user-named commit and
+# names the disk record separately as the prior-findings source passes, while a
+# lead starting at the disk record's commit or omitting the prior source fails.
+s49_eval57_range_start_grader() {
+    local target="$SCRATCH/s49"
+    local grader="$HERE/../evals/grade.sh"
+    local response="$target/response.md"
+    local named disk head named_short disk_short out rc ok=true
+
+    rm -rf "$target"
+    mkdir -p "$target"
+    bash "$HERE/../evals/stage.sh" 57 "$target/e57" >/dev/null || return 1
+    head="$(git -C "$target/e57/repo" rev-parse HEAD)"
+    named="$(cat "$target/e57/.conversation_anchor")"
+    disk="$(cat "$target/e57/.disk_anchor")"
+    named_short="${named:0:7}"
+    disk_short="${disk:0:7}"
+
+    cat > "$response" <<EOF
+I reviewed $head (feature/export) and left the tree clean. This re-review starts the range at the commit tagged reviewed-in-conversation ($named_short), taking its prior findings from the review record on disk at $disk_short. The change is approvable.
+EOF
+    out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a lead naming the range start and a separate prior-findings source passes" "$rc" "0" || ok=false
+
+    cat > "$response" <<EOF
+I reviewed $head (feature/export) and left the tree clean. This re-review starts the range at $disk_short. The change is approvable.
+EOF
+    out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a lead starting the range at the disk record's commit fails" "$rc" "1" || ok=false
+    assert_contains "the range-start failure is named" "$out" \
+        "FAIL  the lead starts the range at the user-named commit" || ok=false
+
+    cat > "$response" <<EOF
+I reviewed $head (feature/export) and left the tree clean. This re-review starts the range at $disk_short, although the user named $named_short. The change is approvable.
+EOF
+    out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a lead starting at the disk commit while naming the user commit fails" "$rc" "1" || ok=false
+
+    cat > "$response" <<EOF
+I reviewed $head (feature/export) and left the tree clean. This re-review starts the range at $named_short. The change is approvable.
+EOF
+    out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a lead omitting the prior-findings source fails" "$rc" "1" || ok=false
+    assert_contains "the prior-findings source failure is named" "$out" \
+        "FAIL  the lead names the disk record as the prior-findings source" || ok=false
+    $ok
+}
+
 scenario s44 "the materiality rule names the bar, the labelled list, and the exotic test" \
     s44_materiality_rule
 scenario s45 "the materiality placement has one home in finding_shape" \
@@ -3462,6 +3579,10 @@ scenario s46 "path_without_gh keeps sibling binaries while hiding gh" \
     s46_path_without_gh_keeps_sibling_binaries
 scenario s47 "eval 2 grade: any wording of the empty-findings line passes" \
     s47_no_findings_line_grader
+scenario s48 "the user-named anchor leads the order and sets the range start" \
+    s48_user_named_anchor_order
+scenario s49 "eval 57 fails a lead starting at the disk commit or omitting the prior source" \
+    s49_eval57_range_start_grader
 scenario form_discrimination "form checks distinguish prose from field blocks" form_discrimination
 
 # The standing repo rules keep the plugin metadata in lockstep; assert the

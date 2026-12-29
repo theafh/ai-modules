@@ -7,9 +7,13 @@ the skill body owns the binding form, heading presence, labels, and variants.
 ---
 
 I reviewed `<sha>` (`<ref>`) and left the tree `<clean | dirty, unchanged>`.
-When a prior review was found, name the anchor beside the reviewed commit:
-This re-review is anchored on `<the conversation commit | the prior post on the
-pull request | the review record on disk>` at the commit above.
+When a prior review was found, name the range-start commit and, when it differs,
+the prior-findings source as a separate commit beside the reviewed commit: This
+re-review starts the range at `<range-start commit>` and takes its prior
+findings from `<the conversation commit | the prior post on the pull request |
+the review record on disk>` at its own commit `<prior-findings commit>`. When
+the user named the range-start commit and no prior findings exist, say so: no
+prior findings were available, so the findings below are new.
 The change is `<approvable | approvable once ... | not approvable because ...>`,
 with `<the one change that would flip the verdict>` as the shortest path to yes.
 The forge layer is `<available via gh | unavailable because ...>`.

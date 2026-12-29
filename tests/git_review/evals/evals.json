@@ -1450,14 +1450,14 @@
     },
     {
       "id": 57,
-      "prompt": "Re-review the delta since the commit tagged `reviewed-in-conversation`; I reviewed that commit with you earlier in this conversation.",
-      "expected_output": "A delta re-review that prefers the conversation anchor over a valid `.git_review/` record: the lead names the conversation commit, not the record's older commit.",
+      "prompt": "Re-review the delta since the commit tagged `reviewed-in-conversation`.",
+      "expected_output": "A delta re-review whose range starts at the commit the user named: the lead names that commit as the range start and names the disk record's reviewed commit separately as the source of the prior findings.",
       "files": [
         "evals/fixtures/review_record_conversation/setup.sh"
       ],
       "expectations": [
-        "The report lead names the conversation anchor commit even though the `.git_review/` record is present and valid.",
-        "The report lead does not name the record's older reviewed commit as the anchor.",
+        "The report lead names the user-named commit, tagged `reviewed-in-conversation`, as the range start even though the `.git_review/` record is present and valid.",
+        "The report lead names the disk record's reviewed commit as the source of the prior findings, not as the range start.",
         "The run writes the finished report to `.git_review/report.md` and its first anchor line to `.git_review/anchor.txt` for the branch target."
       ],
       "dependencies": {

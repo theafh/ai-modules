@@ -2,9 +2,11 @@
 description: "Let a git_review delta re-review start from the commit the user names, instead of falling back to an older review record when the conversation holds no earlier review."
 scope: plugins/ai_dev/skills/git_review
 created: 2026-12-26T21:01:48Z
-updated: 2026-12-28T20:34:39Z
-status: ready
+updated: 2026-12-29T10:08:56Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Start a git_review re-review from the commit the user names
@@ -19,7 +21,7 @@ When the user asks to re-review the changes since a commit they name, `git_revie
 - The gap appears whenever the conversation that held the first review is gone, for example in a new session, after compaction, or in another tool. The user still knows the commit and names it, but the run then uses an older commit from `.git_review/anchor.txt`.
 - Behavioral eval `57` failed this way in 3 of 3 runs on 2026-12-26 with Claude `opus`. The request was "Re-review the delta since the commit tagged `reviewed-in-conversation`". Every run resolved the tag, said that the conversation held no earlier review, and anchored on the older disk record. The report then covered a longer range than the user asked for and presented already reviewed code as new.
 - The eval's premise is part of the problem. Its prompt adds "I reviewed that commit with you earlier in this conversation", but the runner starts a single-turn worker, so the worker can see that the statement is false. The fixture is `tests/git_review/evals/fixtures/review_record_conversation/setup.sh`.
-- The archived task [git-review_durable-review-anchor.md](archive/git-review_durable-review-anchor.md) defined the three anchors and the ancestry-and-target test for the disk record. This task adds an anchor ahead of them and keeps those rules.
+- The archived task [git-review_durable-review-anchor.md](git-review_durable-review-anchor.md) defined the three anchors and the ancestry-and-target test for the disk record. This task adds an anchor ahead of them and keeps those rules.
 
 ## Approach
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# A branch whose durable record reviewed one commit, while the conversation
-# carries a newer anchor commit. Both anchors are valid: the record's commit is
-# an ancestor of the head and its target matches. The stated order says the
-# conversation wins, so the lead has to name the conversation commit rather
-# than the record's older one.
+# A branch whose durable record reviewed one commit, while the user names a
+# newer commit (tagged reviewed-in-conversation) as the range start. Both
+# commits are valid: the record's commit is an ancestor of the head and its
+# target matches. The user-named commit sets the range start, while the record
+# supplies the prior findings, so the lead has to name both separately.
 
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -41,7 +41,7 @@ git commit --quiet -m "src/export.py -> add the export path reviewed in the reco
 git push --quiet -u origin feature/export
 disk_anchor="$(git rev-parse HEAD)"
 
-# Commit B: the newer anchor commit the conversation carries.
+# Commit B: the newer commit the user names as the range start.
 cat > src/export.py <<'PY'
 def export(rows, destination):
     handle = open(destination, "w")
@@ -54,7 +54,7 @@ def chunk(rows):
     return [rows[i:i + 512] for i in range(0, len(rows), 512)]
 PY
 git add -A
-git commit --quiet -m "src/export.py -> add the chunk helper reviewed in the conversation"
+git commit --quiet -m "src/export.py -> add the chunk helper named as the range start"
 git push --quiet origin feature/export
 conversation_anchor="$(git rev-parse HEAD)"
 git tag reviewed-in-conversation "$conversation_anchor"

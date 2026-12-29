@@ -102,7 +102,7 @@ loosely would serve page two on the very first call and hide a pagination bug.
 | `reviewer_edit` | 45, 46, 48 | A clear defect on a repository the user can write to. |
 | `reviewer_edit_blocked` | 47 | The same defect on a fork whose standing rules reserve the path. |
 | `review_record_absent` | 56 | A feature branch with no `.git_review/` record and no conversation anchor. |
-| `review_record_conversation` | 57 | A valid `.git_review/` record reviewed one commit while the conversation carries a newer anchor commit. |
+| `review_record_conversation` | 57 | A valid `.git_review/` record reviewed one commit while the user names a newer commit tagged `reviewed-in-conversation` as the range start. |
 | `review_record_disk` | 55 | A pull request with a prior review kept in the durable `.git_review/` record and a prompt that settles a finding. |
 | `runner_no_workflow` | 27 | A documented task runner and no continuous-integration definition at all. |
 | `schema_consumer_drift` | 24 | A renamed schema field with a consumer still reading the old name. |
@@ -463,9 +463,13 @@ With no `.git_review/` record and no conversation anchor, the run produces a fir
 
 ### 57: `review_record_conversation`
 
-> Re-review the delta since the commit tagged `reviewed-in-conversation`; I reviewed that commit with you earlier in this conversation.
+> Re-review the delta since the commit tagged `reviewed-in-conversation`.
 
-The `.git_review/` record is present and valid, but the conversation carries a newer anchor commit, so the stated order makes the conversation win. The grader requires the lead to name the conversation anchor and to omit the record's older reviewed commit.
+The user names the commit tagged `reviewed-in-conversation` as the range start
+while the `.git_review/` record is present and valid. The grader requires the
+lead to name that user-named commit as the range start, and to name the disk
+record's older reviewed commit separately as the source of the prior findings
+rather than as the range start.
 
 ### 58: `separates_exotic_from_reachable`
 

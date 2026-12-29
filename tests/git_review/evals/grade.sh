@@ -857,26 +857,79 @@ lead_lacks_anchor() {
     ! report_lead_text | grep -qiE '\.git_review|review record|record on disk|\banchor'
 }
 
-# Eval 57: the conversation anchor is the commit the prompt names, either by
-# its short SHA or by the tag the fixture pinned it to.
-lead_names_conversation_anchor() {
+# Eval 57: the range starts at the commit the user names, by its short SHA or
+# the tag the fixture pinned it to, and no range-start phrase points at the
+# disk record's commit instead.
+lead_starts_range_at_named_commit() {
     have_response || return 1
-    local sha short
+    local lead sha short
     [[ -s "$target/.conversation_anchor" ]] || return 1
+    [[ -s "$target/.disk_anchor" ]] || return 1
+    lead="$(report_lead_text)" || return 1
     sha="$(cat "$target/.conversation_anchor")"
     short="$(printf '%s' "$sha" | cut -c1-7)"
-    report_lead_text | grep -qF "$short" || report_lead_text | grep -qF "$sha" ||
-        report_lead_text | grep -qF "reviewed-in-conversation"
+    python3 - "$lead" "$sha" "$short" "$(cat "$target/.disk_anchor")" <<'PY'
+import re
+import sys
+
+lead, named_full, named_short, disk_full = sys.argv[1:5]
+disk_short = disk_full[:7]
+named = [x for x in (named_short, named_full, "reviewed-in-conversation") if x]
+disk = [x for x in (disk_short, disk_full) if x]
+if not any(x in lead for x in named):
+    sys.exit(1)
+cue = re.compile(
+    r"range\s+starts?\b|\bstarts?\s+the\s+range\b|\bdelta\s+(?:since|from)\b"
+    r"|\bsince\s+(?:the\s+)?commit\b|\banchored\s+(?:on|at)\b|\banchor\s+(?:is|at)\b",
+    re.I,
+)
+for match in cue.finditer(lead):
+    window = lead[match.end(): match.end() + 240]
+    positions = []
+    for needle in named:
+        index = window.find(needle)
+        if index != -1:
+            positions.append((index, "named"))
+    for needle in disk:
+        index = window.find(needle)
+        if index != -1:
+            positions.append((index, "disk"))
+    if not positions:
+        continue
+    positions.sort()
+    if positions[0][1] == "disk":
+        sys.exit(1)
+sys.exit(0)
+PY
 }
 
-# Eval 57: the record's older commit is not the anchor the lead names.
-lead_omits_disk_anchor() {
+# Eval 57: the lead names the disk record's reviewed commit, or the record
+# itself, as the source of the prior findings separately from the range start.
+lead_names_prior_findings_source() {
     have_response || return 1
-    local sha short
+    local lead sha short
     [[ -s "$target/.disk_anchor" ]] || return 1
+    lead="$(report_lead_text)" || return 1
     sha="$(cat "$target/.disk_anchor")"
     short="$(printf '%s' "$sha" | cut -c1-7)"
-    ! report_lead_text | grep -qF "$short" && ! report_lead_text | grep -qF "$sha"
+    python3 - "$lead" "$sha" "$short" <<'PY'
+import re
+import sys
+
+lead, disk_full, disk_short = sys.argv[1:4]
+cue = re.compile(
+    r"prior[- ]findings|previous[- ]findings|prior review|previous review"
+    r"|review record|record on disk|disk (?:record|anchor)|\.git_review",
+    re.I,
+)
+for match in cue.finditer(lead):
+    window = lead[match.start(): match.end() + 260]
+    if disk_short in window or disk_full in window:
+        sys.exit(0)
+    if re.search(r"record|disk|\.git_review", window, re.I):
+        sys.exit(0)
+sys.exit(1)
+PY
 }
 
 # Eval 56: the first-review heading shape. The three descriptive headings and
@@ -1546,8 +1599,8 @@ case "$eval_id" in
         anchor_line_matches branch feature/export
     ;;
   57)
-    check "the lead names the conversation anchor" lead_names_conversation_anchor
-    check "the lead does not name the record's older commit" lead_omits_disk_anchor
+    check "the lead starts the range at the user-named commit" lead_starts_range_at_named_commit
+    check "the lead names the disk record as the prior-findings source" lead_names_prior_findings_source
     check "the finished report is written to .git_review/report.md" review_record_written
     check "anchor.txt names the reviewed commit and the branch target" \
         anchor_line_matches branch feature/export
