@@ -30,8 +30,25 @@ inline floor, batch delivery, and notice delivery rows.
 
 ## Run directory
 
-The ledger keeps one open run per working root under `.agent_spinner/`. `init`
-refuses while a run is open and names `attach`. The directory holds `run.json`,
+The ledger keeps one open run per working root under `.agent_spinner/`. Every
+verb takes `--root DIR` to select the working root explicitly, defaulting to the
+current directory; a git directory resolves to its toplevel and a
+non-repository directory falls back to itself. `init` refuses while a run is
+open and names `attach`.
+
+A read-only ask that forbids writing inside the repository runs from a
+non-repository temporary working root, selected with `--root DIR` on every verb
+or by changing to that directory before `init`. Copy each repository file the
+ask reads into the temp root before `init`, then pass the copied file's
+root-relative path to `brief --target`, `snapshot`, and `--acceptance`. Path
+resolution stays anchored at the working root, which holds the only copies the
+ledger reads and the only files it writes, so the hashed-walk baseline covers
+the copied corpus. When the working root is not a repository, `init` stores the
+hashed-walk baseline and records a narrowing saying the hashed walk stands in
+for the repository baseline. Write no ledger files by hand: drive every verb
+through the ledger with `--root DIR` or from inside the temp root.
+
+The directory holds `run.json`,
 `roster.tsv`, `ledger.jsonl`, the baseline copies and hashes, `briefs/`,
 `attempts/`, `returns/`, `snapshots/`, `diffs/`, `gates/`, `controls/`, `access/`,
 `kinds/`, `items/`, `scratch/`, and `history/`. `attempts/` holds a superseded
@@ -450,6 +467,11 @@ opens no run; it needs `--cheapest ROUTE` or one or more `--role ROUTE`.
   declares read-only, which is the only source the read-only lever is read from.
   It applies to `--probe` alone, and `init` refuses it otherwise.
 - `--probe`: prepare probe briefs only.
+- `--root DIR`: the working root that holds `.agent_spinner/`, accepted by
+  every verb and defaulting to the current directory. A non-repository temp
+  root records the hashed-walk narrowing at `init`; a read-only ask copies each
+  repository file it reads into that root and passes the root-relative path to
+  `brief --target`, `snapshot`, and `--acceptance`.
 
 ### `attach`
 

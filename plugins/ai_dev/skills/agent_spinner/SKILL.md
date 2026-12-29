@@ -14,7 +14,7 @@ description: >
   one audit stamps the task as audited. Route a backlog-only request to task_*
   and a wiki request to wiki_fix unless the user names agent_spinner or asks
   for helpers; per-harness facts stay with harness_portability.
-version: 1.1.53
+version: 1.1.54
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -24,7 +24,7 @@ license: MIT
 <agent_spinner_skill>
 
 <role>
-agent_spinner is the orchestration doctrine an agent follows when it runs helper agents, whatever delegation the host offers. `scripts/` holds the ledger program, and the run's files live under `.agent_spinner/` in the working root. The skill owns no artifact class and writes no domain state, and every guarantee holds at the inline floor.
+agent_spinner is the orchestration doctrine an agent follows when it runs helper agents, whatever delegation the host offers. `scripts/` holds the ledger program, and the run's files live under `.agent_spinner/` in the working root. A read-only ask that forbids writing inside the repository uses a non-repository temporary working root, selected with `--root DIR` on every verb or by changing to that directory before `init`, so `.agent_spinner/` lands outside the repository and `init` records a hashed-walk baseline with a narrowing record. The skill owns no artifact class and writes no domain state, and every guarantee holds at the inline floor.
 </role>
 
 <start_here>
@@ -33,6 +33,8 @@ Build every path to `scripts/` and `references/` from the directory of the loade
 1. Run the ledger's `status`. Where it reports an open run, run `attach` and continue that run from its status.
 2. Match the ask's shape, then its recipe, per `<selector>`, and read a matched recipe in full. A job a governing skill owns follows `<invocation_boundary>`, and an ask answered inline stops here.
 3. Open the run per P1, which governs the probe, the orient rows, the inventory validation, the pre-dispatch gates, the pilot, the written plan, and its announcement.
+
+For a read-only ask that forbids writing inside the repository, use a non-repository temporary working root. Copy each repository file the ask reads into that temp root before `init`, open the run with `init --root DIR` or from inside the temp root, and pass the copied file's root-relative path to `brief --target`, `snapshot`, and `--acceptance`. Path resolution stays anchored at the working root, which holds the only copies the ledger reads and the only files it writes, so the hashed-walk baseline covers the copied corpus; `init` records the hashed-walk narrowing when the root is not a repository. Write no ledger files by hand: drive every verb through the ledger with `--root DIR` or from inside the temp root.
 </start_here>
 
 <invocation_boundary>

@@ -1244,7 +1244,7 @@ def archive_closed_run(led):
 
 
 def cmd_init(args):
-    led = Ledger(require_run=False)
+    led = Ledger(cwd=args.root, require_run=False)
     os.makedirs(led.run_dir, exist_ok=True)
 
     if args.probe:
@@ -1612,7 +1612,7 @@ def render_return_block(led, label, token):
 
 
 def cmd_brief(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     row = led.find_row(args.label)
     phase = args.phase or row.get("phase") or led.run.get("phase_order", ["work"])[0]
     row["phase"] = phase
@@ -2066,7 +2066,7 @@ def refuse_writer_on_owned_target(led, row, target):
 
 
 def cmd_dispatch(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     if os.path.exists(led.path("STOP")):
         die("STOP is present; nothing new is dispatched")
     row = led.find_row(args.label)
@@ -2960,7 +2960,7 @@ def audit_helper_log(led, row, args):
 
 
 def cmd_accept(args):
-    led = Ledger(require_run=False)
+    led = Ledger(cwd=args.root, require_run=False)
     if args.probe:
         return accept_probe(led, args)
     probe_row = led.row_or_none(args.label)
@@ -3157,7 +3157,7 @@ def new_row_from_record(led, rec, phase, role):
 
 
 def cmd_rows(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     phase = args.phase
     role = args.role or "check"
     created = []
@@ -3249,7 +3249,7 @@ def cmd_rows(args):
 
 
 def cmd_dispose(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     changed = False
     dropped_rows = []
     open_fork_options = []
@@ -3804,7 +3804,7 @@ def validate_check_label_collisions(led, changes, groups):
 def cmd_diff(args):
     if args.group and not args.add_checks:
         die("--group is valid only with --add-checks")
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     changes = collect_changes(led)
     led.run["changes"] = changes
 
@@ -3935,7 +3935,7 @@ def cmd_diff(args):
 
 
 def cmd_gate(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     gate = led.run.get("gates", {}).get(args.name, {})
     command = [arg for arg in (args.command or []) if arg != "--"]
     controls_dir = ""
@@ -4026,7 +4026,7 @@ def cmd_gate(args):
 
 
 def cmd_snapshot(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     rels = []
     reserved_keys = {
         rel.casefold() for rel in reserved_snapshot_input_paths(led)
@@ -4119,7 +4119,7 @@ def print_tally(led):
 
 
 def cmd_status(args):
-    led = Ledger(require_run=False)
+    led = Ledger(cwd=args.root, require_run=False)
     if not led.run:
         print("no open run under %s" % led.run_dir)
         return 0
@@ -4329,7 +4329,7 @@ def render_packet(led, packet_id):
 
 
 def cmd_show(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     if args.packet:
         print(render_packet(led, args.packet))
         return 0
@@ -4345,7 +4345,7 @@ def cmd_show(args):
 
 
 def cmd_search(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     control_path = led.path("controls", "search-control.txt")
     atomic_write(control_path, "LEDGER_SEARCH_CONTROL\n")
     control_hit = False
@@ -4372,7 +4372,7 @@ def cmd_search(args):
 
 
 def cmd_stop(args):
-    led = Ledger(require_run=False)
+    led = Ledger(cwd=args.root, require_run=False)
     os.makedirs(led.run_dir, exist_ok=True)
     atomic_write(os.path.join(led.run_dir, ".gitignore"), "*\n")
     atomic_write(led.path("STOP"), now_utc() + "\n")
@@ -4982,7 +4982,7 @@ def incident_text(rec):
 
 
 def cmd_close(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     if args.stopped:
         settle_stopped(led)
         rewrite_report_tally(led)
@@ -5326,11 +5326,18 @@ def build_parser():
     )
     p.add_argument("--stopped", action="store_true")
     p.set_defaults(func=cmd_close)
+    for subparser in sub.choices.values():
+        subparser.add_argument(
+            "--root",
+            metavar="DIR",
+            default=None,
+            help="working root whose .agent_spinner/ holds the run (default: current directory)",
+        )
     return parser
 
 
 def cmd_attach(args):
-    led = Ledger()
+    led = Ledger(cwd=args.root)
     print("run: %s" % led.run.get("run_id", "?"))
     print("state: %s" % ("closed" if led.run.get("closed") else "open"))
     head = git_head(led.root)

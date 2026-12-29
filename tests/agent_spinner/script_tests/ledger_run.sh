@@ -2410,6 +2410,192 @@ scenario_nonrepo_walk() {
     rm -rf "$dir"
 }
 
+scenario_readonly_root() {
+    repo="$1/repo"
+    setup_repo "$repo"
+    tempdir=$(mktemp -d "${TMPDIR:-/tmp}/ledger-readonly-root.XXXXXX")
+    before=$(git -C "$repo" status --porcelain)
+    if ledger "$repo" init --root "$tempdir" --unit produce:a >/dev/null 2>&1; then
+        ok "init --root opens a run from a repository working directory"
+    else
+        bad "init --root opens a run from a repository working directory"
+    fi
+    check "init --root lands run files under the temp root" \
+        test -f "$tempdir/.agent_spinner/run.json"
+    if "$PY" - "$tempdir/.agent_spinner/run.json" <<'PY'
+import json
+import sys
+
+run = json.load(open(sys.argv[1]))
+if run.get("is_repo") is not False or run.get("hashed_walk") is not True:
+    raise SystemExit(
+        "is_repo=%r hashed_walk=%r" % (run.get("is_repo"), run.get("hashed_walk"))
+    )
+PY
+    then
+        ok "run.json records is_repo false and hashed_walk true"
+    else
+        bad "run.json records is_repo false and hashed_walk true"
+    fi
+    check "init --root stores the hashed walk baseline" \
+        test -s "$tempdir/.agent_spinner/baseline/walk.json"
+    if grep -q '"type": "narrowing"' "$tempdir/.agent_spinner/ledger.jsonl" 2>/dev/null; then
+        ok "the run carries a hashed-walk narrowing record"
+    else
+        bad "the run carries a hashed-walk narrowing record"
+    fi
+    check "init --root creates no run directory in the repository" \
+        test ! -e "$repo/.agent_spinner"
+    after=$(git -C "$repo" status --porcelain)
+    if [ "$before" = "$after" ]; then
+        ok "init --root leaves the repository tree untouched"
+    else
+        bad "init --root leaves the repository tree untouched"
+    fi
+    ledger "$repo" status --root "$tempdir" > "$tempdir/status.out" 2>&1
+    if grep -q 'produce:a state=pending' "$tempdir/status.out"; then
+        ok "a follow-up status --root finds the open run"
+    else
+        bad "a follow-up status --root finds the open run"
+    fi
+    rm -rf "$tempdir"
+}
+
+scenario_readonly_root_reader() {
+    repo="$1/repo"
+    setup_repo "$repo"
+    tempdir=$(mktemp -d "${TMPDIR:-/tmp}/ledger-readonly-reader.XXXXXX")
+    cp "$repo/a.txt" "$1/a.orig"
+    cp "$repo/a.txt" "$tempdir/copied.txt"
+    label="reader:item"
+    ledger "$repo" init --root "$tempdir" --unit reader:item >/dev/null 2>&1
+    if ledger "$repo" brief "$label" --root "$tempdir" --body "Read copied.txt." --target copied.txt >/dev/null 2>&1; then
+        ok "brief --root copies the temp root's target file"
+    else
+        bad "brief --root copies the temp root's target file"
+    fi
+    if ledger "$repo" snapshot "$label" --root "$tempdir" copied.txt >/dev/null 2>&1; then
+        ok "snapshot --root copies the temp root's file"
+    else
+        bad "snapshot --root copies the temp root's file"
+    fi
+    ledger "$repo" dispatch "$label" --root "$tempdir" >/dev/null 2>&1
+    token=$(token_of "$tempdir" "$label")
+    emit_return "$tempdir" "$label" "$token" '{"examined":[{"path":"copied.txt","how":"full","receipt":"alpha"}]}'
+    if cat "$tempdir/.agent_spinner/returns/$label.md" | ledger "$repo" accept "$label" --root "$tempdir" --stdin >/dev/null 2>&1; then
+        ok "accept --root --stdin accepts a return whose receipt matches the copy"
+    else
+        bad "accept --root --stdin accepts a return whose receipt matches the copy"
+    fi
+    state=$(awk -F'\t' -v l="$label" '$1==l{print $7}' "$tempdir/.agent_spinner/roster.tsv")
+    check "the stdin return leaves the reader row accepted" test "$state" = accepted
+    check "the repository file stays unchanged" cmp -s "$repo/a.txt" "$1/a.orig"
+    check "the reader run leaves no run directory in the repository" \
+        test ! -e "$repo/.agent_spinner"
+    rm -rf "$tempdir"
+}
+
+scenario_root_every_verb() {
+    if "$PY" - "$LEDGER" <<'PY'
+import argparse
+import ast
+import importlib.util
+import sys
+
+path = sys.argv[1]
+spec = importlib.util.spec_from_file_location("run_ledger_under_test", path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+parser = mod.build_parser()
+sub_actions = [
+    action
+    for action in parser._actions
+    if isinstance(action, argparse._SubParsersAction)
+]
+if len(sub_actions) != 1:
+    raise SystemExit("expected one subparsers action")
+choices = sub_actions[0].choices
+if not choices:
+    raise SystemExit("no subparsers found")
+tree = ast.parse(open(path).read())
+funcs = {
+    node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+}
+for verb, sub in choices.items():
+    if not any(
+        "--root" in action.option_strings for action in sub._actions
+    ):
+        raise SystemExit("%s subparser does not accept --root" % verb)
+    func = sub.get_default("func")
+    if func is None:
+        raise SystemExit("%s has no handler" % verb)
+    node = funcs.get(func.__name__)
+    if node is None:
+        raise SystemExit("%s handler %s not found" % (verb, func.__name__))
+    calls = [
+        n
+        for n in ast.walk(node)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "Ledger"
+    ]
+    if not calls:
+        raise SystemExit("%s handler constructs no Ledger" % verb)
+    for call in calls:
+        cwd = [kw.value for kw in call.keywords if kw.arg == "cwd"]
+        if len(cwd) != 1:
+            raise SystemExit(
+                "%s handler constructs Ledger without cwd=args.root" % verb
+            )
+        value = cwd[0]
+        if not (
+            isinstance(value, ast.Attribute)
+            and value.attr == "root"
+            and isinstance(value.value, ast.Name)
+            and value.value.id == "args"
+        ):
+            raise SystemExit(
+                "%s handler does not resolve cwd from args.root" % verb
+            )
+PY
+    then
+        ok "every subparser accepts --root and every handler resolves its working root from it"
+    else
+        bad "every subparser accepts --root and every handler resolves its working root from it"
+    fi
+    repo="$1/repo"
+    setup_repo "$repo"
+    tempdir=$(mktemp -d "${TMPDIR:-/tmp}/ledger-root-gate.XXXXXX")
+    before=$(git -C "$repo" status --porcelain)
+    ledger "$repo" init --root "$tempdir" --unit produce:a >/dev/null 2>&1
+    if ledger "$repo" gate --root "$tempdir" rootcheck -- sh -c 'pwd -P > cwd.txt' >/dev/null 2>&1; then
+        ok "gate --root runs from a repository working directory"
+    else
+        bad "gate --root runs from a repository working directory"
+    fi
+    want=$(cd "$tempdir" && pwd -P)
+    got=$(cat "$tempdir/cwd.txt" 2>/dev/null)
+    if [ -n "$got" ] && [ "$got" = "$want" ]; then
+        ok "gate --root runs the command with the temp root as its working directory"
+    else
+        bad "gate --root runs the command with the temp root as its working directory"
+    fi
+    if grep -q '"type": "gate_result"' "$tempdir/.agent_spinner/ledger.jsonl" 2>/dev/null; then
+        ok "gate --root records its result under the temp root"
+    else
+        bad "gate --root records its result under the temp root"
+    fi
+    check "gate --root creates no run directory in the repository" \
+        test ! -e "$repo/.agent_spinner"
+    after=$(git -C "$repo" status --porcelain)
+    if [ "$before" = "$after" ]; then
+        ok "gate --root leaves the repository tree untouched"
+    else
+        bad "gate --root leaves the repository tree untouched"
+    fi
+    rm -rf "$tempdir"
+}
+
 scenario_small_return() {
     dir="$1"
     setup_repo "$dir"
@@ -8735,6 +8921,9 @@ run_all_scenarios() {
     scenario_ignored_residue "$root/ignored-residue"
     scenario_ignored_residue_no_change "$root/ignored-residue-no-change"
     scenario_nonrepo_walk "$root/nonrepo"
+    scenario_readonly_root "$root/readonly-root"
+    scenario_readonly_root_reader "$root/readonly-root-reader"
+    scenario_root_every_verb "$root/root-every-verb"
     scenario_input_contracts "$root/input-contracts"
     scenario_small_return "$root/small-return"
     scenario_approved_edits "$root/approved"
