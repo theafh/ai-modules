@@ -144,15 +144,24 @@ function isCurrentShellPart(createdAt: number | null, startedAt: number): boolea
   return createdAt === null || createdAt >= startedAt
 }
 
+/** Top-level shell-message statuses that mean the shell job has ended. */
+const TERMINAL_SHELL_STATUSES = new Set(["exited", "timeout", "killed"])
+
 /**
  * Read a session's history for a shell job that is still running.
  *
- * Both shapes the `SessionMessageInfo` union carries count: a `type: "shell"`
- * session message whose top-level `status` is `running`, and an assistant
- * `type: "tool"` part named `shell` whose `state.status` is `running`. A shell
- * that predates this process's start is ignored under the same
- * process-start-time boundary that ignores a previous process's background
- * marker, so a shell that outlives a server restart is not held to the bound.
+ * Three shapes count: a `type: "shell"` session message whose top-level
+ * `status` is `running`, an assistant `type: "tool"` part named `shell` whose
+ * `state.status` is `running`, and a backgrounded shell tool part that the
+ * host records with `state.status` completed while `state.metadata.status` is
+ * still `running` for its `state.metadata.shellID`. A backgrounded shell is
+ * treated as completed once the history carries a `type: "shell"` message with
+ * the same `shellID` and a terminal top-level `status` (`exited`, `timeout`,
+ * or `killed`), matched anywhere in the history because the host mutates the
+ * shell message in place when the shell ends. A shell that predates this
+ * process's start is ignored under the same process-start-time boundary that
+ * ignores a previous process's background marker, so a shell that outlives a
+ * server restart is not held to the bound.
  *
  * Returns `null` for an unreadable history, `false` for a readable history with
  * no running shell job, and `true` for one with a running shell job.
@@ -162,6 +171,23 @@ export function sessionShellRunning(
   identity: ProcessIdentity = processIdentity(),
 ): boolean | null {
   if (!Array.isArray(history)) return null
+  const completedShellIDs = new Set<string>()
+  for (const message of history) {
+    if (typeof message !== "object" || message === null) continue
+    const record = message as {
+      type?: unknown
+      status?: unknown
+      shellID?: unknown
+    }
+    if (
+      record.type === "shell" &&
+      typeof record.status === "string" &&
+      TERMINAL_SHELL_STATUSES.has(record.status) &&
+      typeof record.shellID === "string"
+    ) {
+      completedShellIDs.add(record.shellID)
+    }
+  }
   for (const message of history) {
     if (typeof message !== "object" || message === null) continue
     const record = message as {
@@ -187,9 +213,20 @@ export function sessionShellRunning(
       }
       if (tool.type !== "tool" || tool.name !== "shell") continue
       if (typeof tool.state !== "object" || tool.state === null) continue
-      if ((tool.state as { status?: unknown }).status !== "running") continue
+      const state = tool.state as { status?: unknown; metadata?: unknown }
       const partCreated = createdAtOf(tool) ?? messageCreated
-      if (isCurrentShellPart(partCreated, identity.startedAt)) return true
+      if (state.status === "running") {
+        if (isCurrentShellPart(partCreated, identity.startedAt)) return true
+        continue
+      }
+      if (typeof state.metadata !== "object" || state.metadata === null) continue
+      const metadata = state.metadata as { status?: unknown; shellID?: unknown }
+      if (metadata.status !== "running") continue
+      const shellCompleted =
+        typeof metadata.shellID === "string" && completedShellIDs.has(metadata.shellID)
+      if (!shellCompleted && isCurrentShellPart(partCreated, identity.startedAt)) {
+        return true
+      }
     }
   }
   return false

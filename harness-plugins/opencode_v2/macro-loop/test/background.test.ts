@@ -127,6 +127,57 @@ describe("session history shell liveness", () => {
     }
   })
 
+  test("a backgrounded shell tool part holds the step until its shell completion appears", () => {
+    const history = sessionFixture("backgrounded-shell-tool-part.json")
+    expect(sessionShellRunning(history)).toBe(true)
+    expect(decisionFor(history)).toEqual({ background: true, backgroundObserved: true })
+  })
+
+  test("a terminal shell message with the same shellID clears the backgrounded shell, before or after the part", () => {
+    for (const status of ["exited", "timeout", "killed"]) {
+      for (const position of ["before", "after"] as const) {
+        const part = sessionFixture("backgrounded-shell-tool-part.json") as unknown[]
+        const completion = {
+          id: `msg-${status}`,
+          type: "shell",
+          shellID: "shell-bg-1",
+          command: "npm test > /tmp/out.log 2>&1 &",
+          status,
+          time: { created: 4000000000000, completed: 4000000001000 },
+        }
+        const history = position === "before" ? [completion, ...part] : [...part, completion]
+        expect(sessionShellRunning(history)).toBe(false)
+        expect(decisionFor(history)).toEqual({ background: false, backgroundObserved: true })
+      }
+    }
+  })
+
+  test("two backgrounded shells stay running until each shell's own completion appears", () => {
+    const partFor = (shellID: string) => {
+      const copy = JSON.parse(
+        JSON.stringify(sessionFixture("backgrounded-shell-tool-part.json")),
+      ) as Array<{ content: Array<{ state: { metadata: { shellID: string } } }> }>
+      copy[0].content[0].state.metadata.shellID = shellID
+      return copy[0]
+    }
+    const shellMessage = (shellID: string, status: string) => ({
+      id: `msg-${shellID}-${status}`,
+      type: "shell",
+      shellID,
+      command: "cmd",
+      status,
+      time: { created: 4000000000000 },
+    })
+    const history = [partFor("shell-bg-1"), partFor("shell-bg-2")]
+    expect(sessionShellRunning(history)).toBe(true)
+
+    const firstDone = [...history, shellMessage("shell-bg-1", "exited")]
+    expect(sessionShellRunning(firstDone)).toBe(true)
+
+    const bothDone = [...firstDone, shellMessage("shell-bg-2", "killed")]
+    expect(sessionShellRunning(bothDone)).toBe(false)
+  })
+
   test("a completed shell maps to a definite empty observation", () => {
     const history = sessionFixture("completed-shell.json")
     expect(sessionShellRunning(history)).toBe(false)
@@ -146,7 +197,11 @@ describe("session history shell liveness", () => {
 
   test("a shell part predating this process's start is ignored on restart", () => {
     const identity = { pid: process.pid, startedAt: 4_000_000_000_001 }
-    for (const name of ["running-shell-message.json", "running-shell-tool-part.json"]) {
+    for (const name of [
+      "running-shell-message.json",
+      "running-shell-tool-part.json",
+      "backgrounded-shell-tool-part.json",
+    ]) {
       const history = sessionFixture(name)
       expect(sessionShellRunning(history, identity)).toBe(false)
       expect(decisionFor(history, identity)).toEqual({

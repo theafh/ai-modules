@@ -3093,3 +3093,9 @@ The repository orientation page now names the task linter (`plugins/ai_dev/skill
 The agent definition portability page's read-only role passage now names the `webfetch`, `websearch`, and `experimental_image_generate` denies emitted for an OpenCode read-only role beside the `edit`, `execute`, `subagent`, and `skill` denies.
 
 - concepts/agent-definition-portability.md: the read-only role rule list names the network denies; `updated:` becomes 2026-12-29
+
+## [2026-12-29 12:26] update | Macro-loop liveness reads backgrounded shell tool parts
+
+The bounds page's lost-return passage now names the backgrounded shell tool part shape, whose `state.metadata.status` stays `running` for its `state.metadata.shellID` until a `type: "shell"` message with that `shellID` and a terminal top-level status appears anywhere in the history, beside the running shell message and running tool part shapes.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the background-work passage names the backgrounded shell metadata shape and its completion match; `updated:` becomes 2026-12-29

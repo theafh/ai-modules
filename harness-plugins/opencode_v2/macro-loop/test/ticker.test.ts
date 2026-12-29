@@ -871,6 +871,68 @@ step implement tasks/alpha.md on_error retry(1)
     expect(logEvents(runDir, "return_missing")[0].step).toBe("s1")
   })
 
+  test("a backgrounded shell tool part holds the step, then a terminal shell message logs the nudge", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro shell background
+step implement tasks/alpha.md on_error retry(1)
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    const idleAt = clock.now()
+    const backgrounded = sessionFixture("backgrounded-shell-tool-part.json") as unknown[]
+    child.stateOf = () => shellChildState(backgrounded, idleAt)
+
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(state.steps.s1.attempts).toBe(1)
+    expect(state.steps.s1.background).toBe(true)
+    expect(child.dispatches).toHaveLength(1)
+    expect(logEvents(runDir, "return_nudged")).toHaveLength(0)
+    expect(logEvents(runDir, "return_missing")).toHaveLength(0)
+
+    // The shell message mutates to its terminal status; the next tick takes the
+    // lost-return path.
+    const completed = [
+      ...backgrounded,
+      {
+        id: "msg-bg-done",
+        type: "shell",
+        shellID: "shell-bg-1",
+        command: "npm test > /tmp/out.log 2>&1 &",
+        status: "exited",
+        time: { created: 4000000000000, completed: 4000000001000 },
+      },
+    ]
+    child.stateOf = () => shellChildState(completed, idleAt)
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps.s1.status).toBe("dispatched")
+    expect(logEvents(runDir, "return_nudged")).toHaveLength(1)
+  })
+
+  test("a genuinely idle child still receives its single return nudge", async () => {
+    const { runDir, clock, deps, child } = await boot(`macro shell idle
+step implement tasks/alpha.md on_error skip
+`)
+    child.reply = () => null
+    await tick(runDir, deps)
+    const sessionID = child.last()?.sessionID
+    if (!sessionID) throw new Error("no dispatch")
+    const idleAt = clock.now()
+    child.stateOf = () => shellChildState([], idleAt)
+
+    clock.advance(61_000)
+    await tick(runDir, deps)
+    expect(logEvents(runDir, "return_nudged")).toHaveLength(1)
+    // A second tick inside the post-nudge grace window does not re-nudge.
+    clock.advance(1_000)
+    await tick(runDir, deps)
+    expect(logEvents(runDir, "return_nudged")).toHaveLength(1)
+  })
+
   test("a shell-held step is still killed at its pause-excluded bound", async () => {
     const { runDir, clock, deps, child } = await boot(`macro shell bound
 step implement tasks/alpha.md bound=90s
