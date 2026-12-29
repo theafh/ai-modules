@@ -860,11 +860,13 @@ class Ledger(object):
                     ),
                 )
             )
-        for name in ("request.txt", "intent.md"):
+        for name, key in (("request.txt", "request"), ("intent.md", "intent")):
             snapshot_input = os.path.join(
                 RUN_NAME, "snapshots", "inputs", label, name
             )
-            if os.path.isfile(os.path.join(self.root, snapshot_input)):
+            if versions.get(key) and os.path.isfile(
+                os.path.join(self.root, snapshot_input)
+            ):
                 admitted.add(norm_path(self.root, snapshot_input))
         if versions.get("target_path"):
             admitted.add(norm_path(self.root, versions["target_path"]))
@@ -1298,6 +1300,23 @@ def is_reserved_input_rel(rel):
     return bool(re.match(r"^returns/[^/]+\.md$", rel))
 
 
+def clear_reserved_snapshot_inputs(snapshot_base):
+    """Remove brief-materialized reserved copies under one label's inputs."""
+    for name in ("request.txt", "intent.md"):
+        path = os.path.join(snapshot_base, name)
+        if os.path.isfile(path) or os.path.islink(path):
+            os.unlink(path)
+    returns_dir = os.path.join(snapshot_base, "returns")
+    if not os.path.isdir(returns_dir):
+        return
+    for entry in os.listdir(returns_dir):
+        if not is_reserved_input_rel("returns/%s" % entry):
+            continue
+        path = os.path.join(returns_dir, entry)
+        if os.path.isfile(path) or os.path.islink(path):
+            os.unlink(path)
+
+
 def render_permission_block(perms):
     lines = ["## Permissions", ""]
     for bucket in ("permits", "forbids"):
@@ -1529,9 +1548,10 @@ def cmd_brief(args):
     if args.kind:
         row["kind"] = args.kind
 
+    snapshot_base = led.path("snapshots", "inputs", args.label)
+    clear_reserved_snapshot_inputs(snapshot_base)
     materialized = []
     if relays and not args.withheld:
-        snapshot_base = led.path("snapshots", "inputs", args.label)
         for relay in relays:
             src = led.path("returns", "%s.md" % relay)
             rel = os.path.join("returns", "%s.md" % relay)

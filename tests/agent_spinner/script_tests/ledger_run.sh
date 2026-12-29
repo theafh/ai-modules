@@ -992,11 +992,24 @@ PY
     else
         bad "a withheld row's input_versions carries only the withheld hash"
     fi
-    ledger "$dir" brief check:n --body "No relay pass." --kind reader >/dev/null 2>&1
+    ledger "$dir" brief check:w --body "Relay pass." --kind reader --relay produce:a >/dev/null 2>&1
+    check "a re-briefed withheld row first materializes the relayed inputs" test -f "$wdir/request.txt"
+    printf 'the withheld hypothesis\n' | ledger "$dir" brief check:w --body "Blind pass again." --kind reader --relay produce:a --withheld >/dev/null 2>&1
+    check "a withheld re-brief clears the stale relayed return copy" test ! -e "$wdir/returns/produce:a.md"
+    check "a withheld re-brief clears the stale request.txt copy" test ! -e "$wdir/request.txt"
+    check "a withheld re-brief clears the stale intent.md copy" test ! -e "$wdir/intent.md"
+    check "a withheld re-brief names no relayed return path" not grep -Fq "snapshots/inputs/check:w/returns/produce:a.md" "$wbrief"
+    check "a withheld re-brief names no request path" not grep -Fq "snapshots/inputs/check:w/request.txt" "$wbrief"
+    check "a withheld re-brief names no intent path" not grep -Fq "snapshots/inputs/check:w/intent.md" "$wbrief"
+    ledger "$dir" brief check:n --body "Relay pass." --kind reader --relay produce:a >/dev/null 2>&1
     ndir="$dir/.agent_spinner/snapshots/inputs/check:n"
+    check "a no-relay re-brief starts from materialized relayed inputs" test -f "$ndir/request.txt"
+    ledger "$dir" brief check:n --body "No relay pass." --kind reader >/dev/null 2>&1
+    check "a brief with no --relay holds no relayed return copy" test ! -e "$ndir/returns/produce:a.md"
     check "a brief with no --relay holds no request.txt copy" test ! -e "$ndir/request.txt"
     check "a brief with no --relay holds no intent.md copy" test ! -e "$ndir/intent.md"
     nbrief="$dir/.agent_spinner/briefs/check:n.txt"
+    check "a brief with no --relay names no relayed return path" not grep -Fq "snapshots/inputs/check:n/returns/produce:a.md" "$nbrief"
     check "a brief with no --relay names no request path" not grep -Fq "snapshots/inputs/check:n/request.txt" "$nbrief"
     check "a brief with no --relay names no intent path" not grep -Fq "snapshots/inputs/check:n/intent.md" "$nbrief"
 }
