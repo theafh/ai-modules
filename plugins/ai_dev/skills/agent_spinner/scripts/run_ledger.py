@@ -376,6 +376,93 @@ def under_run_dir(root, rel):
     return rel == run_rel or rel.startswith(run_rel + "/")
 
 
+def recorded_copy_paths(led, label):
+    """Return the normalized snapshot and baseline input copies a label recorded."""
+    copies = set()
+    if not label:
+        return copies
+    snapshots = (led.run.get("snapshots") or {}).get(label) or {}
+    if isinstance(snapshots, dict):
+        for original in snapshots.get("paths") or []:
+            if not original:
+                continue
+            copies.add(
+                norm_path(
+                    led.root,
+                    led.path("snapshots", "inputs", label, original),
+                )
+            )
+    row = led.row_or_none(label)
+    versions = {}
+    if row is not None:
+        try:
+            versions = json.loads(row.get("input_versions") or "{}")
+        except ValueError:
+            versions = {}
+        if not isinstance(versions, dict):
+            versions = {}
+    if versions:
+        target = versions.get("target_path")
+        if target:
+            recorded_dir = (
+                "snapshots"
+                if row is not None and row.get("kind") == "reader"
+                else "baseline"
+            )
+            copies.add(
+                norm_path(
+                    led.root,
+                    led.path(recorded_dir, "inputs", label, target),
+                )
+            )
+        acceptance = versions.get("acceptance_path")
+        if acceptance:
+            copies.add(norm_path(led.root, acceptance))
+        for relay in versions.get("relayed") or {}:
+            copies.add(
+                norm_path(
+                    led.root,
+                    led.path(
+                        "snapshots", "inputs", label, "returns", "%s.md" % relay
+                    ),
+                )
+            )
+        for name, key in (("request.txt", "request"), ("intent.md", "intent")):
+            if versions.get(key):
+                copies.add(
+                    norm_path(
+                        led.root,
+                        led.path("snapshots", "inputs", label, name),
+                    )
+                )
+    return copies
+
+
+def copy_owner_label(led, rel, label=""):
+    """Return the roster label that recorded a snapshot or baseline input copy.
+
+    Ownership comes from the label's own recorded copies rather than a
+    longest-prefix match over the joined path, so a parent label's copy of a
+    file whose path begins with a nested label's suffix stays with the parent.
+    """
+    candidates = [row.get("label") or "" for row in led.rows]
+    if label:
+        candidates.append(label)
+    owners = []
+    for candidate in candidates:
+        if not candidate or candidate in owners:
+            continue
+        if rel in recorded_copy_paths(led, candidate):
+            owners.append(candidate)
+    if not owners:
+        return ""
+    owner = owners[0]
+    for candidate in owners[1:]:
+        if len(candidate) > len(owner):
+            owner = candidate
+    return owner
+
+
 def snapshot_input_original(led, label, rel):
     """Map a copy under the label's snapshot or baseline inputs to its original.
 
@@ -390,6 +477,8 @@ def snapshot_input_original(led, label, rel):
     for parts in (("snapshots", "inputs", label), ("baseline", "inputs", label)):
         base = norm_path(led.root, led.path(*parts))
         if rel.startswith(base + "/"):
+            if copy_owner_label(led, rel, label) != label:
+                return rel
             return rel[len(base) + 1 :]
     return rel
 
@@ -861,17 +950,20 @@ class Ledger(object):
             ]
         )
         copy_dirs = (
-            ("snapshots", "inputs", label),
-            ("baseline", "inputs", label),
-            ("baseline", "copies"),
+            (("snapshots", "inputs", label), True),
+            (("baseline", "inputs", label), True),
+            (("baseline", "copies"), False),
         )
-        for parts in copy_dirs:
+        for parts, labeled in copy_dirs:
             base = self.path(*parts)
             if not os.path.isdir(base):
                 continue
             for dirpath, _dirnames, filenames in os.walk(base):
                 for name in filenames:
-                    admitted.add(norm_path(self.root, os.path.join(dirpath, name)))
+                    rel = norm_path(self.root, os.path.join(dirpath, name))
+                    if labeled and copy_owner_label(self, rel, label) != label:
+                        continue
+                    admitted.add(rel)
         diffs_base = self.path("diffs")
         if os.path.isdir(diffs_base):
             for dirpath, _dirnames, filenames in os.walk(diffs_base):
@@ -2073,15 +2165,17 @@ def recorded_input_path(led, label, rel):
 
 def recorded_copy_path(led, label, rel):
     """Return the recorded copy at rel when rel already lies under a copy tree."""
-    bases = [
-        norm_path(led.root, led.path("snapshots", "inputs", label)),
-        norm_path(led.root, led.path("baseline", "inputs", label)),
-        norm_path(led.root, led.path("baseline", "copies")),
-    ]
-    for base in bases:
-        if rel == base or rel.startswith(base + "/"):
+    for parts in (("snapshots", "inputs", label), ("baseline", "inputs", label)):
+        base = norm_path(led.root, led.path(*parts))
+        if (rel == base or rel.startswith(base + "/")) and copy_owner_label(
+            led, rel, label
+        ) == label:
             path = os.path.join(led.root, rel)
             return path if os.path.isfile(path) else ""
+    base = norm_path(led.root, led.path("baseline", "copies"))
+    if rel == base or rel.startswith(base + "/"):
+        path = os.path.join(led.root, rel)
+        return path if os.path.isfile(path) else ""
     return ""
 
 

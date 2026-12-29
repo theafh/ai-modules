@@ -8005,6 +8005,145 @@ PY
         bad "an examined path never recorded is still refused (rc=$rc)"
     fi
 
+    # A copy under a nested roster label belongs to the child label: the parent
+    # label may not map it or admit it, while the child label may.
+    dir="$base/nested-labels"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --unit 'check:r/sub' --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read b.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" brief 'check:r/sub' --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r b.txt >/dev/null 2>&1
+    ledger "$dir" snapshot 'check:r/sub' a.txt >/dev/null 2>&1
+    check "the nested label writes its copy under its own directory" \
+        test -f "$dir/.agent_spinner/snapshots/inputs/check:r/sub/a.txt"
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/sub/a.txt","how":"full","receipt":"alpha"}]}'
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "a snapshot copy under a nested roster label is refused for the parent label"
+    else
+        bad "a snapshot copy under a nested roster label is refused for the parent label (rc=$rc)"
+    fi
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/b.txt","how":"full","receipt":"gamma"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "the parent label still accepts its own snapshot copy"
+    else
+        bad "the parent label still accepts its own snapshot copy"
+    fi
+    ledger "$dir" dispatch 'check:r/sub' >/dev/null 2>&1
+    token=$(token_of "$dir" 'check:r/sub')
+    mkdir -p "$dir/.agent_spinner/returns/check:r"
+    emit_return "$dir" 'check:r/sub' "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/sub/a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept 'check:r/sub' >/dev/null 2>&1; then
+        ok "the nested label accepts its own snapshot copy"
+    else
+        bad "the nested label accepts its own snapshot copy"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+examined = [rec for rec in records if rec.get("type") == "examined" and rec.get("label") == "check:r/sub"][-1]
+entries = examined.get("entries") or []
+sys.exit(0 if entries == [{"path": "a.txt", "how": "full"}] else 1)
+PY
+    then
+        ok "accept records the original path for the nested label's own copy"
+    else
+        bad "accept records the original path for the nested label's own copy"
+    fi
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:r/sub/a.txt"}}}
+{"kind": "call", "at": "2026-01-01T00:00:01+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:r/b.txt"}}}
+LOG
+    ledger "$dir" accept check:r --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit" and rec.get("label") == "check:r"][-1]
+outside = set(audit["outside_reads"])
+sys.exit(0 if outside == {".agent_spinner/snapshots/inputs/check:r/sub/a.txt"} else 1)
+PY
+    then
+        ok "a nested label's snapshot copy is not admitted for the parent label"
+    else
+        bad "a nested label's snapshot copy is not admitted for the parent label"
+    fi
+
+    # A parent label's copy of a file whose path begins with the nested label's
+    # suffix stays with the parent label, even though the flattened copy path
+    # lies under the nested label's directory prefix.
+    dir="$base/nested-collision"
+    setup_repo "$dir"
+    mkdir -p "$dir/sub"
+    printf 'alpha-sub\n' > "$dir/sub/a.txt"
+    git -C "$dir" add -A
+    git -C "$dir" commit -qm "nested path"
+    ledger "$dir" init --unit check:r --unit 'check:r/sub' --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read sub/a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" brief 'check:r/sub' --body "Read b.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r sub/a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot 'check:r/sub' b.txt >/dev/null 2>&1
+    check "the parent label writes its nested-path copy under the child suffix" \
+        test -f "$dir/.agent_spinner/snapshots/inputs/check:r/sub/a.txt"
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/sub/a.txt","how":"full","receipt":"alpha-sub"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "the parent label accepts its copy of a file under the child suffix"
+    else
+        bad "the parent label accepts its copy of a file under the child suffix"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+examined = [rec for rec in records if rec.get("type") == "examined" and rec.get("label") == "check:r"][-1]
+entries = examined.get("entries") or []
+sys.exit(0 if entries == [{"path": "sub/a.txt", "how": "full"}] else 1)
+PY
+    then
+        ok "accept records the nested original path for the parent label's copy"
+    else
+        bad "accept records the nested original path for the parent label's copy"
+    fi
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:r/sub/a.txt"}}}
+LOG
+    ledger "$dir" accept check:r --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit" and rec.get("label") == "check:r"][-1]
+sys.exit(0 if audit["outside_reads"] == [] else 1)
+PY
+    then
+        ok "the parent label's nested-path copy is admitted for the parent label"
+    else
+        bad "the parent label's nested-path copy is admitted for the parent label"
+    fi
+    ledger "$dir" dispatch 'check:r/sub' >/dev/null 2>&1
+    token=$(token_of "$dir" 'check:r/sub')
+    mkdir -p "$dir/.agent_spinner/returns/check:r"
+    emit_return "$dir" 'check:r/sub' "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/sub/a.txt","how":"full","receipt":"alpha-sub"}]}'
+    out=$(ledger "$dir" accept 'check:r/sub' 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "the nested label refuses the parent label's nested-path copy"
+    else
+        bad "the nested label refuses the parent label's nested-path copy (rc=$rc)"
+    fi
+
     # An audit log that read the snapshot copy counts the matching examined
     # entry as full-by-tool rather than splitting it from the original path.
     dir="$base/tally"
