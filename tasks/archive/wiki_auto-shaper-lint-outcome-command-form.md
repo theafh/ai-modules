@@ -27,7 +27,7 @@ reported-by: "Andreas Hoffmann"
 2. If the hub or `wiki_fix` relay contract repeats the outcome-line wording, point it at this constraint rather than adding a second statement.
 3. Extend `tests/wiki/layer1/agent_contract.py` (and its `tests/wiki/layer1/run.sh` wiring) to pin the command-form rule, with a negative fixture failing on the prior unconstrained wording.
 
-Coordinate with [the premise reporting branch task](wiki_auto-shaper-premise-reporting-branch.md) and [the propagation report task](../wiki_fix-report-includes-propagation-report.md), which also edit `<verify_output>` in `auto_shaper_wiki.md`, and with [the accepted-info contradiction task](../wiki_auto-shaper-accepted-info-contradiction.md), which edits other blocks of the same file (`<lint_clean>`, `<fix_heading_label>`, `<relint_until_clean>`, `<linter_is_truth_for_structure>`): keep each other's clauses when applying.
+Coordinate with [the premise reporting branch task](wiki_auto-shaper-premise-reporting-branch.md) and [the propagation report task](wiki_fix-report-includes-propagation-report.md), which also edit `<verify_output>` in `auto_shaper_wiki.md`, and with [the accepted-info contradiction task](../wiki_auto-shaper-accepted-info-contradiction.md), which edits other blocks of the same file (`<lint_clean>`, `<fix_heading_label>`, `<relint_until_clean>`, `<linter_is_truth_for_structure>`): keep each other's clauses when applying.
 
 ## Acceptance
 

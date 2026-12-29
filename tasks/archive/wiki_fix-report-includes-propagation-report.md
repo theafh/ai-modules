@@ -2,9 +2,11 @@
 description: "Add the propagation_report fields to wiki_fix's report contract and auto_shaper_wiki's verify_output so every audit report carries the closure fields."
 scope: plugins/knowledge_management
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-29T00:14:42Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Include the propagation report in the wiki_fix and auto_shaper_wiki report contracts
@@ -24,7 +26,7 @@ reported-by: "Andreas Hoffmann"
 
 1. In `plugins/knowledge_management/agents/auto_shaper_wiki.md` `<verify_output>`, add the `<propagation_report>` fields required by the hub's `<output_contract>`: closure depth, pages visited, pages read in full, pages searched or unreachable, stale artifacts repaired by class (`updated`, `narrowed`, `removed`, `contested`), artifacts proven `not-stale`, the second-pass result, the change event, and any declared user narrowing.
 2. In `plugins/knowledge_management/skills/wiki_fix/SKILL.md` `<surface_report>` and `<final>`, name the same propagation-report fields among what the final response carries; keep the verbatim-relay requirement from `3fa50854` and do not duplicate the whole protocol there. Update the hub `wiki/SKILL.md` `<lint_and_audit_report>`'s broad-path sentence to include the propagation report alongside the per-file change list and audit-complete line.
-3. Coordinate with [the unfiltered-closure task](wiki_propagation-closure-unfiltered-run.md), which owns the no-filter rule and full-dependent read on the hub side; this task owns the report-contract fields. Also coordinate with [the lint outcome command form task](archive/wiki_auto-shaper-lint-outcome-command-form.md) and [the premise reporting branch task](archive/wiki_auto-shaper-premise-reporting-branch.md), which also edit `<verify_output>` in `auto_shaper_wiki.md`; keep each other's lint-outcome, premise-line, and propagation-report clauses.
+3. Coordinate with [the unfiltered-closure task](../wiki_propagation-closure-unfiltered-run.md), which owns the no-filter rule and full-dependent read on the hub side; this task owns the report-contract fields. Also coordinate with [the lint outcome command form task](wiki_auto-shaper-lint-outcome-command-form.md) and [the premise reporting branch task](wiki_auto-shaper-premise-reporting-branch.md), which also edit `<verify_output>` in `auto_shaper_wiki.md`; keep each other's lint-outcome, premise-line, and propagation-report clauses.
 4. Extend `tests/wiki/layer1/` contract checks to pin the propagation-report fields at all three edit sites: `agent_contract.py` for `auto_shaper_wiki.md` `<verify_output>`, a wiki_fix report contract check wired into `run.sh` for `wiki_fix/SKILL.md` `<surface_report>` and `<final>`, and `hub_output_contract.py` for the hub `<lint_and_audit>` entry's `names` list (`OPERATIONS["\`<lint_and_audit>\`"]["names"]`), each with a negative fixture failing on the prior contracts.
 
 ## Acceptance

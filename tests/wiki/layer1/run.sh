@@ -21,6 +21,7 @@ HUB_OUTPUT_CONTRACT="$SCRIPT_DIR/hub_output_contract.py"
 FAMILY_INHERITANCE_CONTRACT="$SCRIPT_DIR/family_inheritance_contract.py"
 PROPAGATION_WIRING_CONTRACT="$SCRIPT_DIR/propagation_wiring_contract.py"
 PROPOSAL_GATE_CONTRACT="$SCRIPT_DIR/proposal_gate_contract.py"
+WIKI_FIX_REPORT_CONTRACT="$SCRIPT_DIR/wiki_fix_report_contract.py"
 
 SCRATCH="$SCRIPT_DIR/scratch"
 FIXTURES="$SCRIPT_DIR/fixtures"
@@ -5100,6 +5101,13 @@ a12_lint_outcome_command_form_contract() {
     python3 "$AGENT_CONTRACT" --only lint_outcome_command_form
 }
 
+# a13: wiki_fix's <surface_report> and <final> name the propagation-report
+# fields among the relayed report contents while keeping the verbatim relay;
+# the prior report contract without the closure fields fails the check.
+a13_wiki_fix_report_propagation_contract() {
+    python3 "$WIKI_FIX_REPORT_CONTRACT"
+}
+
 # c1: the hub's page-update and log-entry rules stay stated, the durable
 # behaviour the two retired wiki reproductions checked.
 c1_wiki_log_and_updated_contract() {
@@ -6286,6 +6294,7 @@ scenario a9  "auto_shaper no-conflict premise-coherence disposition" a9_premise_
 scenario a10 "auto_shaper audit heading literal template"        a10_audit_heading_literal_template_contract
 scenario a11 "wiki log heading clock-read contract"              a11_log_heading_clock_read_contract
 scenario a12 "auto_shaper lint outcome command form"             a12_lint_outcome_command_form_contract
+scenario a13 "wiki_fix report propagation contract"              a13_wiki_fix_report_propagation_contract
 scenario c1  "wiki page-update and log-entry contract"      c1_wiki_log_and_updated_contract
 scenario c2  "auto_shaper rotation move contract"            c2_rotation_move_contract
 scenario c3  "auto_shaper citation report-only contract"     c3_citation_report_only_contract

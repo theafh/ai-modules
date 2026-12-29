@@ -1,7 +1,7 @@
 ---
 name: auto_shaper_wiki
 description: Audits the wiki of the current repository end-to-end, runs the linter, and autonomously fixes every issue found inside the wiki tree while reporting defects outside it without repairing them, including frontmatter and schema violations, broken links, off-taxonomy tags, oversized or topic-mixing pages that need splitting, procedure pages that leak instance content, procedure pages that read as descriptions of a mechanism rather than steps for an operator, clear content violations of the page-type anatomy, and claims on pages the run changed that contradict their own page's framing or labels (resolved in the same run through premise coherence, or surfaced when genuinely ambiguous); contradictions between wiki pages stay scoped to the contested-page protocol rather than auto-resolved. Use when the user asks to audit, lint, fix, health-check, clean up, or auto-repair their wiki.
-version: 1.11.34
+version: 1.11.35
 model: inherit
 background: false
 effort: high
@@ -2121,7 +2121,12 @@ affect the same file so each file is opened, read, and rewritten once.
     include a premise-coherence line naming the page, the disposition taken
     (`no conflict` with its checked evidence span, or the conflict branch
     taken with the deciding evidence span), and the evidence span that decided
-    it. A scoped run adds the per-entry
+    it. The report also carries the propagation report: the closure depth
+    reached, the pages visited, the pages read in full, the pages searched
+    or unreachable, the stale artifacts repaired by class (`updated`,
+    `narrowed`, `removed`, `contested`), the artifacts proven `not-stale`,
+    the second-pass result, the change event that started the run, and any
+    user narrowing recorded as a declared gap. A scoped run adds the per-entry
     disposition list and the *findings left unfixed* list to this
     report.
   </verify_output>

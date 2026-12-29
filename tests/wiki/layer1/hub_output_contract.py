@@ -50,7 +50,7 @@ OPERATIONS = {
     },
     "`<lint_and_audit>`": {
         "cites": ["`<inline_iteration_loop>`", "`<broad_audits>`"],
-        "names": ["counts", "`log.md`", "per-file change list", "audit-complete line"],
+        "names": ["counts", "`log.md`", "per-file change list", "audit-complete line", "propagation report"],
     },
     "`<present_candidates>`": {
         "cites": ["`<adopt_when_user_named_the_path>`"],
@@ -144,6 +144,10 @@ def entries(contract: str) -> list[str]:
         r"(?m)^<([a-z][a-z0-9_]*)>\n(.*?)\n</\1>", contract, re.DOTALL)]
 
 
+def missing_names(entry_flat: str, spec: dict) -> list[str]:
+    return [name for name in spec["names"] if name.lower() not in entry_flat.lower()]
+
+
 def self_test() -> None:
     good = "</pitfalls>\n\n<output_contract>\nx\n</output_contract>\n\n</wiki>\n"
     family = "<family>\ny\n</family>\n\n"
@@ -172,6 +176,22 @@ def self_test() -> None:
     require(not omission_words("Return the filed page's path or the skip reason."),
             "omission check flags a skip-reason label")
 
+    # The prior broad-path entry named the per-file change list and
+    # audit-complete line without the propagation report; the names check must
+    # reject it.
+    prior_lint_entry = (
+        "**`<lint_and_audit>`**: return the report of the path that ran. For the "
+        "narrow inline path, return the final finding counts by severity, logged "
+        "to `log.md`. For the broad path, return the per-file change list and the "
+        "audit-complete line."
+    )
+    require(
+        missing_names(prior_lint_entry, OPERATIONS["`<lint_and_audit>`"])
+        == ["propagation report"],
+        "names check accepts the prior hub <lint_and_audit> entry without the "
+        "propagation report",
+    )
+
 
 def main() -> int:
     self_test()
@@ -192,8 +212,8 @@ def main() -> int:
         require(not found, f"{marker} entry frames its report by omission: {found}")
         for cite in spec["cites"]:
             require(cite in entry_flat, f"{marker} entry does not cite {cite}")
-        for name in spec["names"]:
-            require(name.lower() in entry_flat.lower(), f"{marker} entry does not name {name!r}")
+        for name in missing_names(entry_flat, spec):
+            require(False, f"{marker} entry does not name {name!r}")
 
     # A cited label is the citation itself, so mask it before comparing runs.
     uncited = contract

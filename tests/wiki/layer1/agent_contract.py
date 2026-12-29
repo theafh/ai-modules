@@ -1113,6 +1113,68 @@ def check_lint_outcome_command_form(text: str) -> None:
         )
 
 
+def check_propagation_report_contract(text: str) -> None:
+    """Pin the propagation-report fields inside `<verify_output>`.
+
+    The final audit report must carry the closure report the hub's
+    `<propagation_report>` requires, so the agent's own report contract names
+    every closure field rather than only pointing at the hub.
+    """
+
+    verify_output = flat(section(text, "verify_output"))
+    for phrase in [
+        "propagation report",
+        "closure depth",
+        "pages visited",
+        "pages read in full",
+        "pages searched or unreachable",
+        "repaired by class",
+        "`updated`, `narrowed`, `removed`, `contested`",
+        "`not-stale`",
+        "second-pass result",
+        "change event",
+        "user narrowing",
+    ]:
+        require(phrase in verify_output,
+                f"<verify_output> propagation report missing phrase: {phrase}")
+
+
+def check_propagation_report(text: str) -> None:
+    """Run the propagation-report contract and prove its fail branches."""
+
+    check_propagation_report_contract(text)
+    prior = text.replace(
+        "    it. The report also carries the propagation report: the closure depth\n"
+        "    reached, the pages visited, the pages read in full, the pages searched\n"
+        "    or unreachable, the stale artifacts repaired by class (`updated`,\n"
+        "    `narrowed`, `removed`, `contested`), the artifacts proven `not-stale`,\n"
+        "    the second-pass result, the change event that started the run, and any\n"
+        "    user narrowing recorded as a declared gap. A scoped run adds the per-entry\n",
+        "    it. A scoped run adds the per-entry\n",
+    )
+    require(prior != text,
+            "self-test fixture did not reconstruct the prior verify_output text")
+    try:
+        check_propagation_report_contract(prior)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: propagation-report check accepted prior text without the fields"
+        )
+    no_not_stale = text.replace("the artifacts proven `not-stale`,", "")
+    require(no_not_stale != text,
+            "self-test fixture did not drop the not-stale field")
+    try:
+        check_propagation_report_contract(no_not_stale)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: propagation-report check accepted text missing not-stale"
+        )
+
+
 def main() -> int:
     text = AGENT.read_text(encoding="utf-8")
 
@@ -1138,6 +1200,8 @@ def main() -> int:
                 lambda: check_log_heading_clock_read(text),
             "lint_outcome_command_form":
                 lambda: check_lint_outcome_command_form(text),
+            "propagation_report":
+                lambda: check_propagation_report(text),
         }
         index = sys.argv.index("--only")
         name = sys.argv[index + 1] if index + 1 < len(sys.argv) else ""
@@ -1378,6 +1442,7 @@ def main() -> int:
     check_audit_heading_literal_template(text)
     check_log_heading_clock_read(text)
     check_lint_outcome_command_form(text)
+    check_propagation_report(text)
 
     print("auto_shaper_wiki contract trace:")
     print(f"  first audit cold reads: {', '.join(sorted(first))}")

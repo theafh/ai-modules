@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, set up, or initialize a wiki or knowledge base, such as "start a wiki for the repo"; add, create, or write a page directly to their wiki, such as "add a page to my wiki about ..." or "add a page about ... to my wiki"; look up, search, or query existing wiki pages or notes, such as "look up ... in my notes" or "search my wiki for ..."; compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; ask what concepts, pages, or comparisons their wiki covers or where to add new material; create a procedure page; archive or reorganize wiki pages. Owns direct page writes and lookups only. When the user asks to add a page based on a pasted transcript, meeting notes, URL, file, or paper, use wiki_import instead. Saving chat thoughts and session wrap-up belong to wiki_wrapup, and audit-and-repair belongs to wiki_fix.
-version: 1.25.7
+version: 1.25.8
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -1330,8 +1330,9 @@ the post-archive lint run.
 **`<lint_and_audit>`**: return the report of the path that ran. For the narrow
 inline path, return the final finding counts by severity, logged to `log.md`
 as `<inline_iteration_loop>` directs. For the broad path that `<broad_audits>`
-delegates, return the `auto_shaper_wiki` agent's per-file change list and the
-audit-complete line that the agent's `<final_line>` sets.
+delegates, return the `auto_shaper_wiki` agent's per-file change list, the
+propagation report that `<propagation_report>` sets, and the audit-complete
+line that the agent's `<final_line>` sets.
 </lint_and_audit_report>
 
 <propagation_report>
