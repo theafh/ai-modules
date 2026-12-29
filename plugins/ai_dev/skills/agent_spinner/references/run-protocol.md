@@ -236,8 +236,9 @@ a completed result with no retry.
   or brackets; a sentence that contains a marker word passes. An HTML comment
   with text is a quoted line, an empty or whitespace-only comment is a
   placeholder, and an examined receipt found in the recorded input version skips
-  the placeholder check. Paths and option ids take the marker-only rule with no
-  recorded-input exemption.
+  the marker-only and slot placeholder check, while an empty or whitespace-only
+  comment is refused even there. Paths and option ids take the marker-only rule
+  with no recorded-input exemption.
 - An examined path with no recorded input version, or a receipt missing from
   that recorded version.
 - An examined list that does not cover an obligation.
