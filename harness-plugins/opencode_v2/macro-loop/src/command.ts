@@ -5,15 +5,25 @@
  */
 
 import { isAbsolute, join, resolve } from "node:path"
-import { validate } from "./language/parser.js"
+import { isGitRepo } from "./lanes.js"
 import {
   createMacro,
   isPathReference,
+  isValidMacroName,
   listMacros,
   readMacro,
   resolveMacro,
   type MacroRoots,
 } from "./macros.js"
+import {
+  deleteMacro,
+  describeMacro,
+  formatDescription,
+  formatSearch,
+  preflightValidate,
+  renameMacro,
+  searchMacros,
+} from "./manage.js"
 import type { MacroService } from "./service.js"
 import { parseParamFlags } from "./params.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
@@ -43,7 +53,7 @@ export interface CommandResponse {
 
 export const COMMAND_USAGE = `macro <verb> [args]
 
-Authoring: new <name> [--from <ref>] [--local] | show <ref> | validate <ref> | specs | update <ref> <instruction>
+Authoring: new <name> [--from <ref>] [--local] [--repo DIR] | show <ref> | validate <ref> [--run <run>] | specs | update <ref> <instruction> | describe <ref> | search <term> | delete <ref> | rename <ref> <new-name>
 Runs: run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...] | status [<run>] | steps <run> [<step>] | list | resume <run> (paused, stopped, or failed, a stopped run with a parked step into awaiting_operator, answered parked, or running after a restart) | pause <run> | stop <run> | requeue <run> <step> | answer <run> <step> TEXT | logs <run> [--tail N] [--step STEP] [--event EVENT] | stats <run>
 Registry: registry [--repo-filter DIR] [--search TERM] [--status all|active|live|stalled|terminal] [--run <run>]`
 
@@ -119,11 +129,11 @@ function repoFor(parsed: Parsed, ctx: CommandContext): string {
   return explicit === undefined ? ctx.repo : resolve(ctx.baseDir, explicit)
 }
 
-function resolveRef(ref: string, ctx: CommandContext, roots: MacroRoots = ctx.roots) {
+function resolveRef(ref: string, ctx: AuthoringContext, roots: MacroRoots = ctx.roots) {
   return resolveMacro(ref, roots, ctx.baseDir)
 }
 
-function absoluteRef(ref: string, ctx: CommandContext): string {
+function absoluteRef(ref: string, ctx: AuthoringContext): string {
   return isAbsolute(ref) ? ref : resolve(ctx.baseDir, ref)
 }
 
@@ -289,74 +299,245 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
   }
 }
 
-function authoringVerb(parsed: Parsed, ctx: CommandContext): CommandResponse {
-  const verb = parsed.positionals[0]
-  const ref = parsed.positionals[1]
+/** The stores and roots one authoring verb needs, shared by command, CLI, and tool. */
+export interface AuthoringContext {
+  readonly roots: MacroRoots
+  readonly baseDir: string
+  readonly repo: string
+}
+
+/** One authoring verb's outcome: success text and delivery kind, or error text and exit code. */
+export interface AuthoringOutcome {
+  readonly ok: boolean
+  readonly text: string
+  readonly kind?: "synthetic" | "prompt"
+  /** 2 for a usage or missing/unknown argument error, 1 for a refusal or unknown ref. */
+  readonly exit?: 1 | 2
+}
+
+function authoringOk(text: string, kind: "synthetic" | "prompt" = "synthetic"): AuthoringOutcome {
+  return { ok: true, text, kind }
+}
+
+function authoringFail(exit: 1 | 2, text: string): AuthoringOutcome {
+  return { ok: false, text, exit }
+}
+
+function rejectUnknownFlags(
+  verb: string,
+  flags: ReadonlyMap<string, string | boolean>,
+  allowed: readonly string[],
+): AuthoringOutcome | null {
+  const allowedSet = new Set(allowed)
+  for (const name of flags.keys()) {
+    if (!allowedSet.has(name)) {
+      return authoringFail(2, `macro ${verb}: unknown option '--${name}'`)
+    }
+  }
+  return null
+}
+
+function flagValue(
+  verb: string,
+  flags: ReadonlyMap<string, string | boolean>,
+  name: string,
+): { readonly value?: string; readonly error?: AuthoringOutcome } {
+  if (!flags.has(name)) return {}
+  const raw = flags.get(name)
+  if (typeof raw !== "string" || raw.length === 0) {
+    return { error: authoringFail(2, `macro ${verb}: --${name} requires a value`) }
+  }
+  return { value: raw }
+}
+
+/**
+ * Run one authoring verb over already-tokenized arguments. The `/macro`
+ * command, the CLI, and the `macro_*` tools all call this one handler, so the
+ * three surfaces answer the same text and classify the same refusals.
+ */
+export function executeAuthoringVerb(
+  verb: string,
+  args: readonly string[],
+  flags: ReadonlyMap<string, string | boolean>,
+  ctx: AuthoringContext,
+): AuthoringOutcome {
+  const ref = args[0]
 
   switch (verb) {
     case "new": {
-      if (parsed.positionals.length > 2) {
-        return answer(
-          "macro new: usage is `macro new <name> [--from <ref>] [--local]`; one name only",
+      const unknown = rejectUnknownFlags("new", flags, ["from", "local", "repo"])
+      if (unknown !== null) return unknown
+      if (args.length > 1) {
+        return authoringFail(
+          2,
+          "macro new: usage is `macro new <name> [--from <ref>] [--local] [--repo DIR]`; one name only",
         )
       }
-      if (!ref) return answer("macro new: a macro name is required")
+      if (!ref) return authoringFail(2, "macro new: a macro name is required")
+      const from = flagValue("new", flags, "from")
+      if (from.error !== undefined) return from.error
+      const repoFlag = flagValue("new", flags, "repo")
+      if (repoFlag.error !== undefined) return repoFlag.error
+      const explicitRepo = repoFlag.value
+      const local = flags.has("local") || explicitRepo !== undefined
+      const targetRepo =
+        explicitRepo !== undefined ? resolve(ctx.baseDir, explicitRepo) : ctx.repo
+      const targetRoots =
+        explicitRepo !== undefined
+          ? { ...ctx.roots, repo: join(targetRepo, ".opencode", "macros") }
+          : ctx.roots
       const created = createMacro({
         name: ref,
-        from: flagString(parsed, "from"),
-        local: parsed.flags.has("local"),
-        roots: ctx.roots,
+        from: from.value,
+        local,
+        roots: targetRoots,
         baseDir: ctx.baseDir,
-        repoIsGit: ctx.repoIsGit,
+        repoIsGit: local ? isGitRepo(targetRepo) : false,
       })
-      if (!created.ok) return answer(`macro new: ${created.error}`)
-      return answer(`created ${created.path}`)
+      if (!created.ok) {
+        const exit = created.error.includes("is not a macro name") ? 2 : 1
+        return authoringFail(exit, `macro new: ${created.error}`)
+      }
+      return authoringOk(`created ${created.path}`)
     }
 
     case "show": {
-      if (!ref) return answer("macro show: a macro name or path is required")
+      const unknown = rejectUnknownFlags("show", flags, [])
+      if (unknown !== null) return unknown
+      if (!ref || args.length > 1) {
+        return authoringFail(2, "macro show: a macro name or path is required")
+      }
       const found = resolveRef(ref, ctx)
-      if (!found.ok) return answer(`macro show: ${found.error}`)
-      return answer(readMacro(found.macro.path))
+      if (!found.ok) return authoringFail(1, `macro show: ${found.error}`)
+      return authoringOk(readMacro(found.macro.path))
     }
 
     case "validate": {
-      if (!ref) return answer("macro validate: a macro name or path is required")
-      const found = resolveRef(ref, ctx)
-      if (!found.ok) return answer(`macro validate: ${found.error}`)
-      const errors = validate(readMacro(found.macro.path))
-      if (errors.length === 0) return answer("valid")
-      return answer(errors.map((error) => `line ${error.line}: ${error.message}`).join("\n"))
+      const unknown = rejectUnknownFlags("validate", flags, ["run"])
+      if (unknown !== null) return unknown
+      if (!ref || args.length > 1) {
+        return authoringFail(2, "macro validate: a macro name or path is required")
+      }
+      const runFlag = flagValue("validate", flags, "run")
+      if (runFlag.error !== undefined) return runFlag.error
+      const outcome = preflightValidate(ref, {
+        roots: ctx.roots,
+        baseDir: ctx.baseDir,
+        repo: ctx.repo,
+        ...(runFlag.value !== undefined ? { run: runFlag.value } : {}),
+      })
+      return outcome.ok ? authoringOk(outcome.text) : authoringFail(1, outcome.text)
     }
 
     case "specs": {
+      const unknown = rejectUnknownFlags("specs", flags, [])
+      if (unknown !== null) return unknown
+      if (args.length > 0) return authoringFail(2, "macro specs: takes no arguments")
       const entries = listMacros(ctx.roots)
-      if (entries.length === 0) return answer("no macros")
-      return answer(entries.map((entry) => `${entry.origin} ${entry.name} ${entry.path}`).join("\n"))
+      if (entries.length === 0) return authoringOk("no macros")
+      return authoringOk(
+        entries.map((entry) => `${entry.origin} ${entry.name} ${entry.path}`).join("\n"),
+      )
     }
 
     case "update": {
-      const instruction = parsed.positionals.slice(2).join(" ")
+      const unknown = rejectUnknownFlags("update", flags, [])
+      if (unknown !== null) return unknown
+      const instruction = args.slice(1).join(" ")
       if (!ref || instruction.length === 0) {
-        return answer("macro update: usage is `macro update <ref> <instruction>`")
+        return authoringFail(2, "macro update: usage is `macro update <ref> <instruction>`")
       }
       const found = resolveRef(ref, ctx)
-      if (!found.ok) return answer(`macro update: ${found.error}`)
+      if (!found.ok) return authoringFail(1, `macro update: ${found.error}`)
       if (found.macro.origin === "shipped") {
-        return answer(`macro update: ${found.macro.path} is a shipped macro and is read-only`)
+        return authoringFail(
+          1,
+          `macro update: ${found.macro.path} is a shipped macro and is read-only`,
+        )
       }
-      return {
-        text: `Edit the macro at ${absoluteRef(found.macro.path, ctx)} with this instruction: ${instruction}`,
-        kind: "prompt",
+      return authoringOk(
+        `Edit the macro at ${absoluteRef(found.macro.path, ctx)} with this instruction: ${instruction}`,
+        "prompt",
+      )
+    }
+
+    case "describe": {
+      const unknown = rejectUnknownFlags("describe", flags, [])
+      if (unknown !== null) return unknown
+      if (!ref || args.length > 1) {
+        return authoringFail(2, "macro describe: a macro name or path is required")
       }
+      const described = describeMacro(ref, ctx.roots, ctx.baseDir)
+      if (!described.ok) return authoringFail(1, `macro describe: ${described.error}`)
+      return authoringOk(formatDescription(described.description))
+    }
+
+    case "search": {
+      const unknown = rejectUnknownFlags("search", flags, [])
+      if (unknown !== null) return unknown
+      if (args.length === 0) return authoringFail(2, "macro search: a search term is required")
+      return authoringOk(formatSearch(searchMacros(args.join(" "), ctx.roots)))
+    }
+
+    case "delete": {
+      const unknown = rejectUnknownFlags("delete", flags, [])
+      if (unknown !== null) return unknown
+      if (!ref || args.length > 1) {
+        return authoringFail(2, "macro delete: a macro name or path is required")
+      }
+      const deleted = deleteMacro(ref, ctx.roots, ctx.baseDir, ctx.repo)
+      if (!deleted.ok) return authoringFail(1, `macro delete: ${deleted.error}`)
+      return authoringOk(`deleted ${deleted.path}`)
+    }
+
+    case "rename": {
+      const unknown = rejectUnknownFlags("rename", flags, [])
+      if (unknown !== null) return unknown
+      if (!ref || args.length < 2 || args.length > 2) {
+        return authoringFail(2, "macro rename: usage is `macro rename <ref> <new-name>`")
+      }
+      const newName = args[1]
+      if (!isValidMacroName(newName)) {
+        return authoringFail(
+          2,
+          `macro rename: '${newName}' is not a macro name; use ^[a-z0-9][a-z0-9-]*$`,
+        )
+      }
+      const renamed = renameMacro(ref, newName, ctx.roots, ctx.baseDir, ctx.repo)
+      if (!renamed.ok) return authoringFail(1, `macro rename: ${renamed.error}`)
+      return authoringOk(`renamed ${renamed.from} -> ${renamed.to}`)
     }
 
     default:
-      return answer(`macro: unknown verb '${verb ?? ""}'\n${COMMAND_USAGE}`)
+      return authoringFail(2, `macro: unknown verb '${verb}'\n${COMMAND_USAGE}`)
   }
 }
 
-export const AUTHORING = new Set(["new", "show", "validate", "specs", "update"])
+function authoringVerb(parsed: Parsed, ctx: CommandContext): CommandResponse {
+  const verb = parsed.positionals[0] ?? ""
+  const outcome = executeAuthoringVerb(
+    verb,
+    parsed.positionals.slice(1),
+    parsed.flags,
+    ctx,
+  )
+  if (outcome.ok) {
+    return { text: outcome.text, kind: outcome.kind ?? "synthetic" }
+  }
+  return answer(outcome.text)
+}
+
+export const AUTHORING = new Set([
+  "new",
+  "show",
+  "validate",
+  "specs",
+  "update",
+  "describe",
+  "search",
+  "delete",
+  "rename",
+])
 export const RUN_VERBS = new Set([
   "run",
   "status",

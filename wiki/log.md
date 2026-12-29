@@ -3107,6 +3107,12 @@ The registry page now records the loop-aware `iteration K · step N/M` position 
 
 - concepts/macro-loop-run-registry.md: the store and display-position sections name the progress block, `loopRange`, and the loop-aware label; `updated:` stays 2026-12-29
 
+## [2026-12-29 09:00] update | Macro-loop validates hot swaps before applying them
+
+The hot-swap page now records the `validate <ref> [--run <run>]` and `macro_validate` preflight, which shares `hotSwap`'s frozen set and `structuralKey` comparison and answers one `frozen step <id> <verb>` line per violating frozen step while keeping `line N: message` for parse errors; the derived-from list names the shared handler module.
+
+- concepts/macro-loop-hot-swap.md: the Preflight validation section names the shared frozen comparison, active-run selection, and refusal text; `updated:` becomes 2026-12-29
+
 ## [2026-12-29 09:15] update | Repository orientation names the task linter in make lint
 
 The repository orientation page now names the task linter (`plugins/ai_dev/skills/task/scripts/lint.py --quiet`) beside markdownlint, jq, shellcheck, and the Python 3 frontmatter gate, matching the fifth surface `make lint` runs after `lint-tasks` joined the aggregate target.

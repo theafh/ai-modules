@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { readFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -1101,5 +1102,162 @@ step implement tasks/a.md
     const resume = cli(["resume", runId, "--repo", repo, "--server", "local"], repo)
     expect(resume.code).toBe(0)
     expect((readState(runDir) as RunState).run.status).toBe("running")
+  })
+})
+
+describe("macro CLI authoring verbs", () => {
+  function authoringSetup() {
+    const repo = tempRepo()
+    execFileSync("git", ["init", "-q"], { cwd: repo })
+    const home = mkdtempSync(join(tmpdir(), "macro-cli-authoring-home-"))
+    const run = (args: string[]) => cli(args, repo, { HOME: home })
+    return { repo, home, run }
+  }
+
+  test("new writes the macro and reports created, refusing invalid, duplicate, and missing names with their exit codes", () => {
+    const { repo, run } = authoringSetup()
+    const created = run(["new", "fresh", "--repo", repo])
+    const path = join(repo, ".opencode", "macros", "fresh.macro")
+    expect(created.code).toBe(0)
+    expect(created.stdout.trim()).toBe(`created ${path}`)
+    expect(existsSync(path)).toBe(true)
+
+    const duplicate = run(["new", "fresh", "--repo", repo])
+    expect(duplicate.code).toBe(1)
+    expect(duplicate.stderr).toContain("already exists")
+
+    const invalid = run(["new", "Bad Name", "--repo", repo])
+    expect(invalid.code).toBe(2)
+    expect(invalid.stderr).toContain("is not a macro name")
+
+    const missing = run(["new"])
+    expect(missing.code).toBe(2)
+    expect(missing.stderr).toContain("a macro name is required")
+  })
+
+  test("show prints the source and exits 1 on an unknown ref and 2 on a missing ref", () => {
+    const { repo, run } = authoringSetup()
+    expect(run(["new", "shown", "--repo", repo]).code).toBe(0)
+    const path = join(repo, ".opencode", "macros", "shown.macro")
+    const shown = run(["show", "shown", "--repo", repo])
+    expect(shown.code).toBe(0)
+    expect(shown.stdout.trimEnd()).toBe(readFileSync(path, "utf8").trimEnd())
+
+    const unknown = run(["show", "absent", "--repo", repo])
+    expect(unknown.code).toBe(1)
+    expect(unknown.stderr).toContain("no macro named 'absent'")
+
+    const missing = run(["show"])
+    expect(missing.code).toBe(2)
+  })
+
+  test("validate prints valid and parse errors with their exit codes", () => {
+    const { repo, run } = authoringSetup()
+    expect(run(["new", "good", "--repo", repo]).code).toBe(0)
+    const valid = run(["validate", "good", "--repo", repo])
+    expect(valid.code).toBe(0)
+    expect(valid.stdout.trim()).toBe("valid")
+
+    const brokenPath = join(repo, ".opencode", "macros", "broken.macro")
+    writeFileSync(brokenPath, "macro broken\nstep nonsense tasks/one.md\n")
+    const broken = run(["validate", "broken", "--repo", repo])
+    expect(broken.code).toBe(1)
+    expect(broken.stderr).toMatch(/^line 2: /)
+
+    const unknown = run(["validate", "absent", "--repo", repo])
+    expect(unknown.code).toBe(1)
+
+    const missing = run(["validate"])
+    expect(missing.code).toBe(2)
+  })
+
+  test("specs prints one origin-name-path line per macro and refuses extra arguments", () => {
+    const { repo, run } = authoringSetup()
+    expect(run(["new", "listed", "--repo", repo]).code).toBe(0)
+    const path = join(repo, ".opencode", "macros", "listed.macro")
+    const listed = run(["specs", "--repo", repo])
+    expect(listed.code).toBe(0)
+    expect(listed.stdout).toContain(`repo listed ${path}`)
+    expect(listed.stdout).toContain("shipped ")
+
+    const extra = run(["specs", "extra", "--repo", repo])
+    expect(extra.code).toBe(2)
+  })
+
+  test("update prints the plain-text instruction and refuses shipped macros and missing arguments", () => {
+    const { repo, run } = authoringSetup()
+    expect(run(["new", "editable", "--repo", repo]).code).toBe(0)
+    const path = join(repo, ".opencode", "macros", "editable.macro")
+    const updated = run(["update", "editable", "tighten", "the", "budget", "--repo", repo])
+    expect(updated.code).toBe(0)
+    expect(updated.stdout.trim()).toBe(
+      `Edit the macro at ${path} with this instruction: tighten the budget`,
+    )
+
+    const shipped = run(["update", "single-task-implement-audit", "do it", "--repo", repo])
+    expect(shipped.code).toBe(1)
+    expect(shipped.stderr).toContain("read-only")
+
+    const missing = run(["update", "editable", "--repo", repo])
+    expect(missing.code).toBe(2)
+  })
+
+  test("describe prints the report, search prints matching lines or no matches, and each exits by its stated status", () => {
+    const { repo, run } = authoringSetup()
+    expect(run(["new", "described", "--repo", repo]).code).toBe(0)
+    const described = run(["describe", "described", "--repo", repo])
+    expect(described.code).toBe(0)
+    expect(described.stdout).toContain("name: described")
+    expect(described.stdout).toContain("origin: repo")
+    expect(described.stdout).toContain("steps:")
+
+    const missing = run(["describe"])
+    expect(missing.code).toBe(2)
+    const unknown = run(["describe", "absent", "--repo", repo])
+    expect(unknown.code).toBe(1)
+
+    const found = run(["search", "described", "--repo", repo])
+    expect(found.code).toBe(0)
+    expect(found.stdout).toContain("repo described")
+    const none = run(["search", "definitely-not-present", "--repo", repo])
+    expect(none.code).toBe(0)
+    expect(none.stdout.trim()).toBe("no matches")
+    const noTerm = run(["search"])
+    expect(noTerm.code).toBe(2)
+  })
+
+  test("rename and delete print their confirmations and exit 1 on refusal or unknown ref and 2 on usage errors", () => {
+    const { repo, run } = authoringSetup()
+    expect(run(["new", "rename-src", "--repo", repo]).code).toBe(0)
+    const oldPath = join(repo, ".opencode", "macros", "rename-src.macro")
+    const newPath = join(repo, ".opencode", "macros", "renamed.macro")
+    const renamed = run(["rename", "rename-src", "renamed", "--repo", repo])
+    expect(renamed.code).toBe(0)
+    expect(renamed.stdout.trim()).toBe(`renamed ${oldPath} -> ${newPath}`)
+    expect(existsSync(oldPath)).toBe(false)
+    expect(readFileSync(newPath, "utf8")).toContain("macro renamed")
+
+    const invalidName = run(["rename", "renamed", "Bad Name", "--repo", repo])
+    expect(invalidName.code).toBe(2)
+    expect(invalidName.stderr).toContain("is not a macro name")
+
+    const unknown = run(["rename", "absent", "other", "--repo", repo])
+    expect(unknown.code).toBe(1)
+    const missing = run(["rename", "renamed", "--repo", repo])
+    expect(missing.code).toBe(2)
+
+    const shipped = run(["delete", "single-task-implement-audit", "--repo", repo])
+    expect(shipped.code).toBe(1)
+    expect(shipped.stderr).toContain("shipped macro")
+
+    const deleted = run(["delete", "renamed", "--repo", repo])
+    expect(deleted.code).toBe(0)
+    expect(deleted.stdout.trim()).toBe(`deleted ${newPath}`)
+    expect(existsSync(newPath)).toBe(false)
+
+    const gone = run(["delete", "renamed", "--repo", repo])
+    expect(gone.code).toBe(1)
+    const noRef = run(["delete"])
+    expect(noRef.code).toBe(2)
   })
 })

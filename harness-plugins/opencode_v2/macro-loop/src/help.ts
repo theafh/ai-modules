@@ -52,8 +52,74 @@ export interface HelpLanguage {
   readonly commandShells: readonly string[]
 }
 
-/** The most lines help may render, so the reference stays a compact lookup. */
-export const HELP_LINE_BUDGET = 70
+/**
+ * The most lines help may render, so the reference stays a compact lookup. A
+ * sibling task that adds a CLI verb or tool adds its catalogue entry here and
+ * raises this budget together with the `test/help-reference.test.ts` assertion.
+ */
+export const HELP_LINE_BUDGET = 120
+
+/** One CLI verb the `macro` executable accepts, with its usage and summary. */
+export interface HelpCliVerb {
+  readonly usage: string
+  readonly summary: string
+}
+
+/** One macro tool the plugin registers, with its name and summary. */
+export interface HelpTool {
+  readonly name: string
+  readonly summary: string
+}
+
+/** Every CLI verb, backtick-quoted at render time so no tool answer reads as an invocation. */
+export const HELP_CLI_VERBS: readonly HelpCliVerb[] = [
+  { usage: "new <name> [--from <ref>] [--local] [--repo DIR]", summary: "scaffold a macro in the user or repo store" },
+  { usage: "show <ref>", summary: "print the macro source" },
+  { usage: "validate <ref> [--run <run>]", summary: "report parse errors, preflight frozen-work refusals, or `valid`" },
+  { usage: "specs", summary: "list repo, user, and shipped macros with their origin" },
+  { usage: "update <ref> <instruction>", summary: "print the edit instruction for that macro" },
+  { usage: "describe <ref>", summary: "report params, steps, description, origin, and shadowing" },
+  { usage: "search <term>", summary: "match macros by name, description, or step verb" },
+  { usage: "delete <ref>", summary: "delete a non-shipped, inactive macro in a store root" },
+  { usage: "rename <ref> <new-name>", summary: "rename a non-shipped, inactive macro in its store root" },
+  { usage: "run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]", summary: "start or preview a run" },
+  { usage: "status [<run>] [--repo DIR] [--json]", summary: "report one run or the latest" },
+  { usage: "steps <run> [<step>] [--repo DIR]", summary: "report bounded per-step diagnosis" },
+  { usage: "list [--repo DIR] [--json]", summary: "list runs in one repository" },
+  { usage: "resume <run> [--repo DIR]", summary: "resume a paused, stopped, failed, or restarted run" },
+  { usage: "pause <run> [--repo DIR]", summary: "pause a running run at the next tick" },
+  { usage: "stop <run> [--repo DIR]", summary: "stop a run at the next tick" },
+  { usage: "requeue <run> <step> [--repo DIR]", summary: "reset one stuck dispatched step to pending" },
+  { usage: "answer <run> <step> TEXT [--repo DIR]", summary: "answer a parked question" },
+  { usage: "logs <run> [--repo DIR] [--tail N] [--step STEP] [--event EVENT]", summary: "print a run's log tail" },
+  { usage: "stats <run> [--repo DIR]", summary: "report per-verb step durations and overruns" },
+  { usage: "registry [--repo-filter DIR] [--search TERM] [--status STATUS] [--run <run>] [--json]", summary: "list runs across every repository and worktree" },
+]
+
+/** Every registered macro tool, in `macroTools` order. */
+export const HELP_TOOLS: readonly HelpTool[] = [
+  { name: "macro_help", summary: "this run model, language reference, CLI verbs, and tool catalogue" },
+  { name: "macro_specs", summary: "list macros with origin and path" },
+  { name: "macro_show", summary: "print one macro's source" },
+  { name: "macro_describe", summary: "report params, steps, description, origin, and shadowing" },
+  { name: "macro_search", summary: "search macros by name, description, or step verb" },
+  { name: "macro_create", summary: "scaffold a macro into the user or repo store" },
+  { name: "macro_validate", summary: "validate and preflight a macro against active runs" },
+  { name: "macro_delete", summary: "delete a guarded non-shipped, inactive macro" },
+  { name: "macro_rename", summary: "rename a guarded non-shipped, inactive macro" },
+  { name: "macro_run", summary: "start or preview a run" },
+  { name: "macro_status", summary: "report one run or the latest" },
+  { name: "macro_steps", summary: "report bounded per-step diagnosis" },
+  { name: "macro_registry", summary: "list runs across every repository and worktree" },
+  { name: "macro_logs", summary: "return a run's log tail" },
+  { name: "macro_stats", summary: "report per-verb step durations and overruns" },
+  { name: "macro_stop", summary: "request a stop at the next tick" },
+  { name: "macro_pause", summary: "pause a running run" },
+  { name: "macro_resume", summary: "resume or adopt a run" },
+  { name: "macro_requeue", summary: "reset one stuck dispatched step" },
+  { name: "macro_answer", summary: "answer a parked question" },
+  { name: "macro_return", summary: "record the calling child's step return" },
+]
 
 /** Render one budget default the way the canonical serializer in `render.ts` does. */
 function renderBudgetDefault(key: string, value: number | null): string {
@@ -153,6 +219,12 @@ export function renderHelp(language: HelpLanguage = DEFAULT_LANGUAGE): string {
     "repeat max_rounds=2 on_unmet stop",
     "  step fix $target",
     "until findings_zero",
+    "",
+    "## CLI verbs",
+    ...HELP_CLI_VERBS.map((entry) => `- \`macro ${entry.usage}\` — ${entry.summary}`),
+    "",
+    "## Tools",
+    ...HELP_TOOLS.map((entry) => `- \`${entry.name}\` — ${entry.summary}`),
   ]
   return lines.join("\n")
 }

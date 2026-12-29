@@ -17,11 +17,15 @@
 import { existsSync, renameSync } from "node:fs"
 import { isAbsolute, join, resolve } from "node:path"
 import { readJson, writeJsonAtomic } from "./atomic.js"
-import { executeCommand, type CommandContext, type CommandResponse } from "./command.js"
+import {
+  executeAuthoringVerb,
+  executeCommand,
+  type CommandContext,
+  type CommandResponse,
+} from "./command.js"
 import { renderHelp } from "./help.js"
 import type { QuestionPayload } from "./inbox.js"
-import { validate } from "./language/parser.js"
-import { createMacro, readMacro, resolveMacro } from "./macros.js"
+import { readMacro, resolveMacro } from "./macros.js"
 import { formatRegistryReport, type RegistryStatusFilter } from "./registry.js"
 import { dryRun, formatDryRun } from "./run.js"
 import type { MacroService } from "./service.js"
@@ -124,6 +128,22 @@ const questionInput = object(
   ["text"],
 )
 
+/** Run one authoring handler and return its text, shared with the command and CLI. */
+function viaAuthoring(
+  ctx: MacroToolContext,
+  verb: string,
+  args: readonly string[],
+  flags: ReadonlyMap<string, string | boolean> = new Map(),
+): Promise<string> {
+  return Promise.resolve(
+    executeAuthoringVerb(verb, args, flags, {
+      roots: ctx.roots,
+      baseDir: ctx.baseDir,
+      repo: ctx.repo,
+    }).text,
+  )
+}
+
 /** Run one synthesized `/macro` invocation and return its text. */
 async function viaCommand(
   ctx: MacroToolContext,
@@ -151,7 +171,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_help",
       description:
-        "Explain how a macro run works from the agent's side and render the macro language reference from the parser's exported constants. Takes no input and reads nothing.",
+        "Explain how a macro run works from the agent's side, render the macro language reference from the parser's exported constants, and list every CLI verb and macro tool. Takes no input and reads nothing.",
       input: object({}),
       execute: () => Promise.resolve(renderHelp()),
     },
@@ -175,6 +195,32 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       },
     },
     {
+      name: "macro_describe",
+      description:
+        "Describe one macro, resolved by name or path: its leading-comment description, parameters with defaults, one line per step naming the verb and its arguments, origin, and the origins of other stores that shadow it.",
+      input: object({ macro: string }, ["macro"]),
+      execute: (input) => {
+        const macro = text(input, "macro")
+        if (macro === undefined) {
+          return Promise.resolve("macro describe: a macro name or path is required")
+        }
+        return viaAuthoring(ctx, "describe", [macro])
+      },
+    },
+    {
+      name: "macro_search",
+      description:
+        "Search macros case-insensitively for a term contained in the name, leading-comment description, or any step's verb name, answering one `<origin> <name>` line per match.",
+      input: object({ term: string }, ["term"]),
+      execute: (input) => {
+        const term = text(input, "term")
+        if (term === undefined) {
+          return Promise.resolve("macro search: a search term is required")
+        }
+        return viaAuthoring(ctx, "search", [term])
+      },
+    },
+    {
       name: "macro_create",
       description:
         "Scaffold a new macro from the shipped template or another macro. `scope` is `user` (default) or `project`.",
@@ -189,33 +235,57 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
       execute: (input) => {
         const name = text(input, "name")
         if (name === undefined) return Promise.resolve("macro new: a macro name is required")
-        const created = createMacro({
-          name,
-          from: text(input, "from"),
-          local: input.scope === "project",
-          roots: ctx.roots,
-          baseDir: ctx.baseDir,
-          repoIsGit: ctx.repoIsGit,
-        })
-        if (!created.ok) return Promise.resolve(`macro new: ${created.error}`)
-        return Promise.resolve(`created ${created.path}`)
+        const flags = new Map<string, string | boolean>()
+        const from = text(input, "from")
+        if (from !== undefined) flags.set("from", from)
+        if (input.scope === "project") flags.set("local", true)
+        return viaAuthoring(ctx, "new", [name], flags)
       },
     },
     {
       name: "macro_validate",
       description:
-        "Validate one macro, resolved by name or path, answering `valid` or each error as `line N: message`.",
-      input: object({ macro: string }, ["macro"]),
+        "Validate one macro, resolved by name or path, and preflight a hot-swap against active runs (or one named `run`): answers `valid`, each parse error as `line N: message`, or one `frozen step <id> <verb>` line per frozen step the candidate would rewrite.",
+      input: object({ macro: string, run: string }, ["macro"]),
       execute: (input) => {
         const macro = text(input, "macro")
         if (macro === undefined) {
           return Promise.resolve("macro validate: a macro name or path is required")
         }
-        const found = resolveMacro(macro, ctx.roots, ctx.baseDir)
-        if (!found.ok) return Promise.resolve(`macro validate: ${found.error}`)
-        const errors = validate(readMacro(found.macro.path))
-        if (errors.length === 0) return Promise.resolve("valid")
-        return Promise.resolve(errors.map((error) => `line ${error.line}: ${error.message}`).join("\n"))
+        const flags = new Map<string, string | boolean>()
+        const run = text(input, "run")
+        if (run !== undefined) flags.set("run", run)
+        return viaAuthoring(ctx, "validate", [macro], flags)
+      },
+    },
+    {
+      name: "macro_delete",
+      description:
+        "Delete one macro inside a macro store root, refusing a shipped macro, a macro used by an active run, and any path outside every store.",
+      input: object({ macro: string }, ["macro"]),
+      execute: (input) => {
+        const macro = text(input, "macro")
+        if (macro === undefined) {
+          return Promise.resolve("macro delete: a macro name or path is required")
+        }
+        return viaAuthoring(ctx, "delete", [macro])
+      },
+    },
+    {
+      name: "macro_rename",
+      description:
+        "Rename one macro inside its store root and rewrite its declared name, refusing a shipped macro, a macro used by an active run, and any path outside every store.",
+      input: object({ macro: string, name: string }, ["macro", "name"]),
+      execute: (input) => {
+        const macro = text(input, "macro")
+        const name = text(input, "name")
+        if (macro === undefined) {
+          return Promise.resolve("macro rename: a macro name or path is required")
+        }
+        if (name === undefined) {
+          return Promise.resolve("macro rename: usage is `macro rename <ref> <new-name>`")
+        }
+        return viaAuthoring(ctx, "rename", [macro, name])
       },
     },
     {

@@ -217,6 +217,49 @@ describe("the command statement renders its shells from the language parameter",
   })
 })
 
+describe("the rendered help carries the CLI verbs and tool catalogue", () => {
+  test("every CLI verb appears backtick-quoted under the CLI verbs section", () => {
+    const cli = section(renderHelp(), "## CLI verbs")
+    for (const verb of [
+      "new",
+      "show",
+      "validate",
+      "specs",
+      "update",
+      "describe",
+      "search",
+      "delete",
+      "rename",
+      "run",
+      "status",
+      "steps",
+      "list",
+      "resume",
+      "pause",
+      "stop",
+      "requeue",
+      "answer",
+      "logs",
+      "stats",
+      "registry",
+    ]) {
+      expect(cli).toMatch(new RegExp("`macro " + verb + "(?: |`)"))
+    }
+  })
+
+  test("the tool catalogue names every registered macro tool", () => {
+    const tools = section(renderHelp(), "## Tools")
+    for (const tool of macroTools(context)) {
+      expect(tools).toContain(`\`${tool.name}\``)
+    }
+  })
+
+  test("the CLI verbs and tool catalogue stay within the line budget", () => {
+    const lines = renderHelp().split("\n")
+    expect(lines.length).toBeLessThanOrEqual(HELP_LINE_BUDGET)
+  })
+})
+
 describe("the macro_help tool", () => {
   test("registers first with no required input and returns text without throwing", async () => {
     const tools = macroTools(context)

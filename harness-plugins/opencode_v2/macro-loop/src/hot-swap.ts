@@ -374,6 +374,108 @@ function rejectFrozen(runDir: string, now: number, step: string): void {
   appendLog(runDir, { event: "hot_swap_rejected", reason: "frozen", step }, now)
 }
 
+/** One frozen step a candidate spec would rewrite, named by its id and verb. */
+export interface FrozenViolation {
+  readonly id: string
+  readonly verb: string
+}
+
+/** The result of preflighting a candidate spec against one run's frozen work. */
+export type PreflightHotSwapResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly violations: readonly FrozenViolation[] }
+  | { readonly ok: false; readonly error: string }
+
+/** The frozen set of a run: every non-pending record plus a live `do` placeholder. */
+function frozenSetOf(state: RunState): Set<string> {
+  const frozen = new Set<string>()
+  for (const instance of state.instances) {
+    if ((state.steps[instance.id]?.status ?? "pending") !== "pending") frozen.add(instance.id)
+  }
+  for (const instance of state.instances) {
+    if (instance.verb !== "do") continue
+    const loop = state.doLoops?.[instance.id]
+    if (loop === undefined || loop.iterations <= 0) continue
+    const inFlight = state.instances.some(
+      (other) =>
+        other.doIteration?.placeholderId === instance.id &&
+        other.doIteration.iteration === loop.iterations &&
+        !isTerminalStatus(state.steps[other.id]?.status ?? "pending"),
+    )
+    if (inFlight) frozen.add(instance.id)
+  }
+  return frozen
+}
+
+/**
+ * Every frozen step whose structural definition the re-expansion changed. Both
+ * `hotSwap` and the `validate` preflight call this one comparison, so the
+ * reload's frozen boundary and the preflight refusal cannot drift; a pinned
+ * spec snapshot resolves inside `structuralKey` for both.
+ */
+function frozenViolationsOf(
+  state: RunState,
+  frozen: ReadonlySet<string>,
+  expandedById: ReadonlyMap<string, StepInstance>,
+  oldById: ReadonlyMap<string, StepInstance>,
+): FrozenViolation[] {
+  const violations: FrozenViolation[] = []
+  for (const id of frozen) {
+    const before = oldById.get(id)
+    if (before === undefined) continue
+    if (before.doIteration !== undefined) {
+      const placeholder = expandedById.get(before.doIteration.placeholderId)
+      if (
+        placeholder === undefined ||
+        placeholder.nodeId !== before.doIteration.nodeId ||
+        worktreeFrameKey(before) !== worktreeFrameKey(placeholder)
+      ) {
+        violations.push({ id, verb: before.verb })
+      }
+      continue
+    }
+    const after = expandedById.get(id)
+    if (after === undefined || structuralKey(after) !== structuralKey(before)) {
+      violations.push({ id, verb: before.verb })
+    }
+  }
+  return violations
+}
+
+/**
+ * Preflight a candidate source against one run's frozen work without writing
+ * any state: the same parse, parameter resolution, expansion, and frozen-set
+ * comparison `hotSwap` performs before it applies a reload.
+ */
+export function preflightHotSwap(state: RunState, source: string): PreflightHotSwapResult {
+  let ast: MacroAst
+  try {
+    ast = parse(source).ast
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof MacroParseError ? error.message : messageOf(error),
+    }
+  }
+  let paramValues: ParamValues
+  try {
+    paramValues = resolveParamValues(ast.params, storedParams(state.run.paramValues, ast))
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+  let expansion: Expansion
+  try {
+    expansion = expand(ast, state.run.repo, paramValues)
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+  const expanded = state.run.isGit === false ? expansion.instances.map(clampWidth) : expansion.instances
+  const oldById = new Map(state.instances.map((instance) => [instance.id, instance]))
+  const expandedById = new Map(expanded.map((instance) => [instance.id, instance]))
+  const violations = frozenViolationsOf(state, frozenSetOf(state), expandedById, oldById)
+  return violations.length === 0 ? { ok: true } : { ok: false, violations }
+}
+
 /**
  * Lift a budget pause when the reloaded budget no longer excludes the run, and
  * give every `do` loop sitting at its round cap the same one-round grant an
@@ -475,46 +577,15 @@ export function hotSwap(state: RunState, runDir: string, now: number): void {
 
   // Step 1: the frozen set. Every non-pending record is frozen, and a `do`
   // placeholder is frozen while its current iteration still has live work.
-  const frozen = new Set<string>()
-  for (const instance of state.instances) {
-    if ((state.steps[instance.id]?.status ?? "pending") !== "pending") frozen.add(instance.id)
-  }
-  for (const instance of state.instances) {
-    if (instance.verb !== "do") continue
-    const loop = state.doLoops?.[instance.id]
-    if (loop === undefined || loop.iterations <= 0) continue
-    const inFlight = state.instances.some(
-      (other) =>
-        other.doIteration?.placeholderId === instance.id &&
-        other.doIteration.iteration === loop.iterations &&
-        !isTerminalStatus(state.steps[other.id]?.status ?? "pending"),
-    )
-    if (inFlight) frozen.add(instance.id)
-  }
+  const frozen = frozenSetOf(state)
 
   // Step 2: refuse a rewrite of frozen work as a whole. A spliced `do`
   // iteration is never emitted by `expand`, so it is validated through its
   // surviving placeholder and carried over below.
-  for (const id of frozen) {
-    const before = oldById.get(id)
-    if (before === undefined) continue
-    if (before.doIteration !== undefined) {
-      const placeholder = expandedById.get(before.doIteration.placeholderId)
-      if (
-        placeholder === undefined ||
-        placeholder.nodeId !== before.doIteration.nodeId ||
-        worktreeFrameKey(before) !== worktreeFrameKey(placeholder)
-      ) {
-        rejectFrozen(runDir, now, id)
-        return
-      }
-      continue
-    }
-    const after = expandedById.get(id)
-    if (after === undefined || structuralKey(after) !== structuralKey(before)) {
-      rejectFrozen(runDir, now, id)
-      return
-    }
+  const violations = frozenViolationsOf(state, frozen, expandedById, oldById)
+  if (violations.length > 0) {
+    rejectFrozen(runDir, now, violations[0].id)
+    return
   }
 
   // Step 3: merge in document order, carrying each editable `do` loop's already

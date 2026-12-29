@@ -48,11 +48,15 @@ belongs to one repository lives in that repository's `.opencode/macros/` and is
 committed with it.
 
 ```text
-/macro new <name> [--from <ref>] [--local]   scaffold a macro in the user store, or the repo store
+/macro new <name> [--from <ref>] [--local] [--repo DIR]   scaffold a macro in the user store, or the repo store
 /macro show <ref>                             print the macro source
-/macro validate <ref>                         report parse errors, or "valid"
+/macro validate <ref> [--run <run>]           report parse errors, preflight frozen-work refusals, or "valid"
 /macro specs                                  list repo, user, and shipped macros with their origin
 /macro update <ref> <instruction>             ask the agent to edit that macro in this session
+/macro describe <ref>                         report params, steps, description, origin, and shadowing
+/macro search <term>                          match macros by name, description, or step verb
+/macro delete <ref>                           delete a non-shipped, inactive macro in a store root
+/macro rename <ref> <new-name>                rename a non-shipped, inactive macro in its store root
 
 /macro run <ref> --agent NAME [--repo DIR] [--dry-run] [--param key=value ...]
 /macro status [<run>] [--repo DIR]
@@ -70,12 +74,29 @@ committed with it.
 
 Run verbs answer inline with the CLI's text; `update` is the one authoring verb that
 hands the edit to the agent, because a slash command cannot edit text interactively.
-`new` refuses a name outside `^[a-z0-9][a-z0-9-]*$`, an existing file, and `--local`
-outside a repository; `update` refuses the read-only shipped tier.
+`new` refuses a name outside `^[a-z0-9][a-z0-9-]*$`, an existing file, and a repo
+target outside a git checkout; `--repo DIR` writes `<DIR>/.opencode/macros/<name>.macro`
+and wins when `--local` is also given, while `--local` selects the server's own repo
+tier. `update` refuses the read-only shipped tier. `validate` preflights the candidate
+against every active run whose resolved `specPath` matches the macro, or against the
+single run named by `--run <run>`, answering `valid` or one `frozen step <id> <verb>`
+line per frozen step the edit would rewrite. `delete` and `rename` refuse a shipped
+macro, an active run using the macro, and any path outside every store root.
 
-The CLI keeps its terminal surface:
+The CLI keeps its terminal surface and exposes the authoring verbs over the same
+handlers, printing text only and exiting 0 on success, 2 on a usage error, and 1 on a
+refusal or unknown ref:
 
 ```text
+macro new <name> [--from <ref>] [--local] [--repo DIR]
+macro show <ref>
+macro validate <ref> [--run <run>]
+macro specs
+macro update <ref> <instruction>
+macro describe <ref>
+macro search <term>
+macro delete <ref>
+macro rename <ref> <new-name>
 macro run <spec> --agent NAME [--repo DIR] [--server URL] [--dry-run] [--param key=value ...]
 macro status [<run>] [--repo DIR] [--json]
 macro steps <run> [<step>] [--repo DIR]
@@ -141,11 +162,15 @@ child's return and answers with its own confirmation or error text.
 
 | Tool | Input | Answers |
 | --- | --- | --- |
-| `macro_help` | `{}` | Explain how a run works from the agent's side and render the macro language reference from the parser's exported constants. |
+| `macro_help` | `{}` | Explain how a run works from the agent's side, render the macro language reference from the parser's exported constants, and list every CLI verb and macro tool. |
 | `macro_specs` | `{}` | List repo, user, and shipped macros with their origin. |
 | `macro_show` | `{ macro }` | Print a macro's source. |
+| `macro_describe` | `{ macro }` | Describe a macro: its leading-comment description, parameters with defaults, one line per step naming the verb and its arguments, origin, and the origins of other stores that shadow it. |
+| `macro_search` | `{ term }` | Search macros case-insensitively for a term contained in the name, leading-comment description, or any step's verb name, answering one `<origin> <name>` line per match. |
 | `macro_create` | `{ name, from?, scope? }` | Scaffold a macro into the user store, or the repo store with `scope: "project"`. |
-| `macro_validate` | `{ macro }` | Validate a macro, answering `valid` or each error as `line N: message`. |
+| `macro_validate` | `{ macro, run? }` | Validate a macro and preflight a hot-swap against active runs (or one named `run`): answers `valid`, each parse error as `line N: message`, or one `frozen step <id> <verb>` line per frozen step the candidate would rewrite. |
+| `macro_delete` | `{ macro }` | Delete one macro inside a macro store root, refusing a shipped macro, a macro used by an active run, and any path outside every store. |
+| `macro_rename` | `{ macro, name }` | Rename one macro inside its store root and rewrite its declared name, refusing a shipped macro, a macro used by an active run, and any path outside every store. |
 | `macro_run` | `{ macro, agent, params?, repo?, dry_run? }` | Start a run and return its id; `agent` is one of the harness agent list (the host's configured agent ids), `params` supplies the macro's declared parameters, and `repo` starts the run in another checkout, resolving the macro against that repository's store. With `dry_run: true` it starts nothing and returns the previewed work set instead. |
 | `macro_status` | `{ run?, repo?, json? }` | Report one run's snapshot, or the latest, with its position as `step N/M` for a linear run or `iteration K · step N/M` inside a `do` iteration or `repeat` round (where `N/M` is the position within that iteration or round's instance range), its `progress` counts of completed, skipped, and failed step records, current verb with elapsed and bound, bound work item or `none`, and last failure, the parked questions' text, options, default, and context, and up to three recent failed steps with their summary and bounded response class; `repo` widens the lookup to another checkout or worktree, and `json: true` returns the structured report the CLI's `status --json` prints. |
 | `macro_steps` | `{ run, step?, repo? }` | Report one run's bounded per-step diagnosis, optionally narrowed to one `step`: status, attempts/retries, summary, capped findings, child session, and parked question payload; `repo` reads a run in another checkout. |
@@ -172,10 +197,13 @@ capability. A verb with no tool of its own and no carrying tool is a gap, not a
 design choice.
 
 `macro_help` is the tool surface's discovery entry point and has no dispatcher
-verb behind it: it renders the run model and the language reference, the latter
-from the parser's exported constants, so a verb, selector kind, predicate,
-policy, budget field, or bound added to the grammar reaches help without a second
-edit.
+verb behind it: it renders the run model, the language reference, the CLI verbs,
+and the tool catalogue, the language reference from the parser's exported
+constants, so a verb, selector kind, predicate, policy, budget field, or bound
+added to the grammar reaches help without a second edit. A sibling task that
+adds a CLI verb or tool adds its catalogue entry to `macro_help` and raises
+`HELP_LINE_BUDGET` with the help-reference line-budget assertion in the same
+change.
 
 A macro stored in `<repo>/.opencode/macros/` runs only against that repository; a
 worktree of the repository counts as the same repository. A macro in the user

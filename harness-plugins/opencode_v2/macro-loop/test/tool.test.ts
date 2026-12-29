@@ -600,11 +600,26 @@ describe("macro tools reach a run in another checkout", () => {
     // The equality below forces every tool that declares `run`, the
     // cross-repository registry aside, into `RUN_BY_ID_TOOLS`; the loop that
     // follows requires `repo` on every name in that set.
+    // `macro_validate` names an optional run id for its preflight, but it is a
+    // store-level validator with no repository-scoped `repo` input, so it stays
+    // outside the repository-scoped run-tool set.
     const idAddressing = list
-      .filter((tool) => "run" in propertiesOf(tool) && tool.name !== "macro_registry")
+      .filter(
+        (tool) =>
+          "run" in propertiesOf(tool) &&
+          tool.name !== "macro_registry" &&
+          tool.name !== "macro_validate",
+      )
       .map((tool) => tool.name)
       .sort()
     expect(idAddressing).toEqual([...RUN_BY_ID_TOOLS].sort())
+    const validateInput = list.find((tool) => tool.name === "macro_validate")?.input as {
+      properties: Record<string, unknown>
+      required: string[]
+    }
+    expect(validateInput.properties.run).toEqual({ type: "string" })
+    expect(validateInput.properties.repo).toBeUndefined()
+    expect(validateInput.required).not.toContain("run")
     for (const name of new Set([...REPO_SCOPED_RUN_TOOLS, ...RUN_BY_ID_TOOLS])) {
       const tool = list.find((candidate) => candidate.name === name)
       expect(tool).toBeDefined()
@@ -844,6 +859,9 @@ describe("macro tools failure paths", () => {
 const pairs: Array<{ tool: string; input: Record<string, unknown>; command: string; seed?: (f: Fixture) => void }> = [
   { tool: "macro_specs", input: {}, command: "specs", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
   { tool: "macro_show", input: { macro: "alpha" }, command: "show alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+  { tool: "macro_describe", input: { macro: "alpha" }, command: "describe alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+  { tool: "macro_search", input: { term: "alpha" }, command: "search alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
+  { tool: "macro_validate", input: { macro: "alpha" }, command: "validate alpha", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
   { tool: "macro_run", input: { macro: "alpha", agent: "build" }, command: "run alpha --agent build", seed: (f) => void writeMacro(f.roots.repo, "alpha") },
   { tool: "macro_status", input: { run: "run-abc" }, command: "status run-abc" },
   { tool: "macro_status", input: {}, command: "status" },
@@ -1095,6 +1113,8 @@ describe("the tool-answer audience guard", () => {
     // guard stays cheap: one seed covers show, run, and validate.
     const f = fixture({ git: true })
     writeMacro(f.roots.repo, "alpha")
+    writeMacro(f.roots.repo, "disposable")
+    writeMacro(f.roots.repo, "rename-me")
     const list = macroTools(toolContext(fakeService().service, f, { repoIsGit: true }))
     const toolNamed = (name: string): MacroTool => {
       const found = list.find((tool) => tool.name === name)
@@ -1111,6 +1131,8 @@ describe("the tool-answer audience guard", () => {
     record("macro_help", await toolNamed("macro_help").execute({}))
     record("macro_create", await toolNamed("macro_create").execute({ name: "fresh" }))
     record("macro_validate", await toolNamed("macro_validate").execute({ macro: "alpha" }))
+    record("macro_delete", await toolNamed("macro_delete").execute({ macro: "disposable" }))
+    record("macro_rename", await toolNamed("macro_rename").execute({ macro: "rename-me", name: "renamed-one" }))
     record("macro_registry", await toolNamed("macro_registry").execute({}))
 
     // macro_resume against a paused run: pause it, apply the control on a tick,

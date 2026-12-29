@@ -1,7 +1,7 @@
 ---
 title: Macro-loop hot swap
 created: 2026-12-06
-updated: 2026-12-23
+updated: 2026-12-29
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -49,6 +49,10 @@ A re-decided round runs against the deciding return of the round before it, so a
 
 The reloaded budget replaces `state.budget` without resetting `state.consumed` or `state.budgetOrigin`, so an operator can widen a dimension mid-run. When the run is `paused` with `stopReason: "budget"` and the widened budget no longer excludes the run, the reload clears the stop reason together with the persisted budget dimension and returns the run to `running` on the same tick, and it grants every pending `do` placeholder at its round cap the same one-round allowance an explicit resume makes. Without that grant the lifted tick would run the loop's `on_unmet` path and stop the run instead of dispatching the next iteration.
 
+## Preflight validation
+
+`validate <ref> [--run <run>]` and the `macro_validate` tool preflight a candidate edit without writing any state, sharing `frozenSetOf`, `frozenViolationsOf`, and `structuralKey` with `hotSwap` so the refusal boundary cannot drift. They compare the candidate against every active run (`isActiveRun`) reachable through the registry or the current run root whose resolved `state.run.specPath` matches the macro path, or against the single run named by `--run`/`run`. A candidate that would rewrite frozen work answers one `frozen step <id> <verb>` line per violating step and exits non-zero; parse errors stay `line N: message`, and a candidate that leaves frozen work intact answers `valid`. A pinned-spec snapshot resolves inside `structuralKey` for both the preflight and the reload.
+
 ## Refusals are retried, not dropped
 
 A refused swap writes no state and no hash, so the next tick retries it and the run keeps executing its old plan until the file is corrected. A stopped run is not ticked, so a refused swap waits for `resume`. The three refusals are a frozen-work rewrite (logged with the offending step id), a spec that does not parse, and a newly declared parameter with no default and no stored value. An unreadable spec file is logged separately and leaves the plan and hash untouched, so a temporarily missing file never discards the run.
@@ -63,7 +67,8 @@ Two deliberate mechanisms stay out of scope: the manual `macro reload` verb and 
 
 ## Derived from
 
-- `harness-plugins/opencode_v2/macro-loop/src/hot-swap.ts`: the reload, freeze, merge, re-index, and reconcile implementation.
+- `harness-plugins/opencode_v2/macro-loop/src/hot-swap.ts`: the reload, freeze, merge, re-index, reconcile, and preflight implementation.
+- `harness-plugins/opencode_v2/macro-loop/src/manage.ts`: the describe/search and guarded delete/rename handlers, plus the run selection for the preflight.
 - `harness-plugins/opencode_v2/macro-loop/src/expander.ts`: the instance shape, the absolute repeat bounds, and the `do` placeholder.
 - `harness-plugins/opencode_v2/macro-loop/src/state.ts`: `appliedSpecHash`, `decidedRounds`, `doLoops`, and `exhaustedRepeats`.
 - `harness-plugins/opencode_v2/macro-loop/src/language/parser.ts`: document-order node ids and the `sourceHash` scheme.

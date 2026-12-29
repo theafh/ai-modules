@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { executeCommand, COMMAND_USAGE, type CommandContext } from "../src/command.js"
 import { writeControl } from "../src/control.js"
@@ -474,7 +474,8 @@ describe("macro command authoring verbs", () => {
 
   test("new --local outside a repository refuses", async () => {
     const f = fixture()
-    const { response } = await run("new local-one --local", {}, f)
+    const nonGit = mkdtempSync(join(tmpdir(), "macro-non-git-"))
+    const { response } = await run("new local-one --local", {}, { ...f, repo: nonGit })
     expect(response.text).toContain("needs a repository")
     expect(existsSync(join(f.roots.repo, "local-one.macro"))).toBe(false)
   })

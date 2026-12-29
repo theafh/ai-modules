@@ -10,6 +10,8 @@
 
 import { execFileSync } from "node:child_process"
 import { resolve as resolvePath } from "node:path"
+import { AUTHORING, executeAuthoringVerb } from "./command.js"
+import { defaultMacroRoots } from "./macros.js"
 import { createService } from "./service.js"
 import type { MacroService } from "./service.js"
 import { createTicker } from "./ticker.js"
@@ -27,7 +29,17 @@ import { formatRunList, formatSnapshot } from "./snapshot.js"
 
 const USAGE = `macro <command> [options]
 
-Commands:
+Authoring:
+  new <name> [--from <ref>] [--local] [--repo DIR]
+  show <ref>
+  validate <ref> [--run <run>]
+  specs
+  update <ref> <instruction>
+  describe <ref>
+  search <term>
+  delete <ref>
+  rename <ref> <new-name>
+Runs:
   run <spec> --agent NAME [--repo DIR] [--server URL|local] [--dry-run] [--param key=value ...]
   status [<run>] [--repo DIR] [--json]
   steps <run> [<step>] [--repo DIR]
@@ -49,7 +61,7 @@ interface Parsed {
   readonly multi: Map<string, string[]>
 }
 
-const VALUELESS_FLAGS = new Set(["json", "dry-run", "help"])
+const VALUELESS_FLAGS = new Set(["json", "dry-run", "help", "local"])
 const REPEATABLE_FLAGS = new Set(["param"])
 
 function parse(argv: string[]): Parsed {
@@ -163,6 +175,24 @@ export async function runCli(argv: string[]): Promise<number> {
   }
   const repo = resolveRepoPath(flagString(parsed, "repo"))
   const server = flagString(parsed, "server")
+
+  if (AUTHORING.has(command)) {
+    // `--repo` selects the repository store for every authoring verb; only
+    // `new` forwards the flag to its handler, which uses it to pick the target.
+    const flags = new Map(parsed.flags)
+    if (command !== "new") flags.delete("repo")
+    const outcome = executeAuthoringVerb(command, parsed.positionals.slice(1), flags, {
+      roots: defaultMacroRoots(repo),
+      baseDir: process.cwd(),
+      repo,
+    })
+    if (!outcome.ok) {
+      console.error(outcome.text)
+      return outcome.exit ?? 1
+    }
+    console.log(outcome.text)
+    return 0
+  }
 
   switch (command) {
     case "run": {

@@ -64,7 +64,7 @@ export function isPathReference(ref: string): boolean {
   return ref.includes("/") || ref.endsWith(".macro")
 }
 
-function originOfPath(path: string, roots: MacroRoots): MacroOrigin | null {
+export function originOfPath(path: string, roots: MacroRoots): MacroOrigin | null {
   const absolute = resolve(path)
   for (const origin of TIERS) {
     const root = resolve(rootOf(origin, roots))
@@ -130,7 +130,7 @@ export function readMacro(path: string): string {
 }
 
 /** Rewrite the first `macro <name>` line so the declared name matches the file. */
-function renameDeclared(source: string, name: string): string {
+export function setDeclaredMacroName(source: string, name: string): string {
   return source.replace(/^macro[ \t]+.*$/m, `macro ${name}`)
 }
 
@@ -182,6 +182,6 @@ export function createMacro(input: CreateMacroInput): MacroResult<{ path: string
   }
 
   mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, renameDeclared(source, name))
+  writeFileSync(path, setDeclaredMacroName(source, name))
   return { ok: true, path }
 }
