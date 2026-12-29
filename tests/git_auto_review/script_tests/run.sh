@@ -2106,6 +2106,9 @@ s41_gate_tree_immutability_contract() {
   assert_contains "snapshots ignored entry names the gate guard" \
     "$skill" '`scripts/run_snapshot.sh`, `scripts/run_round_diff.sh`, `scripts/run_gate_guard.sh`, and `scripts/run_restore.sh` each apply this same exclusion' \
     || ok=false
+  assert_contains "snapshots run-output exclusion is ignore-gated" \
+    "$skill" "tolerating a path under one of those prefixes only when git ignores it" \
+    || ok=false
 
   local file
   for file in "$REPO_ROOT/tests/git_auto_review/README.md" \

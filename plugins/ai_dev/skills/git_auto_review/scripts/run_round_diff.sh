@@ -7,7 +7,9 @@
 # tracked, untracked, and ignored file set the snapshot, the
 # concurrent-modification guard, and Restore read. The comparison leaves out
 # the run's own `.git_auto_review/` folder and the harness run-output trees
-# this repository regenerates.
+# this repository regenerates only when git ignores the path; a tracked or
+# otherwise non-ignored path under one of those prefixes stays in the
+# comparison.
 #
 # The diff is `diff -U0`: a file the fixer added is one whole-file addition, a
 # file it deleted is one whole-file removal, and a tracked file it modified is
@@ -57,7 +59,7 @@ Behavior:
     tracked, untracked, and ignored file set, and writes
     `.git_auto_review/<stem>/round-r<round>.diff.txt` as a `diff -U0`.
   - Leaves out the run's own `.git_auto_review/` folder and the harness
-    run-output trees under `tests/`.
+    run-output trees under `tests/` only when git ignores the path.
   - Writes a binary path as a path-only hunk with no file content.
   - Prints the relay directory on its own line, then the diff path as the last
     stdout line.
