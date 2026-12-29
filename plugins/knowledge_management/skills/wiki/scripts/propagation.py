@@ -23,7 +23,14 @@ Edges, in the order a page is attributed when several match:
     derived-from  a ``## Derived from`` bullet naming the seed
     fingerprint   a verbatim occurrence of a ``--fingerprint`` passage
     link          an inline markdown link whose target resolves to the seed
-    mention       an ``index.md`` or ``log.md`` line naming a dependent
+    mention       an ``index.md`` line or ``log.md`` entry naming a dependent.
+                  For ``log.md`` the work unit's open entry (the newest
+                  ``## [`` heading absent from the last commit) is preferred,
+                  newest open entry first; when the wiki is outside git or no
+                  commit contains ``log.md`` every entry counts as open. When
+                  no open entry names the seed, the first settled matching line
+                  is reported so a settled mention is still ``not-stale``
+                  evidence.
 
 Output is one tab-separated line per dependent, sorted by depth then path:
 
@@ -43,15 +50,18 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-# Reuse the linter's frontmatter and link parsers so this script reads pages
-# exactly the way the rest of the wiki toolchain does.
+# Reuse the linter's frontmatter, link, and git-root parsers so this script
+# reads pages and resolves the repository exactly the way the rest of the wiki
+# toolchain does.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint import (  # noqa: E402
+    _git_repo_root,
     extract_md_links,
     parse_frontmatter,
     strip_code,
@@ -188,12 +198,113 @@ def page_links(page: Page, wiki: Path) -> list[tuple[str, str]]:
     return links
 
 
-def mentions(seed_path: str, seed_slug: str, page: Page) -> str | None:
-    """Return the first ``index.md`` / ``log.md`` line naming the seed."""
-    for line in strip_fenced_blocks(page.body).splitlines():
-        if seed_path and seed_path in line:
-            return line.strip()
-        if names_token(line, seed_slug):
+def _line_names_seed(line: str, seed_path: str, seed_slug: str) -> bool:
+    """True when a line names the seed by path or by whole slug."""
+    if seed_path and seed_path in line:
+        return True
+    return names_token(line, seed_slug)
+
+
+def _committed_log_text(wiki: Path, rel_path: str) -> str | None:
+    """Return ``rel_path``'s contents in the last commit, or None.
+
+    None means no commit contains the file — it is untracked or absent from
+    ``HEAD``, ``HEAD`` does not exist yet, or the wiki sits inside no git
+    repository. In every such case the caller treats every log entry as open.
+    """
+    repo_root = _git_repo_root(wiki)
+    if repo_root is None:
+        return None
+    try:
+        target = (wiki / rel_path).resolve().relative_to(repo_root).as_posix()
+    except ValueError:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo_root), "show", f"HEAD:{target}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout
+
+
+def _log_entries(lines: list[str]) -> list[tuple[str, list[str]]]:
+    """Split log lines into ``(heading, entry_lines)`` per ``## [`` heading."""
+    entries: list[tuple[str, list[str]]] = []
+    heading: str | None = None
+    entry_lines: list[str] = []
+    for line in lines:
+        if line.startswith("## ["):
+            if heading is not None:
+                entries.append((heading, entry_lines))
+            heading = line
+            entry_lines = [line]
+        elif heading is not None:
+            entry_lines.append(line)
+    if heading is not None:
+        entries.append((heading, entry_lines))
+    return entries
+
+
+def _open_log_mention(
+    seed_path: str,
+    seed_slug: str,
+    lines: list[str],
+    wiki: Path,
+    page: Page,
+) -> str | None:
+    """Return the first matching line in the newest open log entry naming seed.
+
+    An open entry is a ``## [`` heading absent from the last commit, which is
+    the script's documented approximation of ``<appending_to_log>``'s
+    work-unit subject match. When the wiki is outside git or no commit
+    contains ``log.md``, every entry counts as open. Open entries are searched
+    newest-first; the newest one that names the seed wins.
+    """
+    entries = _log_entries(lines)
+    if not entries:
+        return None
+    committed = _committed_log_text(wiki, page.path)
+    if committed is None:
+        open_entries = entries
+    else:
+        settled_headings = {
+            line for line in committed.splitlines() if line.startswith("## [")
+        }
+        open_entries = [
+            entry for entry in entries if entry[0] not in settled_headings
+        ]
+    for _heading, entry_lines in reversed(open_entries):
+        for line in entry_lines:
+            if _line_names_seed(line, seed_path, seed_slug):
+                return line.strip()
+    return None
+
+
+def mentions(
+    seed_path: str,
+    seed_slug: str,
+    page: Page,
+    wiki: Path,
+) -> str | None:
+    """Return the line in ``index.md`` / ``log.md`` naming the seed.
+
+    ``index.md`` keeps the first matching line in file order. ``log.md``
+    prefers the newest open work-unit entry naming the seed and falls back to
+    the first matching line (a settled mention) when no open entry names it.
+    """
+    lines = strip_fenced_blocks(page.body).splitlines()
+    if page.path == "log.md":
+        match = _open_log_mention(seed_path, seed_slug, lines, wiki, page)
+        if match is not None:
+            return match
+    for line in lines:
+        if _line_names_seed(line, seed_path, seed_slug):
             return line.strip()
     return None
 
@@ -222,7 +333,7 @@ def seed_edge(
 ) -> tuple[str, str] | None:
     """Return the first seed edge for ``page`` in canonical edge order."""
     if page.path in NAVIGATION_FILES:
-        line = mentions(seed_path, seed_slug, page)
+        line = mentions(seed_path, seed_slug, page, wiki)
         return ("mention", line) if line is not None else None
 
     # Fenced examples are documentation, not live edges; drop them before the
@@ -264,7 +375,7 @@ def seed_edge(
 def link_edge(page: Page, wiki: Path, target: Dependent) -> tuple[str, str] | None:
     """Return the expansion edge from ``page`` to ``target``, if any."""
     if page.path in NAVIGATION_FILES:
-        line = mentions(target.path, target_slug(target.path), page)
+        line = mentions(target.path, target_slug(target.path), page, wiki)
         return ("mention", line) if line is not None else None
 
     # Match on the resolved path alone, so expansion never follows a link to a
@@ -370,7 +481,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description=(
             "Compute the wiki evidence-change propagation closure: the pages "
             "that depend on a changed source or page, their depth, the edge "
-            "that found them, and the evidence span."
+            "that found them, and the evidence span. A log.md mention prefers "
+            "the newest open entry (a `## [` heading absent from the last "
+            "commit) and falls back to the first settled mention when no open "
+            "entry names the seed."
         )
     )
     parser.add_argument(

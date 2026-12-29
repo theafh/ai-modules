@@ -2,9 +2,11 @@
 description: "Make propagation.py's log.md mention edge prefer the work unit's open entry over the oldest settled log line and test the choice."
 scope: plugins/knowledge_management/skills/wiki
 created: 2026-12-25T22:04:46Z
-updated: 2026-12-26T03:30:43Z
-status: ready
+updated: 2026-12-29T04:52:27Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Point propagation.py's log.md mention edge at the open work-unit entry

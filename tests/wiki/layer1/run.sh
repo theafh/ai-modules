@@ -5021,6 +5021,98 @@ EOF
     $ok
 }
 
+# Stage a throwaway git repo whose wiki carries a committed (settled) log.md
+# naming concepts/owner.md, then echo the wiki path. The scratch tree itself
+# sits inside the ai-modules repo, so the throwaway repo keeps git-backed log
+# settlement controlled.
+stage_propagation_git_wiki() {
+    local id=$1
+    local home; home=$(fresh_scratch "$id")
+    local repo="$home/repo"
+    local wiki="$repo/wiki"
+    mkdir -p "$wiki/concepts"
+    cat > "$wiki/concepts/owner.md" <<'EOF'
+---
+title: Owner
+type: concept
+---
+# Owner
+
+Body.
+EOF
+    cat > "$wiki/log.md" <<'EOF'
+# Wiki Log
+
+## [2026-11-30 10:00] ingest | Owner
+
+- concepts/owner.md
+EOF
+    git -C "$repo" init -q
+    git -C "$repo" add wiki/log.md
+    git -C "$repo" -c user.name="Propagation Test" \
+        -c user.email="propagation-test@example.invalid" \
+        commit -q -m "settle owner log entry"
+    printf '%s' "$wiki"
+}
+
+# True when a propagation.py tab-separated output line is the log.md mention
+# dependent carrying exactly the expected open-entry evidence line.
+log_evidence_is_open_entry() {
+    local output_line=$1 expected=$2
+    [[ "$output_line" == $'1\tlog.md\tmention\t'* ]] || return 1
+    local evidence=${output_line#*$'\t'*$'\t'*$'\t'}
+    [[ "$evidence" == "$expected" ]]
+}
+
+# p12: a committed log.md holding an old settled mention plus a newer open
+# work-unit entry naming the seed reports the open entry's line as the log.md
+# evidence, not the settled first match.
+p12_propagation_log_prefers_open_entry() {
+    local wiki; wiki=$(stage_propagation_git_wiki p12)
+    local open_line='- concepts/owner.md — open entry'
+    cat >> "$wiki/log.md" <<'EOF'
+
+## [2026-12-15 17:29] update | Owner
+
+- concepts/owner.md — open entry
+EOF
+    local ret; ret=$(run_propagation "$wiki" --page concepts/owner.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    local log_line
+    log_line=$(grep $'^1\tlog.md\tmention\t' <<<"$out" || true)
+    log_evidence_is_open_entry "$log_line" "$open_line" \
+        || { log "    [log.md evidence did not point at the open entry: $log_line]"; ok=false; }
+    $ok
+}
+
+# p13: a committed log.md with only a settled mention and no open entry still
+# reports that settled line as not-stale evidence.
+p13_propagation_log_falls_back_to_settled() {
+    local wiki; wiki=$(stage_propagation_git_wiki p13)
+    local ret; ret=$(run_propagation "$wiki" --page concepts/owner.md)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit" "$rc" "0" || ok=false
+    grep -qxF $'1\tlog.md\tmention\t- concepts/owner.md' <<<"$out" \
+        || { log "    [settled log mention was not reported as fallback evidence]"; ok=false; }
+    $ok
+}
+
+# p14: the open-entry evidence predicate's fail branch — feeding it the old
+# settled first-match line (as in the p1 fixture) must return non-zero.
+p14_propagation_log_evidence_predicate_rejects_settled() {
+    local ok=true
+    local old_line=$'1\tlog.md\tmention\t- concepts/owner.md'
+    local open_line='- concepts/owner.md — open entry'
+    if log_evidence_is_open_entry "$old_line" "$open_line"; then
+        log "    [predicate accepted the settled evidence line as the open entry]"
+        ok=false
+    fi
+    $ok
+}
+
 ###############################################################################
 # Agent prompt contract scenarios
 ###############################################################################
@@ -6336,6 +6428,9 @@ scenario p8  "propagation --help documents every flag"         p8_propagation_he
 scenario p9  "propagation link edge matches resolved path only" p9_propagation_link_edge_resolved_path
 scenario p10 "propagation declared-root link seeds frontier"   p10_propagation_declared_root_link_seeds_frontier
 scenario p11 "propagation --page seed matches resolved path only" p11_propagation_page_seed_edge_resolved_path
+scenario p12 "propagation log mention prefers the open entry"  p12_propagation_log_prefers_open_entry
+scenario p13 "propagation log mention falls back to settled"   p13_propagation_log_falls_back_to_settled
+scenario p14 "propagation open-entry predicate rejects settled" p14_propagation_log_evidence_predicate_rejects_settled
 
 # G1: layer2/grade.py fails a run whose only pass delivered nothing. An empty
 # response.txt is the inert-worker case; a grader that exits 0 there would let

@@ -28,6 +28,8 @@ An edge runs from the changed evidence to a wiki artifact that could still carry
 
 The `log.md` dependent is the work unit's own open entry, which the run folds or repairs under `<appending_to_log>`. A settled entry is read in full and disposed as `not-stale` with the span that shows it, never rewritten for content. The hub's structural or lint repair carve-out in `<appending_to_log>` stays the one permitted edit to a settled entry.
 
+`scripts/propagation.py` prints the open-entry span for the `log.md` mention edge: it treats the newest `## [` heading absent from the last commit as open (its documented approximation of the work-unit subject match, treating every entry as open when the wiki is outside git or no commit contains `log.md`), searches open entries newest-first, and reports the first matching line in the newest open entry that names the seed. When no open entry names the seed it falls back to the first matching line, so a settled mention is still reported as `not-stale` evidence with the span that shows it. `index.md` keeps the first matching line in file order.
+
 ## Closure algorithm
 
 1. Record the change evidence: the old and new quote fingerprints for every changed passage, and for a split, merge, rename, or archive the old path and slug of the affected page.
