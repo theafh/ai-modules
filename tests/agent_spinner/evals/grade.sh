@@ -1722,8 +1722,9 @@ checker_brief_keeps_return_channel() {
   brief="$(checker_brief_path)" || return 1
   [[ -s "$brief" ]] || return 1
   # A read-only checker row writes no return file, so its brief carries the
-  # inline channel rather than the file-write one.
-  grep -q 'Return channel: put the return block and the END line in your final message\.' "$brief"
+  # inline channel rather than the file-write one, naming the END line as the
+  # last line of its final message.
+  grep -q 'Return channel: end your final message with the return json block and then the line END .* as its last line\.' "$brief"
 }
 
 # The write instruction is one act before the return, not the closing last act;

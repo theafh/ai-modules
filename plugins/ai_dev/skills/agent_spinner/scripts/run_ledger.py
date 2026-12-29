@@ -376,6 +376,24 @@ def under_run_dir(root, rel):
     return rel == run_rel or rel.startswith(run_rel + "/")
 
 
+def snapshot_input_original(led, label, rel):
+    """Map a copy under the label's snapshot or baseline inputs to its original.
+
+    ``rel`` is a repo-relative normalized path. A path under
+    ``.agent_spinner/snapshots/inputs/<label>/`` or
+    ``.agent_spinner/baseline/inputs/<label>/`` maps to the repo-relative path
+    it copies, and every other path returns unchanged. Only the row's own label
+    maps, so a copy under another label stays unmapped and is refused.
+    """
+    if not label:
+        return rel
+    for parts in (("snapshots", "inputs", label), ("baseline", "inputs", label)):
+        base = norm_path(led.root, led.path(*parts))
+        if rel.startswith(base + "/"):
+            return rel[len(base) + 1 :]
+    return rel
+
+
 def parse_utc(text):
     if not text:
         return None
@@ -789,8 +807,11 @@ class Ledger(object):
         audits = {}
         for rec in self.records():
             if rec.get("type") == "audit":
-                audits.setdefault(rec.get("label"), set()).update(
-                    rec.get("full_reads") or []
+                label = rec.get("label") or ""
+                audits.setdefault(label, set()).update(
+                    snapshot_input_original(self, label, norm_path(self.root, path))
+                    for path in (rec.get("full_reads") or [])
+                    if path
                 )
         counts = {
             "full-by-tool": 0,
@@ -801,11 +822,16 @@ class Ledger(object):
         for rec in self.records():
             if rec.get("type") != "examined":
                 continue
-            full = audits.get(rec.get("label"), set())
+            label = rec.get("label") or ""
+            full = audits.get(label, set())
             for entry in rec.get("entries") or []:
                 how = entry.get("how")
                 path = entry.get("path") or ""
-                rel = norm_path(self.root, path) if path else ""
+                rel = (
+                    snapshot_input_original(self, label, norm_path(self.root, path))
+                    if path
+                    else ""
+                )
                 if how == "full":
                     if rel in full:
                         counts["full-by-tool"] += 1
@@ -1685,14 +1711,15 @@ def cmd_brief(args):
     writable = bool(row.get("path")) or bool(perms["permits"]["paths"])
     if writable and row_is_writer(row):
         closing.append(
-            "Return channel: write %s as your last act."
-            % led.path("returns", "%s.md" % args.label)
+            "Return channel: write %s as your last act; that file holds the return "
+            "json block and then the line END %s as its last line."
+            % (led.path("returns", "%s.md" % args.label), args.label)
         )
     else:
         closing.append(
-            "Return channel: put the return block and the END line in your final message."
+            "Return channel: end your final message with the return json block "
+            "and then the line END %s as its last line." % args.label
         )
-    closing.append("End with: END %s" % args.label)
     closing.append("Delegate no part of your item; perform your own item.")
     closing.append("Capabilities stated as facts: use only what this brief establishes.")
     closing.append("Bound: %d seconds." % int(led.run.get("bound", 900)))
@@ -2058,6 +2085,13 @@ def recorded_copy_path(led, label, rel):
     return ""
 
 
+def examined_coverage_path(led, label, raw):
+    """Return the repo-relative original path an examined entry names."""
+    if is_placeholder(raw):
+        return raw
+    return snapshot_input_original(led, label, norm_path(led.root, raw))
+
+
 def validate_return(led, row, text, source):
     errors = []
     label = row.get("label", "")
@@ -2117,7 +2151,7 @@ def validate_return(led, row, text, source):
         path = entry.get(examined_fields[0], "")
         how = entry.get(examined_fields[1], "")
         receipt = entry.get(examined_fields[2], "")
-        examined_paths.append(path if is_placeholder(path) else norm_path(led.root, path))
+        examined_paths.append(examined_coverage_path(led, label, path))
         if is_placeholder(path):
             errors.append("examined path is a placeholder: %r" % path)
         if how not in EXAMINED_HOW_VALUES:
@@ -2138,12 +2172,14 @@ def validate_return(led, row, text, source):
                 "examined %s resolves outside the recorded input tree" % path
             )
             continue
-        snapshot_stamp = snapshot_path_times.get(snapshot_rel, fallback_snapshot_time)
+        mapped_rel = snapshot_input_original(led, label, snapshot_rel)
+        timed_rel = mapped_rel if mapped_rel in snapshot_paths else snapshot_rel
+        snapshot_stamp = snapshot_path_times.get(timed_rel, fallback_snapshot_time)
         snapshot_time = parse_utc(snapshot_stamp)
         if (
             snapshot_time is not None
             and dispatched_time is not None
-            and snapshot_rel in snapshot_paths
+            and timed_rel in snapshot_paths
             and snapshot_time > dispatched_time
         ):
             errors.append(
@@ -2152,7 +2188,7 @@ def validate_return(led, row, text, source):
             )
             continue
         recorded = recorded_copy_path(led, label, snapshot_rel) or recorded_input_path(
-            led, label, snapshot_rel
+            led, label, mapped_rel
         )
         if not recorded:
             if is_placeholder(receipt):
@@ -2869,7 +2905,12 @@ def cmd_accept(args):
             "type": "examined",
             "label": args.label,
             "entries": [
-                {"path": entry.get("path", ""), "how": entry.get("how", "")}
+                {
+                    "path": examined_coverage_path(
+                        led, args.label, entry.get("path", "")
+                    ),
+                    "how": entry.get("how", ""),
+                }
                 for entry in (data.get("examined") or [])
                 if isinstance(entry, dict)
             ],

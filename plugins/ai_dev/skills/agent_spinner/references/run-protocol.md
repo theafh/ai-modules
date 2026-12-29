@@ -190,7 +190,7 @@ That block carries the role's return template, the return channel P3 assigns,
 the END line, the no-delegation clause, the capabilities as facts, the bound,
 and a labelled brief token. The brief token is a short code the return repeats
 in its `brief` key. A file-writing helper's closing block carries the return
-channel and the END line, with no start-marker instruction.
+channel and the END line in one instruction, with no start-marker instruction.
 
 Relay upstream material, meaning earlier returns, by path with a read-in-full
 instruction, or paste it below a stated cap listing the trimmed identifiers. A
@@ -208,16 +208,18 @@ before its dispatch or pass, including an inline check at the floor; a check
 brief carries the approved-edit list and its edit ids when one exists. Shared
 blocks hash identically within a phase and against the row's producer. No brief
 lists a path or command under both permits and forbids. Each brief carries the
-return template with its labelled brief token, the return channel, the END
-line, and the bound. A blind row's `input_versions` carries only the withheld
-hash.
+return template with its labelled brief token, the return channel that names
+the END line as the last line, and the bound. A blind row's `input_versions`
+carries only the withheld hash.
 
 ## P3, return files and the acceptance gate
 
-A return holds optional prose, one fenced JSON block that echoes the label first
-and repeats the brief token, and the line `END <label>`. A helper whose brief
-grants writes writes `.agent_spinner/returns/<label>.md` as its last act. A helper whose lever
-or brief withholds writes ends with the block and END line as its final message.
+A return holds optional prose and one fenced JSON block that echoes the label
+first and repeats the brief token. A helper whose brief grants writes writes
+`.agent_spinner/returns/<label>.md` as its last act; that return file holds the
+block and then the line `END <label>` as its last line. A helper whose lever or
+brief withholds writes ends its final message with the block and then the line
+`END <label>` as its last line.
 The orchestrator pipes that message verbatim into
 `accept --probe probe:<slug> --stdin` for a probe row and plain
 `accept <label> --stdin` for every other row, with the label ahead of `--stdin`
@@ -806,8 +808,10 @@ The states are `pending`, `dispatched`, `violation`, `accepted`, `inability`,
 
 ### Return contract
 
-A return is optional prose, exactly one fenced JSON block, and the line
-`END <label>`. The block is an object with these keys: `label`, `brief`,
+A writing helper's return file holds optional prose, exactly one fenced JSON
+block, and the line `END <label>` as its last line; a read-only helper's final
+message ends with the same block and the line `END <label>` as its last line.
+The block is an object with these keys: `label`, `brief`,
 `status` (`done` or `inability`), `verdict` (`pass` or `fail`), `examined`,
 `checklist`, `findings`, `forks`, `objections`, `beyond_brief`, `incidents`,
 `own_authority`, `alternatives`, `brief_corrections`, `dropped_suspicions`,
@@ -820,7 +824,10 @@ A return is optional prose, exactly one fenced JSON block, and the line
   in-root path normalizes to its root-relative form, a path resolving outside the
   working root is refused as outside the recorded input tree, and the normalized
   path must name a recorded input copy (snapshot, baseline input, or baseline
-  copy), never the live file.
+  copy), never the live file. A path under the row's own
+  `snapshots/inputs/<label>/` or `baseline/inputs/<label>/` maps to the
+  repo-relative file it copies, and `accept` records and counts that original
+  path.
 - `checklist` is a list of objects with `verdict` (`pass` or `fail`) and `span`.
 - `findings` is a list of objects with `claim`, `severity` (on the ladder),
   `quote`, `anchor`, `verdict` (confirmed, narrowed, refuted, or right diagnosis

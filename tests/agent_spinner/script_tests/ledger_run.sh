@@ -793,8 +793,10 @@ scenario_brief_contract() {
         not grep -Fq '`gaps`' "$text"
     check "a read-only checker brief carries no file-write channel" \
         not grep -Fq 'Return channel: write returns/' "$text"
-    check "a read-only checker brief carries the inline channel" \
-        grep -Fq 'Return channel: put the return block and the END line in your final message.' "$text"
+    check "a read-only checker brief says its final message ends with the END line" \
+        grep -Fq 'Return channel: end your final message with the return json block and then the line END check:r as its last line.' "$text"
+    check "a read-only checker brief carries no standalone END line" \
+        not grep -Fq 'End with: END' "$text"
 
     ledger "$dir" dispatch check:r >/dev/null 2>&1
     emit_return "$dir" check:r "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}],"checklist":[{"n":1,"verdict":"pass","span":"a.txt:1"}],"findings":[{"claim":"one defect","severity":"minor","quote":"alpha","anchor":"a.txt:1"}],"forks":[{"issue":"two ways","options":[{"id":"a","text":"the first way","cost":"small"},{"id":"b","text":"the second way","cost":"large"}],"passages":[{"text":"alpha","anchor":"a.txt:1"}],"preferred":"a"}]}'
@@ -858,12 +860,16 @@ scenario_brief_writer_channel() {
     ledger "$dir" brief produce:w --body "W" --target a.txt >/dev/null 2>&1
     text="$dir/.agent_spinner/briefs/produce:w.txt"
     channel_line=$(grep -F 'Return channel: write ' "$text" | head -1)
-    channel_path=$(printf '%s\n' "$channel_line" | sed -n 's/^Return channel: write \(.*\) as your last act\.$/\1/p')
+    channel_path=$(printf '%s\n' "$channel_line" | sed -n 's/^Return channel: write \(.*\) as your last act;.*$/\1/p')
     if [ -n "$channel_path" ] && [ "${channel_path#/}" != "$channel_path" ] && [ "${channel_path%/.agent_spinner/returns/produce:w.md}" != "$channel_path" ]; then
         ok "a writer brief names the absolute .agent_spinner/returns path"
     else
         bad "a writer brief names the absolute .agent_spinner/returns path (got: $channel_line)"
     fi
+    check "a writer brief says its return file ends with the END line" \
+        grep -Fq 'that file holds the return json block and then the line END produce:w as its last line.' "$text"
+    check "a writer brief carries no standalone END line" \
+        not grep -Fq 'End with: END' "$text"
     check "a writer brief carries no start-marker line" \
         not grep -Eiq 'start[- ]marker|\.agent_spinner/returns/produce:w\.start' "$text"
     ledger "$dir" dispatch produce:w >/dev/null 2>&1
@@ -7872,6 +7878,157 @@ PY
     fi
 }
 
+scenario_snapshot_copy_paths() {
+    base="$1"
+
+    # A relative snapshot-copy examined path maps to the original file and the
+    # coverage record stores that original path.
+    dir="$base/relative"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "a relative snapshot-copy examined path is accepted"
+    else
+        bad "a relative snapshot-copy examined path is accepted"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+examined = [rec for rec in records if rec.get("type") == "examined"][-1]
+entries = examined.get("entries") or []
+sys.exit(0 if entries == [{"path": "a.txt", "how": "full"}] else 1)
+PY
+    then
+        ok "accept records the original path for a relative snapshot copy"
+    else
+        bad "accept records the original path for a relative snapshot copy"
+    fi
+
+    # An absolute snapshot-copy examined path maps to the same original path.
+    dir="$base/absolute"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" "{\"examined\":[{\"path\":\"$dir/.agent_spinner/snapshots/inputs/check:r/a.txt\",\"how\":\"full\",\"receipt\":\"alpha\"}]}"
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "an absolute snapshot-copy examined path is accepted"
+    else
+        bad "an absolute snapshot-copy examined path is accepted"
+    fi
+    if "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+examined = [rec for rec in records if rec.get("type") == "examined"][-1]
+entries = examined.get("entries") or []
+sys.exit(0 if entries == [{"path": "a.txt", "how": "full"}] else 1)
+PY
+    then
+        ok "accept records the original path for an absolute snapshot copy"
+    else
+        bad "accept records the original path for an absolute snapshot copy"
+    fi
+
+    # A snapshot-copy examined path covers the obligation its original path names.
+    dir="$base/obligation"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "a snapshot-copy examined path covers the obligation its original path names"
+    else
+        bad "a snapshot-copy examined path covers the obligation its original path names"
+    fi
+
+    # A baseline input copy maps to the original path for a writer row too.
+    dir="$base/baseline"
+    setup_repo "$dir"
+    ledger "$dir" init --unit produce:w --unit-path produce:w=a.txt --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief produce:w --body "Write a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:w >/dev/null 2>&1
+    token=$(token_of "$dir" produce:w)
+    emit_return "$dir" produce:w "$token" '{"examined":[{"path":".agent_spinner/baseline/inputs/produce:w/a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept produce:w >/dev/null 2>&1; then
+        ok "a baseline input-copy examined path is accepted as the original file"
+    else
+        bad "a baseline input-copy examined path is accepted as the original file"
+    fi
+
+    # A snapshot copy under another label, a receipt missing from the recorded
+    # copy, and a path never recorded are all refused.
+    dir="$base/refusals"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --unit check:other --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" brief check:other --body "Read b.txt." --kind reader >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot check:other b.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:other/b.txt","how":"full","receipt":"gamma"}]}'
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "a snapshot path belonging to another label is refused"
+    else
+        bad "a snapshot path belonging to another label is refused (rc=$rc)"
+    fi
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/a.txt","how":"full","receipt":"delta"}]}'
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "missing from the recorded input version"; then
+        ok "a snapshot-copy examined path with a receipt absent from the recorded copy is refused"
+    else
+        bad "a snapshot-copy examined path with a receipt absent from the recorded copy is refused (rc=$rc)"
+    fi
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":"b.txt","how":"full","receipt":"gamma"}]}'
+    out=$(ledger "$dir" accept check:r 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "no recorded input version"; then
+        ok "an examined path never recorded is still refused"
+    else
+        bad "an examined path never recorded is still refused (rc=$rc)"
+    fi
+
+    # An audit log that read the snapshot copy counts the matching examined
+    # entry as full-by-tool rather than splitting it from the original path.
+    dir="$base/tally"
+    setup_repo "$dir"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" snapshot check:r a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/snapshots/inputs/check:r/a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept check:r >/dev/null 2>&1
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/snapshots/inputs/check:r/a.txt"}}}
+LOG
+    ledger "$dir" accept check:r --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/tally.txt"
+    if grep -q 'coverage-full-by-tool 1' "$dir/.agent_spinner/tally.txt" && grep -q 'coverage-receipt-only 0' "$dir/.agent_spinner/tally.txt"; then
+        ok "an audit read of a snapshot copy counts the mapped examined entry as full-by-tool"
+    else
+        bad "an audit read of a snapshot copy counts the mapped examined entry as full-by-tool"
+    fi
+}
+
 # --- runner -----------------------------------------------------------------
 
 run_all_scenarios() {
@@ -7913,6 +8070,7 @@ run_all_scenarios() {
     scenario_snapshot "$root/snapshot"
     scenario_snapshot_outside_root "$root/snapshot-outside-root"
     scenario_examined_absolute_paths "$root/examined-absolute-paths"
+    scenario_snapshot_copy_paths "$root/snapshot-copy-paths"
     scenario_brief_contract "$root/brief-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
     scenario_brief_materializes_inputs "$root/brief-materializes-inputs"

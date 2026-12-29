@@ -2,9 +2,11 @@
 description: "Tell a writing agent_spinner helper that its return file ends with the END line, and make accept map a snapshot copy's path to the file it copies."
 scope: plugins/ai_dev/skills/agent_spinner
 created: 2026-12-27T05:42:13Z
-updated: 2026-12-28T20:44:50Z
-status: ready
+updated: 2026-12-29T13:23:51Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Put the END line in the return file and accept snapshot paths in agent_spinner
@@ -28,10 +30,10 @@ A helper that follows its rendered brief produces a return that `accept` takes t
 
 - Each refusal cost a second helper on a corrected brief. In `roster_partial_stop` the report counted 10 helpers against an estimate of 6. The evals still passed, so no check catches this cost.
 - Sibling tasks that edit the same code — any task touching the closing block or the `examined` path handling in `agent_spinner` — leave these two gaps open. The ones live at the time of writing:
-  - [agent-spinner_return-channel-path.md](archive/agent-spinner_return-channel-path.md) changes the path in the "Return channel" line, so both edits need to land in one consistent sentence.
-  - [agent-spinner_closing-block-examined-contract.md](agent-spinner_closing-block-examined-contract.md) states the path rule in the closing block. This task does not repeat that text.
-  - [agent-spinner_accept-absolute-path-live.md](archive/agent-spinner_accept-absolute-path-live.md) normalizes `examined` paths and refuses those outside the recorded tree. The mapping here has to run before that refusal.
-  - [agent-spinner_ansi-receipt.md](archive/agent-spinner_ansi-receipt.md) extends the `### Return contract` `examined` field list with the ANSI escape allowance; keep its allowance alongside this task's END-line wording.
+  - [agent-spinner_return-channel-path.md](agent-spinner_return-channel-path.md) changes the path in the "Return channel" line, so both edits need to land in one consistent sentence.
+  - [agent-spinner_closing-block-examined-contract.md](../agent-spinner_closing-block-examined-contract.md) states the path rule in the closing block. This task does not repeat that text.
+  - [agent-spinner_accept-absolute-path-live.md](agent-spinner_accept-absolute-path-live.md) normalizes `examined` paths and refuses those outside the recorded tree. The mapping here has to run before that refusal.
+  - [agent-spinner_ansi-receipt.md](agent-spinner_ansi-receipt.md) extends the `### Return contract` `examined` field list with the ANSI escape allowance; keep its allowance alongside this task's END-line wording.
 
 ## Approach
 

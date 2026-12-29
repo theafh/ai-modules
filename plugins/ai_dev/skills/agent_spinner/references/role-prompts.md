@@ -78,7 +78,9 @@ orchestrator, and the END line.
 
 ```text
 Return your result through [the return channel: write .agent_spinner/returns/<label>.md as
-your last act, or end your final message with the block].
+your last act, so the return file holds the return JSON block and then the line END [label]
+as its last line; or end your final message with the return JSON block and then the line
+END [label] as its last line].
 
 Return template: one fenced JSON block with these keys, in this order: `label`,
 `brief`, `status`, `verdict`, `examined`, `checklist`, `findings`, `forks`,
@@ -98,8 +100,6 @@ run's severity ladder), `quote`, and `anchor`; `forks` with `issue`, `options`
 (two to four objects, each with `id`, `text`, and `cost`), `preferred`, and
 `passages` (one or more objects, each with `text` and `anchor`, naming verbatim
 each passage the fork touches); `objections` with `text`, `fork`, and `option`.
-
-End with: END [label]
 
 Delegate no part of your item; perform your own item.
 
