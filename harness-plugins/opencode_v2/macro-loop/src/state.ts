@@ -1164,8 +1164,10 @@ function hydrateInstance(
   const bindingFrame = innermostBindingFrame(foreachs)
   const itemFrame = innermostItemFrame(foreachs)
   const workItem =
-    rawWorkItem !== undefined && rawWorkItem !== null
-      ? hydrateWorkItem(rawWorkItem)
+    rawWorkItem !== undefined
+      ? rawWorkItem === null
+        ? null
+        : hydrateWorkItem(rawWorkItem)
       : (itemFrame?.item ?? null)
   const foreachVar =
     rawForeachVar !== undefined ? rawForeachVar : (bindingFrame?.varName ?? null)
@@ -1286,13 +1288,18 @@ function compactInstance(
   if (Array.isArray(out.enclosing) && out.enclosing.length === 0) delete out.enclosing
   const bindingFrame = innermostBindingFrame(instance.foreachs)
   const itemFrame = innermostItemFrame(instance.foreachs)
-  if (instance.workItem === null) delete out.workItem
-  else if (itemFrame !== undefined && sameJson(itemFrame.item, instance.workItem)) delete out.workItem
+  if (instance.workItem === null) {
+    if (itemFrame !== undefined) out.workItem = null
+    else delete out.workItem
+  } else if (itemFrame !== undefined && sameJson(itemFrame.item, instance.workItem)) delete out.workItem
   else out.workItem = compactWorkItem(instance.workItem)
-  if (instance.foreachVar === null) delete out.foreachVar
-  else if (instance.foreachVar === (bindingFrame?.varName ?? null)) delete out.foreachVar
+  if (instance.foreachVar === null) {
+    if (bindingFrame !== undefined) out.foreachVar = null
+    else delete out.foreachVar
+  } else if (instance.foreachVar === (bindingFrame?.varName ?? null)) delete out.foreachVar
   if (instance.foreachNodeId === null || instance.foreachNodeId === undefined) {
-    delete out.foreachNodeId
+    if (bindingFrame !== undefined) out.foreachNodeId = null
+    else delete out.foreachNodeId
   } else if (instance.foreachNodeId === (bindingFrame?.id ?? null)) {
     delete out.foreachNodeId
   }

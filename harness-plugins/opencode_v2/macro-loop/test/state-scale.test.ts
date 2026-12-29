@@ -167,6 +167,40 @@ end
     }
   })
 
+  test("a do placeholder inside a foreach round-trips null bindings and stays swappable", async () => {
+    const repo = tempRepo({ "a.md": "# a\n", "b.md": "# b\n" })
+    const source = `macro nested
+foreach files(glob="tasks/*.md") as item
+  do files(glob="tasks/*.md") as inner
+    step implement $inner
+  until no_work_left
+end
+`
+    const { runDir, deps, child } = await boot(source, repo)
+    const raw = rawState(runDir) as { instances: Array<Record<string, unknown>> }
+    const state = readState(runDir) as RunState
+    const placeholder = state.instances.find((instance) => instance.verb === "do")
+    if (!placeholder) throw new Error("no do placeholder")
+    const rawPlaceholder = raw.instances.find((instance) => instance.id === placeholder.id)
+    if (!rawPlaceholder) throw new Error("no raw do placeholder")
+    expect(rawPlaceholder.workItem).toBeNull()
+    expect(rawPlaceholder.foreachVar).toBeNull()
+    expect(rawPlaceholder.foreachNodeId).toBeNull()
+    expect(placeholder.workItem).toBeNull()
+    expect(placeholder.foreachVar).toBeNull()
+    expect(placeholder.foreachNodeId).toBeNull()
+
+    // Keep the iteration child in flight so the placeholder is frozen, then
+    // append a trailing step; the reload must apply rather than reject.
+    child.reply = () => null
+    await tick(runDir, deps)
+    await tick(runDir, deps)
+    writeSpec(repo, `${source}step implement tasks/tail.md\n`)
+    await tick(runDir, deps)
+    expect(events(runDir).some((entry) => entry.event === "hot_swap_rejected")).toBe(false)
+    expect(events(runDir).some((entry) => entry.event === "hot_swap")).toBe(true)
+  })
+
   test("an existing full state file still loads and resumes", async () => {
     const { runDir, deps, child } = await boot(`macro one
 step implement tasks/alpha.md
