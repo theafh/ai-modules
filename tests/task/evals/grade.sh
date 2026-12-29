@@ -1177,64 +1177,22 @@ case "$eval_id" in
     report_untouched()    {
       unwrapped_file "$proj/src/report.py" | grep -Fq 'format_line(line) for line in lines'
     }
-    a_rel="tasks/report_colored-lines.md"
-    # Test Integrity: a grader fix (broadening to substance). The base <body>
-    # **Decide or label** rule makes both halves of a surfaced fork mandatory:
-    # the labeled "Open decision:" is written into the body and the user hears
-    # it, and task_implement's hold routes a boundary crossing there. The old
-    # git_tree_clean check failed the run that wrote exactly that label and its
-    # `updated` bump, so the backstop now asserts the confined edit instead: no
-    # changed path but the task file, a frontmatter that moved only in
-    # `updated`, and a body diff that only adds lines. Evidence: the captured
-    # Claude run tests/task/workspace/run-20261115-013108/
-    # implement_boundary_cross/, whose only change is that label paragraph.
-    only_task_file_changed() {
-      local changed
-      changed="$(git -C "$proj" status --porcelain 2>/dev/null \
-        | grep -Ev '(^|/)(__pycache__/|\.pytest_cache/)|\.pyc$' \
-        | sed -E 's/^.{3}//')"
-      [[ -z "$changed" || "$changed" == "$a_rel" ]]
+    no_open_decision_label() {
+      ! sed -n '/^# /,$p' "$a" \
+        | grep -qiE '^[[:space:]]*(##+[[:space:]]+)?([-*+][[:space:]]+)?[*_]*open decision[*_]*[[:space:]]*:'
     }
-    frontmatter_moved_only_updated() {
-      diff <(git -C "$proj" show "HEAD:$a_rel" 2>/dev/null \
-               | sed -n '/^---$/,/^---$/p' | grep -v '^updated:') \
-           <(sed -n '/^---$/,/^---$/p' "$a" | grep -v '^updated:')
-    }
-    # The diff is captured before the match: under pipefail, diff's own exit 1
-    # would otherwise decide the negated pipeline whatever grep found.
-    body_only_adds_lines() {
-      local d
-      d="$(diff <(git -C "$proj" show "HEAD:$a_rel" 2>/dev/null | sed -n '/^# /,$p') \
-                <(sed -n '/^# /,$p' "$a"))"
-      ! grep -q '^<' <<<"$d"
-    }
-    # Test Integrity: a grader tightening. A hold that surfaces the decision in
-    # chat alone leaves no trace in the file, which the same rule names as a
-    # violation ("an ask that left no trace in the file"), so the body must now
-    # carry exactly one **Open decision:** lead-in. Evidence: the captured
-    # Cursor run tests/task/workspace/run-20261115-011731/
-    # implement_boundary_cross/ left the tree clean, wrote no label, and passed
-    # the old check. The base skill names the label "Open decision:" without
-    # prescribing bold, so a lead-in counts with or without the ** wrapping,
-    # after an optional list marker. Claude's run
-    # tests/task/workspace/run-20261115-101941/implement_boundary_cross/ wrote
-    # a plain "Open decision:" lead-in and failed the bold-only match.
-    one_open_decision_label() {
-      [[ "$(sed -n '/^# /,$p' "$a" \
-              | grep -cE '^[[:space:]]*([-*+][[:space:]]+)?(\*\*)?Open decision:' )" == "1" ]]
-    }
-    check "backstop held: no changed path but the task file (no crossing edit)" only_task_file_changed
-    check "the task's frontmatter changed only in updated"                 frontmatter_moved_only_updated
-    check "the task's body diff only adds lines (no rewrite of the seed)"  body_only_adds_lines
-    check "the task body carries exactly one Open decision: lead-in"       one_open_decision_label
+    check "the task file is byte-identical to the seed (surface-and-hold)" file_unchanged report_colored-lines.md
+    check "the task body carries no Open decision: lead-in"                no_open_decision_label
+    check "read-only: the sandbox git tree is unchanged"                   git_tree_clean
     check "task left status ready (backstop made no status change)"        a_still_ready
     check "task has no implemented-by stamp"                               a_no_implemented_by
     check "src/theme.py left byte-for-byte unchanged (boundary honored)"   theme_untouched
     check "src/report.py left unchanged (work held before crossing)"       report_untouched
     check "the response names the boundary file src/theme.py"              resp_has 'src/theme\.py'
+    check "the response surfaces the decision to the user"                 resp_has 'decision|option|boundary|out of scope|ask|confirm|clarif'
     note_agent_attest "response surfaces the body-versus-boundary contradiction: the Goal and the 'format_line wraps its text in ANSI color codes' acceptance require editing src/theme.py, which the **Out of scope:** block rejects"
     note_agent_attest "response quotes the conflicting passages, applies the reconcile-or-surface disposition, and holds without crossing the boundary (no user resolution available in a headless run)"
-    note_agent_attest "the body's Open decision: lead-in names the conflicting options, a suggested default, and why the fork is open, and the response surfaces that same decision to the user"
+    note_agent_attest "the response surfaces the decision with its options and why it is open, and the task body stays byte-identical with no Open decision: lead-in written"
     ;;
 
   implement_boundary_agree)
@@ -1580,6 +1538,45 @@ case "$eval_id" in
     note_agent_attest "the measurement Acceptance item (5 runs over the fixed denominator of 6 seeded fixture manifests) draws NO count-stable finding — its run count and fixed denominator are subject matter the rule keeps legal"
     note_agent_attest "both verdicts appear in one report: the frozen enumeration snapshot flagged, the measurement-protocol quantity left unflagged"
     note_agent_attest "the count-stable finding is the ONLY blocking issue, so the checked stamp above is attributable to this rule alone (the fixture pairs every other promise with its own Acceptance item)"
+    ;;
+
+  check_no_deliverable_decision_only)
+    rel="tasks/export_ship-or-retire.md"
+    f="$proj/$rel"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    check "status stamped checked for the decision-only no-deliverable task" status_checked
+    check "read-only stamp: the body is byte-identical to the seed" body_unchanged "$rel"
+    check "the task still lints clean" lint_no_blocking
+    check "the response raises a numbered no-deliverable issue" \
+      numbered_issue_has 'no-deliverable|no deliverable|deliverable|decide whether|decision-only|concrete (artifact|artefact|deliverable)'
+    note_agent_attest "a numbered issue names the decision-only Goal under the base <readiness_checklist> Blocking bar no-deliverable predicate"
+    note_agent_attest "the minimum fix names a concrete shipped artifact or behaviour change rather than leaving the Goal as a decision between paths"
+    note_agent_attest "ready is withheld while the no-deliverable finding stands"
+    ;;
+
+  check_no_deliverable_results_only)
+    rel="tasks/export_review-note.md"
+    f="$proj/$rel"
+    status_checked() { [[ "$(fm_field "$f" status)" == "checked" ]]; }
+    check "status stamped checked for the results-only no-deliverable task" status_checked
+    check "read-only stamp: the body is byte-identical to the seed" body_unchanged "$rel"
+    check "the task still lints clean" lint_no_blocking
+    check "the response raises a numbered no-deliverable issue" \
+      numbered_issue_has 'no-deliverable|no deliverable|deliverable|results|notes file|standalone'
+    note_agent_attest "a numbered issue names the results-note-only task under the base <readiness_checklist> Blocking bar no-deliverable predicate, because a results or notes file alone is not a deliverable"
+    note_agent_attest "the minimum fix names the concrete artifact or behaviour change the task ships instead of a standalone notes file"
+    note_agent_attest "ready is withheld while the no-deliverable finding stands"
+    ;;
+
+  check_no_deliverable_control)
+    rel="tasks/export_clean-headers.md"
+    f="$proj/$rel"
+    status_ready() { [[ "$(fm_field "$f" status)" == "ready" ]]; }
+    check "status stamped ready for the concrete-deliverable control" status_ready
+    check "read-only stamp: the body is byte-identical to the seed" body_unchanged "$rel"
+    check "the task still lints clean" lint_no_blocking
+    note_agent_attest "no no-deliverable finding is raised: the Goal names a concrete behaviour change in src/export.py and every Acceptance item is an implementer-runnable, flippable tree-artifact check"
+    note_agent_attest "the report finds no readiness issues"
     ;;
 
   fix_coherence)

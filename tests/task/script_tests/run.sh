@@ -1776,6 +1776,185 @@ EOF
     $ok
 }
 
+od1_labeled_open_decision_blocks() {
+    local tasks; tasks=$(fresh_tasks od1)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_labeled-decision.md" <<EOF
+---
+description: live task carrying a labeled open decision
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Labeled open decision fixture
+
+## Goal
+
+Add a retry loop to the sender.
+
+## Approach
+
+**Open decision:** whether a failing endpoint is disabled.
+
+## Acceptance
+
+- The sender retries a failed delivery.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 1 (labeled Open decision blocks on a live pre-implementation task)" "$rc" "1" || ok=false
+    assert_contains "names the open-decision finding" "$out" "open-decision" || ok=false
+    $ok
+}
+
+od2_unlabeled_control_clean() {
+    local tasks; tasks=$(fresh_tasks od2)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_unlabeled.md" <<EOF
+---
+description: unlabeled control
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Unlabeled control
+
+## Goal
+
+Add a retry loop to the sender.
+
+## Approach
+
+Retry a failed delivery with exponential backoff.
+
+## Acceptance
+
+- The sender retries a failed delivery.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (unlabeled control is clean)" "$rc" "0" || ok=false
+    assert_not_contains "no open-decision finding on the control" "$out" "open-decision" || ok=false
+    $ok
+}
+
+od3_mid_sentence_and_inline_code_mentions_clean() {
+    local tasks; tasks=$(fresh_tasks od3)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_mention.md" <<'EOF'
+---
+description: mid-sentence and inline-code label mentions
+scope: "test"
+created: PLACEHOLDER
+updated: PLACEHOLDER
+status: open
+reported-by: Test User
+---
+
+# Mention control
+
+## Goal
+
+Add a retry loop to the sender.
+
+## Approach
+
+The path chosen in the open decision: either retry with backoff or stop after
+one attempt. The linter blocks the labeled `**Open decision:**` lead-in.
+
+## Acceptance
+
+- The sender retries a failed delivery.
+EOF
+    sed -i.bak "s/PLACEHOLDER/$now/g" "$tasks/test_mention.md" && rm -f "$tasks/test_mention.md.bak"
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (mid-sentence and inline-code mentions stay clean)" "$rc" "0" || ok=false
+    assert_not_contains "no open-decision finding on mentions" "$out" "open-decision" || ok=false
+    $ok
+}
+
+od4_archived_label_stays_quiet() {
+    local tasks; tasks=$(fresh_tasks od4)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/archive/test_archived-label.md" <<EOF
+---
+description: archived task carrying a legacy label
+scope: "test"
+created: $now
+updated: $now
+status: finished
+reported-by: Test User
+implemented-by: Test User
+---
+
+# Archived legacy label
+
+## Goal
+
+Add a retry loop to the sender.
+
+## Approach
+
+**Open decision:** whether a failing endpoint is disabled.
+
+## Acceptance
+
+- The sender retries a failed delivery.
+EOF
+    local ret; ret=$(run_lint "$tasks" --include-archive)
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (archived legacy label stays clean)" "$rc" "0" || ok=false
+    assert_not_contains "no open-decision finding on the archived task" "$out" "open-decision" || ok=false
+    $ok
+}
+
+od5_goal_decision_only_warns() {
+    local tasks; tasks=$(fresh_tasks od5)
+    local now; now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    emit "$tasks/test_decision-goal.md" <<EOF
+---
+description: decision-only Goal fixture
+scope: "test"
+created: $now
+updated: $now
+status: open
+reported-by: Test User
+---
+
+# Decision-only Goal
+
+## Goal
+
+Decide whether to ship or retire the legacy CSV exporter.
+
+## Approach
+
+Review its usage and maintenance cost.
+
+## Acceptance
+
+- The exporter is shipped or retired.
+EOF
+    local ret; ret=$(run_lint "$tasks")
+    local rc=${ret%%|*} out=${ret#*|}
+    local ok=true
+    assert_eq "exit 0 (decision-only Goal warns rather than blocks)" "$rc" "0" || ok=false
+    assert_contains "names the no-deliverable warning" "$out" "no-deliverable" || ok=false
+    assert_contains "names the decision-only phrasing" "$out" "decision-only" || ok=false
+    $ok
+}
+
 sc1_unquoted_scope_real_dir_clean() {
     local tasks; tasks=$(fresh_tasks sc1)
     local root; root=$(dirname "$tasks")
@@ -3575,6 +3754,16 @@ PY
     $ok
 }
 
+mk1_make_lint_wires_task_linter() {
+    local lint_out help_out
+    local ok=true
+    lint_out=$(cd "$REPO_ROOT" && make -n lint 2>&1)
+    help_out=$(cd "$REPO_ROOT" && make help 2>&1)
+    assert_contains "make -n lint runs lint-tasks" "$lint_out" "lint-tasks" || ok=false
+    assert_contains "make help lists lint-tasks" "$help_out" "lint-tasks" || ok=false
+    $ok
+}
+
 ###############################################################################
 # Run scenarios
 ###############################################################################
@@ -3643,6 +3832,11 @@ scenario prov5 "lint: implemented-by from archive move author" prov5_archived_fi
 scenario col1 "lint: duplicate filename across roots blocks"   col1_duplicate_name_across_roots_blocks
 scenario md1 "lint: footnote blocks"                           md1_footnote_blocks
 scenario md2 "lint: wikilink blocks"                           md2_wikilink_blocks
+scenario od1 "lint: labeled Open decision blocks on a live task" od1_labeled_open_decision_blocks
+scenario od2 "lint: unlabeled control stays clean"             od2_unlabeled_control_clean
+scenario od3 "lint: mid-sentence and inline-code mentions stay clean" od3_mid_sentence_and_inline_code_mentions_clean
+scenario od4 "lint: archived legacy label stays quiet"         od4_archived_label_stays_quiet
+scenario od5 "lint: decision-only Goal warns"                  od5_goal_decision_only_warns
 scenario sc1 "lint: unquoted scope at a real dir is clean"     sc1_unquoted_scope_real_dir_clean
 scenario sc2 "lint: unquoted scope missing path blocks"        sc2_unquoted_scope_missing_blocks
 scenario sc3 "lint: unquoted scope escaping root blocks"       sc3_unquoted_scope_escape_blocks
@@ -3692,6 +3886,7 @@ scenario tz1 "lint: naive local timestamp warns with zone ask" tz1_naive_local_w
 scenario tz2 "lint: non-zero offset warns with UTC target"      tz2_nonzero_offset_warns_with_utc_target
 scenario tz3 "lint: Z, zero offset, and date-only stay clean"   tz3_utc_and_date_only_stay_clean
 scenario tz4 "lint: conversion snippets preserve the instant"   tz4_conversion_snippets_keep_the_instant
+scenario mk1 "make: lint wires the task linter"                mk1_make_lint_wires_task_linter
 
 scenario de1 "lint: absent design-extended is clean"           de1_absent_design_extended_is_clean
 scenario de2 "lint: non-boolean design-extended blocks"        de2_non_boolean_design_extended_blocks

@@ -106,6 +106,32 @@ FREE_TEXT_QUOTE_KEYS = {"description", "reported-by", "implemented-by"}
 FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]\s]+)\]")
 FOOTNOTE_DEF_RE = re.compile(r"^\s*\[\^([^\]\s]+)\]:")
 WIKILINK_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
+# Open-decision label rule: a live pre-implementation task must not carry a
+# labeled `Open decision:` lead-in, because an unresolved fork is surfaced to
+# the user before the task file is written. The pattern is line-anchored after
+# optional indentation, a level-2+ heading, a blockquote marker, a list marker,
+# and emphasis, and read case-insensitively. Inline code spans are scrubbed
+# first, so a mid-sentence or inline-code mention of the label stays clean.
+OPEN_DECISION_LEAD_IN_RE = re.compile(
+    r"^\s*"
+    r"(?:#{2,}\s+)?"
+    r"(?:>\s*)?"
+    r"(?:[-*+]\s+|\d+[.)]\s+)?"
+    r"(?:[*_]+[^*_]+[*_]+\s+)?"
+    r"[*_]*open decision[*_]*"
+    r"(?:\s*\([^)]*\))?"
+    r"\s*[*_]*\s*:",
+    re.IGNORECASE,
+)
+GOAL_SECTION_RE = re.compile(r"^##\s+Goal\s*$")
+HEADING_RE = re.compile(r"^##\s+")
+# A Goal phrased as a decision-only question names no shipped artifact or
+# behaviour change; the no-deliverable predicate blocks it, and the linter
+# warns so the author can restate it as a concrete deliverable.
+GOAL_DECISION_ONLY_RE = re.compile(
+    r"\bdecide\s+whether\b|\bship\s+or\s+retire\b|\bwhether\s+to\s+(?:ship|retire|keep|drop)\b",
+    re.IGNORECASE,
+)
 FENCE_RE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
 LIST_ITEM_RE = re.compile(r"^( *)([-+*]|[0-9]{1,9}[.)])( +|$)")
 ENTITY_RE = re.compile(
@@ -1517,6 +1543,64 @@ def check_no_position_claims(tasks: Path, page: Path) -> list[Issue]:
     return issues
 
 
+def check_open_decision_label(
+    tasks: Path, page: Path, fm: dict | None,
+) -> list[Issue]:
+    """Block a labeled Open decision lead-in on a live pre-implementation task.
+
+    A fork the evidence base cannot settle is surfaced to the user before the
+    task file is written, so a live task at open, checked, or ready carrying a
+    line-anchored lead-in blocks. Inline code spans are scrubbed first so a
+    mid-sentence or inline-code mention stays clean, and archived tasks stay
+    quiet.
+    """
+    if not is_live_pre_implementation(tasks, page, fm):
+        return []
+    text = page.read_text(encoding="utf-8")
+    _, body = parse_frontmatter(text)
+    issues: list[Issue] = []
+    for i, line in enumerate(_scrub_code(body), start=1):
+        if OPEN_DECISION_LEAD_IN_RE.match(line):
+            issues.append(Issue(
+                SEV_BLOCKING, "open-decision", page,
+                "labeled Open decision lead-in in a live pre-implementation task — "
+                "settle the fork with the user before writing, remove the label, "
+                "and record the chosen path in the body",
+                line=i,
+            ))
+    return issues
+
+
+def check_goal_decision_only(
+    tasks: Path, page: Path, fm: dict | None,
+) -> list[Issue]:
+    """Warn when a live pre-implementation Goal is a decision-only question.
+
+    The no-deliverable predicate blocks a Goal that names no concrete artifact
+    state or behaviour change; the warning surfaces the decision-only wording
+    early so the author restates it as the deliverable the task ships.
+    """
+    if not is_live_pre_implementation(tasks, page, fm):
+        return []
+    text = page.read_text(encoding="utf-8")
+    _, body = parse_frontmatter(text)
+    in_goal = False
+    for i, line in enumerate(_scrub_fences(body), start=1):
+        if GOAL_SECTION_RE.match(line):
+            in_goal = True
+            continue
+        if in_goal and HEADING_RE.match(line):
+            break
+        if in_goal and GOAL_DECISION_ONLY_RE.search(line):
+            return [Issue(
+                SEV_WARN, "no-deliverable", page,
+                "Goal is phrased as a decision-only question — name the concrete "
+                "artifact state or behaviour change the task ships",
+                line=i,
+            )]
+    return []
+
+
 def check_no_footnotes(page: Path) -> list[Issue]:
     text = page.read_text(encoding="utf-8")
     _, body = parse_frontmatter(text)
@@ -1856,6 +1940,8 @@ def main() -> int:
         issues.extend(check_no_wikilinks(page))
         issues.extend(check_repeated_links(tasks, page, fm))
         issues.extend(check_no_position_claims(tasks, page))
+        issues.extend(check_open_decision_label(tasks, page, fm))
+        issues.extend(check_goal_decision_only(tasks, page, fm))
 
     for page in link_pages:
         issues.extend(check_local_links(tasks, page))

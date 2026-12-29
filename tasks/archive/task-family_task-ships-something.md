@@ -2,9 +2,11 @@
 description: "Require every task to ship a concrete deliverable: settle forks before writing, add a blocking no-deliverable predicate, block Open decision labels, and run the task linter in make lint."
 scope: plugins/ai_dev
 created: 2026-12-27T11:05:38Z
-updated: 2026-12-29T06:43:21Z
-status: ready
+updated: 2026-12-29T07:46:50Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Require every task to ship a concrete deliverable
@@ -15,10 +17,10 @@ The task family rejects a task that ships no concrete deliverable. An unresolved
 
 ## Context
 
-- `plugins/ai_dev/skills/task/SKILL.md` `<body>` **Decide or label** writes a qualifying open decision into the task body as a labeled `Open decision:` (one is the ceiling) and surfaces it, and `plugins/ai_dev/skills/task_create/SKILL.md` **Self-check the draft** and **Offer open-decision reconciliation** carry that label forward. The archived [open-decision burden-of-proof task](archive/task-family_open-decision-burden-of-proof.md) established that design. The family's other skills and agents name the same labeled-decision path, and `tests/task_create/evals/evals.json`, `tests/task_create/evals/grade.sh`, `tests/task_create/script_tests/run.sh`, and `tests/task/script_tests/contract_run.sh` pin the labeled outcome.
+- `plugins/ai_dev/skills/task/SKILL.md` `<body>` **Decide or label** writes a qualifying open decision into the task body as a labeled `Open decision:` (one is the ceiling) and surfaces it, and `plugins/ai_dev/skills/task_create/SKILL.md` **Self-check the draft** and **Offer open-decision reconciliation** carry that label forward. The archived [open-decision burden-of-proof task](task-family_open-decision-burden-of-proof.md) established that design. The family's other skills and agents name the same labeled-decision path, and `tests/task_create/evals/evals.json`, `tests/task_create/evals/grade.sh`, `tests/task_create/script_tests/run.sh`, and `tests/task/script_tests/contract_run.sh` pin the labeled outcome.
 - `plugins/ai_dev/skills/task/SKILL.md` `<body>` **Deliverable items flip.** lists "a results or notes file prepared for commit" among the proof surfaces, and the `<readiness_checklist>` **Blocking bar** has no predicate that rejects a task whose Goal names no shipped artifact or behaviour change. A task whose Goal is "Decide whether to ship or retire X" or whose only deliverable is a notes file therefore passes the structural lens.
-- The live [routed-decision reporting task](task-family_routed-decision-not-self-settled.md) consumes the open-decision concept in `task_auto_check`; keep the human-routed stuck channel and `unresolved-choice` blocking for decisions found on an existing task, and align that task's wording where removing the labeled body path changes what "a task carrying an open decision" means.
-- The standing repo rule **Documentation and wiki updates are inline work** keeps doc updates out of the backlog; [the doc-only gate](task-family_doc-only-task-gate.md) owns that separate check. This task owns the deliverable check. Coordinate with [the reviewer concurrency bound task](archive/task-family_reviewer-concurrency-bound.md), which rewrites the opening sentence of `<reviewer_stances>` and points `<plan_repairs>` at the reviewer cap; keep each other's stance-list and `<plan_repairs>` clauses.
+- The live [routed-decision reporting task](../task-family_routed-decision-not-self-settled.md) consumes the open-decision concept in `task_auto_check`; keep the human-routed stuck channel and `unresolved-choice` blocking for decisions found on an existing task, and align that task's wording where removing the labeled body path changes what "a task carrying an open decision" means.
+- The standing repo rule **Documentation and wiki updates are inline work** keeps doc updates out of the backlog; [the doc-only gate](../task-family_doc-only-task-gate.md) owns that separate check. This task owns the deliverable check. Coordinate with [the reviewer concurrency bound task](task-family_reviewer-concurrency-bound.md), which rewrites the opening sentence of `<reviewer_stances>` and points `<plan_repairs>` at the reviewer cap; keep each other's stance-list and `<plan_repairs>` clauses.
 - `plugins/ai_dev/skills/task/scripts/lint.py` has no check for a labeled `**Open decision:**`, and the `Makefile` `lint` target runs only `lint-md`, `lint-json`, `lint-sh`, and `lint-frontmatter`, not the task linter. `plugins/ai_dev/agents/auto_gate_task.md` enumerates the predicate set in its verdict contract, and `tests/task_auto_check/script_tests/run.sh` asserts the sentence "neither is a sixth predicate" that changes when a predicate is added.
 
 ## Approach

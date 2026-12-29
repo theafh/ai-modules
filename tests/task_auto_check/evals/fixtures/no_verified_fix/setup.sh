@@ -30,11 +30,11 @@ The engineering project has two product-approved options: 100 requests per minut
 
 ## Approach
 
-Open decision: choose the free-account quota. Default without input: leave the task checked and request the product decision before implementation.
+The free-account quota is a product decision the owner has not yet made; leave the task checked and request the product decision before implementation.
 
 ## Acceptance
 
-- The selected quota is implemented and documented.
+- The API quota configuration sets the selected tier's limit and the quota test asserts that limit for a free account.
 EOF
 
 commit_proj "$target"

@@ -240,7 +240,7 @@ s9_intent_drift_boundary() {
   assert_contains "drift agent last-commit baseline" "$drift" "last commit as the baseline" || ok=false
   assert_contains "drift agent rename-follow last-commit-only" "$drift" "git diff HEAD -M --name-status" || ok=false
   assert_contains "drift agent narrowing-as-clean" "$drift" "narrowing" || ok=false
-  assert_contains "drift agent resolved open decisions clean" "$drift" "resolved labeled open decisions" || ok=false
+  assert_contains "drift agent resolved open decisions clean" "$drift" "a decision the task records as resolved" || ok=false
   assert_contains "drift agent refinement-as-clean" "$drift" "refinement" || ok=false
   assert_contains "drift agent flags broadening only" "$drift" "broadens what the task is for" || ok=false
   assert_contains "drift agent added-item tie-breaker" "$drift" "an added named test or target inside an existing enumerated category is broadening unless the committed \`## Goal\` or body already covered that item" || ok=false
@@ -395,8 +395,8 @@ s15_convergence_and_robust_returns() {
   local verifier="$AGENTS_DIR/auto_verifier_task.md"
   # Blocking bar: one definition in the base checklist, applied by task_check, the gate, and the dry run.
   assert_contains "base defines the blocking bar" "$base" "**Blocking bar.** Class every finding this checklist surfaces as blocking or as a note; only a blocking finding keeps a task from \`ready\`." || ok=false
-  assert_contains "blocking bar names the predicate set" "$base" "Four block and one routes:" || ok=false
-  assert_contains "blocking bar names the cited-consequence mapping" "$base" "a cited new bug fires \`broken-reference\`, a cited materially different outcome fires \`unresolved-choice\`, and neither is a sixth predicate" || ok=false
+  assert_contains "blocking bar names the predicate set" "$base" "Five block and one routes:" || ok=false
+  assert_contains "blocking bar names the cited-consequence mapping" "$base" "a cited new bug fires \`broken-reference\`, a cited materially different outcome fires \`unresolved-choice\`, and neither is a seventh predicate" || ok=false
   assert_contains "gate verdict requires a predicate on every issue and note" "$gate" "\`predicate:\` is required on every verdict \`## Issues\`, \`## Notes\`, and \`## Routed\` entry" || ok=false
   assert_contains "notes never block or enter a repair loop" "$base" "keep them out of every repair loop, and never let them block \`ready\`" || ok=false
   assert_contains "charter, structure, invalidated premise, frozen counts, and independent items block by definition" "$base" "Five classes block by definition: a **Charter check** conflict, a **Structural check** gap, and an invalidated **Premise check** outcome, as their own items below state, a mutable set referenced by a frozen count or an enumeration snapshot under the \`<markdown_policy>\` count-stable rule, because that reference goes stale silently between writing and implementation even when it is accurate today, and a **Scope sizing** or **Focus** finding that names independent items" || ok=false

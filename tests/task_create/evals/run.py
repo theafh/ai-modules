@@ -29,8 +29,8 @@ Per eval the runner:
    `started_at` / `ended_at`) under `tests/task_create/workspace/run-<ts>-<pid>/<id>/`.
 4. Grades the post-run sandbox with `grade.sh <id> <sandbox_proj>`, exporting
    `RESPONSE_FILE` so the grader can check the surface half of the dual
-   written-and-surfaced obligation the base **Decide or label** rule mandates.
-   The written half lives in the sandbox; the surfaced half exists only in the
+   pre-write question and written-task obligation the base **Decide or label**
+   rule mandates. The written half lives in the sandbox; the surfaced half exists only in the
    captured response, so the grader needs both.
 
 Exit code is 0 only when every eval's worker completed cleanly (CLI rc 0 with a
@@ -250,7 +250,7 @@ def run_one(eval_id: str, run_dir: pathlib.Path, resolved: vendor.Resolved,
             ended_at=ended_at,
         )
 
-        # RESPONSE_FILE gives grade.sh the surfaced half of the dual obligation.
+        # RESPONSE_FILE gives grade.sh the pre-write question and surfaced half.
         grade_env = dict(env)
         grade_env["RESPONSE_FILE"] = str(eval_dir / "response.txt")
         grade = subprocess.run(

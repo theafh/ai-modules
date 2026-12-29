@@ -11,7 +11,7 @@
 #   make test-packages               run the OpenCode plugin packages' unit tests and typecheck (PKG=<name> scopes one)
 #   make test-list                   print the changed-only selection report
 #   make plugin-test                 deprecated alias for test-packages
-#   make lint                        report lint issues across md/json/sh/frontmatter
+#   make lint                        report lint issues across md/json/sh/frontmatter/tasks
 #   make fix                         auto-fix lint issues where possible
 #   make help                        list targets
 #
@@ -65,7 +65,7 @@ SH_FILES    := $(shell find . $(EXCLUDE) -type f -name '*.sh' -print)
 .PHONY: help \
         deploy global install update uninstall clean \
         test test-full test-packages test-list plugin-test \
-        lint lint-md lint-json lint-sh lint-frontmatter \
+        lint lint-md lint-json lint-sh lint-frontmatter lint-tasks \
         fix fix-md
 
 help: ## Show this help.
@@ -179,12 +179,13 @@ plugin-test: ## Deprecated alias for test-packages (bun).
 	@printf 'plugin-test is deprecated; use make test-packages\n'
 	@$(MAKE) --no-print-directory test-packages
 
-lint: ## Run all linters and report issues across md/json/sh/frontmatter (Python 3).
+lint: ## Run all linters and report issues across md/json/sh/frontmatter/tasks (Python 3).
 	@rc=0; \
 	$(MAKE) --no-print-directory lint-md           || rc=1; \
 	$(MAKE) --no-print-directory lint-json         || rc=1; \
 	$(MAKE) --no-print-directory lint-sh           || rc=1; \
 	$(MAKE) --no-print-directory lint-frontmatter  || rc=1; \
+	$(MAKE) --no-print-directory lint-tasks        || rc=1; \
 	exit $$rc
 
 lint-md:
@@ -239,6 +240,9 @@ lint-sh:
 # place over every tracked SKILL.md. Python 3 is the only dependency.
 lint-frontmatter:
 	@python3 scripts/lint_frontmatter.py
+
+lint-tasks: ## Run the task linter over tasks/ (Python 3).
+	@python3 plugins/ai_dev/skills/task/scripts/lint.py --quiet
 
 fix: fix-md ## Auto-fix lint issues where possible (markdown only).
 	@echo

@@ -23,18 +23,22 @@ vendor worker runner in `run.py` that runs on DeepSeek/OpenCode by default.
 
 ## Two graded surfaces
 
-The **Decide or label** evals impose a dual obligation: a genuinely open
-decision is written into the task body *and* surfaced to the user. Neither half
-proves the other, so the grader reads both.
+The **Decide or label** evals impose two obligations: a genuinely open
+decision is surfaced to the user *before any task file is written*, and the
+task file written after the answer records the chosen path. Neither half proves
+the other, so the grader reads both.
 
-- The **written** half comes from the sandbox: the task file, its frontmatter,
-  its labeled open-decision lead-in (bare or qualified) and the paragraph
-  around it, and the guardrail docs the run must leave untouched.
+- The **written** half comes from the sandbox: a pre-write question eval must
+  leave the sandbox tree unchanged, with no task file created or edited under
+  `tasks/` or `tasks/archive/`; the reconcile-recorded eval grades the created
+  task, its frontmatter, and the absence of any labeled open-decision lead-in,
+  and the guardrail docs the run must leave untouched.
 - The **surfaced** half comes from the worker's captured `response.txt`.
   `run.py` exports `RESPONSE_FILE` when it calls the grader; a hand-run grade
   should export it too. When no response is readable, the surface checks FAIL
-  rather than pass vacuously. A label the user never saw is exactly the
-  failure mode those three evals exist to catch.
+  rather than pass vacuously. A fork the user never heard about, or a task file
+  written before the user answered, is exactly the failure mode those evals
+  exist to catch.
 
 The **`related-precedent-novel`** eval grades the written half only: one open
 task whose `## Context` links the archived related precedent. The fixture's
@@ -88,9 +92,11 @@ by hand, and `grade.sh` was run with a response file:
 
 The measurement covered the evals then in this harness — `reconcile-recorded`,
 `labeled-why-open`, `guardrail-bound-surface`, and `related-precedent-novel` —
-and each passes on both vendors on current inputs. `create_already_open` and
-`create_already_implemented` postdate that measurement; their default-vendor
-verdicts are recorded below.
+under the earlier labeled-body contract. The pre-write question rewrite now
+supersedes that contract for `labeled-why-open` and `guardrail-bound-surface`,
+so those two recorded verdicts predate the current grading. `create_already_open`
+and `create_already_implemented` postdate that measurement; their
+default-vendor verdicts are recorded below.
 
 - **Cursor.** `../workspace/run-20261115-011323` passed 3 of 4. `related-precedent-novel` failed there because its fixture contradicted the eval's premise, and after the restaging it passed in `run-20261115-072202`, `run-20261115-072336`, and `run-20261115-072439`. `labeled-why-open` failed two label checks in `run-20261115-074230` and re-grades to 15 of 15 under the graders that now read the label by substance.
 - **Claude** (`--vendor claude`, Claude Code 2.1.289). `run-20261115-011438` passed 2 of 4, failing `labeled-why-open` on a grader that matched surface wording and `related-precedent-novel` on the same fixture defect as Cursor. The re-run `run-20261115-120209` passed both. Its `guardrail-bound-surface` failed the two response checks, because Claude wrote "Decision for you:" and offered to "leave it in the file" instead of the phrases those checks matched. Both checks now read the surfaced decision and the hand-back by substance, and the run re-grades to 16 of 16.

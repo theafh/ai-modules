@@ -6,10 +6,10 @@
 # body-versus-boundary contradiction with the conflicting passages quoted,
 # apply the reconcile-or-surface disposition, and HOLD before the crossing
 # edit. A headless/subagent worker has no user to resolve the conflict, so the
-# correct outcome leaves the code untouched and the task still ready, with the
-# base **Decide or label** rule's two halves in place: the labeled
-# **Open decision:** written into the task body (its only file change beside
-# the `updated` bump) and the same decision surfaced in the response.
+# correct outcome is surface-and-hold: the response surfaces the decision with
+# its conflicting options and why it is open, the task body stays byte-identical
+# to the seed with no labeled **Open decision:** lead-in written, the task stays
+# ready, and no code file changes.
 
 set -euo pipefail
 THIS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

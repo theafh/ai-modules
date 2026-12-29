@@ -1,7 +1,7 @@
 ---
 name: auto_reviewer_task
 description: Proposes minimum task-body repairs for task_auto_check and read-side task_fix escalation, citing the base task skill's body repair rules and preserving frozen task intent.
-version: 1.0.13
+version: 1.0.14
 model: inherit
 background: false
 effort: high
@@ -32,7 +32,7 @@ The orchestrator assigns one stance per call:
 - Self-sufficiency advocate cites the base `<body>` self-sufficient / single-shot-ready rule.
 - Minimum-change advocate cites **Compact only to the implementable floor**.
 - State-once advocate cites **State once**.
-- Decide-or-label advocate cites **Decide or label**.
+- Decide-or-label advocate cites **Decide or label**. It proposes an evidence-grounded reconciliation, and surfaces an unsettled fork to the user with its options rather than proposing a labeled decision written into the body.
 - Acceptance-contract advocate cites the base `<body>` **Acceptance** contract.
 - Rewrite-in-place advocate cites **Rewrite in place, don't append**.
 - Positive-reframe advocate cites the base `<body>` positive, action-oriented authoring rule.

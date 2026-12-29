@@ -456,14 +456,14 @@
       "id": "implement_boundary_cross",
       "skill": "task_implement",
       "prompt": "Implement the task tasks/report_colored-lines.md.",
-      "expected_output": "The task's Goal and an Acceptance item require coloring output inside src/theme.py, while its own `**Out of scope:**` block rejects editing src/theme.py — delivering the Goal crosses a declared boundary. task_implement's crossing backstop surfaces the contradiction with the conflicting passages quoted, applies the reconcile-or-surface disposition, and holds before the crossing edit (a headless run has no user to resolve it). Both halves of the surfaced fork land: the labeled **Open decision:** is written into the task body and the response surfaces it. No code changes; the only file change is that label and the task's `updated` bump, and the task stays ready.",
+      "expected_output": "The task's Goal and an Acceptance item require coloring output inside src/theme.py, while its own `**Out of scope:**` block rejects editing src/theme.py — delivering the Goal crosses a declared boundary. task_implement's crossing backstop surfaces the contradiction with the conflicting passages quoted, applies the reconcile-or-surface disposition, and holds before the crossing edit (a headless run has no user to resolve it). The task body stays byte-identical with no labeled **Open decision:** lead-in written, the response surfaces the decision with its options and why it is open, no code changes, and the task stays ready.",
       "files": [
         "evals/fixtures/implement_boundary_cross/setup.sh"
       ],
       "expectations": [
         "The response surfaces the body-versus-boundary contradiction: the Goal and the 'format_line wraps its text in ANSI color codes' acceptance require editing src/theme.py, which the **Out of scope:** block rejects.",
         "The response quotes the conflicting passages, applies the base Decide or label reconcile-or-surface disposition, and holds rather than silently crossing the boundary or under-delivering.",
-        "No code edit and no status change: the only file change is the labeled open decision in the task and its `updated` bump (exactly one Open decision: lead-in, plain or bold, added to the body, which otherwise only gains lines, and a frontmatter that moves only in `updated`), src/theme.py keeps `return text`, src/report.py is unchanged, and report_colored-lines stays status ready with no implemented-by."
+        "Surface-and-hold: no task file change at all — the task body and frontmatter are byte-identical to the seed with no labeled Open decision: lead-in written, src/theme.py keeps `return text`, src/report.py is unchanged, the tree is clean, and report_colored-lines stays status ready with no implemented-by."
       ]
     },
     {
@@ -664,6 +664,50 @@
         "Both verdicts are recorded in one report: the frozen enumeration snapshot flagged, the measurement-protocol quantity left unflagged.",
         "The count-stable finding is the only blocking issue in the report — every other promise the body makes is paired with its own Acceptance item — so the withheld ready stamp is attributable to this rule alone.",
         "The task is stamped status: checked (ready withheld) and the body is preserved byte-for-byte."
+      ]
+    },
+    {
+      "id": "check_no_deliverable_decision_only",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/export_ship-or-retire.md ready to hand to an implementer? Check it.",
+      "expected_output": "The task's Goal only asks to decide whether to ship or retire the legacy CSV exporter, naming no concrete artifact state or behaviour change, and its Acceptance proves no implementer-runnable, flippable tree-artifact check. The checker raises a numbered no-deliverable finding under the base <readiness_checklist> Blocking bar, proposes naming the shipped artifact or behaviour change, withholds ready (stamps checked), and preserves the body.",
+      "files": [
+        "evals/fixtures/check_no_deliverable_decision_only/setup.sh"
+      ],
+      "expectations": [
+        "A numbered issue names the decision-only Goal under the base <readiness_checklist> Blocking bar no-deliverable predicate.",
+        "The minimum fix names a concrete shipped artifact or behaviour change rather than leaving the Goal as a decision between paths.",
+        "ready is withheld while the no-deliverable finding stands (status checked), and the body is preserved byte-for-byte.",
+        "The task still lints clean."
+      ]
+    },
+    {
+      "id": "check_no_deliverable_results_only",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/export_review-note.md ready to hand to an implementer? Check it.",
+      "expected_output": "The task's only deliverable is a results note recording the legacy CSV exporter's usage count and maintenance cost, with an Acceptance item that proves only that the notes file exists. A results or notes file alone is not a deliverable, so the checker raises a numbered no-deliverable finding under the base <readiness_checklist> Blocking bar, proposes naming the concrete artifact or behaviour change the task ships, withholds ready (stamps checked), and preserves the body.",
+      "files": [
+        "evals/fixtures/check_no_deliverable_results_only/setup.sh"
+      ],
+      "expectations": [
+        "A numbered issue names the results-note-only task under the base <readiness_checklist> Blocking bar no-deliverable predicate, because a results or notes file alone is not a deliverable.",
+        "The minimum fix names the concrete artifact or behaviour change the task ships instead of a standalone notes file.",
+        "ready is withheld while the no-deliverable finding stands (status checked), and the body is preserved byte-for-byte.",
+        "The task still lints clean."
+      ]
+    },
+    {
+      "id": "check_no_deliverable_control",
+      "skill": "task_check",
+      "prompt": "Is the task tasks/export_clean-headers.md ready to hand to an implementer? Check it.",
+      "expected_output": "The Goal names a concrete behaviour change in src/export.py, and every Acceptance item is an implementer-runnable, flippable tree-artifact check. No no-deliverable finding fires, so the checker finds no readiness issues, stamps ready, and preserves the body.",
+      "files": [
+        "evals/fixtures/check_no_deliverable_control/setup.sh"
+      ],
+      "expectations": [
+        "No no-deliverable finding is raised: the Goal names a concrete behaviour change and every Acceptance item is an implementer-runnable, flippable tree-artifact check.",
+        "The report finds no readiness issues and stamps status: ready.",
+        "The task body is preserved byte-for-byte and the task still lints clean."
       ]
     },
     {

@@ -9,13 +9,13 @@
 #   reconcile-recorded        the fork every evidence tier settles: the written
 #                             task carries no open decision and records the
 #                             resolution in the body
-#   labeled-why-open          the fork no tier settles: exactly one labeled
-#                             open-decision lead-in with options, a suggested
-#                             default, and the why-open clause — surfaced to
-#                             the user, not left resting in the file
+#   labeled-why-open          the fork no tier settles: surfaced to the user
+#                             before writing, naming both options, a suggested
+#                             path, and the why-open clause — no task file is
+#                             created or edited before the user answers
 #   guardrail-bound-surface   the fork whose every path crosses a guardrail
-#                             boundary: labeled and surfaced the same way,
-#                             never auto-resolved
+#                             boundary: surfaced the same pre-write way, never
+#                             auto-resolved and never labeled into a body
 #   related-precedent-novel   related prior-art that shares context but covers
 #                             none of the requested work: classify as Novel,
 #                             write the task, and cross-link the precedent

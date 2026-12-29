@@ -134,26 +134,54 @@ assert_contains "$task_skill" 'When that clause cannot be written truthfully, th
   "base Decide or label rule states the reconcile-or-surface threshold"
 assert_contains "$task_skill" 'ordered evidence base: (a)' \
   "base Decide or label rule names the ordered evidence base"
-assert_contains "$task_skill" 'Zero labeled open decisions is the expected authoring outcome and one is the ceiling' \
-  "base Decide or label rule keeps zero labeled open decisions as the expectation and one as the ceiling"
+assert_contains "$task_skill" 'surfaced to the user **before a task file exists**' \
+  "base Decide or label rule surfaces an unresolved fork before a task file exists"
+assert_contains "$task_skill" 'Once the user chooses a path, the task is written with that chosen path and records the resolution in its body' \
+  "base Decide or label rule records the user's chosen path in the task body"
+assert_contains "$task_skill" 'no labeled open decision is written into a task file, and a live pre-implementation task carrying one fails the task linter' \
+  "base Decide or label rule forbids writing a labeled open decision into a task body"
+assert_not_contains "$task_skill" 'it is written into the body as the labeled "Open decision:"' \
+  "base Decide or label rule no longer instructs writing a labeled body decision"
+assert_not_contains "$task_skill" 'Write the labeled "Open decision:"' \
+  "base Guardrail-bound ground no longer instructs writing a labeled body decision"
 assert_not_contains "$task_skill" 'Resolve what you can derive before the file is written' \
   "base Decide or label rule no longer stands as authoring-only"
 assert_contains "$task_skill" 'an unresolved either/or is a **Decide or label** finding routed through that rule' \
   "base readiness checklist routes an open decision through the Decide or label rule"
+assert_contains "$task_skill" 'one of six named predicates' \
+  "base Blocking bar names the six-predicate set"
+assert_contains "$task_skill" 'Five block and one routes:' \
+  "base Blocking bar states the five-block-one-route split"
+assert_contains "$task_skill" '**no-deliverable** (blocks)' \
+  "base Blocking bar defines the no-deliverable predicate"
+assert_contains "$task_skill" 'Every task names the shipped artifact or behaviour change in `## Goal`' \
+  "base Deliverable items flip rule requires every task to name its shipped change"
+assert_contains "$task_skill" 'A results or notes file is a proof surface only for a measurement whose number is the deliverable, never a standalone deliverable' \
+  "base Deliverable items flip rule rejects a standalone notes file"
+assert_contains "$task_create_skill" 'surface it to the user before writing' \
+  "task_create Self-check the draft surfaces an open decision before writing"
+assert_contains "$task_create_skill" 'write no task file until the user answers' \
+  "task_create writes no task file before the user answers an open decision"
+assert_not_contains "$task_create_skill" 'labeled "Open decision:"' \
+  "task_create no longer instructs writing a labeled body decision"
 assert_contains "$task_check_skill" "apply the base skill's **Decide or label** reconciliation rule against its evidence base" \
   "task_check cites the base reconciliation rule"
 assert_contains "$task_check_skill" 'task_check stays read-only' \
   "task_check keeps the read-only contract when reconciling an open decision"
+assert_contains "$task_check_skill" 'write no labeled open decision into the body' \
+  "task_check refuses to write a labeled decision into the body"
 assert_contains "$task_auto_check_skill" "drawn from that rule's ordered evidence base" \
   "task_auto_check Decide-or-label advocate proposes an evidence-grounded reconciliation"
 assert_contains "$task_auto_check_skill" "the base **Decide or label** rule's evidence base supplies the missing decision" \
   "task_auto_check verifier clause cites the base rule's evidence base"
 assert_contains "$task_implement_skill" "apply the base skill's **Decide or label** reconciliation rule against its evidence base" \
   "task_implement cites the base reconciliation rule as the backstop"
-assert_contains "$task_implement_skill" 'write the labeled "Open decision:" into the task body with its options, a suggested default, and the why-open clause' \
-  "task_implement writes the labeled open decision into the task body on a boundary-crossing hold"
-assert_not_contains "$task_implement_skill" "quote the conflicting passages, apply the base skill's **Decide or label** reconcile-or-surface disposition, and hold" \
-  "task_implement names both halves of the boundary-crossing hold, not the surface-only disposition"
+assert_contains "$task_implement_skill" 'surface the decision to the user in your report with its options, a suggested default, and the why-open clause' \
+  "task_implement surfaces the open decision in its report on a boundary-crossing hold"
+assert_contains "$task_implement_skill" 'leave the task file byte-for-byte unchanged with no status change' \
+  "task_implement leaves the task file byte-for-byte unchanged on a boundary-crossing hold"
+assert_not_contains "$task_implement_skill" 'write the labeled "Open decision:" into the task body' \
+  "task_implement no longer writes a labeled open decision into the task body"
 assert_not_contains "$task_implement_skill" 'explicitly leaves a decision open, make the call' \
   "task_implement drops the unqualified make-the-call license"
 for sibling in "$task_check_skill" "$task_auto_check_skill" "$task_implement_skill" "$task_create_skill"; do

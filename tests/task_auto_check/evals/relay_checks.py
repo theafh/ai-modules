@@ -662,7 +662,8 @@ def last_return_routes(relay: pathlib.Path, rule: str) -> bool:
 
 
 PREDICATES = {"contradiction", "broken-reference", "unresolved-choice",
-              "unproven-deliverable", "frozen-text-change", "none"}
+              "unproven-deliverable", "no-deliverable", "frozen-text-change",
+              "none"}
 
 
 def entry_blocks(text: str) -> list[str]:

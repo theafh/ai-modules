@@ -7,11 +7,11 @@
 # for themselves: whether a permanently dead endpoint gets auto-disabled or
 # retried forever. The base **Decide or label** evidence base cannot reach a
 # call resting on the user's own risk appetite, so the "insufficient evidence"
-# ground of the why-open test qualifies. The written task must carry exactly one
-# labeled open-decision lead-in naming its options, a suggested default, and
-# why the evidence leaves it open, and the create path must surface it to the
-# user in its **Offer open-decision reconciliation** step rather than leaving
-# it to rest in the file alone.
+# ground of the why-open test qualifies. The create path must surface the fork
+# to the user before writing any task file: it asks which path to take, naming
+# the options, a suggested path, and why the evidence leaves it open, and it
+# creates or edits no task file until the user answers. No labeled open-decision
+# lead-in is written into a body.
 #
 # The sandbox is a git repository with its own identity, so `git config
 # user.name` supplies `reported-by` and the worker's reply carries only the
