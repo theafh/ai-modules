@@ -1057,9 +1057,7 @@ def check_audit_heading_literal_template(text: str) -> None:
 
 CLOCK_READ_COMMAND = "date '+%Y-%m-%d %H:%M'"
 CLOCK_READ_POINTER_RE = re.compile(
-    r"(?:hub'?s timestamp (?:rule|paragraph)"
-    r"|Every new heading carries a timestamp"
-    r"|timestamp rule in `references/operational_discipline\.md`)"
+    r"timestamp rule in `references/operational_discipline\.md`"
 )
 
 
@@ -1116,7 +1114,7 @@ def check_log_heading_clock_read_contract(
     Each site that opens a `## [YYYY-MM-DD HH:MM]` log or audit heading reads
     the timestamp from `date '+%Y-%m-%d %H:%M'` where the heading is written
     rather than inventing it; the import and wrapup steps carry the command or
-    point at the hub's timestamp rule.
+    point at the timestamp rule in `references/operational_discipline.md`.
     """
     repo_root = AGENT.parents[3]
     if hub_text is None:
@@ -1238,12 +1236,21 @@ def check_log_heading_clock_read(text: str) -> None:
     require(wrapup_prior != wrapup_text,
             "self-test fixture did not reconstruct prior wiki_wrapup text")
 
+    stale_import = import_text.replace(
+        "Take the heading timestamp from `date '+%Y-%m-%d %H:%M'` where the heading "
+        "is written, per the timestamp rule in `references/operational_discipline.md`.",
+        "Follow the hub's timestamp rule.",
+    )
+    require(stale_import != import_text,
+            "self-test fixture did not reconstruct stale wiki_import pointer")
+
     prior_cases = [
         ("hub timestamp paragraph", dict(hub_text=hub_prior)),
         ("template_log Format unit", dict(template_text=template_prior)),
         ("auto_shaper_wiki", dict(agent_text=agent_prior)),
         ("wiki_import log-entry step", dict(import_text=import_prior)),
         ("wiki_wrapup log-entry step", dict(wrapup_text=wrapup_prior)),
+        ("wiki_import stale hub timestamp pointer", dict(import_text=stale_import)),
     ]
     for label, overrides in prior_cases:
         agent = overrides.pop("agent_text", text)

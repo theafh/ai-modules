@@ -164,7 +164,7 @@ Fix every blocking finding, then close the operation over the wiki as
 `<evidence_change_propagation>` and `<close_propagation>` require: a clean lint
 run clears findings but is not the completion bar for a change event. This is
 the narrow post-ingest check; for broad audits across the whole wiki, spawn the
-`auto_shaper_wiki` agent instead. See `<lint_and_audit>` below.
+`auto_shaper_wiki` agent instead. See `<lint_and_audit>` in `references/lint_and_audit.md`.
 </run_linter_and_iterate>
 
 <close_propagation>

@@ -219,10 +219,11 @@ def check_wrapup(text: str) -> None:
     check_common("wiki_wrapup", text, "no_writes_before_approval")
 
 
-def check_hub(hub_text: str, discipline_text: str) -> None:
+def check_hub(shared_text: str, discipline_text: str) -> None:
     require(
-        "explicit apply authorization" not in hub_text,
-        "the hub grew a local authorization block instead of each front end stating its own",
+        "explicit apply authorization" not in shared_text,
+        "the wiki skill hub or references grew a local authorization block "
+        "instead of each front end stating its own",
     )
     log_block = flat(block(discipline_text, "appending_to_log"))
     require(
@@ -327,13 +328,35 @@ def self_test() -> None:
     )
     expect_fail(check_wrapup, log_detail, "a log entry recording authorization")
 
+    good_discipline = (
+        "<appending_to_log>An entry is about the wiki, and only the wiki."
+        "</appending_to_log>"
+    )
+    check_hub("<hub>no local gate</hub>", good_discipline)
+    try:
+        check_hub(
+            "<hub>no local gate</hub>\nexplicit apply authorization",
+            good_discipline,
+        )
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError(
+            "self-test: check_hub accepts a local authorization block"
+        )
+
+
+def shared_wiki_text() -> str:
+    paths = [HUB, *sorted((SKILLS / "wiki/references").glob("*.md"))]
+    return "\n\n".join(path.read_text(encoding="utf-8") for path in paths)
+
 
 def main() -> int:
     self_test()
     check_import(IMPORT.read_text(encoding="utf-8"))
     check_wrapup(WRAPUP.read_text(encoding="utf-8"))
     check_hub(
-        HUB.read_text(encoding="utf-8"),
+        shared_wiki_text(),
         OPERATIONAL_DISCIPLINE.read_text(encoding="utf-8"),
     )
     print("wiki proposal-gate authorization contract: PASS")

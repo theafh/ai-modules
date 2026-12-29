@@ -1,7 +1,7 @@
 ---
 name: wiki
 description: Build and maintain a persistent, compounding knowledge base of interlinked plain markdown files. Use when the user asks to create, build, start, set up, or initialize a wiki or knowledge base, such as "start a wiki for the repo"; add, create, or write a page directly to their wiki, such as "add a page to my wiki about ..." or "add a page about ... to my wiki"; look up, search, or query existing wiki pages or notes, such as "look up ... in my notes" or "search my wiki for ..."; compare, contrast, reference, or analyze an existing wiki to answer a research or domain question; ask what concepts, pages, or comparisons their wiki covers or where to add new material; create a procedure page; archive or reorganize wiki pages. Owns direct page writes and lookups only. When the user asks to add a page based on a pasted transcript, meeting notes, URL, file, or paper, use wiki_import instead. Saving chat thoughts and session wrap-up belong to wiki_wrapup, and audit-and-repair belongs to wiki_fix.
-version: 1.25.14
+version: 1.25.15
 author: Andreas F. Hoffmann
 license: MIT
 ---
@@ -541,8 +541,9 @@ anything**:
 
    `Read` from that earliest anchor's line number with an explicit `limit`,
    which keeps the slice inside the 25000-token cap even on a large log (see
-   `<too_large_to_read_in_one_shot>`). The log rotates at 500 entries, so it
-   stays bounded; a full read still wastes context.
+   `<too_large_to_read_in_one_shot>` in `references/operational_discipline.md`).
+   The log rotates at 500 entries, so it stays bounded; a full read still
+   wastes context.
 
 Only after orientation should you ingest, query, or lint. Skipping this causes
 duplicate pages, missed cross-references, schema-contradiction, and repeated

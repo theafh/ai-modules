@@ -234,9 +234,11 @@ def main() -> int:
             f"{occurrences(body, 'auto_shaper_wiki')} times",
         )
 
+    references = sorted((SKILLS / "wiki/references").glob("*.md"))
     result = subprocess.run(
         [sys.executable, str(PSEUDO_XML_LINT), str(HUB)]
-        + [str(path) for path in siblings],
+        + [str(path) for path in siblings]
+        + [str(path) for path in references],
         capture_output=True,
         text=True,
         cwd=str(REPO_ROOT),

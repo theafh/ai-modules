@@ -47,6 +47,16 @@ def section(text: str, heading: str) -> str:
     return match.group(1)
 
 
+def replace_section(text: str, heading: str, replacement: str) -> str:
+    """Replace a whole '## <heading>' section, its heading included."""
+    match = re.search(
+        rf"(?ms)^## {re.escape(heading)}[ \t]*\n.*?(?=^## |\Z)", text
+    )
+    if not match:
+        raise AssertionError(f"missing ## {heading} section")
+    return text[:match.start()] + replacement + text[match.end():]
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -351,10 +361,6 @@ PRIOR_CLOSURE_ALGORITHM = """\
 6. Run a second pass over every page visited.
 
 The run reaches an empty frontier when step 3 adds no new artifact.
-
-## Coverage
-
-- `full`: the page was read end to end.
 """
 
 
@@ -404,11 +410,17 @@ def self_test() -> None:
     # A propagation page that states the rule must still fail when the Closure
     # algorithm keeps the prior text, and vice versa, so each block is pinned.
     current_ref = PROPAGATION_REF.read_text(encoding="utf-8")
+    prior_ref = replace_section(
+        current_ref, "Closure algorithm", PRIOR_CLOSURE_ALGORITHM
+    )
+    require(
+        "The script exits 3 when `--max-depth` truncates a non-empty frontier."
+        in section(prior_ref, "Closure algorithm"),
+        "self-test fixture did not install the prior Closure algorithm",
+    )
     expect_fail(
         check_unfiltered_propagation,
-        current_ref.replace(
-            section(current_ref, "Closure algorithm"), PRIOR_CLOSURE_ALGORITHM
-        ),
+        prior_ref,
         "the pre-fix reference Closure algorithm beside the fixed rule block",
     )
     expect_fail(
