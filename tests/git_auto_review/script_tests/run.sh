@@ -2974,6 +2974,31 @@ s50_restore_concurrent_modification_contract() {
   $ok
 }
 
+# The verifier's triage judges the change the fix writes, not a suggested proof
+# command; the fixer owns keeping command output out of the tree, except when
+# the command's output is the change itself.
+s51_verifier_judges_fix_not_proof_command() {
+  local ok=true verifier="$AGENTS_DIR/auto_verifier_git.md"
+  assert_contains "verifier applies the four tests to what the fix writes" "$verifier" \
+    "Apply these four tests to the files and lines the fix writes" || ok=false
+  assert_contains "verifier exempts a suggested proof command from triage failure" "$verifier" \
+    "a suggested proof command never makes a finding fail triage" || ok=false
+  assert_contains "verifier names the fixer as the command owner" "$verifier" \
+    "\`auto_fixer_git\` owns that command and keeps the output of every command it runs, or of the reproduction it writes or extends, out of the repository" \
+    || ok=false
+  assert_contains "verifier names the fixer's unable report for an in-tree build reproduction" "$verifier" \
+    "reports \`helper_result: unable\` for a reproduction whose tool cannot move build or install output out of the tree" \
+    || ok=false
+  assert_contains "verifier exempts a command whose output is the change" "$verifier" \
+    "When the command's output is the change itself" || ok=false
+  assert_contains "verifier judges the command's output as the change" "$verifier" \
+    "the four tests judge that output rather than the finding being rejected outright" \
+    || ok=false
+  assert_contains "verifier anchors the scope test at the finding's location" "$verifier" \
+    "keeping the scope test anchored at the finding's \`location\`" || ok=false
+  $ok
+}
+
 scenario s41 "the gate-window tree immutability policy and guard contract are pinned" s41_gate_tree_immutability_contract
 scenario s42 "run_gate_guard.sh detects tree changes and ignores permitted paths" s42_run_gate_guard_detects_tree_changes
 scenario s43 "run_gate_guard.sh handles an empty gate-pre.patch on clean and untracked-only trees" s43_run_gate_guard_empty_patch
@@ -2984,6 +3009,7 @@ scenario s47 "run_gate_guard.sh pins its captured diff prefixes against diff.nop
 scenario s48 "run_gate_guard.sh tolerates ignored bytecode and .macro-loop paths and --help names them" s48_run_gate_guard_tolerates_ignored_bytecode_and_macro_loop
 scenario s49 "run_gate_guard.sh gates permitted-path allowances on git-ignore state" s49_run_gate_guard_gates_permitted_paths_on_ignore_state
 scenario s50 "the concurrent-modification guard covers every Restore and routes concurrent-edit hunks to the stop" s50_restore_concurrent_modification_contract
+scenario s51 "the verifier judges the fix, not a suggested proof command" s51_verifier_judges_fix_not_proof_command
 
 log ""
 log "================================================================"

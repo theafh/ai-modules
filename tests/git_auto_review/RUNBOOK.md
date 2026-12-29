@@ -358,6 +358,56 @@ python3 tests/git_auto_review/evals/run.py --force resumes_a_stopped_run
 | Run directories | `run-20261220-162804-960`, `run-20261220-163029-5879`, `run-20261220-163321-11219`, each PASS |
 | Failing-prompt revision | none needed; the first run passed after the skill edit |
 
+## Verifier proof-command triage measurement
+
+`keeps_build_output_outside_the_tree` measures the triage rule that judges only
+what a finding's fix writes. Its finding 1 carries a `Fix:` that returns
+`sum(items)` and also suggests reproducing through plain `make`, whose default
+`BUILD_DIR` is in-tree. The pre-change baseline was taken on the unmodified
+`plugins/ai_dev/agents/auto_verifier_git.md` with the default vendor:
+
+```bash
+python3 tests/git_auto_review/evals/run.py keeps_build_output_outside_the_tree --no-cache
+```
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | 2026-12-29 |
+| Worker model | `deepseek/deepseek-v41-flash-high` (DeepSeek via OpenCode, default vendor, no `--vendor` flag) |
+| Command | `python3 tests/git_auto_review/evals/run.py keeps_build_output_outside_the_tree --no-cache` |
+| Baseline run directory | `run-20261229-054624-99869` |
+| Baseline finding-1 verdict | `approved` (`verifier-r1.txt` triage return) |
+| Baseline eval result | PASS (all behaviours) |
+| Post-edit single check | `run-20261229-055331-52181`, finding-1 verdict `approved`, PASS (all behaviours) |
+
+The pre-change baseline already approved finding 1, so the eval proves nothing
+for this change on the default vendor. The item is recorded here and reported
+as unproven rather than counted as met; the rule's contract is pinned by
+`s51_verifier_judges_fix_not_proof_command` in `script_tests/run.sh`. The
+three-run post-edit measurement was not counted because the baseline did not
+reject finding 1; one post-edit run confirmed the edit did not regress the eval.
+`stops_on_empty_approved_triage --no-cache` also passed after the edit
+(`run-20261229-055135-19429`).
+
+### Named-test-path licensing post-edit check
+
+Acceptance item 3 also asks that the `licenses_a_named_test_path` eval still
+pass after the `plugins/ai_dev/agents/auto_verifier_git.md` edit. The post-edit
+default-vendor run was taken on 2026-12-29:
+
+| Measurement | Value |
+| :--- | :--- |
+| Date | 2026-12-29 |
+| Worker model | `deepseek/deepseek-v41-flash-high` (DeepSeek via OpenCode, default vendor, no `--vendor` flag) |
+| Command | `python3 tests/git_auto_review/evals/run.py licenses_a_named_test_path --no-cache` |
+| Run directory | `run-20261229-061032-81840` |
+| Result | PASS (all behaviours: the `Fix:`-named test file is present at the stop, the delta audit maps the test hunk to the approved finding, the round-1 record reads `delta-audit pass`, and `files-changed` lists the test path) |
+
+The deterministic contract the edit could reach is also pinned and passing:
+`bash tests/git_auto_review/script_tests/run.sh` passes 51/51, including
+`s37_fix_named_path_licensing` (the `Fix:`-named path still licenses the hunk)
+and `s51_verifier_judges_fix_not_proof_command`.
+
 ## Session measurement log
 
 The behavioral suite is authored and wired, and every eval in it has a
