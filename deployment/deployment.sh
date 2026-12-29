@@ -2322,8 +2322,9 @@ generate_antigravity_agent() {
 # agent calls, because an unmatched action now falls to V2's no-match default
 # of `ask`, where V1's absent `permission` object meant unrestricted, and a
 # spawned agent has nobody to answer the prompt. A read-only agent allows
-# `read`, `glob`, and `grep`, denies `edit`, `execute`, `subagent`, and `skill`,
-# and allows `shell` only when the source allowlist carries `Bash`; a writer
+# `read`, `glob`, and `grep`, denies `edit`, `execute`, `subagent`, `skill`,
+# `webfetch`, `websearch`, and `experimental_image_generate`, and allows
+# `shell` only when the source allowlist carries `Bash`; a writer
 # agent allows `read`, `glob`, `grep`, `edit`, `shell`, `skill`, and `subagent`
 # unless its source carries `delegation: deny`, which keeps `read`, `glob`,
 # `grep`, `edit`, and `shell` allowed while denying `execute`, `subagent`, and
@@ -2438,7 +2439,7 @@ generate_opencode_agent() {
       else
         printf '%s\n' '    effect: deny'
       fi
-      for action in subagent skill execute; do
+      for action in subagent skill execute webfetch websearch experimental_image_generate; do
         printf '  - action: %s\n' "$action"
         printf '%s\n' '    resource: "*"'
         printf '%s\n' '    effect: deny'

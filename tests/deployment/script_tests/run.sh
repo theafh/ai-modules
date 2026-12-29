@@ -213,6 +213,20 @@ for agent in $readonly_agents $delegation_deny_agents; do
 done
 assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" '^  - action: execute$'
 
+# Every generated read-only agent also denies the built-in network actions, so
+# a read-only role such as auto_checker_spinner cannot reach the host network
+# through webfetch, websearch, or experimental_image_generate. A non-readonly
+# agent gains no such deny rule.
+assert_file "$PROJECT_DIR/.opencode/agents/auto_checker_spinner.md"
+for agent in $readonly_agents; do
+  for action in webfetch websearch experimental_image_generate; do
+    assert_action_effect "$PROJECT_DIR/.opencode/agents/${agent}.md" "$action" deny
+  done
+done
+for action in webfetch websearch experimental_image_generate; do
+  assert_not_contains "$PROJECT_DIR/.opencode/agents/auto_shaper_task.md" "^  - action: ${action}\$"
+done
+
 # The source mode passes through: a source stating OPENCODE_mode: primary
 # deploys as `mode: primary`, while the sources above state no mode and keep
 # the `mode: subagent` default their assertions cover.

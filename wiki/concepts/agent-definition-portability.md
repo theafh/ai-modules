@@ -1,7 +1,7 @@
 ---
 title: Agent definition portability
 created: 2026-08-08
-updated: 2026-12-16
+updated: 2026-12-29
 type: concept
 tags: [agent, frontmatter, portability, claude, codex, cursor, opencode, antigravity, verification-gap]
 sources: [raw/notes/agent-delegation-host-observations-2026-09.md, raw/notes/delegation-probes-2026-10-04.md]
@@ -113,8 +113,9 @@ whole session, and whether it holds depends on the host and the role's mode.
 Antigravity needs both halves of its lever: a `tools` array holding only
 read-only names, and `commandExecutionPolicy` set to `off`, or to `sandbox` where
 the role still needs contained execution. OpenCode uses a `permissions` rule list
-with an `edit` deny, `execute`, `subagent`, and `skill` denies on a read-only
-role, and a `shell` deny where no shell is needed, because its `edit` action
+with an `edit` deny, `execute`, `subagent`, `skill`, `webfetch`, `websearch`,
+and `experimental_image_generate` denies on a read-only role, and a `shell`
+deny where no shell is needed, because its `edit` action
 gates all file modification; a role that must write but must not delegate
 carries `delegation: deny`, which keeps `edit` and `shell` allowed while
 denying `execute`, `subagent`, and `skill`. The `execute` deny keeps both

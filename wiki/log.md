@@ -3087,3 +3087,9 @@ The git_auto_review run-identity page now states that a round-1 early close skip
 The repository orientation page now names the task linter (`plugins/ai_dev/skills/task/scripts/lint.py --quiet`) beside markdownlint, jq, shellcheck, and the Python 3 frontmatter gate, matching the fifth surface `make lint` runs after `lint-tasks` joined the aggregate target.
 
 - summaries/ai-modules-repository.md: the `make lint` passage names the task linter; `updated:` becomes 2026-12-29
+
+## [2026-12-29 10:22] update | OpenCode read-only roles deny network actions
+
+The agent definition portability page's read-only role passage now names the `webfetch`, `websearch`, and `experimental_image_generate` denies emitted for an OpenCode read-only role beside the `edit`, `execute`, `subagent`, and `skill` denies.
+
+- concepts/agent-definition-portability.md: the read-only role rule list names the network denies; `updated:` becomes 2026-12-29
