@@ -810,7 +810,9 @@ end
     expect(readAnswer(runDir, target.id)?.answer).toBe("x")
 
     expect(await service.requeue({ run: runId, step: target.id, repo })).toEqual({ ok: true })
-    expect(existsSync(controlPath(runDir))).toBe(true)
+    // The untracked awaiting-operator run is adopted and ticked on the requeue
+    // call, so the control is consumed immediately.
+    expect(existsSync(controlPath(runDir))).toBe(false)
     await tick(runDir, deps)
 
     let state = readState(runDir) as RunState
@@ -840,6 +842,24 @@ end
     expect(child.dispatches).toHaveLength(4)
     expect(state.steps[target.id].status).toBe("dispatched")
     expect(state.steps[sibling.id].status).toBe("dispatched")
+  })
+
+  test("requeuing the last parked record on a stopped run clears the stale stop reason", async () => {
+    const { repo, clock, deps, runId, runDir, parked } = await parkedParallelRun()
+    writeControl(runDir, "stop", clock.now())
+    await tick(runDir, deps)
+    expect((readState(runDir) as RunState).run.status).toBe("stopped")
+
+    const service = makeService(deps, repo)
+    for (const record of parked) {
+      expect(await service.requeue({ run: runId, step: record.id, repo })).toEqual({ ok: true })
+    }
+    const after = readState(runDir) as RunState
+    expect(after.run.status).toBe("running")
+    expect(after.run.stopReason).toBeUndefined()
+    expect(after.run.stopDimension).toBeUndefined()
+    expect(after.steps[parked[0].id].status).toBe("pending")
+    expect(after.steps[parked[1].id].status).toBe("pending")
   })
 
   test("requeuing an abandoned step on a stopped run adopts the run, dedupes its abandoned session, and re-dispatches next tick", async () => {
@@ -1095,7 +1115,7 @@ step implement tasks/beta.md
     const service = makeService(deps, repo)
 
     expect(
-      service.budget({
+      await service.budget({
         run: started.runId,
         budget: { iterations: 10, wallclock: 120_000 },
         repo,
@@ -1118,7 +1138,7 @@ step implement tasks/beta.md
       [{ iterations: 5, params: { p: "y" } }, "params"],
       [{ flurbles: 1 }, "flurbles"],
     ] as const) {
-      const result = service.budget({ run: started.runId, budget, repo })
+      const result = await service.budget({ run: started.runId, budget, repo })
       expect(result.ok).toBe(false)
       expect(result.error).toContain(field)
       expect(existsSync(controlPath(runDir))).toBe(false)
@@ -1149,7 +1169,7 @@ step implement tasks/beta.md
       ).toBe(true)
     }
     // The service and the tick share the refusal, naming the immutable field.
-    const refused = service.budget({ run: runId, budget: { params: { p: "y" } }, repo })
+    const refused = await service.budget({ run: runId, budget: { params: { p: "y" } }, repo })
     expect(refused.ok).toBe(false)
     expect(refused.error).toContain("params")
   })
@@ -1187,9 +1207,12 @@ step implement tasks/beta.md
 
     const service = makeService(deps, repo)
     expect(
-      service.budget({ run: started.runId, budget: { iterations: 5 }, repo }),
+      await service.budget({ run: started.runId, budget: { iterations: 5 }, repo }),
     ).toEqual({ ok: true })
-    await tick(runDir, deps)
+    // The untracked budget-paused run was adopted and ticked on the budget
+    // call, so the widened budget lifted the pause and dispatched the next step.
+    expect(existsSync(controlPath(runDir))).toBe(false)
+    expect(service.runDirs()).toContain(runDir)
     state = readState(runDir) as RunState
     expect(state.budget.iterations).toBe(5)
     expect(state.run.status).toBe("running")

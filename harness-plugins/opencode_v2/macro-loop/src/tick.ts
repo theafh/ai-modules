@@ -1594,6 +1594,8 @@ async function applyControl(
         }
         state.run.status = restored
         if (restored === "running") {
+          delete state.run.stopReason
+          delete state.run.stopDimension
           for (const candidate of Object.values(state.steps)) {
             if (candidate.status === "dispatched") continue
             closeBoundPause(candidate, now)

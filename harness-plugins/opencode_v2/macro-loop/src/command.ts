@@ -265,7 +265,7 @@ async function runVerb(parsed: Parsed, ctx: CommandContext): Promise<CommandResp
           "macro budget: name at least one of iterations, wallclock, tokens, consecutive_errors, reminder_minutes",
         )
       }
-      const result = ctx.service.budget({ run, budget: patch, repo })
+      const result = await ctx.service.budget({ run, budget: patch, repo })
       if (!result.ok) return answer(result.error ?? "budget refused")
       return answer(`budget requested for ${run}; the next tick applies it`)
     }

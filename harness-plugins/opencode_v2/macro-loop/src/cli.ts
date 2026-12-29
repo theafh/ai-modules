@@ -424,7 +424,7 @@ export async function runCli(argv: string[]): Promise<number> {
         )
         return 2
       }
-      const result = localService(repo).budget({ run, budget: patch, repo })
+      const result = await localService(repo).budget({ run, budget: patch, repo })
       if (!result.ok) {
         console.error(result.error)
         return 1

@@ -194,18 +194,19 @@ fallback.
 `stopped` or `failed` run it adopts the run as `resume` does, tracks the run
 directory, and ticks it so the control is consumed on the requeue's own tick,
 clearing `stopReason` and `stopDimension` and resetting only the named record;
-an untracked `paused` run is adopted and ticked the same way, while a tracked
-`paused` run's ticker consumes the control. A `paused` run's pause clears the
-way `resume` clears it, resetting `consumed` and `budgetOrigin` for a budget
-pause, so the next tick re-dispatches when the budget allows or re-pauses at
-the budget gate when it still excludes. A parked record requeue removes its
+an untracked `paused` or `awaiting_operator` run is adopted and ticked the same
+way, while a tracked one's ticker consumes the control. A `paused` run's pause
+clears the way `resume` clears it, resetting `consumed` and `budgetOrigin` for a
+budget pause, so the next tick re-dispatches when the budget allows or re-pauses
+at the budget gate when it still excludes. A parked record requeue removes its
 question and answer files and clears `answered`, leaving sibling parked records
 parked, and restores the recorded `preParkStatus` only when no parked record
-remains. A step-targeted `stop` narrows the stop to one dispatched record and
-keeps the run `running`, while a `budget` control tops up `Budget` fields on the
-next tick without changing `paramValues` or `childAgent`, and `answer` validates
-an explicit answer against the stored question's `options` while `default`
-stays a suggestion only.
+remains, clearing a stale stop reason when the restored status is `running`. A
+step-targeted `stop` narrows the stop to one dispatched record and keeps the run
+`running`, while a `budget` control tops up `Budget` fields on the next tick
+without changing `paramValues` or `childAgent`, adopting and ticking an untracked
+paused run so the control is consumed, and `answer` validates an explicit answer
+against the stored question's `options` while `default` stays a suggestion only.
 
 ## Consequences for the harness
 

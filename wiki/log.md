@@ -3178,3 +3178,11 @@ The registry and ownership pages now record the widened control surface: `requeu
 - concepts/macro-loop-run-registry.md: the control passage names the widened verbs, the step-scoped `stop`, validated answers, and the immutable-field budget top-up; the tool list adds `macro_budget`; `updated:` stays 2026-12-29
 - concepts/macro-loop-run-ownership.md: the control adoption passage records requeue's stopped, failed, and paused adoption, parked restoration, step-targeted stop, answer validation, and budget top-up; `updated:` becomes 2026-12-29
 - index.md: the ownership summary names the widened requeue, step-targeted stop, validated answer, and budget top-up
+
+## [2026-12-29 20:45] update | Macro-loop review closes untracked control adoption gaps
+
+The registry and ownership pages now record that requeue adopts an untracked `awaiting_operator` run as well as a paused one, clears a stale stop reason when a parked requeue restores `running`, and that a budget top-up adopts an untracked paused run so its control is consumed.
+
+- concepts/macro-loop-run-registry.md: the control passage adds untracked `awaiting_operator` requeue adoption and untracked paused budget adoption; `updated:` stays 2026-12-29
+- concepts/macro-loop-run-ownership.md: the control adoption passage adds the same adoption cases and stale stop-reason clearing; `updated:` stays 2026-12-29
+- index.md: the ownership summary names the untracked `awaiting_operator` requeue and untracked paused budget adoption

@@ -107,7 +107,7 @@ function fakeService(overrides: Overrides = {}) {
       calls.requeue.push(input)
       return overrides.requeue ? overrides.requeue() : { ok: true }
     },
-    budget(input) {
+    async budget(input) {
       calls.budget.push(input)
       return overrides.budget ? overrides.budget() : { ok: true }
     },

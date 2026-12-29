@@ -76,16 +76,18 @@ export interface MacroService {
   /**
    * Reset one step record to `pending` through a step-scoped control the next
    * tick applies. Accepts `dispatched`, `failed`, `abandoned`, and `parked`
-   * records; on a stopped, failed, or untracked paused run it adopts and ticks
-   * the run as `resume` does so the written control is consumed.
+   * records; on a stopped or failed run, or an untracked paused or
+   * awaiting-operator run, it adopts and ticks the run as `resume` does so the
+   * written control is consumed.
    */
   requeue(input: { run: string; step: string; repo?: string }): Promise<ServiceResult>
   /**
    * Queue a budget top-up through a `budget` control the next tick applies. The
    * patch accepts any subset of the `Budget` fields, each replacing the stored
-   * value absolutely; `params` and `agent` are immutable and refused.
+   * value absolutely; `params` and `agent` are immutable and refused. An
+   * untracked paused run is adopted and ticked so the control is consumed.
    */
-  budget(input: { run: string; budget: unknown; repo?: string }): ServiceResult
+  budget(input: { run: string; budget: unknown; repo?: string }): Promise<ServiceResult>
   /**
    * Queue an on-demand message for one named live child session through a
    * `message` control the next tick applies. Accepts only a dispatched step
@@ -423,24 +425,36 @@ export function createService(
       }
       writeControl(found.runDir, "requeue", now, input.step)
       const status = state.run.status
-      // A stopped or failed run is inert and an untracked paused run has no
-      // owner to visit it, so requeue adopts either the way `resume` does. A
-      // tracked paused run is already visited by its ticker.
-      if (status === "stopped" || status === "failed" || (status === "paused" && !trackedRunDirs.has(found.runDir))) {
+      const untracked = !trackedRunDirs.has(found.runDir)
+      // A stopped or failed run is inert, and an untracked paused or
+      // awaiting-operator run has no owner to visit it, so requeue adopts it
+      // the way `resume` does. A tracked run is already visited by its ticker.
+      if (
+        status === "stopped" ||
+        status === "failed" ||
+        (untracked && (status === "paused" || status === "awaiting_operator"))
+      ) {
         trackedRunDirs.add(found.runDir)
         await tickOne(found.runDir)
       }
       return { ok: true }
     },
 
-    budget(input) {
-      const found = resolve(repoOf(input.repo), input.run, deps.clock.now())
+    async budget(input) {
+      const now = deps.clock.now()
+      const found = resolve(repoOf(input.repo), input.run, now)
       if (!found.ok) return { ok: false, error: found.error }
       const state = readState(found.runDir)
       if (!state) return { ok: false, error: "run state is unreadable" }
       const validated = validateBudgetPatch(input.budget)
       if (!validated.ok) return { ok: false, error: validated.error.message }
-      writeControl(found.runDir, "budget", deps.clock.now(), undefined, undefined, validated.patch as BudgetPatch)
+      writeControl(found.runDir, "budget", now, undefined, undefined, validated.patch as BudgetPatch)
+      // An untracked paused run has no owner to visit it, so adopt and tick it
+      // the way requeue does; a tracked paused run's ticker consumes the control.
+      if (state.run.status === "paused" && !trackedRunDirs.has(found.runDir)) {
+        trackedRunDirs.add(found.runDir)
+        await tickOne(found.runDir)
+      }
       return { ok: true }
     },
 

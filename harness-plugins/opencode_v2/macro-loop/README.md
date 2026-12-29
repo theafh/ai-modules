@@ -153,13 +153,14 @@ dispatched, failed, or abandoned child is interrupted and follows the abandon
 path, so the interrupted session lands in `state.abandonedSessions` without a
 duplicate entry and is archived at the host; the tick then ends before `schedule`
 so the record stays pending until the next tick re-dispatches it as a fresh
-attempt. On a stopped or failed run, and on a `paused` run this process does not
-track, requeue adopts the run as `resume` does, tracks its directory, and ticks
-it so the written control is consumed on that tick; that tick returns the run to
-`running` with `stopReason` and `stopDimension` cleared (a budget pause resets
-`consumed` and `budgetOrigin` as `resume` does), resets only the named record,
-and leaves every other failed or abandoned record as it is. A tracked `paused`
-run's ticker consumes the control on its next tick. Every other dispatched child
+attempt. On a stopped or failed run, and on a `paused` or `awaiting_operator` run
+this process does not track, requeue adopts the run as `resume` does, tracks its
+directory, and ticks it so the written control is consumed on that tick; that
+tick returns the run to `running` with `stopReason` and `stopDimension` cleared
+(a budget pause resets `consumed` and `budgetOrigin` as `resume` does), resets
+only the named record, and leaves every other failed or abandoned record as it
+is. A tracked `paused` or `awaiting_operator` run's ticker consumes the control
+on its next tick. Every other dispatched child
 keeps running untouched, so a parallel-lane run is not interrupted run-wide the
 way a `stop` followed by `resume` would interrupt it. No recovery path requires
 editing `state.json` by hand.
@@ -189,7 +190,9 @@ fields keep their current value; `params` and `agent` are immutable and any
 top-up carrying either key, or any field outside `Budget`, is refused with an
 actionable error naming the field. On the next tick `applyControl` copies the
 named fields onto `state.budget` and calls `liftBudgetPause`, so a budget-paused
-run resumes once the widened budget no longer excludes it; `state.run.paramValues`
+run resumes once the widened budget no longer excludes it; an untracked paused
+run is adopted and ticked on the budget call so its control is consumed, while a
+tracked paused run's ticker consumes it on the next tick. `state.run.paramValues`
 and `state.run.childAgent` stay unchanged.
 
 `message <run> <session> TEXT` sends an on-demand message to one named live child.
@@ -239,8 +242,8 @@ child's return and answers with its own confirmation or error text.
 | `macro_stop` | `{ run, step?, repo? }` | Write the stop control, optionally targeting one `step` id; the next tick applies it. A run-level stop abandons every dispatched record and stops the run, while a step-targeted stop abandons only that dispatched step and keeps the run `running`, refusing an unknown or non-dispatched step with `stop_ignored`; `repo` stops a run in another checkout. |
 | `macro_pause` | `{ run, repo? }` | Pause a `running` run by writing the pause control the next tick applies; refuse every other status and name it, writing no control, and `repo` pauses a run in another checkout. |
 | `macro_resume` | `{ run, repo? }` | Resume a paused, stopped, or failed run (a stopped run whose record is still parked resumes into `awaiting_operator` for the answer), adopt an answered parked `awaiting_operator` run, or adopt a `running` run left behind by a restart; `repo` resumes a run in another checkout. |
-| `macro_requeue` | `{ run, step, repo? }` | Retry one `dispatched`, `failed`, `abandoned`, or `parked` step through a step-scoped control, resetting only that record to `pending` and interrupting or abandoning only its child; a parked step clears its question and answer files, and a stopped, failed, or untracked paused run is adopted and ticked so the control is consumed; `repo` requeues a step in another checkout. |
-| `macro_budget` | `{ run, budget?, iterations?, wallclock?, tokens?, consecutive_errors?, reminder_minutes?, repo? }` | Queue a mid-run budget top-up through a `budget` control the next tick applies: `budget` accepts any subset of iterations, wallclock, tokens, consecutive_errors, reminder_minutes, each replacing the stored value absolutely while omitted fields keep theirs; refuse a `params` or `agent` key and any field outside Budget, naming the field; `repo` updates a run in another checkout. |
+| `macro_requeue` | `{ run, step, repo? }` | Retry one `dispatched`, `failed`, `abandoned`, or `parked` step through a step-scoped control, resetting only that record to `pending` and interrupting or abandoning only its child; a parked step clears its question and answer files, and a stopped or failed run, or an untracked paused or awaiting-operator run, is adopted and ticked so the control is consumed; `repo` requeues a step in another checkout. |
+| `macro_budget` | `{ run, budget?, iterations?, wallclock?, tokens?, consecutive_errors?, reminder_minutes?, repo? }` | Queue a mid-run budget top-up through a `budget` control the next tick applies: `budget` accepts any subset of iterations, wallclock, tokens, consecutive_errors, reminder_minutes, each replacing the stored value absolutely while omitted fields keep theirs; an untracked paused run is adopted and ticked so the control is consumed; refuse a `params` or `agent` key and any field outside Budget, naming the field; `repo` updates a run in another checkout. |
 | `macro_message` | `{ run, session, text, repo? }` | Send an on-demand message to a named live child session through a `message` control the next tick applies; refuse an unknown, foreign, or non-dispatched session, and refuse while another control is pending, naming the pending verb; `repo` messages a run in another checkout. |
 | `macro_answer` | `{ run, step, text, repo? }` | Answer a parked question, validating against the stored question's `options` and refusing a non-option with the options named while accepting free text when no options are stored; `default` stays a suggestion only; `repo` answers a run in another checkout. |
 | `macro_return` | `{ status, summary, findings?, artifacts?, tokens?, selected?, question? }` | Record the calling macro child's step return; the runtime derives the step, session, and mailbox path. |

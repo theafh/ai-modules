@@ -496,7 +496,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_requeue",
       description:
-        "Retry one `dispatched`, `failed`, `abandoned`, or `parked` step through a step-scoped control, resetting only that record to `pending` and interrupting or abandoning only its child; a parked step clears its question and answer files, and a stopped, failed, or untracked paused run is adopted and ticked so the control is consumed. Refuse any other record status. `repo` requeues a step in another checkout.",
+        "Retry one `dispatched`, `failed`, `abandoned`, or `parked` step through a step-scoped control, resetting only that record to `pending` and interrupting or abandoning only its child; a parked step clears its question and answer files, and a stopped or failed run, or an untracked paused or awaiting-operator run, is adopted and ticked so the control is consumed. Refuse any other record status. `repo` requeues a step in another checkout.",
       input: object({ run: string, step: string, repo: string }, ["run", "step"]),
       execute: (input) => {
         const run = text(input, "run")
@@ -510,7 +510,7 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
     {
       name: "macro_budget",
       description:
-        "Queue a mid-run budget top-up through a `budget` control the next tick applies: `budget` accepts any subset of iterations, wallclock, tokens, consecutive_errors, reminder_minutes, each replacing the stored value absolutely while omitted fields keep theirs; refuse a `params` or `agent` key and any field outside Budget, naming the field. `repo` updates a run in another checkout.",
+        "Queue a mid-run budget top-up through a `budget` control the next tick applies: `budget` accepts any subset of iterations, wallclock, tokens, consecutive_errors, reminder_minutes, each replacing the stored value absolutely while omitted fields keep theirs; an untracked paused run is adopted and ticked so the control is consumed; refuse a `params` or `agent` key and any field outside Budget, naming the field. `repo` updates a run in another checkout.",
       input: object(
         {
           run: string,
@@ -526,9 +526,9 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
         },
         ["run"],
       ),
-      execute: (input) => {
+      execute: async (input) => {
         const run = text(input, "run")
-        if (run === undefined) return Promise.resolve("macro budget: a run id is required")
+        if (run === undefined) return "macro budget: a run id is required"
         let budget: unknown
         if (
           typeof input.budget === "object" &&
@@ -551,9 +551,9 @@ export function macroTools(ctx: MacroToolContext): MacroTool[] {
           }
           budget = patch
         }
-        const result = ctx.service.budget({ run, budget, repo: repoOf(ctx, input) })
-        if (!result.ok) return Promise.resolve(result.error ?? "budget refused")
-        return Promise.resolve(`budget requested for ${run}; the next tick applies it`)
+        const result = await ctx.service.budget({ run, budget, repo: repoOf(ctx, input) })
+        if (!result.ok) return result.error ?? "budget refused"
+        return `budget requested for ${run}; the next tick applies it`
       },
     },
     {
