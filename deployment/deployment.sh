@@ -362,6 +362,7 @@ SUMMARY_RULE_UPDATES=0
 # selects. Captured before uninstall rewrites the log, so the unmanaged-file
 # report still scans those scopes after their logged entries are removed.
 UNINSTALL_TOUCHED_PROJECT_SCOPES=()
+UPDATE_TOUCHED_PROJECT_SCOPES=()
 REPORT_LOGGED_PATHS=()
 REPORT_SCANNED_DIRS=()
 
@@ -4333,10 +4334,26 @@ scan_agent_dir_for_unlogged() {
   done < <(find "$agent_dir" -type f | LC_ALL=C sort)
 }
 
+# Scan one project scope's managed agent directories for unlogged files.
+scan_project_scope_agent_dirs() {
+  local scope="$1"
+  [[ -d "$scope" ]] || return 0
+  local target app_id app_label base_dir project_base
+  for target in "${APP_TARGETS[@]}"; do
+    IFS='|' read -r app_id app_label base_dir <<< "$target"
+    project_base="$(project_target_base_dir "$app_id" "$scope")"
+    [[ -n "$project_base" ]] || continue
+    scan_agent_dir_for_unlogged "$app_id" "$app_label" "${project_base}/agents"
+  done
+}
+
 # Scan every managed agent directory the run's target filter and scope touch
 # for files the deploy log does not record. A file logged for any target or
 # scope counts as logged; an unlogged file is reported and left in place.
 report_unlogged_agent_files() {
+  # An --update replay child is reported by the parent update run once, over
+  # every selected scope, rather than once per replayed target.
+  [[ "${DEPLOYMENT_UPDATE_REPLAY:-}" == "1" ]] && return 0
   REPORT_LOGGED_PATHS=()
   REPORT_SCANNED_DIRS=()
 
@@ -4354,18 +4371,18 @@ report_unlogged_agent_files() {
     scan_agent_dir_for_unlogged "$app_id" "$app_label" "${base_dir}/agents"
   done
 
-  # A scopeless --uninstall carries no PROJECT_DIR, so beside the global
-  # directories it scans every project scope the log selection named.
+  # A scopeless --uninstall or an --update carries no PROJECT_DIR, so beside
+  # the global directories it scans every project scope the log selection
+  # named.
+  local scope
   if [[ "$NO_SCOPE_UNINSTALL" == true ]]; then
-    local scope project_base
     for scope in ${UNINSTALL_TOUCHED_PROJECT_SCOPES[@]+"${UNINSTALL_TOUCHED_PROJECT_SCOPES[@]}"}; do
-      [[ -d "$scope" ]] || continue
-      for target in "${APP_TARGETS[@]}"; do
-        IFS='|' read -r app_id app_label base_dir <<< "$target"
-        project_base="$(project_target_base_dir "$app_id" "$scope")"
-        [[ -n "$project_base" ]] || continue
-        scan_agent_dir_for_unlogged "$app_id" "$app_label" "${project_base}/agents"
-      done
+      scan_project_scope_agent_dirs "$scope"
+    done
+  fi
+  if [[ "$UPDATE" == true ]]; then
+    for scope in ${UPDATE_TOUCHED_PROJECT_SCOPES[@]+"${UPDATE_TOUCHED_PROJECT_SCOPES[@]}"}; do
+      scan_project_scope_agent_dirs "$scope"
     done
   fi
 }
@@ -4780,6 +4797,11 @@ update_logged_artifacts() {
     if ! array_has_exact "$logged_scope" ${scope_order[@]+"${scope_order[@]}"}; then
       scope_order+=("$logged_scope")
     fi
+    if [[ "$logged_scope" != "global" ]]; then
+      if ! array_has_exact "$logged_scope" ${UPDATE_TOUCHED_PROJECT_SCOPES[@]+"${UPDATE_TOUCHED_PROJECT_SCOPES[@]}"}; then
+        UPDATE_TOUCHED_PROJECT_SCOPES+=("$logged_scope")
+      fi
+    fi
   done < "$DEPLOYED_ARTIFACTS_LOG"
 
   for (( i = 0; i < ${#dropped_scopes[@]}; i++ )); do
@@ -4919,7 +4941,7 @@ update_logged_artifacts() {
     fi
 
     info "replay" "${p_scope} ${p_target} (types: ${p_types}; artefacts: ${p_names})"
-    if ! "${BASH_SOURCE[0]}" "${replay_args[@]}"; then
+    if ! DEPLOYMENT_UPDATE_REPLAY=1 "${BASH_SOURCE[0]}" "${replay_args[@]}"; then
       err "replay" "deployment failed for ${p_scope} ${p_target}"
       replay_failed=true
     fi
@@ -5052,6 +5074,8 @@ if $UPDATE; then
   update_rc=0
   update_logged_artifacts || update_rc=$?
   echo ""
+  report_unlogged_agent_files
+  echo ""
   echo "Done."
   exit "$update_rc"
 fi
@@ -5149,6 +5173,8 @@ fi
 
 if [[ ${#ARTIFACTS[@]} -eq 0 ]]; then
   warn "empty" "No artifacts found matching the given filters"
+  echo ""
+  report_unlogged_agent_files
   echo ""
   echo "Done (nothing to deploy)."
   exit 0

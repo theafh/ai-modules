@@ -1312,6 +1312,15 @@ grep -Fq 'left untouched' <<< "$unmanaged_deploy_out" ||
   fail "deploy modified the unlogged OpenCode agent file"
 assert_file "$UNMANAGED_AGENT"
 
+# A deploy run that discovers no matching artifact still reports the unlogged
+# file in the selected target's agent directory.
+unmanaged_empty_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target opencode --type skill --only auto_drift_task --dry-run)"
+grep -Fq "$UNMANAGED_STRAY" <<< "$unmanaged_empty_out" ||
+  fail "deploy run with no discovered artifacts did not report the unlogged OpenCode agent path"
+[[ "$(sha256_of "$UNMANAGED_STRAY")" == "$stray_hash" ]] ||
+  fail "deploy run with no discovered artifacts modified the unlogged OpenCode agent file"
+
 # A run filtered to another target does not report the OpenCode directory.
 unmanaged_other_target_out="$(HOME="$UNMANAGED_HOME" DEPLOYED_ARTIFACTS_LOG="$UNMANAGED_LOG" \
   "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --global --target claude --type agent --only auto_drift_task)"

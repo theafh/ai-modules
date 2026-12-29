@@ -520,4 +520,24 @@ assert_file "$UPDATE_AGENT"
 [[ "$(sha256_of "$UPDATE_STRAY")" == "$update_stray_hash" ]] ||
   fail "--update modified the unlogged OpenCode agent file"
 
+# An --update whose selected entries replay nothing still reports an unlogged
+# agent file and leaves it in place.
+ORPHAN_UPDATE_HOME="${SCRATCH}/orphan-update-home"
+ORPHAN_UPDATE_LOG="${SCRATCH}/orphan-update.log"
+mkdir -p "${ORPHAN_UPDATE_HOME}/.config/opencode/agents"
+ORPHAN_UPDATE_STRAY="${ORPHAN_UPDATE_HOME}/.config/opencode/agents/stray_orphan_agent.md"
+printf '%s\n' 'stray orphan agent content' > "$ORPHAN_UPDATE_STRAY"
+orphan_stray_hash="$(sha256_of "$ORPHAN_UPDATE_STRAY")"
+printf '%s\t%s\t%s\t%s\n' \
+  "${ORPHAN_UPDATE_HOME}/.config/opencode/agents/auto_drift_task.md" \
+  opencode agent "${REPO_ROOT}/plugins/ai_dev/agents/missing_source.md" > "$ORPHAN_UPDATE_LOG"
+orphan_update_out="$(HOME="$ORPHAN_UPDATE_HOME" DEPLOYED_ARTIFACTS_LOG="$ORPHAN_UPDATE_LOG" \
+  "$DEPLOY_BASH" "$DEPLOY_SCRIPT" --update)"
+assert_contains "$orphan_update_out" "$ORPHAN_UPDATE_STRAY" \
+  "--update with no replayable entry did not report the unlogged OpenCode agent path"
+assert_contains "$orphan_update_out" 'left untouched' \
+  "--update with no replayable entry did not say the file was left untouched"
+[[ "$(sha256_of "$ORPHAN_UPDATE_STRAY")" == "$orphan_stray_hash" ]] ||
+  fail "--update with no replayable entry modified the unlogged agent file"
+
 printf 'Update regression passed\n'
