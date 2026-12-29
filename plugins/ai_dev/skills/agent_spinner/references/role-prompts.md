@@ -54,8 +54,10 @@ forgoes.
 ```text
 Open only the paths this brief names, and read each one in full.
 
-Read: [the input paths, with the snapshot copy of each under the run's
-snapshot directory].
+Read: [the input paths; `brief` materializes each relayed return,
+`request.txt`, `intent.md`, and snapshot copy under
+`snapshots/inputs/<label>/` and renders the absolute path of each, so read
+those rendered paths].
 
 Write: [the one return path, and the one target path where this pass holds a
 write grant].
@@ -171,8 +173,8 @@ unit carrying that unit's `path` and the `span` that cleared it. An empty
 ## Checking pass
 
 ```text
-Read the producer's return at [path] in full, then read [the artifact] and its
-per-file diff under [the diff path]. A grouped checker reads every covered path
+Read the producer's return at the absolute path the brief renders for it in
+full, then read [the artifact] and its per-file diff under [the diff path]. A grouped checker reads every covered path
 and each covered path's diff under [the diff path], and must examine every
 covered path.
 

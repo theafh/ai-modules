@@ -19,7 +19,7 @@ reported-by: "Andreas Hoffmann"
 - `references/run-protocol.md` `## P5, keep shared state still` states every reading pass reads a snapshot, a file copy under `snapshots/inputs/<label>/` made by `snapshot`.
 - `references/role-prompts.md` `## Access block` names the input paths with the snapshot copy of each under the run's snapshot directory, leaving the live path visible to the helper.
 - In `ses_agent_spinner_daily_review_0400`, sessions read live files and fixtures after one snapshot read; the log audit admitted the live reads.
-- [The brief input materialization task](agent-spinner_brief-materialize-and-render-inputs.md) and [the return channel path task](archive/agent-spinner_return-channel-path.md) also edit `admitted_inputs`; coordinate so the snapshot-only restriction lands beside their added snapshot and return-path entries.
+- [The brief input materialization task](archive/agent-spinner_brief-materialize-and-render-inputs.md) and [the return channel path task](archive/agent-spinner_return-channel-path.md) also edit `admitted_inputs`; coordinate so the snapshot-only restriction lands beside their added snapshot and return-path entries.
 
 ## Approach
 

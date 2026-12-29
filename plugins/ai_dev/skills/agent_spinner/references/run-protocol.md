@@ -176,6 +176,13 @@ a producer and its checker share, kind notes for classes of item that need
 different treatment, and item briefs.
 
 `brief` renders each brief from those blocks and appends the closing block.
+For each non-withheld `--relay`, it copies the relayed return and the run's
+`request.txt` and `intent.md` into `snapshots/inputs/<label>/` and renders the
+absolute path of each copy in the brief; a `--withheld` row or a brief with no
+`--relay` copies and renders none of them. Those copies, at
+`snapshots/inputs/<label>/request.txt`, `snapshots/inputs/<label>/intent.md`,
+and `snapshots/inputs/<label>/returns/<relay>.md`, are reserved, so `snapshot`
+and a reader-row `brief --target` refuse a path resolving to one of them.
 That block carries the role's return template, the return channel P3 assigns,
 the END line, the no-delegation clause, the capabilities as facts, the bound,
 and a labelled brief token. The brief token is a short code the return repeats
@@ -443,7 +450,10 @@ as that answer, and an answer the request supplies is recorded as that
 - `--phase NAME`: the phase this brief belongs to.
 - `--body TEXT`, `--body-file PATH`: the per-item brief.
 - `--shared-file PATH`: the shared block, default the run preamble.
-- `--relay LABEL` (repeatable): an accepted upstream return to relay.
+- `--relay LABEL` (repeatable): an accepted upstream return to relay; on a
+  non-withheld row `brief` copies it to
+  `snapshots/inputs/<label>/returns/<LABEL>.md` along with `request.txt` and
+  `intent.md`, records their versions, and renders their absolute paths.
 - `--pasted-from LABEL` (repeatable): an accepted producer whose finding the
   brief pastes below its stated cap, so its confirmations are recall-confirmed.
 - `--withheld`: read withheld text from standard input and record only its hash.
@@ -656,7 +666,10 @@ gate's recorded `baseline_rc`.
 Make read copies for one row. Each copy lands at
 `snapshots/inputs/<label>/<path>`, the location `recorded_input_path` reads and
 `brief --target` writes, so one call records every mandated input of a reading
-row and `accept` finds a recorded version for each examined path.
+row and `accept` finds a recorded version for each examined path. A path
+resolving to a reserved brief input copy (`request.txt`, `intent.md`, or
+`returns/<relay>.md` under the same label) is refused with a named error before
+anything is copied.
 
 - `label` (positional): the snapshot label.
 - `paths...` (positional): the files to copy; one call records them all.

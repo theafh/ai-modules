@@ -878,6 +878,157 @@ scenario_brief_writer_channel() {
     fi
 }
 
+scenario_brief_materializes_inputs() {
+    dir="$1"
+    setup_repo "$dir"
+    printf 'The request body.\n' > "$dir/request-src.txt"
+    printf 'The intent body.\n' > "$dir/intent-src.txt"
+    ledger "$dir" init --unit produce:a --unit check:c --unit-path produce:a=a.txt --unit-path check:c=a.txt --request "$dir/request-src.txt" --intent "$dir/intent-src.txt" >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" brief check:c --body "Check produce:a." --target a.txt --kind reader --relay produce:a >/dev/null 2>&1
+    relay_copy="$dir/.agent_spinner/snapshots/inputs/check:c/returns/produce:a.md"
+    request_copy="$dir/.agent_spinner/snapshots/inputs/check:c/request.txt"
+    intent_copy="$dir/.agent_spinner/snapshots/inputs/check:c/intent.md"
+    check "brief --relay materializes the relayed return under snapshots/inputs/<label>/returns" test -f "$relay_copy"
+    check "brief --relay materializes request.txt" test -f "$request_copy"
+    check "brief --relay materializes intent.md" test -f "$intent_copy"
+    check "the materialized relay copy matches the accepted return" cmp -s "$dir/.agent_spinner/returns/produce:a.md" "$relay_copy"
+    brief="$dir/.agent_spinner/briefs/check:c.txt"
+    check "the rendered brief names the absolute relay copy path" grep -Fq "$relay_copy" "$brief"
+    check "the rendered brief names the absolute request path" grep -Fq "$request_copy" "$brief"
+    check "the rendered brief names the absolute intent path" grep -Fq "$intent_copy" "$brief"
+    ledger "$dir" dispatch check:c >/dev/null 2>&1
+    token=$(token_of "$dir" check:c)
+    emit_return "$dir" check:c "$token" '{"examined":[{"path":"returns/produce:a.md","how":"full","receipt":"Return for produce:a."}]}'
+    if ledger "$dir" accept check:c >/dev/null 2>&1; then
+        ok "accept takes a receipt quoting a verbatim line from the copied relayed return"
+    else
+        bad "accept takes a receipt quoting a verbatim line from the copied relayed return"
+    fi
+    write_format_a "$dir/fmt-a.json"
+    "$PY" - "$relay_copy" "$request_copy" "$intent_copy" "$dir/log.jsonl" <<'PY'
+import json
+import sys
+
+paths = sys.argv[1:4]
+with open(sys.argv[4], "w") as fh:
+    for index, path in enumerate(paths):
+        fh.write(json.dumps({"kind": "call", "at": "2026-01-01T00:00:0%d+00:00" % index, "call": {"tool": "reader", "args": {"target": path}}}) + "\n")
+PY
+    if ledger "$dir" accept check:c --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1 && "$PY" - "$dir/.agent_spinner/ledger.jsonl" <<'PY'
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+audit = [rec for rec in records if rec.get("type") == "audit"][-1]
+expected = {
+    ".agent_spinner/snapshots/inputs/check:c/returns/produce:a.md",
+    ".agent_spinner/snapshots/inputs/check:c/request.txt",
+    ".agent_spinner/snapshots/inputs/check:c/intent.md",
+}
+ok = not audit["outside_reads"] and expected <= set(audit["full_reads"])
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "an audit of reads of the rendered absolute paths records no outside read"
+    else
+        bad "an audit of reads of the rendered absolute paths records no outside read"
+    fi
+}
+
+scenario_brief_withheld_inputs() {
+    dir="$1"
+    setup_repo "$dir"
+    printf 'The request body.\n' > "$dir/request-src.txt"
+    printf 'The intent body.\n' > "$dir/intent-src.txt"
+    ledger "$dir" init --unit produce:a --unit check:w --unit check:n --unit-path produce:a=a.txt --request "$dir/request-src.txt" --intent "$dir/intent-src.txt" >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    printf 'the withheld hypothesis\n' | ledger "$dir" brief check:w --body "Blind pass." --kind reader --relay produce:a --withheld >/dev/null 2>&1
+    wdir="$dir/.agent_spinner/snapshots/inputs/check:w"
+    check "a withheld row holds no relayed return copy" test ! -e "$wdir/returns/produce:a.md"
+    check "a withheld row holds no request.txt copy" test ! -e "$wdir/request.txt"
+    check "a withheld row holds no intent.md copy" test ! -e "$wdir/intent.md"
+    wbrief="$dir/.agent_spinner/briefs/check:w.txt"
+    check "a withheld brief names no relayed return path" not grep -Fq "snapshots/inputs/check:w/returns/produce:a.md" "$wbrief"
+    check "a withheld brief names no request path" not grep -Fq "snapshots/inputs/check:w/request.txt" "$wbrief"
+    check "a withheld brief names no intent path" not grep -Fq "snapshots/inputs/check:w/intent.md" "$wbrief"
+    if "$PY" - "$dir/.agent_spinner/roster.tsv" <<'PY'
+import json
+import sys
+
+row = None
+for line in open(sys.argv[1]):
+    parts = line.rstrip("\n").split("\t")
+    if parts and parts[0] == "check:w":
+        row = parts
+if row is None:
+    raise SystemExit(1)
+versions = json.loads(row[9] if len(row) > 9 and row[9] else "{}")
+relayed = versions.get("relayed") or {}
+withheld = versions.get("withheld") or []
+hashes = [v for v in relayed.values() if v]
+hashes.extend(v for k, v in versions.items() if k in ("request", "intent", "target", "acceptance") and v)
+ok = not relayed and len(withheld) == 1 and not hashes
+sys.exit(0 if ok else 1)
+PY
+    then
+        ok "a withheld row's input_versions carries only the withheld hash"
+    else
+        bad "a withheld row's input_versions carries only the withheld hash"
+    fi
+    ledger "$dir" brief check:n --body "No relay pass." --kind reader >/dev/null 2>&1
+    ndir="$dir/.agent_spinner/snapshots/inputs/check:n"
+    check "a brief with no --relay holds no request.txt copy" test ! -e "$ndir/request.txt"
+    check "a brief with no --relay holds no intent.md copy" test ! -e "$ndir/intent.md"
+    nbrief="$dir/.agent_spinner/briefs/check:n.txt"
+    check "a brief with no --relay names no request path" not grep -Fq "snapshots/inputs/check:n/request.txt" "$nbrief"
+    check "a brief with no --relay names no intent path" not grep -Fq "snapshots/inputs/check:n/intent.md" "$nbrief"
+}
+
+scenario_brief_reserved_inputs() {
+    dir="$1"
+    setup_repo "$dir"
+    mkdir -p "$dir/returns"
+    printf 'source return bytes\n' > "$dir/returns/produce:a.md"
+    printf 'The request body.\n' > "$dir/request-src.txt"
+    printf 'The intent body.\n' > "$dir/intent-src.txt"
+    ledger "$dir" init --unit produce:a --unit check:c --unit check:r --unit-path produce:a=a.txt --unit-path check:c=a.txt --request "$dir/request-src.txt" --intent "$dir/intent-src.txt" >/dev/null 2>&1
+    ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch produce:a >/dev/null 2>&1
+    token=$(token_of "$dir" produce:a)
+    emit_return "$dir" produce:a "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"alpha"}]}'
+    ledger "$dir" accept produce:a >/dev/null 2>&1
+    ledger "$dir" brief check:c --body "Check produce:a." --target a.txt --kind reader --relay produce:a >/dev/null 2>&1
+    relay_copy="$dir/.agent_spinner/snapshots/inputs/check:c/returns/produce:a.md"
+    request_copy="$dir/.agent_spinner/snapshots/inputs/check:c/request.txt"
+    cp "$relay_copy" "$dir/relay-before.txt"
+    cp "$request_copy" "$dir/request-before.txt"
+    out=$(ledger "$dir" snapshot check:c returns/produce:a.md 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/check:c/returns/produce:a.md"; then
+        ok "snapshot refuses a path reserved for the materialized relayed return"
+    else
+        bad "snapshot refuses a path reserved for the materialized relayed return (rc=$rc)"
+    fi
+    check "the materialized relayed return keeps its bytes" cmp -s "$relay_copy" "$dir/relay-before.txt"
+    out=$(ledger "$dir" brief check:r --body "Check again." --target request.txt --kind reader --relay produce:a 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/check:r/request.txt"; then
+        ok "a reader-row brief --target refuses a path reserved for request.txt"
+    else
+        bad "a reader-row brief --target refuses a path reserved for request.txt (rc=$rc)"
+    fi
+    check "the materialized request.txt keeps its bytes" cmp -s "$request_copy" "$dir/request-before.txt"
+}
+
 scenario_reader_two_inputs() {
     dir="$1"
     setup_repo "$dir"
@@ -7079,6 +7230,9 @@ run_all_scenarios() {
     scenario_snapshot "$root/snapshot"
     scenario_brief_contract "$root/brief-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
+    scenario_brief_materializes_inputs "$root/brief-materializes-inputs"
+    scenario_brief_withheld_inputs "$root/brief-withheld-inputs"
+    scenario_brief_reserved_inputs "$root/brief-reserved-inputs"
     scenario_findings_schema "$root/findings-schema"
     scenario_reader_two_inputs "$root/reader-two-inputs"
     scenario_snapshot_receipt "$root/snapshot-receipt"

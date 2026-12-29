@@ -852,6 +852,20 @@ class Ledger(object):
             admitted.add(
                 norm_path(self.root, os.path.join(RUN_NAME, "returns", "%s.md" % relay))
             )
+            admitted.add(
+                norm_path(
+                    self.root,
+                    os.path.join(
+                        RUN_NAME, "snapshots", "inputs", label, "returns", "%s.md" % relay
+                    ),
+                )
+            )
+        for name in ("request.txt", "intent.md"):
+            snapshot_input = os.path.join(
+                RUN_NAME, "snapshots", "inputs", label, name
+            )
+            if os.path.isfile(os.path.join(self.root, snapshot_input)):
+                admitted.add(norm_path(self.root, snapshot_input))
         if versions.get("target_path"):
             admitted.add(norm_path(self.root, versions["target_path"]))
         if versions.get("acceptance_path"):
@@ -1276,6 +1290,14 @@ STEERING_WORDS = (
 )
 
 
+def is_reserved_input_rel(rel):
+    """True when ``rel`` names an input path ``brief`` materializes for a row."""
+    rel = str(rel).replace(os.sep, "/")
+    if rel in ("request.txt", "intent.md"):
+        return True
+    return bool(re.match(r"^returns/[^/]+\.md$", rel))
+
+
 def render_permission_block(perms):
     lines = ["## Permissions", ""]
     for bucket in ("permits", "forbids"):
@@ -1387,9 +1409,6 @@ def cmd_brief(args):
         upstream = led.row_or_none(relay)
         if not upstream or upstream.get("state") not in ("accepted", "inability"):
             die("relay %s names an upstream row that is not accepted" % relay)
-        path = led.path("returns", "%s.md" % relay)
-        digest = file_hash(path)
-        input_versions["relayed"][relay] = digest
         led.run.setdefault("producers", {})[args.label] = relay
 
     pasted = list(args.pasted_from or [])
@@ -1441,6 +1460,12 @@ def cmd_brief(args):
             die(
                 "brief target %s resolves outside the project; refusing row %s"
                 % (target, args.label)
+            )
+        if row.get("kind") == "reader" and is_reserved_input_rel(target):
+            die(
+                "brief target %s resolves to reserved snapshot input "
+                "snapshots/inputs/%s/%s; refusing row %s"
+                % (target, args.label, target, args.label)
             )
         row["path"] = target
         recorded_dir = "snapshots" if row.get("kind") == "reader" else "baseline"
@@ -1497,6 +1522,27 @@ def cmd_brief(args):
     if args.kind:
         row["kind"] = args.kind
 
+    materialized = []
+    if relays and not args.withheld:
+        snapshot_base = led.path("snapshots", "inputs", args.label)
+        for relay in relays:
+            src = led.path("returns", "%s.md" % relay)
+            rel = os.path.join("returns", "%s.md" % relay)
+            dest = os.path.join(snapshot_base, rel)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copyfile(src, dest)
+            input_versions["relayed"][relay] = file_hash(dest)
+            materialized.append(dest)
+        for name, key in (("request.txt", "request"), ("intent.md", "intent")):
+            src = led.path(name)
+            if os.path.isfile(src):
+                dest = os.path.join(snapshot_base, name)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.copyfile(src, dest)
+                input_versions[key] = file_hash(dest)
+                input_versions[key + "_path"] = norm_path(led.root, dest)
+                materialized.append(dest)
+
     checker = bool(args.checker) or row.get("role") in ("check", "checker")
     warning = ""
     if checker:
@@ -1506,6 +1552,12 @@ def cmd_brief(args):
             warning = "warning: checker brief carries steering words: %s\n" % ", ".join(hits)
 
     closing = [render_return_block(led, args.label, token).rstrip("\n")]
+    if materialized:
+        closing.insert(
+            0,
+            "Read these materialized inputs at their absolute paths: %s"
+            % ", ".join(materialized),
+        )
     writable = bool(row.get("path")) or bool(perms["permits"]["paths"])
     if writable and row_is_writer(row):
         closing.append(
@@ -3502,9 +3554,18 @@ def cmd_gate(args):
 
 def cmd_snapshot(args):
     led = Ledger()
-    copied = 0
+    rels = []
     for rel in args.paths:
         rel = norm_path(led.root, rel)
+        if is_reserved_input_rel(rel):
+            die(
+                "snapshot path %s resolves to reserved snapshot input "
+                "snapshots/inputs/%s/%s; refusing"
+                % (rel, args.label, rel)
+            )
+        rels.append(rel)
+    copied = 0
+    for rel in rels:
         # Recorded inputs live at snapshots/inputs/<label>/<path>, the location
         # recorded_input_path reads and `brief --target` writes, so one row can
         # carry a receipt for every mandated input it reads.
@@ -3523,7 +3584,7 @@ def cmd_snapshot(args):
         copied += 1
     led.run.setdefault("snapshots", {})[args.label] = {
         "base": bool(args.base),
-        "paths": [norm_path(led.root, p) for p in args.paths],
+        "paths": list(rels),
     }
     led.save()
     print("snapshotted: %d file(s) for %s" % (copied, args.label))
