@@ -1,7 +1,7 @@
 ---
 title: git_auto_review run identity and resume
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-29
 type: concept
 tags: [skill]
 confidence: high

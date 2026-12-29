@@ -3069,3 +3069,9 @@ The SST OpenCode entity page's Permissions section now records that built-in sub
 
 - raw/notes/opencode-subagent-spawn-grant-probe-2026-12-02.md (new sidecar)
 - entities/sst-opencode.md: the Permissions section records the probe result; `updated:` becomes 2026-12-27
+
+## [2026-12-29 06:48] update | git_auto_review early-close wording matches Close and the per-round record
+
+The git_auto_review run-identity page now states that a round-1 early close skips Snapshot and writes no `authored.txt` at Close while still reaching Close, so it keeps its per-round record line and leaves the baseline pair and `authored.txt` absent.
+
+- concepts/git-auto-review-run-identity-and-resume.md: the resume record states that an early close skips Snapshot and the authored.txt rewrite at Close, leaving the baseline pair and authored.txt absent and the stem not resumable; `updated:` becomes 2026-12-29
