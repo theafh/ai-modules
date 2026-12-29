@@ -448,6 +448,25 @@ done
 assert_count "$task_implement_skill" 'status: implemented' 1 \
   "task_implement carries status: implemented only in the post-verification stamp step"
 
+# Base-skill identity and timestamp resolution: the stamp step reads the base
+# rules and runs the resolution commands instead of copying another field.
+for needle in 'read the base `task` skill'"'"'s `<user_name_chain>`' \
+  '`<frontmatter>` timestamp command' \
+  '`<backward_move_guard>`' \
+  '`git config user.name`' \
+  '`date -u +%Y-%m-%dT%H:%M:%SZ`'; do
+  printf '%s\n' "$stamp_step_text" | grep -Fq "$needle" \
+    || fail "task_implement stamp step carries $needle"
+done
+assert_contains "$task_implement_skill" 'the one exception is the stamp-resolution commands the stamp step names' \
+  "task_implement authority exempts the stamp-resolution commands"
+assert_contains "$task_implement_skill" 'quoted citation of the base `<user_name_chain>` and `<frontmatter>` rules rather than a divergent copy' \
+  "task_implement authority carries the resolution commands as a quoted citation"
+assert_not_contains "$task_implement_skill" 'copy `reported-by`' \
+  "task_implement never instructs copying reported-by for implemented-by"
+assert_not_contains "$task_implement_skill" 'copy an archived' \
+  "task_implement never instructs copying archived identity values"
+
 boundary_line=$(grep -n '^task_implement does the work' "$task_implement_skill" | cut -d: -f1)
 [ -n "$boundary_line" ] || fail "task_implement boundary keeps its opening sentence"
 boundary_text=$(sed -n "${boundary_line}p" "$task_implement_skill")

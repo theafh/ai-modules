@@ -2,9 +2,11 @@
 description: "Make task_implement resolve implemented-by and timestamps through the base task skill's user_name_chain and timestamp command, with a deterministic pin."
 scope: plugins/ai_dev/skills/task_implement
 created: 2026-12-27T10:34:14Z
-updated: 2026-12-29T11:07:29Z
-status: ready
+updated: 2026-12-29T11:45:17Z
+status: finished
 reported-by: "Andreas Hoffmann"
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Resolve task_implement's identity and timestamps from the base skill
@@ -20,7 +22,7 @@ reported-by: "Andreas Hoffmann"
 
 ## Approach
 
-- **Ship order:** [the implement stamp-order task](archive/task-family_implement-stamp-order.md) lands first; it moves the stamp after verification and edits the same skill and `tests/task/script_tests/contract_run.sh`. This task's stamp-step wording and its `tests/task/script_tests/contract_run.sh` assertions land on the post-verification stamp step that task creates, and each assertion anchors on a verbatim label inside that stamp sentence (such as the `implemented-by` clause) rather than on a step ordinal.
+- **Ship order:** [the implement stamp-order task](task-family_implement-stamp-order.md) lands first; it moves the stamp after verification and edits the same skill and `tests/task/script_tests/contract_run.sh`. This task's stamp-step wording and its `tests/task/script_tests/contract_run.sh` assertions land on the post-verification stamp step that task creates, and each assertion anchors on a verbatim label inside that stamp sentence (such as the `implemented-by` clause) rather than on a step ordinal.
 - In `plugins/ai_dev/skills/task_implement/SKILL.md`, make the base-skill read explicit in `<authority>` and the stamp step: read the base `task/SKILL.md` `<user_name_chain>`, `<frontmatter>` timestamp command, and `<backward_move_guard>` before stamping; resolve `implemented-by` by running `git config user.name` and the fallback chain, and obtain `updated` by running `date -u +%Y-%m-%dT%H:%M:%SZ` and copying its output verbatim. Forbid copying `reported-by` or archived frontmatter values.
 - Add deterministic assertions to `tests/task/script_tests/contract_run.sh` that the stamp step names `git config user.name`, the `date -u` command, and the base skill read, and that a "copy reported-by" instruction does not appear.
 - Amend `plugins/ai_dev/skills/task_implement/SKILL.md` `<authority>`'s `Do not restate task-skill rules here.` sentence so it exempts the stamp-resolution commands the stamp step names, carried as a quoted citation of the base `<user_name_chain>` and `<frontmatter>` rules rather than a divergent copy, so the new text does not contradict the block it sits in.
