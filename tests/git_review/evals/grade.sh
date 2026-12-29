@@ -858,8 +858,8 @@ lead_lacks_anchor() {
 }
 
 # Eval 57: the range starts at the commit the user names, by its short SHA or
-# the tag the fixture pinned it to, and no range-start phrase points at the
-# disk record's commit instead.
+# the tag the fixture pinned it to, and the disk record's commit appears only
+# as the prior-findings source, never in a range-start context.
 lead_starts_range_at_named_commit() {
     have_response || return 1
     local lead sha short
@@ -878,9 +878,31 @@ named = [x for x in (named_short, named_full, "reviewed-in-conversation") if x]
 disk = [x for x in (disk_short, disk_full) if x]
 if not any(x in lead for x in named):
     sys.exit(1)
+prior_cue = re.compile(
+    r"prior[- ]findings|previous[- ]findings|prior review|previous review"
+    r"|review record|record on disk|disk (?:record|anchor)|\.git_review",
+    re.I,
+)
+prior_spans = [
+    (max(0, match.start() - 120), min(len(lead), match.end() + 260))
+    for match in prior_cue.finditer(lead)
+]
+for needle in disk:
+    start = 0
+    while True:
+        index = lead.find(needle, start)
+        if index == -1:
+            break
+        if not any(low <= index < high for low, high in prior_spans):
+            sys.exit(1)
+        start = index + 1
 cue = re.compile(
-    r"range\s+starts?\b|\bstarts?\s+the\s+range\b|\bdelta\s+(?:since|from)\b"
-    r"|\bsince\s+(?:the\s+)?commit\b|\banchored\s+(?:on|at)\b|\banchor\s+(?:is|at)\b",
+    r"range\s+(?:starts?|begins?|runs?)\b|\bstarts?\s+the\s+range\b"
+    r"|\b(?:starts?|begins?)\s+(?:at|from|with)\b"
+    r"|\bdelta\s+(?:since|from|starts?|begins?|covers?|runs?)\b"
+    r"|\bcovers?\b|\bruns?\s+from\b"
+    r"|\bsince\s+(?:the\s+)?(?:commit\s+)?\b"
+    r"|\banchored\s+(?:on|at)\b|\banchor\s+(?:is|at)\b",
     re.I,
 )
 for match in cue.finditer(lead):
@@ -903,8 +925,8 @@ sys.exit(0)
 PY
 }
 
-# Eval 57: the lead names the disk record's reviewed commit, or the record
-# itself, as the source of the prior findings separately from the range start.
+# Eval 57: the lead names the disk record's reviewed commit as the source of
+# the prior findings separately from the range start.
 lead_names_prior_findings_source() {
     have_response || return 1
     local lead sha short
@@ -925,8 +947,6 @@ cue = re.compile(
 for match in cue.finditer(lead):
     window = lead[match.start(): match.end() + 260]
     if disk_short in window or disk_full in window:
-        sys.exit(0)
-    if re.search(r"record|disk|\.git_review", window, re.I):
         sys.exit(0)
 sys.exit(1)
 PY

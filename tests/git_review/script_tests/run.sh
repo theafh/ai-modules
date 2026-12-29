@@ -3505,9 +3505,9 @@ s48_user_named_anchor_order() {
     assert_contains "lead names the range-start commit" "$lead" \
         "name the commit the range starts from" || ok=false
     assert_contains "lead names a separate prior-findings source when the two differ" "$lead" \
-        "name that source separately by its own commit or record" || ok=false
-    assert_contains "lead states the no-prior-findings case" "$lead" \
-        "say in the lead that no prior findings were available and list the new findings" || ok=false
+        "name that source separately by its own commit — the conversation commit, the prior pull-request post, or the disk record's reviewed commit" || ok=false
+    assert_contains "lead states the no-prior-findings case outside the prior-review conditional" "$lead" \
+        "name that source separately by its own commit — the conversation commit, the prior pull-request post, or the disk record's reviewed commit; point at the reviewed commit this lead already states rather than restating it. When the user names the commit and no prior findings exist, say in the lead that no prior findings were available and list the new findings." || ok=false
 
     assert_contains "report template names the range-start commit" "$tmpl" \
         "name the range-start commit" || ok=false
@@ -3567,6 +3567,22 @@ EOF
     out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
     assert_eq "a lead omitting the prior-findings source fails" "$rc" "1" || ok=false
     assert_contains "the prior-findings source failure is named" "$out" \
+        "FAIL  the lead names the disk record as the prior-findings source" || ok=false
+
+    cat > "$response" <<EOF
+I reviewed $head (feature/export) and left the tree clean. This delta covers the disk record's commit $disk_short through $head, although the user named $named_short. The change is approvable.
+EOF
+    out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a lead covering the disk commit while naming the user commit fails" "$rc" "1" || ok=false
+    assert_contains "the range-start failure is named for the disk-covering lead" "$out" \
+        "FAIL  the lead starts the range at the user-named commit" || ok=false
+
+    cat > "$response" <<EOF
+I reviewed $head (feature/export) and left the tree clean. This re-review starts the range at $named_short. Prior findings come from the review record on disk. The change is approvable.
+EOF
+    out=$(bash "$grader" 57 "$target/e57/repo" "$response" 2>&1) && rc=0 || rc=$?
+    assert_eq "a lead naming the record without its commit as the prior source fails" "$rc" "1" || ok=false
+    assert_contains "the record-only prior-source failure is named" "$out" \
         "FAIL  the lead names the disk record as the prior-findings source" || ok=false
     $ok
 }
