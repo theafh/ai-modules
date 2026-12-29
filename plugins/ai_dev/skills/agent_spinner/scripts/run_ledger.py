@@ -1473,6 +1473,9 @@ def cmd_brief(args):
             )
     led.run.setdefault("shared_hashes", {})[args.label] = shared_hash
 
+    if args.kind:
+        row["kind"] = args.kind
+
     if args.target and grouped_check_record(led, args.label) is not None:
         die(
             "grouped check row %s takes no single --target; use snapshot with its covered paths"
@@ -1545,8 +1548,6 @@ def cmd_brief(args):
     led.run.setdefault("permissions", {})[args.label] = perms
     if args.depth is not None:
         led.run.setdefault("depths", {})[args.label] = int(args.depth)
-    if args.kind:
-        row["kind"] = args.kind
 
     snapshot_base = led.path("snapshots", "inputs", args.label)
     clear_reserved_snapshot_inputs(snapshot_base)

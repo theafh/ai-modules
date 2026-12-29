@@ -1021,7 +1021,7 @@ scenario_brief_reserved_inputs() {
     printf 'source return bytes\n' > "$dir/returns/produce:a.md"
     printf 'The request body.\n' > "$dir/request-src.txt"
     printf 'The intent body.\n' > "$dir/intent-src.txt"
-    ledger "$dir" init --unit produce:a --unit check:c --unit check:r --unit-path produce:a=a.txt --unit-path check:c=a.txt --request "$dir/request-src.txt" --intent "$dir/intent-src.txt" >/dev/null 2>&1
+    ledger "$dir" init --unit produce:a --unit check:c --unit check:r --unit produce:k --unit-path produce:a=a.txt --unit-path check:c=a.txt --request "$dir/request-src.txt" --intent "$dir/intent-src.txt" >/dev/null 2>&1
     ledger "$dir" brief produce:a --body "Read a.txt." --target a.txt >/dev/null 2>&1
     ledger "$dir" dispatch produce:a >/dev/null 2>&1
     token=$(token_of "$dir" produce:a)
@@ -1060,6 +1060,13 @@ scenario_brief_reserved_inputs() {
         bad "a reader-row brief --target refuses a path reserved for request.txt (rc=$rc)"
     fi
     check "the materialized request.txt keeps its bytes" cmp -s "$request_copy" "$dir/request-before.txt"
+    out=$(ledger "$dir" brief produce:k --body "Read as a reader." --target request.txt --kind reader 2>&1)
+    rc=$?
+    if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Fq "snapshots/inputs/produce:k/request.txt"; then
+        ok "a brief declaring --kind reader refuses a reserved --target path"
+    else
+        bad "a brief declaring --kind reader refuses a reserved --target path (rc=$rc)"
+    fi
 }
 
 scenario_reader_two_inputs() {
