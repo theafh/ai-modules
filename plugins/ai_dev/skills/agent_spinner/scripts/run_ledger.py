@@ -5016,7 +5016,7 @@ def cmd_close(args):
     led = Ledger(cwd=args.root)
     if args.stopped:
         settle_stopped(led)
-        rewrite_report_tally(led)
+    rewrite_report_tally(led)
     block = tally_block(led)
     print(block)
     for rec in led.records():

@@ -2807,8 +2807,6 @@ build_clean() {
     token=$(token_of "$dir" check:a.txt)
     emit_return "$dir" check:a.txt "$token" '{"examined":[{"path":"a.txt","how":"full","receipt":"gamma"}]}'
     ledger "$dir" accept check:a.txt >/dev/null 2>&1
-    ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/report.md"
-    printf '\n# Report\n\nRun closed.\n' >> "$dir/.agent_spinner/report.md"
 }
 
 close_assert() {
@@ -2891,7 +2889,14 @@ PY
     dir="$base/c7"
     build_clean "$dir"
     printf 'no tally here\n' > "$dir/.agent_spinner/report.md"
-    close_assert "$dir" "condition 7 refuses an altered report with exit 3" 'condition 7'
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    regions=$(grep -c '^TALLY-BEGIN$' "$dir/.agent_spinner/report.md")
+    if [ "$rc" -eq 0 ] && [ "$regions" -eq 1 ] && grep -q 'no tally here' "$dir/.agent_spinner/report.md"; then
+        ok "condition 7 inserts exactly one tally region into a report with none and exits 0"
+    else
+        bad "condition 7 inserts exactly one tally region into a report with none and exits 0 (rc=$rc regions=$regions)"
+    fi
 
     dir="$base/c8"
     build_clean "$dir"
@@ -2940,6 +2945,48 @@ PY
         ok "condition 5 names the stray path after settlement"
     else
         bad "condition 5 names the stray path after settlement"
+    fi
+}
+
+scenario_close_writes_tally() {
+    base="$1"
+
+    dir="$base/no-region"
+    build_clean "$dir"
+    printf '# Report\n\nRun closed.\n' > "$dir/.agent_spinner/report.md"
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    regions=$(grep -c '^TALLY-BEGIN$' "$dir/.agent_spinner/report.md")
+    if [ "$rc" -eq 0 ] && [ "$regions" -eq 1 ] && grep -q 'Run closed\.' "$dir/.agent_spinner/report.md"; then
+        ok "a clean close writes one tally region into a report with none and exits 0"
+    else
+        bad "a clean close writes one tally region into a report with none and exits 0 (rc=$rc regions=$regions)"
+    fi
+    sed -n '/TALLY-BEGIN/,/TALLY-END/p' "$dir/.agent_spinner/report.md" > "$dir/.agent_spinner/from-report.txt"
+    sed -n '/TALLY-BEGIN/,/TALLY-END/p' "$dir/.agent_spinner/close.out" > "$dir/.agent_spinner/from-close.txt"
+    if [ -s "$dir/.agent_spinner/from-close.txt" ] && cmp -s "$dir/.agent_spinner/from-report.txt" "$dir/.agent_spinner/from-close.txt"; then
+        ok "a clean close prints the tally block it writes"
+    else
+        bad "a clean close prints the tally block it writes"
+    fi
+
+    dir="$base/stale"
+    build_clean "$dir"
+    printf '# Report\n\nTALLY-BEGIN\nrows 99\nTALLY-END\n\nStale body kept.\n' > "$dir/.agent_spinner/report.md"
+    ledger "$dir" close > "$dir/.agent_spinner/close.out" 2>&1
+    rc=$?
+    regions=$(grep -c '^TALLY-BEGIN$' "$dir/.agent_spinner/report.md")
+    if [ "$rc" -eq 0 ] && [ "$regions" -eq 1 ] && ! grep -q 'rows 99' "$dir/.agent_spinner/report.md" && grep -q 'Stale body kept\.' "$dir/.agent_spinner/report.md"; then
+        ok "a clean close replaces a stale tally region with the current block and exits 0"
+    else
+        bad "a clean close replaces a stale tally region with the current block and exits 0 (rc=$rc regions=$regions)"
+    fi
+    sed -n '/TALLY-BEGIN/,/TALLY-END/p' "$dir/.agent_spinner/report.md" > "$dir/.agent_spinner/from-report.txt"
+    sed -n '/TALLY-BEGIN/,/TALLY-END/p' "$dir/.agent_spinner/close.out" > "$dir/.agent_spinner/from-close.txt"
+    if [ -s "$dir/.agent_spinner/from-close.txt" ] && cmp -s "$dir/.agent_spinner/from-report.txt" "$dir/.agent_spinner/from-close.txt"; then
+        ok "a clean close replaces a stale region with the block it prints"
+    else
+        bad "a clean close replaces a stale region with the block it prints"
     fi
 }
 
@@ -9001,6 +9048,7 @@ run_all_scenarios() {
     scenario_counters "$root/counters"
     scenario_gate_expect "$root/gate-expect"
     scenario_close_conditions "$root/close"
+    scenario_close_writes_tally "$root/close-writes-tally"
     scenario_narrowing_print "$root/narrowing-print"
     scenario_narrowing_gate "$root/narrowing-gate"
     scenario_incident_surfacing "$root/incident-surfacing"

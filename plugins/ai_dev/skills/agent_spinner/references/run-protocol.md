@@ -423,19 +423,29 @@ re-rendering the failed verify brief. Coverage comes from tool evidence (checks.
 C8), and verification and confirmations are split by provenance (checks.md
 C10). The report lint flags an assertion word from the table at
 `report-shapes.md` `## Provenance tags` that carries no provenance tag in its
-sentence. A report on a run with no clean `close` says
-so first, in its opening sentence, which carries the answer, the tier, helpers
-dispatched against returned, and whether `close` exited 0.
+sentence. The orchestrator writes the report prose into `report.md` first with
+an opening sentence carrying the answer, the tier, and helpers dispatched
+against returned, runs `close`, and completes that opening sentence's
+close-outcome clause in place from the exit it observed: on exit 0 it records
+that `close` exited 0 (the clean-close path, where `close` runs once), and when
+`close` refuses it records that there is no clean close, naming the open
+condition, with a further `close` after the condition clears.
 
 **Checks.** Every finding, incident, alternative, objection, beyond-brief,
 own-authority, and dropped-suspicion record carries its disposition, and an
 own-authority record written by `dispose --fork` carries its decision. Every
 fork's close state follows condition 6 in the `close`
-reference below, the one place the completion rule is stated. `report.md`
-carries the current tally block verbatim, and every assertion word outside it
-shares its sentence with a `## Provenance tags` tag. The opening sentence carries the
-answer, the tier, helpers dispatched against returned, and whether `close`
-exited 0.
+reference below, the one place the completion rule is stated. `close` writes
+the current tally block into `report.md` verbatim before it evaluates the close
+conditions, and every assertion word outside it
+shares its sentence with a `## Provenance tags` tag. The orchestrator writes
+the report prose into `report.md` first with an opening sentence carrying the
+answer, the tier, and helpers dispatched against returned, runs `close`, and
+completes that opening sentence's close-outcome clause in place from the exit
+it observed: on exit 0 it records that `close` exited 0 (the clean-close path,
+where `close` runs once), and when `close` refuses it records that there is no
+clean close, naming the open condition, with a further `close` after the
+condition clears.
 
 ## Command reference
 
@@ -820,7 +830,11 @@ order, and refuses with a non-zero exit while any close condition holds:
    the run never surfaced. A check-removing narrowing opens such a user gate,
    and `dispose --gate ID --answered TEXT` answers it before `close` or
    `close --stopped` passes.
-7. `report.md` does not carry the current tally block.
+7. `report.md` does not carry the current tally block. `close` writes the
+   current tally block into `report.md`, replacing an existing `TALLY-BEGIN` to
+   `TALLY-END` region or inserting one, before it evaluates these close
+   conditions, so a normal `close` writes the current tally block while
+   `close --stopped` writes the settled block.
 8. An accepted, inability, or failed row has no recorded source.
 9. A checker sits below its producer with no flag naming it.
 10. A changed path `init` recorded as stamped or marked has no answered fork
@@ -838,9 +852,11 @@ order, and refuses with a non-zero exit while any close condition holds:
 
 `close --stopped` settles the non-terminal rows before it evaluates these
 conditions: `pending` becomes `dropped` under `close --stopped`, `dispatched`
-and `unknown` become `unreturned` under `close --stopped`, and `close
---stopped` writes the settled tally block into `report.md` before it prints the
-modified, untouched, unknown, not dispatched, and violation rows.
+and `unknown` become `unreturned` under `close --stopped`, and both paths write
+their tally block into `report.md` before evaluating the close conditions, a
+normal `close` writing the current tally block and `close --stopped` the
+settled block; `close --stopped` prints the modified, untouched, unknown, not
+dispatched, and violation rows.
 The `unknown` and `not dispatched` lists show each settled row's pre-settlement
 state from its `stopped` record. For a changed path that no accepted check,
 gate, or taken-on-word disposition covers, the path-level `stopped` record

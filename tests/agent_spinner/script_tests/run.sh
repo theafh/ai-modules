@@ -713,8 +713,10 @@ check "<aggregation> show read set matches the ledger's imported record types" \
   aggregation_show_list_correct "$SKILL"
 
 # --- the report's opening and the fork's passages ---------------------------
+# The report-then-close order in <reporting> supersedes the pre-close opening
+# sentence pin; decision: tasks/archive/agent-spinner_close-writes-tally.md.
 check "<reporting> states the four opening facts" \
-  section_has_collapsed "$SKILL" reporting 'The opening sentence gives the answer, the tier, helpers dispatched against returned, and whether `close` exited 0'
+  section_has_collapsed "$SKILL" reporting 'Write the report prose into `report.md` first with an opening sentence that carries the answer, the tier, and helpers dispatched against returned, then run `close`, and complete the close-outcome clause of that opening sentence in place from the exit you observed'
 printf '\nopening-sentence sites (four facts, a <reporting> pointer, or the tier-only announcement):\n'
 opening_sentence_sites_ok "$SKILL_DIR" || true
 check "every passage naming the opening sentence carries the four facts, a <reporting> pointer, or the tier-only announcement" \
@@ -2019,7 +2021,9 @@ python3 - "$SCRATCH/p6-no-facts.md" <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path).read()
-old = "The opening sentence carries the\nanswer, the tier, helpers dispatched against returned, and whether `close`\nexited 0."
+# The report-then-close order in P6 supersedes the pre-close opening sentence
+# literal; decision: tasks/archive/agent-spinner_close-writes-tally.md.
+old = "The orchestrator writes\nthe report prose into `report.md` first with an opening sentence carrying the\nanswer, the tier, and helpers dispatched against returned, runs `close`, and\ncompletes that opening sentence's close-outcome clause in place from the exit\nit observed: on exit 0 it records that `close` exited 0 (the clean-close path,\nwhere `close` runs once), and when `close` refuses it records that there is no\nclean close, naming the open condition, with a further `close` after the\ncondition clears."
 new = "The opening sentence states whether `close`\nexited 0."
 if old not in text:
     raise SystemExit("P6 check sentence not found")

@@ -133,10 +133,12 @@ Helper's preferred end state (fork record survey:reference:forks:0):
 
 ## Stop report
 
-Built from `close --stopped`, which settles each `pending`, `dispatched`, and
-`unknown` row to a terminal outcome, writes the settled tally block into
-`report.md`, and prints the modified, untouched, unknown, not dispatched, and
-violation row lists. A `violation` row or any other close condition still
+A normal `close` writes the current tally block into `report.md` (replacing an
+existing `TALLY-BEGIN` to `TALLY-END` region or inserting one) before it
+evaluates the close conditions. The stop report is built from `close --stopped`,
+which settles each `pending`, `dispatched`, and `unknown` row to a terminal
+outcome, writes the settled tally block into `report.md`, and prints the
+modified, untouched, unknown, not dispatched, and violation row lists. A `violation` row or any other close condition still
 refuses with a non-zero exit, so the stop report says so first, in its opening
 sentence, which carries the answer, the tier, helpers dispatched against
 returned, and whether `close --stopped` exited 0, and names the result as no
@@ -219,9 +221,15 @@ and gate.
 
 ## Closing report
 
-Built from the tally block `close` prints. Its opening sentence carries the
-answer, the tier, helpers dispatched against returned, and whether `close`
-exited 0. The closing report carries every reporting element `<reporting>`
+The orchestrator writes the report prose into `report.md` first with an opening
+sentence carrying the answer, the tier, and helpers dispatched against
+returned, runs `close` (which writes the current tally block into `report.md`
+before evaluating the close conditions), and then completes the opening
+sentence's close-outcome clause in place from the exit it observed: on exit 0
+it records that `close` exited 0 (the clean-close path, where `close` runs
+once), and when `close` refuses it records that there is no clean close, naming
+the open condition, with a further `close` after the condition clears. Built
+from the tally block `close` prints. The closing report carries every reporting element `<reporting>`
 requires, including each blind pass's literal `blind by prompt` or `blind by
 log` tag, the exact label `survived both lenses, recall-confirmed`, the word
 `relayed` on every relayed return, every decision record id with
