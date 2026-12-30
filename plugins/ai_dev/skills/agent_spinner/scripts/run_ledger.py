@@ -487,22 +487,27 @@ def copy_owner_label(led, rel, label=""):
 
 
 def snapshot_input_original(led, label, rel):
-    """Map a copy under the label's snapshot or baseline inputs to its original.
+    """Map a copy under the label's snapshot or baseline inputs, or a baseline
+    copy, to its original.
 
     ``rel`` is a repo-relative normalized path. A path under
     ``.agent_spinner/snapshots/inputs/<label>/`` or
     ``.agent_spinner/baseline/inputs/<label>/`` maps to the repo-relative path
-    it copies, and every other path returns unchanged. Only the row's own label
-    maps, so a copy under another label stays unmapped and is refused.
+    it copies, a path under ``.agent_spinner/baseline/copies/`` maps to the
+    repo-relative path it copies, and every other path returns unchanged. Only
+    the row's own label maps a label-scoped copy, so a copy under another label
+    stays unmapped and is refused.
     """
-    if not label:
-        return rel
-    for parts in (("snapshots", "inputs", label), ("baseline", "inputs", label)):
-        base = norm_path(led.root, led.path(*parts))
-        if rel.startswith(base + "/"):
-            if copy_owner_label(led, rel, label) != label:
-                return rel
-            return rel[len(base) + 1 :]
+    if label:
+        for parts in (("snapshots", "inputs", label), ("baseline", "inputs", label)):
+            base = norm_path(led.root, led.path(*parts))
+            if rel.startswith(base + "/"):
+                if copy_owner_label(led, rel, label) != label:
+                    return rel
+                return rel[len(base) + 1 :]
+    copies_base = norm_path(led.root, led.path("baseline", "copies"))
+    if rel.startswith(copies_base + "/"):
+        return rel[len(copies_base) + 1 :]
     return rel
 
 

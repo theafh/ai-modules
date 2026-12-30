@@ -8865,6 +8865,34 @@ LOG
     fi
 }
 
+scenario_baseline_copy_coverage() {
+    dir="$1"
+    setup_repo "$dir"
+    # Dirty a.txt before init so record_baseline writes baseline/copies/a.txt.
+    printf 'alpha\nbeta\ngamma\n' > "$dir/a.txt"
+    ledger "$dir" init --unit check:r --bound 60 >/dev/null 2>&1
+    ledger "$dir" brief check:r --body "Read a.txt." --kind reader --obligation a.txt >/dev/null 2>&1
+    ledger "$dir" dispatch check:r >/dev/null 2>&1
+    token=$(token_of "$dir" check:r)
+    emit_return "$dir" check:r "$token" '{"examined":[{"path":".agent_spinner/baseline/copies/a.txt","how":"full","receipt":"alpha"}]}'
+    if ledger "$dir" accept check:r >/dev/null 2>&1; then
+        ok "an examined entry naming the baseline copy covers its original obligation"
+    else
+        bad "an examined entry naming the baseline copy covers its original obligation"
+    fi
+    write_format_a "$dir/fmt-a.json"
+    cat > "$dir/log.jsonl" <<'LOG'
+{"kind": "call", "at": "2026-01-01T00:00:00+00:00", "call": {"tool": "reader", "args": {"target": ".agent_spinner/baseline/copies/a.txt"}}}
+LOG
+    ledger "$dir" accept check:r --log "$dir/log.jsonl" --log-format "$dir/fmt-a.json" >/dev/null 2>&1
+    ledger "$dir" close 2>/dev/null | sed -n '/TALLY-BEGIN/,/TALLY-END/p' > "$dir/.agent_spinner/tally.txt"
+    if grep -q 'coverage-full-by-tool 1' "$dir/.agent_spinner/tally.txt" && grep -q 'coverage-receipt-only 0' "$dir/.agent_spinner/tally.txt"; then
+        ok "an audit read of the baseline copy counts the examined entry as full-by-tool"
+    else
+        bad "an audit read of the baseline copy counts the examined entry as full-by-tool"
+    fi
+}
+
 scenario_dispatch_attach() {
     base="$1"
 
@@ -9066,6 +9094,7 @@ run_all_scenarios() {
     scenario_snapshot_outside_root "$root/snapshot-outside-root"
     scenario_examined_absolute_paths "$root/examined-absolute-paths"
     scenario_snapshot_copy_paths "$root/snapshot-copy-paths"
+    scenario_baseline_copy_coverage "$root/baseline-copy-coverage"
     scenario_brief_contract "$root/brief-contract"
     scenario_brief_obligation_contract "$root/brief-obligation-contract"
     scenario_brief_writer_channel "$root/brief-writer-channel"
