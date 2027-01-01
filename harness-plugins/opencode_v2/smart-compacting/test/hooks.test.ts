@@ -518,6 +518,97 @@ describe("fallback and compaction", () => {
     await context.cleanup()
   })
 
+  test("a response-hook update racing the context write survives the merge", async () => {
+    let now = 1_000_000
+    const model = { providerID: "gateway", id: "model-a" }
+    const messages = makeTurns(4, 350)
+    const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
+    const context = await setup(
+      {
+        triggerSize: 100_000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      {
+        storage: new Map<string, unknown>([
+          [
+            requestStorageKey("s1"),
+            {
+              lastRequestAt: now - 60_000,
+              model: fingerprint.model,
+              instructionsHash: fingerprint.instructionsHash,
+              firstMessageKey: fingerprint.firstMessageKey,
+            },
+          ],
+        ]),
+      },
+    )
+
+    // Start a response-hook rejection whose request-state read captures the
+    // pre-context snapshot and is held until after the context hook has written
+    // its own fields. The response write then lands on top of the context
+    // write; a serialized merge keeps both, while a stale whole-record write
+    // loses lastRequestAt.
+    const originalGet = context.ctx.storage.get
+    let releaseResponseRead!: () => void
+    const responseReadReleased = new Promise<void>((resolve) => {
+      releaseResponseRead = resolve
+    })
+    let responseReadStarted!: () => void
+    const responseReadHeld = new Promise<void>((resolve) => {
+      responseReadStarted = resolve
+    })
+    let requestGets = 0
+    context.ctx.storage.get = async (key: string) => {
+      if (key === requestStorageKey("s1")) {
+        requestGets += 1
+        if (requestGets === 1) {
+          const snapshot = context.storageMap.get(key)
+          responseReadStarted()
+          await responseReadReleased
+          return snapshot
+        }
+      }
+      return originalGet(key)
+    }
+
+    const responsePromise = context.hooks.get("http.response")!({
+      sessionID: "s1",
+      model,
+      request: new Request("http://gateway.test/chat"),
+      response: new Response("context window exceeded", { status: 413 }),
+      kind: "primary",
+    })
+    await responseReadHeld
+
+    now += 60_000
+    const event = contextEvent({ sessionID: "s1", model, messages })
+    const contextPromise = callContextHook(context, event)
+    // Let the context hook run to its request-state write (or, with the
+    // serialized merge, to the point where it waits on the in-flight response
+    // update), then let the response update complete.
+    await tick()
+    releaseResponseRead()
+    await responsePromise
+    await contextPromise
+
+    // The call did not substitute, so the interleaved force flag stays set.
+    expect(event.messages).toEqual(messages)
+    const state = context.storageMap.get(requestStorageKey("s1")) as {
+      force?: boolean
+      lastRejectionAt?: number
+      lastRequestAt?: number
+    }
+    expect(state.force).toBe(true)
+    expect(state.lastRejectionAt).toBe(now)
+    expect(state.lastRequestAt).toBe(now)
+    await context.cleanup()
+  })
+
   test("a 350,000-limit 4xx is classified from the cloned body and a 200 does not set the flag", async () => {
     let now = 1_000_000
     const options = {

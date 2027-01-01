@@ -231,12 +231,27 @@ export default Plugin.define({
       }
     }
 
-    const updateRequestState = async (
+    // Serialize each session's read-modify-write so two concurrent updates
+    // (a response-hook rejection and a context-hook request write) cannot both
+    // read the same state and have the later write overwrite the earlier one.
+    const requestUpdateQueues = new Map<string, Promise<void>>()
+    const updateRequestState = (
       sessionID: string,
       update: (state: RequestState) => RequestState,
     ): Promise<void> => {
-      const existing = (await readRequestState(sessionID)) ?? {}
-      await writeRequestState(sessionID, update({ ...existing }))
+      const previous = requestUpdateQueues.get(sessionID) ?? Promise.resolve()
+      const run = previous.then(async () => {
+        const existing = (await readRequestState(sessionID)) ?? {}
+        await writeRequestState(sessionID, update({ ...existing }))
+      })
+      const settled = run.catch(() => {})
+      requestUpdateQueues.set(sessionID, settled)
+      void settled.then(() => {
+        if (requestUpdateQueues.get(sessionID) === settled) {
+          requestUpdateQueues.delete(sessionID)
+        }
+      })
+      return run
     }
 
     const ensurePinnedEntries = async (sessionID: string): Promise<ReadonlyArray<PinnedEntry>> => {
@@ -570,12 +585,12 @@ export default Plugin.define({
         }
       }
 
-      // Re-read before writing so a failedSummaryKey recorded by a cold-path
-      // refresh in this hook is carried forward rather than overwritten by the
-      // request state snapshotted before the refresh.
-      const latestRequestState = (await readRequestState(sessionID)) ?? requestState
-      await writeRequestState(sessionID, {
-        ...latestRequestState,
+      // Merge through updateRequestState so writes that landed while this hook
+      // awaited (a response-hook rejection's force/lastRejectionAt, a cold-path
+      // refresh's failedSummaryKey) are carried forward rather than overwritten
+      // by a spread of the request state read at the start of the hook.
+      await updateRequestState(sessionID, (state) => ({
+        ...state,
         lastRequestAt: now,
         model: fingerprint.model,
         instructionsHash: fingerprint.instructionsHash,
@@ -586,7 +601,7 @@ export default Plugin.define({
         ...(substitute ? { force: false } : {}),
         substituted: substitute,
         oversizedLastTurn,
-      })
+      }))
     })
 
     await runtime.session.hook("compaction", async (event: any) => {

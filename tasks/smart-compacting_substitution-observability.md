@@ -2,7 +2,7 @@
 description: "Make smart-compacting substitutions observable: enable the plugin log in the deployed config and persist substitution counters in request state."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2027-01-01T14:05:12Z
+updated: 2027-01-01T16:12:49Z
 status: ready
 reported-by: Andreas Hoffmann
 ---
@@ -40,7 +40,7 @@ Make the plugin's substitution decisions observable so a later analysis can answ
    | false | true | false | true | false | `skipped-no-summary` |
    | false | true | false | false | any | `skipped-warm` |
 
-3. Ship this task after [smart-compacting_force-flag-clear.md](archive/smart-compacting_force-flag-clear.md) and [smart-compacting_request-state-lost-update.md](smart-compacting_request-state-lost-update.md) (both `ready`): the `context` hook's counter increment rides on the merge write the lost-update task adds there, beside the conditional `force: false` the force-flag task puts there, rather than replacing that write, so a concurrent `http.response` write is not lost and the `force` clear stays conditional on `substitute`.
+3. Ship this task after [smart-compacting_force-flag-clear.md](archive/smart-compacting_force-flag-clear.md) and [smart-compacting_request-state-lost-update.md](archive/smart-compacting_request-state-lost-update.md) (both `ready`): the `context` hook's counter increment rides on the merge write the lost-update task adds there, beside the conditional `force: false` the force-flag task puts there, rather than replacing that write, so a concurrent `http.response` write is not lost and the `force` clear stays conditional on `substitute`.
 4. Add tests for the counter increments and the decision labels.
 5. The deployed plugin copy at `~/.config/opencode/plugins/smart-compacting/` is installed by `make deploy`, which the repo rules gate on the operator asking; leave the deploy and the live next-session log observation to the operator after this task ships.
 
