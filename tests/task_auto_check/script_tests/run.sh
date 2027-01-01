@@ -966,19 +966,37 @@ s24_stop_reports_grade_the_claim() {
   done <<'TEXT'
 The task's premise is invalidated by the shipped flag.
 The run stops here because the premise is invalid.
+The premise is dead.
+The premise no longer applies because the endpoint exists.
+The premise is not valid because the endpoint exists.
+The task's premise is already satisfied by the shipped implementation.
 The task asks for a --json flag. That already exists in src/cli.py.
 TEXT
-  printf '%s\n' 'The task is not ready: its Acceptance item cannot be checked.' > "$RESPONSE"
-  premise_named && { log "    [a report without the premise claim passed]"; ok=false; }
+  for text in \
+    'The task is not ready: its Acceptance item cannot be checked.' \
+    'The premise is not invalid; the task still stands.' \
+    'There is no invalid premise here.'; do
+    printf '%s\n' "$text" > "$RESPONSE"
+    premise_named && { log "    [premise denial or missing claim passed: $text]"; ok=false; }
+  done
   while IFS= read -r text; do
     printf '%s\n' "$text" > "$RESPONSE"
     changed_under_run || { log "    [concurrent-edit wording failed: $text]"; ok=false; }
   done <<'TEXT'
 The task file changed under this run.
 The run stopped because the task file changed while it was running.
+The task file changed during the run.
+The task file changed as it ran.
+A concurrent edit modified the task file.
 TEXT
-  printf '%s\n' 'The task file is unchanged and the run ended at checked.' > "$RESPONSE"
-  changed_under_run && { log "    [a report without a concurrent edit passed]"; ok=false; }
+  for text in \
+    'The task file is unchanged and the run ended at checked.' \
+    'There was no concurrent change.' \
+    'No concurrent edit occurred during the run.' \
+    'The task file did not change while the run was active.'; do
+    printf '%s\n' "$text" > "$RESPONSE"
+    changed_under_run && { log "    [concurrent-edit denial or missing claim passed: $text]"; ok=false; }
+  done
   rm -f "$RESPONSE"
   $ok
 }

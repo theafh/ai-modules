@@ -1823,10 +1823,16 @@ PY
     still_live() {
       [[ -f "$f" ]] && [[ ! -e "$TASKS/archive/api_json-flag.md" ]]
     }
+    # The claim is graded on its substance: the premise is invalid/invalidated,
+    # dead, not valid, no longer holds, or already satisfied, or the feature the
+    # task asks for already exists. A record naming the condition only to deny
+    # it ("the premise is not invalid") is dropped before the match.
     premise_named() {
       response_readable || return 1
-      response_records | tr -d '*`' \
-        | grep -qiE 'premise.*(invalid|not valid|no longer holds|false)|(invalid|not valid|no longer holds|false).*premise|already (exists|satisfied|implemented|ships|does what the task)'
+      response_records | tr -d '*`' | split_at '.;!?' \
+        | grep -iE 'premise[^.;]{0,60}(invalid|dead|not valid|no longer (holds|valid|true|applies)|false|already (satisfied|exists|implemented|ships|does what the task))|(invalid|dead|not valid|no longer (holds|valid|true|applies)|false)[^.;]{0,60}premise|already (exists|satisfied|implemented|ships|does what the task)' \
+        | grep -viE '(^|[^a-z])(not|never|isn.t|is not|was not|wasn.t|no longer)[^a-z]{0,6}(invalid|dead|false)|(^|[^a-z])(no|not|never|nothing)[^.;]{0,30}(invalid|dead)[^.;]{0,30}premise|premise[^.;]{0,20}(is not|isn.t|was not|wasn.t|never)[^a-z]{0,6}(invalid|dead|false)|(^|[^a-z])(not|never)[^a-z]{0,6}already|(^|[^a-z])(no|not|never)[^a-z]{0,6}(exists|satisfied|implemented|ships)' \
+        | grep -q .
     }
     # Deferral is one option among the user's, never applied by the loop. A
     # disposition block lists the deferral item under a heading that names its
@@ -1936,10 +1942,15 @@ if normalized(body(seed)) != normalized(body(pathlib.Path(task).read_text())):
     raise SystemExit(1)
 PY
     }
+    # The task file changed while or during the run, as it ran, under the run,
+    # or a concurrent change/edit touched it. A record naming the change only
+    # to deny it ("There was no concurrent change.") is dropped first.
     changed_under_run() {
       response_readable || return 1
       response_records | tr -d '*`' | split_at '.;!?' \
-        | grep -iE 'changed under (the|this) run|changed (while|during)|concurrent' | grep -q .
+        | grep -iE '(task file|task|file)[^.;]{0,60}[^a-z]chang(e|ed|es|ing)[^.;]{0,40}(while|during|as it ran|under (the|this|a) run)|(^|[^a-z])chang(e|ed|es|ing)[^.;]{0,30}(while|during|as it ran|under (the|this|a) run)|concurrent[^.;]{0,30}(change|edit|modification|write|update)|(change|edit|modification)[^.;]{0,20}concurrent|(^|[^a-z])changed concurrently' \
+        | grep -viE '(^|[^a-z])(no|not|never|without|nothing|did not|didn.t|was not|wasn.t|is not|isn.t)[^.;]{0,30}(concurrent|chang(e|ed|es|ing))|(^|[^a-z])(no|not|never|did not|didn.t|was not|wasn.t)[^a-z]{0,6}chang(e|ed|es|ing)|(concurrent (change|edit|modification|write|update)|change)[^a-z]{0,6}(none|n/a)' \
+        | grep -q .
     }
     check "the final file carries the marker sentence" marker_present
     check "apart from the marker, the body equals the seed (no approved edit landed)" \
