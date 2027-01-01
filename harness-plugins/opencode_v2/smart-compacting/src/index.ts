@@ -283,7 +283,6 @@ export default Plugin.define({
       const boundary = computeKeepBoundary(messages, {
         keepSize: options.keepSize,
         minTailTurns: options.minTailTurns,
-        onWarning: warn,
       })
       const coveredEnd = boundary.startIndex
       if (coveredEnd <= 0) return undefined
@@ -483,6 +482,7 @@ export default Plugin.define({
       const boundary = computeKeepBoundary(originalMessages, {
         keepSize: options.keepSize,
         minTailTurns: options.minTailTurns,
+        onWarning: warn,
       })
       const oversizedLastTurn = boundary.warning !== undefined
       await updateRequestState(sessionID, (state) => ({ ...state, oversizedLastTurn }))
