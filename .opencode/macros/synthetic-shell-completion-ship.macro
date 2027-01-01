@@ -1,0 +1,38 @@
+# Ship tasks/macro-loop_synthetic-shell-completion-liveness.md in the current
+# checkout (main, no worktree/lane):
+#   implement -> audit loop -> finish -> commit -> git auto review loop ->
+#   commit -> push.
+#
+# One fresh child session per step. The implement/audit repeat re-dispatches the
+# pair until an audit's one-line summary begins with "audited"; `finish` moves
+# the task file into tasks/archive/; the review repeat runs `git_auto_review`
+# and `git_commit` until the review reports clean; the final `commit` lands
+# anything the last review round left and `push` publishes main.
+#
+# The review step is told to ignore findings and changes under tasks/ and
+# .opencode/macros/, so the task archive move and this macro file never enter
+# the review.
+#
+# Every step is unattended: a child that hits a blocker returns status failed
+# with a concrete summary instead of asking the operator a question.
+macro synthetic-shell-completion-ship
+budget iterations=120 wallclock=30h consecutive_errors=3
+foreach files(glob=tasks/macro-loop_synthetic-shell-completion-liveness.md) as task
+  # task_implement and task_audit until the audit stamps the task audited.
+  repeat max_rounds=5 on_unmet stop
+    step implement "Implement this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker. When the brief carries findings from the prior round's audit, work those carried findings as the audit's own verdict: implement the minimum fix for each and stamp implemented again. When it carries none and the task's status is implemented, re-read ## Acceptance and treat every unmet acceptance item as a named audit gap: implement the minimum fix for each and stamp implemented again. When its status is ready, implement normally. When every acceptance item is already met, make no edit and return status ok." bound=3h on_error retry(2) stop
+    step audit "Audit this task. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=90m on_error retry(2) stop
+  until audit_stamped
+  # task_finish moves the task file into tasks/archive/.
+  step finish bound=30m on_error stop
+  # Land the implemented, audited, finished task before the review reads the tree.
+  step commit bound=20m on_error stop
+  # git_auto_review fixes bugs and issues and git_commit lands each round.
+  repeat max_rounds=6 on_unmet stop
+    step review "Ignore findings and changes under tasks/ and .opencode/macros/; review and fix only other files. This run is unattended: never ask the operator a question; when blocked, return status failed with a concrete summary naming the blocker." bound=2h on_error retry(1) stop
+    step commit bound=20m on_error stop
+  until review_clean
+  # Final commit for anything the last review round left, then push.
+  step commit bound=20m on_error stop
+  step push bound=20m on_error stop
+end
