@@ -2234,7 +2234,7 @@ def cmd_dispatch(args):
     row["helper_id"] = args.helper_id or row.get("helper_id", "")
     row["model_req"] = args.model if args.model is not None else row.get("model_req", "")
     row["effort_req"] = args.effort if args.effort is not None else row.get("effort_req", "")
-    delivery = args.delivery or "notice"
+    delivery = args.delivery if args.delivery is not None else row_delivery(row)
     row["delivery"] = delivery
     led.append(
         {

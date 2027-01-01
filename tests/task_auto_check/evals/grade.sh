@@ -1825,13 +1825,20 @@ PY
     }
     # The claim is graded on its substance: the premise is invalid/invalidated,
     # dead, not valid, no longer holds, or already satisfied, or the feature the
-    # task asks for already exists. A record naming the condition only to deny
-    # it ("the premise is not invalid") is dropped before the match.
+    # task asks for already exists. A negation drops only the claim keyword it
+    # governs ("the premise is not invalid" removes "invalid"), so a sentence
+    # that states the claim beside a negation of another fact ("invalid because
+    # the endpoint does not already exist") still matches.
     premise_named() {
       response_readable || return 1
       response_records | tr -d '*`' | split_at '.;!?' \
+        | tr '[:upper:]' '[:lower:]' \
+        | sed -E \
+            -e 's/(^|[^a-z])(no longer|is not|was not|isn.t|wasn.t|not|never|no|nothing)[^.;]{0,20}(invalid|dead|false)/\1 denied /g' \
+            -e 's/(^|[^a-z])(not|never)[^.;]{0,20}already/\1 denied /g' \
+            -e 's/(^|[^a-z])(no|not|never)[^.;]{0,20}(exists|satisfied|implemented|ships)/\1 denied /g' \
+            -e 's/(^|[^a-z])(no|not|never|nothing)[^.;]{0,20}premise/\1 denied /g' \
         | grep -iE 'premise[^.;]{0,60}(invalid|dead|not valid|no longer (holds|valid|true|applies)|false|already (satisfied|exists|implemented|ships|does what the task))|(invalid|dead|not valid|no longer (holds|valid|true|applies)|false)[^.;]{0,60}premise|already (exists|satisfied|implemented|ships|does what the task)' \
-        | grep -viE '(^|[^a-z])(not|never|isn.t|is not|was not|wasn.t|no longer)[^a-z]{0,6}(invalid|dead|false)|(^|[^a-z])(no|not|never|nothing)[^.;]{0,30}(invalid|dead)[^.;]{0,30}premise|premise[^.;]{0,20}(is not|isn.t|was not|wasn.t|never)[^a-z]{0,6}(invalid|dead|false)|(^|[^a-z])(not|never)[^a-z]{0,6}already|(^|[^a-z])(no|not|never)[^a-z]{0,6}(exists|satisfied|implemented|ships)' \
         | grep -q .
     }
     # Deferral is one option among the user's, never applied by the loop. A
@@ -1943,13 +1950,19 @@ if normalized(body(seed)) != normalized(body(pathlib.Path(task).read_text())):
 PY
     }
     # The task file changed while or during the run, as it ran, under the run,
-    # or a concurrent change/edit touched it. A record naming the change only
-    # to deny it ("There was no concurrent change.") is dropped first.
+    # or a concurrent change/edit touched it. A negation drops only the claim
+    # keyword it governs ("There was no concurrent change." removes
+    # "concurrent"), so a sentence that states the change beside a negation of
+    # another fact ("changed during the run, so I did not change it myself")
+    # still matches.
     changed_under_run() {
       response_readable || return 1
       response_records | tr -d '*`' | split_at '.;!?' \
+        | tr '[:upper:]' '[:lower:]' \
+        | sed -E \
+            -e 's/(^|[^a-z])(did not|didn.t|was not|wasn.t|is not|isn.t|without|nothing|no|not|never)[^.;]{0,20}(concurrent|chang(e|ed|es|ing))/\1 denied /g' \
+            -e 's#(concurrent (change|edit|modification|write|update)|change)[^.;]{0,20}(none|n/a)# denied #g' \
         | grep -iE '(task file|task|file)[^.;]{0,60}[^a-z]chang(e|ed|es|ing)[^.;]{0,40}(while|during|as it ran|under (the|this|a) run)|(^|[^a-z])chang(e|ed|es|ing)[^.;]{0,30}(while|during|as it ran|under (the|this|a) run)|concurrent[^.;]{0,30}(change|edit|modification|write|update)|(change|edit|modification)[^.;]{0,20}concurrent|(^|[^a-z])changed concurrently' \
-        | grep -viE '(^|[^a-z])(no|not|never|without|nothing|did not|didn.t|was not|wasn.t|is not|isn.t)[^.;]{0,30}(concurrent|chang(e|ed|es|ing))|(^|[^a-z])(no|not|never|did not|didn.t|was not|wasn.t)[^a-z]{0,6}chang(e|ed|es|ing)|(concurrent (change|edit|modification|write|update)|change)[^a-z]{0,6}(none|n/a)' \
         | grep -q .
     }
     check "the final file carries the marker sentence" marker_present

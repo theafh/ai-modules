@@ -975,7 +975,9 @@ TEXT
   for text in \
     'The task is not ready: its Acceptance item cannot be checked.' \
     'The premise is not invalid; the task still stands.' \
-    'There is no invalid premise here.'; do
+    'There is no invalid premise here.' \
+    'There is nothing invalid about the premise.' \
+    'There is not any invalid premise here.'; do
     printf '%s\n' "$text" > "$RESPONSE"
     premise_named && { log "    [premise denial or missing claim passed: $text]"; ok=false; }
   done
@@ -993,7 +995,10 @@ TEXT
     'The task file is unchanged and the run ended at checked.' \
     'There was no concurrent change.' \
     'No concurrent edit occurred during the run.' \
-    'The task file did not change while the run was active.'; do
+    'The task file did not change while the run was active.' \
+    'There was not any concurrent change.' \
+    'There was no such concurrent change during the run.' \
+    'The task file did not really change while the run was active.'; do
     printf '%s\n' "$text" > "$RESPONSE"
     changed_under_run && { log "    [concurrent-edit denial or missing claim passed: $text]"; ok=false; }
   done
