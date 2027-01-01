@@ -17,6 +17,7 @@ The defaults are:
   "autoCompact": false,
   "prepareMargin": 40000,
   "coldAfterHours": 4,
+  "requestKeyTtlHours": 168,
   "minTailTurns": 2,
   "pinEntries": {
     "guardrail.charter": "CHARTER.md",
@@ -45,6 +46,14 @@ The defaults are:
   before the trigger. It stays at `40000` because the measured per-turn trailing
   growth is at most 6,382 tokens.
 - `coldAfterHours` mirrors the gateway's cache lifetime.
+- `requestKeyTtlHours` is the idle window, in hours, after which a session's
+  request key is deleted by the setup-time sweep. The default is `168` (7 days),
+  matching the repository's seven-day stale-record retention and sitting far
+  above `coldAfterHours`. A request key is aged from the later of its
+  `lastRequestAt` and `lastRejectionAt`; a key carrying neither timestamp is
+  treated as stale. The sweep removes only request keys: a session's summary key
+  stays in place so a cold resume still finds a held summary, and
+  `session.deleted` remains the path that removes both.
 - `autoCompact: true` applies the summary at the trigger regardless of warmth;
   `false` (the default) leaves a warm session untouched even above the trigger.
 - `pinEntries` maps an instruction entry key to a file path resolved against the

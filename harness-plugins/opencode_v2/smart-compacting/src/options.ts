@@ -20,6 +20,8 @@ export interface SmartCompactingOptions {
   prepareMargin: number
   /** Idle hours after which a request is treated as cold. */
   coldAfterHours: number
+  /** Idle hours after which a request key is swept from storage. */
+  requestKeyTtlHours: number
   /** Fewest full turns the kept tail may hold. */
   minTailTurns: number
   /** Map from instruction entry key to a file path under the project directory. */
@@ -36,6 +38,7 @@ export interface SmartCompactingFileConfig {
   autoCompact?: boolean
   prepareMargin?: number
   coldAfterHours?: number
+  requestKeyTtlHours?: number
   minTailTurns?: number
   pinEntries?: Record<string, string>
   log?: boolean
@@ -47,6 +50,7 @@ export const DEFAULT_OPTIONS: Readonly<SmartCompactingOptions> = {
   autoCompact: false,
   prepareMargin: 40000,
   coldAfterHours: 4,
+  requestKeyTtlHours: 168,
   minTailTurns: 2,
   pinEntries: { ...DEFAULT_PIN_ENTRIES },
 }
@@ -98,6 +102,7 @@ export function resolveOptions(
     autoCompact: source.autoCompact ?? DEFAULT_OPTIONS.autoCompact,
     prepareMargin: source.prepareMargin ?? DEFAULT_OPTIONS.prepareMargin,
     coldAfterHours: source.coldAfterHours ?? DEFAULT_OPTIONS.coldAfterHours,
+    requestKeyTtlHours: source.requestKeyTtlHours ?? DEFAULT_OPTIONS.requestKeyTtlHours,
     minTailTurns: source.minTailTurns ?? DEFAULT_OPTIONS.minTailTurns,
     pinEntries,
     now: source.now,

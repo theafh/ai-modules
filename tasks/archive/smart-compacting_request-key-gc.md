@@ -2,9 +2,11 @@
 description: "Add TTL/GC for smart-compacting request keys: they are removed only on session.deleted, so 20,725 keys persist with no TTL."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2027-01-01T12:20:38Z
-status: ready
+updated: 2027-01-01T15:42:15Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Garbage-collect stale request keys
@@ -19,9 +21,9 @@ Add a request-key TTL and setup-time sweep so stale per-session request keys do 
 - Request state carries `lastRequestAt` and `lastRejectionAt`, which give a per-key age to sweep on.
 - `coldAfterHours` in `src/options.ts` is the plugin's only time option and is measured in hours; the `cold` predicate in `src/index.ts` treats idle time beyond `coldAfterHours` as cold.
 - `readSummary` in `src/index.ts` reads the held summary independently of request state, and the README `## Warm-only preparation and bounded summary requests` section states that "a valid held summary is substituted on the cold resume", so a summary key outlives a swept request key without losing its purpose.
-- The sibling task [smart-compacting_summary-growth-cap.md](smart-compacting_summary-growth-cap.md) records 432 summary keys all-time at the 2027-01-01 snapshot (397 at the 2026-12-31 analysis snapshot); this task's own storage scan recorded 20,725 request keys at the 2027-01-01 snapshot (18,773 at the 2026-12-31 snapshot), with 14,059 of them older than 168 hours at the 2027-01-01T10:00Z snapshot, so summary keys remain a small fraction of the stored keys and the accumulation is the request-key population.
+- The sibling task [smart-compacting_summary-growth-cap.md](../smart-compacting_summary-growth-cap.md) records 432 summary keys all-time at the 2027-01-01 snapshot (397 at the 2026-12-31 analysis snapshot); this task's own storage scan recorded 20,725 request keys at the 2027-01-01 snapshot (18,773 at the 2026-12-31 snapshot), with 14,059 of them older than 168 hours at the 2027-01-01T10:00Z snapshot, so summary keys remain a small fraction of the stored keys and the accumulation is the request-key population.
 - The repository already prunes stale terminal records on a seven-day window: `RETENTION_MS = 7 * 24 * 60 * 60_000` in `harness-plugins/opencode_v2/macro-loop/src/registry.ts`.
-- The storage layout (request keys and summary keys per session) is in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md); the summary persistence decision is in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
+- The storage layout (request keys and summary keys per session) is in [smart-compacting_plugin.md](smart-compacting_plugin.md); the summary persistence decision is in [smart-compacting_warm-summary-request.md](smart-compacting_warm-summary-request.md).
 
 ## Approach
 

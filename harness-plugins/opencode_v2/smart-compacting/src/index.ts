@@ -399,6 +399,53 @@ export default Plugin.define({
       await generateSummary(sessionID, cached)
     }
 
+    // Sweep stale request keys once before the session hooks are registered:
+    // the per-instance caches are still empty, so a swept key has no cached
+    // entry to resurrect it. Only request keys are removed; a session's summary
+    // key stays in place because `readSummary` does not depend on request state.
+    const sweepStaleRequestKeys = async (): Promise<void> => {
+      const now = clock()
+      const ttlMs = options.requestKeyTtlHours * HOUR_MS
+      let after: string | undefined
+      for (;;) {
+        let page: any
+        try {
+          page = await runtime.storage.scan({
+            prefix: "smart-compacting:request:",
+            ...(after !== undefined ? { after } : {}),
+          })
+        } catch (error) {
+          logError("request-key sweep scan failed", error)
+          return
+        }
+        const entries: Array<{ key?: unknown; value?: unknown }> = Array.isArray(page?.entries)
+          ? page.entries
+          : []
+        for (const entry of entries) {
+          if (typeof entry?.key !== "string") continue
+          const state = entry.value
+          const timestamps =
+            state && typeof state === "object" && !Array.isArray(state)
+              ? [(state as RequestState).lastRequestAt, (state as RequestState).lastRejectionAt].filter(
+                  (value): value is number => typeof value === "number" && Number.isFinite(value),
+                )
+              : []
+          const latest = timestamps.length > 0 ? Math.max(...timestamps) : undefined
+          if (latest !== undefined && now - latest <= ttlMs) continue
+          try {
+            await runtime.storage.remove(entry.key)
+          } catch (error) {
+            logError("failed to remove stale request key", entry.key, error)
+          }
+        }
+        const next = page?.next
+        if (typeof next !== "string" || next.length === 0) break
+        after = next
+      }
+    }
+
+    await sweepStaleRequestKeys()
+
     await runtime.session.hook("context", async (event: any) => {
       const sessionID = String(event.sessionID)
       const now = clock()

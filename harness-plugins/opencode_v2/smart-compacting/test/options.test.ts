@@ -19,6 +19,9 @@ describe("options", () => {
     expect(options.autoCompact).toBe(false)
     expect(options.prepareMargin).toBe(40000)
     expect(options.coldAfterHours).toBe(4)
+    expect(options.requestKeyTtlHours).toBe(168)
+    expect(options.requestKeyTtlHours).toBeGreaterThan(options.coldAfterHours)
+    expect(DEFAULT_OPTIONS.requestKeyTtlHours).toBe(168)
     expect(options.minTailTurns).toBe(2)
     expect(options.pinEntries).toEqual({
       "guardrail.charter": "CHARTER.md",
@@ -30,7 +33,13 @@ describe("options", () => {
   })
 
   test("ctx.options overrides the defaults for a source install", () => {
-    const options = resolveOptions({ triggerSize: 111000, autoCompact: true, keepSize: 5000 })
+    const options = resolveOptions({
+      triggerSize: 111000,
+      autoCompact: true,
+      keepSize: 5000,
+      requestKeyTtlHours: 12,
+    })
+    expect(options.requestKeyTtlHours).toBe(12)
     expect(options.triggerSize).toBe(111000)
     expect(options.autoCompact).toBe(true)
     expect(options.keepSize).toBe(5000)
@@ -48,6 +57,7 @@ describe("options", () => {
           triggerSize: 222000,
           keepSize: 7000,
           autoCompact: true,
+          requestKeyTtlHours: 24,
           pinEntries: { spec: "tasks/example.md" },
         }),
       )
@@ -56,6 +66,7 @@ describe("options", () => {
       expect(options.triggerSize).toBe(222000)
       expect(options.keepSize).toBe(7000)
       expect(options.autoCompact).toBe(true)
+      expect(options.requestKeyTtlHours).toBe(24)
       expect(options.prepareMargin).toBe(DEFAULT_OPTIONS.prepareMargin)
       // A user-added spec entry keeps the default guardrail pins.
       expect(options.pinEntries.spec).toBe("tasks/example.md")

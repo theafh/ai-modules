@@ -72,6 +72,8 @@ export interface InstructionEntryWrite {
 export interface TestContextExtras {
   directory?: string
   storage?: Map<string, unknown>
+  /** When set, the fake `storage.scan` serves at most this many entries per page. */
+  scanPageSize?: number
   sessionMessages?: Map<string, any[]>
   generate?: (input: GenerateInput) => Promise<{ text: string }> | { text: string }
   agentGet?: (input: { agentID: string }) => Promise<any> | any
@@ -119,11 +121,20 @@ export function makeContext(
     remove: async (key: string) => {
       storageMap.delete(key)
     },
-    scan: async ({ prefix }: { prefix: string }) => {
-      const entries = [...storageMap.entries()]
+    scan: async ({ prefix, after }: { prefix: string; after?: string }) => {
+      const matching = [...storageMap.entries()]
         .filter(([key]) => key.startsWith(prefix))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([key, value]) => ({ key, value }))
-      return { entries }
+      const pageSize = extras.scanPageSize
+      if (pageSize === undefined) return { entries: matching }
+      const start = after === undefined ? 0 : matching.findIndex((entry) => entry.key === after) + 1
+      const page = matching.slice(start, start + pageSize)
+      const hasMore = start + page.length < matching.length
+      return {
+        entries: page,
+        ...(hasMore ? { next: page[page.length - 1]?.key } : {}),
+      }
     },
   }
 
