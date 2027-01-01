@@ -2,9 +2,11 @@
 description: "Prevent a work item's later steps from dispatching while an earlier step's failed return still owes its on_error policy because a lower same-family step holds the ordered-action gate closed."
 scope: harness-plugins/opencode_v2/macro-loop
 created: 2026-12-30T21:34:14Z
-updated: 2026-12-31T15:01:03Z
-status: ready
+updated: 2027-01-01T15:32:47Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: Andreas Hoffmann
+design-extended: false
 ---
 
 # Apply an owed failure policy before advancing the work item

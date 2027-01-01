@@ -475,6 +475,153 @@ end
     expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2.r2")
   })
 
+  test("a gated skip holds a failing item's later steps until the sibling settles", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  step select $task on_error skip
+  step implement $task
+  step audit $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@t1", "s2@t2"])
+    // The later item fails its first step while the earlier item's step stays
+    // dispatched, so the ordered-action gate keeps the skip unapplied.
+    settle(runDir, child, "s2@t2", "boom", "failed")
+    for (let i = 0; i < 3; i++) await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].owedAction).toBe("failure")
+    expect(state.steps["s2@t2"].settledActionApplied).toBe(false)
+    let ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    expect(ids).not.toContain("s3@t2")
+    expect(ids).not.toContain("s4@t2")
+    expect(ids).toEqual(["s2@t1", "s2@t2"])
+
+    // Once the sibling's steps settle and the gate opens, the skip applies to
+    // the failing item's remaining steps and the run continues.
+    settle(runDir, child, "s2@t1", "selected")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+    settle(runDir, child, "s3@t1", "implemented")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+    settle(runDir, child, "s4@t1", "audited")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].status).toBe("skipped")
+    expect(state.steps["s3@t2"].status).toBe("skipped")
+    expect(state.steps["s4@t2"].status).toBe("skipped")
+    ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    expect(ids).not.toContain("s3@t2")
+    expect(ids).not.toContain("s4@t2")
+    expect(ids).toContain("s3@t1")
+    expect(ids).toContain("s4@t1")
+    expect(state.run.status).toBe("done")
+  })
+
+  test("a serial item's skip still skips its remaining steps in the same tick", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task
+  step select $task on_error skip
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@t1"])
+    settle(runDir, child, "s2@t1", "boom", "failed")
+    await tick(runDir, deps)
+    const state = readState(runDir) as RunState
+    expect(state.steps["s2@t1"].status).toBe("skipped")
+    expect(state.steps["s3@t1"].status).toBe("skipped")
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    expect(ids).not.toContain("s3@t1")
+    expect(ids).toContain("s2@t2")
+  })
+
+  test("a gated retry-skip holds the item's later steps until the retry re-pends", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child, clock } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  step select $task on_error retry(1) skip
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@t1", "s2@t2"])
+    settle(runDir, child, "s2@t2", "boom", "failed")
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].owedAction).toBe("failure")
+    expect(state.steps["s2@t2"].settledActionApplied).toBe(false)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+
+    // Settling the sibling's steps opens the gate; the retry re-pends the
+    // failing step and its later step stays held behind the retry.
+    settle(runDir, child, "s2@t1", "selected")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+    settle(runDir, child, "s3@t1", "implemented")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.steps["s2@t2"].status).toBe("pending")
+    expect(state.steps["s2@t2"].retries).toBe(1)
+    expect(state.steps["s2@t2"].settledActionApplied).toBe(true)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+
+    clock.advance(60_000)
+    await tick(runDir, deps)
+    const ids = child.dispatches.map((dispatch) => dispatch.stepId)
+    expect(ids.filter((id) => id === "s2@t2")).toHaveLength(2)
+    expect(ids).not.toContain("s3@t2")
+  })
+
+  test("a gated stop holds the item's later steps and stops the run once the gate opens", async () => {
+    const repo = tempRepo(tree(["a", "b"]))
+    const { runDir, deps, child } = await boot(
+      `macro pool
+foreach tasks(status=open) as task parallel 2
+  step select $task on_error stop
+  step implement $task
+end
+`,
+      repo,
+    )
+    withhold(child)
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).toEqual(["s2@t1", "s2@t2"])
+    settle(runDir, child, "s2@t2", "boom", "failed")
+    await tick(runDir, deps)
+    let state = readState(runDir) as RunState
+    expect(state.run.status).toBe("running")
+    expect(state.steps["s2@t2"].owedAction).toBe("failure")
+    expect(state.steps["s2@t2"].settledActionApplied).toBe(false)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+
+    settle(runDir, child, "s2@t1", "selected")
+    await tick(runDir, deps)
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+    settle(runDir, child, "s3@t1", "implemented")
+    await tick(runDir, deps)
+    state = readState(runDir) as RunState
+    expect(state.run.status).toBe("stopped")
+    expect(state.run.stopReason).toBe("on_error")
+    expect(child.dispatches.map((dispatch) => dispatch.stepId)).not.toContain("s3@t2")
+  })
+
   test("a top-level repeat runs its rounds one at a time", async () => {
     const { runDir, deps, child } = await boot(`macro pool
 repeat max_rounds=3 on_unmet stop

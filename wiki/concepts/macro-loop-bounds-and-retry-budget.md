@@ -1,7 +1,7 @@
 ---
 title: Macro-loop step bounds and retry budget
 created: 2026-12-03
-updated: 2026-12-29
+updated: 2027-01-01
 type: concept
 tags: [opencode, plugin]
 confidence: high
@@ -74,6 +74,8 @@ summary classifier, while `stop` and `escalate` (including a bare `retry(n)`,
 whose base policy is `stop`) park the run for a human answer.
 
 A step-level `skip` is lane-scoped, not step-scoped. Inside a `foreach` it marks every later step in that item `skipped` and decides the item's later repeat rounds, so an item whose `implement` fails never reaches `commit`, `audit`, or `finish`; a `do` iteration is abandoned the same way. That is what makes an unaudited task safe to leave in a backlog loop: `stacked-task-loop.macro` pairs an `audit` carrying `on_error skip` with an implement/audit repeat carrying `on_unmet abandon`, so a task that cannot be audited leaves the work set before its `finish` step.
+
+Scheduling holds the same line before the policy can apply. A terminal record with `owedAction: "failure"` and `settledActionApplied !== true` gates every later instance of its own work item — the instances whose `lane` equals the failing instance's `lane` or starts with `${lane}/`, matching the scope `markLaneSkipped` marks skipped — so the item's later steps never dispatch while the ordered-action gate stays closed behind a lower same-family sibling. Once the gate opens, `settleAll` phase 3 applies the policy (`skip` skips the remaining instances, `retry(n)` re-pends the record, `stop` stops the run) before any later step of the item can dispatch. The global `firstOwedBlockingIndex` blocker still covers only `stop`, `fail_fast`, and `escalate` records across all work items, and a question-bearing return on a base `skip` step stays out of that global blocker while the lane-scoped gate still holds the item's own later steps.
 
 Two boundaries qualify the ladder. A step outside any `foreach`, `do`, or `worktree` block has no lane to abandon, so its `skip` marks only itself and the next top-level step runs; a top-level `audit`/`finish` pair therefore needs a repeat's `on_unmet stop` or `abandon` as its guard. A top-level `worktree` block is a skip/abandon lane boundary: a step-level `skip` inside it marks every later pending instance in the block and its nested lanes `skipped` and decides the block's later repeat rounds. And a step-level `skip` abandons the innermost item only, so inside nested `foreach` blocks the enclosing item's later steps still run.
 

@@ -3200,3 +3200,10 @@ A query page records the open question of whether smart-compacting still earns i
 - queries/smart-compacting-keep-or-remove.md: created
 - concepts/opencode-plugin-loading.md: related-concepts link to the new query page
 - index.md: listed the new query page and updated the page count
+
+## [2027-01-01 16:39] update | Macro-loop holds a work item's later steps while its failure policy is owed
+
+The bounds page records that a terminal record with an unapplied `owedAction: "failure"` gates every later instance of its own work item until the ordered-action gate opens and the policy applies, while the global blocker keeps covering only `stop`, `fail_fast`, and `escalate`.
+
+- concepts/macro-loop-bounds-and-retry-budget.md: the failure-postures section adds the lane-scoped scheduler gate, its scope matching `markLaneSkipped`, the policy applying in `settleAll` phase 3 once the gate opens, and the split from `firstOwedBlockingIndex`; `updated:` becomes 2027-01-01
+- index.md: the bounds summary names the lane-scoped scheduler gate

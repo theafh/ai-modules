@@ -4955,6 +4955,20 @@ function eligible(state: RunState, index: number, now: number, blockedFrom: numb
   }
   if (!laneOrdered(state, index, instance)) return false
 
+  // A work item whose earlier record still owes its unapplied failure policy
+  // never advances its later instances: the policy may skip the item, re-pend
+  // the step, or stop the run, and only the ordered-action gate in `settleAll`
+  // may apply it. The lane scope matches `markLaneSkipped`; a lane-less
+  // top-level record gates only itself.
+  for (let lower = 0; lower < index; lower++) {
+    const other = state.instances[lower]
+    const otherRecord = state.steps[other.id]
+    if (!otherRecord || !isTerminalStatus(otherRecord.status)) continue
+    if (otherRecord.owedAction !== "failure" || otherRecord.settledActionApplied === true) continue
+    if (other.lane === "") continue
+    if (instance.lane === other.lane || instance.lane.startsWith(`${other.lane}/`)) return false
+  }
+
   const ownPlaceholder =
     instance.doIteration !== undefined
       ? doPlaceholderIndex(state, instance.doIteration.placeholderId)
@@ -5050,7 +5064,8 @@ function firstOwedBlockingIndex(state: RunState): number {
     const record = state.steps[instance.id]
     if (!record || record.status !== "failed" || record.settledActionApplied) continue
     // A question-bearing return on a base `skip` step resolves as a skip
-    // without classification, so it never holds back a later instance.
+    // without classification, so it never raises this global blocker; the
+    // lane-scoped gate in `eligible` still holds the item's own later steps.
     if (record.question !== undefined && basePolicy(instance.onError) === "skip") continue
     const classification = classify(record.classifierInput ?? record.summary ?? "")
     if (classification.response === "fail_fast" || classification.response === "escalate") {
