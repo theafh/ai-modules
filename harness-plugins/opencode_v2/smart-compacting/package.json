@@ -1,6 +1,6 @@
 {
   "name": "smart-compacting",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "An OpenCode 2 plugin that keeps a rolling summary and substitutes a compacted request on a cold or new-token trigger before the gateway would reject it.",
   "type": "module",
   "license": "MIT",

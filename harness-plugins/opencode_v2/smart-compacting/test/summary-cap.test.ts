@@ -262,6 +262,47 @@ describe("summary growth cap", () => {
     await context.cleanup()
   })
 
+  test("raising summarySize after a withheld summary re-attempts the same prompt", async () => {
+    const messages = makeTurns(5, 350)
+    const existing = "SMALL SUMMARY"
+    expect(estimateText(existing)).toBeLessThanOrEqual(SUMMARY_SIZE)
+    const storage = seedStorage({
+      sessionID: "s1",
+      messages,
+      summary: existing,
+      coveredEnd: 4,
+    })
+    const overCap = "HUGE ".repeat(500)
+    expect(estimateText(overCap)).toBeGreaterThan(SUMMARY_SIZE)
+
+    // First run: the regeneration overflows the cap and records a failure key.
+    const first = await setup(baseOptions(), {
+      storage,
+      generate: () => ({ text: overCap }),
+    })
+    const firstEvent = contextEvent({ sessionID: "s1", model: MODEL, messages: [...messages] })
+    await callContextHook(first, firstEvent)
+    await first.emit("session.step.ended", "s1")
+    expect(first.generateCalls).toHaveLength(1)
+    const afterFirst = first.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(afterFirst.summary).toBe(existing)
+    await first.cleanup()
+
+    // Second run: the raised cap changes the failure key, so the unchanged
+    // prompt is attempted again and its in-cap result is stored.
+    const second = await setup(baseOptions({ summarySize: 100_000 }), {
+      storage,
+      generate: () => ({ text: "FITS AFTER RAISE" }),
+    })
+    const secondEvent = contextEvent({ sessionID: "s1", model: MODEL, messages: [...messages] })
+    await callContextHook(second, secondEvent)
+    await second.emit("session.step.ended", "s1")
+    expect(second.generateCalls).toHaveLength(1)
+    const afterSecond = second.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(afterSecond.summary).toContain("FITS AFTER RAISE")
+    await second.cleanup()
+  })
+
   test("a cold request with a fresh over-cap held summary regenerates it before substitution", async () => {
     const messages = makeTurns(5, 350)
     const oversized = "OLD-OVER-CAP ".repeat(100)

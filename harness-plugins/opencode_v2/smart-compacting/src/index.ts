@@ -387,6 +387,7 @@ export default Plugin.define({
           fingerprint.model,
           fingerprint.instructionsHash,
           fingerprint.firstMessageKey,
+          String(options.summarySize),
           ...prompts,
         ].join("\u0000"),
       )
