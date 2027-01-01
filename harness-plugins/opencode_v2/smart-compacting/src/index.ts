@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { estimateRequestSize } from "./estimator.js"
+import { estimateRequestSize, hasInstructionKey } from "./estimator.js"
 import { computeKeepBoundary } from "./keep.js"
 import { loadConfigFile, resolveOptions, type SmartCompactingOptions } from "./options.js"
 import {
@@ -89,6 +89,8 @@ interface RequestState {
   force?: boolean
   lastRejectionAt?: number
   failedSummaryKey?: string
+  /** Whether the previous outgoing request was substituted with a summary. */
+  substituted?: boolean
 }
 
 interface CachedRequest {
@@ -116,19 +118,6 @@ interface StoredContextMessage {
     reasoning?: number
     cache?: { read?: number; write?: number }
   }
-}
-
-function hasInstructionKey(system: ReadonlyArray<unknown>, key: string): boolean {
-  for (const part of system) {
-    if (!part || typeof part !== "object") continue
-    const metadata = (part as Record<string, unknown>).metadata as
-      | Record<string, unknown>
-      | undefined
-    const experimental = metadata?.experimental as Record<string, unknown> | undefined
-    const instructions = experimental?.instructions as Record<string, unknown> | undefined
-    if (instructions?.key === key) return true
-  }
-  return false
 }
 
 function withPinnedParts(
@@ -417,14 +406,16 @@ export default Plugin.define({
       } catch {
         contextList = []
       }
+      const pinned = await ensurePinnedEntries(sessionID)
+      const requestState = (await readRequestState(sessionID)) ?? {}
       const estimate = estimateRequestSize({
         system: originalSystem,
         tools: event.tools as Record<string, unknown> | undefined,
         messages: originalMessages,
         context: contextList,
+        pinned,
+        substituted: requestState.substituted === true,
       })
-      const pinned = await ensurePinnedEntries(sessionID)
-      const requestState = (await readRequestState(sessionID)) ?? {}
       let held = await readSummary(sessionID)
 
       const cold =
@@ -508,6 +499,7 @@ export default Plugin.define({
         instructionsHash: fingerprint.instructionsHash,
         firstMessageKey: fingerprint.firstMessageKey,
         force: false,
+        substituted: substitute,
       })
     })
 

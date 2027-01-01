@@ -22,7 +22,7 @@ describe("estimator", () => {
     expect(estimateText(text)).not.toBe(88)
   })
 
-  test("sums system, tools, and messages with the last assistant usage", () => {
+  test("uses the last assistant measurement plus trailing messages without double-counting system and tools", () => {
     const system = [{ type: "text", text: "system prompt" }]
     const tools = { read: { description: "read a file", input: { type: "object" } } }
     const messages = [{ role: "user", content: [{ type: "text", text: "hello" }] }]
@@ -34,10 +34,16 @@ describe("estimator", () => {
     ]
     const measurement = lastAssistantMeasurement(context as any)
     expect(measurement).toEqual({ tokens: 465, trailingCount: 0 })
-    const expected =
-      estimateSystem(system) + estimateTools(tools) + 465
+    const expected = 465
     expect(estimateRequestSize({ system, tools, messages, context: context as any })).toBe(
       expected,
+    )
+    // A double-counting implementation adding system and tools beside the
+    // measurement returns a strictly larger value.
+    const doubleCounted = estimateSystem(system) + estimateTools(tools) + 465
+    expect(doubleCounted).toBeGreaterThan(expected)
+    expect(estimateRequestSize({ system, tools, messages, context: context as any })).not.toBe(
+      doubleCounted,
     )
   })
 
@@ -63,20 +69,112 @@ describe("estimator", () => {
     ]
     const system = [{ type: "text", text: "sys" }]
     const tools = {}
-    const expected =
-      estimateSystem(system) +
-      estimateTools(tools) +
-      1000 +
-      estimateMessages(messages.slice(2))
+    const expected = 1000 + estimateMessages(messages.slice(2))
     expect(estimateRequestSize({ system, tools, messages, context: context as any })).toBe(
       expected,
     )
     // A tail located by ID would find no matching IDs and estimate all messages.
-    const allMessages =
-      estimateSystem(system) + estimateTools(tools) + estimateMessages(messages)
+    const allMessages = 1000 + estimateMessages(messages)
     expect(estimateRequestSize({ system, tools, messages, context: context as any })).not.toBe(
       allMessages,
     )
+  })
+
+  test("a no-measurement fixture still adds system and tools to all messages", () => {
+    const system = [{ type: "text", text: "system prompt" }]
+    const tools = { read: { description: "read a file", input: { type: "object" } } }
+    const messages = [{ role: "user", content: [{ type: "text", text: "hello" }] }]
+    const expected =
+      estimateSystem(system) + estimateTools(tools) + estimateMessages(messages)
+    const actual = estimateRequestSize({ system, tools, messages, context: [] })
+    expect(actual).toBe(expected)
+    // An implementation omitting system and tools returns a smaller value.
+    expect(actual).not.toBe(estimateMessages(messages))
+  })
+
+  test("a substituted previous request ignores the stale last measurement", () => {
+    const system = [{ type: "text", text: "system prompt" }]
+    const tools = { read: { description: "read a file", input: { type: "object" } } }
+    const messages = [{ role: "user", content: [{ type: "text", text: "hello" }] }]
+    const context = [{ type: "assistant", tokens: { input: 5000, output: 0, reasoning: 0 } }]
+    const noMeasurement = estimateRequestSize({ system, tools, messages, context: [] })
+    expect(
+      estimateRequestSize({
+        system,
+        tools,
+        messages,
+        context: context as any,
+        substituted: true,
+      }),
+    ).toBe(noMeasurement)
+    const measured = estimateRequestSize({ system, tools, messages, context: context as any })
+    expect(measured).toBe(5000)
+    expect(measured).not.toBe(noMeasurement)
+  })
+
+  test("skips an empty-token assistant message and uses the last measured one", () => {
+    const usage = { input: 1000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+    const measuredThenEmpty = [
+      { type: "assistant", tokens: usage },
+      { type: "assistant", tokens: {} },
+    ]
+    expect(lastAssistantMeasurement(measuredThenEmpty as any)).toEqual({
+      tokens: 1000,
+      trailingCount: 1,
+    })
+    const emptyThenMeasured = [
+      { type: "assistant", tokens: {} },
+      { type: "assistant", tokens: usage },
+    ]
+    expect(lastAssistantMeasurement(emptyThenMeasured as any)).toEqual({
+      tokens: 1000,
+      trailingCount: 0,
+    })
+  })
+
+  test("an only empty-token assistant message takes the no-measurement branch", () => {
+    const system = [{ type: "text", text: "system prompt" }]
+    const tools = { read: { description: "read a file", input: { type: "object" } } }
+    const messages = [{ role: "user", content: [{ type: "text", text: "hello" }] }]
+    const context = [{ type: "assistant", tokens: {} }]
+    expect(lastAssistantMeasurement(context as any)).toBeUndefined()
+    const expected =
+      estimateSystem(system) + estimateTools(tools) + estimateMessages(messages)
+    expect(estimateRequestSize({ system, tools, messages, context: context as any })).toBe(
+      expected,
+    )
+  })
+
+  test("counts each pinned entry once, skipping one already present in system", () => {
+    const presentText = "p".repeat(3500)
+    const absentText = "q".repeat(3500)
+    const system = [
+      { type: "text", text: "base" },
+      {
+        type: "text",
+        text: presentText,
+        metadata: { experimental: { instructions: { key: "present", text: presentText } } },
+      },
+    ]
+    const tools = {}
+    const messages = [{ role: "user", content: [{ type: "text", text: "hello" }] }]
+    const pinned = [
+      { key: "present", text: presentText },
+      { key: "absent", text: absentText },
+    ]
+    const pinnedAbsent = estimateText(absentText)
+    const pinnedPresent = estimateText(presentText)
+    const noMeasurement =
+      estimateSystem(system) + estimateTools(tools) + estimateMessages(messages) + pinnedAbsent
+    const actual = estimateRequestSize({ system, tools, messages, context: [], pinned })
+    expect(actual).toBe(noMeasurement)
+    // A present key counted again, or an absent key omitted, changes the sum.
+    expect(actual).not.toBe(noMeasurement + pinnedPresent)
+    expect(actual).not.toBe(noMeasurement - pinnedAbsent)
+    const context = [{ type: "assistant", tokens: { input: 5000 } }]
+    expect(
+      estimateRequestSize({ system, tools, messages, context: context as any, pinned }),
+    ).toBe(5000 + pinnedAbsent)
   })
 
   test("hashes runtime-shaped instruction sources except the plugin-pinned keys", () => {

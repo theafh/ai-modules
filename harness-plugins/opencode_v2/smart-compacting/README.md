@@ -12,7 +12,7 @@ The defaults are:
 
 ```jsonc
 {
-  "triggerSize": 320000,
+  "triggerSize": 280000,
   "keepSize": 60000,
   "autoCompact": false,
   "prepareMargin": 40000,
@@ -29,13 +29,18 @@ The defaults are:
 
 - `triggerSize` is a whole-request token budget over system instructions, tool
   schemas, and messages, with headroom under the gateway's 350,000-token cold
-  limit for estimator drift.
+  limit for estimator drift. The default is `280000`, derived from the measured
+  gateway gate gap: the largest gap between the raw-body gate (`raw body bytes /
+  3.6`) and the last measured assistant `usageTotal` is 67,477 tokens, so
+  `350,000 - 67,477 = 282,523`, rounded down to `280000`.
 - `keepSize` is the largest full-turn suffix kept verbatim. The tail snaps to a
   user message so a tool call is never split from its result; `minTailTurns` is
   the fewest full turns the tail may hold, and an oversized last turn is kept
   whole with a warning.
 - `prepareMargin` starts rolling-summary preparation at
-  `triggerSize - prepareMargin`, so the summary is ready before the trigger.
+  `triggerSize - prepareMargin` (`240,000` by default), so the summary is ready
+  before the trigger. It stays at `40000` because the measured per-turn trailing
+  growth is at most 6,382 tokens.
 - `coldAfterHours` mirrors the gateway's cache lifetime.
 - `autoCompact: true` applies the summary at the trigger regardless of warmth;
   `false` (the default) leaves a warm session untouched even above the trigger.
@@ -112,7 +117,7 @@ transcript or fingerprint changes or a later preparation succeeds.
 | --- | --- | --- |
 | Trigger | request size against a window percentage or token buffer | configurable request budget plus cache warmth |
 | Warm sessions | compact at the threshold even when warm | leave warm sessions untouched; substitute only on cold resume or changed prefix |
-| Background preparation | on by default, starts near `threshold - 60k` (~790k on a 1M window) | independent of `auto`; starts at `triggerSize - prepareMargin` (280k by default); persisted in plugin storage |
+| Background preparation | on by default, starts near `threshold - 60k` (~790k on a 1M window) | independent of `auto`; starts at `triggerSize - prepareMargin` (240k by default); persisted in plugin storage |
 | Applying the summary | synchronously on overflow, after a rejected request | predictively, before dispatch, with no failed request |
 | Head | system prompt and instruction files | plus the spec and guardrails pinned through `session.instructions.entry.put` |
 | Emergency summary | may truncate the oldest exchanges | uses the summary built while the history was healthy |
@@ -120,7 +125,7 @@ transcript or fingerprint changes or a later preparation succeeds.
 
 Native 2.4.2 background preparation starts near `threshold - 60k` and so never
 pre-empts a 350k cold rejection; the plugin's preparation starts at
-`triggerSize - prepareMargin` (280k by default) and runs from a
+`triggerSize - prepareMargin` (240k by default) and runs from a
 `session.step.ended` subscription, so a long loop that never goes idle still
 prepares a summary.
 

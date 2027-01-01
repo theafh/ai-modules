@@ -14,7 +14,7 @@ import { makeTurns } from "./fixtures.js"
 describe("options", () => {
   test("defaults apply with no configuration and pin the four guardrail documents", () => {
     const options = resolveOptions()
-    expect(options.triggerSize).toBe(320000)
+    expect(options.triggerSize).toBe(280000)
     expect(options.keepSize).toBe(60000)
     expect(options.autoCompact).toBe(false)
     expect(options.prepareMargin).toBe(40000)

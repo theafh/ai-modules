@@ -14,11 +14,32 @@ export interface StoredMessageLike {
   readonly tokens?: UsageLike
 }
 
+export interface PinnedEntryLike {
+  readonly key: string
+  readonly text: string
+}
+
 export interface EstimateRequestInput {
   readonly system?: ReadonlyArray<unknown>
   readonly tools?: Record<string, unknown>
   readonly messages: ReadonlyArray<unknown>
   readonly context?: ReadonlyArray<StoredMessageLike>
+  readonly pinned?: ReadonlyArray<PinnedEntryLike>
+  readonly substituted?: boolean
+}
+
+/** Whether a system part already carries the pinned instruction entry key. */
+export function hasInstructionKey(system: ReadonlyArray<unknown>, key: string): boolean {
+  for (const part of system) {
+    if (!part || typeof part !== "object") continue
+    const metadata = (part as Record<string, unknown>).metadata as
+      | Record<string, unknown>
+      | undefined
+    const experimental = metadata?.experimental as Record<string, unknown> | undefined
+    const instructions = experimental?.instructions as Record<string, unknown> | undefined
+    if (instructions?.key === key) return true
+  }
+  return false
 }
 
 /** Estimates a token count from the UTF-8 JSON bytes of a value. */
@@ -92,28 +113,54 @@ export function lastAssistantMeasurement(
     const isAssistant = message.type === "assistant" || message.role === "assistant"
     if (!isAssistant) continue
     if (!message.tokens) continue
+    const tokens = usageTotal(message.tokens)
+    // A rejection's error assistant message carries `tokens: {}` with a zero
+    // total; skip it and use the last successful measured message.
+    if (tokens <= 0) continue
     return {
-      tokens: usageTotal(message.tokens),
+      tokens,
       trailingCount: context.length - 1 - index,
     }
   }
   return undefined
 }
 
+/** Estimates the size of the pinned entries not already present in system. */
+function estimatePinned(
+  pinned: ReadonlyArray<PinnedEntryLike> | undefined,
+  system: ReadonlyArray<unknown> | undefined,
+): number {
+  if (!pinned || pinned.length === 0) return 0
+  const systemParts = system ?? []
+  let total = 0
+  for (const entry of pinned) {
+    if (hasInstructionKey(systemParts, entry.key)) continue
+    total += estimateText(entry.text)
+  }
+  return total
+}
+
 /**
- * Estimates the whole outgoing request: system instructions, tool schemas, the
- * last assistant measurement, and a byte-based estimate of the messages after
- * it.
+ * Estimates the whole outgoing request. When the previous request was not
+ * substituted and a last assistant measurement exists, the measurement already
+ * includes system instructions and tool schemas, so only the trailing messages
+ * and the pinned entries absent from system are added. Otherwise system, tools,
+ * and all messages are estimated directly. Pinned entries already present in
+ * system are not added again.
  */
 export function estimateRequestSize(input: EstimateRequestInput): number {
   const measurement = lastAssistantMeasurement(input.context)
-  const systemTokens = estimateSystem(input.system)
-  const toolsTokens = estimateTools(input.tools)
-  if (measurement) {
+  const pinnedTokens = estimatePinned(input.pinned, input.system)
+  if (measurement && input.substituted !== true) {
     const count = Math.min(measurement.trailingCount, input.messages.length)
     const trailing =
       count > 0 ? input.messages.slice(input.messages.length - count) : []
-    return systemTokens + toolsTokens + measurement.tokens + estimateMessages(trailing)
+    return measurement.tokens + estimateMessages(trailing) + pinnedTokens
   }
-  return systemTokens + toolsTokens + estimateMessages(input.messages)
+  return (
+    estimateSystem(input.system) +
+    estimateTools(input.tools) +
+    estimateMessages(input.messages) +
+    pinnedTokens
+  )
 }

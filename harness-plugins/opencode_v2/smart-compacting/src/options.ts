@@ -42,7 +42,7 @@ export interface SmartCompactingFileConfig {
 }
 
 export const DEFAULT_OPTIONS: Readonly<SmartCompactingOptions> = {
-  triggerSize: 320000,
+  triggerSize: 280000,
   keepSize: 60000,
   autoCompact: false,
   prepareMargin: 40000,

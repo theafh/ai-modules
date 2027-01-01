@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { estimateText } from "../src/budget.js"
 import { requestStorageKey, summaryStorageKey, type HeldSummary } from "../src/index.js"
+import { fingerprintOf } from "../src/summary.js"
 import {
   assistantToolCall,
   callContextHook,
@@ -113,6 +115,90 @@ describe("apply and pinned entries", () => {
 
       // The stored session messages were never rewritten.
       expect(context.sessionMessages.get("s1")).toEqual(messages)
+      await context.cleanup()
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  test("wires pinned entries and the substituted flag into the trigger estimate", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "smart-compacting-trigger-wiring-"))
+    try {
+      const pinnedText = "p".repeat(3500)
+      writeFileSync(join(directory, "CHARTER.md"), pinnedText)
+      const model = { providerID: "gateway", id: "model-a" }
+      const messages = makeTurns(4, 10)
+      const now = 1_000_000
+      const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
+      const held: HeldSummary = {
+        summary: "SEEDED SUMMARY",
+        coveredEnd: 4,
+        tailLength: messages.length - 4,
+        model: fingerprint.model,
+        instructionsHash: fingerprint.instructionsHash,
+        firstMessageKey: fingerprint.firstMessageKey,
+        updatedAt: 0,
+      }
+      const storage = new Map<string, unknown>([
+        [summaryStorageKey("s1"), held],
+        [
+          requestStorageKey("s1"),
+          {
+            lastRequestAt: now,
+            model: fingerprint.model,
+            instructionsHash: fingerprint.instructionsHash,
+            firstMessageKey: fingerprint.firstMessageKey,
+          },
+        ],
+      ])
+      const context = await setup(
+        {
+          triggerSize: 1500,
+          prepareMargin: 100,
+          keepSize: 130,
+          minTailTurns: 2,
+          autoCompact: true,
+          now: () => now,
+        },
+        {
+          directory,
+          storage,
+          sessionMessages: new Map([
+            ["s1", [{ type: "assistant", tokens: { input: 1000, output: 0, reasoning: 0 } }]],
+          ]),
+        },
+      )
+      const measuredWithoutPinned = 1000
+      const measuredWithPinned = 1000 + estimateText(pinnedText)
+      expect(measuredWithoutPinned).toBeLessThan(1500)
+      expect(measuredWithPinned).toBeGreaterThanOrEqual(1500)
+
+      // Warm request: the stored measurement plus the pinned file's text
+      // crosses the trigger, so autoCompact substitutes. Without the pinned
+      // term the estimate stays below the trigger and the warm request is left
+      // untouched.
+      const first = contextEvent({
+        sessionID: "s1",
+        model,
+        system: BASE_SYSTEM,
+        messages: [...messages],
+      })
+      await callContextHook(context, first)
+      expect(first.messages.length).toBeLessThan(messages.length)
+      expect(first.system.some((part: any) => part.text === "SEEDED SUMMARY")).toBe(true)
+
+      // The next request follows a substituted one: the stored measurement is
+      // ignored, so the estimate falls below the trigger and the request is not
+      // substituted even though the measured estimate would cross it.
+      const second = contextEvent({
+        sessionID: "s1",
+        model,
+        system: BASE_SYSTEM,
+        messages: [...messages],
+      })
+      await callContextHook(context, second)
+      expect(second.messages).toEqual(messages)
+      expect(second.system.some((part: any) => part.text === "SEEDED SUMMARY")).toBe(false)
       await context.cleanup()
     } finally {
       rmSync(directory, { recursive: true, force: true })
