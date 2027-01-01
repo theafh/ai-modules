@@ -2,8 +2,8 @@
 description: "Handle an oversized last turn in smart-compacting's keep boundary: computeKeepBoundary keeps a turn that alone exceeds keepSize whole, defeating the budget."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T13:23:01Z
-status: open
+updated: 2026-12-31T17:00:37Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -20,14 +20,14 @@ Handle the case where the last turn alone exceeds `keepSize`: `computeKeepBounda
 
 ## Approach
 
-1. Decide the behaviour for an oversized last turn: keep it whole and raise the estimate (so the trigger accounts for it), or bound the kept tail differently while keeping the request valid (a tool-call/result pair must not be split).
-2. Make the warning actionable: record it in the request state or log so an oversized turn is visible rather than silent.
-3. Add a test with a last turn larger than `keepSize`: the request estimate reflects the turn's size and the trigger accounts for it.
+1. Keep an oversized last turn whole — the existing `computeKeepBoundary` behaviour, since bounding it differently would split a tool-call/result pair and produce an invalid request — and act on the over-limit risk: compute `estimateRequestSize` over the would-be substituted request (the system parts after `withPinnedParts` with the held summary appended, `event.tools`, and `boundary.kept` as the messages, passed with no `context` so the estimator takes its `systemTokens + toolsTokens + estimateMessages(input.messages)` branch over the whole kept tail) and compare it against the gateway's 350,000-token cold limit, named as an exported constant `GATEWAY_COLD_TOKEN_LIMIT = 350_000` following the existing `SUMMARY_REQUEST_TOKEN_LIMIT` convention; when that estimate exceeds the limit, withhold the substitution and send the request uncompacted rather than rewriting the prefix into a cache miss.
+2. Make the existing warning actionable without re-stating the decision: `computeKeepBoundary` already emits `boundary.warning` and calls `onWarning` (wired to `console.warn` in `src/index.ts`), so record the outcome once as `requestState.oversizedLastTurn: boolean` through `updateRequestState`, merged into the `context` hook's trailing whole-spread `writeRequestState` in `src/index.ts`. The substitution condition stays stated once in step 1 and reads that request's own `computeKeepBoundary` result in `src/index.ts`; the persisted flag is observability only and is not an input to the substitution decision.
+3. Add a test with a last turn larger than `keepSize` whose kept tail would push the substituted request past the gateway limit: assert the substitution is withheld and the request is sent uncompacted, while an under-limit fixture still substitutes; the over-limit fixture fails on today's tree.
 
 **Out of scope:** the estimator formula; the summary cap.
 
 ## Acceptance
 
-- A fixture whose last turn exceeds `keepSize` produces an estimate that includes the turn's full size and a recorded warning; `bun test` covers it.
+- A fixture whose oversized kept tail would push the substituted request past the gateway limit sends the request uncompacted with `event.messages` unchanged, while a fixture whose kept tail stays under the limit still substitutes; `bun test` covers both.
 - The keep boundary still never splits a tool call from its result; the existing keep-boundary tests pass.
 - `bun test` and `bun run typecheck` pass.

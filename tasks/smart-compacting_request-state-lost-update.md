@@ -2,8 +2,8 @@
 description: "Fix the smart-compacting request-state lost-update race: the context hook writes a pre-read spread back after awaits, overwriting concurrent response-hook writes."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T13:23:01Z
-status: open
+updated: 2026-12-31T17:29:15Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -22,13 +22,13 @@ Stop the `context` hook from overwriting concurrent request-state writes. It rea
 ## Approach
 
 1. Write the context hook's fields through the same `updateRequestState` merge helper the response hook uses, so the merge happens inside the update rather than on a stale read.
-2. Keep the `force` clear conditional on the substitution (the separate force-flag task); the merge write must not re-introduce the unconditional clear.
+2. Keep the `force` clear conditional on the substitution: [smart-compacting_force-flag-clear.md](smart-compacting_force-flag-clear.md) ships first and writes `force: false` only when `substitute` was true; the merge write carries that conditional clear rather than re-introducing today's unconditional `force: false`.
 3. Add a test that interleaves a response-hook write between the context hook's read and write and asserts both `force`/`lastRejectionAt` and `lastRequestAt` survive.
 
 **Out of scope:** changing the request-state key layout or its GC.
 
 ## Acceptance
 
-- A test that interleaves `updateRequestState` between the context hook's read and write keeps both writes: `force: true` and `lastRejectionAt` survive, and `lastRequestAt` is updated.
+- A test that interleaves `updateRequestState` between the context hook's read and write keeps both writes: the interleaved `context` call is a non-substituting one, so `force: true` and `lastRejectionAt` survive and `lastRequestAt` is updated.
 - The context hook no longer writes a pre-read spread; `rg` shows the `writeRequestState` call replaced by the merge helper.
 - `bun test` and `bun run typecheck` pass.

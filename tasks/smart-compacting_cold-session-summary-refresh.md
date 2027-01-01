@@ -2,8 +2,8 @@
 description: "Fix smart-compacting warm-only preparation: cold and daily sessions resume with no or stale held summary and are rejected; prepare at the warm-run end or refresh on the cold path."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T13:23:01Z
-status: open
+updated: 2026-12-31T15:13:53Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -22,17 +22,18 @@ Make a valid held summary exist when a cold request is sent: prepare at the end 
 
 ## Approach
 
-1. Choose one of two paths and state it in the README "Warm-only preparation and bounded summary requests" section: prepare the summary at the end of the warm run when the session goes idle (before the next cold resume), or allow a bounded summary refresh on the cold path when a held summary exists but no longer covers the kept tail or its prefix no longer matches.
+1. Allow a bounded summary refresh on the cold path, and state that rule in the README "Warm-only preparation and bounded summary requests" section: on a cold request at or above `triggerSize` (the shipped substitution condition in `src/index.ts`), when no valid summary covers the kept tail (no held summary, a stale `coveredEnd`, or a prefix mismatch), run one summary request bounded by `SUMMARY_REQUEST_TOKEN_LIMIT` before the request is sent. Warm-run-end preparation is not the chosen path: a session whose first request is cold (`requestState.lastRequestAt === undefined` sets `cold` in `src/index.ts`) has no previous warm run to prepare at, which covers the 13 no-summary rows.
 2. Keep the fallback intact: when no valid summary covers the kept tail after the refresh attempt, the request still goes uncompacted.
-3. Re-prepare from scratch when the prefix mismatches (model, `instructionsHash`, `firstMessageKey`), and invalidate a summary whose `coveredEnd` exceeds the message list after a compaction.
+3. Re-prepare from scratch when the prefix mismatches (model, `instructionsHash`, `firstMessageKey`).
 4. Add tests: a cold resume with a stale summary triggers a bounded refresh and then substitutes; a cold session with no summary follows the chosen path; a failed refresh still sends uncompacted.
+5. Rewrite in place the passages that pin warm-only preparation so each states the settled path: the tests `test/trigger.test.ts` "a cold resume substitutes the held summary and starts no fresh summary request" and `test/rolling.test.ts` "a cold session at or above the preparation threshold starts no summary request", and the comments in `src/index.ts` that call preparation warm-only (above `if (cached.cold) return` in `prepareSummary`) and that call a changed prefix a cold trigger that starts re-summarization at the next step end (above `const valid = held` in the `context` hook). Re-derive each assertion under the settled path: a test whose pinned behaviour the settled path still produces keeps its name with its comment updated, and one whose behaviour the settled path changes is rewritten to assert the new outcome rather than deleted.
 
-**Out of scope:** the estimator and trigger; the summary size cap; the warm-class policy.
+**Out of scope:** the estimator and trigger; the summary size cap; the warm-rejection substitution policy, owned by [smart-compacting_warm-class-policy.md](smart-compacting_warm-class-policy.md).
 
 ## Acceptance
 
-- A cold resume with a stale or prefix-mismatched held summary substitutes the refreshed summary on the request after preparation; `bun test` covers it with a fake clock and a fake summarizer.
-- A cold session that never went warm either prepares at the end of its previous warm run or refreshes on the cold path, per the chosen design; `bun test` covers the chosen path.
+- A cold resume at or above `triggerSize` with a stale or prefix-mismatched held summary substitutes the refreshed summary on the request after preparation; `bun test` covers it with a fake clock and a fake summarizer.
+- A cold session that never went warm, holds no summary, and sends a request at or above `triggerSize` starts one bounded summary refresh on that cold request and substitutes the resulting summary; `bun test` covers it with a fake clock and a fake summarizer.
 - A refresh whose summarizer call rejects still sends the request uncompacted and stores no partial summary.
 - The README "Warm-only preparation and bounded summary requests" section states the chosen rule and drops the sentence that a cold resume never initiates a fresh summary request when the chosen path does.
 - `bun test` and `bun run typecheck` pass.

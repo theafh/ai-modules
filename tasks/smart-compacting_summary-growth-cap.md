@@ -2,8 +2,8 @@
 description: "Cap smart-compacting's held summary and bound the compaction hook's returned summary; combineSummary grows unbounded (max 292,370 chars)."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2026-12-31T13:23:01Z
-status: open
+updated: 2027-01-01T08:56:21Z
+status: ready
 reported-by: Andreas Hoffmann
 ---
 
@@ -16,23 +16,25 @@ Bound the held summary's size and the summary the `compaction` hook returns. `co
 ## Context
 
 - `combineSummary` in `src/summary.ts` builds the next summary text from the previous summary and the delta; the `compaction` hook in `src/index.ts` sets `event.result = { summary: held.summary }` when `isSummaryFresh` holds, with no size bound.
-- Dropping the oldest text while keeping `coveredEnd` would create a gap `summaryCoversTail` cannot see, because it checks coverage by `coveredEnd` and the keep-boundary index only; regenerating from the original messages at the new `coveredEnd` is the gap-free way to shrink.
+- Dropping the oldest text while keeping `coveredEnd` would create a gap `summaryCoversTail` cannot see, because it checks coverage by `coveredEnd` and the keep-boundary index only; regenerating from the preparing request's `messages` at the current `coveredEnd` is the gap-free way to shrink.
 - The rolling-summary rules ("summarize only the delta and extend the held summary", "summarize everything before the keep boundary", "invalidate the held summary when the tail since its covered range exceeds `keepSize`") are in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md); warm-only preparation is in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md).
 - Plugin storage held 397 summary keys all-time and 372 updated in the window; the summary text written in the window totals 8,583,391 bytes.
 
 ## Approach
 
-1. Add a summary size cap (tokens or characters, named in `src/options.ts` with a default) checked after each `combineSummary`.
-2. When the cap is exceeded, regenerate the summary from the stored original messages at the current `coveredEnd` in one summariser pass instead of dropping text; if regeneration fails, keep the existing summary and log the failure.
-3. Bound the `compaction` hook's returned summary: when the held summary exceeds the cap, regenerate it first or return no result so the native compaction generates a fresh one.
-4. Record in the README option list what the cap is and what happens on overflow.
+1. Add a `summarySize` option in `src/options.ts` (default `60000` tokens, matching `keepSize`; measured with `estimateText` at `BYTES_PER_TOKEN = 3.5` like the other token options), checked on the completed summary — the `held.summary` written after the chunk loop in `prepareSummary` and the value read back from storage — not on each intermediate `combineSummary` chunk; when a stored summary is already above the cap, preparation regenerates it from the covered range instead of reusing it. This cap check runs before the backward-boundary reuse branch of the live sibling [covered-end-fallback](smart-compacting_covered-end-fallback.md), which reuses a held summary unchanged and makes no summariser call when `coveredEnd` exceeds the new keep boundary: an over-cap held summary is regenerated even when its `coveredEnd` also exceeds the new keep boundary, while an in-cap held summary takes the sibling's reuse path with no summariser call. The sibling's own Acceptance ("no summariser call is made") therefore holds for an in-cap held summary; the reciprocal in-cap precondition and back-link in `tasks/smart-compacting_covered-end-fallback.md` are that task's repair, not this one's.
+2. When the cap is exceeded, regenerate the summary at the current `coveredEnd` instead of dropping text, from the preparing request's `messages` (`lastRequestCache.get(sessionID).messages`, recorded from the `context` hook's `event.messages`), sliced `messages.slice(0, coveredEnd)`: run that covered range through `buildSummaryPrompts`, so every generated prompt stays at or below `SUMMARY_REQUEST_TOKEN_LIMIT`, and combine the chunk results with `combineSummary`. On overflow this supersedes the delta-only "summarize only the delta and extend the held summary" rule, which still governs the ordinary extension path; `test/rolling.test.ts`'s non-overflow delta-only pin therefore stays as written. If regeneration fails, keep the existing summary and log the failure. If the regenerated summary still exceeds the cap, withhold it and log the outcome, leaving the existing summary unchanged rather than storing the over-cap text. A failed regeneration records a failure key over its regeneration prompts, so the unchanged retry is skipped, as the delta-preparation failure key already does.
+3. Bound both hook consumers of the held summary. The `compaction` hook: when the held summary exceeds the cap, return no result so the native compaction generates a fresh one. The hook stays model-free: the warm-only rule (`README.md` "Warm-only preparation and bounded summary requests") and the pinned tests in `test/hooks.test.ts` that assert `context.generateCalls` is unchanged across `overflow`, `manual`, and `threshold` compaction forbid a summary-generation request from this hook, as does **Out of scope:** the cold-path refresh. The `context` substitution path: an over-cap `held.summary` is withheld — the substitution block is skipped and the uncompacted request is sent — so an oversized summary is never appended to `event.system`.
+4. Rewrite the README in place rather than appending beside its existing claims. Add `summarySize` to the `## Options` list with the cap's value and the overflow behaviour, and rewrite the two statements in `## Cold-trigger rule` that the cap makes false — "sets a force flag that substitutes exactly the next request while a valid held summary exists" and "The `compaction` hook returns the held summary through `event.result` while it is valid" — each gaining the within-cap condition, so the README states that an over-cap held summary is neither substituted nor returned.
 
 **Out of scope:** the estimator; the cold-path refresh; the warm-class policy.
 
 ## Acceptance
 
 - A fixture whose summary exceeds the cap regenerates from the originals at `coveredEnd`; `bun test` covers it and asserts the regenerated text covers the same range with no gap.
-- A `compaction` hook call with an oversized held summary returns no result or a regenerated summary within the cap, never the oversized text; `bun test` covers it.
-- A failed regeneration leaves the existing summary in place and stores no partial summary.
-- README names the cap option and the overflow behaviour.
+- A `compaction` hook call with an oversized held summary sets no `event.result` and makes no summariser call (`context.generateCalls` unchanged), never returning the oversized text; `bun test` covers it.
+- A `context` hook call whose held summary exceeds the cap skips substitution: `event.messages` keeps the full history and no summary text is appended to `event.system`; `bun test` covers it.
+- A failed regeneration issues the regeneration prompts and, on failure, leaves the existing summary in place and stores no partial summary; `bun test` covers it.
+- A regeneration that still exceeds the cap is withheld: the regeneration prompts were issued, the held summary stays unchanged and no over-cap text is stored; a failed regeneration records a failure key over its regeneration prompts so the unchanged retry makes no summariser call. `bun test` covers both.
+- README names the cap option and the overflow behaviour, and no statement remains claiming the `compaction` hook returns the held summary whenever it is valid or that a substitution applies an over-cap summary.
 - `bun test` and `bun run typecheck` pass.
