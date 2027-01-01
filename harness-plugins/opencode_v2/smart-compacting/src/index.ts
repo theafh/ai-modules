@@ -498,7 +498,10 @@ export default Plugin.define({
         model: fingerprint.model,
         instructionsHash: fingerprint.instructionsHash,
         firstMessageKey: fingerprint.firstMessageKey,
-        force: false,
+        // Clear the force flag only when a substitution was actually applied;
+        // a forced request with no valid held summary keeps the flag so a later
+        // request can substitute.
+        ...(substitute ? { force: false } : {}),
         substituted: substitute,
       })
     })

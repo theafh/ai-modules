@@ -396,6 +396,68 @@ describe("fallback and compaction", () => {
     await context.cleanup()
   })
 
+  test("a forced request with no valid summary keeps the force flag until a substitution clears it", async () => {
+    let now = 1_000_000
+    const model = { providerID: "gateway", id: "model-a" }
+    const messages = makeTurns(4, 350)
+    const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      {
+        generate: () => ({ text: "HELD SUMMARY" }),
+        storage: new Map<string, unknown>([
+          [
+            requestStorageKey("s1"),
+            {
+              lastRequestAt: now,
+              model: fingerprint.model,
+              instructionsHash: fingerprint.instructionsHash,
+              firstMessageKey: fingerprint.firstMessageKey,
+              force: true,
+            },
+          ],
+        ]),
+      },
+    )
+
+    // Forced request with no valid held summary: no substitution, so the flag
+    // stays set for a later request that can substitute.
+    now += 60_000
+    const withoutSummary = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(context, withoutSummary)
+    expect(withoutSummary.messages).toEqual(messages)
+    expect(
+      (context.storageMap.get(requestStorageKey("s1")) as { force?: boolean }).force,
+    ).toBe(true)
+
+    // Prepare a valid held summary; the still-forced request substitutes and
+    // clears the flag.
+    await context.emit("session.step.ended", "s1")
+    now += 60_000
+    const forced = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(context, forced)
+    expect(forced.messages.length).toBeLessThan(messages.length)
+    expect(forced.system.some((p: any) => p.text === "HELD SUMMARY")).toBe(true)
+    expect(
+      (context.storageMap.get(requestStorageKey("s1")) as { force?: boolean }).force,
+    ).toBe(false)
+
+    // The request after the cleared flag is not substituted.
+    now += 60_000
+    const after = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(context, after)
+    expect(after.messages).toEqual(messages)
+    await context.cleanup()
+  })
+
   test("a 350,000-limit 4xx is classified from the cloned body and a 200 does not set the flag", async () => {
     let now = 1_000_000
     const options = {

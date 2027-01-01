@@ -70,8 +70,8 @@ and at or above `triggerSize`; a warm request is left untouched even above the
 trigger. With `autoCompact: true`, any request at or above `triggerSize` is
 substituted. A rejection recorded by the `http.response` hook — a 413, a 4xx
 naming the 350,000-token limit, or a context-overflow classification — sets a
-force flag that substitutes exactly the next request while a valid held summary
-exists, and is cleared after that request.
+force flag that substitutes the next request while a valid held summary exists,
+and is cleared only when it substitutes a request.
 
 The `http.response` hook reads a clone of the response body so the caller's
 body remains readable, bounded by a short timeout and byte cap so a stalled 4xx
