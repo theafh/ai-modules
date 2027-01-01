@@ -502,6 +502,50 @@ describe("rolling summary", () => {
     await context.cleanup()
   })
 
+  test("a warm request after a failed cold refresh does not substitute the prefix-mismatched held summary", async () => {
+    let attempts = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: true,
+        now: () => 1_000_000,
+      },
+      {
+        generate: () => {
+          attempts += 1
+          if (attempts === 1) return { text: "HELD SUMMARY" }
+          throw new Error("summarizer down")
+        },
+      },
+    )
+    const messages = makeTurns(5, 350)
+    await prepareSession(context, "s1", messages)
+    expect(context.generateCalls).toHaveLength(1)
+    const originalError = console.error
+    console.error = () => {}
+    try {
+      const model = { providerID: "gateway", id: "model-b" }
+      const cold = contextEvent({ sessionID: "s1", model, messages })
+      await callContextHook(context, cold)
+      expect(context.generateCalls).toHaveLength(2)
+      expect(cold.messages).toEqual(messages)
+
+      // The request state now records model-b, so the next request is warm,
+      // but the held summary still carries model-a's prefix and must stay
+      // unsubstituted until a refresh succeeds.
+      const warm = contextEvent({ sessionID: "s1", model, messages })
+      await callContextHook(context, warm)
+      expect(warm.messages).toEqual(messages)
+      expect(warm.system.some((p: any) => p.text === "HELD SUMMARY")).toBe(false)
+    } finally {
+      console.error = originalError
+    }
+    await context.cleanup()
+  })
+
   test("a transcript above the relay bound sends multiple bounded summary requests under the 350,000-token rule", async () => {
     const recorded413: Array<{ status: 413; tokens: number }> = []
     const accepted: number[] = []

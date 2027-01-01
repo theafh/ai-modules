@@ -85,9 +85,10 @@ native compaction to generate a fresh summary.
 substitution condition in the `context` hook), when no valid summary covers the
 kept tail — no held summary, a stale `coveredEnd`, or a prefix mismatch — the
 `context` hook runs one bounded summary refresh before the request is sent.
-Substitution on the cold path requires both `prefixMatches` and
-`summaryCoversTail`, so a prefix-mismatched held summary is not substituted when
-the refresh call rejects and the request goes uncompacted. A failed cold-path
+Substitution requires both `prefixMatches` and `summaryCoversTail`, so a
+prefix-mismatched held summary is not substituted when the refresh call rejects
+— on that request or on a following warm request — and the request goes
+uncompacted. A failed cold-path
 refresh records `failedSummaryKey` for its prompt fingerprint exactly as a warm
 preparation does, and the `context` hook carries that key forward in its
 request-state write so the unchanged retry is suppressed. When no valid summary

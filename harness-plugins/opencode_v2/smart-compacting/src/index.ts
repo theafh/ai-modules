@@ -10,7 +10,6 @@ import {
   fingerprintOf,
   isSummaryFresh,
   prefixMatches,
-  summaryCoversTail,
   type HeldSummary,
   type ModelRefLike,
   type SummaryFingerprint,
@@ -454,19 +453,12 @@ export default Plugin.define({
         if (refreshed) held = refreshed
       }
 
-      // Substitution uses a held summary that covers the kept tail without a
-      // gap; on the cold path the prefix must also match (the refresh above
-      // runs first), so a prefix-mismatched held summary is not substituted
-      // when the refresh call rejects.
-      const valid = held
-        ? cold
-          ? isSummaryFresh(held, summaryCheck)
-          : summaryCoversTail(held, {
-              messages: originalMessages,
-              keepSize: options.keepSize,
-              minTailTurns: options.minTailTurns,
-            })
-        : false
+      // Substitution requires a fresh summary: the prefix identity must match
+      // and the summary must cover the kept tail without a gap. On the cold
+      // path the refresh above runs first, so a prefix-mismatched held summary
+      // is not substituted when the refresh call rejects; on a later warm
+      // request it stays unsubstituted until a refresh succeeds too.
+      const valid = held ? isSummaryFresh(held, summaryCheck) : false
 
       const force = requestState.force === true
       let substitute = false
