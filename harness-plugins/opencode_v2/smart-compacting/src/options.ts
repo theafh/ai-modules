@@ -18,6 +18,8 @@ export interface SmartCompactingOptions {
   summarySize: number
   /** Apply at the trigger regardless of cache warmth. */
   autoCompact: boolean
+  /** New tokens added at once by a warm request that arm substitution. */
+  newTokenTriggerSize: number
   /** How far below the trigger background preparation starts. */
   prepareMargin: number
   /** Idle hours after which a request is treated as cold. */
@@ -39,6 +41,7 @@ export interface SmartCompactingFileConfig {
   keepSize?: number
   summarySize?: number
   autoCompact?: boolean
+  newTokenTriggerSize?: number
   prepareMargin?: number
   coldAfterHours?: number
   requestKeyTtlHours?: number
@@ -52,6 +55,7 @@ export const DEFAULT_OPTIONS: Readonly<SmartCompactingOptions> = {
   keepSize: 60000,
   summarySize: 60000,
   autoCompact: false,
+  newTokenTriggerSize: 350000,
   prepareMargin: 40000,
   coldAfterHours: 4,
   requestKeyTtlHours: 168,
@@ -112,6 +116,7 @@ export function resolveOptions(
     keepSize: source.keepSize ?? DEFAULT_OPTIONS.keepSize,
     summarySize: source.summarySize ?? DEFAULT_OPTIONS.summarySize,
     autoCompact: source.autoCompact ?? DEFAULT_OPTIONS.autoCompact,
+    newTokenTriggerSize: source.newTokenTriggerSize ?? DEFAULT_OPTIONS.newTokenTriggerSize,
     prepareMargin: source.prepareMargin ?? DEFAULT_OPTIONS.prepareMargin,
     coldAfterHours: source.coldAfterHours ?? DEFAULT_OPTIONS.coldAfterHours,
     requestKeyTtlHours: source.requestKeyTtlHours ?? DEFAULT_OPTIONS.requestKeyTtlHours,

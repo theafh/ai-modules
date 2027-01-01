@@ -1,8 +1,8 @@
 # smart-compacting
 
 An OpenCode 2 server plugin that keeps a rolling summary of a session's older
-turns and substitutes a compacted request only when the configured gateway
-would otherwise reject the request as cold context. The compacted request
+turns and substitutes a compacted request on a cold or new-token trigger before
+the gateway would reject it. The compacted request
 preserves the system prompt, the pinned instruction entries, and the last
 `keepSize` tokens of full turns verbatim; the summary replaces only the middle.
 
@@ -16,6 +16,7 @@ The defaults are:
   "keepSize": 60000,
   "summarySize": 60000,
   "autoCompact": false,
+  "newTokenTriggerSize": 350000,
   "prepareMargin": 40000,
   "coldAfterHours": 4,
   "requestKeyTtlHours": 168,
@@ -70,7 +71,13 @@ The defaults are:
   stays in place so a cold resume still finds a held summary, and
   `session.deleted` remains the path that removes both.
 - `autoCompact: true` applies the summary at the trigger regardless of warmth;
-  `false` (the default) leaves a warm session untouched even above the trigger.
+  `false` (the default) applies it at the trigger when the request is cold or
+  has added at least `newTokenTriggerSize` new tokens since the last request.
+- `newTokenTriggerSize` is the number of new tokens a warm request may add at
+  once before substitution, defaulting to `350000`. It models the gateway's
+  per-turn new-token bound (`max_new_tokens_per_turn = 350_000`), which limits
+  an ongoing session to 350,000 new tokens in one request; the new-token delta
+  is the trailing-message estimate after the last assistant measurement.
 - `pinEntries` maps an instruction entry key to a file path resolved against the
   project directory. The default set is the four guardrail documents shown
   above. Each file that exists and is at most 65,536 UTF-8 bytes (64 KiB) is
@@ -108,9 +115,10 @@ request. A session
 with no recorded last request time — the first request after a restart or a
 fork — is treated as cold.
 
-With `autoCompact: false`, a request is substituted only when it is both cold
-and at or above `triggerSize`; a warm request is left untouched even above the
-trigger. With `autoCompact: true`, any request at or above `triggerSize` is
+With `autoCompact: false`, a request at or above `triggerSize` is substituted
+when it is cold or has added at least `newTokenTriggerSize` new tokens since the
+last request; a warm request below that new-token bound is left untouched even
+above the trigger. With `autoCompact: true`, any request at or above `triggerSize` is
 substituted while a fresh, within-`summarySize` held summary covers the kept
 tail. A rejection recorded by the `http.response` hook — a 413, a 4xx
 naming the 350,000-token limit, or a context-overflow classification — sets a
@@ -164,9 +172,9 @@ transcript or fingerprint changes or a later preparation succeeds.
 | Capability | Native (2.4.2) | Plugin |
 | --- | --- | --- |
 | Trigger | request size against a window percentage or token buffer | configurable request budget plus cache warmth |
-| Warm sessions | compact at the threshold even when warm | leave warm sessions untouched; substitute only on cold resume or changed prefix |
+| Warm sessions | compact at the threshold even when warm | substitute only on cold resume, changed prefix, or a new-token delta at or above `newTokenTriggerSize` |
 | Background preparation | on by default, starts near `threshold - 60k` (~790k on a 1M window) | independent of `auto`; starts at `triggerSize - prepareMargin` (240k by default); persisted in plugin storage |
-| Applying the summary | synchronously on overflow, after a rejected request | predictively, before dispatch, with no failed request |
+| Applying the summary | synchronously on overflow, after a rejected request | predictively, before dispatch, on the cold or new-token trigger, with no failed request |
 | Head | system prompt and instruction files | plus the spec and guardrails pinned through `session.instructions.entry.put` |
 | Emergency summary | may truncate the oldest exchanges | uses the summary built while the history was healthy |
 | Tail | `keep.tokens` with the full-turn cut | the same algorithm with an explicit `keepSize` |

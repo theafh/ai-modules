@@ -2,7 +2,12 @@ import { Plugin } from "@opencode/plugin"
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { estimateText } from "./budget.js"
-import { estimateRequestSize, hasInstructionKey } from "./estimator.js"
+import {
+  estimateMessages,
+  estimateRequestSize,
+  hasInstructionKey,
+  lastAssistantMeasurement,
+} from "./estimator.js"
 import { computeKeepBoundary } from "./keep.js"
 import { loadConfigFile, logFilePath, resolveOptions, type SmartCompactingOptions } from "./options.js"
 import {
@@ -558,6 +563,17 @@ export default Plugin.define({
         pinned,
         substituted: requestState.substituted === true,
       })
+      // The new-token delta is the trailing-message estimate after the last
+      // assistant measurement, not the gateway's whole-body minus previous
+      // usage. A request with no last assistant measurement has no delta.
+      const measurement = lastAssistantMeasurement(contextList)
+      const trailingCount = measurement
+        ? Math.min(measurement.trailingCount, originalMessages.length)
+        : 0
+      const newTokens =
+        trailingCount > 0
+          ? estimateMessages(originalMessages.slice(originalMessages.length - trailingCount))
+          : 0
       let held = await readSummary(sessionID)
 
       const cold =
@@ -606,6 +622,8 @@ export default Plugin.define({
       } else if (estimate >= options.triggerSize) {
         if (options.autoCompact) decision = valid ? "substituted" : "skipped-no-summary"
         else if (cold) decision = valid ? "substituted" : "skipped-no-summary"
+        else if (newTokens >= options.newTokenTriggerSize)
+          decision = valid ? "substituted" : "skipped-no-summary"
         else decision = "skipped-warm"
       } else {
         decision = "skipped-below-trigger"

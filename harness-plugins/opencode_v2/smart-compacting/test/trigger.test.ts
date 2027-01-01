@@ -1,9 +1,42 @@
 import { describe, expect, test } from "bun:test"
-import { requestStorageKey, summaryStorageKey, type HeldSummary } from "../src/index.js"
+import {
+  estimateMessages,
+  fingerprintOf,
+  requestStorageKey,
+  summaryStorageKey,
+  type HeldSummary,
+} from "../src/index.js"
 import { callContextHook, contextEvent, setup } from "./helpers.js"
 import { BASE_SYSTEM, makeTurns, prepareSession } from "./fixtures.js"
 
 const HOUR = 3_600_000
+const MODEL = { providerID: "gateway", id: "model-a" }
+const NOW = 1_000_000
+
+function deltaSetup(messages: any[], trailingCount: number) {
+  const fingerprint = fingerprintOf({ model: MODEL, system: BASE_SYSTEM, messages })
+  const summary: HeldSummary = {
+    summary: "DELTA SUMMARY",
+    coveredEnd: 6,
+    tailLength: messages.length - 6,
+    model: fingerprint.model,
+    instructionsHash: fingerprint.instructionsHash,
+    firstMessageKey: fingerprint.firstMessageKey,
+    updatedAt: 0,
+  }
+  const state = {
+    lastRequestAt: NOW - 1000,
+    model: fingerprint.model,
+    instructionsHash: fingerprint.instructionsHash,
+    firstMessageKey: fingerprint.firstMessageKey,
+    toolsHash: fingerprint.toolsHash,
+  }
+  const storedContext = [
+    { type: "assistant", role: "assistant", tokens: { input: 1000 } },
+    ...messages.slice(-trailingCount),
+  ]
+  return { summary, state, storedContext }
+}
 
 describe("cold trigger", () => {
   test("idle 3 hours is left untouched and idle 5 hours is substituted with autoCompact false", async () => {
@@ -94,8 +127,10 @@ describe("cold trigger", () => {
     await context.cleanup()
   })
 
-  test("a warm session over triggerSize is left untouched with the default", async () => {
-    let now = 1_000_000
+  test("a warm session over triggerSize below newTokenTriggerSize is left untouched", async () => {
+    const messages = makeTurns(5, 350)
+    const { summary, state, storedContext } = deltaSetup(messages, 2)
+    const newTokens = estimateMessages(messages.slice(-2))
     const context = await setup(
       {
         triggerSize: 1000,
@@ -103,18 +138,26 @@ describe("cold trigger", () => {
         keepSize: 500,
         minTailTurns: 2,
         autoCompact: false,
+        newTokenTriggerSize: newTokens + 1,
         coldAfterHours: 4,
-        now: () => now,
+        now: () => NOW,
       },
-      { generate: () => ({ text: "DEFAULT SUMMARY" }) },
+      {
+        storage: new Map<string, unknown>([
+          [summaryStorageKey("s1"), summary],
+          [requestStorageKey("s1"), state],
+        ]),
+        sessionMessages: new Map([["s1", storedContext]]),
+        generate: () => ({ text: "DELTA SUMMARY" }),
+      },
     )
-    const messages = makeTurns(5, 350)
-    await prepareSession(context, "s1", messages)
-    now += 60_000
-    const warm = contextEvent({ sessionID: "s1", messages })
+    const warm = contextEvent({ sessionID: "s1", model: MODEL, messages: [...messages] })
     await callContextHook(context, warm)
     expect(warm.messages).toEqual(messages)
-    expect(warm.system.some((p: any) => p.text === "DEFAULT SUMMARY")).toBe(false)
+    expect(warm.system.some((p: any) => p.text === "DELTA SUMMARY")).toBe(false)
+    expect((context.storageMap.get(requestStorageKey("s1")) as any).lastDecision).toBe(
+      "skipped-warm",
+    )
     await context.cleanup()
   })
 
@@ -183,8 +226,10 @@ describe("cold trigger", () => {
     await context.cleanup()
   })
 
-  test("a warm session with an unchanged prefix is not substituted", async () => {
-    let now = 1_000_000
+  test("a warm session at or above newTokenTriggerSize substitutes with a valid held summary", async () => {
+    const messages = makeTurns(5, 350)
+    const { summary, state, storedContext } = deltaSetup(messages, 2)
+    const newTokens = estimateMessages(messages.slice(-2))
     const context = await setup(
       {
         triggerSize: 1000,
@@ -192,21 +237,68 @@ describe("cold trigger", () => {
         keepSize: 500,
         minTailTurns: 2,
         autoCompact: false,
+        newTokenTriggerSize: newTokens,
         coldAfterHours: 4,
-        now: () => now,
+        now: () => NOW,
       },
-      { generate: () => ({ text: "UNCHANGED SUMMARY" }) },
+      {
+        storage: new Map<string, unknown>([
+          [summaryStorageKey("s1"), summary],
+          [requestStorageKey("s1"), state],
+        ]),
+        sessionMessages: new Map([["s1", storedContext]]),
+        generate: () => ({ text: "DELTA SUMMARY" }),
+      },
     )
-    const messages = makeTurns(5, 350)
-    await prepareSession(context, "s1", messages)
-    now += 60_000
     const event = contextEvent({
       sessionID: "s1",
+      model: MODEL,
+      system: BASE_SYSTEM,
+      messages: [...messages],
+    })
+    await callContextHook(context, event)
+    expect(event.messages.length).toBeLessThan(messages.length)
+    expect(event.system.some((p: any) => p.text === "DELTA SUMMARY")).toBe(true)
+    expect((context.storageMap.get(requestStorageKey("s1")) as any).lastDecision).toBe(
+      "substituted",
+    )
+    await context.cleanup()
+  })
+
+  test("a warm session at or above newTokenTriggerSize with no valid summary is sent uncompacted", async () => {
+    const messages = makeTurns(5, 350)
+    const { state, storedContext } = deltaSetup(messages, 2)
+    const newTokens = estimateMessages(messages.slice(-2))
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        newTokenTriggerSize: newTokens,
+        coldAfterHours: 4,
+        now: () => NOW,
+      },
+      {
+        storage: new Map<string, unknown>([[requestStorageKey("s1"), state]]),
+        sessionMessages: new Map([["s1", storedContext]]),
+        generate: () => ({ text: "DELTA SUMMARY" }),
+      },
+    )
+    const event = contextEvent({
+      sessionID: "s1",
+      model: MODEL,
       system: BASE_SYSTEM,
       messages: [...messages],
     })
     await callContextHook(context, event)
     expect(event.messages).toEqual(messages)
+    expect(event.system.some((p: any) => p.text === "DELTA SUMMARY")).toBe(false)
+    expect((context.storageMap.get(requestStorageKey("s1")) as any).lastDecision).toBe(
+      "skipped-no-summary",
+    )
+    expect(context.generateCalls).toHaveLength(0)
     await context.cleanup()
   })
 })

@@ -18,6 +18,7 @@ describe("options", () => {
     expect(options.keepSize).toBe(60000)
     expect(options.summarySize).toBe(60000)
     expect(options.autoCompact).toBe(false)
+    expect(options.newTokenTriggerSize).toBe(350000)
     expect(options.prepareMargin).toBe(40000)
     expect(options.coldAfterHours).toBe(4)
     expect(options.requestKeyTtlHours).toBe(168)
@@ -37,6 +38,7 @@ describe("options", () => {
     const options = resolveOptions({
       triggerSize: 111000,
       autoCompact: true,
+      newTokenTriggerSize: 12345,
       keepSize: 5000,
       summarySize: 12000,
       requestKeyTtlHours: 12,
@@ -44,6 +46,7 @@ describe("options", () => {
     expect(options.requestKeyTtlHours).toBe(12)
     expect(options.triggerSize).toBe(111000)
     expect(options.autoCompact).toBe(true)
+    expect(options.newTokenTriggerSize).toBe(12345)
     expect(options.keepSize).toBe(5000)
     expect(options.summarySize).toBe(12000)
     expect(options.prepareMargin).toBe(DEFAULT_OPTIONS.prepareMargin)
@@ -60,6 +63,7 @@ describe("options", () => {
           triggerSize: 222000,
           keepSize: 7000,
           autoCompact: true,
+          newTokenTriggerSize: 4321,
           requestKeyTtlHours: 24,
           pinEntries: { spec: "tasks/example.md" },
         }),
@@ -69,6 +73,7 @@ describe("options", () => {
       expect(options.triggerSize).toBe(222000)
       expect(options.keepSize).toBe(7000)
       expect(options.autoCompact).toBe(true)
+      expect(options.newTokenTriggerSize).toBe(4321)
       expect(options.requestKeyTtlHours).toBe(24)
       expect(options.prepareMargin).toBe(DEFAULT_OPTIONS.prepareMargin)
       // A user-added spec entry keeps the default guardrail pins.
