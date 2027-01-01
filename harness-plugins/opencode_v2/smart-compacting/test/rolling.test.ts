@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import {
   estimateText,
+  requestStorageKey,
+  SUMMARY_REQUEST_TOKEN_LIMIT,
   summaryStorageKey,
   fingerprintOf,
   type HeldSummary,
@@ -102,9 +104,9 @@ describe("rolling summary", () => {
       if (change === "first-message") {
         changed[0] = userMessage(`CHANGED-FIRST ${"a".repeat(350)}`, "u0-changed")
       }
-      // The changed prefix is cold on its first context call; a second matching
-      // call establishes the warm prior request the changed prefix needs before
-      // step end prepares a fresh summary.
+      // The changed prefix is cold on its first context call, which refreshes
+      // the summary from scratch; the second matching call is warm and reuses
+      // it.
       await callContextHook(context, contextEvent(eventInput))
       await callContextHook(context, contextEvent(eventInput))
       await context.emit("session.step.ended", "s1")
@@ -209,12 +211,17 @@ describe("rolling summary", () => {
     const signal = context.subscriptions[0].signal
     expect(signal?.aborted).toBe(false)
 
-    const messages = makeTurns(5, 350)
-    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
+    const five = makeTurns(5, 350)
+    // The first cold request refreshes once and prepares a summary.
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages: five }))
+    expect(context.generateCalls).toHaveLength(1)
+    // A longer warm request would extend the summary on the next step end.
+    const six = makeTurns(6, 350)
+    await callContextHook(context, contextEvent({ sessionID: "s1", messages: six }))
     await context.cleanup()
     expect(signal?.aborted).toBe(true)
     await context.emit("session.step.ended", "s1")
-    expect(context.generateCalls).toHaveLength(0)
+    expect(context.generateCalls).toHaveLength(1)
   })
 
   test("an invalidated summary is not substituted and the next step.ended prepares again", async () => {
@@ -313,7 +320,7 @@ describe("rolling summary", () => {
     await context.cleanup()
   })
 
-  test("a cold session at or above the preparation threshold starts no summary request", async () => {
+  test("a cold session that never went warm starts one bounded summary refresh and substitutes the result", async () => {
     const context = await setup(
       {
         triggerSize: 1000,
@@ -326,11 +333,172 @@ describe("rolling summary", () => {
       { generate: () => ({ text: "COLD SUMMARY" }) },
     )
     const messages = makeTurns(5, 350)
-    // The first request has no recorded prior request, so it is cold.
-    await callContextHook(context, contextEvent({ sessionID: "s1", messages }))
-    await context.emit("session.step.ended", "s1")
-    expect(context.generateCalls).toHaveLength(0)
-    expect(context.storageMap.get(summaryStorageKey("s1"))).toBeUndefined()
+    // The first request has no recorded prior request and no held summary, so
+    // it is cold: the context hook refreshes once before substitution.
+    const event = contextEvent({ sessionID: "s1", messages })
+    await callContextHook(context, event)
+    expect(context.generateCalls).toHaveLength(1)
+    expect(estimateText(context.generateCalls[0].prompt)).toBeLessThanOrEqual(
+      SUMMARY_REQUEST_TOKEN_LIMIT,
+    )
+    const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(stored.summary).toBe("COLD SUMMARY")
+    expect(event.messages.length).toBeLessThan(messages.length)
+    expect(event.system.some((p: any) => p.text === "COLD SUMMARY")).toBe(true)
+    await context.cleanup()
+  })
+
+  test("a cold resume with a stale coveredEnd refreshes and substitutes the refreshed summary", async () => {
+    let now = 1_000_000
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const five = makeTurns(5, 350)
+    await prepareSession(context, "s1", five)
+    expect(context.generateCalls).toHaveLength(1)
+    const before = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(before.coveredEnd).toBe(6)
+
+    now += 5 * 3_600_000
+    const seven = makeTurns(7, 350)
+    const resumed = contextEvent({ sessionID: "s1", messages: seven })
+    await callContextHook(context, resumed)
+    expect(context.generateCalls).toHaveLength(2)
+    expect(context.generateCalls[1].prompt).toContain("TURN-3-user")
+    expect(resumed.messages.length).toBeLessThan(seven.length)
+    expect(resumed.system.some((p: any) => p.text === "SUMMARY-1\nSUMMARY-2")).toBe(true)
+    const after = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(after.coveredEnd).toBe(10)
+    expect(after.summary).toBe("SUMMARY-1\nSUMMARY-2")
+    await context.cleanup()
+  })
+
+  test("a cold resume with a prefix-mismatched held summary regenerates from scratch and substitutes the refreshed summary", async () => {
+    let now = 1_000_000
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const messages = makeTurns(5, 350)
+    await prepareSession(context, "s1", messages)
+    expect(context.generateCalls).toHaveLength(1)
+
+    now += 5 * 3_600_000
+    const model = { providerID: "gateway", id: "model-b" }
+    const resumed = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(context, resumed)
+    expect(context.generateCalls).toHaveLength(2)
+    const prompt = context.generateCalls[1].prompt
+    expect(prompt).toContain("TURN-0-")
+    expect(prompt).not.toContain("SUMMARY-1")
+    expect(resumed.messages.length).toBeLessThan(messages.length)
+    expect(resumed.system.some((p: any) => p.text === "SUMMARY-2")).toBe(true)
+    expect(resumed.system.some((p: any) => p.text === "SUMMARY-1")).toBe(false)
+    const after = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(after.summary).toBe("SUMMARY-2")
+    expect(after.model).toContain("model-b")
+    await context.cleanup()
+  })
+
+  test("a cold session with no summary whose refresh rejects sends uncompacted and stores no summary", async () => {
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      {
+        generate: () => {
+          throw new Error("summarizer down")
+        },
+      },
+    )
+    const messages = makeTurns(5, 350)
+    const originalError = console.error
+    console.error = () => {}
+    try {
+      const event = contextEvent({ sessionID: "s1", messages })
+      await callContextHook(context, event)
+      expect(context.generateCalls).toHaveLength(1)
+      expect(event.messages).toEqual(messages)
+      expect(event.system.some((p: any) => p.metadata?.smartCompacting?.kind === "summary")).toBe(
+        false,
+      )
+      expect(context.storageMap.get(summaryStorageKey("s1"))).toBeUndefined()
+      const requestState = context.storageMap.get(requestStorageKey("s1")) as any
+      expect(typeof requestState.failedSummaryKey).toBe("string")
+    } finally {
+      console.error = originalError
+    }
+    await context.cleanup()
+  })
+
+  test("a failed cold refresh does not substitute a prefix-mismatched held summary", async () => {
+    let now = 1_000_000
+    let attempts = 0
+    const context = await setup(
+      {
+        triggerSize: 1000,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        coldAfterHours: 4,
+        now: () => now,
+      },
+      {
+        generate: () => {
+          attempts += 1
+          if (attempts === 1) return { text: "HELD SUMMARY" }
+          throw new Error("summarizer down")
+        },
+      },
+    )
+    const messages = makeTurns(5, 350)
+    await prepareSession(context, "s1", messages)
+    expect(context.generateCalls).toHaveLength(1)
+    now += 5 * 3_600_000
+    const originalError = console.error
+    console.error = () => {}
+    try {
+      const event = contextEvent({
+        sessionID: "s1",
+        model: { providerID: "gateway", id: "model-b" },
+        messages,
+      })
+      await callContextHook(context, event)
+      expect(context.generateCalls).toHaveLength(2)
+      expect(event.messages).toEqual(messages)
+      expect(event.system.some((p: any) => p.text === "HELD SUMMARY")).toBe(false)
+      const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+      expect(stored.summary).toBe("HELD SUMMARY")
+      const requestState = context.storageMap.get(requestStorageKey("s1")) as any
+      expect(typeof requestState.failedSummaryKey).toBe("string")
+    } finally {
+      console.error = originalError
+    }
     await context.cleanup()
   })
 
@@ -437,7 +605,7 @@ describe("rolling summary", () => {
     await context.cleanup()
   })
 
-  test("an unrecorded session is cold: substitutes over trigger with a valid summary and not without one", async () => {
+  test("an unrecorded session is cold: substitutes a valid held summary without refreshing and refreshes when none is held", async () => {
     const messages = makeTurns(5, 350)
     const model = { providerID: "gateway", id: "model-a" }
     const fingerprint = fingerprintOf({ model, system: BASE_SYSTEM, messages })
@@ -463,6 +631,7 @@ describe("rolling summary", () => {
     )
     const substituted = contextEvent({ sessionID: "s1", model, messages })
     await callContextHook(withSummary, substituted)
+    expect(withSummary.generateCalls).toHaveLength(0)
     expect(substituted.messages.length).toBeLessThan(messages.length)
     expect(substituted.system.some((p: any) => p.text === "PREPARED")).toBe(true)
     await withSummary.cleanup()
@@ -476,11 +645,13 @@ describe("rolling summary", () => {
         autoCompact: false,
         now: () => 1_000_000,
       },
-      { storage: new Map() },
+      { storage: new Map(), generate: () => ({ text: "REFRESHED" }) },
     )
-    const uncompacted = contextEvent({ sessionID: "s1", model, messages })
-    await callContextHook(withoutSummary, uncompacted)
-    expect(uncompacted.messages).toEqual(messages)
+    const refreshed = contextEvent({ sessionID: "s1", model, messages })
+    await callContextHook(withoutSummary, refreshed)
+    expect(withoutSummary.generateCalls).toHaveLength(1)
+    expect(refreshed.messages.length).toBeLessThan(messages.length)
+    expect(refreshed.system.some((p: any) => p.text === "REFRESHED")).toBe(true)
     await withoutSummary.cleanup()
   })
 })

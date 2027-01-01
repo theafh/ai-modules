@@ -69,8 +69,8 @@ describe("apply and pinned entries", () => {
         ),
       ).toBe(true)
 
-      // A second matching context call establishes a warm prior request; the
-      // pushed step end then prepares the summary.
+      // The first cold call refreshed once; a matching warm call and the
+      // pushed step end reuse that summary without another model call.
       const warm = contextEvent({ sessionID: "s1", messages: [...messages] })
       await callContextHook(context, warm)
       await context.emit("session.step.ended", "s1")

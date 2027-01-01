@@ -58,6 +58,8 @@ describe("cold trigger", () => {
     await prepareSession(context, "s1", messages)
     expect(context.generateCalls).toHaveLength(1)
 
+    // The held summary is fresh, so the cold resume substitutes it without a
+    // refresh request.
     now += 5 * HOUR
     const resumed = contextEvent({ sessionID: "s1", messages })
     await callContextHook(context, resumed)

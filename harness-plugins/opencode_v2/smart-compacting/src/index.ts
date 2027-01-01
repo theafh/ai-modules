@@ -269,23 +269,12 @@ export default Plugin.define({
       return entries
     }
 
-    const prepareSummary = async (sessionID: string): Promise<void> => {
-      // Derive the fingerprint and estimate only from a recorded request.
-      // Without one there is no faithful fingerprint to store, and a summary
-      // prepared from the stored context would never match the next real
-      // request and force a full re-summarization; wait for the next
-      // recorded request instead.
-      const cached = lastRequestCache.get(sessionID)
-      if (!cached) return
-      // Preparation is warm-only: a cold request (first request after a
-      // restart or fork, idle beyond the cache lifetime, or a changed prefix)
-      // never starts a fresh summary-generation request. On a cold resume a
-      // held summary is substituted or native overflow recovery handles it.
-      if (cached.cold) return
-      const { messages, model, fingerprint, estimate } = cached
-
-      if (estimate < options.triggerSize - options.prepareMargin) return
-      if (messages.length === 0) return
+    const generateSummary = async (
+      sessionID: string,
+      cached: CachedRequest,
+    ): Promise<HeldSummary | undefined> => {
+      const { messages, model, fingerprint } = cached
+      if (messages.length === 0) return undefined
 
       const boundary = computeKeepBoundary(messages, {
         keepSize: options.keepSize,
@@ -293,7 +282,7 @@ export default Plugin.define({
         onWarning: warn,
       })
       const coveredEnd = boundary.startIndex
-      if (coveredEnd <= 0) return
+      if (coveredEnd <= 0) return undefined
 
       const existing = await readSummary(sessionID)
       let previousSummary = ""
@@ -302,7 +291,7 @@ export default Plugin.define({
       if (existing && prefixMatches(existing, fingerprint)) {
         if (existing.coveredEnd === coveredEnd) {
           info("summary reused", { sessionID, coveredEnd })
-          return
+          return existing
         }
         if (existing.coveredEnd > 0 && existing.coveredEnd < coveredEnd) {
           previousSummary = existing.summary
@@ -312,7 +301,7 @@ export default Plugin.define({
       }
 
       const delta = messages.slice(from, coveredEnd)
-      if (delta.length === 0) return
+      if (delta.length === 0) return existing
       const prompts = buildSummaryPrompts(delta)
       const failureKey = hashText(
         [
@@ -325,7 +314,7 @@ export default Plugin.define({
       const requestState = await readRequestState(sessionID)
       if (requestState?.failedSummaryKey === failureKey) {
         info("skipping unchanged failed summary preparation", { sessionID })
-        return
+        return undefined
       }
 
       const recordFailure = async () => {
@@ -363,14 +352,14 @@ export default Plugin.define({
           if (!chunkText) {
             logError("summary preparation returned no text")
             await recordFailure()
-            return
+            return undefined
           }
           text = text ? combineSummary(text, chunkText) : chunkText
         }
       } catch (error) {
         logError("summary preparation failed", error)
         await recordFailure()
-        return
+        return undefined
       }
       await clearFailure()
 
@@ -385,6 +374,22 @@ export default Plugin.define({
       }
       await writeSummary(sessionID, held)
       info("summary prepared", { sessionID, coveredEnd, extended: extend })
+      return held
+    }
+
+    const prepareSummary = async (sessionID: string): Promise<void> => {
+      // Derive the fingerprint and estimate only from a recorded request.
+      // Without one there is no faithful fingerprint to store, and a summary
+      // prepared from the stored context would never match the next real
+      // request and force a full re-summarization; wait for the next
+      // recorded request instead.
+      const cached = lastRequestCache.get(sessionID)
+      if (!cached) return
+      // `session.step.ended` preparation is warm-only: a cold request is
+      // refreshed inside the `context` hook before substitution.
+      if (cached.cold) return
+      if (cached.estimate < options.triggerSize - options.prepareMargin) return
+      await generateSummary(sessionID, cached)
     }
 
     await runtime.session.hook("context", async (event: any) => {
@@ -417,18 +422,7 @@ export default Plugin.define({
       })
       const pinned = await ensurePinnedEntries(sessionID)
       const requestState = (await readRequestState(sessionID)) ?? {}
-      const held = await readSummary(sessionID)
-      // Substitution uses the prepared summary whenever it still covers the
-      // kept tail without a gap; a changed prefix is a cold trigger and starts
-      // re-summarization at the next step end, not a reason to drop the held
-      // summary from this request.
-      const valid = held
-        ? summaryCoversTail(held, {
-            messages: originalMessages,
-            keepSize: options.keepSize,
-            minTailTurns: options.minTailTurns,
-          })
-        : false
+      let held = await readSummary(sessionID)
 
       const cold =
         requestState.lastRequestAt === undefined ||
@@ -437,7 +431,7 @@ export default Plugin.define({
         requestState.instructionsHash !== fingerprint.instructionsHash ||
         requestState.firstMessageKey !== fingerprint.firstMessageKey
 
-      lastRequestCache.set(sessionID, {
+      const cached: CachedRequest = {
         messages: originalMessages,
         system: originalSystem,
         tools: event.tools as Record<string, unknown> | undefined,
@@ -445,7 +439,34 @@ export default Plugin.define({
         fingerprint,
         estimate,
         cold,
-      })
+      }
+      lastRequestCache.set(sessionID, cached)
+
+      const summaryCheck = {
+        ...fingerprint,
+        messages: originalMessages,
+        keepSize: options.keepSize,
+        minTailTurns: options.minTailTurns,
+      }
+      const fresh = held ? isSummaryFresh(held, summaryCheck) : false
+      if (cold && estimate >= options.triggerSize && !fresh) {
+        const refreshed = await generateSummary(sessionID, cached)
+        if (refreshed) held = refreshed
+      }
+
+      // Substitution uses a held summary that covers the kept tail without a
+      // gap; on the cold path the prefix must also match (the refresh above
+      // runs first), so a prefix-mismatched held summary is not substituted
+      // when the refresh call rejects.
+      const valid = held
+        ? cold
+          ? isSummaryFresh(held, summaryCheck)
+          : summaryCoversTail(held, {
+              messages: originalMessages,
+              keepSize: options.keepSize,
+              minTailTurns: options.minTailTurns,
+            })
+        : false
 
       const force = requestState.force === true
       let substitute = false
@@ -480,8 +501,12 @@ export default Plugin.define({
         })
       }
 
+      // Re-read before writing so a failedSummaryKey recorded by a cold-path
+      // refresh in this hook is carried forward rather than overwritten by the
+      // request state snapshotted before the refresh.
+      const latestRequestState = (await readRequestState(sessionID)) ?? requestState
       await writeRequestState(sessionID, {
-        ...requestState,
+        ...latestRequestState,
         lastRequestAt: now,
         model: fingerprint.model,
         instructionsHash: fingerprint.instructionsHash,

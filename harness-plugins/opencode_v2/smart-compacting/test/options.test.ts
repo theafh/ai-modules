@@ -92,17 +92,13 @@ describe("options", () => {
       const messages = makeTurns(5, 350)
       const first = contextEvent({ sessionID: "s1", messages })
       await callContextHook(context, first)
-      expect(first.messages).toEqual(messages)
-      // A second matching context call makes the session warm before step end.
-      const warm = contextEvent({ sessionID: "s1", messages })
-      await callContextHook(context, warm)
-      expect(warm.messages).toEqual(messages)
+      // The configured triggerSize makes the first cold request refresh and
+      // substitute with the summary from the configured fake summarizer.
+      expect(first.messages.length).toBeLessThan(messages.length)
+      expect(first.system.some((part: any) => part.text === "CONFIG FILE SUMMARY")).toBe(true)
+      expect(context.generateCalls).toHaveLength(1)
       await context.emit("session.step.ended", "s1")
       expect(context.generateCalls).toHaveLength(1)
-      const second = contextEvent({ sessionID: "s1", messages })
-      await callContextHook(context, second)
-      expect(second.messages.length).toBeLessThan(messages.length)
-      expect(second.system.some((part: any) => part.text === "CONFIG FILE SUMMARY")).toBe(true)
       await context.cleanup()
     } finally {
       if (previous === undefined) delete process.env.OPENCODE_SMART_COMPACTING_CONFIG

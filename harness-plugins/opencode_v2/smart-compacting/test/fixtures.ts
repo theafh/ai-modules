@@ -20,9 +20,9 @@ export async function prepareSession(
   model: any = { providerID: "gateway", id: "model-a" },
   system: any[] = BASE_SYSTEM,
 ): Promise<any> {
-  // The first context call is cold (no recorded prior request) and establishes
-  // the request state; the second, with the same fingerprint, is warm and lets
-  // the following session.step.ended prepare a summary.
+  // The first context call is cold (no recorded prior request) and prepares a
+  // summary through the bounded cold refresh; the second, with the same
+  // fingerprint, is warm and the following session.step.ended reuses it.
   const first = contextEvent({ sessionID, model, system, messages })
   await callContextHook(context, first)
   const event = contextEvent({ sessionID, model, system, messages })

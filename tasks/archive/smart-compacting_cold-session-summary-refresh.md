@@ -2,9 +2,11 @@
 description: "Fix smart-compacting warm-only preparation: cold and daily sessions resume with no or stale held summary and are rejected; prepare at the warm-run end or refresh on the cold path."
 scope: harness-plugins/opencode_v2/smart-compacting
 created: 2026-12-31T13:23:01Z
-updated: 2027-01-01T12:35:44Z
-status: ready
+updated: 2027-01-01T13:10:54Z
+status: finished
 reported-by: Andreas Hoffmann
+implemented-by: "Andreas Hoffmann"
+design-extended: false
 ---
 
 # Refresh a stale summary on a cold resume
@@ -15,7 +17,7 @@ Make a valid held summary exist when a cold request is sent: prepare at the end 
 
 ## Context
 
-- Warm-only preparation is `prepareSummary` in `src/index.ts` (`if (cached.cold) return`; the `session.step.ended` subscription prepares only when the cached request was warm at or above `triggerSize - prepareMargin`). The design is stated in [smart-compacting_warm-summary-request.md](archive/smart-compacting_warm-summary-request.md), and the fallback asymmetry (send uncompacted rather than a gap-bearing substitution) in [smart-compacting_plugin.md](archive/smart-compacting_plugin.md).
+- Warm-only preparation is `prepareSummary` in `src/index.ts` (`if (cached.cold) return`; the `session.step.ended` subscription prepares only when the cached request was warm at or above `triggerSize - prepareMargin`). The design is stated in [smart-compacting_warm-summary-request.md](smart-compacting_warm-summary-request.md), and the fallback asymmetry (send uncompacted rather than a gap-bearing substitution) in [smart-compacting_plugin.md](smart-compacting_plugin.md).
 - The 1 cold row whose summary predated the rejection was stale: the compaction immediately before it did not reuse it (13,815 vs 42,942 chars, prefix 3), and for the 12-20 row `coveredEnd` 226 exceeds the 97 messages left after the compaction (`summaryCoversTail` returns false when `summary.coveredEnd > input.messages.length`).
 - 11 of 432 held summaries mismatch `instructionsHash` and 10 mismatch `firstMessageKey` against the latest request state, so `isSummaryFresh` refuses them; the design re-summarises from scratch when the model, initial instructions, or first message changed, which warm-only preparation never runs on a cold session.
 - A summary refresh is a cursor-less `experimental.generate.text` request bounded by `SUMMARY_REQUEST_TOKEN_LIMIT` (300,000 new tokens) in `src/summary.ts`.
@@ -28,7 +30,7 @@ Make a valid held summary exist when a cold request is sent: prepare at the end 
 4. Add tests: a cold resume with a stale summary triggers a bounded refresh and then substitutes; a cold session with no summary follows the chosen path; a failed refresh still sends uncompacted.
 5. Rewrite in place the passages that pin warm-only preparation so each states the settled path. The selector is every test whose first cold `context` call at or above `triggerSize` asserts no summary request or an uncompacted request — today `test/trigger.test.ts` "a cold resume substitutes the held summary and starts no fresh summary request", `test/rolling.test.ts` "a cold session at or above the preparation threshold starts no summary request", `test/rolling.test.ts` "cleanup aborts the subscription and a later step.ended starts no preparation", `test/rolling.test.ts` "an unrecorded session is cold: substitutes over trigger with a valid summary and not without one", and `test/options.test.ts` "a deployed copy with no ctx.options reads the dedicated config file" — plus the comments that state the warm-only cold path: `test/fixtures.ts` `prepareSession`'s comment ("the first context call is cold ... the second ... is warm and lets the following session.step.ended prepare a summary"), and in `src/index.ts` the comment above `if (cached.cold) return` in `prepareSummary` and the comment above `const valid = held` in the `context` hook. Re-derive each assertion under the settled path: a test whose pinned behaviour the settled path still produces keeps its name with its comment updated, and one whose behaviour the settled path changes is rewritten to assert the new outcome rather than deleted. Under that shared suppression `test/rolling.test.ts` "a failed preparation logs, stores no summary, sends uncompacted, suppresses the unchanged retry, and retries after the transcript changes" stays green unchanged: its first cold `context` call at `makeTurns(5, 350)` fires the refresh, whose throwing `generate` records `failedSummaryKey`, so the following `session.step.ended` skips and `expect(context.generateCalls).toHaveLength(1)` still holds; it needs no rewrite.
 
-**Out of scope:** the estimator and trigger; the summary size cap; the warm-rejection substitution policy, owned by [smart-compacting_warm-class-policy.md](smart-compacting_warm-class-policy.md).
+**Out of scope:** the estimator and trigger; the summary size cap; the warm-rejection substitution policy, owned by [smart-compacting_warm-class-policy.md](../smart-compacting_warm-class-policy.md).
 
 ## Acceptance
 

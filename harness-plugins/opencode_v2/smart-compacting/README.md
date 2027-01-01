@@ -70,8 +70,8 @@ exists, and is cleared after that request.
 
 The `http.response` hook reads a clone of the response body so the caller's
 body remains readable, bounded by a short timeout and byte cap so a stalled 4xx
-body cannot hang the hook. When no valid summary covers the kept tail, the
-request is sent uncompacted. On `session.deleted`, the plugin removes that
+body cannot hang the hook. When no valid summary covers the kept tail after the
+cold-path refresh attempt, the request is sent uncompacted. On `session.deleted`, the plugin removes that
 session's persisted summary and request storage alongside its in-memory caches. The `compaction` hook returns the held summary through
 `event.result` while it is valid, so OpenCode's own overflow recovery, a manual
 `/compact`, and the native threshold compaction all receive the prepared
@@ -80,14 +80,20 @@ native compaction to generate a fresh summary.
 
 ## Warm-only preparation and bounded summary requests
 
-Summary preparation is warm-only. The `context` hook records its cold or warm
-verdict on the cached request, and `session.step.ended` prepares a summary only
-when that recorded request was warm and live at or above
-`triggerSize - prepareMargin`. A cold session or a cold resume never initiates
-a fresh summary-generation request: a valid held summary is substituted on the
-cold resume, and otherwise the request is left to OpenCode's native overflow
-recovery. A request with no recorded last request time — the first request
-after a restart or a fork — is cold.
+`session.step.ended` prepares a summary for a warm recorded request at or above
+`triggerSize - prepareMargin`. On a cold request at or above `triggerSize` (the
+substitution condition in the `context` hook), when no valid summary covers the
+kept tail — no held summary, a stale `coveredEnd`, or a prefix mismatch — the
+`context` hook runs one bounded summary refresh before the request is sent.
+Substitution on the cold path requires both `prefixMatches` and
+`summaryCoversTail`, so a prefix-mismatched held summary is not substituted when
+the refresh call rejects and the request goes uncompacted. A failed cold-path
+refresh records `failedSummaryKey` for its prompt fingerprint exactly as a warm
+preparation does, and the `context` hook carries that key forward in its
+request-state write so the unchanged retry is suppressed. When no valid summary
+covers the kept tail after the refresh attempt, the request is sent uncompacted
+and left to OpenCode's native overflow recovery. A request with no recorded last
+request time — the first request after a restart or a fork — is cold.
 
 Every summary-generation request stays acceptable to the relay's
 350,000-new-token per-turn rule, which counts the whole prompt of a
