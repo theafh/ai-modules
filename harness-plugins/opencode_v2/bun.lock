@@ -65,7 +65,7 @@
     },
     "smart-compacting": {
       "name": "smart-compacting",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "dependencies": {
         "@opencode/plugin": "2.4.2",
       },

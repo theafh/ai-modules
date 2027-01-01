@@ -288,11 +288,15 @@ export default Plugin.define({
       let from = 0
       let extend = false
       if (existing && prefixMatches(existing, fingerprint)) {
-        if (existing.coveredEnd === coveredEnd) {
-          info("summary reused", { sessionID, coveredEnd })
+        // A held summary whose coveredEnd sits at or past the keep boundary
+        // already covers the kept tail. Reusing it unchanged keeps its
+        // recorded coveredEnd so a later forward extension starts from the
+        // same index instead of re-summarising covered messages.
+        if (existing.coveredEnd >= coveredEnd) {
+          info("summary reused", { sessionID, coveredEnd: existing.coveredEnd })
           return existing
         }
-        if (existing.coveredEnd > 0 && existing.coveredEnd < coveredEnd) {
+        if (existing.coveredEnd > 0) {
           previousSummary = existing.summary
           from = existing.coveredEnd
           extend = true

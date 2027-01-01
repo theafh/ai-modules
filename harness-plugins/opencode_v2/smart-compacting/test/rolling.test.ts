@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  computeKeepBoundary,
   estimateText,
   requestStorageKey,
   SUMMARY_REQUEST_TOKEN_LIMIT,
@@ -36,6 +37,60 @@ describe("rolling summary", () => {
     expect(context.generateCalls).toHaveLength(1)
     const again = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
     expect(again.summary).toBe("SUMMARY-1")
+    await context.cleanup()
+  })
+
+  test("reuses the held summary when the keep boundary moves backward instead of re-summarising from message 0", async () => {
+    let summaryCount = 0
+    const context = await setup(
+      {
+        triggerSize: 600,
+        prepareMargin: 100,
+        keepSize: 500,
+        minTailTurns: 2,
+        autoCompact: false,
+        now: () => 1_000_000,
+      },
+      { generate: () => ({ text: `SUMMARY-${++summaryCount}` }) },
+    )
+    const five = makeTurns(5, 350)
+    await prepareSession(context, "s1", five)
+    expect(context.generateCalls).toHaveLength(1)
+    const held = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(held.coveredEnd).toBe(6)
+
+    // Keep the first message identical so the fingerprint matches, but shrink
+    // the later turns so the keep boundary moves backward below coveredEnd.
+    const movedBackward = five.map((message, index) => {
+      if (index < 2) return message
+      const turn = Math.floor(index / 2)
+      const role = index % 2 === 0 ? "user" : "assistant"
+      return {
+        ...message,
+        content: [{ type: "text", text: `TURN-${turn}-${role} ${"a".repeat(170)}` }],
+      }
+    })
+    const boundary = computeKeepBoundary(movedBackward, { keepSize: 500, minTailTurns: 2 })
+    expect(boundary.startIndex).toBeGreaterThan(0)
+    expect(boundary.startIndex).toBeLessThan(held.coveredEnd)
+    const event = contextEvent({ sessionID: "s1", messages: movedBackward })
+    await callContextHook(context, event)
+    await context.emit("session.step.ended", "s1")
+
+    // The held summary is kept unchanged with no summariser call and its
+    // recorded coveredEnd intact; no new prompt carries a message before it.
+    expect(context.generateCalls).toHaveLength(1)
+    // The initial preparation prompt does carry the covered messages, so the
+    // exclusion check below would fail on a regenerated from-zero prompt.
+    expect(context.generateCalls[0].prompt).toContain("TURN-0-")
+    for (const call of context.generateCalls.slice(1)) {
+      expect(call.prompt).not.toContain("TURN-0-")
+      expect(call.prompt).not.toContain("TURN-1-")
+      expect(call.prompt).not.toContain("TURN-2-")
+    }
+    const stored = context.storageMap.get(summaryStorageKey("s1")) as HeldSummary
+    expect(stored.summary).toBe("SUMMARY-1")
+    expect(stored.coveredEnd).toBe(6)
     await context.cleanup()
   })
 
