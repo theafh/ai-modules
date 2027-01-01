@@ -25,7 +25,7 @@ Stop `readSummary` from caching a known absence for the plugin instance's lifeti
 1. Do not store a miss in `summaryCache`: leave the positive entry that `writeSummary` sets as is, and drop the `summaryCache.set(sessionID, null)` on the read-miss path.
 2. Add a test: a read with no summary, then a write of a summary, then a read returns the new summary without a restart.
 
-**Out of scope:** the summary size cap, owned by `tasks/smart-compacting_summary-growth-cap.md`; the cold-path refresh, owned by `tasks/smart-compacting_cold-session-summary-refresh.md`.
+**Out of scope:** the summary size cap, owned by `tasks/archive/smart-compacting_summary-growth-cap.md`; the cold-path refresh, owned by `tasks/smart-compacting_cold-session-summary-refresh.md`.
 
 ## Acceptance
 

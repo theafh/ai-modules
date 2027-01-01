@@ -14,6 +14,8 @@ export interface SmartCompactingOptions {
   triggerSize: number
   /** Largest full-turn suffix kept verbatim. */
   keepSize: number
+  /** Largest held summary, in estimated tokens; an over-cap summary is regenerated or withheld. */
+  summarySize: number
   /** Apply at the trigger regardless of cache warmth. */
   autoCompact: boolean
   /** How far below the trigger background preparation starts. */
@@ -35,6 +37,7 @@ export interface SmartCompactingOptions {
 export interface SmartCompactingFileConfig {
   triggerSize?: number
   keepSize?: number
+  summarySize?: number
   autoCompact?: boolean
   prepareMargin?: number
   coldAfterHours?: number
@@ -47,6 +50,7 @@ export interface SmartCompactingFileConfig {
 export const DEFAULT_OPTIONS: Readonly<SmartCompactingOptions> = {
   triggerSize: 280000,
   keepSize: 60000,
+  summarySize: 60000,
   autoCompact: false,
   prepareMargin: 40000,
   coldAfterHours: 4,
@@ -106,6 +110,7 @@ export function resolveOptions(
   return {
     triggerSize: source.triggerSize ?? DEFAULT_OPTIONS.triggerSize,
     keepSize: source.keepSize ?? DEFAULT_OPTIONS.keepSize,
+    summarySize: source.summarySize ?? DEFAULT_OPTIONS.summarySize,
     autoCompact: source.autoCompact ?? DEFAULT_OPTIONS.autoCompact,
     prepareMargin: source.prepareMargin ?? DEFAULT_OPTIONS.prepareMargin,
     coldAfterHours: source.coldAfterHours ?? DEFAULT_OPTIONS.coldAfterHours,

@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { estimateText } from "./budget.js"
 import { estimateRequestSize, hasInstructionKey } from "./estimator.js"
 import { computeKeepBoundary } from "./keep.js"
 import { loadConfigFile, logFilePath, resolveOptions, type SmartCompactingOptions } from "./options.js"
@@ -181,6 +182,8 @@ export default Plugin.define({
     )
     const pinnedInstructionKeys = new Set(Object.keys(options.pinEntries))
     const clock = options.now ?? Date.now
+    const summaryExceedsCap = (summary: string): boolean =>
+      estimateText(summary) > options.summarySize
     const retainedLogPath = logFilePath()
     const formatLogArg = (arg: unknown): string => {
       if (typeof arg === "string") return arg
@@ -345,15 +348,25 @@ export default Plugin.define({
       let from = 0
       let extend = false
       if (existing && prefixMatches(existing, fingerprint)) {
-        // A held summary whose coveredEnd sits at or past the keep boundary
-        // already covers the kept tail. Reusing it unchanged keeps its
-        // recorded coveredEnd so a later forward extension starts from the
-        // same index instead of re-summarising covered messages.
-        if (existing.coveredEnd >= coveredEnd && existing.coveredEnd <= messages.length) {
+        // An over-cap held summary is regenerated from the covered range before
+        // the reuse and delta-extension branches run, so it is never reused
+        // unchanged even when its coveredEnd also sits past the keep boundary.
+        const existingOverCap = summaryExceedsCap(existing.summary)
+        if (existingOverCap) {
+          info("regenerating over-cap held summary", {
+            sessionID,
+            coveredEnd,
+            summaryTokens: estimateText(existing.summary),
+            summarySize: options.summarySize,
+          })
+        } else if (existing.coveredEnd >= coveredEnd && existing.coveredEnd <= messages.length) {
+          // A held summary whose coveredEnd sits at or past the keep boundary
+          // already covers the kept tail. Reusing it unchanged keeps its
+          // recorded coveredEnd so a later forward extension starts from the
+          // same index instead of re-summarising covered messages.
           info("summary reused", { sessionID, coveredEnd: existing.coveredEnd })
           return existing
-        }
-        if (existing.coveredEnd > 0 && existing.coveredEnd < coveredEnd) {
+        } else if (existing.coveredEnd > 0 && existing.coveredEnd < coveredEnd) {
           previousSummary = existing.summary
           from = existing.coveredEnd
           extend = true
@@ -423,8 +436,19 @@ export default Plugin.define({
       }
       await clearFailure()
 
+      const summary = extend ? combineSummary(previousSummary, text) : text
+      if (summaryExceedsCap(summary)) {
+        info("withheld over-cap summary preparation", {
+          sessionID,
+          coveredEnd,
+          summaryTokens: estimateText(summary),
+          summarySize: options.summarySize,
+        })
+        return undefined
+      }
+
       const held: HeldSummary = {
-        summary: extend ? combineSummary(previousSummary, text) : text,
+        summary,
         coveredEnd,
         tailLength: messages.length - coveredEnd,
         model: fingerprint.model,
@@ -592,6 +616,15 @@ export default Plugin.define({
       await updateRequestState(sessionID, (state) => ({ ...state, oversizedLastTurn }))
 
       event.system = withPinnedParts(originalSystem, pinned)
+      if (substitute && held && summaryExceedsCap(held.summary)) {
+        substitute = false
+        decision = "withheld"
+        info("withheld substitution: held summary exceeds summarySize", {
+          sessionID,
+          summaryTokens: estimateText(held.summary),
+          summarySize: options.summarySize,
+        })
+      }
       if (substitute && held) {
         const substitutedSystem = [
           ...(event.system as unknown[]),
@@ -674,6 +707,15 @@ export default Plugin.define({
           minTailTurns: options.minTailTurns,
         })
       ) {
+        return
+      }
+      if (summaryExceedsCap(held.summary)) {
+        info("compaction hook withheld over-cap summary", {
+          sessionID,
+          coveredEnd: held.coveredEnd,
+          summaryTokens: estimateText(held.summary),
+          summarySize: options.summarySize,
+        })
         return
       }
       event.result = { summary: held.summary }

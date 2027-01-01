@@ -14,6 +14,7 @@ The defaults are:
 {
   "triggerSize": 280000,
   "keepSize": 60000,
+  "summarySize": 60000,
   "autoCompact": false,
   "prepareMargin": 40000,
   "coldAfterHours": 4,
@@ -43,6 +44,17 @@ The defaults are:
   (`GATEWAY_COLD_TOKEN_LIMIT`), the substitution is withheld and the request is
   sent uncompacted; the withheld outcome is named by its `withheld substitution`
   log line and by `lastDecision`.
+- `summarySize` is the largest held summary, in estimated tokens at 3.5 bytes
+  per token (`estimateText`), defaulting to `60000` to match `keepSize`. The cap
+  is checked on the completed summary before it is stored and on a summary read
+  back from storage. An over-cap held summary is regenerated from the original
+  messages up to its `coveredEnd` in bounded prompts rather than dropped or
+  reused; if regeneration fails or the regenerated text still exceeds the cap,
+  the existing summary stays in place and no over-cap text is stored. An
+  over-cap held summary is neither substituted into a request nor returned by
+  the `compaction` hook: the substitution is withheld and the request is sent
+  uncompacted, and the `compaction` hook sets no result so native compaction
+  generates a fresh summary.
 - `prepareMargin` starts rolling-summary preparation at
   `triggerSize - prepareMargin` (`240,000` by default), so the summary is ready
   before the trigger. It stays at `40000` because the measured per-turn trailing
@@ -97,21 +109,22 @@ fork — is treated as cold.
 With `autoCompact: false`, a request is substituted only when it is both cold
 and at or above `triggerSize`; a warm request is left untouched even above the
 trigger. With `autoCompact: true`, any request at or above `triggerSize` is
-substituted while a fresh held summary covers the kept tail. A rejection
-recorded by the `http.response` hook — a 413, a 4xx
+substituted while a fresh, within-`summarySize` held summary covers the kept
+tail. A rejection recorded by the `http.response` hook — a 413, a 4xx
 naming the 350,000-token limit, or a context-overflow classification — sets a
-force flag that substitutes the next request while a valid held summary exists,
-and is cleared only when it substitutes a request.
+force flag that substitutes the next request while a valid, within-`summarySize`
+held summary exists, and is cleared only when it substitutes a request.
 
 The `http.response` hook reads a clone of the response body so the caller's
 body remains readable, bounded by a short timeout and byte cap so a stalled 4xx
 body cannot hang the hook. On `session.deleted`, the plugin removes that
 session's persisted summary and request storage alongside its in-memory caches.
 The `compaction` hook returns the held summary through
-`event.result` while it is valid, so OpenCode's own overflow recovery, a manual
-`/compact`, and the native threshold compaction all receive the prepared
-summary and skip their model call; otherwise the hook sets no result and leaves
-native compaction to generate a fresh summary.
+`event.result` while it is valid and within `summarySize`, so OpenCode's own
+overflow recovery, a manual `/compact`, and the native threshold compaction all
+receive the prepared summary and skip their model call; an over-cap or stale
+held summary is not returned, and the hook sets no result and leaves native
+compaction to generate a fresh summary.
 
 ## Summary preparation and bounded summary requests
 
@@ -120,8 +133,9 @@ native compaction to generate a fresh summary.
 substitution condition in the `context` hook), when no valid summary covers the
 kept tail — no held summary, a stale `coveredEnd`, or a prefix mismatch — the
 `context` hook runs one bounded summary refresh before the request is sent.
-Substitution requires both `prefixMatches` and `summaryCoversTail`, so a
-prefix-mismatched held summary is not substituted when the refresh call rejects
+Substitution requires `prefixMatches`, `summaryCoversTail`, and a summary within
+`summarySize`, so a prefix-mismatched or over-cap held summary is not substituted
+when the refresh call rejects
 — on that request or on a following warm request — and the request goes
 uncompacted. A failed cold-path
 refresh records `failedSummaryKey` for its prompt fingerprint exactly as a warm

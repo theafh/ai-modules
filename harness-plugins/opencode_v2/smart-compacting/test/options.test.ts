@@ -16,6 +16,7 @@ describe("options", () => {
     const options = resolveOptions()
     expect(options.triggerSize).toBe(280000)
     expect(options.keepSize).toBe(60000)
+    expect(options.summarySize).toBe(60000)
     expect(options.autoCompact).toBe(false)
     expect(options.prepareMargin).toBe(40000)
     expect(options.coldAfterHours).toBe(4)
@@ -37,12 +38,14 @@ describe("options", () => {
       triggerSize: 111000,
       autoCompact: true,
       keepSize: 5000,
+      summarySize: 12000,
       requestKeyTtlHours: 12,
     })
     expect(options.requestKeyTtlHours).toBe(12)
     expect(options.triggerSize).toBe(111000)
     expect(options.autoCompact).toBe(true)
     expect(options.keepSize).toBe(5000)
+    expect(options.summarySize).toBe(12000)
     expect(options.prepareMargin).toBe(DEFAULT_OPTIONS.prepareMargin)
     expect(options.coldAfterHours).toBe(DEFAULT_OPTIONS.coldAfterHours)
   })
