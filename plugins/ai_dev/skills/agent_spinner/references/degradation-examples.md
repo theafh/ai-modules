@@ -23,10 +23,10 @@ document. The ask: find the drift and report it, changing nothing.
    a check included, opens on its own brief file under `.agent_spinner/briefs/`
    and closes on its own return file before the next brief is read: `brief`
    writes the brief, the pass runs against that file, and `accept` takes its
-   return. A row past its bound is marked `unreturned` by `accept <label> --wait`
-   except an unattached notice-delivery row, which is excluded from that
-   settlement and left in its current state, while inline and batch rows remain
-   running rows even with no helper id; and its single re-invocation runs inline here with no `dispatch` call and records
+   return. A row past its bound is marked `unreturned` by `accept <label> --wait`,
+   while inline and batch rows remain running rows even with no helper id. An
+   unattached notice-delivery row is the exception: it is excluded from that
+   settlement and left in its current state. A row past its bound gets its single re-invocation, which runs inline here with no `dispatch` call and records
    no new return or `accept` for that row, so the row keeps `unreturned`. Nothing carries over between passes except what the
    roster records.
 5. **Check.** One refute-by-default pass per finding that raised one, prompted
